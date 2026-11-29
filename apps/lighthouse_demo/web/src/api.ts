@@ -25,6 +25,12 @@ export const api = {
   cache: () => json<{ entries?: number; hits?: number; backend: string }>("/api/cache"),
   recent: (limit = 25) => json<{ calls: any[] }>(`/api/usage/recent?limit=${limit}`).then((r) => r.calls),
   evalRuns: (limit = 100) => json<{ runs: any[] }>(`/api/evals/runs?limit=${limit}`).then((r) => r.runs),
+  // One page of the runs table: filters apply on the server before paging (R14)
+  evalRunsPage: (limit: number, offset: number, filters: Filters) => {
+    const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    Object.entries(filters).forEach(([k, vs]) => vs.forEach((v) => q.append(k, v)));
+    return json<{ runs: any[]; total: number; limit: number; offset: number; facets: Record<string, string[]> }>(`/api/evals/runs?${q}`);
+  },
   evalRun: (id: string) => json<any>(`/api/evals/runs/${id}`),
   evalTraces: (id: string) => json<{ status: string; detail?: string; traces: any[] }>(`/api/evals/runs/${id}/traces`),
   dashboard: (page: string, window: DashWindow, filters: Filters) => {
@@ -33,6 +39,13 @@ export const api = {
     else q.set("days", String(window.days ?? 7));
     Object.entries(filters).forEach(([k, vs]) => vs.forEach((v) => q.append(k, v)));
     return json<any>(`/api/dashboard?${q}`);
+  },
+  dashboardCalls: (window: DashWindow, filters: Filters, limit: number, offset: number) => {
+    const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (window.start || window.end) { if (window.start) q.set("start", window.start); if (window.end) q.set("end", window.end); }
+    else q.set("days", String(window.days ?? 7));
+    Object.entries(filters).forEach(([k, vs]) => vs.forEach((v) => q.append(k, v)));
+    return json<{ calls: any[]; total: number; limit: number; offset: number }>(`/api/dashboard/calls?${q}`);
   },
   prompts: () => json<{ prompts: PromptSummary[] }>("/api/prompts").then((r) => r.prompts),
   promptVersions: (name: string) => json<{ versions: PromptVersion[]; eval_runs: any[] }>(`/api/prompts/${enc(name)}/versions`),
@@ -57,7 +70,7 @@ export const api = {
   createDataset: (body: { use_case: string; name: string; records: string }) => json<{ name: string; records: number }>("/api/datasets", { method: "POST", body: JSON.stringify(body) }),
   addRecords: (name: string, records: string, note?: string) => json<{ name: string; added: number; version?: number }>(`/api/datasets/${enc(name)}/records`, { method: "POST", body: JSON.stringify({ records, note }) }),
   datasetVersions: (name: string) => json<{ versions: DatasetVersion[] }>(`/api/datasets/${enc(name)}/versions`).then((r) => r.versions),
-  datasetDiff: (name: string, from: number, to: number) => json<any>(`/api/datasets/${enc(name)}/diff?from=${from}&to=${to}`),
+  datasetDiff: (name: string, from: string, to: string) => json<any>(`/api/datasets/${enc(name)}/diff?from=${enc(from)}&to=${enc(to)}`),
   datasetChange: (name: string, body: { note: string; add: any[]; update: any[]; delete: string[] }) =>
     json<{ version: number; added: number; updated: number; removed: number }>(`/api/datasets/${enc(name)}/changes`, { method: "POST", body: JSON.stringify(body) }),
   adoptGolden: (useCase: string) => json<{ name: string; version: number; records: number }>(`/api/usecases/${enc(useCase)}/golden/adopt`, { method: "POST" }),
@@ -91,7 +104,8 @@ export type EvalJob = {
   progress: [number, number] | null; elapsed_s: number | null; created_at: number; run_id: string | null; verdict: string | null;
   combined_score: number | null; hard_gate_pass_rate: number | null; cases: number | null; error: string | null; log?: string[];
 };
-export type DatasetVersion = { version: number | null; delta_version: number; note: string; by?: string; at?: string; added?: number; updated?: number; removed?: number; records?: number; digest?: string; source: "app" | "delta" };
+// ref: where the version's records are read from (v<n> own snapshot, d<n> Delta time travel; null: not readable)
+export type DatasetVersion = { version: number | null; delta_version: number | null; ref: string | null; snapshot?: boolean; note: string; by?: string; at?: string; added?: number; updated?: number; removed?: number; records?: number; digest?: string; source: "app" | "delta" };
 export type DatasetInfo = { name: string; short_name: string; use_case: string; source: "golden_set" | "unity_catalog"; records?: number; version?: string; path?: string; updated?: string; owner?: string; golden?: boolean; adopted?: boolean; changed_by?: string };
 export type EvalOptions = {
   prompt_name: string; profile: string; default_model: string; judge_model: string; models: Model[]; datasets: DatasetInfo[];

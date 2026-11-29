@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, ChevronRight, ExternalLink, FlaskConical, GitCompare, Loader2, X } from "lucide-react";
 import { api, errorText, fmt } from "../api";
 import Page, { Card } from "./Page";
-import { Badge, Bar, btn, Empty, JsonView, KeyValues, MultiSelect, Tabs, verdictTone } from "./ui";
+import { Badge, Bar, btn, Empty, JsonView, KeyValues, MultiSelect, Pagination, Tabs, usePageState, usePagination, verdictTone } from "./ui";
 import { JobCard, useJobs } from "./EvalJobs";
 import { DatasetView, UseCasesView } from "./UseCases";
 
@@ -51,22 +51,28 @@ function DatasetsTab({ spec, onRoute }: { spec?: string; onRoute: (p: string[]) 
 
 function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void; onCompare: (ids: string[]) => void; onRoute: (p: string[]) => void }) {
   const [runs, setRuns] = useState<any[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [facets, setFacets] = useState<Record<string, string[]>>({ prompt: [], version: [], model: [], verdict: [] });
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<Record<string, string[]>>({ prompt: [], version: [], model: [], verdict: [] });
   const [picked, setPicked] = useState<string[]>([]);
   const { jobs, openDialog } = useJobs();
   const doneCount = jobs.filter((j) => j.done).length;
-  useEffect(() => { api.evalRuns().then(setRuns).catch((e) => { setRuns([]); setError(errorText(e)); }); }, [doneCount]);
+  // Server-side paging (R14): filters go to the API and apply before paging; a filter change returns to page 1.
+  const paging = usePageState([filters]);
+  useEffect(() => {
+    let live = true;                       // ignore a slower response for an older page or filter
+    setRuns(null);
+    api.evalRunsPage(paging.size, paging.offset, filters)
+      .then((r) => { if (live) { setRuns(r.runs); setTotal(r.total); setFacets(r.facets); setError(null); } })
+      .catch((e) => { if (live) { setRuns([]); setTotal(0); setError(errorText(e)); } });
+    return () => { live = false; };
+  }, [doneCount, paging.page, paging.size, JSON.stringify(filters)]);
   const runEval = () => openDialog({ chooseUseCase: true });   // pick use case, version, dataset in the dialog
   const recentJobs = jobs.filter((j) => !j.done || (Date.now() / 1000 - j.created_at < 3600)).slice(0, 4);
-
-  const options = useMemo(() => {
-    const uniq = (f: (r: any) => string) => Array.from(new Set((runs ?? []).map(f).filter(Boolean))).sort();
-    return { prompt: uniq((r) => short(r.prompt_name)), version: uniq((r) => ver(r.prompt_version)), model: uniq((r) => r.model_key), verdict: uniq((r) => r.verdict) };
-  }, [runs]);
-  const shown = (runs ?? []).filter((r) =>
-    (!filters.prompt.length || filters.prompt.includes(short(r.prompt_name))) && (!filters.version.length || filters.version.includes(ver(r.prompt_version))) &&
-    (!filters.model.length || filters.model.includes(r.model_key)) && (!filters.verdict.length || filters.verdict.includes(r.verdict)));
+  // versions travel as raw values ("4", "draft-…") and are shown as v4
+  const versionLabels = useMemo(() => Object.fromEntries(facets.version.map((v) => [ver(v), v])), [facets.version]);
+  const shown = runs ?? [];
   const toggle = (id: string) => setPicked((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p.slice(-3), id]);
 
   return (
@@ -74,10 +80,11 @@ function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void
       <SectionNav tab="runs" onRoute={onRoute} />
       {error && <div className="text-sm text-bad mb-4">{error}</div>}
       <div className="flex flex-wrap items-center gap-2 mb-3">
-        <MultiSelect label="Prompt" options={options.prompt} value={filters.prompt} onChange={(v) => setFilters({ ...filters, prompt: v })} />
-        <MultiSelect label="Version" options={options.version} value={filters.version} onChange={(v) => setFilters({ ...filters, version: v })} />
-        <MultiSelect label="Model" options={options.model} value={filters.model} onChange={(v) => setFilters({ ...filters, model: v })} />
-        <MultiSelect label="Verdict" options={options.verdict} value={filters.verdict} onChange={(v) => setFilters({ ...filters, verdict: v })} />
+        <MultiSelect label="Prompt" options={facets.prompt} value={filters.prompt} onChange={(v) => setFilters({ ...filters, prompt: v })} />
+        <MultiSelect label="Version" options={Object.keys(versionLabels)} value={filters.version.map(ver)}
+                     onChange={(v) => setFilters({ ...filters, version: v.map((l) => versionLabels[l] ?? l) })} />
+        <MultiSelect label="Model" options={facets.model} value={filters.model} onChange={(v) => setFilters({ ...filters, model: v })} />
+        <MultiSelect label="Verdict" options={facets.verdict} value={filters.verdict} onChange={(v) => setFilters({ ...filters, verdict: v })} />
         <div className="flex-1" />
         <button onClick={runEval} className={btn.primary}><FlaskConical size={15} /> Run evaluation</button>
         <button onClick={() => onCompare(picked)} disabled={picked.length < 2}
@@ -112,6 +119,7 @@ function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void
             {runs && shown.length === 0 && <tr><td colSpan={12}><Empty>No runs match the filters.</Empty></td></tr>}
           </tbody>
         </table>
+        <Pagination total={total} page={paging.page} size={paging.size} onPage={paging.setPage} onSize={paging.setSize} />
       </Card>
     </Page>
   );
@@ -201,6 +209,7 @@ function Results({ runId, perCase, criteria }: { runId: string; perCase: any[]; 
   const byCase = useMemo(() => Object.fromEntries((traces?.traces ?? []).map((t) => [t.case_id, t])), [traces]);
   const cols = criteria.map((c) => `${c.kind}_${c.criterion}`);
   const rows = perCase.length ? perCase : (traces?.traces ?? []).map((t) => ({ case_id: t.case_id, scores: {}, failed: [] }));
+  const { visible, control } = usePagination(rows, [runId]);
 
   return (
     <Card className="overflow-x-auto">
@@ -216,7 +225,7 @@ function Results({ runId, perCase, criteria }: { runId: string; perCase: any[]; 
           <th className="text-left font-medium px-3 py-2">Response</th>
         </tr></thead>
         <tbody>
-          {rows.map((row: any) => {
+          {visible.map((row: any) => {
             const t = byCase[row.case_id];
             const isOpen = open === row.case_id;
             return (
@@ -268,6 +277,7 @@ function Results({ runId, perCase, criteria }: { runId: string; perCase: any[]; 
           {rows.length === 0 && <tr><td colSpan={cols.length + 4}><Empty>No per-case results.</Empty></td></tr>}
         </tbody>
       </table>
+      {control}
     </Card>
   );
 }
@@ -286,6 +296,7 @@ function Compare({ ids, onBack, onOpen }: { ids: string[]; onBack: () => void; o
   const criteria = useMemo(() => Array.from(new Set((runs ?? []).flatMap((r) => r.criteria.map((c: any) => `${c.kind}:${c.criterion}`)))), [runs]);
   const caseIds = useMemo(() => Array.from(new Set((runs ?? []).flatMap((r) => r.per_case.map((c: any) => c.case_id)))).sort(), [runs]);
   const metric = (r: any, k: string) => r.mlflow?.metrics?.[k];
+  const cases = usePagination(caseIds, [ids.join(",")]);
 
   return (
     <Page title="Compare runs" subtitle="Same golden set, different prompt versions or models: summary metrics, per-criterion pass rates and per-case combined scores side by side."
@@ -310,12 +321,13 @@ function Compare({ ids, onBack, onOpen }: { ids: string[]; onBack: () => void; o
                   {runs.map((r) => { const x = r.criteria.find((y: any) => `${y.kind}:${y.criterion}` === c); return <td key={r.run.run_id} className="px-4 py-2">{x ? fmt.pct(x.pass_rate ?? x.mean_score) : "–"}</td>; })}</tr>
               ))}
               <tr className="border-t border-line bg-sunken/50"><td colSpan={runs.length + 1} className="px-4 py-1.5 text-xs text-muted">Combined score per case</td></tr>
-              {caseIds.map((id) => (
+              {cases.visible.map((id) => (
                 <tr key={id} className="border-t border-line"><td className="px-4 py-2 font-medium">{id}</td>
                   {runs.map((r) => { const x = r.per_case.find((y: any) => y.case_id === id); return <td key={r.run.run_id} className="px-4 py-2">{x ? <>{x.combined == null ? "–" : fmt.pct(x.combined)}{x.failed.length > 0 && <span className="text-xs text-bad ml-2">{x.failed.join(", ")}</span>}</> : "–"}</td>; })}</tr>
               ))}
             </tbody>
           </table>
+          {caseIds.length > 0 && <>{cases.control}<div className="px-3 pb-2 text-[11px] text-muted text-right">Pages apply to the per-case rows; summary and criteria stay on every page.</div></>}
         </Card>
       )}
     </Page>

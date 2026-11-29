@@ -2,7 +2,7 @@ import { ReactNode, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, CheckCircle2, ExternalLink, FilePlus2, FlaskConical, GitCompare, Loader2, Plus, Rocket, ShieldCheck, Wand2, XCircle } from "lucide-react";
 import { api, errorText, fmt, PromptSummary, PromptVersion, UseCase } from "../api";
 import Page, { Card } from "./Page";
-import { Badge, btn, CodeBlock, Empty, JsonView, KeyValues, Modal, statusTone, Tabs, verdictTone } from "./ui";
+import { Badge, btn, CodeBlock, Empty, JsonView, KeyValues, Modal, statusTone, Tabs, usePagination, verdictTone } from "./ui";
 import { JobCard, useJobs } from "./EvalJobs";
 
 type Tab = "template" | "compare" | "evals" | "review" | "details";
@@ -25,6 +25,7 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
   const [filter, setFilter] = useState("");
   useEffect(() => { api.prompts().then(setPrompts).catch((e) => { setPrompts([]); setError(errorText(e)); }); }, []);
   const shown = (prompts ?? []).filter((p) => !filter || p.name.toLowerCase().includes(filter.toLowerCase()));
+  const page = usePagination(shown, [filter]);
   const approved = (prompts ?? []).flatMap((p) => p.approved_versions.map((v) => ({ p, v })));
 
   return (
@@ -48,7 +49,7 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
           <thead className="text-xs text-muted"><tr>{["Name", "Latest version", "Published (@champion)", "Approved versions", "Awaiting review", "Last updated"].map((h) => <th key={h} className="text-left font-medium px-4 py-2">{h}</th>)}</tr></thead>
           <tbody>
             {prompts == null && <tr><td colSpan={6} className="px-4 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading registry…</td></tr>}
-            {shown.map((p) => (
+            {page.visible.map((p) => (
               <tr key={p.name} onClick={() => onOpen(p.name)} className="border-t border-line cursor-pointer hover:bg-sunken">
                 <td className="px-4 py-2.5"><div className="font-medium text-accent">{p.short_name}</div><div className="text-xs text-muted">{p.name}</div></td>
                 <td className="px-4 py-2.5">{p.latest_version ? `v${p.latest_version}` : "–"}</td>
@@ -61,6 +62,7 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
             {prompts && shown.length === 0 && <tr><td colSpan={6}><Empty>No prompts found.</Empty></td></tr>}
           </tbody>
         </table></div>
+        {page.control}
       </Card>
     </Page>
   );
@@ -88,6 +90,7 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
   const select = (v: string, run?: string) => onRoute([encodeURIComponent(name), v, ...(run ? [run] : [])]);
   const runs = (data?.eval_runs ?? []).filter((r) => selected && String(r.prompt_version) === selected.version);
   const listed = versions.filter((v) => status === "all" || v.status === status);
+  const versionPage = usePagination(listed, [status, name]);
   useEffect(() => {
     if (selected && !compareWith) setCompareWith(versions.find((v) => v.version !== selected.version)?.version ?? "");
   }, [selected?.version, versions.length]);
@@ -116,7 +119,7 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
                 <button key={s} onClick={() => setStatus(s)} className={`text-[11px] px-2 py-0.5 rounded-full border ${status === s ? "border-accent text-accent bg-accent/10" : "border-line text-muted hover:text-ink"}`}>{s}</button>
               ))}
             </div>
-            {listed.map((v) => (
+            {versionPage.visible.map((v) => (
               <button key={v.version} onClick={() => select(v.version)}
                       className={`w-full text-left px-3 py-2.5 border-t border-line first:border-0 hover:bg-sunken ${selected?.version === v.version ? "bg-sunken" : ""}`}>
                 <div className="flex items-center justify-between gap-2">
@@ -128,6 +131,7 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
               </button>
             ))}
             {listed.length === 0 && <Empty>No {status} versions.</Empty>}
+            {listed.length > 0 && <div className="[&_[data-testid=pagination]]:justify-center [&_label]:hidden">{versionPage.control}</div>}
           </Card>
           {selected && (
             <div className="min-w-0">
@@ -215,6 +219,7 @@ function Lifecycle({ version, runs }: { version: PromptVersion; runs: any[] }) {
 }
 
 function RunsTable({ runs, onOpenRun, onReview, onRunEval }: { runs: any[]; onOpenRun: (id: string) => void; onReview: (id: string) => void; onRunEval: () => void }) {
+  const page = usePagination(runs, [runs.length]);
   if (!runs.length) return (
     <Card className="p-6 text-center">
       <div className="text-sm text-muted mb-3">No evaluation has run on this version yet. Runs of unregistered drafts (<code>draft-…</code>) are listed under Evaluations but cannot count for a version.</div>
@@ -234,7 +239,7 @@ function RunsTable({ runs, onOpenRun, onReview, onRunEval }: { runs: any[]; onOp
             <th className={th}>Cases</th><th className={th}>Combined</th><th className={th}>Verdict</th><th className={th}>Review</th>
             <th className={`${th} sticky right-0 bg-panel shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.15)]`}><span className="sr-only">Actions</span></th>
           </tr></thead>
-          <tbody>{runs.map((r) => (
+          <tbody>{page.visible.map((r) => (
             <tr key={r.run_id} className="group border-t border-line hover:bg-sunken">
               <td className="px-3 py-2 text-muted whitespace-nowrap">{fmt.when(r.finished_at)}</td>
               <td className="px-3 py-2 whitespace-nowrap">{r.model_key}</td>
@@ -252,6 +257,7 @@ function RunsTable({ runs, onOpenRun, onReview, onRunEval }: { runs: any[]; onOp
           </tbody>
         </table>
       </div>
+      {page.control}
     </Card>
   );
 }
