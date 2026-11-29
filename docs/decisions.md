@@ -457,3 +457,117 @@ Genie) and the running app re-reads them at most once a minute when requests arr
 thread for chat; no polling while idle), rebuilding only the store/cache or the copilot. A notebook
 cannot call the app API (Apps accept OAuth user tokens), hence the table as the control channel.
 Verified live: model switch and cache off/on applied without restart.
+
+## ADR-020: Prompt Registry, evaluations and dashboard in the demo app; publish as a separate gated step (2026-11-29)
+
+**Context.** The demo UI showed the copilot plus thin playground, evaluation and dashboard pages.
+The engagement lead asked for the prompt lifecycle and evaluation evidence to be visible in the
+app the way they are in MLflow, with the review/approve/publish flow we already built (ADR-009),
+a Playground that can only run released prompts, and the Lakeview dashboard's drill-down filters.
+
+**Decision.**
+- Sidebar order: Playground, Claims Copilot, Prompt Registry, Evaluations, Dashboard.
+- **Prompt Registry** (`api/registry.py`): prompts in the profile's registry location (UC:
+  the prompt's catalog.schema), versions with template, aliases, tags, review record, eval runs
+  and a sentence diff. Status per version: published (`@champion`), approved, rejected, pending
+  review. The review flow reuses `evidence_checks` / `ApprovalService` unchanged: *review* runs
+  the checks without writing; *decide* writes the approval or rejection record (run artifact,
+  run + version tags) and, for an approval with "publish now", moves `@champion`; the
+  release_decision row and HUMAN assessment (`approval.record_decision`, shared with
+  `lighthouse promote`) are written after the response because trace search is slow.
+- **Publish as its own step** (`ApprovalService.publish`): moves the alias only for a version
+  whose latest decision is an approval, so "approve now, publish later" keeps ADR-009's rule that
+  the alias never points at an unapproved version. Publishing from the UI resets the copilot so
+  its handoff tool loads the new `@champion` on the next turn.
+- **Playground**: model dropdown + prompt dropdown listing published prompts only, one entry per
+  prompt at its `@champion` version; the template is resolved on the server (never sent by the
+  browser); input is a synthetic case (same user turn as the assistant) or free text; output is
+  checked with `output_issues` (shared with `ClaimSettlementAssistant`).
+- **Evaluations** (`api/evaluations.py`): runs table (Unity Catalog `eval_run` + latest
+  `release_decision`), run overview (UC summary, per-criterion pass rates, MLflow params and
+  metrics), evaluation results (per case scores from UC + request, response and every assessment
+  with its rationale from the MLflow traces, cached 10 minutes, prefetched by the warm-up),
+  compare 2-4 runs.
+- **Dashboard** (`api/usage_dashboard.py`): the Lakeview pages (Overview, Model drill-down) over
+  the same call-grain dataset with the same filters (date range, model, use case, activity,
+  purpose, status) and click-to-filter. Only the time window goes to SQL; filters and aggregates
+  run in Python on the cached rows (exact nearest-rank percentiles), so filter changes need no
+  warehouse query. One 90-day window is cached (stale-while-revalidate: an expired cache is
+  served at once and refreshed in the background); shorter windows are cut from it. `platform/dashboard.py` stays the source of the Lakeview dashboard; keep the
+  two in step when either changes.
+
+**Consequences.** The review flow needs the identity of the app to read the experiment's runs
+and traces and to set prompt tags and aliases. Locally that is the developer's login. The
+Databricks App's service principal is granted only `USE SCHEMA, EXECUTE` on the prompt schema
+(ADR-019), so on Apps the review and publish calls are refused (the UI shows the error) until it
+is granted `MANAGE` on the prompt schema and edit rights on the experiment, or the app acts on
+behalf of the signed-in user. `recorded_by` takes the forwarded user (`X-Forwarded-Email`) when
+present. First registry listing on Unity Catalog takes ~20 s (one lookup per version); cached 5
+minutes and invalidated on every write.
+
+**Addendum (2026-11-29): register and evaluate from the app; developer CLI page.** The Prompt
+Registry registers edited text as the next version (refused when empty, without a change note,
+or identical to an existing version; tags record the base version and who registered it) and
+starts evaluations. An evaluation job runs `python -m lighthouse_poc.cli eval --json` for one
+registered version in a child process (`api/jobs.py`): the CLI path unchanged, its own usage
+tracker (activity `eval`), one job at a time with a queue, cancel, progress parsed from the CLI's
+stderr, and the result (run ID, verdict, combined score) from its JSON. Jobs are in memory; their
+MLflow runs and Unity Catalog rows persist. Drafts (`file:`) stay CLI-only and can never be
+approved. Each version shows its next step (evaluate, review, publish, or create a new version),
+and a "Developer CLI" page lists the equivalent commands filled from the app's profile; the run
+and new-version dialogs show the CLI command for the chosen options. On Databricks Apps the same
+permission gap as approve/publish applies (the service principal needs to register prompt versions
+and write experiment runs).
+
+**Addendum (2026-11-29, evening): use cases, new prompts, datasets, testing unpublished versions.**
+- *Use cases are evaluation specs.* Gate, rubric and judge types are use-case agnostic; each use
+  case configures them in `config/evals/<use case>.yaml` with a golden set. The app shows them
+  read-only (Evaluations → Use cases & scoring): specs are reviewed config, so prompt authors cannot
+  weaken how their prompt is judged. Second built-in use case: `claim_evidence_request` (spec,
+  6-case golden set, prompts v1 BLOCKED for missing `evidence_basis`, v2 READY).
+- *New prompt* creates version 1 of the prompt for a use case without one, named like the profile's
+  prompt (`<catalog>.<schema>.<spec prompt_name>`) so `lighthouse eval` finds its spec; template
+  variables must be golden-set inputs.
+- *Playground for authors:* a Published / In development switch; development lists registered
+  versions that are pending review or approved (never drafts, never rejected), labelled as not
+  reviewed. Messages are built by the evaluation's own `chat_messages`, and the output is checked
+  with the use case's hard gates, so the Playground shows whether the evaluation would block it.
+- *Datasets:* besides the reviewed golden set, a use case can have MLflow evaluation datasets in
+  Unity Catalog, named `<use case>_<name>` (listed from `information_schema.tables`; Databricks'
+  managed-evals API has no search by name), created and extended from the app (JSONL, validated
+  against the prompt variables). A run can use one (`--dataset mlflow:<name>`); the dataset is
+  recorded on the run and the UI warns that approvals should rest on the golden set unless the
+  dataset was reviewed. Fixed: `load_records` fetched `mlflow:` datasets with a `filter_string`
+  search that Databricks rejects; it now fetches by name.
+
+**Addendum (2026-11-29, late): dataset versions (Alembic 0007).** UC evaluation datasets are edited
+from the app (add, edit, delete records; staged, then saved with a required note). Every save is a
+logical dataset version recorded in `<mkt>.eval_dataset_change` (version, Delta version, content
+digest, counts, note, author; no record content); Delta history and time travel provide the
+snapshots, so Compare shows added / removed / changed records side by side (matched by
+`tags.case_id`, else inputs). An edit is delete + merge, so removed expectation keys really go.
+Evaluation runs on a UC dataset record `dataset_version = digest:<8>`, mapped back to "vN" in the
+app; such runs no longer merge their records into the golden set's UC copy (`<use case>_golden`),
+which stays a copy of the reviewed file. Writes require the change log: until 0007 is applied,
+creating or editing datasets is refused with the upgrade command. Note: while a workspace is behind
+the code's migration head, `PlatformWriter` skips all platform records (usage, eval rows) by design.
+
+**Addendum (2026-11-29, night): consistency checks between datasets, prompts and use cases.** One
+rule set (`api/datasets.compatibility`), enforced in the API (so the CLI-equivalent paths are
+protected too) and mirrored in the UI. Errors block: records without the use case's inputs (create,
+add, edit), template variables the golden set does not provide (new prompt and new version), and a
+run whose dataset does not provide the prompt version's variables (checked before the job starts,
+`GET /api/evals/check`). Warnings allow but explain: `expected_fields` naming fields the use case's
+output does not define (the rubric would count them as misses), inputs the prompt does not use, a
+version without variables, required output keys not mentioned in the template.
+
+**Addendum (2026-11-29, night): golden sets are owned in the app (roadmap R1; supersedes "golden
+sets reviewed in git").** Developers own their use cases' data. Each use case's golden set is the
+UC evaluation dataset `<catalog>.<schema>.<use case>_golden`. **Adopt** (once) baselines it as v1:
+it reuses the table evaluations already kept, or creates it from the spec's seed file; from then
+on it is edited and versioned in the app like any dataset (change log, Compare). Evaluations
+default to it: the API passes it explicitly, and `lighthouse eval` without `--dataset` uses it when
+it exists on Databricks (seed file only for the very first run, which creates it); runs record its
+digest as `dataset_version`, so approvals pin the golden version. A run on a UC dataset never
+writes into the golden set. The seed file remains as the bootstrap for new workspaces. Next on the
+roadmap: use cases and scorers as owned platform data (R2, R3), access hierarchy (R4).

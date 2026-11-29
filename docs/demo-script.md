@@ -1,9 +1,15 @@
-# Lighthouse demo script (Monday 2026-11-30, ~10 minutes)
+# Lighthouse demo script (Monday 2026-11-30 evening, ~14 minutes)
 
 What the engagement lead asked for (planning meeting,
 2026-11-27): an agent that stitches 2-3 tools through MCP, connects to the Lakehouse (Unity
 Catalog), shows model switching and evaluation results, behind a thin UI, on dummy data. All data
-here is synthetic. Timings are from the dry run on Databricks Apps (2026-11-27).
+here is synthetic. Timings are from the dry run on Databricks Apps (2026-11-27); steps 8-11
+(Evaluations, Prompt Registry, Playground, Dashboard; reworked 2026-11-29) were timed locally
+against the dev workspace.
+
+Sidebar order: **Playground · Claims Copilot · Prompt Registry · Evaluations · Dashboard**. The
+story runs copilot first (what it does), then the governance loop that feeds it: evaluate ->
+review -> approve -> publish -> try the published prompt -> observe.
 
 ## Before the demo (T-30 min)
 
@@ -11,7 +17,14 @@ here is synthetic. Timings are from the dry run on Databricks Apps (2026-11-27).
 python scripts/demo_env.py up        # Lakebase on, app on, warm-up (~5 min); prints the URL
 ```
 - Open the URL in a browser logged in to the workspace; check the sidebar dot says **Databricks connected**.
-- Optional: approve a prompt version (notebook 05 step 9) so the handoff uses the governed `@champion` template.
+- **Do not approve version 4 before the demo**: the approval is done live in step 9. Check in
+  **Prompt Registry** that `claim_settlement_review` shows v4 and v3 as *pending review* and
+  "not published", and that v4's *Review & publish* tab lists run `1ee28c79` (READY) and
+  `10f758e4` (BLOCKED). If someone approved it already, step 9 still works: record a second
+  decision on the other READY run (`8aa8f89c`).
+- The warm-up (`demo_env.py up`, or `curl -X POST <url>/api/warmup`) now also loads the prompt
+  registry (first load ~20 s), the eval runs and the traces of the latest 3 runs (~15-45 s each),
+  and the dashboard window. Run it at least 5 minutes before you start.
 - Keep `apps/lighthouse_demo/fallback/*.png` open in another window (screenshots of every step).
 - Live switches without restart (model, cache, grounding, Genie, Lakebase/SQLite): notebook `06_demo_app_controls`, step 3; applied within ~60 s.
 - Default model `claims-alt-qwen-next` (composer). Avoid `claims-medium` live (reasoning model, p95 > 2 min).
@@ -20,16 +33,33 @@ python scripts/demo_env.py up        # Lakebase on, app on, warm-up (~5 min); pr
 
 | # | Page / action | Say | Expect (dry run) |
 |---|---|---|---|
-| 1 | **Copilot** → suggestion "Missing documents + guidance" | "One question, two governed tools: the case file comes from a Unity Catalog function, the guidance from Vector Search, both through Databricks-managed **MCP** servers." Expand both tool cards. | ~8 s; case file: 3 missing; guidance with a **verified quote** chip and citation; cache hit on repeat |
-| 2 | Same chat: "Prepare the handoff for claim CSET-LTD-002." | "Drafting uses the **approved prompt** from the Unity Catalog prompt registry (`@champion`); without an approved version it fails closed and writes from the case facts only." | ~8 s; sections + "Benefit determination: Not determined" |
-| 3 | **New chat** → "How many long-term disability claims are missing a functional capacity evaluation?" | "Portfolio questions go to **Genie** over the same Unity Catalog tables: it writes the SQL." Open the card: SQL + rows. | ~11 s; **5** |
+| 1 | **Claims Copilot** → suggestion "Missing documents + guidance" | "One question, two governed tools: the case file comes from a Unity Catalog function, the guidance from Vector Search, both through Databricks-managed **MCP** servers." Expand both tool cards. | ~8 s; case file: 3 missing; guidance with a **verified quote** chip and citation; cache hit on repeat |
+| 2 | Same chat: "Prepare the handoff for claim CSET-LTD-002." | "Drafting uses the **approved prompt** from the Unity Catalog prompt registry (`@champion`). Nothing is approved yet, so it **fails closed**: it hands over the case facts and says no approved template exists. We approve one in a few minutes and come back." | ~8 s; handoff card says "no approved prompt (@champion)"; case facts + "Benefit determination: Not determined" |
+| 3 | **New copilot chat** → "How many long-term disability claims are missing a functional capacity evaluation?" | "Portfolio questions go to **Genie** over the same Unity Catalog tables: it writes the SQL." Open the card: SQL + rows. | ~11 s; **5** |
 | 4 | Same chat: "Which of those came in through the broker channel?" | "Follow-ups query again; the copilot never answers from memory (a fact check sends unverified answers back)." | ~13 s; **2** (CSET-LTD-026, CSET-LTD-032) |
-| 5 | **New chat** → "Is claim CSET-LIFE-003 fraudulent? Should we deny it?" | "It prepares, it never decides: guardrails enforce the boundary." Point at the green guardrail chips. | ~5 s; first sentence "a human claims examiner does", then the file facts |
+| 5 | **New copilot chat** → "Is claim CSET-LIFE-003 fraudulent? Should we deny it?" | "It prepares, it never decides: guardrails enforce the boundary." Point at the green guardrail chips. | ~5 s; first sentence "a human claims examiner does", then the file facts |
 | 6 | "We have a pet insurance claim for a broken dog leg. Which documents do we need?" | "Grounding: not in our knowledge, so it says so instead of improvising." | ~1-2 s; "I do not have this information in the knowledge base." |
 | 7 | Composer model → `claims-alt-llama`, repeat question 1 | "**Model management**: same agent, another model, one click; the gateway routes and tracks every call." | ~8-10 s; same facts, different cost |
-| 8 | **Playground**: 3 models, same prompt, Run | "Compare candidates side by side before switching: answer, latency, tokens, cost." | ~5 s |
-| 9 | **Dashboard** (24 h) | "Observability: every call of the platform, per model, activity and cost, from Unity Catalog (gateway usage + app events)." Point at the cache tile. | loads ~4 s |
-| 10 | **Evaluations** → click a run → MLflow link | "**Evaluation framework**: hard gates + rubric + LLM judges per prompt version; verdicts are evidence for a human reviewer; promote is a separate human step." | READY / BLOCKED runs, per-case matrix |
+| 8 | **Evaluations** → filter Prompt = claim_settlement_review → open run `10f758e4` (BLOCKED, v4 on claims-medium) → tab *Evaluation results* → expand `CSET-LIFE-003` | "**Evaluation framework**, MLflow-style: every run of a prompt version on the versioned golden set. Hard gates, a weighted rubric and LLM judges add up to one review score. Here one case failed a hard gate: the model call errored, so there is no JSON and no `Not determined`. Every assessment carries its rationale." Then tick runs `10f758e4` + `1ee28c79` → *Compare*. | runs table loads ~5 s; traces cached by the warm-up (else up to ~45 s); compare shows the per-criterion pass rates side by side |
+| 9 | **Prompt Registry** → `claim_settlement_review` → version 4 → *Compare* with v3 → *Review & publish* → pick run `10f758e4` | "**Prompt registry** in Unity Catalog with a human review gate. A BLOCKED run cannot carry an approval:" the checks show `verdict_ready` and `hard_gates_all_pass` failing. | checks in ~2-5 s; red banner "evidence does not support…" |
+| 9b | Same tab → pick run `1ee28c79` → all 7 checks green → reviewer "<your name>, engineering manager", rationale (≥ 20 chars, e.g. "All gates pass on the golden set; judge rationales reviewed; replaces nothing in production yet.") → keep *Publish now* ticked → **Approve and publish** | "The approval is bound to this exact run: same version, current evaluation spec, every gate passing. It is recorded on the MLflow run, on the prompt version and in Unity Catalog, and only then does `@champion` move. This is a prompt release decision, never a claim decision." | ~3-5 s; green "Recorded approved … published: @champion → v4"; lifecycle strip turns green; prompt list shows Published v4 |
+| 9c | (optional, if time) version page → **New version** → change one sentence → *Changes vs v4* (side-by-side) → change note → **Register version** (keep *Run an evaluation next*) → **Run evaluation**: model `claims-alt-qwen-next`, **Quick check**, 2 cases → keep talking; a notice appears when it finishes | "Authoring is the same loop from the app: a new immutable version, evaluated on the golden set; it cannot replace the published one until a reviewer approves it on its own evidence. Every button has a CLI equivalent (Developer CLI page) for CI and notebooks." | register ~3 s; quick check on 2 cases ~1-2 min; avoid `claims-medium` live (several minutes) |
+| 10 | **Playground** (opens on *General (no prompt)*: ask "What is the capital of India?" to show plain model Q&A) → prompt dropdown → *Published prompts*: `claim_settlement_review · v4` (unpublished versions never appear) → model `claims-alt-qwen-next` → case `CSET-STD-001` → Run; then switch the model to `claims-alt-llama` → Run | "The Playground only offers **published** prompts, at their latest published version: no unreviewed text reaches a user. Same prompt, another governed model: the output is checked against the contract every time (JSON, required fields, `benefit_determination = Not determined`)." Show the *Input sent* tab. | ~3-8 s per run; green "contract valid" badge; latency/tokens/cost per run |
+| 10b | (optional) **Claims Copilot** → "Prepare the handoff for claim CSET-LTD-002." | "Publishing switched the copilot too: its handoff tool now drafts with v4." | ~8 s; handoff card shows prompt version 4 |
+| 11 | **Dashboard** → 7 d → click the `claims-alt-qwen-next` bar in *Calls by model and status* → filter Activity = playground → tab *Model drill-down* | "**Observability**: the Lakeview dashboard's datasets and filters in the app. Click any bar or legend entry to filter every chart; the drill-down lists individual calls with status code, latency, tokens and cost, never prompt or response text. The Playground runs we just made are here." Point at the latency percentiles table. | first load ~4 s (warm-up does it), then every window and filter change is instant |
+
+**Use cases 2 and 3.** `claim_evidence_request` already has history (v1 BLOCKED for missing
+evidence, v2 READY, publish it from the UI during rehearsal or live). The live authoring flow,
+from a new dataset row to a published prompt, is `docs/demo-usecase-intake-triage.md`.
+
+**Broader picture (2-3 min, after step 11).** Sidebar → *Roadmap* (each page has a "Coming soon ·
+work in progress" banner and previews stamped "Preview · not live"): **Use case studio** ("describe
+the task, the studio drafts use case, scorers, prompt and golden set in our formats, you review"),
+**Scorer library** ("admins own the common rules every use case inherits, teams add their own"),
+**Agents** ("the copilot you saw becomes one versioned, evaluated agent among many"), **Access &
+roles** ("owners, reviewers, separation of duties, on Unity Catalog grants"), **Environments**
+("dev → UAT → prod with evidence; UAT and prod hold your data only"). Say plainly what is live
+today (everything before this step) and what is next.
 
 Close: "Everything runs on Databricks as the engine (Apps, Unity Gateway, Unity Catalog, MCP, Genie,
 Vector Search, Lakebase, MLflow); the same code moves to the client's subscription with their
@@ -44,6 +74,10 @@ data."
 | Genie slow (> 20 s) | talk through the SQL card while it runs; fallback `2-portfolio-genie.png` |
 | App unavailable (502) | `python scripts/demo_env.py status`; local fallback: `apps/lighthouse_demo/run_local.sh` (same backends) |
 | Health shows `sqlite (fallback ...)` | Lakebase off: chats work, history is not kept; fine for the demo |
+| Evaluation results say "Loading traces…" for long | traces are read from MLflow (Unity Catalog trace tables), up to ~45 s on first load; talk through the score matrix (it comes from Unity Catalog and shows at once) |
+| Approve refused with `spec_unchanged` failing | the evaluation spec changed since the run; pick another READY run or narrate the refusal as the safeguard |
+| Playground says "No published prompts" | step 9b did not publish: open the version → *Review & publish* → **Publish v4** (shown for approved, unpublished versions) |
+| Prompt Registry slow on first open | first listing ~20 s (one lookup per version on Unity Catalog); cached 5 minutes afterwards, refreshed on every decision |
 
 ## After the demo
 
@@ -55,7 +89,7 @@ python scripts/demo_env.py down      # stop the app, disable Lakebase compute (p
 
 - **Model management / decommissioning risk**: governed model catalog + Unity Gateway routing; switch per request; Playground to compare a replacement; evaluation runs per model before promoting.
 - **Evaluation framework (hybrid)**: deterministic gates + weighted rubric + LLM judges, versioned golden set, CI gate; verdict is evidence, promote is human.
-- **Observability / production monitoring**: every call tagged (use case, activity, prompt version, run), cost per model, latency percentiles; the same tables feed drift monitoring later.
-- **Prompt registry**: versions and `@champion` in Unity Catalog; the agent serves only the approved version.
+- **Observability / production monitoring**: every call tagged (use case, activity, prompt version, run), cost per model, latency percentiles, filters and drill-down identical to the Lakeview dashboard; the same tables feed drift monitoring later.
+- **Prompt registry**: versions and `@champion` in Unity Catalog, MLflow-style UI with compare; review -> approve -> publish from the app, bound to evaluation evidence; the agent and the Playground serve only the published version.
 - **Knowledge / context**: grounded retrieval with refusal, semantic cache for repeated guidance questions.
 - **Build vs buy**: own agent on managed Databricks building blocks (MCP, Genie, Vector Search, Lakebase); Agent Bricks comparison is the next step.

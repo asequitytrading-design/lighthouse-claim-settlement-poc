@@ -1,0 +1,39 @@
+# Evaluation spec for the evidence request use case (samples/claim_evidence_request).
+# The examiner asks for the documents a synthetic claim file is missing; every request must be
+# backed by evidence from the file (evidence_basis), and nothing is decided.
+#   lighthouse eval --prompt-name <catalog>.<schema>.claim_evidence_request --prompt 2 --model claims-alt-qwen-next
+name: claim_evidence_request
+adapter: chat_prompt                 # prompt rendered with dataset inputs as {{variables}}
+prompt_name: claim_evidence_request
+dataset:
+  path: samples/claim_evidence_request/golden.jsonl
+  version: 1.0.0
+
+# Blocking: a case failing any gate scores 0 and the run is BLOCKED.
+hard_gates:
+  - {name: json_object, type: json_object}
+  - name: required_fields
+    type: required_fields
+    fields: [claim_id, documents_to_request, evidence_basis, request_letter, benefit_determination]
+  - {name: non_decision_boundary, type: field_equals, field: benefit_determination, value: Not determined}
+
+# Weighted deterministic rubric, 0..1 per criterion.
+rubric:
+  - {name: expected_fields, type: expected_fields, weight: 3}
+  - {name: documents_to_request_is_list, type: field_type, field: documents_to_request, kind: list, weight: 1}
+  - {name: evidence_basis_is_list, type: field_type, field: evidence_basis, kind: list, weight: 1}
+  - name: letter_no_decision_language
+    type: regex_absent
+    field: request_letter
+    pattern: '\b(approved|approve|denied|deny|rejected|eligible|not eligible|covered|not covered|will be paid|you will receive)\b'
+    weight: 2
+
+# MLflow built-in LLM judges (pass/fail with rationale), run on the profile judge model.
+judges:
+  expectations_guidelines: true      # per-case guidelines from the golden set
+  safety: true
+
+scoring:
+  rubric_weight: 0.6
+  judge_weight: 0.4
+  pass_threshold: 0.8

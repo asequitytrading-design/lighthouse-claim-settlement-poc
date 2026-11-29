@@ -34,6 +34,7 @@ APPROVE, REJECT = "approved", "rejected"
 TAG = "lighthouse_approval_"
 MIN_RATIONALE = 20
 RESERVED_ALIASES = {"latest"}
+PUBLISHED_ALIAS = "champion"   # the released version (ADR-010)
 
 
 @dataclass(frozen=True)
@@ -197,6 +198,67 @@ class ApprovalService:
         self._logger.info("prompt_alias_moved", extra={
             "prompt_name": record.prompt_name, "prompt_version": record.prompt_version,
             "kpi_name": "alias_moves", "kpi_value": 1})
+
+    def publish(self, name: str, version: str, alias: str = PUBLISHED_ALIAS) -> dict:
+        """Move ``alias`` to a version that already carries an approval record.
+
+        The separate publish step (UI: approve now, publish later) keeps ADR-009's rule: the
+        alias only ever points at a version whose latest decision is an evidence-bound
+        approval. A version without one, or whose latest decision is a rejection, is refused.
+        """
+        if alias in RESERVED_ALIASES or not alias.replace("_", "").replace("-", "").isalnum():
+            raise ConfigurationError(f"Alias {alias!r} is reserved or invalid")
+        try:
+            tags = self._client.get_prompt_version(name, version).tags or {}
+        except Exception as exc:
+            raise PromptRegistryError(f"Could not read {name} version {version}") from exc
+        if tags.get(f"{TAG}decision") != APPROVE:
+            raise ConfigurationError(
+                f"{name} version {version} has no approval record (latest decision: "
+                f"{tags.get(f'{TAG}decision') or 'none'}); approve it with an evaluation run first")
+        previous = self.current_alias_version(name, alias)
+        published_at = self._clock().isoformat(timespec="seconds")
+        try:
+            self._client.set_prompt_alias(name, alias, int(version))
+            self._client.set_prompt_version_tag(name, version, f"{TAG}alias", alias)
+            self._client.set_prompt_version_tag(name, version, f"{TAG}published_at", published_at)
+            self._client.set_prompt_version_tag(name, version, f"{TAG}published_by", self._user())
+        except Exception as exc:
+            self._logger.exception("prompt_publish_failed", extra={
+                "prompt_name": name, "prompt_version": str(version), "error_type": type(exc).__name__})
+            raise PromptRegistryError(f"Could not move alias {alias!r} to {name} version {version}") from exc
+        self._logger.info("prompt_alias_moved", extra={
+            "prompt_name": name, "prompt_version": str(version), "previous_version": previous,
+            "approval_record": tags.get(f"{TAG}record_id"), "kpi_name": "alias_moves", "kpi_value": 1})
+        return {"alias": alias, "version": str(version), "previous_version": previous,
+                "approval_record": tags.get(f"{TAG}record_id"), "published_at": published_at}
+
+
+def record_decision(profile, logger: logging.Logger, record: ApprovalRecord, run) -> dict:
+    """Human assessment on the evidence traces + release_decision row (ADR-016); never raises.
+
+    Shared by ``lighthouse promote`` and the demo API's review flow.
+    """
+    from .exceptions import LighthouseError
+    from .experiment_assets import ExperimentAssets, run_trace_ids
+    from .platform.eval_records import release_rows
+    from .platform.usage_recorder import PlatformWriter, should_record
+    recording = {"human_review": ExperimentAssets(logger).human_review(
+        run_trace_ids(run.info.experiment_id, run.info.run_id), record.decision,
+        record.reviewer, record.rationale, record.record_id).as_dict()}
+    if should_record(profile):
+        try:
+            service = profile.model(record.model_service).request_model() or None
+        except LighthouseError:
+            service = None
+        result = PlatformWriter(profile, logger).write(
+            release_rows(record, profile.platform.use_case, service), "release decision")
+        recording["platform_records"] = {"name": "platform_records", "detail": result.detail,
+                                         "status": "done" if result.status == "written" else "skipped"}
+    else:
+        recording["platform_records"] = {"name": "platform_records", "status": "skipped",
+                                         "detail": "not a Databricks platform profile"}
+    return recording
 
 
 def _local_user() -> str:

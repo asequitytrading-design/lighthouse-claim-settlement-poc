@@ -1,5 +1,8 @@
 """Services behind the demo API (no HTTP here): chat, playground, models, usage, evals, health.
 
+The Prompt Registry (api/registry.py) and evaluation runs (api/evaluations.py) are separate
+services injected here; the usage dashboard aggregates in api/usage_dashboard.py.
+
 Usage attribution: every chat turn runs inside tracked_run (activity `app`, use case from
 settings), every playground call inside tracked_run (activity `playground`), so the dashboard
 shows the demo's calls per model like any other application. The usage tracker is process-wide
@@ -47,7 +50,9 @@ class AppServices:
                  model_factory: Callable[[str], Any] | None = None,
                  query: Callable[[str], list[dict]] | None = None, host: str | None = None,
                  cache: Any = None, store_factory: Callable[[str], tuple] | None = None,
-                 config_ttl: float = 60.0):
+                 config_ttl: float = 60.0, registry_service: Any = None,
+                 evaluations: Any = None, cases: list[dict] | None = None, eval_jobs: Any = None,
+                 execute: Callable[[str], None] | None = None):
         self.profile, self.settings, self.store, self.logger = profile, settings, store, logger
         self.cache = cache
         self._store_factory = store_factory
@@ -64,7 +69,11 @@ class AppServices:
         self._engine = None
         self._lock = threading.Lock()                # one tracked turn at a time (see module doc)
         self._cache: dict[str, CachedQuery] = {}
+        self._refreshing: set[str] = set()
         self.host = host or (profile.gateway.base_url or "").split("/ai-gateway")[0]
+        self._registry_service, self._evaluations, self._cases = registry_service, evaluations, cases
+        self._eval_jobs = eval_jobs
+        self._execute_fn = execute
 
     # ------------------------------------------------------------ chat
     def copilot(self):
@@ -136,6 +145,356 @@ class AppServices:
                                     "latency_ms": round((time.perf_counter() - started) * 1000)})
         return results
 
+    def playground_prompt(self, model: str, prompt_name: str, case_id: str | None = None,
+                          user_input: str | None = None, variables: dict | None = None,
+                          version: str | None = None) -> dict:
+        """Run one prompt version on one model, exactly as its evaluation would send it.
+
+        ``version`` None means the published version (@champion, fails closed when unset); a
+        number is a registered version in development. The template is always resolved here,
+        never taken from the client. The output is checked with the use case's own hard gates
+        (the same gates the evaluation applies)."""
+        from ..agent import case_user_message, extract_json_object
+        from ..agents.claims_copilot.agent import price_function
+        from ..prompt_eval import chat_messages
+        from ..prompts import PromptResolver
+        from ..usage import case_scope
+        if version:
+            prompt = PromptResolver(self.registry_service.registry, prompt_name).resolve(str(version))
+            label = prompt.label
+        else:
+            label, prompt = self.registry_service.published_template(prompt_name)
+        spec = self._spec_for(prompt_name)
+        adapter = spec.adapter if spec else "chat_prompt"
+        case = self._case(prompt_name, case_id) if case_id else None
+        if adapter == "claim_settlement":
+            if case:
+                user_input = case_user_message(case["case_id"], case["product_segment"], case["claim_narrative"],
+                                               case["submitted_documents"], case["policy_or_benefit_context"])
+            if not (user_input or "").strip():
+                raise ValueError("choose a synthetic case or enter an input")
+            rendered = prompt.format(**(variables or {}))
+            messages = (list(rendered) if isinstance(rendered, list) else [{"role": "system", "content": rendered}]) + \
+                [{"role": "user", "content": user_input}]
+        else:
+            inputs = dict(case["inputs"]) if case else dict(variables or {})
+            missing = sorted(prompt.variables - set(inputs))
+            if missing:
+                raise ValueError(f"fill in the prompt variables: {', '.join(missing)}")
+            if not prompt.variables:
+                if not (user_input or "").strip() and not case:
+                    raise ValueError("choose a golden case or enter an input")
+                inputs = inputs or {"input": user_input}
+            messages = chat_messages(prompt, inputs)
+            user_input = messages[-1]["content"]
+        price = price_function(self.profile)
+        result = {"model": model, "prompt_name": prompt_name, "prompt_version": label,
+                  "published": not version, "case_id": case_id, "input": user_input,
+                  "messages": [{"role": m["role"], "chars": len(str(m.get("content", "")))} for m in messages]}
+        started = time.perf_counter()
+        with self._lock, tracked_run(self.profile, self.logger, "playground", recorder=self._recorder(),
+                                     use_case_id=self.settings.use_case), \
+                case_scope(case_id=case_id, prompt_name=prompt_name, prompt_version=label):
+            try:
+                completion = self._model(model).complete_messages(messages)
+            except LighthouseError as exc:
+                return {**result, "status": "error", "error": getattr(exc, "category", type(exc).__name__),
+                        "latency_ms": round((time.perf_counter() - started) * 1000)}
+        result.update({"status": "ok", "text": completion.text,
+                       "latency_ms": round((time.perf_counter() - started) * 1000),
+                       "input_tokens": completion.prompt_tokens, "output_tokens": completion.completion_tokens,
+                       "served_model": completion.served_model,
+                       "cost_usd": price(model, completion.prompt_tokens or 0, completion.completion_tokens or 0)})
+        try:
+            output = extract_json_object(completion.text)
+        except ValueError:
+            result["validation"] = {"json": False, "issues": ["Output is not a JSON object"]}
+        else:
+            result["output"] = output
+            result["validation"] = self._gate_check(spec, case, output)
+        self.logger.info("playground_prompt_run", extra={
+            "prompt_name": prompt_name, "prompt_version": label, "model_key": model, "case_id": case_id,
+            "latency_ms": result["latency_ms"], "kpi_name": "output_schema_valid",
+            "kpi_value": int(not result["validation"].get("issues"))})
+        return result
+
+    def _spec_for(self, prompt_name: str):
+        from ..exceptions import ConfigurationError
+        from ..rubric import load_spec
+        try:
+            return load_spec(prompt_name.rsplit(".", 1)[-1])
+        except ConfigurationError:
+            return None
+
+    def _gate_check(self, spec, case: dict | None, output: dict) -> dict:
+        """The use case's hard gates on one output (what the evaluation would block on)."""
+        from ..agent import output_issues
+        from ..rubric import evaluate_criterion
+        if spec is None:
+            return {"json": True, "gates": [], "issues": [], "claim_contract": False}
+        if spec.adapter == "claim_settlement":    # the assistant's own contract (+ claim ID and segment)
+            issues = output_issues(output, case and case["case_id"], case and case["product_segment"]) \
+                if ("benefit_determination" in output or "claim_id" in output) else []
+        else:
+            issues = []
+        gates = []
+        for criterion in spec.hard_gates:
+            score = evaluate_criterion(criterion, (case or {}).get("inputs", {}), output,
+                                       (case or {}).get("expectations", {}))
+            gates.append({"name": criterion.name, "passed": score.value >= 1.0, "detail": score.rationale})
+            if score.value < 1.0 and spec.adapter != "claim_settlement":
+                issues.append(f"{criterion.name}: {score.rationale}")
+        return {"json": True, "gates": gates, "issues": issues, "claim_contract": spec.adapter == "claim_settlement",
+                "benefit_determination": output.get("benefit_determination"), "spec": spec.name}
+
+    def _case(self, prompt_name: str, case_id: str) -> dict:
+        found = next((c for c in self.cases(prompt_name) if c["case_id"] == case_id), None)
+        if found is None:
+            raise ValueError(f"unknown case {case_id}")
+        return found
+
+    def cases(self, prompt_name: str | None = None) -> list[dict]:
+        """Cases for the Playground: the claims assistant uses the 40 synthetic claim files; any
+        other use case uses its golden set (inputs = the prompt variables)."""
+        spec = self._spec_for(prompt_name) if prompt_name else None
+        if spec is not None and spec.adapter != "claim_settlement":
+            from ..prompt_eval import case_id as record_case_id, load_records
+            records, _ = load_records(spec)
+            return [{"case_id": record_case_id(r, i), "inputs": r["inputs"], "expectations": r.get("expectations") or {},
+                     "label": next((str(v)[:70] for v in r["inputs"].values() if isinstance(v, str)), "")}
+                    for i, r in enumerate(records)]
+        return self._claim_cases()
+
+    def _claim_cases(self) -> list[dict]:
+        """Synthetic claim cases (data/synthetic_claim_cases.jsonl) for the Playground."""
+        if self._cases is None:
+            import json
+            from ..config import PROJECT_ROOT
+            path = PROJECT_ROOT / "data" / "synthetic_claim_cases.jsonl"
+            self._cases = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        return self._cases
+
+    # ------------------------------------------------------------ prompt registry and evaluations
+    @property
+    def registry_service(self):
+        if self._registry_service is None:
+            from .registry import PromptRegistryService
+            self._registry_service = PromptRegistryService(
+                self.profile, self.logger, eval_runs=lambda name, version: self.evaluations.runs_for_version(name, version))
+        return self._registry_service
+
+    @property
+    def evaluations(self):
+        if self._evaluations is None:
+            from .evaluations import EvaluationService
+            self._evaluations = EvaluationService(lambda sql, ttl=60.0: self._query(sql, ttl), self._obs,
+                                                  self._mkt, self.logger, host=self.host)
+        return self._evaluations
+
+    @property
+    def eval_jobs(self):
+        if self._eval_jobs is None:
+            from .jobs import EvalJobRunner
+            self._eval_jobs = EvalJobRunner(self.settings.profile, self.logger, on_done=self._eval_job_done)
+        return self._eval_jobs
+
+    def _eval_job_done(self, job) -> None:
+        """A run finished: drop cached eval queries and registry listings so it shows at once."""
+        for sql in [k for k in self._cache if "eval_run" in k or "eval_case_result" in k or "release_decision" in k]:
+            self._cache.pop(sql, None)
+        if self._registry_service is not None:
+            self._registry_service.invalidate()
+
+    def eval_options(self, prompt_name: str | None = None) -> dict:
+        """What the Run evaluation dialog offers: models, judge, the spec and its golden set."""
+        from ..config import PROJECT_ROOT
+        from ..rubric import load_spec
+        from ..exceptions import ConfigurationError
+        name = prompt_name or self.profile.prompt_name or ""
+        short = name.rsplit(".", 1)[-1]
+        spec_info: dict = {"name": short, "available": False}
+        try:
+            spec = load_spec(short)
+            cases = None
+            if spec.dataset_path and spec.dataset_path.exists():
+                cases = sum(1 for line in spec.dataset_path.read_text(encoding="utf-8").splitlines() if line.strip())
+            spec_info = {"name": spec.name, "available": True, "scorer_version": spec.scorer_version,
+                         "dataset": str(spec.dataset_path.relative_to(PROJECT_ROOT)) if spec.dataset_path else f"mlflow:{spec.dataset_name}",
+                         "dataset_version": getattr(spec, "dataset_version", None), "cases": cases,
+                         "hard_gates": [c.name for c in spec.hard_gates], "rubric": [c.name for c in spec.rubric],
+                         "judges": spec.judge_kinds(), "pass_threshold": spec.scoring.pass_threshold}
+        except ConfigurationError as exc:
+            spec_info["reason"] = f"no evaluation spec config/evals/{short}.yaml ({exc})"
+        models = self.models()
+        default = self.profile.default_app_model
+        if default in self.profile.models and default not in {m["key"] for m in models}:
+            models.insert(0, {"key": default, "model_service": self.profile.models[default].request_model() or default,
+                              "status": "profile default", "default": False})
+        datasets = []
+        if spec_info.get("available"):
+            datasets = [d for d in self.datasets_service.list([spec_info["name"]]) if not d.get("golden")]
+            spec_info["golden"] = self.datasets_service.golden_status(spec_info["name"])
+        return {"prompt_name": name, "spec": spec_info, "models": models, "default_model": default,
+                "judge_model": self.profile.default_judge_model, "profile": self.settings.profile,
+                "datasets": datasets}
+
+    @property
+    def datasets_service(self):
+        if getattr(self, "_datasets_service", None) is None:
+            from .datasets import DatasetService
+            catalog, schema = (self.profile.prompt_name or "workspace.lighthouse.x").split(".")[:2]
+            self._datasets_service = DatasetService(
+                catalog, schema, self.logger, lambda sql: self._query(sql, 5), self._experiment_id,
+                execute=self._execute, change_table=f"{self._mkt()}.eval_dataset_change")
+        return self._datasets_service
+
+    def _experiment_id(self) -> str:
+        import mlflow
+        name = self.profile.experiment
+        found = mlflow.get_experiment_by_name(name)
+        return found.experiment_id if found else mlflow.create_experiment(name)
+
+    def datasets(self) -> list[dict]:
+        """Every dataset an evaluation can use: each use case's golden set + UC datasets."""
+        cases = [u for u in self.use_cases() if not u.get("error")]
+        uc_sets = self.datasets_service.list([u["name"] for u in cases])
+        adopted = {d["use_case"] for d in uc_sets if d.get("golden") and d.get("adopted")}
+        seeds = [{"name": f"golden:{u['name']}", "short_name": f"{u['name']} seed file", "use_case": u["name"],
+                  "source": "golden_set", "records": u["dataset"]["cases"], "version": u["dataset"]["version"],
+                  "path": u["dataset"]["source"]} for u in cases if u["name"] not in adopted]
+        return seeds + uc_sets
+
+    def adopt_golden(self, use_case_name: str, user: str | None = None) -> dict:
+        use_case = self._use_case(use_case_name)
+        seed = self.dataset(use_case_name)
+        return self.datasets_service.adopt_golden(use_case_name, seed["records"], use_case["dataset"]["source"],
+                                                  use_case["dataset"]["input_variables"], user)
+
+    def default_dataset(self, use_case_name: str) -> str | None:
+        """The run's dataset when none is chosen: the owned golden set once adopted, else the seed file."""
+        status = self.datasets_service.golden_status(use_case_name)
+        return status["name"] if status["adopted"] else None
+
+    def dataset_records(self, name: str) -> dict:
+        if name.startswith("golden:"):
+            return self.dataset(name[len("golden:"):])
+        records = self.datasets_service.records(name)
+        from ..prompt_eval import case_id as record_case_id
+        log = self.datasets_service.change_log(name)
+        current = f"v{int(log[-1]['dataset_version'])}" if log else "unversioned"
+        return {"spec": None, "label": f"mlflow:{name}", "version": current,
+                "records": [{"case_id": record_case_id(r, i), **r} for i, r in enumerate(records)]}
+
+    def dataset_version_label(self, dataset: str | None, version: str | None) -> str | None:
+        """digest:<8> recorded on a run -> "v3" when the change log knows that digest."""
+        if not (dataset and version and str(version).startswith("digest:") and str(dataset).startswith("mlflow:")):
+            return None
+        from ..platform.sql import literal
+        try:
+            rows = self._query(f"""SELECT dataset_version FROM {self._mkt()}.eval_dataset_change
+                WHERE dataset_name = {literal(dataset[len("mlflow:"):])} AND content_digest = {literal(version[len("digest:"):])}
+                ORDER BY dataset_version DESC LIMIT 1""", ttl=60)
+        except Exception:
+            return None
+        return f"v{int(rows[0]['dataset_version'])}" if rows else None
+
+    def _use_case(self, name: str) -> dict:
+        found = next((u for u in self.use_cases() if u["name"] == name and not u.get("error")), None)
+        if found is None:
+            raise ValueError(f"unknown use case {name}")
+        return found
+
+    def eval_check(self, prompt_name: str, version: str | None, dataset: str | None) -> dict:
+        """Before a run: does the dataset (golden set or UC dataset) fit this prompt version?"""
+        from ..prompts import PromptResolver
+        from .datasets import compatibility
+        use_case = self._use_case(prompt_name.rsplit(".", 1)[-1])
+        prompt = PromptResolver(self.registry_service.registry, prompt_name).resolve(str(version)) if version else None
+        variables = sorted(prompt.variables) if prompt is not None else use_case["dataset"]["input_variables"]
+        if use_case["adapter"] == "claim_settlement":      # the assistant builds its own user message
+            variables = use_case["dataset"]["input_variables"]
+        dataset = dataset or self.default_dataset(use_case["name"])
+        records = (self.dataset(use_case["name"])["records"] if not dataset
+                   else self.datasets_service.records(dataset))
+        result = compatibility(variables, records, use_case["output_fields"])
+        if prompt is not None and use_case["adapter"] == "chat_prompt" and not prompt.variables:
+            result["warnings"].append("this prompt version has no {{variables}}: each record's inputs are sent as JSON in the user message")
+        return {**result, "dataset": dataset or f"golden:{use_case['name']}", "version": version}
+
+    def use_cases(self) -> list[dict]:
+        """Evaluation specs (config/evals/*.yaml) as use cases: how each is scored and its golden
+        set, plus whether a prompt is registered for it. Specs are reviewed config, read-only here."""
+        from ..cli import qualify_prompt_name
+        from ..config import PROJECT_ROOT
+        from ..exceptions import ConfigurationError
+        from ..prompt_eval import load_records
+        from ..rubric import SPEC_DIR, load_spec
+        registered = {p["name"]: p for p in self.registry_service.list_prompts()}
+        out = []
+        for path in sorted(SPEC_DIR.glob("*.yaml")):
+            try:
+                spec = load_spec(path.stem)
+            except ConfigurationError as exc:
+                out.append({"name": path.stem, "error": str(exc)})
+                continue
+            try:
+                records, label = load_records(spec)
+            except ConfigurationError as exc:
+                records, label = [], f"unavailable ({exc})"
+            name = qualify_prompt_name(self.profile.prompt_name, spec.prompt_name)
+            input_keys = sorted({k for r in records for k in r.get("inputs", {})})
+            output_fields = next((list(c.options.get("fields", [])) for c in spec.hard_gates if c.type == "required_fields"), [])
+            prompt = registered.get(name)
+            out.append({
+                "name": spec.name, "adapter": spec.adapter, "prompt_name": name, "scorer_version": spec.scorer_version,
+                "source": str(path.relative_to(PROJECT_ROOT)),
+                "prompt": {"registered": bool(prompt), "versions": prompt.get("versions") if prompt else 0,
+                           "published_version": prompt.get("published_version") if prompt else None},
+                "golden": self.datasets_service.golden_status(spec.name),
+                "dataset": {"label": label, "version": spec.dataset_version, "cases": len(records),
+                            "source": str(spec.dataset_path.relative_to(PROJECT_ROOT)) if spec.dataset_path else f"mlflow:{spec.dataset_name}",
+                            "input_variables": input_keys,
+                            "expectation_keys": sorted({k for r in records for k in (r.get("expectations") or {})})},
+                "output_fields": output_fields,
+                "hard_gates": [{"name": c.name, "type": c.type, **c.options} for c in spec.hard_gates],
+                "rubric": [{"name": c.name, "type": c.type, "weight": c.weight, **c.options} for c in spec.rubric],
+                "judges": {k: v for k, v in spec.judges.items() if v},
+                "scoring": {"rubric_weight": spec.scoring.rubric_weight, "judge_weight": spec.scoring.judge_weight,
+                            "pass_threshold": spec.scoring.pass_threshold}})
+        return out
+
+    def dataset(self, spec_name: str) -> dict:
+        """One golden set's records (synthetic data only)."""
+        from ..prompt_eval import case_id as record_case_id, load_records
+        from ..rubric import load_spec
+        spec = load_spec(spec_name)
+        records, label = load_records(spec)
+        return {"spec": spec.name, "label": label, "version": spec.dataset_version,
+                "records": [{"case_id": record_case_id(r, i), "inputs": r.get("inputs", {}),
+                             "expectations": r.get("expectations") or {}, "tags": r.get("tags") or {}}
+                            for i, r in enumerate(records)]}
+
+    def cli_context(self) -> dict:
+        """Values the Developer CLI page fills into its commands (no secrets)."""
+        from ..platform.runtime import platform_names
+        try:
+            names = platform_names(self.profile)
+            prefix, catalog = names.prefix, names.catalog
+        except Exception:
+            prefix, catalog = None, None
+        name = self.profile.prompt_name or ""
+        return {"profile": self.settings.profile, "prompt_name": name, "prompt_short": name.rsplit(".", 1)[-1],
+                "schema": name.split(".")[1] if name.count(".") == 2 else None, "catalog": catalog,
+                "platform_prefix": prefix, "default_model": self.profile.default_app_model,
+                "judge_model": self.profile.default_judge_model, "use_case": self.settings.use_case}
+
+    def prompt_published(self) -> None:
+        """A version was published from the UI: rebuild the copilot on its next turn so the
+        handoff tool loads the new @champion now, not after its cache expires."""
+        with self._lock:
+            self._copilot = None
+        self.logger.info("copilot_reset_after_publish")
+
     def _recorder(self) -> UsageRecorder:
         return BackgroundRecorder(self.profile, self.logger)
 
@@ -171,6 +530,42 @@ class AppServices:
         rows = self._query_fn(sql) if self._query_fn else self._warehouse(sql)
         self._cache[sql] = CachedQuery(time.monotonic() + ttl, rows)
         return rows
+
+    def _query_swr(self, sql: str, ttl: float = 60.0) -> list[dict]:
+        """Stale-while-revalidate: after the first load, answer from the cache at once and,
+        once it is older than ttl, refresh it in the background (one refresh at a time)."""
+        cached = self._cache.get(sql)
+        if cached is None:
+            return self._query(sql, ttl)
+        if cached.expires <= time.monotonic() and sql not in self._refreshing:
+            self._refreshing.add(sql)
+
+            def refresh():
+                try:
+                    rows = self._query_fn(sql) if self._query_fn else self._warehouse(sql)
+                    self._cache[sql] = CachedQuery(time.monotonic() + ttl, rows)
+                except Exception as exc:     # keep serving the previous rows
+                    self.logger.warning("background_refresh_failed", extra={"error_type": type(exc).__name__})
+                finally:
+                    self._refreshing.discard(sql)
+            threading.Thread(target=refresh, name="swr-refresh", daemon=True).start()
+        return cached.rows
+
+    def _execute(self, sql: str) -> None:
+        """A write statement on the SQL warehouse (change log rows); drops cached reads."""
+        from sqlalchemy import text
+        if self._execute_fn is not None:
+            self._execute_fn(sql)
+        elif self._query_fn is not None:     # injected reads (tests, offline): never write to a real warehouse
+            from ..exceptions import ConfigurationError
+            raise ConfigurationError("no SQL writer configured")
+        else:
+            from ..platform.runtime import platform_names, warehouse_engine
+            if self._engine is None:
+                self._engine = warehouse_engine(self.profile, platform_names(self.profile), self.logger)
+            with self._engine.connect() as connection:
+                connection.execute(text(sql.replace(":", "\\:")))
+        self._cache.clear()
 
     def _warehouse(self, sql: str) -> list[dict]:
         from sqlalchemy import text
@@ -217,28 +612,55 @@ class AppServices:
                    output_tokens, round(total_cost_usd, 6) AS cost_usd, run_id, case_id
             FROM {self._obs()}.v_model_call_cost ORDER BY event_time DESC LIMIT {limit}""", ttl=15)
 
-    def eval_runs(self, limit: int = 20) -> list[dict]:
-        rows = self._query(f"""
-            SELECT run_id, experiment_id, prompt_name, prompt_version, model_key, judge_model_key,
-                   dataset_name, cases, combined_score, verdict, started_at, finished_at
-            FROM {self._obs()}.eval_run ORDER BY finished_at DESC LIMIT {max(1, min(int(limit), 200))}""")
-        return [{**r, "mlflow_url": self._mlflow_url(r)} for r in rows]
+    def eval_runs(self, limit: int = 50) -> list[dict]:
+        return self.evaluations.runs(limit)
 
     def eval_run(self, run_id: str) -> dict:
-        run_id = _safe(run_id)
-        runs = self._query(f"SELECT * FROM {self._obs()}.eval_run WHERE run_id = '{run_id}'")
-        cases = self._query(f"""
-            SELECT case_id, criterion, kind, value, score, passed, trace_id
-            FROM {self._obs()}.eval_case_result WHERE run_id = '{run_id}'
-            ORDER BY case_id, kind, criterion""")
-        if not runs:
-            return {}
-        return {"run": {**runs[0], "mlflow_url": self._mlflow_url(runs[0])}, "cases": cases}
+        found = self.evaluations.run(run_id)
+        if found:
+            run = found["run"]
+            run["dataset_version_label"] = self.dataset_version_label(run.get("dataset_name"), run.get("dataset_version"))
+        return found
 
-    def _mlflow_url(self, row: dict) -> str | None:
-        if not (self.host and row.get("experiment_id")):
-            return None
-        return f"{self.host}/ml/experiments/{row['experiment_id']}/runs/{row['run_id']}"
+    def _mkt(self) -> str:
+        from ..platform.runtime import platform_names
+        names = platform_names(self.profile)
+        return f"{names.catalog}.{names.marketplace}"
+
+    def dashboard(self, page: str = "overview", days: int | None = 7, start: str | None = None,
+                  end: str | None = None, filters: dict[str, list[str]] | None = None) -> dict:
+        """The Lakeview dashboard's pages over v_model_call_cost (api/usage_dashboard.py)."""
+        from datetime import date, timedelta
+
+        from . import usage_dashboard as ud
+        if page not in ("overview", "drilldown"):
+            raise ValueError("page must be overview or drilldown")
+        try:
+            start_d = date.fromisoformat(start) if start else None
+            end_d = date.fromisoformat(end) if end else None
+        except ValueError as exc:
+            raise ValueError("start/end must be YYYY-MM-DD") from exc
+        days = None if (start_d or end_d) else max(1, min(int(days or 7), 90))
+        for values in (filters or {}).values():
+            for value in values:
+                _safe_value(value)
+        view = f"{self._obs()}.v_model_call_cost"
+        if start_d and start_d < date.today() - timedelta(days=ud.CACHED_DAYS):
+            rows = self._query(ud.calls_sql(view, None, start_d, end_d), ttl=60)   # older than the cache
+        else:   # one cached 90-day window; the time window is cut in Python (no warehouse round trip)
+            rows = ud.in_window(self._query_swr(ud.calls_sql(view, ud.CACHED_DAYS), ttl=60), days, start_d, end_d)
+        body = ud.build(rows, filters or {}, page)
+        if page == "overview":
+            try:
+                body["rate_card"] = self._query_swr(f"""
+                    SELECT model_key, effective_from, effective_to, currency, input_usd_per_1m_tokens,
+                           output_usd_per_1m_tokens, price_source
+                    FROM {self._mkt()}.v_model_price ORDER BY model_key, effective_from""", ttl=300)
+            except Exception as exc:                 # the rate card is context, not the page
+                body["rate_card"] = []
+                self.logger.warning("rate_card_unavailable", extra={"error_type": type(exc).__name__})
+        return {**body, "window": {"days": days, "start": start, "end": end},
+                "dashboard_url": self.settings.dashboard_url}
 
     # ------------------------------------------------------------ live settings (notebook 06)
     def refresh_config(self, force: bool = False, background: bool = False) -> None:
@@ -304,6 +726,16 @@ class AppServices:
             if "ask_portfolio" in tools:
                 step("genie", lambda: tools["ask_portfolio"].run({"question": "How many claims are there?"}).summary)
         step("warehouse", lambda: f"{len(self.usage_recent(5))} recent calls")
+        step("prompt_registry", lambda: [f"{p['short_name']}: {p.get('versions')} versions, published "
+                                         f"{p.get('published_version') or 'none'}"
+                                         for p in self.registry_service.list_prompts()])
+
+        def evals():
+            runs = self.eval_runs(10)
+            self.evaluations.prefetch([r["run_id"] for r in runs[:3]])   # trace search is slow
+            return f"{len(runs)} runs; traces of the latest 3 loading"
+        step("evaluations", evals)
+        step("dashboard", lambda: f"{self.dashboard(days=7)['rows_in_window']} calls in 7 days")
         return {"steps": steps, "ready": all(s["status"] == "ok" for s in steps.values())}
 
     # ------------------------------------------------------------ semantic cache (guidance only)
@@ -330,6 +762,15 @@ class AppServices:
         checks["live_settings"] = {**self.config.as_dict(), "app_name": self.settings.app_name,
                                    "status": self.config_status}
         return checks
+
+
+def _safe_value(value: str) -> str:
+    """Filter values (model keys, use cases, activities...): never reach SQL, but keep them
+    to the identifier alphabet anyway."""
+    cleaned = "".join(ch for ch in str(value) if ch.isalnum() or ch in "_-.:/ ")
+    if cleaned != str(value) or len(cleaned) > 200:
+        raise ValueError("invalid filter value")
+    return cleaned
 
 
 def _safe(value: str) -> str:

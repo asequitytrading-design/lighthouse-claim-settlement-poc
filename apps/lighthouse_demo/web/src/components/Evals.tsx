@@ -1,74 +1,331 @@
-import { useEffect, useState } from "react";
-import { Check, ExternalLink, Loader2, X } from "lucide-react";
-import { api } from "../api";
+import type React from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { ArrowLeft, Check, ChevronDown, ChevronRight, ExternalLink, FlaskConical, GitCompare, Loader2, X } from "lucide-react";
+import { api, errorText, fmt } from "../api";
 import Page, { Card } from "./Page";
+import { Badge, Bar, btn, Empty, JsonView, KeyValues, MultiSelect, Tabs, verdictTone } from "./ui";
+import { JobCard, useJobs } from "./EvalJobs";
+import { DatasetView, UseCasesView } from "./UseCases";
 
-function verdictStyle(v: string) {
-  if (v?.startsWith("READY")) return "bg-ok/10 text-ok";
-  if (v === "BLOCKED") return "bg-bad/10 text-bad";
-  return "bg-warn/10 text-warn";
+const short = (name?: string) => (name ?? "").split(".").pop() ?? "";
+const ver = (v: any) => (/^\d+$/.test(String(v)) ? `v${v}` : String(v ?? "–"));
+
+// MLflow-style evaluation runs: runs table -> run (overview, evaluation results, review) and compare.
+export default function Evals({ route, onRoute, onReview, onOpenPrompt }: {
+  route: string[]; onRoute: (parts: string[]) => void; onReview: (promptName: string, version: string, runId: string) => void;
+  onOpenPrompt: (name?: string) => void;
+}) {
+  const [first, second] = route;
+  if (first === "compare" && second) return <Compare ids={second.split(",")} onBack={() => onRoute([])} onOpen={(id) => onRoute([id])} />;
+  if (first === "usecases" || first === "datasets") return <SectionTabs tab={first} onRoute={onRoute}>
+    {first === "usecases"
+      ? <UseCasesView onOpenPrompt={(n) => onOpenPrompt(n)} onOpenDataset={(s) => onRoute(["datasets", encodeURIComponent(s)])} onNewPrompt={() => onOpenPrompt()} />
+      : <DatasetsTab spec={second} onRoute={onRoute} />}
+  </SectionTabs>;
+  if (first) return <RunView runId={first} onBack={() => onRoute([])} onReview={onReview} />;
+  return <RunsList onOpen={(id) => onRoute([id])} onCompare={(ids) => onRoute(["compare", ids.join(",")])} onRoute={onRoute} />;
 }
 
-export default function Evals() {
-  const [runs, setRuns] = useState<any[]>([]);
-  const [selected, setSelected] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+function SectionNav({ tab, onRoute }: { tab: "runs" | "usecases" | "datasets"; onRoute: (p: string[]) => void }) {
+  return <Tabs value={tab} onChange={(t) => onRoute(t === "runs" ? [] : [t])}
+               tabs={[{ id: "runs", label: "Runs" }, { id: "usecases", label: "Use cases & scoring" }, { id: "datasets", label: "Datasets (golden sets)" }]} />;
+}
+
+function SectionTabs({ tab, onRoute, children }: { tab: "usecases" | "datasets"; onRoute: (p: string[]) => void; children: React.ReactNode }) {
+  return (
+    <Page title="Evaluations" subtitle="Runs, the scoring each use case is held to, and the golden sets it is evaluated on.">
+      <SectionNav tab={tab} onRoute={onRoute} />
+      {children}
+    </Page>
+  );
+}
+
+function DatasetsTab({ spec, onRoute }: { spec?: string; onRoute: (p: string[]) => void }) {
+  const { openDialog } = useJobs();
+  return <DatasetView selected={spec ? decodeURIComponent(spec) : undefined} onPick={(n) => onRoute(n ? ["datasets", encodeURIComponent(n)] : ["datasets"])}
+                      onRunEval={async (promptName, dataset) => {
+                        const { versions } = await api.promptVersions(promptName);
+                        openDialog({ promptName, version: versions[0]?.version ?? "1", versions: versions.map((v) => v.version), dataset: dataset || undefined });
+                      }} />;
+}
+
+function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void; onCompare: (ids: string[]) => void; onRoute: (p: string[]) => void }) {
+  const [runs, setRuns] = useState<any[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    api.evalRuns().then(setRuns).catch((e) => setError(String(e.message ?? e))).finally(() => setLoading(false));
-  }, []);
-
-  async function open(runId: string) {
-    setSelected({ loading: true, runId });
-    try { setSelected(await api.evalRun(runId)); } catch (e: any) { setError(String(e.message ?? e)); setSelected(null); }
+  const [filters, setFilters] = useState<Record<string, string[]>>({ prompt: [], version: [], model: [], verdict: [] });
+  const [picked, setPicked] = useState<string[]>([]);
+  const { jobs, openDialog } = useJobs();
+  const doneCount = jobs.filter((j) => j.done).length;
+  useEffect(() => { api.evalRuns().then(setRuns).catch((e) => { setRuns([]); setError(errorText(e)); }); }, [doneCount]);
+  const [starting, setStarting] = useState(false);
+  async function runEval() {
+    setStarting(true);
+    try {
+      const prompts = await api.prompts();
+      const prompt = prompts.find((p) => p.configured) ?? prompts[0];
+      const { versions } = await api.promptVersions(prompt.name);
+      openDialog({ promptName: prompt.name, version: versions[0]?.version ?? "1", versions: versions.map((v) => v.version) });
+    } catch (e) { setError(errorText(e)); }
+    finally { setStarting(false); }
   }
+  const recentJobs = jobs.filter((j) => !j.done || (Date.now() / 1000 - j.created_at < 3600)).slice(0, 4);
 
-  const cases = selected?.cases ?? [];
-  const caseIds: string[] = Array.from(new Set(cases.map((c: any) => c.case_id)));
-  const criteria: string[] = Array.from(new Set(cases.map((c: any) => `${c.kind}:${c.criterion}`)));
+  const options = useMemo(() => {
+    const uniq = (f: (r: any) => string) => Array.from(new Set((runs ?? []).map(f).filter(Boolean))).sort();
+    return { prompt: uniq((r) => short(r.prompt_name)), version: uniq((r) => ver(r.prompt_version)), model: uniq((r) => r.model_key), verdict: uniq((r) => r.verdict) };
+  }, [runs]);
+  const shown = (runs ?? []).filter((r) =>
+    (!filters.prompt.length || filters.prompt.includes(short(r.prompt_name))) && (!filters.version.length || filters.version.includes(ver(r.prompt_version))) &&
+    (!filters.model.length || filters.model.includes(r.model_key)) && (!filters.verdict.length || filters.verdict.includes(r.verdict)));
+  const toggle = (id: string) => setPicked((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p.slice(-3), id]);
 
   return (
-    <Page title="Evaluations" subtitle="Prompt evaluation runs (hard gates, rubric, LLM judges) recorded in Unity Catalog; full evidence in MLflow. Verdicts are evidence for a human reviewer, never an approval.">
+    <Page title="Evaluations" subtitle="Every lighthouse eval run: hard gates, weighted rubric and LLM judges combined into one review score (Unity Catalog summary, MLflow evidence). A verdict is evidence for a human reviewer, never an approval.">
+      <SectionNav tab="runs" onRoute={onRoute} />
       {error && <div className="text-sm text-bad mb-4">{error}</div>}
-      <Card className="overflow-hidden">
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <MultiSelect label="Prompt" options={options.prompt} value={filters.prompt} onChange={(v) => setFilters({ ...filters, prompt: v })} />
+        <MultiSelect label="Version" options={options.version} value={filters.version} onChange={(v) => setFilters({ ...filters, version: v })} />
+        <MultiSelect label="Model" options={options.model} value={filters.model} onChange={(v) => setFilters({ ...filters, model: v })} />
+        <MultiSelect label="Verdict" options={options.verdict} value={filters.verdict} onChange={(v) => setFilters({ ...filters, verdict: v })} />
+        <div className="flex-1" />
+        <button onClick={runEval} disabled={starting} className={btn.primary}>{starting ? <Loader2 size={15} className="animate-spin" /> : <FlaskConical size={15} />} Run evaluation</button>
+        <button onClick={() => onCompare(picked)} disabled={picked.length < 2}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm hover:bg-sunken disabled:opacity-40">
+          <GitCompare size={14} /> Compare {picked.length >= 2 ? picked.length : ""} runs
+        </button>
+      </div>
+      {recentJobs.length > 0 && (
+        <div className="mb-3 space-y-2">
+          <div className="text-xs text-muted">Evaluations started from the app (this session)</div>
+          {recentJobs.map((j) => <JobCard key={j.job_id} job={j} />)}
+        </div>
+      )}
+      <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Finished", "Prompt", "Model", "Judge", "Cases", "Combined", "Verdict", ""].map((h) => <th key={h} className="text-left font-medium px-4 py-2">{h}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["", "Finished", "Prompt", "Version", "Model", "Judge", "Dataset", "Cases", "Combined", "Verdict", "Review", ""].map((h, i) => <th key={i} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
           <tbody>
-            {loading && <tr><td className="px-4 py-3 text-muted" colSpan={8}><Loader2 size={14} className="inline animate-spin mr-2" />Loading…</td></tr>}
-            {runs.map((r) => (
-              <tr key={r.run_id} onClick={() => open(r.run_id)} className={`border-t border-line cursor-pointer hover:bg-sunken ${selected?.run?.run_id === r.run_id ? "bg-sunken" : ""}`}>
-                <td className="px-4 py-2 text-muted">{String(r.finished_at).slice(0, 16).replace("T", " ")}</td>
-                <td className="px-4 py-2">{/^\d+$/.test(String(r.prompt_version)) ? `v${r.prompt_version}` : r.prompt_version}</td><td className="px-4 py-2">{r.model_key}</td><td className="px-4 py-2 text-muted">{r.judge_model_key ?? "–"}</td>
-                <td className="px-4 py-2">{r.cases}</td><td className="px-4 py-2">{(Number(r.combined_score) * 100).toFixed(1)}%</td>
-                <td className="px-4 py-2"><span className={`text-[11px] px-1.5 py-0.5 rounded-md ${verdictStyle(r.verdict)}`}>{r.verdict}</span></td>
-                <td className="px-4 py-2">{r.mlflow_url && <a href={r.mlflow_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-accent inline-flex items-center gap-1 text-xs">MLflow <ExternalLink size={12} /></a>}</td>
+            {runs == null && <tr><td className="px-4 py-3 text-muted" colSpan={12}><Loader2 size={14} className="inline animate-spin mr-2" />Loading…</td></tr>}
+            {shown.map((r) => (
+              <tr key={r.run_id} onClick={() => onOpen(r.run_id)} className="border-t border-line cursor-pointer hover:bg-sunken">
+                <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={picked.includes(r.run_id)} onChange={() => toggle(r.run_id)} /></td>
+                <td className="px-3 py-2 text-muted whitespace-nowrap">{fmt.when(r.finished_at)}</td>
+                <td className="px-3 py-2">{short(r.prompt_name)}</td><td className="px-3 py-2">{ver(r.prompt_version)}</td>
+                <td className="px-3 py-2">{r.model_key}</td><td className="px-3 py-2 text-muted">{r.judge_model_key ?? "–"}</td>
+                <td className="px-3 py-2 text-muted text-xs">{String(r.dataset_name ?? "").split(/[./:]/).pop() || "–"}<div>{r.dataset_version ?? ""}</div></td><td className="px-3 py-2">{r.cases}</td>
+                <td className="px-3 py-2 w-28"><div>{fmt.pct(r.combined_score)}</div><Bar value={r.combined_score} tone={verdictTone(r.verdict)} /></td>
+                <td className="px-3 py-2"><Badge tone={verdictTone(r.verdict)}>{r.verdict}</Badge></td>
+                <td className="px-3 py-2">{r.review ? <Badge tone={r.review.decision === "approved" ? "ok" : "bad"} title={`${r.review.reviewer} · ${r.review.decided_at}`}>{r.review.decision}</Badge> : <span className="text-xs text-muted">–</span>}</td>
+                <td className="px-3 py-2">{r.mlflow_url && <a href={r.mlflow_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-accent inline-flex items-center gap-1 text-xs">MLflow <ExternalLink size={12} /></a>}</td>
               </tr>
             ))}
+            {runs && shown.length === 0 && <tr><td colSpan={12}><Empty>No runs match the filters.</Empty></td></tr>}
           </tbody>
         </table>
       </Card>
-      {selected && (
-        <Card className="mt-4 p-4 overflow-x-auto">
-          {selected.loading ? <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading run…</div> : (
-            <>
-              <div className="text-sm font-medium mb-3">Per case and criterion · run {selected.run.run_id.slice(0, 8)}</div>
-              <table className="text-xs">
-                <thead><tr><th className="text-left pr-4 pb-2 text-muted font-medium">Case</th>{criteria.map((c) => <th key={c} className="px-2 pb-2 text-muted font-medium whitespace-nowrap [writing-mode:vertical-rl] rotate-180 text-left">{c.split(":")[1]}</th>)}</tr></thead>
-                <tbody>{caseIds.map((id) => (
-                  <tr key={id} className="border-t border-line">
-                    <td className="pr-4 py-1.5 font-medium whitespace-nowrap">{id}</td>
-                    {criteria.map((c) => {
-                      const cell = cases.find((x: any) => x.case_id === id && `${x.kind}:${x.criterion}` === c);
-                      return <td key={c} className="px-2 py-1.5 text-center" title={cell ? `${c} ${cell.score ?? cell.value}` : ""}>
-                        {cell == null ? "" : cell.passed == null ? <span className="text-muted">–</span> : cell.passed ? <Check size={14} className="text-ok inline" /> : <X size={14} className="text-bad inline" />}
-                      </td>;
-                    })}
-                  </tr>))}
-                </tbody>
-              </table>
-            </>
+    </Page>
+  );
+}
+
+function RunView({ runId, onBack, onReview }: { runId: string; onBack: () => void; onReview: (n: string, v: string, r: string) => void }) {
+  const [data, setData] = useState<any>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<"overview" | "results" | "review">("results");
+  useEffect(() => { setData(null); api.evalRun(runId).then(setData).catch((e) => setError(errorText(e))); }, [runId]);
+  const run = data?.run;
+  const metrics = data?.mlflow?.metrics ?? {};
+
+  return (
+    <Page title={data?.mlflow?.run_name ?? `Run ${runId.slice(0, 8)}`} subtitle={run ? `${run.prompt_name} · version ${run.prompt_version} · ${run.model_key}` : runId}
+          actions={<div className="flex items-center gap-3">
+            {run?.mlflow_url && <a href={run.mlflow_url} target="_blank" rel="noreferrer" className="text-sm text-accent inline-flex items-center gap-1">Open in MLflow <ExternalLink size={13} /></a>}
+            <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft size={15} /> All runs</button></div>}>
+      {error && <div className="text-sm text-bad mb-4">{error}</div>}
+      {!data && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading run…</div>}
+      {run && (
+        <>
+          <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mb-4">
+            <Card className="p-3 md:col-span-2"><div className="text-xs text-muted">Verdict</div><div className="mt-1"><Badge tone={verdictTone(run.verdict)}>{run.verdict}</Badge></div>
+              <div className="text-xs text-muted mt-1">{run.review ? `${run.review.decision} by ${run.review.reviewer}` : "no review decision yet"}</div></Card>
+            {[["Combined", run.combined_score], ["Hard gates", metrics["lighthouse/hard_gate_pass_rate"]], ["Rubric", metrics["lighthouse/rubric_score"]], ["Judges", metrics["lighthouse/judge_score"]]].map(([l, v]) => (
+              <Card key={String(l)} className="p-3"><div className="text-xs text-muted">{l}</div><div className="text-xl font-semibold mt-0.5">{fmt.pct(v as number)}</div><Bar value={v as number} /></Card>
+            ))}
+          </div>
+          <Tabs value={tab} onChange={setTab} tabs={[{ id: "results", label: `Evaluation results (${run.cases ?? data.per_case.length})` }, { id: "overview", label: "Overview" }, { id: "review", label: "Review" }]} />
+          {tab === "results" && <Results runId={runId} perCase={data.per_case} criteria={data.criteria} />}
+          {tab === "overview" && (
+            <div className="grid md:grid-cols-2 gap-4">
+              <Card className="p-4">
+                <div className="text-sm font-medium mb-3">Pass rate per criterion</div>
+                <div className="space-y-2">{data.criteria.map((c: any) => (
+                  <div key={`${c.kind}:${c.criterion}`} className="text-sm">
+                    <div className="flex justify-between"><span><Badge>{c.kind}</Badge> {c.criterion}</span><span>{fmt.pct(c.pass_rate ?? c.mean_score)}</span></div>
+                    <Bar value={c.pass_rate ?? c.mean_score} tone={(c.pass_rate ?? 1) >= 1 ? "ok" : c.kind === "gate" ? "bad" : "warn"} />
+                  </div>))}
+                  {data.criteria.length === 0 && <div className="text-sm text-muted">No per-criterion rows recorded.</div>}
+                </div>
+              </Card>
+              <Card className="p-4 space-y-4">
+                <div><div className="text-sm font-medium mb-2">Run</div>
+                  <KeyValues rows={[["Run ID", <span className="font-mono text-xs">{run.run_id}</span>], ["Experiment", run.experiment_id], ["Dataset", `${run.dataset_name ?? "–"} · ${run.dataset_version_label ? `${run.dataset_version_label} (${run.dataset_version})` : run.dataset_version ?? ""}`],
+                    ["Eval spec", `${run.eval_spec ?? "–"} (${run.scorer_version ?? "–"})`], ["Judge", run.judge_model_key], ["Git commit", run.git_commit],
+                    ["Started / finished", `${fmt.when(run.started_at)} → ${fmt.when(run.finished_at)}`]]} /></div>
+                {data.mlflow?.status === "ok" ? (
+                  <>
+                    <div><div className="text-sm font-medium mb-2">Parameters</div><JsonView value={data.mlflow.params} className="max-h-64" /></div>
+                    <div><div className="text-sm font-medium mb-2">Metrics</div><JsonView value={data.mlflow.metrics} className="max-h-48" /></div>
+                  </>
+                ) : <div className="text-xs text-muted">MLflow details: {data.mlflow?.detail}</div>}
+              </Card>
+            </div>
           )}
+          {tab === "review" && (
+            <Card className="p-4 text-sm space-y-3">
+              {run.review ? <div><span className="font-medium">{run.review.decision}</span> by {run.review.reviewer} on {fmt.when(run.review.decided_at)} (version {run.review.prompt_version}).</div>
+                          : <div className="text-muted">No review decision is recorded on this run yet.</div>}
+              <div className="text-muted">Approvals are recorded from the Prompt Registry: the decision is bound to this run's evidence and only an approval can publish the version.</div>
+              {/^\d+$/.test(String(run.prompt_version)) ? (
+                <button onClick={() => onReview(run.prompt_name, String(run.prompt_version), run.run_id)} className="rounded-lg bg-accent text-white px-4 py-2 text-sm">Review version {run.prompt_version} with this run</button>
+              ) : (
+                <div className="space-y-2">
+                  <div className="text-warn">This run evaluated an unregistered draft ({run.prompt_version}): a template file, not a registry version, so it cannot be approved. Drafts are for iterating without creating versions.</div>
+                  <div className="text-muted">To release this text: register it (it becomes the next version), evaluate that version, then review it in the Prompt Registry.</div>
+                  <pre className="bg-sunken rounded-lg p-3 text-xs overflow-x-auto">{`python scripts/register_prompt.py --profile databricks \\
+    --template ${String(data?.mlflow?.params?.prompt_reference ?? "file:<draft path>").replace(/^file:/, "")} --change-note "<what changed>"
+lighthouse --profile databricks eval --prompt <new version>`}</pre>
+                  {data?.mlflow?.params?.prompt_reference && <div className="text-xs text-muted">Draft source recorded on the run: <code>{data.mlflow.params.prompt_reference}</code></div>}
+                </div>
+              )}
+            </Card>
+          )}
+        </>
+      )}
+    </Page>
+  );
+}
+
+function Results({ runId, perCase, criteria }: { runId: string; perCase: any[]; criteria: any[] }) {
+  const [traces, setTraces] = useState<{ status: string; detail?: string; traces: any[] } | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  useEffect(() => { setTraces(null); api.evalTraces(runId).then(setTraces).catch((e) => setTraces({ status: "skipped", detail: errorText(e), traces: [] })); }, [runId]);
+  const byCase = useMemo(() => Object.fromEntries((traces?.traces ?? []).map((t) => [t.case_id, t])), [traces]);
+  const cols = criteria.map((c) => `${c.kind}_${c.criterion}`);
+  const rows = perCase.length ? perCase : (traces?.traces ?? []).map((t) => ({ case_id: t.case_id, scores: {}, failed: [] }));
+
+  return (
+    <Card className="overflow-x-auto">
+      <div className="px-4 py-2 text-xs text-muted border-b border-line flex items-center gap-2">
+        {traces == null ? <><Loader2 size={12} className="animate-spin" /> Loading traces from MLflow (request, response, judge rationales). The first load can take up to a minute; then it is cached.</>
+          : traces.status === "ok" ? `${traces.traces.length} traces loaded from MLflow. Click a row for the request, response and every assessment with its rationale.`
+          : `Traces: SKIPPED (${traces.detail}). Scores below come from Unity Catalog.`}
+      </div>
+      <table className="w-full text-sm">
+        <thead className="text-xs text-muted"><tr>
+          <th className="w-6" /><th className="text-left font-medium px-3 py-2">Case</th><th className="text-left font-medium px-3 py-2">Combined</th>
+          {cols.map((c) => <th key={c} className="px-2 py-2 font-medium whitespace-nowrap text-left">{c.replace(/^(gate|rubric|judge)_/, "")}<div className="text-[10px] font-normal">{c.split("_")[0]}</div></th>)}
+          <th className="text-left font-medium px-3 py-2">Response</th>
+        </tr></thead>
+        <tbody>
+          {rows.map((row: any) => {
+            const t = byCase[row.case_id];
+            const isOpen = open === row.case_id;
+            return (
+              <Fragment key={row.case_id}>
+                <tr onClick={() => setOpen(isOpen ? null : row.case_id)} className="border-t border-line cursor-pointer hover:bg-sunken">
+                  <td className="pl-3 text-muted">{isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
+                  <td className="px-3 py-2 font-medium whitespace-nowrap">{row.case_id}</td>
+                  <td className="px-3 py-2">{row.combined == null ? "–" : fmt.pct(row.combined)}{row.hard_pass === false && <Badge tone="bad">gate failed</Badge>}</td>
+                  {cols.map((c) => {
+                    const s = row.scores?.[c];
+                    return <td key={c} className="px-2 py-2" title={s ? `${c}: ${s.value ?? s.score}` : ""}>
+                      {s == null ? "" : s.passed == null ? <span className="text-muted">{s.score != null ? fmt.pct(s.score) : "–"}</span> : s.passed ? <Check size={14} className="text-ok" /> : <X size={14} className="text-bad" />}
+                    </td>;
+                  })}
+                  <td className="px-3 py-2 text-xs text-muted max-w-xs truncate">{t ? (typeof t.response === "object" ? t.response?.summary ?? JSON.stringify(t.response) : String(t.response)) : ""}</td>
+                </tr>
+                {isOpen && (
+                  <tr className="border-t border-line bg-sunken/40"><td colSpan={cols.length + 4} className="p-4">
+                    {t ? (
+                      <div className="grid lg:grid-cols-2 gap-4">
+                        <div className="space-y-3 min-w-0">
+                          <div><div className="text-xs text-muted mb-1">Request (synthetic case)</div><JsonView value={t.request} className="max-h-64" /></div>
+                          <div><div className="text-xs text-muted mb-1">Response</div><JsonView value={t.response} className="max-h-80" /></div>
+                          <div className="text-xs text-muted">Trace <span className="font-mono">{t.trace_id}</span> · {t.state} · {fmt.ms(t.latency_ms)}</div>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs text-muted mb-1">Assessments ({t.assessments.length})</div>
+                          <div className="space-y-2">
+                            {t.assessments.filter((a: any) => a.value != null || a.rationale).map((a: any, i: number) => (
+                              <div key={i} className="rounded-lg border border-line bg-panel p-2.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-mono text-xs">{a.name}</span>
+                                  <span className="flex items-center gap-1.5"><Badge>{a.source ?? a.kind}</Badge><AssessmentValue value={a.value} /></span>
+                                </div>
+                                {a.rationale && <div className="text-xs text-muted mt-1.5 whitespace-pre-wrap">{a.rationale}</div>}
+                                {a.error && <div className="text-xs text-bad mt-1">{a.error}</div>}
+                              </div>
+                            ))}
+                            {t.assessments.length === 0 && <div className="text-sm text-muted">No assessments on this trace; per-criterion scores are in the row above (Unity Catalog).</div>}
+                          </div>
+                        </div>
+                      </div>
+                    ) : <div className="text-sm text-muted">{traces == null ? "Loading trace…" : "No trace found for this case."}</div>}
+                  </td></tr>
+                )}
+              </Fragment>
+            );
+          })}
+          {rows.length === 0 && <tr><td colSpan={cols.length + 4}><Empty>No per-case results.</Empty></td></tr>}
+        </tbody>
+      </table>
+    </Card>
+  );
+}
+
+function AssessmentValue({ value }: { value: any }) {
+  const v = String(value).toLowerCase();
+  if (["true", "yes", "pass", "1", "1.0"].includes(v)) return <Badge tone="ok">{String(value)}</Badge>;
+  if (["false", "no", "fail", "0", "0.0"].includes(v)) return <Badge tone="bad">{String(value)}</Badge>;
+  return <Badge tone="accent">{typeof value === "object" ? JSON.stringify(value).slice(0, 40) : String(value).slice(0, 40)}</Badge>;
+}
+
+function Compare({ ids, onBack, onOpen }: { ids: string[]; onBack: () => void; onOpen: (id: string) => void }) {
+  const [runs, setRuns] = useState<any[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { Promise.all(ids.map((id) => api.evalRun(id))).then(setRuns).catch((e) => setError(errorText(e))); }, [ids.join(",")]);
+  const criteria = useMemo(() => Array.from(new Set((runs ?? []).flatMap((r) => r.criteria.map((c: any) => `${c.kind}:${c.criterion}`)))), [runs]);
+  const caseIds = useMemo(() => Array.from(new Set((runs ?? []).flatMap((r) => r.per_case.map((c: any) => c.case_id)))).sort(), [runs]);
+  const metric = (r: any, k: string) => r.mlflow?.metrics?.[k];
+
+  return (
+    <Page title="Compare runs" subtitle="Same golden set, different prompt versions or models: summary metrics, per-criterion pass rates and per-case combined scores side by side."
+          actions={<button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft size={15} /> All runs</button>}>
+      {error && <div className="text-sm text-bad mb-4">{error}</div>}
+      {!runs && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading runs…</div>}
+      {runs && (
+        <Card className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="text-xs text-muted"><th className="text-left font-medium px-4 py-2">Metric</th>
+              {runs.map((r) => <th key={r.run.run_id} className="text-left font-medium px-4 py-2"><button onClick={() => onOpen(r.run.run_id)} className="text-accent">{ver(r.run.prompt_version)} · {r.run.model_key}</button><div className="font-mono text-[10px]">{r.run.run_id.slice(0, 8)}</div></th>)}</tr></thead>
+            <tbody>
+              {[["Verdict", (r: any) => <Badge tone={verdictTone(r.run.verdict)}>{r.run.verdict}</Badge>], ["Cases", (r: any) => r.run.cases],
+                ["Combined", (r: any) => fmt.pct(r.run.combined_score)], ["Hard gates", (r: any) => fmt.pct(metric(r, "lighthouse/hard_gate_pass_rate"))],
+                ["Rubric", (r: any) => fmt.pct(metric(r, "lighthouse/rubric_score"))], ["Judges", (r: any) => fmt.pct(metric(r, "lighthouse/judge_score"))],
+                ["Dataset", (r: any) => r.run.dataset_version], ["Eval spec", (r: any) => r.run.scorer_version]].map(([label, f]: any) => (
+                <tr key={label} className="border-t border-line"><td className="px-4 py-2 text-muted">{label}</td>{runs.map((r) => <td key={r.run.run_id} className="px-4 py-2">{f(r)}</td>)}</tr>
+              ))}
+              <tr className="border-t border-line bg-sunken/50"><td colSpan={runs.length + 1} className="px-4 py-1.5 text-xs text-muted">Pass rate per criterion</td></tr>
+              {criteria.map((c) => (
+                <tr key={c} className="border-t border-line"><td className="px-4 py-2"><Badge>{c.split(":")[0]}</Badge> {c.split(":")[1]}</td>
+                  {runs.map((r) => { const x = r.criteria.find((y: any) => `${y.kind}:${y.criterion}` === c); return <td key={r.run.run_id} className="px-4 py-2">{x ? fmt.pct(x.pass_rate ?? x.mean_score) : "–"}</td>; })}</tr>
+              ))}
+              <tr className="border-t border-line bg-sunken/50"><td colSpan={runs.length + 1} className="px-4 py-1.5 text-xs text-muted">Combined score per case</td></tr>
+              {caseIds.map((id) => (
+                <tr key={id} className="border-t border-line"><td className="px-4 py-2 font-medium">{id}</td>
+                  {runs.map((r) => { const x = r.per_case.find((y: any) => y.case_id === id); return <td key={r.run.run_id} className="px-4 py-2">{x ? <>{x.combined == null ? "–" : fmt.pct(x.combined)}{x.failed.length > 0 && <span className="text-xs text-bad ml-2">{x.failed.join(", ")}</span>}</> : "–"}</td>; })}</tr>
+              ))}
+            </tbody>
+          </table>
         </Card>
       )}
     </Page>

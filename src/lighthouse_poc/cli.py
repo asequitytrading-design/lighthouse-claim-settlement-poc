@@ -375,7 +375,10 @@ def cmd_eval(ctx: Context, args) -> int:
         args.no_judges = True
     from .tracking import activate_experiment
     activate_experiment(ctx.profile, ctx.logger, args.experiment)
-    all_records, dataset_label = load_records(spec, args.dataset)
+    from .experiment_assets import dataset_name_for
+    golden = (dataset_name_for(name, spec.name)
+              if str(ctx.profile.tracking_uri or "").startswith("databricks") and name.count(".") == 2 else None)
+    all_records, dataset_label = load_records(spec, args.dataset, golden=golden)
     records = all_records[: args.limit] if args.limit and args.limit > 0 else all_records
 
     def evaluate(prompt: ResolvedPrompt):
@@ -427,25 +430,8 @@ def render_recording(recording: dict, out) -> None:
 
 def _record_decision(ctx: Context, record, run) -> dict:
     """Human assessment on the evidence traces + release_decision row (ADR-016); never raises."""
-    from .experiment_assets import ExperimentAssets, run_trace_ids
-    from .platform.eval_records import release_rows
-    from .platform.usage_recorder import PlatformWriter, should_record
-    recording = {"human_review": ExperimentAssets(ctx.logger).human_review(
-        run_trace_ids(run.info.experiment_id, run.info.run_id), record.decision,
-        record.reviewer, record.rationale, record.record_id).as_dict()}
-    if should_record(ctx.profile):
-        try:
-            service = ctx.profile.model(record.model_service).request_model() or None
-        except LighthouseError:
-            service = None
-        result = PlatformWriter(ctx.profile, ctx.logger).write(
-            release_rows(record, ctx.profile.platform.use_case, service), "release decision")
-        recording["platform_records"] = {"name": "platform_records", "detail": result.detail,
-                                         "status": "done" if result.status == "written" else "skipped"}
-    else:
-        recording["platform_records"] = {"name": "platform_records", "status": "skipped",
-                                         "detail": "not a Databricks platform profile"}
-    return recording
+    from .approval import record_decision
+    return record_decision(ctx.profile, ctx.logger, record, run)
 
 
 # ---------------------------------------------------------------- promote (review gate)

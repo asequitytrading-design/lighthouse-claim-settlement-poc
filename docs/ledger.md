@@ -76,6 +76,33 @@ lighthouse prompt list --prompt-name claim_intake_triage
 export DATABRICKS_CONFIG_PROFILE=lighthouse                    # Databricks CLI profile
 ```
 
+## Framework roadmap (agreed 2026-11-29; pick items from here this week)
+
+**Goal:** a framework on the platform that lets developers build, evaluate and release their own
+agents. Developers own their use cases, golden datasets, prompts and scorers as **platform data**
+(Unity Catalog), not git files; admins own the common scorers every use case gets by default.
+
+**Principles:** owned + versioned + diffable (like prompts) for every artifact; every run pins the
+versions it used (prompt, dataset, use case/scorers, model); approvals bind to that evidence;
+common rules (non-decision boundary, safety) cannot be removed by a use case owner.
+
+| # | Item | Gap today | Target | Status |
+|---|---|---|---|---|
+| R1 | Golden sets owned by developers | Golden set = git file, synced read-only to UC | `<use case>_golden` UC dataset, adopted once from the seed file, edited/versioned in the app; evals default to it and pin its version; file sync stops after adoption | **built 2026-11-29** (adopt per use case from the UI; approvals-on-golden rule is R5) |
+| R2 | Use cases created in the app | `config/evals/*.yaml` in git | Use case = versioned UC record (adapter, variables, output fields, gates, rubric, judges, scoring); create/edit/compare in the app; runs record the use case version (successor of `scorer_version`) | open |
+| R3 | Scorer library: common + own | Scorers only inside one spec | Admin-managed **common scorers** (e.g. json_object, non_decision_boundary, safety) merged by default into every use case; owners add gates, rubric criteria and judge guidelines; preview a scorer on a dataset before saving | open |
+| R4 | Ownership and access hierarchy | No owners or roles in the app | Owner per use case / dataset / prompt / scorer; roles admin, developer, reviewer (reviewer ≠ author for approvals); mapped to UC grants; app acts on behalf of the signed-in user (OBO) instead of one service principal (also fixes the Apps write gap) | open |
+| R5 | Golden-set governance | A golden edit after an approval goes unnoticed | Flag published versions whose approval used an older golden version; one-click re-evaluation on the new version; optional rule: approvals only on the golden set | open |
+| R6 | Agents as first-class artifacts | Only prompt versions are evaluated and released | Agent registry (model, prompt refs, tools/MCP servers, guardrails) with versions, trace-based evaluation (tool-call correctness, groundedness) and the same review → publish gate; Playground runs agents | open |
+| R7 | Dataset tooling | JSONL paste/upload only | CSV/Excel import, generate cases from traces (production → golden), duplicate-content detection, dataset aliases (e.g. @golden, @regression) | open |
+| R8 | Scale and navigation | Fine for ~10 use cases | Use-case home pages (prompts, datasets, runs, owners in one place), search everywhere, pagination | open |
+| R9 | Platform plumbing | Specs/datasets per workspace prefix | Multi-team schemas, promotion dev → prod of use cases/datasets/prompts, audit log of all changes | open |
+| R1a | Auto-adopt on first evaluation | A run before adoption reads the seed file and leaves an un-adopted golden table (legacy-style history) | The first evaluation of a use case adopts its golden set as v1 first, so a new workspace's history starts clean at v1 by construction | open |
+| R1b | Seed-run equivalence | Runs made before adoption point at the seed file | Adoption records the seed file + version; runs on that seed show "equivalent to golden v1" | open (only matters for workspaces that ran before adoption) |
+| R10 | Environment seeding policy | One deployment path ships the synthetic samples everywhere | **dev:** optional synthetic starter bundle (one use case with spec, scorers, prompt v1, golden set) to learn the flow. **UAT / prod:** structures only (migrations, scorer library of common scorers), no synthetic data; the client's own artifacts arrive by promotion from dev (R9: export/import of use case + scorers + dataset + approved prompt, with versions and approvals) or are created there. Controlled by the profile (e.g. `platform.seed_samples: true` on dev only); deployment runbook updated per environment | open |
+| R11 | AI-assisted authoring studio | Admins/developers must know our formats (spec YAML, golden JSONL, judge guidelines) to set up a use case | A guided chat (through Unity Gateway, tracked, synthetic data only) where a user describes the task and brainstorms with an LLM; it drafts every artifact **in the platform's formats** and validates them before anything is saved: use case (variables, output fields, adapter), scorers (common ones pre-selected from the library + suggested gates, rubric criteria, judge guidelines), prompt v1, golden records (inputs + expected fields + per-case guidelines) including edge cases (decision requests, prompt injection, out of scope, identifiers, unclear input). The user reviews and edits each draft, previews prompt × dataset in the Playground, then creates them as owned artifacts (pending review: never auto-approved or published). Also: "explain this failing run / suggest a fix" on evaluation results, and "generate more cases like these" on a dataset. Guardrails: PII detection on uploads and generated data, no real customer data, every generated artifact labelled as AI-drafted until a human edits or accepts it | open |
+| R12 | Formats and templates | Formats are implicit in code and samples | Published JSON schemas + downloadable templates (JSONL/CSV) for dataset records, use cases and scorers; the app validates against them (shared by R11, imports and the API); a "Formats" page in the Developer guide | open |
+
 ## Open action items
 
 | # | Action | Owner | Notes |
@@ -121,6 +148,48 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-11-29 (demo UI: Prompt Registry, Evaluations, Playground, Dashboard; ADR-020)
+- Branch `feat/ui-registry-evals-dashboard` (not committed yet). Sidebar: Playground, Claims
+  Copilot, Prompt Registry, Evaluations, Dashboard. Registry review/approve/publish from the UI
+  (publish = separate gated step), Playground on published prompts only (`@champion`, server-side
+  template, contract check), MLflow-style evaluations (traces + rationales, compare), dashboard
+  with the Lakeview filters and drill-down. Demo script steps 8-11 rewritten. 340 tests offline.
+- Live (dev workspace, read-only): `claim_settlement_review` v4/v3 pending, `@champion` unset;
+  v4 + run `1ee28c79` passes all 7 evidence checks (approve live in demo step 9b; do not approve
+  before). Registry list ~20 s cold; traces 16-45 s cold; dashboard first load ~3.7 s, then every window/filter 2-5 ms (one cached 90-day window, stale-while-revalidate). Sidebar collapsible (button or `[`).
+- Later the same day: register new versions and run evaluations from the UI (`api/jobs.py`: CLI
+  `eval --json` in a child process, queue, cancel, progress, finish notices), next-step banner per
+  version, side-by-side compare with captions, responsive tables, Developer CLI page. 346 tests.
+  Verified live: job path end to end with a nonexistent version (fails in 8 s, real error shown;
+  nothing written). No real evaluation was started by Claude (would add runs to the dev data).
+- Evening: use cases view (specs read-only), New prompt for a use case, Playground Published / In
+  development with variables and gate check, Test in Playground from the registry, datasets (golden
+  sets + UC evaluation datasets: create, add records, evaluate on a selected dataset), fixed
+  `mlflow:` dataset lookup on Databricks. Use case 2 `claim_evidence_request` registered (v1, v2) and
+  evaluated (recorded); use case 3 doc `docs/demo-usecase-intake-triage.md` (prompts, 5-record
+  dataset + 3 incremental rows). Creating the UC dataset `claim_intake_triage_demo` was blocked by
+  the permission check: create it from the UI before the demo.
+- Late: dataset versions (Alembic 0007 `eval_dataset_change`; edit/delete/add records with a note,
+  Versions tab, Compare side by side, runs record the dataset digest). Migration 0007 applied by the
+  user (dev prefix at 0007). Use case 2 recorded in UC: v1 run `58c0676a` BLOCKED (gates 0%, 6
+  cases), v2 run `9a098990` READY 100%; both versions pending review (user reviews/publishes v2). Use case 3 prompts verified: v1 BLOCKED, v2 READY 93.7% (golden
+  set, unrecorded drafts). Fixed: offline tests could reach the real warehouse through the new SQL
+  writer (now refused when reads are injected).
+- Night: user created `claim_intake_triage_demo` from the UI (v1). Consistency checks dataset /
+  prompt / use case everywhere (errors block, warnings explain; API + UI). Dataset dialog picks the
+  use case from the records.
+- Datasets UX: one searchable table (use case / kind filters, sort, records, version, last change
+  from the change log), full-width detail with back link; golden sets read-only by design with
+  "Copy to an editable dataset"; dataset names unique per use case (case-insensitive, checked as
+  you type and on the server).
+- 2026-11-30: Roadmap pages in the UI (sidebar "Roadmap": Use case studio R11/R2, Scorer library
+  R3, Agents R6, Access & roles R4, Environments R9/R10/R5), each with a "Coming soon · work in
+  progress" banner, capabilities, "available today" links and static previews stamped "Preview ·
+  not live" (no backend calls). Demo script: "Broader picture" step after step 11.
+- Open: the Apps service principal lacks `MANAGE` on the prompt schema and experiment edit rights,
+  so approve/publish only work in the local app (decision pending: grant, or present the
+  governance steps from `run_local.sh`). New pages have no fallback screenshots yet.
 
 ### 2026-11-27 (client deployment preparation; PR #6)
 - Scan for company/client names, the user's e-mail and personal names: only "Arjun" in two docs

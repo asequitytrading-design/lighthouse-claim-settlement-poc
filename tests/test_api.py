@@ -55,7 +55,8 @@ def _client(queries=None):
     copilot = _Copilot()
     services = AppServices(profile, AppSettings(session_store="sqlite", sqlite_path=":memory:"),
                            SqliteSessionStore(":memory:"), LOG, copilot_factory=lambda: copilot,
-                           model_factory=_Model, query=query)
+                           model_factory=_Model, query=query,
+                           registry_service=SimpleNamespace(list_prompts=lambda: []))
     return TestClient(create_app(services)), copilot, seen
 
 
@@ -135,7 +136,12 @@ def test_warmup_reports_each_step_without_failing():
 
 
 def test_unreachable_postgres_store_falls_back_to_sqlite(monkeypatch):
+    import mlflow
+
     from lighthouse_poc.api.app import default_services
+    # default_services points MLflow at the profile's workspace; keep that out of later tests
+    monkeypatch.setattr(mlflow, "set_tracking_uri", lambda uri: None)
+    monkeypatch.setattr(mlflow, "set_registry_uri", lambda uri: None)
     monkeypatch.setenv("DATABRICKS_HOST", "https://h")
     monkeypatch.delenv("LIGHTHOUSE_PG_DSN", raising=False)
     services = default_services(AppSettings(session_store="postgres", sqlite_path=":memory:"))

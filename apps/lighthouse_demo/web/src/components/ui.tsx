@@ -1,0 +1,153 @@
+// Small shared pieces for the registry, evaluations and dashboard pages.
+import { ReactNode, useEffect, useRef, useState } from "react";
+import { Check, ChevronDown, Copy, X } from "lucide-react";
+
+export function Tabs<T extends string>({ tabs, value, onChange }: {
+  tabs: { id: T; label: ReactNode }[]; value: T; onChange: (t: T) => void;
+}) {
+  return (
+    <div className="flex gap-1 border-b border-line mb-4">
+      {tabs.map((t) => (
+        <button key={t.id} onClick={() => onChange(t.id)}
+                className={`px-3 py-2 text-sm -mb-px border-b-2 transition ${value === t.id ? "border-accent text-ink font-medium" : "border-transparent text-muted hover:text-ink"}`}>
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const TONES: Record<string, string> = {
+  ok: "bg-ok/10 text-ok", bad: "bg-bad/10 text-bad", warn: "bg-warn/10 text-warn",
+  accent: "bg-accent/10 text-accent", muted: "bg-sunken text-muted",
+};
+
+export function Badge({ tone = "muted", children, title }: { tone?: keyof typeof TONES | string; children: ReactNode; title?: string }) {
+  return <span title={title} className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-md whitespace-nowrap ${TONES[tone] ?? TONES.muted}`}>{children}</span>;
+}
+
+export function statusTone(status?: string | null) {
+  return status === "published" ? "accent" : status === "approved" ? "ok" : status === "rejected" ? "bad" : "warn";
+}
+
+export function verdictTone(v?: string | null) {
+  if (v?.startsWith("READY")) return "ok";
+  if (v === "BLOCKED") return "bad";
+  return "warn";
+}
+
+export function MultiSelect({ label, options, value, onChange, single = false }: {
+  label: string; options: string[]; value: string[]; onChange: (v: string[]) => void; single?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const close = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, []);
+  const toggle = (o: string) => {
+    if (single) { onChange(value[0] === o ? [] : [o]); setOpen(false); return; }
+    onChange(value.includes(o) ? value.filter((v) => v !== o) : [...value, o]);
+  };
+  return (
+    <div ref={ref} className="relative">
+      <button onClick={() => setOpen(!open)}
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm transition ${value.length ? "border-accent/60 bg-accent/5" : "border-line hover:bg-sunken"}`}>
+        <span className="text-muted">{label}</span>
+        <span className="max-w-[10rem] truncate">{value.length === 0 ? "All" : value.length === 1 ? value[0] : `${value.length} selected`}</span>
+        <ChevronDown size={14} className="text-muted" />
+      </button>
+      {open && (
+        <div className="absolute z-20 mt-1 min-w-[14rem] max-h-72 overflow-y-auto scrollbar-thin rounded-lg border border-line bg-panel shadow-lg p-1">
+          {options.length === 0 && <div className="px-2 py-1.5 text-sm text-muted">No values in this window</div>}
+          {options.map((o) => (
+            <button key={o} onClick={() => toggle(o)} className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-sunken text-left">
+              <span className={`h-4 w-4 grid place-items-center rounded border ${value.includes(o) ? "bg-accent border-accent text-white" : "border-line"}`}>
+                {value.includes(o) && <Check size={12} />}
+              </span>
+              <span className="truncate">{o}</span>
+            </button>
+          ))}
+          {value.length > 0 && <button onClick={() => onChange([])} className="w-full text-left px-2 py-1.5 text-xs text-accent hover:bg-sunken rounded-md">Clear</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Chip({ children, onRemove }: { children: ReactNode; onRemove: () => void }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 text-accent text-xs pl-2.5 pr-1 py-0.5">
+      {children}
+      <button onClick={onRemove} className="p-0.5 rounded-full hover:bg-accent/20"><X size={12} /></button>
+    </span>
+  );
+}
+
+export function JsonView({ value, className = "" }: { value: any; className?: string }) {
+  const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  return <pre className={`bg-sunken rounded-lg p-3 text-xs overflow-auto scrollbar-thin whitespace-pre-wrap break-words ${className}`}>{text ?? "–"}</pre>;
+}
+
+export function KeyValues({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <dl className="grid grid-cols-[minmax(8rem,auto)_1fr] gap-x-4 gap-y-1.5 text-sm">
+      {rows.map(([k, v]) => [<dt key={`${k}-k`} className="text-muted">{k}</dt>, <dd key={`${k}-v`} className="min-w-0 break-words">{v ?? "–"}</dd>])}
+    </dl>
+  );
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <div className="text-sm text-muted px-4 py-6 text-center">{children}</div>;
+}
+
+export function Bar({ value, tone = "accent" }: { value: number | null | undefined; tone?: string }) {
+  const pct = value == null ? 0 : Math.max(0, Math.min(1, value)) * 100;
+  const color = tone === "ok" ? "bg-ok" : tone === "bad" ? "bg-bad" : tone === "warn" ? "bg-warn" : "bg-accent";
+  return <div className="h-1.5 w-full rounded-full bg-sunken overflow-hidden"><div className={`h-full ${color}`} style={{ width: `${pct}%` }} /></div>;
+}
+
+export function Modal({ title, subtitle, onClose, children, footer, wide = false }: {
+  title: ReactNode; subtitle?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-40 bg-black/40 grid place-items-center p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className={`w-full ${wide ? "max-w-6xl" : "max-w-2xl"} max-h-[92vh] flex flex-col rounded-xl border border-line bg-panel shadow-2xl`}>
+        <div className="px-5 py-4 border-b border-line flex items-start justify-between gap-4">
+          <div><div className="font-semibold">{title}</div>{subtitle && <div className="text-xs text-muted mt-0.5">{subtitle}</div>}</div>
+          <button onClick={onClose} className="p-1 rounded-md text-muted hover:bg-sunken" title="Close (Esc)"><X size={16} /></button>
+        </div>
+        <div className="px-5 py-4 overflow-y-auto scrollbar-thin flex-1">{children}</div>
+        {footer && <div className="px-5 py-3 border-t border-line flex items-center justify-end gap-2">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function CodeBlock({ code, label }: { code: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    navigator.clipboard?.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {});
+  };
+  return (
+    <div className="relative group">
+      {label && <div className="text-xs text-muted mb-1">{label}</div>}
+      <pre className="bg-sunken rounded-lg p-3 pr-10 text-xs overflow-x-auto scrollbar-thin whitespace-pre font-mono">{code}</pre>
+      <button onClick={copy} title="Copy" className="absolute right-2 bottom-2 p-1.5 rounded-md bg-panel border border-line text-muted hover:text-ink opacity-70 group-hover:opacity-100">
+        {copied ? <Check size={13} className="text-ok" /> : <Copy size={13} />}
+      </button>
+    </div>
+  );
+}
+
+export const btn = {
+  primary: "inline-flex items-center gap-2 rounded-lg bg-accent text-white px-4 py-2 text-sm disabled:opacity-40 hover:opacity-90",
+  secondary: "inline-flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm hover:bg-sunken disabled:opacity-40",
+  link: "text-accent hover:underline",
+};
