@@ -361,14 +361,16 @@ def test_identity_comes_from_the_hosts_header_by_profile():
 
 
 def test_port_settings_parse_from_the_profile_yaml(tmp_path):
-    from lighthouse_poc.config import load_profile as load
-    base = (__import__("pathlib").Path(__file__).parents[1] / "config/profiles/databricks.yaml").read_text()
-    text = base.replace("  dialect: databricks ", "  dialect: postgres ").replace(
-        "  usage_source: databricks_system_table ", "  usage_source: none\n  tool_provider: mcp_servers\n"
-        "  mcp_servers: {get_claim_case: 'https://c/mcp'}\n  identity: oidc_header\n  identity_header: X-User\n  #")
+    import pathlib
+
+    import yaml
+    data = yaml.safe_load((pathlib.Path(__file__).parents[1] / "config/profiles/databricks.yaml").read_text())
+    assert (data["platform"]["dialect"], data["platform"]["tool_provider"]) == ("databricks", "databricks_managed_mcp")
+    data["platform"].update(dialect="postgres", usage_source="none", tool_provider="mcp_servers",
+                            mcp_servers={"get_claim_case": "https://c/mcp"}, identity="oidc_header", identity_header="X-User")
     path = tmp_path / "custom.yaml"
-    path.write_text(text)
-    platform = load(str(path), env=ENV).platform
+    path.write_text(yaml.safe_dump(data))
+    platform = load_profile(str(path), env=ENV).platform
     assert (platform.dialect, platform.usage_source, platform.tool_provider, platform.identity) == \
         ("postgres", "none", "mcp_servers", "oidc_header")
     assert platform.mcp_servers == {"get_claim_case": "https://c/mcp"} and platform.identity_header == "X-User"
