@@ -308,3 +308,67 @@ def test_snapshot_revision_is_the_head_and_renders_offline():
     assert migrator.heads() == ["0008_eval_dataset_snapshot"]
     sql = migrator.offline_sql()
     assert "CREATE TABLE IF NOT EXISTS workspace.dev_alex_ai_marketplace.eval_dataset_snapshot" in sql
+
+
+# ---------------------------------------------------------------- ToolProvider
+def _tool_profile(**platform):
+    profile = load_profile("databricks", env={**ENV, "LIGHTHOUSE_GENIE_SPACE_ID": "space1"})
+    from dataclasses import replace
+    return replace(profile, platform=replace(profile.platform, **platform)) if platform else profile
+
+
+def _build(profile, portfolio=True):
+    from lighthouse_poc.agents.claims_copilot.tools import build_tools
+    return build_tools(profile, LOG, auth=object(), embedder=object(), http=object(), grounding=False,
+                       portfolio=portfolio)
+
+
+def test_copilot_tools_use_databricks_managed_mcp_by_default():
+    tools = _build(_tool_profile())
+    urls = {name: tool._client.url for name, tool in tools.items()}
+    assert urls == {"get_claim_case": "https://h/api/2.0/mcp/functions/workspace/dev_alex_ai_claims",
+                    "search_guidance": "https://h/api/2.0/mcp/vector-search/workspace/dev_alex_ai_knowledge",
+                    "ask_portfolio": "https://h/api/2.0/mcp/genie/space1"}
+
+
+def test_copilot_tools_can_point_at_any_mcp_servers_and_skip_missing_ones():
+    profile = _tool_profile(tool_provider="mcp_servers", mcp_servers={
+        "get_claim_case": "https://claims.internal/mcp", "search_guidance": "http://kb:8080/mcp/kb"})
+    tools = _build(profile)
+    assert sorted(tools) == ["get_claim_case", "search_guidance"]            # no portfolio server: left out
+    assert tools["get_claim_case"]._client.url == "https://claims.internal/mcp"
+    assert tools["search_guidance"]._client.url == "http://kb:8080/mcp/kb"
+    from lighthouse_poc.agents.tools.providers import ConfiguredMcpServers, tool_provider_for
+    with pytest.raises(ConfigurationError, match="unknown tools"):
+        ConfiguredMcpServers({"delete_everything": "https://x"})
+    with pytest.raises(ConfigurationError, match="http"):
+        ConfiguredMcpServers({"get_claim_case": "ftp://x"}).endpoint("get_claim_case")
+    with pytest.raises(ConfigurationError, match="tool_provider"):
+        tool_provider_for(_tool_profile(tool_provider="lambda"), NAMES, "https://h")
+
+
+# ---------------------------------------------------------------- Identity
+def test_identity_comes_from_the_hosts_header_by_profile():
+    from lighthouse_poc.api.identity import identity_for, identity_named
+    assert identity_for(load_profile("databricks", env=ENV)).user({"x-forwarded-email": "a@x"}) == "a@x"
+    assert identity_named("databricks_apps").user({"x-amzn-oidc-identity": "b"}) is None
+    assert identity_named("oidc_header").user({"x-amzn-oidc-identity": "b"}) == "b"
+    assert identity_named("oidc_header", "X-User").user({"x-user": "c", "x-forwarded-email": "d"}) == "c"
+    assert identity_named("none").as_callable({"x-forwarded-email": "a@x"}) is None
+    assert identity_named("databricks_apps").as_callable({"x-forwarded-email": "a@x"})() == "a@x"
+    with pytest.raises(ConfigurationError, match="platform.identity"):
+        identity_named("saml")
+
+
+def test_port_settings_parse_from_the_profile_yaml(tmp_path):
+    from lighthouse_poc.config import load_profile as load
+    base = (__import__("pathlib").Path(__file__).parents[1] / "config/profiles/databricks.yaml").read_text()
+    text = base.replace("  dialect: databricks ", "  dialect: postgres ").replace(
+        "  usage_source: databricks_system_table ", "  usage_source: none\n  tool_provider: mcp_servers\n"
+        "  mcp_servers: {get_claim_case: 'https://c/mcp'}\n  identity: oidc_header\n  identity_header: X-User\n  #")
+    path = tmp_path / "custom.yaml"
+    path.write_text(text)
+    platform = load(str(path), env=ENV).platform
+    assert (platform.dialect, platform.usage_source, platform.tool_provider, platform.identity) == \
+        ("postgres", "none", "mcp_servers", "oidc_header")
+    assert platform.mcp_servers == {"get_claim_case": "https://c/mcp"} and platform.identity_header == "X-User"

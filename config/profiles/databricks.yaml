@@ -81,3 +81,5 @@ platform:
   # Vendor ports (R13, ADR-021, docs/portability.md): the implementation is chosen here, not in code.
   dialect: databricks                     # PlatformStore SQL dialect: databricks | postgres | snowflake
   usage_source: databricks_system_table   # UsageSource: databricks_system_table | none
+  tool_provider: databricks_managed_mcp   # ToolProvider: databricks_managed_mcp | mcp_servers (+ mcp_servers: {tool: url})
+  identity: databricks_apps               # Identity: databricks_apps | oidc_header (+ identity_header) | none

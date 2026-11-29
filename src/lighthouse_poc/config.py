@@ -135,6 +135,10 @@ class PlatformConfig:
     # Vendor ports (R13, ADR-021, docs/portability.md): chosen here, never in code.
     dialect: str = "databricks"                    # PlatformStore SQL dialect (platform/dialect.py)
     usage_source: str = "databricks_system_table"  # UsageSource (platform/usage_source.py)
+    tool_provider: str = "databricks_managed_mcp"  # ToolProvider (agents/tools/providers.py)
+    mcp_servers: Mapping[str, str] = field(default_factory=dict)   # tool -> MCP URL (tool_provider mcp_servers)
+    identity: str = "databricks_apps"              # Identity (api/identity.py): who pressed the button
+    identity_header: str | None = None             # identity oidc_header: the proxy's user header
 
 
 @dataclass(frozen=True)
@@ -241,7 +245,11 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
             environment=str(platform.get("environment") or "dev"),
             genie_space_id=str(platform.get("genie_space_id") or "") or None,
             dialect=str(platform.get("dialect") or "databricks"),
-            usage_source=str(platform.get("usage_source") or "databricks_system_table"))
+            usage_source=str(platform.get("usage_source") or "databricks_system_table"),
+            tool_provider=str(platform.get("tool_provider") or "databricks_managed_mcp"),
+            mcp_servers={str(k): str(v) for k, v in dict(platform.get("mcp_servers") or {}).items() if v},
+            identity=str(platform.get("identity") or "databricks_apps"),
+            identity_header=str(platform.get("identity_header") or "") or None)
     profile = Profile(
         name=name,
         environment=str(data.get("environment", name)),

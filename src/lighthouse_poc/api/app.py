@@ -277,13 +277,14 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
+    from .identity import identity_for
+    identity = identity_for(services.profile)
+
     def _user(request: Request):
-        """Who pressed the button: Databricks Apps forwards the signed-in user; locally the
-        login name. Recorded as recorded_by next to the reviewer the form names."""
-        forwarded = request.headers.get("x-forwarded-email") or request.headers.get("x-forwarded-preferred-username")
-        if forwarded:
-            return lambda: forwarded
-        return None
+        """Who pressed the button (Identity port, R13): the host's signed-in user (Databricks Apps
+        by default; platform.identity), else None = the login name. Recorded as recorded_by next
+        to the reviewer the form names."""
+        return identity.as_callable(request.headers)
 
     def _registry_call(fn):
         try:
