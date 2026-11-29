@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.0.0 · 2026-11-30 · baseline: commit `b73759a`** (see the changelog at the end)
+**Version 1.0.1 · 2026-11-30 · baseline: commit `b73759a`** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -68,7 +68,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `platform/knowledge.py` | **R** | Mosaic AI Vector Search (Delta Sync index, change data feed) | 9 | chunking/embedding portable; index lifecycle per vendor |
 | `platform/genie.py` | **R** | Genie spaces | 10 | no like-for-like; replace with a text-to-SQL service |
 | `platform/dashboard.py` | O | Lakeview JSON + publisher | 14 | the app's Dashboard covers the same pages |
-| `platform/app_config.py`, `platform/app_grants.py` | A | UC grants, Databricks Apps resources | 4, 12 | grants map to the target's RBAC |
+| `platform/app_config.py`, `platform/app_grants.py` | A | UC grants (`--authoring`: prompt schema MANAGE/CREATE, marketplace MODIFY), MLflow experiment CAN_EDIT via the Databricks permissions API, Databricks Apps resources | 4, 12 | grants map to the target's RBAC; experiment permission to the MLflow server's auth |
 | `platform/verification.py` | A | end-to-end checks of Databricks services | all | re-implement checks per vendor |
 | `agents/core/*` (loop, tools contract, guardrails) | P | – | – | – |
 | `agents/tools/mcp_client.py` | A | Databricks managed MCP paths and auth | 8 | protocol code generic; paths/auth per provider |
@@ -123,3 +123,4 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | Version | Date | Change |
 |---|---|---|
 | 1.0.0 | 2026-11-30 | Initial map from a code inventory at `b73759a`: 15 ports, module classification, SQL hotspots, rules, R13 order |
+| 1.0.1 | 2026-11-30 | `app_grants`: authoring grants and experiment CAN_EDIT for the app identity (Identity port); eval jobs pass `PYTHONPATH` to the child (Databricks Apps imports from `src/`) |

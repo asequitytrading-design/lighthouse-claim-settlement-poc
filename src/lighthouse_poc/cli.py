@@ -598,11 +598,13 @@ def cmd_platform_genie(ctx: Context, args) -> int:
 def cmd_platform_app_grants(ctx: Context, args) -> int:
     from sqlalchemy import text
 
-    from .platform.app_grants import grant_statements
+    from .platform.app_grants import experiment_permission, grant_statements
     names = _platform(ctx, args)
-    statements = grant_statements(names, args.principal, args.prompt_schema)
+    statements = grant_statements(names, args.principal, args.prompt_schema, authoring=args.authoring)
     if args.dry_run:
         print(";\n".join(statements) + ";", file=ctx.out)
+        if args.authoring:
+            print(f"-- and CAN_EDIT on experiment {ctx.profile.experiment} for {args.principal}", file=ctx.out)
         return 0
     engine = _engine(ctx, args, names)
     try:
@@ -612,6 +614,10 @@ def cmd_platform_app_grants(ctx: Context, args) -> int:
     finally:
         engine.dispose()
     print(f"Granted {len(statements)} privileges sets to {args.principal}", file=ctx.out)
+    if args.authoring:
+        from databricks.sdk import WorkspaceClient
+        experiment_id = experiment_permission(WorkspaceClient(), ctx.profile.experiment, args.principal)
+        print(f"CAN_EDIT on experiment {ctx.profile.experiment} ({experiment_id}) for {args.principal}", file=ctx.out)
     return 0
 
 
@@ -777,6 +783,9 @@ def build_parser() -> argparse.ArgumentParser:
     app_grants = app_commands.add_parser("grants", help="Grant Unity Catalog access to an app's service principal")
     app_grants.add_argument("--principal", required=True, help="Service principal application ID")
     app_grants.add_argument("--prompt-schema", help="Schema of the prompt registry (e.g. dev_<you>_lighthouse)")
+    app_grants.add_argument("--authoring", action="store_true",
+                            help="Also allow authoring from the app: register prompt versions, review/publish, "
+                                 "evaluation datasets, release records, and CAN_EDIT on the experiment")
     app_grants.add_argument("--dry-run", action="store_true", help="Print the GRANT statements only")
     app_grants.set_defaults(handler=cmd_platform_app_grants)
     for sub in (*db_actions.values(), *model_actions, usage_sync, verify, genie_ensure, app_grants):

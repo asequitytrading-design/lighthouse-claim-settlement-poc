@@ -73,6 +73,15 @@ class EvalJob:
         return body
 
 
+def _pythonpath() -> str:
+    """The child must import lighthouse_poc too: on Databricks Apps the package is put on sys.path
+    by serve.py (src/, no install), which a child process does not inherit."""
+    package_parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # .../src
+    package_parent = os.path.dirname(package_parent)
+    existing = os.environ.get("PYTHONPATH", "")
+    return os.pathsep.join(p for p in (package_parent, existing) if p)
+
+
 class EvalJobRunner:
     """Queue + worker thread. ``command`` builds the argv for a job (injectable for tests)."""
 
@@ -164,7 +173,7 @@ class EvalJobRunner:
             job.process = subprocess.Popen(
                 self._command(job), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                 bufsize=1, env={**os.environ, **(self._env or {}), "PYTHONUNBUFFERED": "1",
-                                "MLFLOW_DISABLE_AGENT_HINT": "1"})
+                                "MLFLOW_DISABLE_AGENT_HINT": "1", "PYTHONPATH": _pythonpath()})
             reader = threading.Thread(target=lambda: stdout_lines.extend(job.process.stdout), daemon=True)
             reader.start()
             for raw in job.process.stderr:

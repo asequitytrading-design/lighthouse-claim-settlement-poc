@@ -3,12 +3,20 @@
 Running record of progress, environment state and open actions. Update it at the end of each
 session; newest entries first. Synthetic data only.
 
-## Resume here (last updated 2026-11-27, late evening)
+## Resume here (last updated 2026-11-30)
 
-**State:** `main` at `310ace2` (PR #6: deployment runbook, notebook 00, ledger handoff; squash)
-after PR #5 (demo) and PR #4 (public release). All feature branches merged and deleted. The repository is **public**; ruleset "Protect main"
-needs a code-owner approval, so merges use the admin bypass only with the user's explicit OK.
-CI: tests on every push/PR; Databricks deploys are manual. 328 tests offline.
+**State:** feature branch `feat/ui-registry-evals-dashboard` (PR to `main`, see the progress log):
+demo app with Prompt Registry (new prompt / version, compare, review → approve → publish, test in
+Playground), Evaluations (runs, traces, compare, use cases table, datasets with owned golden sets
+and versions), Playground (General / published / in development), Dashboard (Lakeview filters),
+Developer CLI and Roadmap pages; evaluation jobs from the UI; consistency checks. 359 tests offline.
+Dev workspace: platform schemas at **0007** (applied by the user); use case 2 `claim_evidence_request`
+recorded (v1 BLOCKED, v2 READY, review/publish pending); dataset `claim_intake_triage_demo_01`
+exists (v3, 8 records). **Before the demo:** create `claim_intake_triage_demo` (v1, 5 records) for
+the live flow (or adapt the doc to `demo_01`), keep `claim_intake_triage` prompt unregistered,
+warm up. **Next work:** roadmap R13 (portability ports, `docs/portability.md`) before R1a–R14.
+The repository is **public**; merges to `main` use the admin bypass only with the user's explicit
+OK each time.
 
 **Client workspace deployment — planned, not started.** The demo goes onto the client's
 Databricks workspace, deployed by us with a **developer account** from the client's **Windows 11
@@ -102,6 +110,7 @@ vendor (AWS, Snowflake; MLflow unchanged) stays an adapter job. The coupling map
 | R7 | Dataset tooling | JSONL paste/upload only | CSV/Excel import, generate cases from traces (production → golden), duplicate-content detection, dataset aliases (e.g. @golden, @regression) | open |
 | R8 | Scale and navigation | Fine for ~10 use cases | Use-case home pages (prompts, datasets, runs, owners in one place), search everywhere, pagination | open |
 | R9 | Platform plumbing | Specs/datasets per workspace prefix | Multi-team schemas, promotion dev → prod of use cases/datasets/prompts, audit log of all changes | open |
+| R14 | Pagination on every list | Tables render all rows (fine at demo size; slow and long as data grows) | One shared `Pagination` component (page size 10 default / 25 / 50 / 100, prev/next, "x-y of N"; filters reset to page 1) on: Prompt Registry list and versions, Evaluations runs, run results (cases), compare cases, use cases, datasets table, dataset records, dataset versions, dashboard calls and latency tables, eval jobs. Server-side `limit`/`offset` (or cursor) for runs, records, calls and versions; client-side for short lists. Rule in CLAUDE.md | open |
 | R1a | Auto-adopt on first evaluation | A run before adoption reads the seed file and leaves an un-adopted golden table (legacy-style history) | The first evaluation of a use case adopts its golden set as v1 first, so a new workspace's history starts clean at v1 by construction | open |
 | R1b | Seed-run equivalence | Runs made before adoption point at the seed file | Adoption records the seed file + version; runs on that seed show "equivalent to golden v1" | open (only matters for workspaces that ran before adoption) |
 | R10 | Environment seeding policy | One deployment path ships the synthetic samples everywhere | **dev:** optional synthetic starter bundle (one use case with spec, scorers, prompt v1, golden set) to learn the flow. **UAT / prod:** structures only (migrations, scorer library of common scorers), no synthetic data; the client's own artifacts arrive by promotion from dev (R9: export/import of use case + scorers + dataset + approved prompt, with versions and approvals) or are created there. Controlled by the profile (e.g. `platform.seed_samples: true` on dev only); deployment runbook updated per environment | open |
@@ -197,7 +206,10 @@ gemma4-e4b-32k (judge).
   latest) showing that version's latest result (verdict, per-criterion pass rates, runs) next to the
   scoring rules. Run evaluation from the Evaluations page now chooses use case → version (latest by
   default) → dataset. Warm-up primes use cases and datasets (cold list ~40 s, warm ~30 ms).
-- Open: the Apps service principal lacks `MANAGE` on the prompt schema and experiment edit rights,
+- 2026-11-30: `lighthouse platform app grants --authoring` (prompt schema MANAGE/CREATE, marketplace
+  MODIFY, experiment CAN_EDIT for the app identity) so approve/publish, register, datasets and
+  evaluation jobs work on Databricks Apps; eval jobs pass PYTHONPATH (Apps imports from `src/`).
+- Open (superseded by --authoring once applied): the Apps service principal lacks `MANAGE` on the prompt schema and experiment edit rights,
   so approve/publish only work in the local app (decision pending: grant, or present the
   governance steps from `run_local.sh`). New pages have no fallback screenshots yet.
 
