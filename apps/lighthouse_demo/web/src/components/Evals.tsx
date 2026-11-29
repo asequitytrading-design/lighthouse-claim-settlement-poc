@@ -19,7 +19,7 @@ export default function Evals({ route, onRoute, onReview, onOpenPrompt }: {
   if (first === "compare" && second) return <Compare ids={second.split(",")} onBack={() => onRoute([])} onOpen={(id) => onRoute([id])} />;
   if (first === "usecases" || first === "datasets") return <SectionTabs tab={first} onRoute={onRoute}>
     {first === "usecases"
-      ? <UseCasesView onOpenPrompt={(n) => onOpenPrompt(n)} onOpenDataset={(s) => onRoute(["datasets", encodeURIComponent(s)])} onNewPrompt={() => onOpenPrompt()} />
+      ? <UseCasesView onOpenPrompt={(n) => onOpenPrompt(n)} onOpenDataset={(s) => onRoute(["datasets", encodeURIComponent(s)])} onNewPrompt={() => onOpenPrompt()} onOpenRun={(id) => onRoute([id])} />
       : <DatasetsTab spec={second} onRoute={onRoute} />}
   </SectionTabs>;
   if (first) return <RunView runId={first} onBack={() => onRoute([])} onReview={onReview} />;
@@ -57,17 +57,7 @@ function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void
   const { jobs, openDialog } = useJobs();
   const doneCount = jobs.filter((j) => j.done).length;
   useEffect(() => { api.evalRuns().then(setRuns).catch((e) => { setRuns([]); setError(errorText(e)); }); }, [doneCount]);
-  const [starting, setStarting] = useState(false);
-  async function runEval() {
-    setStarting(true);
-    try {
-      const prompts = await api.prompts();
-      const prompt = prompts.find((p) => p.configured) ?? prompts[0];
-      const { versions } = await api.promptVersions(prompt.name);
-      openDialog({ promptName: prompt.name, version: versions[0]?.version ?? "1", versions: versions.map((v) => v.version) });
-    } catch (e) { setError(errorText(e)); }
-    finally { setStarting(false); }
-  }
+  const runEval = () => openDialog({ chooseUseCase: true });   // pick use case, version, dataset in the dialog
   const recentJobs = jobs.filter((j) => !j.done || (Date.now() / 1000 - j.created_at < 3600)).slice(0, 4);
 
   const options = useMemo(() => {
@@ -89,7 +79,7 @@ function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void
         <MultiSelect label="Model" options={options.model} value={filters.model} onChange={(v) => setFilters({ ...filters, model: v })} />
         <MultiSelect label="Verdict" options={options.verdict} value={filters.verdict} onChange={(v) => setFilters({ ...filters, verdict: v })} />
         <div className="flex-1" />
-        <button onClick={runEval} disabled={starting} className={btn.primary}>{starting ? <Loader2 size={15} className="animate-spin" /> : <FlaskConical size={15} />} Run evaluation</button>
+        <button onClick={runEval} className={btn.primary}><FlaskConical size={15} /> Run evaluation</button>
         <button onClick={() => onCompare(picked)} disabled={picked.length < 2}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm hover:bg-sunken disabled:opacity-40">
           <GitCompare size={14} /> Compare {picked.length >= 2 ? picked.length : ""} runs

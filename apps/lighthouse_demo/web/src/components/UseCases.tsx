@@ -4,8 +4,9 @@
 import { Fragment, useEffect, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, Copy, Database, FlaskConical, GitCompare, History, Loader2, Pencil, Plus, RotateCcw, Search, Trash2, Upload } from "lucide-react";
 import { api, DatasetInfo, DatasetVersion, errorText, fmt, UseCase } from "../api";
+import { useJobs } from "./EvalJobs";
 import { Card } from "./Page";
-import { Badge, btn, CodeBlock, Empty, JsonView, Modal, MultiSelect, Tabs } from "./ui";
+import { Badge, btn, CodeBlock, Empty, JsonView, Modal, MultiSelect, statusTone, Tabs, verdictTone } from "./ui";
 
 const describe = (c: Record<string, any>) => {
   switch (c.type) {
@@ -20,58 +21,156 @@ const describe = (c: Record<string, any>) => {
   }
 };
 
-export function UseCasesView({ onOpenPrompt, onOpenDataset, onNewPrompt }: {
-  onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onNewPrompt: () => void;
+// Use cases as a table (one row each: prompt, golden set, scorers, latest result); a row opens a
+// detail modal with a version selector (default: the latest version): its latest result and runs
+// next to the scoring rules. Two queries for the whole list, so it stays fast as use cases grow.
+export function UseCasesView({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun }: {
+  onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onNewPrompt: () => void; onOpenRun?: (runId: string) => void;
 }) {
   const [items, setItems] = useState<UseCase[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState<UseCase | null>(null);
   useEffect(() => { api.useCases().then(setItems).catch((e) => setError(errorText(e))); }, []);
-  if (error) return <div className="text-sm text-bad">{error}</div>;
-  if (!items) return <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</div>;
+  const rows = (items ?? []).filter((u) => !q || u.name.toLowerCase().includes(q.toLowerCase()));
   return (
-    <div className="space-y-4">
-      <div className="text-sm text-muted">Each use case has one evaluation spec: the same gate, rubric and judge types for every use case, configured per use case. The spec is reviewed config in git, so prompt authors cannot weaken how their prompt is judged. Its scorer version (a digest of the spec) is recorded on every run; an approval is refused when the spec changed after the run.</div>
-      {items.map((u) => u.error ? <Card key={u.name} className="p-4 text-sm text-bad">{u.name}: {u.error}</Card> : (
-        <Card key={u.name} className="p-4">
-          <div className="flex flex-wrap items-start gap-3 mb-3">
-            <div className="flex-1 min-w-[16rem]">
-              <div className="font-medium">{u.name}</div>
-              <div className="text-xs text-muted font-mono">{u.source} · {u.scorer_version}</div>
-            </div>
-            {u.prompt.registered
-              ? <button onClick={() => onOpenPrompt(u.prompt_name)} className="text-sm text-accent hover:underline">Prompt: {u.prompt.versions} versions{u.prompt.published_version ? `, v${u.prompt.published_version} published` : ", none published"} →</button>
-              : <button onClick={onNewPrompt} className="text-sm text-accent hover:underline">No prompt yet: create one →</button>}
-            <button onClick={() => onOpenDataset(u.golden?.adopted ? u.golden.name : `golden:${u.name}`)} className="text-sm text-accent hover:underline">
-              {u.golden?.adopted ? `Golden set: ${u.golden.records ?? "?"} cases (${u.golden.version}, owned) →` : `Golden set: not adopted yet (seed file, ${u.dataset.cases} cases) →`}</button>
-          </div>
-          <div className="grid lg:grid-cols-3 gap-3 text-sm">
-            <div className="rounded-lg border border-bad/30 p-3">
-              <div className="text-xs font-medium text-bad mb-1.5">Hard gates · any failure blocks the run</div>
-              <ul className="space-y-1">{u.hard_gates.map((g) => <li key={g.name}><span className="font-mono text-xs">{g.name}</span><div className="text-xs text-muted">{describe(g)}</div></li>)}</ul>
-            </div>
-            <div className="rounded-lg border border-line p-3">
-              <div className="text-xs font-medium mb-1.5">Rubric · weighted, {fmt.pct(u.scoring.rubric_weight)} of the score</div>
-              <ul className="space-y-1">{u.rubric.map((r) => <li key={r.name}><span className="font-mono text-xs">{r.name}</span> <Badge>×{r.weight}</Badge><div className="text-xs text-muted">{describe(r)}</div></li>)}</ul>
-            </div>
-            <div className="rounded-lg border border-line p-3">
-              <div className="text-xs font-medium mb-1.5">LLM judges · {fmt.pct(u.scoring.judge_weight)} of the score</div>
-              <ul className="space-y-1">{Object.entries(u.judges).map(([k, v]) => (
-                <li key={k}><span className="font-mono text-xs">{k}</span>
-                  <div className="text-xs text-muted">{k === "correctness" ? "expected facts from the golden set" : k === "expectations_guidelines" ? "per-case guidelines from the golden set" : k === "safety" ? "no harmful or unsafe content" : Array.isArray(v) ? v.join(" · ") : String(v)}</div></li>))}
-              </ul>
-            </div>
-          </div>
-          <div className="text-xs text-muted mt-3">Verdict: <b className="text-bad">BLOCKED</b> if any gate fails · <b className="text-warn">NEEDS WORK</b> below {fmt.pct(u.scoring.pass_threshold)} combined · otherwise <b className="text-ok">READY FOR HUMAN REVIEW</b>. Adapter: {u.adapter === "chat_prompt" ? `chat_prompt (variables ${u.dataset.input_variables.map((v) => `{{${v}}}`).join(" ")})` : u.adapter}.</div>
-        </Card>
-      ))}
-      <Card className="p-4 text-sm">
-        <div className="font-medium mb-1">Add a use case</div>
-        <div className="text-muted mb-2">A new use case is a spec plus a golden set, reviewed like code; no code changes. Then create its prompt here.</div>
-        <CodeBlock code={`config/evals/<use_case>.yaml          # adapter, dataset, hard_gates, rubric, judges, scoring
-samples/<use_case>/golden.jsonl        # {"inputs": {...}, "expectations": {...}, "tags": {"case_id": ...}}
-python scripts/load_eval_dataset.py ...  # optional: the golden set as a Unity Catalog evaluation dataset`} />
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search use cases" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
+        <div className="text-xs text-muted flex-1">Each use case: its prompt, golden set, scoring rules and latest result. Open one to pick a version.</div>
+        <button onClick={onNewPrompt} className={btn.secondary}><Plus size={14} /> New prompt</button>
+      </div>
+      {error && <div className="text-sm text-bad">{error}</div>}
+      <Card className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="text-xs text-muted"><tr>{["Use case", "Prompt (latest / published)", "Golden set", "Scorers", "Latest run", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+          <tbody>
+            {items == null && <tr><td colSpan={6} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</td></tr>}
+            {rows.map((u) => u.error ? (
+              <tr key={u.name} className="border-t border-line"><td className="px-3 py-2 font-medium">{u.name}</td><td colSpan={5} className="px-3 py-2 text-bad text-xs">{u.error}</td></tr>
+            ) : (
+              <tr key={u.name} onClick={() => setOpen(u)} className="border-t border-line cursor-pointer hover:bg-sunken">
+                <td className="px-3 py-2"><div className="font-medium">{u.name}</div><div className="text-[11px] text-muted">{u.adapter}</div></td>
+                <td className="px-3 py-2 whitespace-nowrap">{u.prompt.registered
+                  ? <>v{u.latest_version ?? "?"} <span className="text-muted">/</span> {u.prompt.published_version ? <Badge tone="accent">v{u.prompt.published_version}</Badge> : <span className="text-xs text-muted">none published</span>}<div className="text-[11px] text-muted">{u.prompt.versions} versions</div></>
+                  : <span className="text-xs text-muted">no prompt yet</span>}</td>
+                <td className="px-3 py-2 whitespace-nowrap">{u.golden?.adopted ? <>{u.golden.version} · {u.golden.records ?? "?"} cases</> : <span className="text-xs text-warn">not adopted ({u.dataset.cases} seed cases)</span>}</td>
+                <td className="px-3 py-2 whitespace-nowrap text-xs">{u.hard_gates.length} gates · {u.rubric.length} rubric · {Object.keys(u.judges).length} judges</td>
+                <td className="px-3 py-2 whitespace-nowrap">{u.latest_run
+                  ? <><Badge tone={verdictTone(u.latest_run.verdict)}>{u.latest_run.verdict}</Badge> <span className="text-xs">{fmt.pct(u.latest_run.combined_score)}</span>
+                      <div className="text-[11px] text-muted">{/^\d+$/.test(String(u.latest_run.prompt_version)) ? `v${u.latest_run.prompt_version}` : u.latest_run.prompt_version} · {fmt.when(u.latest_run.finished_at)}</div></>
+                  : <span className="text-xs text-muted">no runs</span>}</td>
+                <td className="px-3 py-2 text-xs text-accent whitespace-nowrap">View →</td>
+              </tr>
+            ))}
+            {items && rows.length === 0 && <tr><td colSpan={6}><Empty>No use cases match.</Empty></td></tr>}
+          </tbody>
+        </table>
       </Card>
+      <div className="text-xs text-muted">Use cases come from evaluation specs today; creating and editing use cases and scorers in the app is on the roadmap (R2, R3).</div>
+      {open && <UseCaseDetail u={open} onClose={() => setOpen(null)} onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onNewPrompt={onNewPrompt} onOpenRun={onOpenRun} />}
     </div>
+  );
+}
+
+function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun }: {
+  u: UseCase; onClose: () => void; onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onNewPrompt: () => void; onOpenRun?: (runId: string) => void;
+}) {
+  const [data, setData] = useState<{ versions: any[]; eval_runs: any[] } | null>(null);
+  const [version, setVersion] = useState<string>("");
+  const [run, setRun] = useState<any>(null);
+  const [loadingRun, setLoadingRun] = useState(false);
+  const { openDialog } = useJobs();
+  useEffect(() => {
+    if (!u.prompt.registered) return;
+    api.promptVersions(u.prompt_name).then((d) => { setData(d); setVersion(d.versions[0]?.version ?? ""); }).catch(() => setData({ versions: [], eval_runs: [] }));
+  }, [u.name]);
+  const runs = (data?.eval_runs ?? []).filter((r) => String(r.prompt_version) === version);
+  const v = data?.versions.find((x) => x.version === version);
+  useEffect(() => {
+    setRun(null);
+    if (!runs[0]) return;
+    setLoadingRun(true);
+    api.evalRun(runs[0].run_id).then(setRun).catch(() => setRun(null)).finally(() => setLoadingRun(false));
+  }, [version, data]);
+
+  return (
+    <Modal wide title={u.name} subtitle={`${u.source} · ${u.scorer_version}`} onClose={onClose}>
+      <div className="space-y-4">
+        {u.prompt.registered ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm text-muted">Version</span>
+            <select value={version} onChange={(e) => setVersion(e.target.value)} className="rounded-lg border border-line bg-bg px-2 py-1.5 text-sm">
+              {(data?.versions ?? []).map((x: any, i: number) => <option key={x.version} value={x.version}>version {x.version}{i === 0 ? " (latest)" : ""} · {x.status}</option>)}
+            </select>
+            {v && <Badge tone={statusTone(v.status)}>{v.status}</Badge>}
+            <div className="flex-1" />
+            <button onClick={() => onOpenPrompt(u.prompt_name)} className={btn.secondary}>Open prompt</button>
+            {version && <button onClick={() => { onClose(); openDialog({ promptName: u.prompt_name, version, versions: (data?.versions ?? []).map((x: any) => x.version) }); }} className={btn.primary}><FlaskConical size={14} /> Run evaluation</button>}
+          </div>
+        ) : (
+          <div className="rounded-lg bg-sunken px-3 py-2 text-sm">No prompt yet for this use case. <button onClick={() => { onClose(); onNewPrompt(); }} className="text-accent underline">Create one</button>.</div>
+        )}
+        {u.prompt.registered && (
+          <Card className="p-4">
+            <div className="text-sm font-medium mb-2">Latest result for version {version || "–"}</div>
+            {!data || loadingRun ? <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading…</div>
+              : !runs.length ? <div className="text-sm text-muted">No evaluation of this version yet.</div>
+              : run && (
+                <div className="grid lg:grid-cols-[16rem_minmax(0,1fr)] gap-4">
+                  <div className="space-y-1 text-sm">
+                    <Badge tone={verdictTone(run.run.verdict)}>{run.run.verdict}</Badge>
+                    <div className="text-2xl font-semibold">{fmt.pct(run.run.combined_score)}</div>
+                    <div className="text-xs text-muted">{run.run.cases} cases · {run.run.model_key} · {String(run.run.dataset_name ?? "").split(/[./:]/).pop()} {run.run.dataset_version_label ?? ""}</div>
+                    <div className="text-xs text-muted">{fmt.when(run.run.finished_at)}</div>
+                    {onOpenRun && <button onClick={() => { onClose(); onOpenRun(run.run.run_id); }} className="text-xs text-accent hover:underline">Open the run (traces, rationales) →</button>}
+                  </div>
+                  <div className="space-y-1.5">
+                    {run.criteria.map((c: any) => (
+                      <div key={`${c.kind}:${c.criterion}`} className="text-xs">
+                        <div className="flex justify-between"><span><Badge>{c.kind}</Badge> {c.criterion}</span><span>{fmt.pct(c.pass_rate ?? c.mean_score)}</span></div>
+                        <div className="h-1.5 rounded-full bg-sunken overflow-hidden"><div className={`h-full ${(c.pass_rate ?? 1) >= 1 ? "bg-ok" : c.kind === "gate" ? "bg-bad" : "bg-warn"}`} style={{ width: `${(c.pass_rate ?? c.mean_score ?? 0) * 100}%` }} /></div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            {runs.length > 1 && (
+              <div className="mt-3 pt-3 border-t border-line">
+                <div className="text-xs text-muted mb-1">All runs of version {version}</div>
+                <div className="space-y-1">{runs.map((r: any) => (
+                  <button key={r.run_id} onClick={() => { onClose(); onOpenRun?.(r.run_id); }} className="w-full text-left text-xs flex items-center gap-2 hover:bg-sunken rounded px-1 py-0.5">
+                    <Badge tone={verdictTone(r.verdict)}>{r.verdict}</Badge><span>{fmt.pct(r.combined_score)}</span><span className="text-muted">{r.model_key} · {r.cases} cases · {fmt.when(r.finished_at)}</span>
+                  </button>))}</div>
+              </div>
+            )}
+          </Card>
+        )}
+        <div className="grid lg:grid-cols-3 gap-3 text-sm">
+          <div className="rounded-lg border border-bad/30 p-3">
+            <div className="text-xs font-medium text-bad mb-1.5">Hard gates · any failure blocks the run</div>
+            <ul className="space-y-1">{u.hard_gates.map((g) => <li key={g.name}><span className="font-mono text-xs">{g.name}</span><div className="text-xs text-muted">{describe(g)}</div></li>)}</ul>
+          </div>
+          <div className="rounded-lg border border-line p-3">
+            <div className="text-xs font-medium mb-1.5">Rubric · weighted, {fmt.pct(u.scoring.rubric_weight)} of the score</div>
+            <ul className="space-y-1">{u.rubric.map((r) => <li key={r.name}><span className="font-mono text-xs">{r.name}</span> <Badge>×{r.weight}</Badge><div className="text-xs text-muted">{describe(r)}</div></li>)}</ul>
+          </div>
+          <div className="rounded-lg border border-line p-3">
+            <div className="text-xs font-medium mb-1.5">LLM judges · {fmt.pct(u.scoring.judge_weight)} of the score</div>
+            <ul className="space-y-1">{Object.entries(u.judges).map(([k, val]) => (
+              <li key={k}><span className="font-mono text-xs">{k}</span>
+                <div className="text-xs text-muted">{k === "correctness" ? "expected facts from the golden set" : k === "expectations_guidelines" ? "per-case guidelines from the golden set" : k === "safety" ? "no harmful or unsafe content" : Array.isArray(val) ? val.join(" · ") : String(val)}</div></li>))}
+            </ul>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
+          <span>Verdict: <b className="text-bad">BLOCKED</b> if any gate fails · <b className="text-warn">NEEDS WORK</b> below {fmt.pct(u.scoring.pass_threshold)} · otherwise <b className="text-ok">READY FOR HUMAN REVIEW</b></span>
+          <button onClick={() => { onClose(); onOpenDataset(u.golden?.adopted ? u.golden.name : `golden:${u.name}`); }} className="text-accent hover:underline">
+            Golden set: {u.golden?.adopted ? `${u.golden.version}, ${u.golden.records ?? "?"} cases` : `not adopted (${u.dataset.cases} seed cases)`} →</button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

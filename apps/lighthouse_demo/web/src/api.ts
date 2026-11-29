@@ -104,6 +104,8 @@ export type UseCase = {
   name: string; adapter: string; prompt_name: string; scorer_version: string; source: string; error?: string;
   prompt: { registered: boolean; versions: number; published_version: string | null };
   golden?: { name: string; exists: boolean; adopted: boolean; version?: string | null; records?: number | null };
+  latest_version?: string | null;
+  latest_run?: { prompt_version: string; run_id: string; verdict: string; combined_score: number | null; cases: number; model_key: string; dataset_name: string; finished_at: string } | null;
   dataset: { label: string; version: string; cases: number; source: string; input_variables: string[]; expectation_keys: string[] };
   output_fields: string[]; hard_gates: Record<string, any>[]; rubric: Record<string, any>[]; judges: Record<string, any>;
   scoring: { rubric_weight: number; judge_weight: number; pass_threshold: number };

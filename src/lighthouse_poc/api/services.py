@@ -404,6 +404,18 @@ class AppServices:
             raise ValueError(f"unknown use case {name}")
         return found
 
+    def _latest_runs(self) -> dict[str, dict]:
+        """Latest evaluation run per prompt (one query)."""
+        try:
+            rows = self._query(f"""
+                SELECT prompt_name, prompt_version, run_id, verdict, combined_score, cases, model_key, dataset_name, finished_at
+                FROM {self._obs()}.eval_run
+                QUALIFY row_number() OVER (PARTITION BY prompt_name ORDER BY finished_at DESC) = 1""", ttl=30)
+        except Exception as exc:
+            self.logger.warning("latest_runs_unavailable", extra={"error_type": type(exc).__name__})
+            return {}
+        return {r["prompt_name"]: r for r in rows}
+
     def eval_check(self, prompt_name: str, version: str | None, dataset: str | None) -> dict:
         """Before a run: does the dataset (golden set or UC dataset) fit this prompt version?"""
         from ..prompts import PromptResolver
@@ -430,8 +442,13 @@ class AppServices:
         from ..prompt_eval import load_records
         from ..rubric import SPEC_DIR, load_spec
         registered = {p["name"]: p for p in self.registry_service.list_prompts()}
+        specs = sorted(SPEC_DIR.glob("*.yaml"))
+        # one query each for every use case's golden set and latest run (not one per use case)
+        uc_sets = self.datasets_service.list([p.stem for p in specs])
+        golden = {d["use_case"]: d for d in uc_sets if d.get("golden")}
+        latest = self._latest_runs()
         out = []
-        for path in sorted(SPEC_DIR.glob("*.yaml")):
+        for path in specs:
             try:
                 spec = load_spec(path.stem)
             except ConfigurationError as exc:
@@ -450,7 +467,11 @@ class AppServices:
                 "source": str(path.relative_to(PROJECT_ROOT)),
                 "prompt": {"registered": bool(prompt), "versions": prompt.get("versions") if prompt else 0,
                            "published_version": prompt.get("published_version") if prompt else None},
-                "golden": self.datasets_service.golden_status(spec.name),
+                "golden": {"name": self.datasets_service.golden_name(spec.name), "exists": spec.name in golden,
+                           "adopted": bool(golden.get(spec.name, {}).get("adopted")),
+                           "version": golden.get(spec.name, {}).get("version"), "records": golden.get(spec.name, {}).get("records")},
+                "latest_run": latest.get(name),
+                "latest_version": prompt.get("latest_version") if prompt else None,
                 "dataset": {"label": label, "version": spec.dataset_version, "cases": len(records),
                             "source": str(spec.dataset_path.relative_to(PROJECT_ROOT)) if spec.dataset_path else f"mlflow:{spec.dataset_name}",
                             "input_variables": input_keys,
@@ -736,6 +757,7 @@ class AppServices:
             return f"{len(runs)} runs; traces of the latest 3 loading"
         step("evaluations", evals)
         step("dashboard", lambda: f"{self.dashboard(days=7)['rows_in_window']} calls in 7 days")
+        step("use_cases", lambda: f"{len(self.use_cases())} use cases, {len(self.datasets())} datasets")
         return {"steps": steps, "ready": all(s["status"] == "ok" for s in steps.values())}
 
     # ------------------------------------------------------------ semantic cache (guidance only)

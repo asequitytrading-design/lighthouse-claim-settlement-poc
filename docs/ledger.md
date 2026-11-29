@@ -187,6 +187,11 @@ gemma4-e4b-32k (judge).
   R3, Agents R6, Access & roles R4, Environments R9/R10/R5), each with a "Coming soon · work in
   progress" banner, capabilities, "available today" links and static previews stamped "Preview ·
   not live" (no backend calls). Demo script: "Broader picture" step after step 11.
+- 2026-11-30: Use cases page as a table (prompt latest/published, golden set, scorers, latest run;
+  one query each for golden sets and latest runs) with a detail modal: version selector (default
+  latest) showing that version's latest result (verdict, per-criterion pass rates, runs) next to the
+  scoring rules. Run evaluation from the Evaluations page now chooses use case → version (latest by
+  default) → dataset. Warm-up primes use cases and datasets (cold list ~40 s, warm ~30 ms).
 - Open: the Apps service principal lacks `MANAGE` on the prompt schema and experiment edit rights,
   so approve/publish only work in the local app (decision pending: grant, or present the
   governance steps from `run_local.sh`). New pages have no fallback screenshots yet.
