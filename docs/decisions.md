@@ -571,3 +571,24 @@ it exists on Databricks (seed file only for the very first run, which creates it
 digest as `dataset_version`, so approvals pin the golden version. A run on a UC dataset never
 writes into the golden set. The seed file remains as the bootstrap for new workspaces. Next on the
 roadmap: use cases and scorers as owned platform data (R2, R3), access hierarchy (R4).
+
+## ADR-021: Vendor portability through ports, tracked in a versioned coupling map (2026-11-30)
+
+**Context.** A client may move from Databricks to AWS or Snowflake while keeping MLflow. An
+inventory at `b73759a` found about two thirds of the code portable (business logic, API, UI, agent
+loop, evaluation engine, approval gate) and the coupling concentrated in the platform data layer
+(Delta SQL dialect, system tables, Delta time travel), the agent tools (managed MCP servers) and
+hosting/auth.
+
+**Decision.** Vendor services are reached only through ports (ModelGateway, UsageTagging,
+UsageSource, PlatformStore, DatasetStore, PromptRegistry, TraceStore, ToolProvider, VectorIndex,
+TextToSQL, SessionStore, Identity, Hosting, Dashboards, HumanReview); Databricks is one
+implementation chosen by profile (extends ADR-001). `docs/portability.md` is the versioned coupling
+map (module class P/A/R/O, port, vendor candidates, SQL hotspots, changelog); every change touching
+a vendor service updates it and bumps its version. New features must not depend on vendor-only
+capabilities for their data model (e.g. dataset versions keep their own snapshots rather than Delta
+time travel). Roadmap R13 does the work first, in the order listed in the map.
+
+**Consequences.** A migration becomes new port implementations plus data movement, estimated in
+weeks rather than a rewrite. Slightly more indirection in platform code; vendor conveniences stay
+optional and capability-checked.

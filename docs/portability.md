@@ -1,0 +1,125 @@
+# Vendor portability map
+
+**Version 1.0.0 · 2026-11-30 · baseline: commit `b73759a`** (see the changelog at the end)
+
+What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
+staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
+**R13** (docs/ledger.md) makes the platform portable through *ports*; every change that touches a
+vendor service updates this map in the same commit (CLAUDE.md rule, ADR-021).
+
+## How to read it
+
+| Class | Meaning | Migration work |
+|---|---|---|
+| **P** Portable | No vendor dependency, or only through configuration (profiles, ADR-001) | none |
+| **A** Adapt | Vendor-specific, but behind a seam that exists or is easy to add; a new implementation of the port | days per module |
+| **R** Redesign | A vendor feature is part of the design (data model, SQL dialect, managed service semantics) | weeks; do it before migrating |
+| **O** Optional | Vendor-only feature, capability-checked: reports SKIPPED elsewhere instead of failing | none to run; feature lost unless replaced |
+
+**Targets:** Databricks (today) · AWS · Snowflake. **Constant:** MLflow (tracking, prompt registry,
+evaluation, judges), the OpenAI-compatible model API, Postgres for app state. Equivalents below are
+*candidates* to verify at migration time, not commitments.
+
+**Today, by size:** about two thirds of the code (business logic, API, UI, agent loop, evaluation
+engine, approval gate) is **P**. The coupling is concentrated in the platform data layer (SQL
+dialect, system tables, Delta time travel), the agent tools (managed MCP servers), and hosting/auth.
+
+## Ports (the seams platform code must go through)
+
+| # | Port | Purpose | Databricks (today) | AWS candidate | Snowflake candidate | Seam today |
+|---|---|---|---|---|---|---|
+| 1 | **ModelGateway** | chat + embeddings, routing, limits | Unity Gateway (OpenAI-compatible) | Kong or LiteLLM in front of Bedrock | Kong in front of Cortex REST | **exists**: `GatewayChatClient`, profile `gateway.kind` |
+| 2 | **UsageTagging** | attribute each call (use case, activity, run, case) | request-tag header to Unity Gateway | gateway headers / Kong plugins | gateway headers | partial: `request_tag_headers` only for `unity_gateway` |
+| 3 | **UsageSource** | the gateway's own record of calls (tokens, status) | `system.ai_gateway.usage` (synced to `gateway_usage`) | gateway logs (Kong/Bedrock invocation logs → S3/CloudWatch) | gateway logs / account usage views | **to create** (10 files read the system table) |
+| 4 | **PlatformStore** | platform tables, views, migrations | Databricks SQL warehouse, Delta, Unity Catalog | Postgres (RDS/Aurora) or Redshift / Athena-Iceberg | Snowflake SQL | partial: SQLAlchemy engine + `{catalog}/{mkt}` placeholders; SQL is Databricks dialect |
+| 5 | **DatasetStore** | evaluation datasets, versions, diff | MLflow managed-evals UC datasets + Delta `DESCRIBE HISTORY` / `VERSION AS OF` | MLflow OSS evaluation datasets + own snapshot tables | own tables (+ own snapshots) | **to create** (`api/datasets.py` is Delta-specific) |
+| 6 | **PromptRegistry** | prompt versions, aliases, tags | MLflow registry on Unity Catalog (`databricks-uc`) | MLflow OSS registry (managed MLflow or self-hosted) | MLflow self-hosted | **exists**: `MLflowPromptRegistry` (UC quirks handled inside) |
+| 7 | **TraceStore** | traces, assessments | MLflow + Unity Catalog trace tables (ADR-017) | MLflow (S3 artifacts / DB) | MLflow self-hosted | exists: falls back to MLflow storage with a warning |
+| 8 | **ToolProvider** | agent tools over MCP | Databricks managed MCP (UC functions, Vector Search, Genie) | own MCP servers (ECS/Lambda) over Postgres/OpenSearch; Bedrock KB | Snowflake-hosted MCP / Cortex Search / Cortex Analyst | partial: generic `mcp_client`; tools are Databricks-shaped |
+| 9 | **VectorIndex** | guidance retrieval | Mosaic AI Vector Search (self-managed embeddings via gateway) | OpenSearch / pgvector / Bedrock Knowledge Bases | Cortex Search | partial: retrieval logic portable, index client is Databricks |
+| 10 | **TextToSQL** | portfolio questions | Genie space | a text-to-SQL service (e.g. QuickSight Q) or own | Cortex Analyst | to create (`platform/genie.py`) |
+| 11 | **SessionStore** | chat sessions, semantic cache | Lakebase (Postgres + pgvector, OAuth token) | RDS/Aurora Postgres + pgvector | a Postgres service | **exists**: Postgres contract; only Lakebase token code is vendor |
+| 12 | **Identity** | who calls, who approves; workload auth | databricks-sdk unified auth; app service principal; forwarded user | IAM / OIDC (IAM Identity Center, Cognito) | Snowflake OAuth / key pair | partial: gateway auth types pluggable (`build_auth`) |
+| 13 | **Hosting & jobs** | app, schedules, deploy | Databricks Apps, Asset Bundles, jobs, notebooks | ECS/App Runner, Terraform/CDK, Step Functions / MWAA | Snowpark Container Services, tasks | config only; deploy tooling per vendor |
+| 14 | **Dashboards** | observability dashboard | Lakeview (`platform/dashboard.py`) + the app's Dashboard | the app's Dashboard (portable) / QuickSight | the app's Dashboard / Snowsight | app Dashboard portable once `v_model_call_cost` exists |
+| 15 | **HumanReview** | labeling sessions | MLflow Review App (Databricks) | in-app review (Prompt Registry) | in-app review | O: capability-checked |
+
+## Module map
+
+| Module | Class | Vendor dependency | Port | Notes |
+|---|---|---|---|---|
+| `prompts.py`, `rubric.py`, `review.py`, `agent.py` (assistant), `evaluation.py` | P | none | – | references, specs, scoring, output contract |
+| `approval.py` | P | MLflow client (tags, aliases); UC tag-key rule documented | 6 | portable on OSS MLflow; `record_decision` writes platform rows via port 4 |
+| `prompt_registry.py` | P | MLflow; UC "no implicit latest alias" handled | 6 | – |
+| `prompt_eval.py` | A | MLflow evaluate (P); `mlflow:` datasets via Databricks managed-evals; golden set naming next to UC prompts | 5, 7 | dataset fetch-by-name is a Databricks workaround |
+| `scorers.py`, `ui_judges.py` | P | judges through the gateway; `databricks` managed judge optional | 1 | `kind: mlflow_uri` judge is Databricks-only (O) |
+| `experiment_assets.py` | O | Review App, labeling, Databricks-served judge registration, UC datasets | 5, 15 | every step capability-checked (SKIPPED elsewhere) |
+| `tracking.py` | A | UC trace storage (ADR-017) | 7 | falls back to MLflow storage |
+| `gateway.py` | A | Unity Gateway auth (databricks-sdk), request tags | 1, 2, 12 | Kong path already works (local profile) |
+| `config.py`, `runtime.py`, `notebook_support.py` | A | profile kinds, `dbutils` task values, model-service env from catalog | 12, 13 | task values only in jobs |
+| `usage.py` | P | – | 2 | tracker is vendor-neutral; tagging is in `gateway.py` |
+| `platform/usage_recorder.py`, `platform/observability.py`, `platform/eval_records.py` | A | inserts into Databricks tables; schema-head check | 4 | row models portable; SQL generation dialect-specific |
+| `platform/connection.py`, `platform/runtime.py` | A | `databricks://` SQLAlchemy URL, databricks-sdk auth | 4, 12 | swap engine factory per vendor |
+| `platform/migrations.py`, `platform/alembic/versions/*` | **R** | Delta DDL (`CLUSTER BY`, `TBLPROPERTIES`, generated columns), UC three-level names, restore points via Delta versions | 4 | dialect-aware revisions or a second revision chain per dialect |
+| `platform/alembic/versions/0003`, `0004` (cost views, gateway copy) | **R** | `system.ai_gateway.usage`, `percentile_approx`, time-window SQL | 3, 4 | rebuild the views on the new usage source |
+| `platform/gateway_usage.py` | **R** | syncs `system.ai_gateway.usage` | 3 | replaced by the UsageSource implementation |
+| `platform/naming.py`, `platform/sql.py` | P/A | UC naming (catalog.schema), Databricks string literals | 4 | naming generalises to database.schema |
+| `platform/model_catalog.py`, `platform/pricing.py`, `platform/grounding.py`, `platform/retrieval.py`, `platform/sample_traffic.py` | P | – | – | – |
+| `platform/knowledge.py` | **R** | Mosaic AI Vector Search (Delta Sync index, change data feed) | 9 | chunking/embedding portable; index lifecycle per vendor |
+| `platform/genie.py` | **R** | Genie spaces | 10 | no like-for-like; replace with a text-to-SQL service |
+| `platform/dashboard.py` | O | Lakeview JSON + publisher | 14 | the app's Dashboard covers the same pages |
+| `platform/app_config.py`, `platform/app_grants.py` | A | UC grants, Databricks Apps resources | 4, 12 | grants map to the target's RBAC |
+| `platform/verification.py` | A | end-to-end checks of Databricks services | all | re-implement checks per vendor |
+| `agents/core/*` (loop, tools contract, guardrails) | P | – | – | – |
+| `agents/tools/mcp_client.py` | A | Databricks managed MCP paths and auth | 8 | protocol code generic; paths/auth per provider |
+| `agents/tools/databricks_tools.py`, `agents/claims_copilot/tools.py` | **R** | UC functions, Vector Search, Genie tools | 8, 9, 10 | tool definitions portable; backends replaced |
+| `agents/claims_copilot/agent.py`, `synthetic_claims.py` | A | tool wiring; synthetic data written to UC | 4, 8 | – |
+| `sessions/store.py`, `sessions/cache.py`, `sessions/factory.py` | P | – | 11 | – |
+| `sessions/postgres.py` | A | Lakebase OAuth token refresh | 11, 12 | plain Postgres path already works locally |
+| `api/registry.py`, `api/evaluations.py`, `api/jobs.py`, `api/usage_dashboard.py` | P | MLflow + platform queries through services | 4, 6, 7 | evaluation queries use QUALIFY/window SQL via port 4 |
+| `api/datasets.py` | **R** | Delta history / time travel, `information_schema`, managed-evals API | 5 | first R13 target |
+| `api/services.py`, `api/app.py`, `api/settings.py` | A | Databricks SQL in queries (`percentile_approx`, `QUALIFY`, `max_by`, intervals), forwarded-user header from Databricks Apps | 4, 12 | move SQL behind PlatformStore queries |
+| `apps/lighthouse_demo/web` (UI) | P | links to the MLflow UI host | – | – |
+| `cli.py` | A | profile defaults, platform commands | 4, 13 | developer commands portable; `platform ...` commands per vendor |
+| notebooks, Asset Bundle (`databricks.yml`), jobs | A | Databricks-only entry points | 13 | optional thin entry points (CLAUDE.md) |
+
+### SQL hotspots (Databricks dialect, counted at the baseline)
+
+| Construct | Files | Snowflake | Postgres |
+|---|---|---|---|
+| `system.ai_gateway.*` | 10 | n/a (port 3) | n/a (port 3) |
+| `percentile_approx` | 6 | `APPROX_PERCENTILE` | `percentile_cont` (exact) |
+| `TBLPROPERTIES` (Delta options) | 6 | drop | drop |
+| `information_schema` | 4 | similar | similar |
+| `CLUSTER BY` | 3 | `CLUSTER BY` (different semantics) | drop / indexes |
+| `DESCRIBE HISTORY`, `VERSION AS OF` | 3 | time travel by time, limited retention | none: use own snapshots (port 5) |
+| `current_timestamp() - INTERVAL n DAYS` | 3 | `DATEADD` | `now() - interval` |
+| `QUALIFY`, `max_by` | 1 each | supported | window subquery / `DISTINCT ON` |
+
+## Rules for new code (CLAUDE.md)
+
+1. Talk to vendor services only through a port; add the port first if it does not exist.
+2. Keep SQL in one place per port (no ad-hoc dialect SQL in services or the API); prefer ANSI SQL.
+3. Do not design data features on a vendor-only capability (e.g. Delta time travel for versions):
+   store what the feature needs in our own tables.
+4. Vendor-only conveniences are optional and capability-checked (SKIPPED with a reason).
+5. Update this map (module row, port, hotspot counts) and bump its version in the same change.
+
+## R13 order of work (proposal)
+
+1. **DatasetStore** with own snapshots (`eval_dataset_change` + record snapshots) instead of Delta
+   time travel: removes the largest R in new code and works on every vendor.
+2. **UsageSource**: one interface for "the gateway's record of calls"; Databricks implementation =
+   today's sync; views read only our tables.
+3. **PlatformStore queries**: move the SQL in `api/services.py` and `api/datasets.py` behind named
+   queries with a Databricks implementation; dialect differences in one module.
+4. **ToolProvider registry**: tools declared by name with a provider (Databricks managed MCP today),
+   so a deployment chooses backends by profile.
+5. **Identity**: on-behalf-of-user auth abstraction (also roadmap R4).
+6. Dialect-aware migrations (when the first non-Databricks target is chosen).
+
+## Changelog
+
+| Version | Date | Change |
+|---|---|---|
+| 1.0.0 | 2026-11-30 | Initial map from a code inventory at `b73759a`: 15 ports, module classification, SQL hotspots, rules, R13 order |

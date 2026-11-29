@@ -86,8 +86,13 @@ agents. Developers own their use cases, golden datasets, prompts and scorers as 
 versions it used (prompt, dataset, use case/scorers, model); approvals bind to that evidence;
 common rules (non-decision boundary, safety) cannot be removed by a use case owner.
 
+**Order:** R13 comes first: every later item is built through its ports, so a move to another
+vendor (AWS, Snowflake; MLflow unchanged) stays an adapter job. The coupling map is
+`docs/portability.md` (versioned; updated with every change that touches a vendor service).
+
 | # | Item | Gap today | Target | Status |
 |---|---|---|---|---|
+| **R13** | **Portability ports (do first)** | Platform layer written against Databricks: Delta SQL dialect, `system.ai_gateway.usage`, Delta time travel for dataset versions, managed MCP tools, Lakebase/SDK auth (~1/3 of the code; map in `docs/portability.md` v1.0.0) | 15 ports (ModelGateway, UsageTagging, UsageSource, PlatformStore, DatasetStore, PromptRegistry, TraceStore, ToolProvider, VectorIndex, TextToSQL, SessionStore, Identity, Hosting, Dashboards, HumanReview) with Databricks as one implementation chosen by profile; order: DatasetStore (own snapshots) → UsageSource → PlatformStore queries → ToolProvider registry → Identity → dialect-aware migrations | **next** (map + rules done 2026-11-30) |
 | R1 | Golden sets owned by developers | Golden set = git file, synced read-only to UC | `<use case>_golden` UC dataset, adopted once from the seed file, edited/versioned in the app; evals default to it and pin its version; file sync stops after adoption | **built 2026-11-29** (adopt per use case from the UI; approvals-on-golden rule is R5) |
 | R2 | Use cases created in the app | `config/evals/*.yaml` in git | Use case = versioned UC record (adapter, variables, output fields, gates, rubric, judges, scoring); create/edit/compare in the app; runs record the use case version (successor of `scorer_version`) | open |
 | R3 | Scorer library: common + own | Scorers only inside one spec | Admin-managed **common scorers** (e.g. json_object, non_decision_boundary, safety) merged by default into every use case; owners add gates, rubric criteria and judge guidelines; preview a scorer on a dataset before saving | open |
