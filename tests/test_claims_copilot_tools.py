@@ -208,3 +208,28 @@ def test_app_grants_are_least_privilege_and_reject_odd_principals():
     assert sql[-1].startswith("GRANT USE SCHEMA, EXECUTE ON SCHEMA workspace.dev_alex_lighthouse")
     with pytest.raises(ConfigurationError):
         grant_statements(NAMES, "x`; DROP TABLE y")
+    authoring = grant_statements(NAMES, "1234-abcd", "dev_alex_lighthouse", authoring=True)
+    assert "GRANT USE SCHEMA, SELECT, MODIFY ON SCHEMA workspace.dev_alex_ai_marketplace TO `1234-abcd`" in authoring
+    assert authoring[-1] == ("GRANT USE SCHEMA, EXECUTE, SELECT, MODIFY, CREATE TABLE, CREATE FUNCTION, MANAGE "
+                             "ON SCHEMA workspace.dev_alex_lighthouse TO `1234-abcd`")
+    with pytest.raises(ConfigurationError):
+        grant_statements(NAMES, "1234-abcd", "x; DROP")
+
+
+def test_experiment_permission_gives_the_app_can_edit():
+    from types import SimpleNamespace
+    from lighthouse_poc.platform.app_grants import experiment_permission
+    calls = []
+    client = SimpleNamespace(experiments=SimpleNamespace(
+        get_by_name=lambda name: SimpleNamespace(experiment=SimpleNamespace(experiment_id="42")),
+        update_permissions=lambda experiment_id, access_control_list: calls.append((experiment_id, access_control_list))))
+    assert experiment_permission(client, "/Shared/x", "1234-abcd") == "42"
+    [(experiment_id, [acl])] = calls
+    assert experiment_id == "42" and acl.service_principal_name == "1234-abcd" and acl.permission_level.value == "CAN_EDIT"
+
+
+def test_eval_job_child_can_import_the_package():
+    import os
+    from lighthouse_poc.api.jobs import _pythonpath
+    first = _pythonpath().split(os.pathsep)[0]
+    assert os.path.isfile(os.path.join(first, "lighthouse_poc", "cli.py"))

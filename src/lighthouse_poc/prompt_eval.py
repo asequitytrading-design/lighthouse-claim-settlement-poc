@@ -33,28 +33,76 @@ from .scorers import ERROR_KEY
 
 
 # ---------------------------------------------------------------- dataset
-def load_records(spec: EvalSpec, override: str | None = None) -> tuple[list[dict], str]:
-    """Records and a dataset label. ``override``: a JSONL path or ``mlflow:<dataset name>``."""
+def load_records(spec: EvalSpec, override: str | None = None,
+                 golden: str | None = None) -> tuple[list[dict], str]:
+    """Records and a dataset label. ``override``: a JSONL path or ``mlflow:<dataset name>``.
+
+    ``golden``: the use case's golden set in Unity Catalog (``<catalog>.<schema>.<use case>_golden``,
+    owned and edited in the app, ADR-020). Without an override it is the default; the spec's seed
+    file is used only while that dataset does not exist yet (the first run creates it).
+    """
+    if not override and golden:
+        try:
+            _mlflow_dataset(golden)
+        except Exception:
+            pass                      # not created yet: seed from the spec's file below
+        else:
+            override = f"mlflow:{golden}"
     source = override or (str(spec.dataset_path) if spec.dataset_path else f"mlflow:{spec.dataset_name}")
     if source.startswith("mlflow:"):
         name = source[len("mlflow:"):]
         try:
-            from mlflow.genai import datasets
-            found = datasets.search_datasets(filter_string=f"name = '{name}'")
-            if not found:
-                raise ConfigurationError(f"MLflow dataset {name!r} not found")
-            frame = found[0].to_df()
+            found = _mlflow_dataset(name)
+            frame = found.to_df()
+            digest = str(getattr(found, "digest", "") or "")[:8]
         except ConfigurationError:
             raise
         except Exception as exc:
             raise ConfigurationError(f"Cannot load MLflow dataset {name!r}") from exc
-        records = [{"inputs": row["inputs"], "expectations": row.get("expectations") or {},
+        records = [{"inputs": row["inputs"], "expectations": unwrap_expectations(row.get("expectations") or {}),
                     "tags": {k: v for k, v in (row.get("tags") or {}).items()
                              if not k.startswith("mlflow.")}}
                    for row in frame.to_dict("records")]
-        return records, f"mlflow:{name}"
+        return records, f"mlflow:{name}" + (f"#{digest}" if digest else "")
     from .evaluation import load_golden_records
     return load_golden_records(Path(source)), Path(source).name
+
+
+def split_dataset_label(label: str, default_version: str) -> tuple[str, str]:
+    """``mlflow:<name>#<digest>`` -> (``mlflow:<name>``, ``digest:<digest>``); file labels keep the
+    spec's dataset version. The digest pins a run to the exact records of a UC dataset."""
+    if label.startswith("mlflow:") and "#" in label:
+        name, digest = label.split("#", 1)
+        return name, f"digest:{digest}"
+    return label, default_version
+
+
+def unwrap_expectations(expectations) -> dict:
+    """Databricks stores expectation values wrapped as {"key": {"value": v}}; unwrap them."""
+    if isinstance(expectations, str):
+        try:
+            expectations = json.loads(expectations)
+        except ValueError:
+            return {}
+    if not isinstance(expectations, dict):
+        return {}
+    return {k: (v["value"] if isinstance(v, dict) and set(v) == {"value"} else v) for k, v in expectations.items()}
+
+
+def _mlflow_dataset(name: str):
+    """An MLflow evaluation dataset by name. Fetched by name first: Databricks' managed-evals API
+    rejects ``filter_string`` searches (Unity Catalog datasets are named catalog.schema.name)."""
+    from mlflow.genai import datasets
+    try:
+        return datasets.get_dataset(name=name)
+    except Exception as by_name:
+        try:
+            found = datasets.search_datasets(filter_string=f"name = '{name}'")
+        except Exception:
+            found = []
+        if not found:
+            raise ConfigurationError(f"MLflow dataset {name!r} not found") from by_name
+        return found[0]
 
 
 def upsert_eval_dataset(name: str, experiment_id: str, records: list[dict], tags: dict | None = None):
@@ -81,6 +129,22 @@ def _key(inputs: dict) -> str:
 
 
 # ---------------------------------------------------------------- adapters
+def chat_messages(prompt: ResolvedPrompt, inputs: dict) -> list[dict]:
+    """Messages for one record with the ``chat_prompt`` adapter (shared with the demo Playground):
+    chat templates as rendered; a text template with variables as one user message; a text
+    template without variables as the system message, with the record as the user message."""
+    variables = prompt.variables
+    values = {k: v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+              for k, v in inputs.items() if k in variables}
+    rendered = prompt.format(**values)
+    if prompt.is_chat:
+        return rendered
+    if variables:
+        return [{"role": "user", "content": rendered}]
+    return [{"role": "system", "content": rendered},
+            {"role": "user", "content": json.dumps(inputs, ensure_ascii=False)}]
+
+
 def build_runner(spec: EvalSpec, prompt: ResolvedPrompt, model, logger: logging.Logger,
                  registry) -> Callable[[dict], dict]:
     if spec.adapter == "claim_settlement":
@@ -88,20 +152,8 @@ def build_runner(spec: EvalSpec, prompt: ResolvedPrompt, model, logger: logging.
                                              __version__, prompt=prompt)
         return lambda inputs: assistant.predict(**inputs)
 
-    variables = prompt.variables
-
     def run(inputs: dict) -> dict:
-        values = {k: v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
-                  for k, v in inputs.items() if k in variables}
-        rendered = prompt.format(**values)
-        if prompt.is_chat:
-            messages = rendered
-        elif variables:
-            messages = [{"role": "user", "content": rendered}]
-        else:  # instructions only: send the record as the user message
-            messages = [{"role": "system", "content": rendered},
-                        {"role": "user", "content": json.dumps(inputs, ensure_ascii=False)}]
-        completion = model.complete_messages(messages)
+        completion = model.complete_messages(chat_messages(prompt, inputs))
         try:
             return extract_json_object(completion.text)
         except Exception as exc:
@@ -202,7 +254,8 @@ def _run_eval(profile: Profile, registry, logger: logging.Logger, request: EvalR
         "eval_spec": spec.name, "scorer_version": spec.scorer_version,
         "prompt_name": prompt.name, "prompt_version": prompt.label,
         "prompt_reference": prompt.reference, "model_service": route.alias,
-        "dataset": request.dataset_label, "dataset_version": spec.dataset_version,
+        "dataset": split_dataset_label(request.dataset_label, spec.dataset_version)[0],
+        "dataset_version": split_dataset_label(request.dataset_label, spec.dataset_version)[1],
         "dataset_cases": str(len(request.records)),
         "judge_model": binding.alias if binding else "not used",
         **(binding.describe() if binding else {}),
@@ -228,12 +281,21 @@ def _run_eval(profile: Profile, registry, logger: logging.Logger, request: EvalR
             recording["judge_registration"] = assets.register_judges(
                 experiment_id, judge_scorers(spec, {"model": judge_model}) if judge_model else [],
                 judge_model).as_dict()     # clean copies: no gateway headers are serialised
-        dataset_name = dataset_name_for(prompt.name, spec.name)
-        dataset, dataset_result = assets.eval_dataset(
-            dataset_name, experiment_id, request.all_records or request.records,
-            {"dataset_version": spec.dataset_version, "eval_spec": spec.name})
-        recording["eval_dataset"] = dataset_result.as_dict()
-        data = dataset if _covers(dataset, request.records) else request.records
+        if request.dataset_label.startswith("mlflow:"):
+            # a UC evaluation dataset chosen for this run: use its records as they are; never merge
+            # them into the golden set's copy
+            dataset_name = split_dataset_label(request.dataset_label, spec.dataset_version)[0][len("mlflow:"):]
+            dataset = None
+            recording["eval_dataset"] = {"name": "eval_dataset", "status": "skipped",
+                                         "detail": f"evaluated on {request.dataset_label} (golden set copy untouched)"}
+            data = request.records
+        else:
+            dataset_name = dataset_name_for(prompt.name, spec.name)
+            dataset, dataset_result = assets.eval_dataset(
+                dataset_name, experiment_id, request.all_records or request.records,
+                {"dataset_version": spec.dataset_version, "eval_spec": spec.name})
+            recording["eval_dataset"] = dataset_result.as_dict()
+            data = dataset if _covers(dataset, request.records) else request.records
         mlflow.log_params(manifest)
         mlflow.set_tags({"lighthouse.kind": "eval", "lighthouse.eval_spec": spec.name,
                          "lighthouse.prompt_reference": prompt.reference,

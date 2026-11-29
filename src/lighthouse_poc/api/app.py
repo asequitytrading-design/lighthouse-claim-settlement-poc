@@ -10,7 +10,30 @@ Routes (all JSON under /api; chat streams Server-Sent Events):
   GET  /api/usage/summary?hours=&use_case=  per model, per activity, hourly timeline (UC views)
   GET  /api/usage/recent?limit=         latest calls (no prompt or response text)
   GET  /api/cache | DELETE /api/cache   semantic cache (guidance answers only) stats / clear
-  GET  /api/evals/runs | /api/evals/runs/{run_id}   evaluation runs and per-case scores (UC)
+  GET  /api/evals/runs | /api/evals/runs/{run_id}   evaluation runs and per-case scores (UC + MLflow)
+  GET  /api/evals/runs/{run_id}/traces  per case request, response and assessments (MLflow traces)
+  GET  /api/dashboard?page=&days=&start=&end=&model_key=&use_case_id=&activity=&purpose=&status=
+                                        the Lakeview dashboard's pages with its filters (repeatable)
+  GET  /api/prompts                     Prompt Registry: prompts with published/approved/pending versions
+  GET  /api/prompts/{name}/versions[/{version}]   versions (template, aliases, review) and eval runs
+  POST /api/prompts/{name}/versions/{version}/review     evidence checks for a decision (no writes)
+  POST /api/prompts/{name}/versions/{version}/decision   approve/reject on one eval run (+ publish)
+  POST /api/prompts/{name}/versions/{version}/publish    move @champion to an approved version
+  POST /api/prompts/{name}/versions     register edited text as the next version
+  POST /api/prompts                     first version of a new prompt for a use case (eval spec)
+  GET  /api/usecases | /api/usecases/{name}/dataset   specs (gates, rubric, judges) and golden sets
+  POST /api/usecases/{name}/golden/adopt   the golden set becomes an owned, versioned UC dataset (v1)
+  GET  /api/evals/options?prompt_name=  models, judge, spec and golden set for the Run evaluation dialog
+  GET  /api/evals/check?prompt_name=&version=&dataset=   does the dataset fit the prompt version (errors, warnings)
+  POST /api/evals/jobs | GET /api/evals/jobs[/{id}] | POST /api/evals/jobs/{id}/cancel
+                                        run `lighthouse eval` for a version in a child process
+  GET  /api/datasets[/{name}] | POST /api/datasets | POST /api/datasets/{name}/records
+  POST /api/datasets/{name}/changes     add / update / delete records with a note -> a new dataset version
+  GET  /api/datasets/{name}/versions | /api/datasets/{name}/diff?from=&to=   versions and compare
+                                        golden sets + Unity Catalog evaluation datasets (create, extend)
+  GET  /api/cli/context                 profile values the Developer CLI page fills into commands
+  GET  /api/playground/prompts | /api/playground/cases   published prompts (@champion) and cases
+  POST /api/playground/run              {model, prompt_name, case_id? | input?} on a published prompt
 The built UI (apps/lighthouse_demo/web/dist) is served at / when present.
 
 Run locally:  uvicorn lighthouse_poc.api.app:create_app --factory --port 8000
@@ -23,11 +46,12 @@ import os
 from dataclasses import replace
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from ..exceptions import ConfigurationError, PromptRegistryError
 from .services import AppServices
 from .settings import AppSettings
 
@@ -36,6 +60,65 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     model: str | None = None
     session_id: str | None = None
+
+
+class PromptRunRequest(BaseModel):
+    model: str = Field(min_length=1, max_length=100)
+    prompt_name: str = Field(min_length=1, max_length=300)
+    version: str | None = Field(default=None, max_length=20)    # None = published (@champion)
+    case_id: str | None = Field(default=None, max_length=100)
+    input: str | None = Field(default=None, max_length=8000)
+    variables: dict[str, str] | None = None
+
+
+class EvalJobRequest(BaseModel):
+    prompt_name: str = Field(min_length=1, max_length=300)
+    version: str = Field(min_length=1, max_length=20)
+    model: str | None = Field(default=None, max_length=100)
+    judges: bool = True
+    limit: int | None = Field(default=None, ge=1, le=1000)
+    dataset: str | None = Field(default=None, max_length=300)    # None = the use case's golden set
+
+
+class NewPromptRequest(BaseModel):
+    use_case: str = Field(min_length=1, max_length=100)
+    template: str = Field(min_length=1, max_length=50000)
+    change_note: str = Field(min_length=1, max_length=1000)
+
+
+class DatasetRequest(BaseModel):
+    use_case: str = Field(min_length=1, max_length=100)
+    name: str = Field(min_length=1, max_length=41)       # suffix: <use_case>_<name>
+    records: str = Field(min_length=1, max_length=2_000_000)
+
+
+class RecordsRequest(BaseModel):
+    records: str = Field(min_length=1, max_length=2_000_000)
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class DatasetChangeRequest(BaseModel):
+    note: str = Field(min_length=1, max_length=1000)
+    add: list[dict] = Field(default_factory=list, max_length=500)
+    update: list[dict] = Field(default_factory=list, max_length=500)
+    delete: list[str] = Field(default_factory=list, max_length=500)
+
+
+class RegisterRequest(BaseModel):
+    template: str = Field(min_length=1, max_length=50000)
+    change_note: str = Field(min_length=1, max_length=1000)
+    base_version: str | None = Field(default=None, max_length=20)
+
+
+class ReviewRequest(BaseModel):
+    run_id: str = Field(min_length=1, max_length=64)
+    decision: str = "approved"
+
+
+class DecisionRequest(ReviewRequest):
+    reviewer: str = Field(min_length=1, max_length=200)
+    rationale: str = Field(min_length=1, max_length=4000)
+    publish: bool = True
 
 
 class PlaygroundRequest(BaseModel):
@@ -58,6 +141,11 @@ def default_services(settings: AppSettings) -> AppServices:
         os.environ.setdefault(key, value)
     from ..sessions.factory import make_store
     profile = load_profile(settings.profile)
+    import mlflow                                        # Prompt Registry and evaluation runs
+    if profile.tracking_uri:
+        mlflow.set_tracking_uri(profile.tracking_uri)
+    if profile.registry_uri:
+        mlflow.set_registry_uri(profile.registry_uri)
     store, cache, effective = make_store(settings.session_store, settings.sqlite_path, logger)
     return AppServices(profile, replace(settings, session_store=effective), store, logger, cache=cache,
                        store_factory=lambda mode: make_store(mode, settings.sqlite_path, logger))
@@ -147,6 +235,258 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         if not found:
             raise HTTPException(404, "run not found")
         return found
+
+    @app.get("/api/evals/runs/{run_id}/traces")
+    def eval_run_traces(run_id: str):
+        try:
+            return services.evaluations.run_traces(run_id)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/dashboard")
+    def dashboard(page: str = "overview", days: int | None = 7, start: str | None = None, end: str | None = None,
+                  model_key: list[str] = Query(default=[]), use_case_id: list[str] = Query(default=[]),
+                  activity: list[str] = Query(default=[]), purpose: list[str] = Query(default=[]),
+                  status: list[str] = Query(default=[])):
+        filters = {"model_key": model_key, "use_case_id": use_case_id, "activity": activity,
+                   "purpose": purpose, "status": status}
+        try:
+            return services.dashboard(page, days, start, end, filters)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    def _user(request: Request):
+        """Who pressed the button: Databricks Apps forwards the signed-in user; locally the
+        login name. Recorded as recorded_by next to the reviewer the form names."""
+        forwarded = request.headers.get("x-forwarded-email") or request.headers.get("x-forwarded-preferred-username")
+        if forwarded:
+            return lambda: forwarded
+        return None
+
+    def _registry_call(fn):
+        try:
+            return fn()
+        except ConfigurationError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except PromptRegistryError as exc:
+            log.warning("prompt_registry_call_failed", extra={"error_type": type(exc).__name__})
+            raise HTTPException(502, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/prompts")
+    def prompts():
+        return {"prompts": _registry_call(services.registry_service.list_prompts)}
+
+    @app.get("/api/prompts/{name}/versions")
+    def prompt_versions(name: str):
+        return {"name": name, "versions": _registry_call(lambda: services.registry_service.versions(name)),
+                "eval_runs": _registry_call(lambda: services.evaluations.runs_for_version(name, None))}
+
+    @app.get("/api/prompts/{name}/versions/{version}")
+    def prompt_version(name: str, version: str):
+        return _registry_call(lambda: services.registry_service.version_detail(name, version))
+
+    @app.post("/api/prompts/{name}/versions/{version}/review")
+    def prompt_review(name: str, version: str, body: ReviewRequest):
+        return _registry_call(lambda: services.registry_service.review(name, version, body.run_id, body.decision))
+
+    @app.post("/api/prompts/{name}/versions/{version}/decision")
+    def prompt_decision(name: str, version: str, body: DecisionRequest, request: Request):
+        result = _registry_call(lambda: services.registry_service.decide(
+            name, version, body.run_id, body.decision, body.reviewer, body.rationale, body.publish,
+            user=_user(request)))
+        if not result.get("recorded"):
+            raise HTTPException(409, result)
+        if result.get("published"):
+            services.prompt_published()
+        return result
+
+    @app.post("/api/prompts/{name}/versions/{version}/publish")
+    def prompt_publish(name: str, version: str, request: Request):
+        result = _registry_call(lambda: services.registry_service.publish(name, version, user=_user(request)))
+        services.prompt_published()
+        return result
+
+    def _check_template_variables(use_case_name: str, template: str) -> None:
+        use_case = next((u for u in services.use_cases() if u["name"] == use_case_name and not u.get("error")), None)
+        if use_case is None or use_case["adapter"] != "chat_prompt":
+            return
+        used = set(__import__("re").findall(r"{{\s*(\w+)\s*}}", template))
+        unknown = sorted(used - set(use_case["dataset"]["input_variables"]))
+        if unknown:
+            raise HTTPException(400, f"variables {unknown} are not inputs of {use_case_name}'s golden set "
+                                     f"({', '.join(use_case['dataset']['input_variables'])})")
+
+    @app.post("/api/prompts/{name}/versions")
+    def prompt_register(name: str, body: RegisterRequest, request: Request):
+        _check_template_variables(name.rsplit(".", 1)[-1], body.template)
+        who = _user(request)
+        return _registry_call(lambda: services.registry_service.register(
+            name, body.template, body.change_note, body.base_version, user=who() if who else None))
+
+    @app.get("/api/evals/options")
+    def eval_options(prompt_name: str | None = None):
+        return services.eval_options(prompt_name)
+
+    @app.post("/api/evals/jobs")
+    def eval_job_start(body: EvalJobRequest, request: Request):
+        if body.model and body.model not in services.profile.models:
+            raise HTTPException(400, f"unknown model: {body.model}")
+        if not services.eval_options(body.prompt_name)["spec"]["available"]:
+            raise HTTPException(400, f"no evaluation spec for {body.prompt_name}")
+        if not body.dataset:     # default: the owned golden set (pinned by digest on the run)
+            body.dataset = services.default_dataset(body.prompt_name.rsplit(".", 1)[-1])
+        if body.dataset:
+            catalog_schema = ".".join(body.prompt_name.split(".")[:2])
+            use_case = body.prompt_name.rsplit(".", 1)[-1]
+            if not body.dataset.startswith(f"{catalog_schema}.{use_case}_"):
+                raise HTTPException(400, f"dataset must be one of {use_case}'s datasets ({catalog_schema}.{use_case}_<name>)")
+        check = _registry_call(lambda: services.eval_check(body.prompt_name, body.version, body.dataset))
+        if not check["ok"]:
+            raise HTTPException(400, "The dataset does not fit this prompt version: " + "; ".join(check["errors"]))
+        who = _user(request)
+        try:
+            job = services.eval_jobs.submit(body.prompt_name, body.version, body.model, body.judges,
+                                            body.limit, who() if who else None, body.dataset)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return job.as_dict(with_log=True)
+
+    @app.get("/api/evals/check")
+    def eval_check(prompt_name: str, version: str | None = None, dataset: str | None = None):
+        return _registry_call(lambda: services.eval_check(prompt_name, version, dataset))
+
+    @app.get("/api/evals/jobs")
+    def eval_jobs(limit: int = 20):
+        return {"jobs": services.eval_jobs.list(limit)}
+
+    @app.get("/api/evals/jobs/{job_id}")
+    def eval_job(job_id: str):
+        job = services.eval_jobs.jobs.get(job_id)
+        if job is None:
+            raise HTTPException(404, "job not found (jobs are kept in memory until the app restarts)")
+        return job.as_dict(with_log=True)
+
+    @app.post("/api/evals/jobs/{job_id}/cancel")
+    def eval_job_cancel(job_id: str):
+        if job_id not in services.eval_jobs.jobs:
+            raise HTTPException(404, "job not found")
+        return services.eval_jobs.cancel(job_id).as_dict(with_log=True)
+
+    @app.get("/api/datasets")
+    def datasets_list():
+        return {"datasets": _registry_call(services.datasets)}
+
+    @app.get("/api/datasets/{name}")
+    def dataset_records(name: str):
+        return _registry_call(lambda: services.dataset_records(name))
+
+    @app.post("/api/datasets")
+    def dataset_create(body: DatasetRequest, request: Request):
+        from .datasets import parse_records
+        who = _user(request)
+
+        def create():
+            use_case = services._use_case(body.use_case)
+            return services.datasets_service.create(body.use_case, body.name, parse_records(body.records),
+                                                    use_case["dataset"]["input_variables"], who() if who else None)
+        return _registry_call(create)
+
+    @app.post("/api/datasets/{name}/records")
+    def dataset_add(name: str, body: RecordsRequest, request: Request):
+        from .datasets import parse_records
+        who = _user(request)
+
+        def add():
+            use_case = next((u for u in services.use_cases() if name.rsplit(".", 1)[-1].startswith(f"{u['name']}_")), None)
+            if use_case is None:
+                raise ValueError("records can only be added to a use case's Unity Catalog dataset")
+            return services.datasets_service.add(name, parse_records(body.records),
+                                                 use_case["dataset"]["input_variables"], who() if who else None, body.note)
+        return _registry_call(add)
+
+    def _dataset_use_case(name: str) -> dict:
+        found = next((u for u in services.use_cases() if not u.get("error") and name.rsplit(".", 1)[-1].startswith(f"{u['name']}_")), None)
+        if found is None:
+            raise ValueError("only a use case's Unity Catalog datasets can be edited")
+        if name.rsplit(".", 1)[-1] == f"{found['name']}_golden" and not services.datasets_service.golden_status(found["name"])["adopted"]:
+            raise ValueError("adopt the golden set first (it becomes v1 and owned in the app), then edit it")
+        return found
+
+    @app.post("/api/datasets/{name}/changes")
+    def dataset_change(name: str, body: DatasetChangeRequest, request: Request):
+        from .datasets import parse_records
+        who = _user(request)
+
+        def change():
+            use_case = _dataset_use_case(name)
+            add = parse_records(json.dumps(body.add)) if body.add else []
+            update = []
+            for item in body.update:
+                [parsed] = parse_records(json.dumps([item]))
+                update.append({**parsed, "dataset_record_id": item.get("dataset_record_id")})
+            return services.datasets_service.edit(name, add, update, body.delete, body.note,
+                                                  use_case["dataset"]["input_variables"], who() if who else None)
+        return _registry_call(change)
+
+    @app.get("/api/datasets/{name}/versions")
+    def dataset_versions(name: str):
+        return {"versions": _registry_call(lambda: services.datasets_service.versions(name))}
+
+    @app.get("/api/datasets/{name}/diff")
+    def dataset_diff(name: str, from_version: int = Query(alias="from"), to_version: int = Query(alias="to")):
+        return _registry_call(lambda: services.datasets_service.diff(name, from_version, to_version))
+
+    @app.post("/api/usecases/{name}/golden/adopt")
+    def golden_adopt(name: str, request: Request):
+        who = _user(request)
+        return _registry_call(lambda: services.adopt_golden(name, who() if who else None))
+
+    @app.get("/api/cli/context")
+    def cli_context():
+        return services.cli_context()
+
+    @app.get("/api/playground/prompts")
+    def playground_prompts():
+        return {"prompts": _registry_call(services.registry_service.published_prompts),
+                "development": _registry_call(services.registry_service.development_prompts)}
+
+    @app.get("/api/playground/cases")
+    def playground_cases(prompt_name: str | None = None):
+        cases = _registry_call(lambda: services.cases(prompt_name))
+        return {"cases": [{"case_id": c["case_id"], "label": c.get("label") or (c.get("product_segment") or "").replace("_", " "),
+                           "inputs": c.get("inputs")} for c in cases]}
+
+    @app.get("/api/usecases")
+    def use_cases():
+        return {"use_cases": _registry_call(services.use_cases)}
+
+    @app.get("/api/usecases/{name}/dataset")
+    def use_case_dataset(name: str):
+        return _registry_call(lambda: services.dataset(name))
+
+    @app.post("/api/prompts")
+    def prompt_create(body: NewPromptRequest, request: Request):
+        names = {u["name"]: u for u in services.use_cases() if not u.get("error")}
+        if body.use_case not in names:
+            raise HTTPException(400, f"unknown use case {body.use_case}; use cases come from config/evals")
+        use_case = names[body.use_case]
+        missing = [v for v in __import__("re").findall(r"{{\s*(\w+)\s*}}", body.template)
+                   if v not in use_case["dataset"]["input_variables"]]
+        if use_case["adapter"] == "chat_prompt" and missing:
+            raise HTTPException(400, f"variables {sorted(set(missing))} are not inputs of the golden set "
+                                     f"({', '.join(use_case['dataset']['input_variables'])})")
+        who = _user(request)
+        return _registry_call(lambda: services.registry_service.create_prompt(
+            body.use_case, body.template, body.change_note, user=who() if who else None))
+
+    @app.post("/api/playground/run")
+    def playground_run(body: PromptRunRequest):
+        if body.model not in services.profile.models:
+            raise HTTPException(400, f"unknown model: {body.model}")
+        return _registry_call(lambda: services.playground_prompt(body.model, body.prompt_name, body.case_id,
+                                                                 body.input, body.variables, body.version))
 
     dist = settings.web_dist
     if dist.is_dir() and (dist / "index.html").exists():

@@ -98,6 +98,7 @@ TABLE_SCHEMAS = {
     "source_document": lambda n: n.knowledge,
     "document_chunk": lambda n: n.knowledge,
     "app_config": lambda n: n.marketplace,
+    "eval_dataset_change": lambda n: n.marketplace,
     "claim_case": lambda n: n.claims,
     "claim_document": lambda n: n.claims,
 }

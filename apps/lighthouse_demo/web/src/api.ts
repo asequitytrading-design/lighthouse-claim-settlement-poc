@@ -24,9 +24,104 @@ export const api = {
   usage: (hours: number) => json<any>(`/api/usage/summary?hours=${hours}`),
   cache: () => json<{ entries?: number; hits?: number; backend: string }>("/api/cache"),
   recent: (limit = 25) => json<{ calls: any[] }>(`/api/usage/recent?limit=${limit}`).then((r) => r.calls),
-  evalRuns: () => json<{ runs: any[] }>("/api/evals/runs").then((r) => r.runs),
+  evalRuns: (limit = 100) => json<{ runs: any[] }>(`/api/evals/runs?limit=${limit}`).then((r) => r.runs),
   evalRun: (id: string) => json<any>(`/api/evals/runs/${id}`),
+  evalTraces: (id: string) => json<{ status: string; detail?: string; traces: any[] }>(`/api/evals/runs/${id}/traces`),
+  dashboard: (page: string, window: DashWindow, filters: Filters) => {
+    const q = new URLSearchParams({ page });
+    if (window.start || window.end) { if (window.start) q.set("start", window.start); if (window.end) q.set("end", window.end); }
+    else q.set("days", String(window.days ?? 7));
+    Object.entries(filters).forEach(([k, vs]) => vs.forEach((v) => q.append(k, v)));
+    return json<any>(`/api/dashboard?${q}`);
+  },
+  prompts: () => json<{ prompts: PromptSummary[] }>("/api/prompts").then((r) => r.prompts),
+  promptVersions: (name: string) => json<{ versions: PromptVersion[]; eval_runs: any[] }>(`/api/prompts/${enc(name)}/versions`),
+  review: (name: string, version: string, run_id: string, decision = "approved") =>
+    json<any>(`/api/prompts/${enc(name)}/versions/${version}/review`, { method: "POST", body: JSON.stringify({ run_id, decision }) }),
+  decide: (name: string, version: string, body: { run_id: string; decision: string; reviewer: string; rationale: string; publish: boolean }) =>
+    json<any>(`/api/prompts/${enc(name)}/versions/${version}/decision`, { method: "POST", body: JSON.stringify(body) }),
+  publish: (name: string, version: string) => json<any>(`/api/prompts/${enc(name)}/versions/${version}/publish`, { method: "POST" }),
+  registerVersion: (name: string, body: { template: string; change_note: string; base_version?: string | null }) =>
+    json<{ name: string; version: string; base_version: string | null }>(`/api/prompts/${enc(name)}/versions`, { method: "POST", body: JSON.stringify(body) }),
+  evalOptions: (promptName?: string) => json<EvalOptions>(`/api/evals/options${promptName ? `?prompt_name=${enc(promptName)}` : ""}`),
+  startEval: (body: { prompt_name: string; version: string; model?: string | null; judges: boolean; limit?: number | null; dataset?: string | null }) =>
+    json<EvalJob>("/api/evals/jobs", { method: "POST", body: JSON.stringify(body) }),
+  evalCheck: (promptName: string, version: string, dataset?: string | null) =>
+    json<{ ok: boolean; errors: string[]; warnings: string[]; prompt_variables: string[]; dataset_inputs: string[]; cases: number }>(
+      `/api/evals/check?prompt_name=${enc(promptName)}&version=${enc(version)}${dataset ? `&dataset=${enc(dataset)}` : ""}`),
+  evalJobs: () => json<{ jobs: EvalJob[] }>("/api/evals/jobs").then((r) => r.jobs),
+  evalJob: (id: string) => json<EvalJob>(`/api/evals/jobs/${id}`),
+  cancelEval: (id: string) => json<EvalJob>(`/api/evals/jobs/${id}/cancel`, { method: "POST" }),
+  datasets: () => json<{ datasets: DatasetInfo[] }>("/api/datasets").then((r) => r.datasets),
+  datasetRecords: (name: string) => json<{ label: string; version: string; records: { case_id: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> }[] }>(`/api/datasets/${enc(name)}`),
+  createDataset: (body: { use_case: string; name: string; records: string }) => json<{ name: string; records: number }>("/api/datasets", { method: "POST", body: JSON.stringify(body) }),
+  addRecords: (name: string, records: string, note?: string) => json<{ name: string; added: number; version?: number }>(`/api/datasets/${enc(name)}/records`, { method: "POST", body: JSON.stringify({ records, note }) }),
+  datasetVersions: (name: string) => json<{ versions: DatasetVersion[] }>(`/api/datasets/${enc(name)}/versions`).then((r) => r.versions),
+  datasetDiff: (name: string, from: number, to: number) => json<any>(`/api/datasets/${enc(name)}/diff?from=${from}&to=${to}`),
+  datasetChange: (name: string, body: { note: string; add: any[]; update: any[]; delete: string[] }) =>
+    json<{ version: number; added: number; updated: number; removed: number }>(`/api/datasets/${enc(name)}/changes`, { method: "POST", body: JSON.stringify(body) }),
+  adoptGolden: (useCase: string) => json<{ name: string; version: number; records: number }>(`/api/usecases/${enc(useCase)}/golden/adopt`, { method: "POST" }),
+  cliContext: () => json<Record<string, string | null>>("/api/cli/context"),
+  publishedPrompts: () => json<{ prompts: PublishedPrompt[] }>("/api/playground/prompts").then((r) => r.prompts),
+  playgroundPrompts: () => json<{ prompts: PublishedPrompt[]; development: DevPrompt[] }>("/api/playground/prompts"),
+  cases: (promptName?: string) => json<{ cases: { case_id: string; label: string; inputs?: Record<string, any> }[] }>(`/api/playground/cases${promptName ? `?prompt_name=${enc(promptName)}` : ""}`).then((r) => r.cases),
+  useCases: () => json<{ use_cases: UseCase[] }>("/api/usecases").then((r) => r.use_cases),
+  dataset: (name: string) => json<{ spec: string; label: string; version: string; records: { case_id: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> }[] }>(`/api/usecases/${enc(name)}/dataset`),
+  createPrompt: (body: { use_case: string; template: string; change_note: string }) =>
+    json<{ name: string; version: string }>("/api/prompts", { method: "POST", body: JSON.stringify(body) }),
+  runPrompt: (body: { model: string; prompt_name: string; version?: string | null; case_id?: string | null; input?: string | null; variables?: Record<string, string> | null }) =>
+    json<any>("/api/playground/run", { method: "POST", body: JSON.stringify(body) }),
 };
+
+const enc = encodeURIComponent;
+export type Filters = Record<string, string[]>;
+export type DashWindow = { days?: number | null; start?: string | null; end?: string | null };
+export type PromptSummary = {
+  name: string; short_name: string; versions: number; latest_version: string | null; updated_ms: number | null;
+  published_version: string | null; approved_versions: string[]; pending_versions: string[]; configured: boolean; error?: string;
+};
+export type PromptVersion = {
+  version: string; status: "published" | "approved" | "rejected" | "pending review"; aliases: string[];
+  created_ms: number | null; commit_message: string | null; template: string; is_chat: boolean; variables: string[];
+  tags: Record<string, string>; review: Record<string, string> | null; latest?: boolean;
+};
+export type EvalJob = {
+  job_id: string; prompt_name: string; version: string; model: string | null; judges: boolean; limit: number | null;
+  dataset?: string | null; status: "queued" | "running" | "finished" | "blocked" | "failed" | "cancelled"; phase: string; done: boolean;
+  progress: [number, number] | null; elapsed_s: number | null; created_at: number; run_id: string | null; verdict: string | null;
+  combined_score: number | null; hard_gate_pass_rate: number | null; cases: number | null; error: string | null; log?: string[];
+};
+export type DatasetVersion = { version: number | null; delta_version: number; note: string; by?: string; at?: string; added?: number; updated?: number; removed?: number; records?: number; digest?: string; source: "app" | "delta" };
+export type DatasetInfo = { name: string; short_name: string; use_case: string; source: "golden_set" | "unity_catalog"; records?: number; version?: string; path?: string; updated?: string; owner?: string; golden?: boolean; adopted?: boolean; changed_by?: string };
+export type EvalOptions = {
+  prompt_name: string; profile: string; default_model: string; judge_model: string; models: Model[]; datasets: DatasetInfo[];
+  spec: { name: string; available: boolean; reason?: string; dataset?: string; dataset_version?: string; cases?: number | null;
+          hard_gates?: string[]; rubric?: string[]; judges?: string[]; pass_threshold?: number; scorer_version?: string;
+          golden?: { name: string; exists: boolean; adopted: boolean; version?: string | null; records?: number | null } };
+};
+export type DevPrompt = { name: string; short_name: string; version: string; status: string; commit_message: string | null; variables: string[]; latest: boolean };
+export type UseCase = {
+  name: string; adapter: string; prompt_name: string; scorer_version: string; source: string; error?: string;
+  prompt: { registered: boolean; versions: number; published_version: string | null };
+  golden?: { name: string; exists: boolean; adopted: boolean; version?: string | null; records?: number | null };
+  latest_version?: string | null;
+  latest_run?: { prompt_version: string; run_id: string; verdict: string; combined_score: number | null; cases: number; model_key: string; dataset_name: string; finished_at: string } | null;
+  dataset: { label: string; version: string; cases: number; source: string; input_variables: string[]; expectation_keys: string[] };
+  output_fields: string[]; hard_gates: Record<string, any>[]; rubric: Record<string, any>[]; judges: Record<string, any>;
+  scoring: { rubric_weight: number; judge_weight: number; pass_threshold: number };
+};
+export type PublishedPrompt = { name: string; short_name: string; version: string; commit_message: string | null; variables: string[]; approved_by?: string };
+
+/** Error text of a failed request: FastAPI's {"detail": ...} when present. */
+export function errorText(e: any): string {
+  const raw = String(e?.message ?? e);
+  const body = raw.replace(/^\d{3} /, "");
+  try {
+    const parsed = JSON.parse(body);
+    const d = parsed.detail ?? parsed;
+    return typeof d === "string" ? d : d.message ?? JSON.stringify(d);
+  } catch { return raw; }
+}
 
 export async function streamChat(body: { message: string; model?: string; session_id?: string | null },
                                  onEvent: (e: AgentEvent) => void, signal?: AbortSignal) {
@@ -55,4 +150,10 @@ export const fmt = {
   ms: (v?: number | null) => (v == null ? "–" : v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${Math.round(v)} ms`),
   usd: (v?: number | null) => (v == null ? "–" : v < 0.01 ? `$${v.toFixed(5)}` : `$${v.toFixed(3)}`),
   int: (v?: number | null) => (v == null ? "–" : Intl.NumberFormat().format(v)),
+  pct: (v?: number | null) => (v == null ? "–" : `${(Number(v) * 100).toFixed(1)}%`),
+  when: (v?: string | number | null) => {
+    if (v == null || v === "") return "–";
+    const d = typeof v === "number" ? new Date(v) : new Date(String(v).replace(" ", "T"));
+    return isNaN(d.getTime()) ? String(v) : d.toISOString().slice(0, 16).replace("T", " ");
+  },
 };

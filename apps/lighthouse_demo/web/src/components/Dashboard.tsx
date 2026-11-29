@@ -1,130 +1,220 @@
-import { useEffect, useMemo, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, fmt } from "../api";
+import { api, DashWindow, errorText, Filters, fmt } from "../api";
 import Page, { Card } from "./Page";
+import { Chip, Empty, MultiSelect, Tabs } from "./ui";
 
-const WINDOWS = [{ h: 1, label: "1 h" }, { h: 6, label: "6 h" }, { h: 24, label: "24 h" }, { h: 168, label: "7 d" }];
-const COLORS = ["#6366f1", "#14b8a6", "#f59e0b", "#ec4899", "#0ea5e9", "#84cc16", "#a855f7"];
+// The Lakeview observability dashboard (platform/dashboard.py) in the app: same call-grain
+// dataset, same filters, click a bar or legend entry to filter every chart on the page.
+const PRESETS = [{ days: 1, label: "24 h" }, { days: 7, label: "7 d" }, { days: 30, label: "30 d" }, { days: 90, label: "90 d" }];
+const COLORS = ["#6366f1", "#14b8a6", "#f59e0b", "#ec4899", "#0ea5e9", "#84cc16", "#a855f7", "#ef4444"];
+const STATUS_COLORS: Record<string, string> = { ok: "#16a34a", error: "#dc2626" };
+const DIMS: { key: string; label: string }[] = [
+  { key: "model_key", label: "Model" }, { key: "use_case_id", label: "Use case" }, { key: "activity", label: "Activity" },
+  { key: "purpose", label: "Purpose" }, { key: "status", label: "Status" }];
+const EMPTY: Filters = { model_key: [], use_case_id: [], activity: [], purpose: [], status: [] };
+const tooltip = { contentStyle: { background: "rgb(var(--panel))", border: "1px solid rgb(var(--line))", fontSize: 12 } };
+const axis = { tick: { fontSize: 11 }, stroke: "rgb(var(--muted))" };
 
 export default function Dashboard() {
-  const [hours, setHours] = useState(24);
+  const [page, setPage] = useState<"overview" | "drilldown">("overview");
+  const [window, setWindow] = useState<DashWindow>({ days: 7 });
+  const [custom, setCustom] = useState(false);
+  const [filters, setFilters] = useState<Filters>(EMPTY);
   const [data, setData] = useState<any>(null);
-  const [recent, setRecent] = useState<any[]>([]);
-  const [cache, setCache] = useState<{ entries?: number; hits?: number; backend: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function load() {
     setLoading(true); setError(null);
-    Promise.all([api.usage(hours), api.recent(15), api.cache().catch(() => null)])
-      .then(([u, r, c]) => { setData(u); setRecent(r); setCache(c); })
-      .catch((e) => setError(String(e.message ?? e)))
-      .finally(() => setLoading(false));
+    api.dashboard(page, window, filters).then(setData).catch((e) => setError(errorText(e))).finally(() => setLoading(false));
   }
-  useEffect(load, [hours]);
-
-  const models = data?.by_model ?? [];
-  const totals = useMemo(() => models.reduce((a: any, m: any) => ({
-    calls: a.calls + (m.calls ?? 0), errors: a.errors + (m.errors ?? 0), cost: a.cost + (m.cost_usd ?? 0),
-    tokens: a.tokens + (m.input_tokens ?? 0) + (m.output_tokens ?? 0),
-  }), { calls: 0, errors: 0, cost: 0, tokens: 0 }), [models]);
-  const timeline = useMemo(() => {
-    const byHour: Record<string, any> = {};
-    const models = Array.from(new Set((data?.timeline ?? []).map((r: any) => r.model_key)));
-    for (const row of data?.timeline ?? []) {
-      const hour = String(row.hour).slice(5, 16).replace("T", " ");
-      byHour[hour] = byHour[hour] ?? Object.fromEntries([["hour", hour], ...models.map((m) => [m, 0])]);
-      byHour[hour][row.model_key] = row.calls;
+  useEffect(load, [page, JSON.stringify(window), JSON.stringify(filters)]);
+  useEffect(() => {   // drill-down shows one model: default to the busiest
+    if (page === "drilldown" && filters.model_key.length !== 1 && data?.facets?.model_key?.length) {
+      const busiest = data.by_model?.[0]?.model_key ?? data.facets.model_key[0];
+      setFilters((f) => ({ ...f, model_key: [busiest] }));
     }
-    return Object.values(byHour);
-  }, [data]);
-  const keys = models.map((m: any) => m.model_key);
+  }, [page, data?.facets?.model_key?.length]);
+
+  const add = (dim: string, value: any) => {
+    if (value == null || value === "") return;
+    const v = String(value);
+    setFilters((f) => ({ ...f, [dim]: f[dim].includes(v) ? f[dim].filter((x) => x !== v) : (dim === "model_key" && page === "drilldown" ? [v] : [...f[dim], v]) }));
+  };
+  const active = Object.entries(filters).flatMap(([k, vs]) => vs.map((v) => [k, v] as const));
+  const k = data?.kpis ?? {};
 
   return (
-    <Page title="Usage and cost" subtitle="Every model call of the platform, from the Unity Catalog views (Unity Gateway usage + application events, illustrative rates)."
-          actions={
-            <div className="flex items-center gap-2">
-              <div className="flex rounded-lg border border-line overflow-hidden">
-                {WINDOWS.map((w) => (
-                  <button key={w.h} onClick={() => setHours(w.h)} className={`px-3 py-1.5 text-sm ${hours === w.h ? "bg-sunken font-medium" : "text-muted hover:bg-sunken"}`}>{w.label}</button>
-                ))}
-              </div>
-              <button onClick={load} className="p-2 rounded-lg border border-line hover:bg-sunken" title="Refresh">
-                {loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
-              </button>
-              {data?.dashboard_url && <a href={data.dashboard_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-accent">Lakeview <ExternalLink size={13} /></a>}
+    <Page title="Dashboard" subtitle="Every model call through Unity Gateway: usage, latency, tokens and cost per model (v_model_call_cost, illustrative rates). Same datasets and filters as the Lakeview dashboard; click a bar or a legend entry to filter."
+          actions={<div className="flex items-center gap-2">
+            {loading && data && <span className="text-xs text-muted">updating…</span>}
+            <button onClick={load} className="p-2 rounded-lg border border-line hover:bg-sunken" title="Refresh">{loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}</button>
+            {data?.dashboard_url && <a href={data.dashboard_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-accent">Lakeview <ExternalLink size={13} /></a>}
+          </div>}>
+      <Tabs value={page} onChange={(p) => {
+        if (p === "drilldown" && filters.model_key.length !== 1 && data?.by_model?.length) setFilters({ ...filters, model_key: [data.by_model[0].model_key] });
+        setPage(p);
+      }} tabs={[{ id: "overview", label: "Overview" }, { id: "drilldown", label: "Model drill-down" }]} />
+      <Card className="p-3 mb-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-lg border border-line overflow-hidden">
+            {PRESETS.map((p) => (
+              <button key={p.days} onClick={() => { setCustom(false); setWindow({ days: p.days }); }}
+                      className={`px-3 py-1.5 text-sm ${!custom && window.days === p.days ? "bg-sunken font-medium" : "text-muted hover:bg-sunken"}`}>{p.label}</button>
+            ))}
+            <button onClick={() => setCustom(true)} className={`px-3 py-1.5 text-sm ${custom ? "bg-sunken font-medium" : "text-muted hover:bg-sunken"}`}>Range</button>
+          </div>
+          {custom && (
+            <div className="flex items-center gap-1 text-sm">
+              <input type="date" value={window.start ?? ""} onChange={(e) => setWindow({ ...window, days: null, start: e.target.value || null })} className="rounded-lg border border-line bg-bg px-2 py-1" />
+              <span className="text-muted">to</span>
+              <input type="date" value={window.end ?? ""} onChange={(e) => setWindow({ ...window, days: null, end: e.target.value || null })} className="rounded-lg border border-line bg-bg px-2 py-1" />
             </div>
-          }>
+          )}
+          {DIMS.map((d) => (
+            <MultiSelect key={d.key} label={d.label} options={data?.facets?.[d.key] ?? []} value={filters[d.key]}
+                         single={d.key === "model_key" && page === "drilldown"} onChange={(v) => setFilters({ ...filters, [d.key]: v })} />
+          ))}
+        </div>
+        {active.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+            {active.map(([dim, v]) => <Chip key={`${dim}:${v}`} onRemove={() => add(dim, v)}>{DIMS.find((d) => d.key === dim)?.label}: {v}</Chip>)}
+            <button onClick={() => setFilters(EMPTY)} className="text-xs text-accent ml-1">Clear all</button>
+          </div>
+        )}
+        {data && <div className="text-[11px] text-muted mt-2">{fmt.int(data.rows_filtered)} of {fmt.int(data.rows_in_window)} calls in the window{data.truncated ? " (window truncated to the latest 50,000 calls)" : ""} · gateway rows arrive with a delay</div>}
+      </Card>
       {error && <div className="text-sm text-bad mb-4">{error}</div>}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-        {[["Model calls", fmt.int(totals.calls)], ["Tokens", fmt.int(totals.tokens)], ["Cost (illustrative)", fmt.usd(totals.cost)],
-          ["Error rate", totals.calls ? `${((totals.errors / totals.calls) * 100).toFixed(1)}%` : "–"],
-          ["Semantic cache hits", cache?.entries != null ? `${fmt.int(cache.hits)} / ${fmt.int(cache.entries)} entries` : "off"]].map(([label, value]) => (
-          <Card key={label} className="p-4"><div className="text-xs text-muted">{label}</div><div className="text-2xl font-semibold mt-1">{value}</div></Card>
+      <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
+        {[["Calls", fmt.int(k.calls)], ["Errors", `${fmt.int(k.errors)}${k.calls ? ` (${((k.errors / k.calls) * 100).toFixed(1)}%)` : ""}`],
+          ["Input tokens", fmt.int(k.input_tokens)], ["Output tokens", fmt.int(k.output_tokens)], ["Cost (USD)", fmt.usd(k.cost_usd)], ["Avg latency", fmt.ms(k.avg_latency_ms)]].map(([l, v]) => (
+          <Card key={l} className="p-3"><div className="text-xs text-muted">{l}</div><div className="text-xl font-semibold mt-1">{data ? v : "…"}</div></Card>
         ))}
       </div>
+      {data && page === "overview" && <Overview data={data} add={add} />}
+      {data && page === "drilldown" && <Drilldown data={data} add={add} />}
+    </Page>
+  );
+}
+
+function ChartCard({ title, children, span = 1 }: { title: string; children: ReactNode; span?: number }) {
+  return (
+    <Card className={`p-4 ${span === 2 ? "md:col-span-2" : span === 3 ? "md:col-span-3" : ""}`}>
+      <div className="text-sm font-medium mb-3">{title}</div>
+      <div className="h-60"><ResponsiveContainer>{children as any}</ResponsiveContainer></div>
+    </Card>
+  );
+}
+
+// ResponsiveContainer passes width/height to its direct child: forward them to the chart.
+type Sized = { width?: number; height?: number };
+
+function Lines({ rows, x, series, onSeries, format, width, height }: Sized & { rows: any[]; x: string; series: string[]; onSeries: (s: string) => void; format?: (v: number) => string }) {
+  return (
+    <LineChart data={rows} width={width} height={height}>
+      <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--line))" />
+      <XAxis dataKey={x} {...axis} tickFormatter={(v) => String(v).slice(5, 16).replace("T", " ")} />
+      <YAxis {...axis} tickFormatter={format} />
+      <Tooltip {...tooltip} formatter={(v: any) => (format ? format(Number(v)) : v)} />
+      <Legend wrapperStyle={{ fontSize: 11, cursor: "pointer" }} onClick={(e: any) => onSeries(e.dataKey)} />
+      {series.map((s, i) => <Line key={s} type="monotone" dataKey={s} stroke={COLORS[i % COLORS.length]} strokeWidth={2} dot={rows.length < 30} isAnimationActive={false} />)}
+    </LineChart>
+  );
+}
+
+function Bars({ rows, x, measure, onX, format, series, onSeries, colors, width, height }: Sized & {
+  rows: any[]; x: string; measure?: string; onX: (v: string) => void; format?: (v: number) => string;
+  series?: string[]; onSeries?: (s: string) => void; colors?: Record<string, string>;
+}) {
+  return (
+    <BarChart data={rows} width={width} height={height}>
+      <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--line))" />
+      <XAxis dataKey={x} {...axis} />
+      <YAxis {...axis} tickFormatter={format} />
+      <Tooltip {...tooltip} formatter={(v: any) => (format ? format(Number(v)) : v)} cursor={{ fill: "rgb(var(--sunken))" }} />
+      {series ? (
+        <>
+          <Legend wrapperStyle={{ fontSize: 11, cursor: "pointer" }} onClick={(e: any) => onSeries?.(e.dataKey)} />
+          {series.map((s, i) => <Bar key={s} dataKey={s} stackId="a" fill={colors?.[s] ?? COLORS[i % COLORS.length]} isAnimationActive={false}
+                                     cursor="pointer" onClick={(d: any) => onX(d?.payload?.[x] ?? d?.[x])} />)}
+        </>
+      ) : <Bar dataKey={measure!} fill="#6366f1" radius={[6, 6, 0, 0]} isAnimationActive={false} cursor="pointer" onClick={(d: any) => onX(d?.payload?.[x] ?? d?.[x])} />}
+    </BarChart>
+  );
+}
+
+function Overview({ data, add }: { data: any; add: (dim: string, v: any) => void }) {
+  const model = (v: string) => add("model_key", v);
+  if (!data.rows_filtered) return <Card className="mt-4"><Empty>No calls match the filters in this window.</Empty></Card>;
+  return (
+    <>
       <div className="grid md:grid-cols-2 gap-4 mt-4">
-        <Card className="p-4">
-          <div className="text-sm font-medium mb-3">Calls per hour by model</div>
-          <div className="h-64">
-            <ResponsiveContainer>
-              <LineChart data={timeline}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--line))" />
-                <XAxis dataKey="hour" tick={{ fontSize: 11 }} stroke="rgb(var(--muted))" />
-                <YAxis tick={{ fontSize: 11 }} stroke="rgb(var(--muted))" allowDecimals={false} />
-                <Tooltip contentStyle={{ background: "rgb(var(--panel))", border: "1px solid rgb(var(--line))", fontSize: 12 }} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                {keys.map((k: string, i: number) => <Line key={k} type="monotone" dataKey={k} stroke={COLORS[i % COLORS.length]} strokeWidth={2} dot={false} isAnimationActive={false} />)}
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
-        <Card className="p-4">
-          <div className="text-sm font-medium mb-3">Cost by model (USD)</div>
-          <div className="h-64">
-            <ResponsiveContainer>
-              <BarChart data={models}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--line))" />
-                <XAxis dataKey="model_key" tick={{ fontSize: 11 }} stroke="rgb(var(--muted))" />
-                <YAxis tick={{ fontSize: 11 }} stroke="rgb(var(--muted))" />
-                <Tooltip contentStyle={{ background: "rgb(var(--panel))", border: "1px solid rgb(var(--line))", fontSize: 12 }} formatter={(v: any) => fmt.usd(Number(v))} />
-                <Bar dataKey="cost_usd" fill="#6366f1" radius={[6, 6, 0, 0]} isAnimationActive={false} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
+        <ChartCard title="Calls per day by model"><Lines rows={data.calls_daily} x="day" series={data.models} onSeries={model} /></ChartCard>
+        <ChartCard title="Calls by model and status"><Bars rows={data.by_status} x="model_key" series={data.statuses} colors={STATUS_COLORS} onX={model} onSeries={(s) => add("status", s)} /></ChartCard>
       </div>
-      <Card className="mt-4 overflow-hidden">
-        <div className="px-4 py-3 text-sm font-medium border-b border-line">Per model</div>
-        <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Model", "Calls", "Errors", "p50", "p95", "Tokens in", "Tokens out", "Cost"].map((h) => <th key={h} className="text-left font-medium px-4 py-2">{h}</th>)}</tr></thead>
-          <tbody>{models.map((m: any) => (
-            <tr key={m.model_key} className="border-t border-line">
-              <td className="px-4 py-2 font-medium">{m.model_key}</td><td className="px-4 py-2">{fmt.int(m.calls)}</td><td className="px-4 py-2">{fmt.int(m.errors)}</td>
-              <td className="px-4 py-2">{fmt.ms(m.p50_ms)}</td><td className="px-4 py-2">{fmt.ms(m.p95_ms)}</td>
-              <td className="px-4 py-2">{fmt.int(m.input_tokens)}</td><td className="px-4 py-2">{fmt.int(m.output_tokens)}</td><td className="px-4 py-2">{fmt.usd(m.cost_usd)}</td>
-            </tr>))}
+      <div className="grid md:grid-cols-3 gap-4 mt-4">
+        <ChartCard title="Input tokens by model"><Bars rows={data.by_model} x="model_key" measure="input_tokens" onX={model} /></ChartCard>
+        <ChartCard title="Output tokens by model"><Bars rows={data.by_model} x="model_key" measure="output_tokens" onX={model} /></ChartCard>
+        <ChartCard title="Average latency by model (ms)"><Bars rows={data.by_model} x="model_key" measure="avg_latency_ms" onX={model} /></ChartCard>
+        <ChartCard title="Input token cost by model (USD)"><Bars rows={data.by_model} x="model_key" measure="input_cost_usd" onX={model} format={(v) => fmt.usd(v)} /></ChartCard>
+        <ChartCard title="Output token cost by model (USD)"><Bars rows={data.by_model} x="model_key" measure="output_cost_usd" onX={model} format={(v) => fmt.usd(v)} /></ChartCard>
+        <ChartCard title="Cost per day by model (USD)"><Lines rows={data.cost_daily} x="day" series={data.models} onSeries={model} format={(v) => fmt.usd(v)} /></ChartCard>
+      </div>
+      <div className="grid md:grid-cols-2 gap-4 mt-4">
+        <Table title="Latency percentiles (ms, filtered window)" rows={data.latency} onRow={(r) => model(r.model_key)}
+               cols={[["model_key", "Model"], ["use_case_id", "Use case"], ["activity", "Activity"], ["purpose", "Purpose"], ["calls", "Calls", fmt.int],
+                      ["latency_p50_ms", "p50", fmt.ms], ["latency_p95_ms", "p95", fmt.ms], ["latency_p99_ms", "p99", fmt.ms], ["latency_max_ms", "max", fmt.ms]]} />
+        <Table title="Rate card (USD per 1M tokens, illustrative)" rows={data.rate_card ?? []}
+               cols={[["model_key", "Model"], ["effective_from", "From", fmt.when], ["effective_to", "To", fmt.when],
+                      ["input_usd_per_1m_tokens", "Input"], ["output_usd_per_1m_tokens", "Output"], ["price_source", "Source"]]} />
+      </div>
+    </>
+  );
+}
+
+function Drilldown({ data, add }: { data: any; add: (dim: string, v: any) => void }) {
+  if (!data.calls_total) return <Card className="mt-4"><Empty>No calls for this model and filters in the window.</Empty></Card>;
+  return (
+    <>
+      <div className="grid md:grid-cols-3 gap-4 mt-4">
+        <ChartCard title="Cost by purpose (USD)"><Bars rows={data.cost_by_purpose} x="purpose" series={data.purpose_models} onX={(v) => add("purpose", v)} onSeries={(s) => add("model_key", s)} format={(v) => fmt.usd(v)} /></ChartCard>
+        <ChartCard title="Calls by use case and activity"><Bars rows={data.calls_by_use_case} x="use_case_id" series={data.activities} onX={(v) => add("use_case_id", v)} onSeries={(s) => add("activity", s)} /></ChartCard>
+        <ChartCard title="Calls by status code"><Bars rows={data.calls_by_status_code} x="status_code" series={data.code_models} onX={() => {}} onSeries={(s) => add("model_key", s)} /></ChartCard>
+      </div>
+      <div className="grid md:grid-cols-2 gap-4 mt-4">
+        <ChartCard title="Input tokens per hour"><Lines rows={data.tokens_hourly} x="hour" series={data.hour_models} onSeries={(s) => add("model_key", s)} /></ChartCard>
+        <ChartCard title="Max latency per hour (ms)"><Lines rows={data.latency_hourly} x="hour" series={data.hour_models} onSeries={(s) => add("model_key", s)} /></ChartCard>
+      </div>
+      <div className="mt-4">
+        <Table title={`Calls (newest first; ${fmt.int(Math.min(data.calls.length, data.calls_total))} of ${fmt.int(data.calls_total)} shown; no prompt or response text)`} rows={data.calls} small
+               cols={[["event_time", "Time", fmt.when], ["model_key", "Model"], ["use_case_id", "Use case"], ["activity", "Activity"], ["purpose", "Purpose"],
+                      ["status", "Status"], ["status_code", "Code"], ["error_category", "Error"], ["latency_ms", "Latency", fmt.ms], ["input_tokens", "In", fmt.int],
+                      ["output_tokens", "Out", fmt.int], ["total_cost_usd", "Cost", fmt.usd], ["prompt_version", "Prompt v"], ["case_id", "Case"],
+                      ["gateway_confirmed", "Gateway", (v: any) => (v ? "✓" : "–")]]} />
+      </div>
+    </>
+  );
+}
+
+function Table({ title, rows, cols, onRow, small }: { title: string; rows: any[]; cols: [string, string, ((v: any) => any)?][]; onRow?: (r: any) => void; small?: boolean }) {
+  return (
+    <Card className="overflow-hidden">
+      <div className="px-4 py-3 text-sm font-medium border-b border-line">{title}</div>
+      <div className="overflow-x-auto max-h-[28rem] overflow-y-auto scrollbar-thin">
+        <table className={`w-full ${small ? "text-xs" : "text-sm"}`}>
+          <thead className="text-xs text-muted sticky top-0 bg-panel"><tr>{cols.map(([, h]) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i} onClick={() => onRow?.(r)} className={`border-t border-line ${onRow ? "cursor-pointer hover:bg-sunken" : ""}`}>
+                {cols.map(([c, , f]) => <td key={c} className={`px-3 py-1.5 whitespace-nowrap ${c === "status" ? (r[c] === "ok" ? "text-ok" : "text-bad") : ""}`}>{f ? f(r[c]) : r[c] ?? "–"}</td>)}
+              </tr>
+            ))}
+            {rows.length === 0 && <tr><td colSpan={cols.length}><Empty>No rows.</Empty></td></tr>}
           </tbody>
         </table>
-      </Card>
-      <div className="grid md:grid-cols-2 gap-4 mt-4">
-        <Card className="overflow-hidden">
-          <div className="px-4 py-3 text-sm font-medium border-b border-line">By activity and purpose</div>
-          <table className="w-full text-sm"><tbody>{(data?.by_activity ?? []).map((a: any, i: number) => (
-            <tr key={i} className="border-t border-line first:border-0"><td className="px-4 py-2">{a.activity}</td><td className="px-4 py-2 text-muted">{a.purpose}</td><td className="px-4 py-2">{fmt.int(a.calls)}</td><td className="px-4 py-2">{fmt.usd(a.cost_usd)}</td></tr>))}
-          </tbody></table>
-        </Card>
-        <Card className="overflow-hidden">
-          <div className="px-4 py-3 text-sm font-medium border-b border-line">Latest calls (no prompt or response text)</div>
-          <table className="w-full text-xs"><tbody>{recent.map((c: any, i: number) => (
-            <tr key={i} className="border-t border-line first:border-0">
-              <td className="px-4 py-1.5 text-muted">{String(c.event_time).slice(11, 19)}</td><td className="px-2 py-1.5">{c.model_key}</td>
-              <td className="px-2 py-1.5 text-muted">{c.activity}/{c.purpose}</td><td className="px-2 py-1.5">{fmt.ms(c.latency_ms)}</td>
-              <td className={`px-2 py-1.5 ${c.status === "ok" ? "text-ok" : "text-bad"}`}>{c.status}</td></tr>))}
-          </tbody></table>
-        </Card>
       </div>
-    </Page>
+    </Card>
   );
 }
