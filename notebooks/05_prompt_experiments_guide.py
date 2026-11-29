@@ -344,15 +344,16 @@ else:
 # COMMAND ----------
 
 from lighthouse_poc.config import load_profile
-from lighthouse_poc.platform.gateway_usage import GatewayUsageSync
+from lighthouse_poc.platform.usage_source import usage_source_for
 from lighthouse_poc.platform.naming import PlatformNames
 from lighthouse_poc.platform.runtime import warehouse_engine
 
 names = PlatformNames(W["catalog"], W["platform_prefix"])
 OBS = f"{names.catalog}.{names.observability}"
-engine = warehouse_engine(load_profile("databricks"), names, logger)
+profile = load_profile("databricks")
+engine = warehouse_engine(profile, names, logger)
 try:
-    print("gateway rows copied now:", GatewayUsageSync(names, logger).sync(engine))
+    print("gateway usage now:", usage_source_for(profile, names, logger).sync(engine).detail)   # UsageSource port
 finally:
     engine.dispose()
 

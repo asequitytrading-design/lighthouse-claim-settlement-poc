@@ -6,11 +6,13 @@ Two kinds, both usable by an evaluation run:
   UC dataset   an MLflow evaluation dataset in Unity Catalog (``<catalog>.<schema>.<name>``), created
                and extended from the app; an evaluation uses it with ``--dataset mlflow:<name>``
 
-Versions: every edit is a Delta table version (DESCRIBE HISTORY, VERSION AS OF). An edit saved from
-the app (add / update / delete records + a required change note) also writes a row to
-``<mkt>.eval_dataset_change`` (Alembic 0007): logical version 1, 2, ..., the Delta version, the
-content digest (what evaluation runs record as ``dataset_version``), counts and the note. Compare
-two versions = the records of both Delta versions, matched by ``tags.case_id`` (else by inputs).
+Versions (DatasetStore port, R13): an edit saved from the app (add / update / delete records + a
+required change note) writes a row to ``<mkt>.eval_dataset_change`` (Alembic 0007): logical version
+1, 2, ..., the content digest (what evaluation runs record as ``dataset_version``), counts and the
+note; and the version's full record set to ``<mkt>.eval_dataset_snapshot`` (Alembic 0008,
+``platform/dataset_versions.py``). Compare two versions = the records of both, matched by
+``tags.case_id`` (else by inputs). Delta time travel (DESCRIBE HISTORY, VERSION AS OF) is an optional
+Databricks extra: versions saved before 0008 and commits made outside the app.
 
 Naming rule: a UC dataset's name starts with its use case's name (``claim_intake_triage_demo``),
 so the app can list each use case's datasets from ``information_schema.tables`` (Databricks'
@@ -26,6 +28,9 @@ import time
 from typing import Any, Callable
 
 from ..exceptions import ConfigurationError
+from ..platform.dataset_versions import (DatasetVersionStore, DeltaTimeTravel, NoSnapshots, VersionRef,
+                                         diff_records)
+from ..platform.dialect import DatabricksDialect, SqlDialect
 
 _SUFFIX = re.compile(r"^[a-z0-9][a-z0-9_]{0,40}$")
 RECORD_TTL = 600.0
@@ -106,8 +111,15 @@ class DatasetService:
     def __init__(self, catalog: str, schema: str, logger: logging.Logger,
                  query: Callable[[str], list[dict]], experiment_id: Callable[[], str],
                  datasets_api: Any = None, execute: Callable[[str], None] | None = None,
-                 change_table: str | None = None, clock: Callable[[], Any] | None = None):
+                 change_table: str | None = None, clock: Callable[[], Any] | None = None,
+                 snapshots: DatasetVersionStore | None = None, dialect: SqlDialect | None = None,
+                 time_travel: DeltaTimeTravel | None = None):
         self.catalog, self.schema, self.logger = catalog, schema, logger
+        self.dialect = dialect or DatabricksDialect()
+        self.snapshots = snapshots or NoSnapshots()
+        # Delta time travel is a Databricks-only extra (older versions, commits outside the app)
+        self.time_travel = time_travel if time_travel is not None else (
+            DeltaTimeTravel(query) if self.dialect.name == "databricks" else None)
         self._query, self._experiment_id = query, experiment_id
         self._execute = execute
         self.change_table = change_table
@@ -132,11 +144,11 @@ class DatasetService:
         """UC evaluation datasets of these use cases (by the naming rule)."""
         if not use_cases:
             return []
-        likes = " OR ".join(f"table_name LIKE '{_ident(u)}\\_%'" for u in use_cases)
+        likes = " OR ".join(f"table_name LIKE {self.dialect.like_escape(_ident(u))}" for u in use_cases)
         try:
             rows = self._query(f"""
-                SELECT table_name, last_altered, created, table_owner FROM {self.catalog}.information_schema.tables
-                WHERE table_schema = '{_ident(self.schema)}' AND ({likes}) ORDER BY table_name""")
+                SELECT table_name, last_altered, created, table_owner FROM {self.dialect.tables_relation(self.catalog)}
+                WHERE table_schema = {self.dialect.string(_ident(self.schema))} AND ({likes}) ORDER BY table_name""")
         except Exception as exc:
             self.logger.warning("dataset_list_failed", extra={"error_type": type(exc).__name__})
             return []
@@ -159,9 +171,10 @@ class DatasetService:
         if not self.change_table:
             return {}
         try:
+            d = self.dialect
             rows = self._query(f"""SELECT dataset_name, max(dataset_version) AS version,
-                       max_by(record_count, dataset_version) AS records, max(changed_at) AS changed_at,
-                       max_by(changed_by, dataset_version) AS changed_by
+                       {d.arg_max('record_count', 'dataset_version')} AS records, max(changed_at) AS changed_at,
+                       {d.arg_max('changed_by', 'dataset_version')} AS changed_by
                 FROM {self.change_table} GROUP BY dataset_name""")
         except Exception:
             return {}
@@ -285,78 +298,110 @@ class DatasetService:
                                      "`lighthouse platform db upgrade` for this platform prefix") from exc
 
     def change_log(self, name: str) -> list[dict]:
-        from ..platform.sql import literal
         try:
             return self._query(f"""SELECT dataset_version, delta_version, content_digest, change_note, records_added,
                        records_updated, records_removed, record_count, changed_by, changed_at
-                FROM {self.change_table} WHERE dataset_name = {literal(name)} ORDER BY dataset_version""")
+                FROM {self.change_table} WHERE dataset_name = {self.dialect.string(name)} ORDER BY dataset_version""")
         except Exception:
             return []
 
     def history(self, name: str) -> list[dict]:
-        rows = self._query(f"DESCRIBE HISTORY {self._fq(name)}")
-        return [{"delta_version": int(r["version"]), "timestamp": r.get("timestamp"), "operation": r.get("operation"),
-                 "user": r.get("userName")} for r in rows]
+        """Delta commits of the dataset table (Databricks only; empty elsewhere or when unavailable)."""
+        if self.time_travel is None:
+            return []
+        try:
+            return self.time_travel.history(self._fq(name))
+        except ConfigurationError:
+            raise
+        except Exception as exc:
+            self.logger.warning("dataset_history_unavailable", extra={"dataset": name, "error_type": type(exc).__name__})
+            return []
 
     def versions(self, name: str) -> list[dict]:
-        """Versions newest first: the app's logged changes (v1, v2, ... with notes) plus Delta commits
-        made elsewhere (e.g. a notebook), which have no note. One app change can produce several
-        Delta commits (delete, then merge): commits up to a logged one belong to that change."""
-        logged = {int(r["delta_version"]): r for r in self.change_log(name) if r.get("delta_version") is not None}
+        """Versions newest first, each with a ``ref`` to read it by. The app's logged changes (v1, v2,
+        ... with notes) come from our tables; a version with an own snapshot has ref ``v<n>``, an older
+        one is read through Delta time travel (``d<n>``) where available. On Databricks, Delta commits
+        made outside the app are listed too (no note). One app change can produce several Delta commits
+        (delete, then merge): commits up to a logged one belong to that change."""
+        log = self.change_log(name)
+        snapped = self.snapshots.versions(name)
+        history = self.history(name)
+
+        def app_entry(entry: dict, delta: int | None, h: dict | None = None) -> dict:
+            version = int(entry["dataset_version"])
+            ref = f"v{version}" if version in snapped else (f"d{delta}" if delta is not None and history else None)
+            return {"version": version, "delta_version": delta, "ref": ref, "note": entry["change_note"],
+                    "by": entry.get("changed_by") or (h or {}).get("user"),
+                    "at": entry.get("changed_at") or (h or {}).get("timestamp"),
+                    "added": entry.get("records_added"), "updated": entry.get("records_updated"),
+                    "removed": entry.get("records_removed"), "records": entry.get("record_count"),
+                    "digest": entry.get("content_digest"), "source": "app", "snapshot": version in snapped}
+
+        if not history:                                  # portable path: our tables only
+            out = [app_entry(e, int(e["delta_version"]) if e.get("delta_version") is not None else None) for e in log]
+            return sorted(out, key=lambda v: v["version"], reverse=True)
+        logged = {int(r["delta_version"]): r for r in log if r.get("delta_version") is not None}
+        unplaced = [r for r in log if r.get("delta_version") is None]
         last_logged = max(logged, default=-1)
-        out = []
-        for h in self.history(name):
+        out = [app_entry(e, None) for e in unplaced]
+        for h in history:
             entry = logged.get(h["delta_version"])
             if entry:
-                out.append({"version": int(entry["dataset_version"]), "delta_version": h["delta_version"],
-                            "note": entry["change_note"], "by": entry.get("changed_by") or h["user"],
-                            "at": entry.get("changed_at") or h["timestamp"], "added": entry.get("records_added"),
-                            "updated": entry.get("records_updated"), "removed": entry.get("records_removed"),
-                            "records": entry.get("record_count"), "digest": entry.get("content_digest"), "source": "app"})
+                out.append(app_entry(entry, h["delta_version"], h))
             elif h["delta_version"] > last_logged and h["operation"] not in ("CREATE TABLE", "CREATE OR REPLACE TABLE"):
-                out.append({"version": None, "delta_version": h["delta_version"], "note": f"{h['operation']} (outside the app)",
-                            "by": h["user"], "at": h["timestamp"], "source": "delta"})
-        return sorted(out, key=lambda v: v["delta_version"], reverse=True)
+                out.append({"version": None, "delta_version": h["delta_version"], "ref": f"d{h['delta_version']}",
+                            "note": f"{h['operation']} (outside the app)", "by": h["user"], "at": h["timestamp"],
+                            "source": "delta", "snapshot": False})
+        return sorted(out, key=lambda v: (v["delta_version"] if v["delta_version"] is not None else -1, v["version"] or 0),
+                      reverse=True)
 
-    def snapshot(self, name: str, delta_version: int) -> list[dict]:
-        rows = self._query(f"SELECT dataset_record_id, inputs, expectations, tags FROM {self._fq(name)} "
-                           f"VERSION AS OF {int(delta_version)}")
-        return [_record(r) for r in rows]
+    def snapshot(self, name: str, ref) -> list[dict]:
+        """Records of one version: ``v<n>`` from our snapshot table, ``d<n>`` (or a bare integer) through
+        Delta time travel (Databricks only)."""
+        parsed = ref if isinstance(ref, VersionRef) else VersionRef.parse(ref)
+        if parsed.kind == "app":
+            records = self.snapshots.load(name, parsed.number)
+            if records is None:
+                raise ConfigurationError(f"No snapshot of {name} version {parsed.number}: it was saved before "
+                                         "snapshots existed (migration 0008); compare it by its Delta version")
+            return records
+        if self.time_travel is None:
+            raise ConfigurationError("Delta versions are a Databricks feature; this platform compares own "
+                                     "snapshots only (v<n>)")
+        return [_record(r) for r in self.time_travel.rows_at(self._fq(name), parsed.number)]
 
-    def diff(self, name: str, from_version: int, to_version: int) -> dict:
-        """Records added, removed and changed between two Delta versions (matched by case_id)."""
-        before = {_key(r): r for r in self.snapshot(name, from_version)}
-        after = {_key(r): r for r in self.snapshot(name, to_version)}
-        strip = lambda r: {k: r[k] for k in ("inputs", "expectations", "tags")}
-        changed = [{"key": k, "before": strip(before[k]), "after": strip(after[k])}
-                   for k in before.keys() & after.keys() if strip(before[k]) != strip(after[k])]
-        return {"from": from_version, "to": to_version,
-                "added": [dict(strip(after[k]), key=k) for k in sorted(after.keys() - before.keys())],
-                "removed": [dict(strip(before[k]), key=k) for k in sorted(before.keys() - after.keys())],
-                "changed": sorted(changed, key=lambda c: c["key"]),
-                "unchanged": len([k for k in before.keys() & after.keys() if strip(before[k]) == strip(after[k])])}
+    def diff(self, name: str, from_ref, to_ref) -> dict:
+        """Records added, removed and changed between two versions (matched by case_id)."""
+        a, b = VersionRef.parse(from_ref), VersionRef.parse(to_ref)
+        result = diff_records(self.snapshot(name, a), self.snapshot(name, b))
+        plain = lambda r: r.number if r.kind == "delta" else str(r)     # earlier contract: Delta versions as ints
+        return {"from": plain(a), "to": plain(b), "from_ref": str(a), "to_ref": str(b), **result}
 
     def _log_change(self, name: str, use_case: str, note: str, added: int, updated: int, removed: int,
                     user: str | None) -> int:
         import uuid
-        from ..platform.sql import literal
+        literal = self.dialect.literal
         latest = max((int(r["dataset_version"]) for r in self.change_log(name)), default=0)
         version = latest + 1
-        try:
-            delta = max(h["delta_version"] for h in self.history(name))
-        except Exception:
-            delta = None
+        delta = max((h["delta_version"] for h in self.history(name)), default=None)
+        records: list[dict] | None = None
         try:
             fresh = self.api.get_dataset(name=name)
             digest = str(getattr(fresh, "digest", "") or "")[:8] or None
-            count = len(fresh.to_df().to_dict("records"))
-        except Exception:
+            records = [_record(row) for row in fresh.to_df().to_dict("records")]
+            count = len(records)
+        except Exception as exc:
+            self.logger.warning("dataset_state_unavailable", extra={"dataset": name, "error_type": type(exc).__name__})
             digest, count = None, None
         values = [uuid.uuid4().hex, name, use_case, version, delta, digest, note, added, updated, removed, count,
                   user, self._clock()]
         self._execute(f"INSERT INTO {self.change_table} (change_id, dataset_name, use_case_id, dataset_version, "
                       f"delta_version, content_digest, change_note, records_added, records_updated, records_removed, "
                       f"record_count, changed_by, changed_at) VALUES ({', '.join(literal(v) for v in values)})")
+        # own snapshot of this version (DatasetStore port): best effort, the change is already saved
+        status = self.snapshots.save(name, version, records) if records is not None else "skipped: dataset not readable"
+        if status != "written":
+            self.logger.info("dataset_snapshot_status", extra={"dataset": name, "dataset_version": version, "status": status})
         return version
 
     def _fq(self, name: str) -> str:
@@ -391,10 +436,6 @@ def _payload(record: dict) -> dict:
     if record.get("tags"):
         out["tags"] = record["tags"]
     return out
-
-
-def _key(record: dict) -> str:
-    return record["tags"].get("case_id") or json.dumps(record["inputs"], sort_keys=True)
 
 
 def _ident(value: str) -> str:

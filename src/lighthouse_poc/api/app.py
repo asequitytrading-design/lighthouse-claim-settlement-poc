@@ -457,7 +457,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return {"versions": _registry_call(lambda: services.datasets_service.versions(name))}
 
     @app.get("/api/datasets/{name}/diff")
-    def dataset_diff(name: str, from_version: int = Query(alias="from"), to_version: int = Query(alias="to")):
+    def dataset_diff(name: str, from_version: str = Query(alias="from"), to_version: str = Query(alias="to")):
+        """from/to: version refs from /versions (v<n> own snapshot, d<n> or a bare integer = Delta version)."""
         return _registry_call(lambda: services.datasets_service.diff(name, from_version, to_version))
 
     @app.post("/api/usecases/{name}/golden/adopt")

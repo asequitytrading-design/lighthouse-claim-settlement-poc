@@ -344,9 +344,14 @@ class AppServices:
         if getattr(self, "_datasets_service", None) is None:
             from .datasets import DatasetService
             catalog, schema = (self.profile.prompt_name or "workspace.lighthouse.x").split(".")[:2]
+            from ..platform.dataset_versions import SqlSnapshotStore
+            query = lambda sql: self._query(sql, 5)
+            dialect = self.queries.dialect
             self._datasets_service = DatasetService(
-                catalog, schema, self.logger, lambda sql: self._query(sql, 5), self._experiment_id,
-                execute=self._execute, change_table=f"{self._mkt()}.eval_dataset_change")
+                catalog, schema, self.logger, query, self._experiment_id,
+                execute=self._execute, change_table=f"{self._mkt()}.eval_dataset_change", dialect=dialect,
+                snapshots=SqlSnapshotStore(f"{self._mkt()}.eval_dataset_snapshot", query, self._execute,
+                                           self.logger, dialect))
         return self._datasets_service
 
     def _experiment_id(self) -> str:
