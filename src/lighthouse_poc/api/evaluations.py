@@ -19,6 +19,8 @@ import threading
 import time
 from typing import Any, Callable
 
+from ..platform.queries import PlatformQueries, RunFilters
+
 TRACE_TTL = 600.0
 MAX_TEXT = 20000
 
@@ -67,8 +69,11 @@ def trace_row(trace) -> dict:
 class EvaluationService:
     def __init__(self, query: Callable[..., list[dict]], obs: Callable[[], str],
                  mkt: Callable[[], str], logger: logging.Logger, host: str | None = None,
-                 client=None, search_traces: Callable[..., list] | None = None):
+                 client=None, search_traces: Callable[..., list] | None = None,
+                 queries: Callable[[], PlatformQueries] | None = None):
         self._query, self._obs, self._mkt = query, obs, mkt
+        # PlatformStore port (R13): the SQL comes from named queries in the profile's dialect
+        self._queries = queries or (lambda: PlatformQueries(obs=self._obs(), mkt=self._mkt()))
         self.logger, self.host = logger, host
         self._client = client
         self._search_traces = search_traces
@@ -90,25 +95,36 @@ class EvaluationService:
 
     # ------------------------------------------------------------ runs table
     def runs(self, limit: int = 50) -> list[dict]:
-        limit = max(1, min(int(limit), 500))
-        rows = self._query(f"""
-            SELECT run_id, experiment_id, use_case_id, prompt_name, prompt_version, model_key,
-                   model_service, judge_model_key, dataset_name, dataset_version, eval_spec,
-                   scorer_version, cases, combined_score, verdict, git_commit, started_at, finished_at
-            FROM {self._obs()}.eval_run ORDER BY finished_at DESC LIMIT {limit}""")
+        """The latest runs (no filters): warm-up and callers that want a plain list."""
+        return self.runs_page(RunFilters(), limit, 0)["runs"]
+
+    def runs_page(self, filters: RunFilters, limit: int = 10, offset: int = 0) -> dict:
+        """One page of the runs table, filtered before paging (R14): rows, total and facets."""
+        q = self._queries()
+        rows = self._query(q.eval_runs_page(filters, limit, offset))
+        if offset == 0 and len(rows) < limit:
+            total = len(rows)                              # the whole result fits on page 1
+        else:
+            counted = self._query(q.eval_runs_count(filters))
+            total = int(counted[0]["total"]) if counted else len(rows)
         decisions = self._decisions([r["run_id"] for r in rows])
-        return [{**r, "mlflow_url": self.mlflow_url(r), "review": decisions.get(r["run_id"])} for r in rows]
+        return {"runs": [{**r, "mlflow_url": self.mlflow_url(r), "review": decisions.get(r["run_id"])} for r in rows],
+                "total": total, "limit": limit, "offset": offset}
+
+    def run_facets(self) -> dict[str, list[str]]:
+        """Filter choices over every run (prompt short names, versions, models, verdicts)."""
+        rows = self._query(self._queries().eval_run_facets())
+        uniq = lambda f: sorted({str(v) for v in (f(r) for r in rows) if v not in (None, "")})
+        return {"prompt": uniq(lambda r: str(r.get("prompt_name") or "").split(".")[-1]),
+                "version": uniq(lambda r: r.get("prompt_version")), "model": uniq(lambda r: r.get("model_key")),
+                "verdict": uniq(lambda r: r.get("verdict"))}
 
     def _decisions(self, run_ids: list[str]) -> dict[str, dict]:
         """Latest release decision per evaluation run (empty when the table is unavailable)."""
         if not run_ids:
             return {}
-        ids = ", ".join(f"'{_safe(r)}'" for r in run_ids)
         try:
-            rows = self._query(f"""
-                SELECT eval_run_id, decision, reviewer, decided_at, prompt_version FROM (
-                  SELECT *, row_number() OVER (PARTITION BY eval_run_id ORDER BY decided_at DESC) AS rn
-                  FROM {self._mkt()}.release_decision WHERE eval_run_id IN ({ids})) WHERE rn = 1""")
+            rows = self._query(self._queries().latest_decisions([_safe(r) for r in run_ids]))
         except Exception as exc:
             self.logger.warning("release_decision_lookup_failed", extra={"error_type": type(exc).__name__})
             return {}
@@ -116,25 +132,18 @@ class EvaluationService:
                 for r in rows}
 
     def runs_for_version(self, name: str, version: str | None) -> list[dict]:
-        name = _safe(name)
-        where = f"prompt_name = '{name}'" + (f" AND prompt_version = '{_safe(version)}'" if version else "")
-        rows = self._query(f"""
-            SELECT run_id, experiment_id, prompt_version, model_key, judge_model_key, dataset_name,
-                   dataset_version, cases, combined_score, verdict, scorer_version, finished_at
-            FROM {self._obs()}.eval_run WHERE {where} ORDER BY finished_at DESC LIMIT 50""")
+        rows = self._query(self._queries().eval_runs_for_version(_safe(name), _safe(version) if version else None))
         decisions = self._decisions([r["run_id"] for r in rows])
         return [{**r, "mlflow_url": self.mlflow_url(r), "review": decisions.get(r["run_id"])} for r in rows]
 
     # ------------------------------------------------------------ one run (overview)
     def run(self, run_id: str) -> dict:
         run_id = _safe(run_id)
-        runs = self._query(f"SELECT * FROM {self._obs()}.eval_run WHERE run_id = '{run_id}'")
+        q = self._queries()
+        runs = self._query(q.eval_run(run_id))
         if not runs:
             return {}
-        cases = self._query(f"""
-            SELECT case_id, criterion, kind, value, score, passed, trace_id
-            FROM {self._obs()}.eval_case_result WHERE run_id = '{run_id}'
-            ORDER BY case_id, kind, criterion""")
+        cases = self._query(q.eval_case_results(run_id))
         summary = runs[0]
         mlflow_run = self._mlflow_run(run_id)
         return {"run": {**summary, "mlflow_url": self.mlflow_url(summary),
@@ -186,7 +195,7 @@ class EvaluationService:
 
     def _load_traces(self, run_id: str) -> dict:
         started = time.perf_counter()
-        runs = self._query(f"SELECT experiment_id FROM {self._obs()}.eval_run WHERE run_id = '{run_id}'")
+        runs = self._query(self._queries().eval_run_experiment(run_id))
         experiment = runs[0]["experiment_id"] if runs else None
         try:
             if self._search_traces is not None:

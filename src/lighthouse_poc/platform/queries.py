@@ -1,0 +1,168 @@
+"""Named platform queries (PlatformStore port, R13 step 3; docs/portability.md port 4).
+
+The API and services ask for a query by name; the SQL lives here, written in ANSI SQL with the
+vendor differences delegated to a :class:`~lighthouse_poc.platform.dialect.SqlDialect`. Moving to
+another warehouse means a new dialect (and, where needed, an override of one method here), not
+edits across ``api/``.
+
+Values are validated or rendered through the dialect's literal; relations come from the profile's
+platform names (repository-controlled).
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Iterable
+
+from .dialect import DatabricksDialect, SqlDialect
+
+RUN_COLUMNS = ("run_id, experiment_id, use_case_id, prompt_name, prompt_version, model_key, model_service, "
+               "judge_model_key, dataset_name, dataset_version, eval_spec, scorer_version, cases, "
+               "combined_score, verdict, git_commit, started_at, finished_at")
+MAX_PAGE = 500
+_SAFE = re.compile(r"^[A-Za-z0-9_.:@/ -]{1,200}$")
+
+
+def _checked(value: str) -> str:
+    """Filter values come from facet lists; refuse anything that is not an identifier-like value."""
+    text = str(value)
+    if not _SAFE.match(text):
+        raise ValueError(f"invalid filter value {text[:40]!r}")
+    return text
+
+
+@dataclass(frozen=True)
+class RunFilters:
+    """Evaluation runs table filters (applied before paging). ``prompt`` matches the full name or
+    its last segment (the UI shows short names)."""
+    prompt: tuple[str, ...] = ()
+    version: tuple[str, ...] = ()
+    model: tuple[str, ...] = ()
+    verdict: tuple[str, ...] = ()
+
+    @classmethod
+    def of(cls, prompt: Iterable[str] = (), version: Iterable[str] = (), model: Iterable[str] = (),
+           verdict: Iterable[str] = ()) -> "RunFilters":
+        clean = lambda values: tuple(_checked(v) for v in values if str(v).strip())
+        return cls(clean(prompt), clean(version), clean(model), clean(verdict))
+
+    def active(self) -> bool:
+        return bool(self.prompt or self.version or self.model or self.verdict)
+
+
+@dataclass
+class PlatformQueries:
+    """SQL for the platform tables, one method per question the app asks."""
+    obs: str                                   # <catalog>.<prefix>ai_observability
+    mkt: str                                   # <catalog>.<prefix>ai_marketplace
+    dialect: SqlDialect = field(default_factory=DatabricksDialect)
+
+    def _in(self, column: str, values: Iterable[str]) -> str:
+        return f"{column} IN ({', '.join(self.dialect.string(v) for v in values)})"
+
+    # ------------------------------------------------------------ evaluation runs
+    def _run_where(self, filters: RunFilters) -> str:
+        clauses = []
+        if filters.prompt:
+            names = " OR ".join(f"prompt_name = {self.dialect.string(p)} OR prompt_name LIKE {self.dialect.string('%.' + p)}"
+                                for p in filters.prompt)
+            clauses.append(f"({names})")
+        if filters.version:
+            clauses.append(self._in("prompt_version", filters.version))     # STRING column
+        if filters.model:
+            clauses.append(self._in("model_key", filters.model))
+        if filters.verdict:
+            clauses.append(self._in("verdict", filters.verdict))
+        return (" WHERE " + " AND ".join(clauses)) if clauses else ""
+
+    def eval_runs_page(self, filters: RunFilters, limit: int, offset: int = 0) -> str:
+        limit = max(1, min(int(limit), MAX_PAGE))
+        offset = max(0, int(offset))
+        return (f"SELECT {RUN_COLUMNS} FROM {self.obs}.eval_run{self._run_where(filters)} "
+                f"ORDER BY finished_at DESC, run_id {self.dialect.page(limit, offset)}")
+
+    def eval_runs_count(self, filters: RunFilters) -> str:
+        return f"SELECT count(*) AS total FROM {self.obs}.eval_run{self._run_where(filters)}"
+
+    def eval_run_facets(self) -> str:
+        """Distinct filter values over all runs (small: one row per combination)."""
+        return (f"SELECT DISTINCT prompt_name, prompt_version, model_key, verdict FROM {self.obs}.eval_run")
+
+    def eval_runs_for_version(self, name: str, version: str | None, limit: int = 50) -> str:
+        where = f"prompt_name = {self.dialect.string(name)}"
+        if version:
+            where += f" AND prompt_version = {self.dialect.string(version)}"
+        return (f"SELECT run_id, experiment_id, prompt_version, model_key, judge_model_key, dataset_name, "
+                f"dataset_version, cases, combined_score, verdict, scorer_version, finished_at "
+                f"FROM {self.obs}.eval_run WHERE {where} ORDER BY finished_at DESC {self.dialect.page(limit)}")
+
+    def eval_run(self, run_id: str) -> str:
+        return f"SELECT * FROM {self.obs}.eval_run WHERE run_id = {self.dialect.string(run_id)}"
+
+    def eval_run_experiment(self, run_id: str) -> str:
+        return f"SELECT experiment_id FROM {self.obs}.eval_run WHERE run_id = {self.dialect.string(run_id)}"
+
+    def eval_case_results(self, run_id: str) -> str:
+        return (f"SELECT case_id, criterion, kind, value, score, passed, trace_id FROM {self.obs}.eval_case_result "
+                f"WHERE run_id = {self.dialect.string(run_id)} ORDER BY case_id, kind, criterion")
+
+    def latest_decisions(self, run_ids: Iterable[str]) -> str:
+        ids = list(run_ids)
+        return self.dialect.latest_per("eval_run_id, decision, reviewer, decided_at, prompt_version",
+                                       f"{self.mkt}.release_decision", "eval_run_id", "decided_at DESC",
+                                       self._in("eval_run_id", ids))
+
+    def latest_run_per_prompt(self) -> str:
+        return self.dialect.latest_per(
+            "prompt_name, prompt_version, run_id, verdict, combined_score, cases, model_key, dataset_name, finished_at",
+            f"{self.obs}.eval_run", "prompt_name", "finished_at DESC")
+
+    # ------------------------------------------------------------ usage (v_model_call_cost)
+    def usage_by_model(self, hours: int, use_case: str | None = None) -> str:
+        d = self.dialect
+        return (f"SELECT model_key, count(*) AS calls, sum(is_error) AS errors, "
+                f"{d.percentile('latency_ms', 0.5)} AS p50_ms, {d.percentile('latency_ms', 0.95)} AS p95_ms, "
+                f"sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens, "
+                f"round(sum(total_cost_usd), 6) AS cost_usd FROM {self.obs}.v_model_call_cost "
+                f"WHERE {self._usage_where(hours, use_case)} GROUP BY model_key ORDER BY calls DESC")
+
+    def usage_by_activity(self, hours: int, use_case: str | None = None) -> str:
+        return (f"SELECT activity, purpose, count(*) AS calls, round(sum(total_cost_usd), 6) AS cost_usd "
+                f"FROM {self.obs}.v_model_call_cost WHERE {self._usage_where(hours, use_case)} "
+                f"GROUP BY activity, purpose ORDER BY calls DESC")
+
+    def usage_timeline(self, hours: int, use_case: str | None = None) -> str:
+        return (f"SELECT date_trunc('HOUR', event_time) AS hour, model_key, count(*) AS calls, "
+                f"round(sum(total_cost_usd), 6) AS cost_usd FROM {self.obs}.v_model_call_cost "
+                f"WHERE {self._usage_where(hours, use_case)} GROUP BY 1, 2 ORDER BY 1")
+
+    def _usage_where(self, hours: int, use_case: str | None) -> str:
+        where = self.dialect.since("event_time", int(hours), "HOURS")
+        if use_case:
+            where += f" AND use_case_id = {self.dialect.string(_checked(use_case))}"
+        return where
+
+    def usage_recent(self, limit: int) -> str:
+        limit = max(1, min(int(limit), MAX_PAGE))
+        return (f"SELECT event_time, activity, purpose, model_key, status, latency_ms, input_tokens, output_tokens, "
+                f"round(total_cost_usd, 6) AS cost_usd, run_id, case_id FROM {self.obs}.v_model_call_cost "
+                f"ORDER BY event_time DESC {self.dialect.page(limit)}")
+
+    def rate_card(self) -> str:
+        return (f"SELECT model_key, effective_from, effective_to, currency, input_usd_per_1m_tokens, "
+                f"output_usd_per_1m_tokens, price_source FROM {self.mkt}.v_model_price ORDER BY model_key, effective_from")
+
+    # ------------------------------------------------------------ datasets (change log)
+    def dataset_version_for_digest(self, dataset: str, digest: str) -> str:
+        return (f"SELECT dataset_version FROM {self.mkt}.eval_dataset_change "
+                f"WHERE dataset_name = {self.dialect.string(dataset)} AND content_digest = {self.dialect.string(digest)} "
+                f"ORDER BY dataset_version DESC {self.dialect.page(1)}")
+
+
+def queries_for(profile) -> PlatformQueries:
+    """Named queries for a profile's platform names and dialect."""
+    from .dialect import dialect_for
+    from .runtime import platform_names
+    names = platform_names(profile)
+    return PlatformQueries(obs=f"{names.catalog}.{names.observability}",
+                           mkt=f"{names.catalog}.{names.marketplace}", dialect=dialect_for(profile))

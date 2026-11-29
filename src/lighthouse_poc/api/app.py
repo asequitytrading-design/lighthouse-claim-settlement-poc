@@ -223,8 +223,17 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return {"calls": services.usage_recent(limit)}
 
     @app.get("/api/evals/runs")
-    def eval_runs(limit: int = 20):
-        return {"runs": services.eval_runs(limit)}
+    def eval_runs(limit: int = 20, offset: int | None = None, prompt: list[str] = Query(default=[]),
+                  version: list[str] = Query(default=[]), model: list[str] = Query(default=[]),
+                  verdict: list[str] = Query(default=[])):
+        """Without offset: the latest runs (legacy list). With offset: one page of the runs table,
+        filters applied before paging, plus total and filter facets (R14)."""
+        if offset is None and not (prompt or version or model or verdict):
+            return {"runs": services.eval_runs(limit)}
+        try:
+            return services.eval_runs_page(limit, offset or 0, prompt, version, model, verdict)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     @app.get("/api/evals/runs/{run_id}")
     def eval_run(run_id: str):
@@ -252,6 +261,19 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
                    "purpose": purpose, "status": status}
         try:
             return services.dashboard(page, days, start, end, filters)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/dashboard/calls")
+    def dashboard_calls(days: int | None = 7, start: str | None = None, end: str | None = None,
+                        limit: int = 10, offset: int = 0,
+                        model_key: list[str] = Query(default=[]), use_case_id: list[str] = Query(default=[]),
+                        activity: list[str] = Query(default=[]), purpose: list[str] = Query(default=[]),
+                        status: list[str] = Query(default=[])):
+        filters = {"model_key": model_key, "use_case_id": use_case_id, "activity": activity,
+                   "purpose": purpose, "status": status}
+        try:
+            return services.dashboard_calls(days, start, end, filters, limit, offset)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 

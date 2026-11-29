@@ -132,6 +132,9 @@ class PlatformConfig:
     use_case: str = "claim_settlement_assistant"   # request tag lh_use_case of application calls
     environment: str = "dev"                       # request tag lh_environment (dev | ci | prod)
     genie_space_id: str | None = None              # claims copilot portfolio tool (Genie)
+    # Vendor ports (R13, ADR-021, docs/portability.md): chosen here, never in code.
+    dialect: str = "databricks"                    # PlatformStore SQL dialect (platform/dialect.py)
+    usage_source: str = "databricks_system_table"  # UsageSource (platform/usage_source.py)
 
 
 @dataclass(frozen=True)
@@ -236,7 +239,9 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
             embedding_model=str(platform.get("embedding_model") or "embed-default"),
             use_case=str(platform.get("use_case") or "claim_settlement_assistant"),
             environment=str(platform.get("environment") or "dev"),
-            genie_space_id=str(platform.get("genie_space_id") or "") or None)
+            genie_space_id=str(platform.get("genie_space_id") or "") or None,
+            dialect=str(platform.get("dialect") or "databricks"),
+            usage_source=str(platform.get("usage_source") or "databricks_system_table"))
     profile = Profile(
         name=name,
         environment=str(data.get("environment", name)),
