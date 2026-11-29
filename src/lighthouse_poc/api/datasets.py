@@ -383,7 +383,10 @@ class DatasetService:
         literal = self.dialect.literal
         latest = max((int(r["dataset_version"]) for r in self.change_log(name)), default=0)
         version = latest + 1
-        delta = max((h["delta_version"] for h in self.history(name)), default=None)
+        try:                                   # Delta version: optional context, never blocks the log row
+            delta = max((h["delta_version"] for h in self.history(name)), default=None)
+        except ConfigurationError:
+            delta = None
         records: list[dict] | None = None
         try:
             fresh = self.api.get_dataset(name=name)

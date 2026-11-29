@@ -24,7 +24,6 @@ export const api = {
   usage: (hours: number) => json<any>(`/api/usage/summary?hours=${hours}`),
   cache: () => json<{ entries?: number; hits?: number; backend: string }>("/api/cache"),
   recent: (limit = 25) => json<{ calls: any[] }>(`/api/usage/recent?limit=${limit}`).then((r) => r.calls),
-  evalRuns: (limit = 100) => json<{ runs: any[] }>(`/api/evals/runs?limit=${limit}`).then((r) => r.runs),
   // One page of the runs table: filters apply on the server before paging (R14)
   evalRunsPage: (limit: number, offset: number, filters: Filters) => {
     const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
