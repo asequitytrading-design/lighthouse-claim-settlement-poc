@@ -29,7 +29,7 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
 
   return (
     <Page title="Prompt Registry" subtitle="Prompts in the Unity Catalog prompt registry (MLflow). A version is published only after an evidence-bound human approval; the copilot, try and the Playground load the published version (@champion)."
-          actions={<button onClick={() => setCreating(true)} className={btn.primary}><Plus size={15} /> New prompt</button>}>
+          actions={<button onClick={() => setCreating(true)} className={btn.primary}><Plus size={15} /> Create prompt</button>}>
       {creating && <NewPromptDialog onClose={() => setCreating(false)} onCreated={(n, v) => { setCreating(false); onOpen(n, v); }} />}
       {error && <div className="text-sm text-bad mb-4">{error}</div>}
       <div className="grid md:grid-cols-3 gap-4 mb-4">
@@ -575,7 +575,7 @@ function NewPromptDialog({ onClose, onCreated }: { onClose: () => void; onCreate
   }
 
   return (
-    <Modal wide title="New prompt" subtitle="A prompt belongs to a use case: its evaluation spec decides how every version is scored. Version 1 starts as pending review."
+    <Modal wide title="Create prompt" subtitle="A prompt belongs to a use case: its evaluation spec decides how every version is scored. Version 1 starts as pending review."
            onClose={onClose}
            footer={<>
              {error && <span className="text-sm text-bad mr-auto">{error}</span>}
