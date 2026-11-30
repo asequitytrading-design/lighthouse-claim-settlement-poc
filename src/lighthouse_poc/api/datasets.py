@@ -140,8 +140,9 @@ class DatasetService:
             raise ConfigurationError("Dataset name: lowercase letters, digits and _ (e.g. demo or march_review)")
         return f"{self.catalog}.{self.schema}.{use_case}_{suffix}"
 
-    def list(self, use_cases: list[str]) -> list[dict]:
-        """UC evaluation datasets of these use cases (by the naming rule)."""
+    def list(self, use_cases: list[str], strict: bool = False) -> list[dict]:
+        """UC evaluation datasets of these use cases (by the naming rule). ``strict`` re-raises a
+        failed listing (pages that show the list must say it is incomplete, not show it empty)."""
         if not use_cases:
             return []
         likes = " OR ".join(f"table_name LIKE {self.dialect.like_escape(_ident(u))}" for u in use_cases)
@@ -151,6 +152,8 @@ class DatasetService:
                 WHERE table_schema = {self.dialect.string(_ident(self.schema))} AND ({likes}) ORDER BY table_name""")
         except Exception as exc:
             self.logger.warning("dataset_list_failed", extra={"error_type": type(exc).__name__})
+            if strict:
+                raise
             return []
         summary = self._summaries()
         out = []

@@ -3,10 +3,11 @@ import { ArrowUp, BookOpen, Database, FileText, ShieldCheck, Sparkles, Square } 
 import { AgentEvent, api, fmt, Model, streamChat } from "../api";
 import Markdown from "./Markdown";
 import ToolCard, { Step } from "./ToolCard";
+import { ErrorNotice } from "./ui";
 
 type Turn = {
   role: "user" | "assistant"; content: string; steps?: Step[]; citations?: any[]; usage?: any;
-  guardrails?: string[]; thinking?: string | null; error?: string; pending?: boolean;
+  guardrails?: string[]; thinking?: string | null; error?: unknown; pending?: boolean;
 };
 
 const SUGGESTIONS = [
@@ -54,7 +55,7 @@ export default function ChatView({ sessionId, models, onSession }: {
       case "guardrail": update((t) => ({ ...t, guardrails: [...(t.guardrails ?? []), e.note] })); break;
       case "answer": update((t) => ({ ...t, content: e.text ?? "", citations: e.citations, thinking: null })); break;
       case "usage": update((t) => ({ ...t, usage: e })); break;
-      case "error": update((t) => ({ ...t, error: `${e.category}: ${e.message}`, thinking: null })); break;
+      case "error": update((t) => ({ ...t, error: e.title ? e : `${e.category}: ${e.message}`, thinking: null })); break;
       case "done": update((t) => ({ ...t, pending: false, thinking: null })); break;
     }
   }
@@ -69,7 +70,7 @@ export default function ChatView({ sessionId, models, onSession }: {
     try {
       await streamChat({ message, model, session_id: currentSession.current }, handle, abort.current.signal);
     } catch (err: any) {
-      if (err?.name !== "AbortError") update((t) => ({ ...t, error: String(err?.message ?? err) }));
+      if (err?.name !== "AbortError") update((t) => ({ ...t, error: err }));
     } finally {
       update((t) => ({ ...t, pending: false, thinking: null }));
       setBusy(false);
@@ -113,7 +114,7 @@ export default function ChatView({ sessionId, models, onSession }: {
                       </div>
                     )}
                     {t.content && <Markdown text={t.content} />}
-                    {t.error && <div className="text-sm text-bad">Something went wrong: {t.error}</div>}
+                    {t.error != null && <ErrorNotice error={t.error} compact />}
                     {(t.guardrails?.length ?? 0) > 0 && (
                       <div className="flex flex-wrap gap-1.5">
                         {t.guardrails!.map((g, j) => <span key={j} className="inline-flex items-center gap-1 text-[11px] rounded-md bg-ok/10 text-ok px-1.5 py-0.5"><ShieldCheck size={12} />{g}</span>)}

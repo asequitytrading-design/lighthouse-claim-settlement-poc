@@ -3,7 +3,7 @@ import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, DashWindow, errorText, Filters, fmt } from "../api";
 import Page, { Card } from "./Page";
-import { Chip, Empty, MultiSelect, Pagination, Tabs, usePageState, usePagination } from "./ui";
+import { ErrorNotice, Chip, Empty, MultiSelect, Pagination, Tabs, usePageState, usePagination } from "./ui";
 
 // The Lakeview observability dashboard (platform/dashboard.py) in the app: same call-grain
 // dataset, same filters, click a bar or legend entry to filter every chart on the page.
@@ -24,11 +24,11 @@ export default function Dashboard() {
   const [filters, setFilters] = useState<Filters>(EMPTY);
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   function load() {
     setLoading(true); setError(null);
-    api.dashboard(page, window, filters).then(setData).catch((e) => setError(errorText(e))).finally(() => setLoading(false));
+    api.dashboard(page, window, filters).then(setData).catch((e) => setError(e)).finally(() => setLoading(false));
   }
   useEffect(load, [page, JSON.stringify(window), JSON.stringify(filters)]);
   useEffect(() => {   // drill-down shows one model: default to the busiest
@@ -86,11 +86,11 @@ export default function Dashboard() {
         )}
         {data && <div className="text-[11px] text-muted mt-2">{fmt.int(data.rows_filtered)} of {fmt.int(data.rows_in_window)} calls in the window{data.truncated ? " (window truncated to the latest 50,000 calls)" : ""} · gateway rows arrive with a delay</div>}
       </Card>
-      {error && <div className="text-sm text-bad mb-4">{error}</div>}
+      <ErrorNotice error={error} className="mb-4" />
       <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
         {[["Calls", fmt.int(k.calls)], ["Errors", `${fmt.int(k.errors)}${k.calls ? ` (${((k.errors / k.calls) * 100).toFixed(1)}%)` : ""}`],
           ["Input tokens", fmt.int(k.input_tokens)], ["Output tokens", fmt.int(k.output_tokens)], ["Cost (USD)", fmt.usd(k.cost_usd)], ["Avg latency", fmt.ms(k.avg_latency_ms)]].map(([l, v]) => (
-          <Card key={l} className="p-3"><div className="text-xs text-muted">{l}</div><div className="text-xl font-semibold mt-1">{data ? v : "…"}</div></Card>
+          <Card key={l} className="p-3"><div className="text-xs text-muted">{l}</div><div className="text-xl font-semibold mt-1">{data ? v : error ? "–" : "…"}</div></Card>
         ))}
       </div>
       {data && page === "overview" && <Overview data={data} add={add} />}

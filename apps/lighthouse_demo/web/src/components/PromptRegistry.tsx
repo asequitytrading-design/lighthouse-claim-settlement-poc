@@ -2,7 +2,7 @@ import { ReactNode, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, CheckCircle2, ExternalLink, FilePlus2, FlaskConical, GitCompare, Loader2, Plus, Rocket, ShieldCheck, Wand2, XCircle } from "lucide-react";
 import { api, errorText, fmt, PromptSummary, PromptVersion, UseCase } from "../api";
 import Page, { Card } from "./Page";
-import { Badge, btn, CodeBlock, Empty, JsonView, KeyValues, Modal, statusTone, Tabs, usePagination, verdictTone } from "./ui";
+import { ErrorNotice, Badge, btn, CodeBlock, Empty, JsonView, KeyValues, Modal, statusTone, Tabs, usePagination, verdictTone } from "./ui";
 import { JobCard, useJobs } from "./EvalJobs";
 
 type Tab = "template" | "compare" | "evals" | "review" | "details";
@@ -21,9 +21,9 @@ export default function PromptRegistry({ route, onRoute, onOpenRun, onTest }: {
 function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => void }) {
   const [prompts, setPrompts] = useState<PromptSummary[] | null>(null);
   const [creating, setCreating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [filter, setFilter] = useState("");
-  useEffect(() => { api.prompts().then(setPrompts).catch((e) => { setPrompts([]); setError(errorText(e)); }); }, []);
+  useEffect(() => { api.prompts().then(setPrompts).catch((e) => { setPrompts([]); setError(e); }); }, []);
   const shown = (prompts ?? []).filter((p) => !filter || p.name.toLowerCase().includes(filter.toLowerCase()));
   const page = usePagination(shown, [filter]);
   const approved = (prompts ?? []).flatMap((p) => p.approved_versions.map((v) => ({ p, v })));
@@ -32,7 +32,7 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
     <Page title="Prompt Registry" subtitle="Prompts in the Unity Catalog prompt registry (MLflow). A version is published only after an evidence-bound human approval; the copilot, try and the Playground load the published version (@champion)."
           actions={<button onClick={() => setCreating(true)} className={btn.primary}><Plus size={14} /> Create prompt</button>}>
       {creating && <NewPromptDialog onClose={() => setCreating(false)} onCreated={(n, v) => { setCreating(false); onOpen(n, v); }} />}
-      {error && <div className="text-sm text-bad mb-4">{error}</div>}
+      <ErrorNotice error={error} className="mb-4" />
       <div className="grid md:grid-cols-3 gap-4 mb-4">
         {[["Prompts", prompts?.length], ["Approved versions", approved.length],
           ["Awaiting review", (prompts ?? []).reduce((a, p) => a + p.pending_versions.length, 0)]].map(([l, v]) => (
@@ -73,14 +73,14 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
   onTest: (name: string, version: string) => void;
 }) {
   const [data, setData] = useState<{ versions: PromptVersion[]; eval_runs: any[] } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]>("all");
   const [tab, setTab] = useState<Tab>(runId ? "review" : "template");
   const [compareWith, setCompareWith] = useState<string>("");
   const [editing, setEditing] = useState<string | null>(null);      // base version of the New version editor
   const { jobs, openDialog } = useJobs();
 
-  const load = () => api.promptVersions(name).then(setData).catch((e) => setError(errorText(e)));
+  const load = () => api.promptVersions(name).then(setData).catch((e) => setError(e));
   useEffect(() => { load(); }, [name]);
   const promptJobs = jobs.filter((j) => j.prompt_name === name);
   const doneCount = promptJobs.filter((j) => j.done).length;
@@ -109,7 +109,7 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
                                                 onRegistered={(v, next) => { setEditing(null); load().then(() => { select(v); setTab("template");
                                                   if (next === "evaluate") runEval(v, `Version ${v} registered. Run its evaluation to create evidence for review.`);
                                                   if (next === "test") onTest(name, v); }); }} />}
-      {error && <div className="text-sm text-bad mb-4">{error}</div>}
+      <ErrorNotice error={error} className="mb-4" />
       {!data && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading versions…</div>}
       {data && (
         <div className="grid md:grid-cols-[13rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)] gap-4">
@@ -463,7 +463,7 @@ function NewVersionDialog({ name, versions, base, onClose, onRegistered }: {
   const [next, setNext] = useState<Next>("test");
   const [view, setView] = useState<"edit" | "diff">("edit");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const changed = text !== (baseV?.template ?? "");
   const identical = versions.find((v) => v.template === text);
   const [useCase, setUseCase] = useState<UseCase | null>(null);
@@ -480,7 +480,7 @@ function NewVersionDialog({ name, versions, base, onClose, onRegistered }: {
     try {
       const r = await api.registerVersion(name, { template: text, change_note: note, base_version: baseVersion });
       onRegistered(String(r.version), next);
-    } catch (e) { setError(errorText(e)); }
+    } catch (e) { setError(e); }
     finally { setBusy(false); }
   }
 
@@ -488,7 +488,7 @@ function NewVersionDialog({ name, versions, base, onClose, onRegistered }: {
     <Modal wide title="New version" subtitle={`${name.split(".").pop()} · edit the text, describe the change, register. Versions are immutable; the new one starts as pending review.`}
            onClose={onClose}
            footer={<>
-             {error && <span className="text-sm text-bad mr-auto">{error}</span>}
+             <ErrorNotice error={error} className="mr-auto" compact />
              {!error && identical && <span className="text-sm text-warn mr-auto">Same text as version {identical.version}: change something, or evaluate that version.</span>}
              {!error && !identical && unknownVars.length > 0 && <span className="text-sm text-bad mr-auto">Unknown variables {unknownVars.map((v) => `{{${v}}}`).join(", ")}: the golden set does not provide them.</span>}
              <NextChoice value={next} onChange={setNext} />
@@ -555,14 +555,14 @@ function NewPromptDialog({ onClose, onCreated }: { onClose: () => void; onCreate
   const [note, setNote] = useState("First version");
   const [next, setNext] = useState<Next>("test");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const { openDialog } = useJobs();
   useEffect(() => {
     api.useCases().then((u) => {
       setUseCases(u);
       const free = u.find((x) => !x.error && !x.prompt.registered);
       if (free) { setSelected(free.name); setText(skeleton(free)); }
-    }).catch((e) => setError(errorText(e)));
+    }).catch((e) => setError(e));
   }, []);
   const uc = useCases?.find((u) => u.name === selected);
   const used = Array.from(text.matchAll(/{{\s*(\w+)\s*}}/g)).map((m) => m[1]);
@@ -576,7 +576,7 @@ function NewPromptDialog({ onClose, onCreated }: { onClose: () => void; onCreate
       onCreated(r.name, String(r.version));
       if (next === "evaluate") openDialog({ promptName: r.name, version: String(r.version), note: `${r.name.split(".").pop()} v${r.version} created. Run its evaluation to create evidence for review.` });
       if (next === "test") window.location.hash = `#playground/${encodeURIComponent(r.name)}/${r.version}`;
-    } catch (e) { setError(errorText(e)); }
+    } catch (e) { setError(e); }
     finally { setBusy(false); }
   }
 
@@ -584,7 +584,7 @@ function NewPromptDialog({ onClose, onCreated }: { onClose: () => void; onCreate
     <Modal wide title="Create prompt" subtitle="A prompt belongs to a use case: its evaluation spec decides how every version is scored. Version 1 starts as pending review."
            onClose={onClose}
            footer={<>
-             {error && <span className="text-sm text-bad mr-auto">{error}</span>}
+             <ErrorNotice error={error} className="mr-auto" compact />
              <NextChoice value={next} onChange={setNext} />
              <button onClick={onClose} className={btn.secondary}>Cancel</button>
              <button onClick={submit} disabled={busy || !uc || uc.prompt.registered || !text.trim() || note.trim().length < 5 || unknownVars.length > 0} className={btn.primary}>

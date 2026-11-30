@@ -720,7 +720,7 @@ def test_golden_set_is_adopted_once_then_owned_and_the_default_for_runs(tmp_path
     services.datasets_service._experiment_id = lambda: "7"
     golden = "workspace.dev_alex_lighthouse.claim_intake_triage_golden"
     logged = []
-    services.datasets_service.list = lambda use_cases: [
+    services.datasets_service.list = lambda use_cases, strict=False: [
         {"name": golden, "short_name": "claim_intake_triage_golden", "use_case": "claim_intake_triage", "source": "unity_catalog",
          "golden": True, "adopted": bool(logged), "version": "v1" if logged else None}] if golden in fake.data else []
     services.datasets_service._log_change = lambda *a, **k: logged.append(a) or len(logged)

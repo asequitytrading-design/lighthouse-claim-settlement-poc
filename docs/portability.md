@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.1.0 · 2026-11-30 · baseline: commit `b73759a`; R13 steps 1-5 on branch `feat/r13-r14-ports-pagination`** (see the changelog at the end)
+**Version 1.1.1 · 2026-11-30 · baseline: commit `b73759a`; R13 steps 1-5 merged (#10)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -69,6 +69,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `platform/usage_source.py` | P (+A) | `DatabricksSystemTableUsage` wraps `gateway_usage.py` | 3 | `none` reports SKIPPED |
 | `agents/tools/providers.py` | P (+A) | `DatabricksManagedMcp` builds Databricks MCP paths | 8 | `mcp_servers` takes any MCP URL |
 | `api/identity.py` | P (+A) | `DatabricksAppsIdentity` reads the Apps forwarded headers | 12 | `oidc_header` for a proxy, `none` locally |
+| `api/errors.py` | P (+A) | recognises vendor error text (Databricks daily limit, `TABLE_OR_VIEW_NOT_FOUND`, warehouse state, Lakebase/psycopg) to word user notices; no vendor calls | – | a new vendor adds its error patterns as rules (ADR-023) |
 | `platform/model_catalog.py`, `platform/pricing.py`, `platform/grounding.py`, `platform/retrieval.py`, `platform/sample_traffic.py` | P | – | – | – |
 | `platform/knowledge.py` | **R** | Mosaic AI Vector Search (Delta Sync index, change data feed) | 9 | chunking/embedding portable; index lifecycle per vendor |
 | `platform/genie.py` | **R** | Genie spaces | 10 | no like-for-like; replace with a text-to-SQL service |
@@ -135,3 +136,4 @@ cost views of revisions 0003/0004 (rebuilt per target with step 6).
 | 1.0.0 | 2026-11-30 | Initial map from a code inventory at `b73759a`: 15 ports, module classification, SQL hotspots, rules, R13 order |
 | 1.0.1 | 2026-11-30 | `app_grants`: authoring grants and experiment CAN_EDIT for the app identity (Identity port); eval jobs pass `PYTHONPATH` to the child (Databricks Apps imports from `src/`) |
 | 1.1.0 | 2026-11-30 | R13 steps 1-5: PlatformStore queries + dialects (port 4), DatasetStore own snapshots + Alembic 0008 (port 5), UsageSource (port 3), ToolProvider (port 8), Identity resolver (port 12); module rows, seams and hotspot counts updated; R14 paging queries added to `platform/queries.py` |
+| 1.1.1 | 2026-11-30 | `api/errors.py` (user-facing error catalogue, ADR-023): vendor error patterns listed; header notes R13 steps 1-5 merged |

@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, ChevronRight, ExternalLink, FlaskConical, GitCompare, Loader2, X } from "lucide-react";
 import { api, errorText, fmt } from "../api";
 import Page, { Card } from "./Page";
-import { Badge, Bar, btn, Empty, JsonView, KeyValues, MultiSelect, Pagination, Tabs, usePageState, usePagination, verdictTone } from "./ui";
+import { ErrorNotice, Badge, Bar, btn, Empty, JsonView, KeyValues, MultiSelect, Pagination, Tabs, usePageState, usePagination, verdictTone } from "./ui";
 import { JobCard, useJobs } from "./EvalJobs";
 import { DatasetView, UseCasesView } from "./UseCases";
 
@@ -53,7 +53,7 @@ function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void
   const [runs, setRuns] = useState<any[] | null>(null);
   const [total, setTotal] = useState(0);
   const [facets, setFacets] = useState<Record<string, string[]>>({ prompt: [], version: [], model: [], verdict: [] });
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [filters, setFilters] = useState<Record<string, string[]>>({ prompt: [], version: [], model: [], verdict: [] });
   const [picked, setPicked] = useState<string[]>([]);
   const { jobs, openDialog } = useJobs();
@@ -65,7 +65,7 @@ function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void
     setRuns(null);
     api.evalRunsPage(paging.size, paging.offset, filters)
       .then((r) => { if (live) { setRuns(r.runs); setTotal(r.total); setFacets(r.facets); setError(null); } })
-      .catch((e) => { if (live) { setRuns([]); setTotal(0); setError(errorText(e)); } });
+      .catch((e) => { if (live) { setRuns([]); setTotal(0); setError(e); } });
     return () => { live = false; };
   }, [doneCount, paging.page, paging.size, JSON.stringify(filters)]);
   const runEval = () => openDialog({ chooseUseCase: true });   // pick use case, version, dataset in the dialog
@@ -78,7 +78,7 @@ function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void
   return (
     <Page title="Evaluations" subtitle="Every lighthouse eval run: hard gates, weighted rubric and LLM judges combined into one review score (Unity Catalog summary, MLflow evidence). A verdict is evidence for a human reviewer, never an approval.">
       <SectionNav tab="runs" onRoute={onRoute} />
-      {error && <div className="text-sm text-bad mb-4">{error}</div>}
+      <ErrorNotice error={error} className="mb-4" />
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <MultiSelect label="Prompt" options={facets.prompt} value={filters.prompt} onChange={(v) => setFilters({ ...filters, prompt: v })} />
         <MultiSelect label="Version" options={Object.keys(versionLabels)} value={filters.version.map(ver)}
@@ -127,9 +127,9 @@ function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void
 
 function RunView({ runId, onBack, onReview }: { runId: string; onBack: () => void; onReview: (n: string, v: string, r: string) => void }) {
   const [data, setData] = useState<any>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [tab, setTab] = useState<"overview" | "results" | "review">("results");
-  useEffect(() => { setData(null); api.evalRun(runId).then(setData).catch((e) => setError(errorText(e))); }, [runId]);
+  useEffect(() => { setData(null); api.evalRun(runId).then(setData).catch((e) => setError(e)); }, [runId]);
   const run = data?.run;
   const metrics = data?.mlflow?.metrics ?? {};
 
@@ -138,7 +138,7 @@ function RunView({ runId, onBack, onReview }: { runId: string; onBack: () => voi
           actions={<div className="flex items-center gap-3">
             {run?.mlflow_url && <a href={run.mlflow_url} target="_blank" rel="noreferrer" className="text-sm text-accent inline-flex items-center gap-1">Open in MLflow <ExternalLink size={13} /></a>}
             <button onClick={onBack} className={btn.back}><ArrowLeft size={15} /> All runs</button></div>}>
-      {error && <div className="text-sm text-bad mb-4">{error}</div>}
+      <ErrorNotice error={error} className="mb-4" />
       {!data && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading run…</div>}
       {run && (
         <>
@@ -291,8 +291,8 @@ function AssessmentValue({ value }: { value: any }) {
 
 function Compare({ ids, onBack, onOpen }: { ids: string[]; onBack: () => void; onOpen: (id: string) => void }) {
   const [runs, setRuns] = useState<any[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { Promise.all(ids.map((id) => api.evalRun(id))).then(setRuns).catch((e) => setError(errorText(e))); }, [ids.join(",")]);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => { Promise.all(ids.map((id) => api.evalRun(id))).then(setRuns).catch((e) => setError(e)); }, [ids.join(",")]);
   const criteria = useMemo(() => Array.from(new Set((runs ?? []).flatMap((r) => r.criteria.map((c: any) => `${c.kind}:${c.criterion}`)))), [runs]);
   const caseIds = useMemo(() => Array.from(new Set((runs ?? []).flatMap((r) => r.per_case.map((c: any) => c.case_id)))).sort(), [runs]);
   const metric = (r: any, k: string) => r.mlflow?.metrics?.[k];
@@ -301,7 +301,7 @@ function Compare({ ids, onBack, onOpen }: { ids: string[]; onBack: () => void; o
   return (
     <Page title="Compare runs" subtitle="Same golden set, different prompt versions or models: summary metrics, per-criterion pass rates and per-case combined scores side by side."
           actions={<button onClick={onBack} className={btn.back}><ArrowLeft size={15} /> All runs</button>}>
-      {error && <div className="text-sm text-bad mb-4">{error}</div>}
+      <ErrorNotice error={error} className="mb-4" />
       {!runs && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading runs…</div>}
       {runs && (
         <Card className="overflow-x-auto">
