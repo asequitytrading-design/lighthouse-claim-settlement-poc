@@ -40,6 +40,12 @@ SEED_USER = "lighthouse-seed"
 CATALOG, PREFIX, APP, USER, EXPERIMENT = "@@CATALOG@@", "@@PREFIX@@", "@@APP@@", "@@SOURCE_USER@@", "@@EXPERIMENT@@"
 SCHEMA_SUFFIXES = ("lighthouse", "ai_marketplace", "ai_observability", "ai_knowledge", "ai_claims")
 SOURCE_RUN_TAG = "lighthouse_seed_source_run"
+# Fields that name a person (reviewers type a plain name, not an e-mail). The repository keeps them;
+# the client hand-over zip replaces them with the seed user (scripts/build_handover.py, without_people).
+PERSON_FIELDS = frozenset({"reviewer", "updated_by", "changed_by", "recorded_by", "requester", "owner",
+                           "table_owner", "created_by", "published_by", "decided_by", "user",
+                           "lighthouse_approval_reviewer", "lighthouse_approval_published_by",
+                           "lighthouse_approval_decided_by", "mlflow.user"})
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _HOST = re.compile(r"https?://[A-Za-z0-9.-]*(?:databricks|azuredatabricks|gcp\.databricks)\.(?:com|net)[^\s\"']*")
 _RUN_ID = re.compile(r"^[0-9a-f]{32}$")
@@ -110,6 +116,16 @@ def walk(value: Any, fn: Callable[[str], str]) -> Any:
         return {walk(k, fn): walk(v, fn) for k, v in value.items()}
     if isinstance(value, list):
         return [walk(v, fn) for v in value]
+    return value
+
+
+def without_people(value: Any) -> Any:
+    """Every value of a PERSON_FIELDS key (at any depth) becomes the seed user placeholder."""
+    if isinstance(value, dict):
+        return {k: (USER if k in PERSON_FIELDS and v not in (None, "") else without_people(v))
+                for k, v in value.items()}
+    if isinstance(value, list):
+        return [without_people(v) for v in value]
     return value
 
 

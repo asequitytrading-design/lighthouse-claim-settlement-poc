@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lighthouse Architecture</title>
+<!-- Self-contained: no external scripts, fonts or images. Opens offline in any modern browser. -->
+<style>
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --ink:#1b3139; --muted:#5f6b72; --line:#d7dde2; --soft:#eef1f4;
+  --db:#ff3621; --db-dark:#1b3139; --uc:#0b7a75; --mlflow:#0194e2; --delta:#00add4; --pg:#336791;
+  --kong:#003459; --kong-2:#14b3a8; --ok:#1f9d55; --warn:#c77700; --plan:#8a6bd1; --accent:#ff3621;
+  --zone-users:#fff7f3; --zone-app:#fff1ee; --zone-gw:#eef7ff; --zone-models:#f3f0ff; --zone-plat:#f0f8f7; --zone-plan:#faf7ff;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1417; --panel:#162027; --ink:#e7eef2; --muted:#9fb0ba; --line:#2b3a44; --soft:#1c2830;
+    --zone-users:#1d1a19; --zone-app:#221818; --zone-gw:#14202b; --zone-models:#1b1826; --zone-plat:#132321; --zone-plan:#1c1726;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1417; --panel:#162027; --ink:#e7eef2; --muted:#9fb0ba; --line:#2b3a44; --soft:#1c2830;
+  --zone-users:#1d1a19; --zone-app:#221818; --zone-gw:#14202b; --zone-models:#1b1826; --zone-plat:#132321; --zone-plan:#1c1726;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+header{display:flex;align-items:center;gap:14px;padding:14px 20px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+header .logo{display:flex;align-items:center;gap:10px}
+header h1{font-size:18px;margin:0;font-weight:650}
+header .sub{color:var(--muted);font-size:12.5px}
+nav.tabs{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
+nav.tabs button{border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:7px 14px;border-radius:8px;font-size:13px;cursor:pointer;font-weight:550}
+nav.tabs button[aria-selected="true"]{background:var(--db-dark);color:#fff;border-color:var(--db-dark)}
+:root[data-theme="dark"] nav.tabs button[aria-selected="true"]{background:var(--db);border-color:var(--db)}
+.theme{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:7px 10px;cursor:pointer}
+main{padding:16px 20px 28px}
+section.tab{display:none}
+section.tab.active{display:block}
+.intro{max-width:1180px;color:var(--muted);margin:0 0 12px}
+.intro b{color:var(--ink)}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+@media (max-width:1100px){.layout{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.canvas{padding:8px;overflow:auto}
+.canvas svg{display:block;width:100%;height:auto;min-width:980px}
+.side{padding:14px 16px;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+.side h3{margin:0 0 6px;font-size:14px}
+.side .k{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:12px 0 4px}
+.controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.controls button,.controls select{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:6px 10px;font-size:12.5px;cursor:pointer}
+.controls button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.controls button[aria-pressed="true"]{background:var(--db-dark);color:#fff;border-color:var(--db-dark)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--kong);color:#fff}
+.seg button.unity[aria-pressed="true"]{background:var(--db)}
+.scen{display:flex;flex-direction:column;gap:6px}
+.scen button{text-align:left;border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:8px;padding:8px 10px;cursor:pointer;font-size:12.5px}
+.scen button[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel))}
+.scen button small{display:block;color:var(--muted)}
+ol.steps{margin:6px 0 0;padding-left:20px;font-size:12.5px}
+ol.steps li{margin:3px 0;color:var(--muted);cursor:pointer}
+ol.steps li.done{color:var(--ink)}
+ol.steps li.now{color:var(--ink);font-weight:650}
+ol.steps li.now::marker{color:var(--accent)}
+.caption{min-height:44px;font-size:13px;padding:8px 10px;border-radius:8px;background:var(--soft);margin:8px 0}
+.pill{display:inline-block;font-size:11px;border-radius:999px;padding:1px 8px;border:1px solid var(--line);color:var(--muted);margin-right:4px}
+.pill.built{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 45%,transparent)}
+.pill.planned{color:var(--plan);border-color:color-mix(in srgb,var(--plan) 45%,transparent)}
+.pill.optional{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
+.detail ul{margin:4px 0;padding-left:18px;font-size:12.5px}
+.detail p{margin:4px 0;font-size:12.8px}
+.gwbox{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px;font-size:12.5px;background:var(--soft)}
+.gwbox h4{margin:0 0 4px;font-size:13px}
+footer{color:var(--muted);font-size:12px;padding:0 20px 20px;max-width:1200px}
+/* SVG */
+svg text{fill:var(--ink);font-family:inherit}
+svg .muted{fill:var(--muted)}
+.zone rect{stroke:var(--line);stroke-width:1}
+.zone text{font-size:12px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;fill:var(--muted)}
+.node{cursor:pointer}
+.node rect.box{fill:var(--panel);stroke:var(--line);stroke-width:1.2;rx:10;transition:stroke .2s, filter .2s}
+.node:hover rect.box,.node:focus rect.box{stroke:var(--accent)}
+.node:focus,.er-table:focus,.dfd-proc:focus,.dfd-store:focus,.dfd-ent:focus{outline:none}
+.node.active rect.box{stroke:var(--accent);stroke-width:2.6;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--accent) 55%,transparent))}
+.node.selected rect.box{stroke:var(--db-dark);stroke-width:2.4}
+.node.planned rect.box{stroke-dasharray:5 4;fill:color-mix(in srgb,var(--plan) 5%,var(--panel))}
+.node.optional rect.box{stroke-dasharray:2 3}
+.node .t{font-size:12.5px;font-weight:650}
+.node .s{font-size:10.6px;fill:var(--muted)}
+.chip rect.cbox{fill:var(--soft);stroke:var(--line)}
+.chip text{font-size:10.5px}
+.edge{fill:none;stroke:var(--line);stroke-width:1.3}
+.edge.hot{stroke:var(--accent);stroke-width:2.4}
+.flow-label{font-size:10.5px;fill:var(--muted)}
+.dot{fill:var(--accent);filter:drop-shadow(0 0 4px var(--accent))}
+.dfd-proc > circle{fill:var(--panel);stroke:var(--uc);stroke-width:1.6}
+.dfd-proc.active > circle{stroke:var(--accent);stroke-width:3}
+.dfd-store rect.shape{fill:var(--panel);stroke:none}
+.dfd-store line{stroke:var(--mlflow);stroke-width:1.6}
+.dfd-store.active line{stroke:var(--accent);stroke-width:3}
+.dfd-ent rect.shape{fill:var(--soft);stroke:var(--db-dark);stroke-width:1.4}
+.dfd-ent.active rect.shape{stroke:var(--accent);stroke-width:3}
+.dfd-proc,.dfd-store,.dfd-ent{cursor:pointer}
+.dflow{fill:none;stroke:var(--muted);stroke-width:1.2;opacity:.55}
+.dflow.g-prompt{stroke:#0194e2}.dflow.g-copilot{stroke:#ff3621}.dflow.g-usage{stroke:#1f9d55}
+.dflow.dim{opacity:.12}
+.dflow.hot{opacity:1;stroke-width:2.6}
+.dlabel{font-size:10px;fill:var(--muted);paint-order:stroke;stroke:var(--panel);stroke-width:3.5px;stroke-linejoin:round}
+.dlabel.dim{display:none}
+.dlabel.hot{fill:var(--ink);font-weight:650}
+/* ER */
+.er-table rect.head{rx:8}
+.er-table rect.body{fill:var(--panel);stroke:var(--line)}
+.er-table text.tn{font-size:12px;font-weight:700;fill:#fff}
+.er-table text.col{font-size:10.6px}
+.er-table text.ty{font-size:10px;fill:var(--muted)}
+.er-table text.key{font-size:9px;font-weight:700}
+.er-table.dim{opacity:.25}
+.er-table.hi rect.body{stroke:var(--accent);stroke-width:2}
+.rel{fill:none;stroke:var(--muted);stroke-width:1.2;opacity:.75}
+.rel.dim{opacity:.08}
+.rel.hi{stroke:var(--accent);stroke-width:2.2;opacity:1}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:8px 2px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:10px;border-radius:3px;display:inline-block}
+.views{font-size:12.5px}
+.views code,.detail code{font-size:11.5px;background:var(--soft);padding:0 4px;border-radius:4px}
+@media (prefers-reduced-motion: reduce){.dot{filter:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">
+    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="8" fill="#ff3621"/><path d="M17 6l9 5-9 5-9-5 9-5zm-9 9l9 5 9-5v4l-9 5-9-5v-4z" fill="#fff"/></svg>
+    <div><h1>Lighthouse · Agentic Platform</h1><div class="sub">Solution architecture, data flow and Delta Lake schema · claims settlement preparation (human examiner decides)</div></div>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="arch">Solution architecture</button>
+    <button role="tab" aria-selected="false" data-tab="dfd">Data flow</button>
+    <button role="tab" aria-selected="false" data-tab="er">Delta Lake schema (ER)</button>
+  </nav>
+  <button class="theme" id="theme" title="Toggle light / dark">◐</button>
+</header>
+
+<main>
+<!-- ============================================================ ARCHITECTURE -->
+<section class="tab active" id="tab-arch">
+  <p class="intro">What the client sees: <b>Playground</b>, <b>Prompt Registry</b>, <b>Evaluations</b>, <b>Dashboard</b> and the <b>Claims Copilot</b> agent, served as a Databricks App on the Databricks Data Intelligence Platform. Every model call goes through an <b>AI gateway</b>: the POC runs on <b>Unity AI Gateway</b>; the client has selected <b>Kong AI Gateway</b> (not yet provisioned). Both expose the same OpenAI-compatible contract, so switching is a configuration change. Choose a scenario and press <b>Play</b>; click any component for what it does.</p>
+  <div class="layout">
+    <div class="card canvas"><svg id="arch" viewBox="0 0 1400 776" role="img" aria-label="Solution architecture diagram"></svg></div>
+    <aside class="card side">
+      <div class="controls">
+        <span class="seg" role="group" aria-label="AI gateway">
+          <button class="unity" data-gw="unity" aria-pressed="true">Unity AI Gateway · POC</button>
+          <button data-gw="kong" aria-pressed="false">Kong · client target</button>
+        </span>
+      </div>
+      <div class="k">Scenarios</div>
+      <div class="scen" id="arch-scen"></div>
+      <div class="controls" style="margin-top:10px">
+        <button class="primary" id="arch-play">▶ Play</button>
+        <button id="arch-prev" title="Previous step">◀</button>
+        <button id="arch-next" title="Next step">▶|</button>
+        <button id="arch-reset">Reset</button>
+        <select id="arch-speed" aria-label="Speed"><option value="0.6">Slow</option><option value="1" selected>Normal</option><option value="1.7">Fast</option></select>
+      </div>
+      <div class="caption" id="arch-caption">Pick a scenario, then Play or step through it.</div>
+      <ol class="steps" id="arch-steps"></ol>
+      <div class="k">Component</div>
+      <div class="detail" id="arch-detail"><p class="muted">Click a component in the diagram.</p></div>
+      <div class="gwbox" id="gw-explain"></div>
+    </aside>
+  </div>
+  <div class="legend">
+    <span><span class="sw" style="border:1.5px solid var(--line);background:var(--panel)"></span>Built (POC, running)</span>
+    <span><span class="sw" style="border:1.5px dashed var(--plan)"></span>Planned (roadmap)</span>
+    <span><span class="sw" style="border:1.5px dotted var(--warn)"></span>Optional</span>
+    <span><span class="sw" style="background:var(--accent)"></span>Request in flight</span>
+  </div>
+</section>
+
+<!-- ============================================================ DATA FLOW -->
+<section class="tab" id="tab-dfd">
+  <p class="intro">Level-1 data flow: <b>external entities</b> (rectangles), <b>processes</b> (circles) and <b>data stores</b> (open boxes; all Delta tables in Unity Catalog except the Lakebase session store). Synthetic data only: observability tables never hold prompt or response text. Choose a flow and press <b>Play</b>.</p>
+  <div class="layout">
+    <div class="card canvas"><svg id="dfd" viewBox="0 0 1420 790" role="img" aria-label="Data flow diagram"></svg></div>
+    <aside class="card side">
+      <div class="k">Flows</div>
+      <div class="scen" id="dfd-scen"></div>
+      <div class="controls" style="margin-top:10px">
+        <button class="primary" id="dfd-play">▶ Play</button>
+        <button id="dfd-prev">◀</button>
+        <button id="dfd-next">▶|</button>
+        <button id="dfd-reset">Reset</button>
+        <select id="dfd-speed" aria-label="Speed"><option value="0.6">Slow</option><option value="1" selected>Normal</option><option value="1.7">Fast</option></select>
+      </div>
+      <div class="caption" id="dfd-caption">Pick a flow, then Play or step through it.</div>
+      <ol class="steps" id="dfd-steps"></ol>
+      <div class="k">Element</div>
+      <div class="detail" id="dfd-detail"><p>Click a process, store or entity.</p></div>
+    </aside>
+  </div>
+  <div class="legend">
+    <span><span class="sw" style="background:#0194e2"></span>Prompt lifecycle</span>
+    <span><span class="sw" style="background:#ff3621"></span>Claims Copilot</span>
+    <span><span class="sw" style="background:#1f9d55"></span>Usage, cost &amp; reporting</span>
+  </div>
+</section>
+
+<!-- ============================================================ ER -->
+<section class="tab" id="tab-er">
+  <p class="intro">The platform's Delta Lake tables in Unity Catalog, created by versioned Alembic migrations (0001–0008), one catalog and four schemas per environment, each prefixed per developer in dev (<code>dev_&lt;user&gt;_ai_marketplace</code>…). All tables use Delta column mapping and change data feed; dashboards' filter columns use liquid clustering. Keys are <b>logical</b> (Delta primary keys are informational). Hover or click a table to trace its relationships.</p>
+  <div class="layout">
+    <div class="card canvas"><svg id="er" role="img" aria-label="Entity relationship diagram"></svg></div>
+    <aside class="card side">
+      <div class="controls" id="er-filter"></div>
+      <div class="k">Table</div>
+      <div class="detail" id="er-detail"><p>Click a table.</p></div>
+      <div class="k">Views (dashboards read these)</div>
+      <div class="views" id="er-views"></div>
+      <div class="k">Also in Unity Catalog</div>
+      <div class="views">
+        <p><code>&lt;prefix&gt;lighthouse</code>: MLflow prompts (versions, <code>@champion</code> alias) and the evaluation dataset tables managed by MLflow.</p>
+        <p><code>ai_knowledge.document_chunk_index</code>: Mosaic AI Vector Search Delta Sync index (self-managed embeddings).</p>
+        <p><code>ai_claims.get_claim_case(case_id)</code>: SQL function exposed to the copilot as an MCP tool.</p>
+      </div>
+    </aside>
+  </div>
+</section>
+</main>
+<footer>Icons are simplified stand-ins drawn in each product's colours (no external assets, so the file runs offline); for a formal deck, swap in the official Databricks architecture icon set. Built items reflect the POC as running on Databricks (Free Edition, synthetic data); planned items follow the roadmap. A human claims examiner makes every settlement decision; the platform prepares, evaluates and evidences, it never decides coverage, eligibility or benefit.</footer>
+
+<script>
+"use strict";
+/* ------------------------------------------------------------------ helpers */
+const NS = "http://www.w3.org/2000/svg";
+const el = (tag, attrs = {}, parent) => {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+};
+const txt = (parent, x, y, s, cls, extra = {}) => { const t = el("text", { x, y, class: cls || "", ...extra }, parent); t.textContent = s; return t; };
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ------------------------------------------------------------------ icons (stylised stand-ins) */
+const ICONS = {
+  databricks: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#ff3621" }, g); el("path", { d: "M12 4l7 4-7 4-7-4 7-4zm-7 7l7 4 7-4v3l-7 4-7-4v-3z", fill: "#fff" }, g); },
+  apps: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#ff3621" }, g); el("rect", { x: 5, y: 6, width: 14, height: 12, rx: 2, fill: "none", stroke: "#fff", "stroke-width": 1.8 }, g); el("path", { d: "M5 9.5h14", stroke: "#fff", "stroke-width": 1.8 }, g); },
+  unity: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#0b7a75" }, g); el("path", { d: "M12 4l7 4v8l-7 4-7-4V8z", fill: "none", stroke: "#fff", "stroke-width": 1.7 }, g); el("path", { d: "M12 12l7-4M12 12v8M12 12L5 8", stroke: "#fff", "stroke-width": 1.4 }, g); },
+  mlflow: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#0194e2" }, g); el("path", { d: "M5 16c3-8 6-8 7-4s4 4 7-4", fill: "none", stroke: "#fff", "stroke-width": 2, "stroke-linecap": "round" }, g); el("circle", { cx: 19, cy: 8, r: 1.8, fill: "#43c9ed" }, g); },
+  delta: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#00add4" }, g); el("path", { d: "M12 5l7.5 13h-15z", fill: "none", stroke: "#fff", "stroke-width": 2, "stroke-linejoin": "round" }, g); },
+  warehouse: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#1b3139" }, g); el("ellipse", { cx: 12, cy: 7, rx: 6, ry: 2.4, fill: "none", stroke: "#fff", "stroke-width": 1.6 }, g); el("path", { d: "M6 7v10c0 1.3 2.7 2.4 6 2.4s6-1.1 6-2.4V7", fill: "none", stroke: "#fff", "stroke-width": 1.6 }, g); el("path", { d: "M13 10l-3 4h3l-1 3 3-4h-3z", fill: "#ff3621" }, g); },
+  pg: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#336791" }, g); el("ellipse", { cx: 12, cy: 7, rx: 6, ry: 2.4, fill: "none", stroke: "#fff", "stroke-width": 1.6 }, g); el("path", { d: "M6 7v10c0 1.3 2.7 2.4 6 2.4s6-1.1 6-2.4V7M6 12c0 1.3 2.7 2.4 6 2.4s6-1.1 6-2.4", fill: "none", stroke: "#fff", "stroke-width": 1.6 }, g); },
+  vector: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#7b3fe4" }, g); [[6, 17], [11, 8], [17, 12], [18, 5]].forEach(([x, y]) => el("circle", { cx: x, cy: y, r: 1.9, fill: "#fff" }, g)); el("path", { d: "M6 17L11 8l6 4 1-7", fill: "none", stroke: "#fff", "stroke-width": 1.1, opacity: .7 }, g); },
+  genie: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#ff3621" }, g); el("path", { d: "M12 4l1.6 4.4L18 10l-4.4 1.6L12 16l-1.6-4.4L6 10l4.4-1.6z", fill: "#fff" }, g); el("circle", { cx: 18, cy: 17, r: 1.6, fill: "#fff" }, g); },
+  plug: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#1b3139" }, g); el("path", { d: "M9 4v4M15 4v4M7 8h10v3a5 5 0 0 1-10 0zM12 16v4", fill: "none", stroke: "#fff", "stroke-width": 1.7, "stroke-linecap": "round" }, g); },
+  jobs: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#ff3621" }, g); el("circle", { cx: 6.5, cy: 12, r: 2.2, fill: "#fff" }, g); el("circle", { cx: 17.5, cy: 7, r: 2.2, fill: "#fff" }, g); el("circle", { cx: 17.5, cy: 17, r: 2.2, fill: "#fff" }, g); el("path", { d: "M8.5 11l7-3.3M8.5 13l7 3.3", stroke: "#fff", "stroke-width": 1.5 }, g); },
+  table: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#5f6b72" }, g); el("rect", { x: 5, y: 6, width: 14, height: 12, rx: 1.5, fill: "none", stroke: "#fff", "stroke-width": 1.5 }, g); el("path", { d: "M5 10h14M5 14h14M10 6v12", stroke: "#fff", "stroke-width": 1.2 }, g); },
+  chart: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#ff3621" }, g); el("path", { d: "M6 18V12M10 18V8M14 18v-6M18 18V6", stroke: "#fff", "stroke-width": 2.2, "stroke-linecap": "round" }, g); },
+  git: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#24292f" }, g); el("circle", { cx: 8, cy: 6.5, r: 2, fill: "#fff" }, g); el("circle", { cx: 8, cy: 17.5, r: 2, fill: "#fff" }, g); el("circle", { cx: 16.5, cy: 9.5, r: 2, fill: "#fff" }, g); el("path", { d: "M8 8.5v7M16.5 11.5c0 3-8.5 2-8.5 4", fill: "none", stroke: "#fff", "stroke-width": 1.5 }, g); },
+  user: (g) => { el("rect", { width: 24, height: 24, rx: 12, fill: "#1b3139" }, g); el("circle", { cx: 12, cy: 9.5, r: 3.4, fill: "#fff" }, g); el("path", { d: "M5.5 19c1.2-3.6 3.6-5 6.5-5s5.3 1.4 6.5 5", fill: "#fff" }, g); },
+  monitor: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#0b7a75" }, g); el("rect", { x: 4.5, y: 5.5, width: 15, height: 10, rx: 1.5, fill: "none", stroke: "#fff", "stroke-width": 1.6 }, g); el("path", { d: "M9 19h6M12 15.5V19", stroke: "#fff", "stroke-width": 1.6 }, g); },
+  bolt: (g) => { el("rect", { width: 24, height: 24, rx: 12, fill: "#05998b" }, g); el("path", { d: "M13 4l-6 9h5l-1 7 6-9h-5z", fill: "#fff" }, g); },
+  bot: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#ff3621" }, g); el("rect", { x: 5.5, y: 8, width: 13, height: 10, rx: 3, fill: "none", stroke: "#fff", "stroke-width": 1.6 }, g); el("circle", { cx: 9.5, cy: 13, r: 1.4, fill: "#fff" }, g); el("circle", { cx: 14.5, cy: 13, r: 1.4, fill: "#fff" }, g); el("path", { d: "M12 8V5", stroke: "#fff", "stroke-width": 1.6 }, g); },
+  flask: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#0194e2" }, g); el("path", { d: "M10 4h4M10.5 4v5L6 18h12l-4.5-9V4", fill: "none", stroke: "#fff", "stroke-width": 1.6, "stroke-linejoin": "round" }, g); },
+  pulse: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#1f9d55" }, g); el("path", { d: "M4 13h4l2-5 3 9 2-4h5", fill: "none", stroke: "#fff", "stroke-width": 1.8, "stroke-linejoin": "round" }, g); },
+  gateway: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#ff3621" }, g); el("path", { d: "M12 4l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V7z", fill: "none", stroke: "#fff", "stroke-width": 1.6 }, g); el("path", { d: "M8.5 12h7M13 9.5l2.5 2.5-2.5 2.5", fill: "none", stroke: "#fff", "stroke-width": 1.6 }, g); },
+  kong: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#003459" }, g); el("path", { d: "M12 4l7 4v8l-7 4-7-4V8z", fill: "#14b3a8" }, g); el("path", { d: "M9.5 8v8M9.5 12l4-4M10.5 11l3.5 5", stroke: "#fff", "stroke-width": 1.8, "stroke-linecap": "round" }, g); },
+  model: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#7b3fe4" }, g); el("rect", { x: 7, y: 7, width: 10, height: 10, rx: 2, fill: "none", stroke: "#fff", "stroke-width": 1.6 }, g); el("path", { d: "M10 4v3M14 4v3M10 17v3M14 17v3M4 10h3M4 14h3M17 10h3M17 14h3", stroke: "#fff", "stroke-width": 1.4 }, g); },
+  road: (g) => { el("rect", { width: 24, height: 24, rx: 6, fill: "#8a6bd1" }, g); el("path", { d: "M6 18l4-12M18 18L14 6M12 8v2M12 13v2", stroke: "#fff", "stroke-width": 1.7, "stroke-linecap": "round" }, g); },
+};
+const icon = (parent, name, x, y, size = 24) => { const g = el("g", { transform: `translate(${x},${y}) scale(${size / 24})` }, parent); (ICONS[name] || ICONS.table)(g); return g; };
+
+/* ------------------------------------------------------------------ geometry */
+function center(n) { return { x: n.x + n.w / 2, y: n.y + n.h / 2 }; }
+function borderPoint(n, toward) {
+  const c = center(n), dx = toward.x - c.x, dy = toward.y - c.y;
+  if (n.r) { const d = Math.hypot(dx, dy) || 1; return { x: c.x + dx / d * n.r, y: c.y + dy / d * n.r }; }
+  const sx = dx === 0 ? Infinity : (n.w / 2) / Math.abs(dx), sy = dy === 0 ? Infinity : (n.h / 2) / Math.abs(dy);
+  const s = Math.min(sx, sy);
+  return { x: c.x + dx * s, y: c.y + dy * s };
+}
+function curve(a, b, bend = 0.12) {
+  const ca = center(a), cb = center(b);
+  const p1 = borderPoint(a, cb), p2 = borderPoint(b, ca);
+  const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2, dx = p2.x - p1.x, dy = p2.y - p1.y;
+  const qx = mx - dy * bend, qy = my + dx * bend;
+  return { d: `M${p1.x.toFixed(1)},${p1.y.toFixed(1)} Q${qx.toFixed(1)},${qy.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`, mid: { x: (p1.x + 2 * qx + p2.x) / 4, y: (p1.y + 2 * qy + p2.y) / 4 } };
+}
+
+/* ------------------------------------------------------------------ animation player (shared) */
+class Player {
+  constructor(opts) { Object.assign(this, opts); this.i = -1; this.playing = false; this.timer = null; this.anim = null; }
+  load(scenario) { this.stop(); this.scenario = scenario; this.i = -1; this.renderSteps(); this.caption.textContent = scenario.summary; this.clear(); }
+  renderSteps() {
+    this.list.innerHTML = "";
+    (this.scenario?.steps || []).forEach((s, i) => {
+      const li = document.createElement("li"); li.textContent = s.text; li.onclick = () => { this.stop(); this.go(i); };
+      this.list.appendChild(li);
+    });
+  }
+  speed() { return parseFloat(this.speedSel.value) || 1; }
+  play() {
+    if (!this.scenario) return;
+    if (this.i >= this.scenario.steps.length - 1) this.i = -1;
+    this.playing = true; this.playBtn.textContent = "❚❚ Pause"; this.next(true);
+  }
+  stop() { this.playing = false; clearTimeout(this.timer); if (this.anim) cancelAnimationFrame(this.anim); this.playBtn.textContent = "▶ Play"; }
+  toggle() { this.playing ? this.stop() : this.play(); }
+  next(auto) {
+    if (!this.scenario) return;
+    if (this.i >= this.scenario.steps.length - 1) { this.stop(); return; }
+    this.go(this.i + 1, auto);
+  }
+  prev() { this.stop(); if (this.i > 0) this.go(this.i - 1); }
+  reset() { this.stop(); this.i = -1; this.clear(); this.renderSteps(); if (this.scenario) this.caption.textContent = this.scenario.summary; }
+  go(i, auto) {
+    this.i = i;
+    const step = this.scenario.steps[i];
+    [...this.list.children].forEach((li, k) => { li.className = k < i ? "done" : k === i ? "now" : ""; });
+    this.caption.innerHTML = `<b>${i + 1}/${this.scenario.steps.length}</b> · ${esc(step.text)}`;
+    this.highlight(step);
+    const dur = (reduceMotion ? 300 : 1150) / this.speed();
+    this.animate(step, dur, () => { if (this.playing) this.timer = setTimeout(() => this.next(true), 520 / this.speed()); });
+  }
+}
+
+/* ================================================================== ARCHITECTURE */
+const GW = { mode: "unity" };
+const archSvg = $("#arch");
+const ZONES = [
+  { x: 8, y: 52, w: 156, h: 574, label: "Users", fill: "var(--zone-users)" },
+  { x: 176, y: 52, w: 282, h: 574, label: "Databricks Apps · Lighthouse", fill: "var(--zone-app)" },
+  { x: 470, y: 52, w: 188, h: 574, label: "AI gateway", fill: "var(--zone-gw)" },
+  { x: 670, y: 52, w: 182, h: 574, label: "Model serving", fill: "var(--zone-models)" },
+  { x: 864, y: 52, w: 528, h: 574, label: "Databricks Data Intelligence Platform", fill: "var(--zone-plat)" },
+  { x: 8, y: 640, w: 1384, h: 126, label: "Roadmap (planned) · beyond the POC", fill: "var(--zone-plan)" },
+];
+const N = {
+  u_dev: { x: 20, y: 96, w: 132, h: 64, icon: "user", t: "Prompt engineer", s: ["builds & tests"], status: "built",
+    what: "Developers own their prompts: create versions, try them in the Playground, run evaluations against the use case's golden dataset.", tech: ["Prompt Registry, Playground, Evaluations pages", "lighthouse CLI for the same loop from a laptop"] },
+  u_rev: { x: 20, y: 290, w: 132, h: 64, icon: "user", t: "Reviewer", s: ["approves releases"], status: "built",
+    what: "A human reviewer approves or rejects a prompt version with the evaluation evidence in front of them; only then is it published.", tech: ["evidence-bound approval (verdict is evidence, never an approval)", "reviewer ≠ author enforced with access control (planned R4)"] },
+  u_exam: { x: 20, y: 470, w: 132, h: 64, icon: "user", t: "Claims examiner", s: ["asks the copilot"], status: "built",
+    what: "Uses the Claims Copilot to prepare a claim file: facts, evidence received, missing or conflicting items, a handoff draft. The examiner decides; the copilot never does.", tech: ["synthetic claims only in the POC"] },
+  ui: { x: 190, y: 88, w: 254, h: 176, icon: "monitor", t: "Web UI (React)", s: ["pages shown to the client:"], status: "built",
+    chips: ["Playground", "Prompt Registry", "Evaluations", "Dashboard", "Claims Copilot"],
+    what: "One web app for authoring, testing, evaluating, approving and monitoring prompts and agents, plus the Claims Copilot chat.", tech: ["React + Vite, served by the API", "shared pagination on every list, polite error notices with a log reference", "runs as a Databricks App (single sign-on through the workspace)"] },
+  api: { x: 190, y: 278, w: 254, h: 66, icon: "bolt", t: "API service (FastAPI)", s: ["REST + streamed chat (SSE)", "named queries · error catalogue"], status: "built",
+    what: "The app's backend: serves the UI, streams copilot answers, reads platform data through named, dialect-aware queries and turns every failure into a factual user notice.", tech: ["Python package lighthouse_poc (OOP, ports & adapters)", "identity from the Databricks Apps forwarded user", "live settings re-read from app_config (no redeploy)"] },
+  agent: { x: 190, y: 356, w: 254, h: 82, icon: "bot", t: "Claims Copilot agent", s: ["agent loop · MCP tools · semantic cache", "guardrails: non-decision, grounding,", "fact check"], status: "built",
+    what: "Tool-using agent that looks up case files, searches examiner guidance and answers portfolio questions, then checks its own answer before it is shown.", tech: ["loads the @champion prompt; fails closed when none is published", "guardrails: never decides coverage, eligibility, fraud or benefit; quotes must be grounded", "semantic cache (pgvector) for repeated questions"] },
+  evaljob: { x: 190, y: 450, w: 254, h: 66, icon: "flask", t: "Evaluation runner", s: ["hard gates · weighted rubric", "LLM judges → one review score"], status: "built",
+    what: "Scores a prompt version × model on a versioned golden dataset: blocking gates, a weighted deterministic rubric and LLM judges combine into a verdict READY / NEEDS_REVIEW / BLOCKED.", tech: ["MLflow GenAI evaluation", "started from the UI or as a Lakeflow job", "results to MLflow and to Delta (eval_run, eval_case_result)"] },
+  recorder: { x: 190, y: 528, w: 254, h: 62, icon: "pulse", t: "Usage tracker", s: ["lh_* request tags on every call", "call records → model_invocation"], status: "built",
+    what: "Tags every model call with use case, activity, run and case, and records one row per call (never prompt or response text) for cost and quality dashboards.", tech: ["request tags reach the gateway's own usage log", "records written in the background; skipped safely if the schema is behind"] },
+  gateway: { x: 482, y: 236, w: 164, h: 210, icon: "gateway", t: "Unity AI Gateway", s: [], status: "built" },
+  models: { x: 676, y: 132, w: 170, h: 360, icon: "model", t: "Foundation Model APIs", s: [], status: "built" },
+  prompts: { x: 876, y: 88, w: 160, h: 74, icon: "mlflow", t: "Prompt Registry", s: ["MLflow on Unity Catalog", "versions · @champion"], status: "built",
+    what: "Versioned prompts with change notes; the @champion alias marks the published version the copilot and Playground load.", tech: ["MLflow prompt registry backed by Unity Catalog", "aliases move only through the review gate"] },
+  exp: { x: 1046, y: 88, w: 160, h: 74, icon: "mlflow", t: "MLflow Experiments", s: ["eval runs · traces", "assessments · judges"], status: "built",
+    what: "Every evaluation run with its traces, judge assessments and the human review assessment: the evidence behind a release.", tech: ["managed MLflow 3 on Databricks", "traces stored with Unity Catalog where available"] },
+  evalds: { x: 1216, y: 88, w: 160, h: 74, icon: "delta", t: "Evaluation datasets", s: ["golden sets per use case", "versions · own snapshots"], status: "built",
+    what: "Golden datasets owned by developers: edited in the app with change notes, every version snapshotted in our own table so any version can be shown or compared.", tech: ["MLflow evaluation datasets in Unity Catalog", "eval_dataset_change + eval_dataset_snapshot (Delta)"] },
+  uc: { x: 876, y: 176, w: 330, h: 150, icon: "unity", t: "Unity Catalog · Delta Lake", s: ["governed tables & views · grants · lineage"], status: "built",
+    chips: ["ai_marketplace", "ai_observability", "ai_knowledge", "ai_claims"],
+    what: "The platform's data: model catalog and rate card, release decisions, evaluation results, usage and cost, knowledge base and the claims data the agent reads. See the Delta Lake schema tab.", tech: ["4 schemas per environment, per-developer prefix in dev", "structure only through Alembic migrations (versioned, re-runnable)", "column mapping + change data feed; liquid clustering on filter columns"] },
+  sqlwh: { x: 1216, y: 176, w: 160, h: 70, icon: "warehouse", t: "SQL Warehouse", s: ["serverless", "queries · migrations"], status: "built",
+    what: "Runs every SQL statement of the app, the migrations and the copilot's UC function tool.", tech: ["Databricks SQL (serverless)", "SQL behind a dialect port: Postgres proven as second target"] },
+  lakebase: { x: 1216, y: 256, w: 160, h: 70, icon: "pg", t: "Lakebase", s: ["Postgres + pgvector", "sessions · semantic cache"], status: "built",
+    what: "Operational Postgres for chat sessions and the semantic cache (vector similarity of past questions).", tech: ["Databricks Lakebase (managed Postgres)", "OAuth token for the app identity"] },
+  mcp: { x: 876, y: 340, w: 160, h: 78, icon: "plug", t: "MCP servers", s: ["Databricks managed:", "UC functions · Vector", "Search · Genie as tools"], status: "built",
+    what: "Expose governed data as agent tools over the Model Context Protocol, with the caller's permissions.", tech: ["Databricks managed MCP", "tool provider is a port: own MCP servers can replace it"] },
+  vs: { x: 1046, y: 340, w: 160, h: 78, icon: "vector", t: "Vector Search", s: ["Mosaic AI · Delta Sync", "index on the chunks"], status: "built",
+    what: "Retrieves examiner guidance passages for the copilot (top-k similarity with filters).", tech: ["embeddings computed through the AI gateway (self-managed)", "index syncs from the Delta table"] },
+  genie: { x: 1216, y: 340, w: 160, h: 78, icon: "genie", t: "Genie space", s: ["portfolio questions", "text-to-SQL on ai_claims"], status: "built",
+    what: "Answers portfolio questions (\"how many LTD claims miss a functional capacity evaluation?\") with governed, read-only SQL.", tech: ["AI/BI Genie on the claims tables", "the generated SQL is shown with the answer"] },
+  jobs: { x: 876, y: 432, w: 160, h: 74, icon: "jobs", t: "Lakeflow Jobs", s: ["prompt evaluation job", "gateway usage sync"], status: "built",
+    what: "Scheduled and on-demand work: evaluating registered prompt versions against @champion, and syncing the gateway's usage log into our table.", tech: ["deployed with Asset Bundles", "max one concurrent run for migrations"] },
+  sysusage: { x: 1046, y: 432, w: 160, h: 74, icon: "table", t: "Gateway usage", s: ["system.ai_gateway.usage", "every call, with our tags"], status: "built",
+    what: "Databricks system table with every gateway request: tokens, status, latency and our request tags.", tech: ["copied incrementally to gateway_usage (fast to query)"] },
+  lakeview: { x: 1216, y: 432, w: 160, h: 74, icon: "chart", t: "AI/BI dashboard", s: ["optional · same views", "as the app Dashboard"], status: "optional",
+    what: "Lakeview dashboard generated from code on the same cost and usage views; the app's own Dashboard covers the same pages.", tech: ["defined in code, published by a notebook"] },
+  dab: { x: 876, y: 520, w: 500, h: 58, icon: "git", t: "Delivery: Asset Bundles · GitHub Actions CI", s: ["tests on every push · deploy as a service principal (OAuth M2M) · per-developer dev targets"], status: "built",
+    what: "Everything is code: the app, jobs, schemas and experiments deploy with one bundle; CI runs the test suite and deploys on demand.", tech: ["databricks.yml targets dev / ci", "no personal tokens in CI"] },
+  p_kong: { x: 20, y: 678, w: 216, h: 74, icon: "kong", t: "Kong AI Gateway", s: ["client-selected,", "not yet provisioned"], status: "planned",
+    what: "The client's chosen AI gateway. The code already speaks to Kong (the local POC runs Kong OSS); switching is a profile change.", tech: ["key-auth, ai-proxy per logical model, rate limiting, logging plugins", "usage via Kong logs → the UsageSource port"] },
+  p_access: { x: 248, y: 678, w: 216, h: 74, icon: "road", t: "Access & roles (R4)", s: ["owners · reviewer ≠ author", "on-behalf-of identity"], status: "planned",
+    what: "Roles (admin, developer, reviewer), owners per use case and prompt, and admin-only error details from the notice reference.", tech: ["mapped to Unity Catalog grants"] },
+  p_env: { x: 476, y: 678, w: 216, h: 74, icon: "road", t: "Environments (R9/R10)", s: ["dev → UAT → prod", "with evidence & approvals"], status: "planned",
+    what: "Artifacts move between environments with their versions, evidence and approvals.", tech: [] },
+  p_studio: { x: 704, y: 678, w: 216, h: 74, icon: "road", t: "Use case studio & more", s: ["use cases, scorers, agents", "as platform data (R11/R2/R6)"], status: "planned",
+    what: "Self-service for new use cases: specs, golden sets, reusable scorers and agents as platform data.", tech: [] },
+  p_port: { x: 932, y: 678, w: 216, h: 74, icon: "road", t: "Portability (R13: done)", s: ["Postgres proven as 2nd target", "Databricks → AWS service map"], status: "built",
+    what: "Vendor services sit behind ports; the platform tables, migrations and queries run on Postgres too.", tech: ["docs/portability.md"] },
+  p_lift: { x: 1160, y: 678, w: 216, h: 74, icon: "road", t: "Lift-and-shift tools (R15)", s: ["export / import, validation,", "cutover runbook"], status: "planned",
+    what: "Tools that copy data (never structure) to a new platform with counts and checksums.", tech: [] },
+};
+const GW_TEXT = {
+  unity: {
+    gateway: { icon: "gateway", t: "Unity AI Gateway", s: ["POC route (live)", "OpenAI-compatible API", "routing · rate limits", "request tags → usage", "system table"],
+      what: "Databricks' governed gateway in front of the model services. Used for the POC because the client's Kong is not provisioned yet.", tech: ["qualified model-service names", "workspace OAuth, no keys in code", "usage logged to system.ai_gateway.usage with our tags"] },
+    models: { icon: "model", t: "Foundation Model APIs", s: ["claims-small", "  gpt-oss-20b", "claims-medium", "  qwen3.5-122b", "copilot default", "  qwen3-next-80b", "claims-judge", "  gpt-oss-120b", "embed-default", "  qwen3-embedding", "candidate", "  llama-4-maverick"],
+      what: "Pay-per-token model services. Code uses logical names; the governed model catalog maps them to services and prices.", tech: ["config/model_catalog.yaml → model_catalog (type-2 history)", "rate card → model_price (effective-dated)"] },
+    sysusage: { t: "Gateway usage", s: ["system.ai_gateway.usage", "every call, with our tags"] },
+    explain: "<h4>Unity AI Gateway · POC (live)</h4>The POC routes every chat and embedding call through Unity AI Gateway with request tags, and reads the gateway's usage system table for cost and latency. <b>Same contract as Kong</b>: logical model names, OpenAI-compatible calls, tags.",
+  },
+  kong: {
+    gateway: { icon: "kong", t: "Kong AI Gateway", s: ["client target (planned)", "key-auth · ai-proxy", "per logical model", "rate limiting · logs", "POC: Kong OSS locally"],
+      what: "The client's selected AI gateway. Not provisioned yet; the code path is already proven locally with Kong OSS → Ollama models, and the profile switch needs no code change.", tech: ["one route per logical model (claims-small, claims-medium, claims-judge)", "request tags as headers; Kong http-log → UsageSource port (to build)", "Kong state in Postgres; config as code (decK)"] },
+    models: { icon: "model", t: "Client LLM providers", s: ["behind Kong:", "client-approved models", "", "local POC (Ollama):", "  qwen3.5-4b / 9b", "  gemma4-e4b (judge)", "", "same logical names:", "  claims-small", "  claims-medium", "  claims-judge"],
+      what: "Whatever model providers the client approves sit behind Kong; the app keeps using the same logical model names.", tech: ["provider choice is Kong configuration", "judges must name their model (Kong pins it)"] },
+    sysusage: { t: "Kong usage logs", s: ["http-log → UsageSource", "port (planned)"] },
+    explain: "<h4>Kong AI Gateway · client target</h4>Kong is the organisation's selected gateway but is not provisioned yet, so the POC ran on Unity AI Gateway. The code already supports Kong (proven locally with Kong OSS → Ollama). Moving is a <b>profile change</b>: <code>gateway.kind: kong</code> plus Kong routes per logical model; usage then comes from Kong's logs through the UsageSource port.",
+  },
+};
+const ARCH_EDGES = [["u_dev", "ui"], ["u_rev", "ui"], ["u_exam", "ui"], ["ui", "api"], ["api", "agent"], ["api", "evaljob"], ["agent", "recorder"],
+  ["agent", "gateway"], ["evaljob", "gateway"], ["api", "gateway"], ["gateway", "models"], ["agent", "mcp"], ["mcp", "vs"], ["mcp", "sqlwh"], ["mcp", "genie"],
+  ["api", "sqlwh"], ["sqlwh", "uc"], ["api", "lakebase"], ["api", "prompts"], ["evaljob", "exp"], ["evaljob", "evalds"], ["gateway", "sysusage"],
+  ["jobs", "sysusage"], ["jobs", "uc"], ["uc", "lakeview"], ["vs", "uc"], ["genie", "uc"], ["recorder", "uc"]];
+const ARCH_SCEN = [
+  { id: "copilot", title: "Claims Copilot question", sub: "chat → agent → tools → guarded answer",
+    summary: "A claims examiner asks the copilot about a claim file. The agent calls models through the gateway, uses governed tools and checks its answer before streaming it.",
+    steps: [
+      ["u_exam", "ui", "Examiner asks: \"Which documents are missing for CSET-LTD-002, and what does our guidance say?\""],
+      ["ui", "api", "POST /api/chat; the answer streams back (Server-Sent Events)"],
+      ["api", "lakebase", "Load the conversation and check the semantic cache (pgvector similarity)"],
+      ["api", "agent", "Start an agent turn with the published @champion prompt; the tracker tags the run"],
+      ["agent", "gateway", "Chat completion with tool definitions; request tags (use case, activity, run) travel with the call"],
+      ["gateway", "models", "Gateway routes the logical model to the served model, applies limits and logs usage"],
+      ["models", "agent", "Model asks for tools: get_claim_case and search_guidance"],
+      ["agent", "mcp", "Tool calls through the managed MCP servers, with the caller's permissions"],
+      ["mcp", "sqlwh", "UC function get_claim_case runs on the SQL warehouse"],
+      ["sqlwh", "uc", "Reads ai_claims.claim_case + claim_document (synthetic)"],
+      ["mcp", "vs", "Vector Search returns the top guidance passages from the knowledge index"],
+      ["agent", "gateway", "Second model call: draft the answer from the case file and guidance"],
+      ["agent", "api", "Guardrails: no coverage/eligibility decision, quotes grounded in sources, facts checked"],
+      ["api", "ui", "Answer streams with citations and tool cards; a human examiner decides"],
+      ["agent", "recorder", "Each model call recorded (no prompt or response text)"],
+      ["recorder", "uc", "Rows appended to ai_observability.model_invocation"],
+      ["gateway", "sysusage", "The gateway's own usage record carries the same tags (join key lh_event_id)"],
+    ] },
+  { id: "release", title: "Prompt version → evaluation → release", sub: "author, test, evaluate, review, publish",
+    summary: "A prompt engineer creates a version, tests it, evaluates it on the golden dataset; a reviewer approves it with evidence and only then is it published.",
+    steps: [
+      ["u_dev", "ui", "Prompt Registry: Create prompt / new version with a change note"],
+      ["ui", "api", "Validate variables against the use case's golden set"],
+      ["api", "prompts", "Register the version in the Unity Catalog prompt registry (pending review)"],
+      ["u_dev", "ui", "Playground: test the in-development version on a golden case or own input"],
+      ["api", "gateway", "Model call through the gateway (tagged activity=playground)"],
+      ["gateway", "models", "Served model answers; usage logged"],
+      ["u_dev", "ui", "Evaluations: Run evaluation (version × model × dataset version)"],
+      ["api", "evaljob", "Start the evaluation runner (UI job, or the Lakeflow evaluation job)"],
+      ["evaljob", "evalds", "Read the golden dataset version (snapshotted, comparable)"],
+      ["evaljob", "gateway", "App model per case + LLM judges (tagged activity=eval)"],
+      ["evaljob", "exp", "MLflow run: traces, judge assessments, review score"],
+      ["evaljob", "uc", "eval_run + eval_case_result; verdict READY / NEEDS_REVIEW / BLOCKED"],
+      ["u_rev", "ui", "Review: approve or reject with rationale, evidence on screen"],
+      ["api", "uc", "release_decision row (evidence-bound, auditable)"],
+      ["api", "prompts", "Publish: move the @champion alias to the approved version"],
+      ["agent", "prompts", "Copilot and Playground load @champion (fail closed if unset)"],
+    ] },
+  { id: "dashboard", title: "Dashboard: usage, latency & cost", sub: "gateway log + app records + rate card",
+    summary: "Usage and cost combine the app's call records with the gateway's own log and the effective-dated rate card.",
+    steps: [
+      ["jobs", "sysusage", "Usage sync job reads the gateway's usage log (last 48 h)"],
+      ["jobs", "uc", "MERGE into ai_observability.gateway_usage, tags as columns"],
+      ["u_dev", "ui", "Open the Dashboard (window, model, use case, activity filters)"],
+      ["ui", "api", "GET /api/dashboard and /api/dashboard/calls (server-side paging)"],
+      ["api", "sqlwh", "Named queries through the SQL dialect port"],
+      ["sqlwh", "uc", "v_model_call_cost: our records ⟗ gateway log × rate card in force"],
+      ["api", "ui", "KPIs, charts, latency percentiles, per-call drill-down"],
+      ["uc", "lakeview", "The same views power the optional AI/BI dashboard"],
+    ] },
+  { id: "playground", title: "Playground: compare models", sub: "same prompt on up to four models",
+    summary: "A developer compares models side by side; each call is tagged, priced and recorded.",
+    steps: [
+      ["u_dev", "ui", "Playground: pick models, enter a prompt"],
+      ["ui", "api", "POST /api/playground"],
+      ["api", "gateway", "One call per model, tagged activity=playground"],
+      ["gateway", "models", "Each logical model routed to its served model"],
+      ["models", "api", "Answers, tokens, latency, served model"],
+      ["api", "ui", "Side-by-side results with cost from the rate card"],
+      ["recorder", "uc", "Calls recorded for the Dashboard"],
+    ] },
+];
+
+let archNodeEls = {}, archEdgeEls = {}, archSelected = null;
+function nodeData(id) {
+  const base = N[id];
+  const over = (id === "gateway" || id === "models" || id === "sysusage") ? GW_TEXT[GW.mode][id] : null;
+  return over ? { ...base, ...over } : base;
+}
+function drawArch() {
+  archSvg.innerHTML = "";
+  ZONES.forEach((z) => { const g = el("g", { class: "zone" }, archSvg); el("rect", { x: z.x, y: z.y, width: z.w, height: z.h, rx: 14, fill: z.fill }, g); txt(g, z.x + 12, z.y + 20, z.label); });
+  const edges = el("g", {}, archSvg);
+  archEdgeEls = {};
+  ARCH_EDGES.forEach(([a, b]) => { const c = curve(N[a], N[b], 0.06); archEdgeEls[a + ">" + b] = el("path", { d: c.d, class: "edge" }, edges); });
+  const nodes = el("g", {}, archSvg);
+  archNodeEls = {};
+  Object.keys(N).forEach((id) => {
+    const n = nodeData(id);
+    const g = el("g", { class: `node ${n.status === "planned" ? "planned" : ""} ${n.status === "optional" ? "optional" : ""}`, tabindex: 0, "data-id": id }, nodes);
+    el("rect", { class: "box", x: n.x, y: n.y, width: n.w, height: n.h, rx: 10 }, g);
+    icon(g, n.icon, n.x + 9, n.y + 9, 24);
+    txt(g, n.x + 40, n.y + 20, n.t, "t");
+    let y = n.y + 34;
+    (n.s || []).forEach((line) => { txt(g, n.x + (line.startsWith("  ") ? 52 : 40), y, line.trim(), "s"); y += 13; });
+    if (n.chips) {
+      const cols = id === "ui" ? 2 : 2, cw = (n.w - 30) / cols, top = id === "ui" ? n.y + 52 : n.y + 50;
+      n.chips.forEach((c, k) => {
+        const cx = n.x + 12 + (k % cols) * (cw + 6), cy = top + Math.floor(k / cols) * 30;
+        const cg = el("g", { class: "chip" }, g);
+        el("rect", { class: "cbox", x: cx, y: cy, width: cw, height: 24, rx: 6 }, cg);
+        if (id === "uc") icon(cg, "delta", cx + 5, cy + 4, 16);
+        txt(cg, cx + (id === "uc" ? 26 : 10), cy + 16, c);
+      });
+    }
+    g.addEventListener("click", () => selectArch(id));
+    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectArch(id); } });
+    archNodeEls[id] = g;
+  });
+  archSvg.appendChild(el("g", { id: "arch-fx" }));
+  if (archSelected) selectArch(archSelected);
+  $("#gw-explain").innerHTML = GW_TEXT[GW.mode].explain;
+}
+function selectArch(id) {
+  archSelected = id;
+  Object.values(archNodeEls).forEach((g) => g.classList.remove("selected"));
+  archNodeEls[id]?.classList.add("selected");
+  const n = nodeData(id);
+  const pill = n.status === "planned" ? '<span class="pill planned">planned</span>' : n.status === "optional" ? '<span class="pill optional">optional</span>' : '<span class="pill built">built · POC</span>';
+  $("#arch-detail").innerHTML = `<h3>${esc(n.t)}</h3>${pill}<p>${esc(n.what || "")}</p>${(n.tech || []).length ? "<ul>" + n.tech.map((t) => `<li>${esc(t)}</li>`).join("") + "</ul>" : ""}`;
+}
+const archPlayer = new Player({
+  list: $("#arch-steps"), caption: $("#arch-caption"), playBtn: $("#arch-play"), speedSel: $("#arch-speed"),
+  clear() { Object.values(archNodeEls).forEach((g) => g.classList.remove("active")); Object.values(archEdgeEls).forEach((e) => e.classList.remove("hot")); const fx = $("#arch-fx"); if (fx) fx.innerHTML = ""; },
+  highlight(step) { this.clear(); archNodeEls[step.from]?.classList.add("active"); archNodeEls[step.to]?.classList.add("active"); const e = archEdgeEls[step.from + ">" + step.to] || archEdgeEls[step.to + ">" + step.from]; e?.classList.add("hot"); },
+  animate(step, dur, done) {
+    const fx = $("#arch-fx"); fx.innerHTML = "";
+    const c = curve(N[step.from], N[step.to], 0.12);
+    const path = el("path", { d: c.d, fill: "none", stroke: "var(--accent)", "stroke-width": 2.4, "stroke-dasharray": "6 5", opacity: .9 }, fx);
+    const len = path.getTotalLength(), start = path.getPointAtLength(0), dot = el("circle", { r: 6.5, class: "dot", cx: start.x, cy: start.y }, fx);
+    const label = el("text", { x: c.mid.x, y: c.mid.y - 8, "text-anchor": "middle", class: "flow-label", style: "font-weight:650;fill:var(--accent)" }, fx);
+    label.textContent = `${this.i + 1}`;
+    const t0 = performance.now();
+    const tick = (now) => {
+      const k = Math.min(1, (now - t0) / dur), p = path.getPointAtLength(len * (1 - Math.pow(1 - k, 2)));
+      dot.setAttribute("cx", p.x); dot.setAttribute("cy", p.y);
+      if (k < 1) this.anim = requestAnimationFrame(tick); else done();
+    };
+    this.anim = requestAnimationFrame(tick);
+  },
+});
+function loadArchScenario(s) {
+  document.querySelectorAll("#arch-scen button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.id === s.id)));
+  archPlayer.load({ ...s, steps: s.steps.map(([from, to, text]) => ({ from, to, text })) });
+}
+ARCH_SCEN.forEach((s) => {
+  const b = document.createElement("button"); b.dataset.id = s.id; b.setAttribute("aria-pressed", "false");
+  b.innerHTML = `${esc(s.title)}<small>${esc(s.sub)}</small>`; b.onclick = () => loadArchScenario(s); $("#arch-scen").appendChild(b);
+});
+$("#arch-play").onclick = () => archPlayer.toggle();
+$("#arch-next").onclick = () => { archPlayer.stop(); archPlayer.next(); };
+$("#arch-prev").onclick = () => archPlayer.prev();
+$("#arch-reset").onclick = () => archPlayer.reset();
+document.querySelectorAll("[data-gw]").forEach((b) => b.onclick = () => {
+  GW.mode = b.dataset.gw;
+  document.querySelectorAll("[data-gw]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  const keep = archPlayer.scenario, i = archPlayer.i, was = archPlayer.playing; archPlayer.stop(); drawArch();
+  if (keep && i >= 0) { archPlayer.playing = was; if (was) archPlayer.playBtn.textContent = "❚❚ Pause"; archPlayer.go(i); }
+});
+
+/* ================================================================== DATA FLOW */
+const dfdSvg = $("#dfd");
+const D = {
+  E1: { kind: "ent", x: 30, y: 110, w: 160, h: 58, t: "Prompt engineer", info: "Authors and tests prompts, runs evaluations, reads the Dashboard." },
+  E2: { kind: "ent", x: 30, y: 380, w: 160, h: 58, t: "Reviewer", info: "Approves or rejects a prompt version with evidence." },
+  E3: { kind: "ent", x: 30, y: 600, w: 160, h: 58, t: "Claims examiner", info: "Asks the Claims Copilot; makes every settlement decision." },
+  E4: { kind: "ent", x: 1206, y: 330, w: 200, h: 66, t: "AI gateway + LLMs", t2: "Unity AI Gateway · Kong (target)", info: "Every model call (app, judge, embeddings) goes through the gateway with request tags; the gateway logs its own usage." },
+  P1: { kind: "proc", cx: 330, cy: 120, r: 50, t: ["1", "Author &", "version"], info: "Create a prompt or a new version with a change note; variables checked against the use case's golden set." },
+  P2: { kind: "proc", cx: 330, cy: 290, r: 50, t: ["2", "Test in", "Playground"], info: "Try a version on a golden case or own input, on one or more models." },
+  P3: { kind: "proc", cx: 610, cy: 220, r: 54, t: ["3", "Evaluate"], info: "Run version × model on a dataset version: gates, rubric and judges → review score and verdict." },
+  P4: { kind: "proc", cx: 610, cy: 420, r: 54, t: ["4", "Review &", "publish"], info: "Human approval bound to an evaluation run; publishing moves the @champion alias." },
+  P5: { kind: "proc", cx: 380, cy: 610, r: 56, t: ["5", "Answer claim", "questions"], info: "Claims Copilot: agent loop with tools, guardrails and a semantic cache." },
+  P6: { kind: "proc", cx: 900, cy: 640, r: 54, t: ["6", "Record usage", "& cost"], info: "Every call recorded with tags; the gateway's usage log is synced; cost = tokens × the rate in force." },
+  P7: { kind: "proc", cx: 1270, cy: 640, r: 52, t: ["7", "Report"], info: "Dashboard KPIs, latency percentiles, cost per model / use case / activity, per-call drill-down." },
+  D1: { kind: "store", x: 520, y: 34, w: 200, h: 34, t: "D1 Prompt Registry", t2: "UC prompts · @champion", info: "MLflow prompt registry in Unity Catalog: versions, change notes, tags, aliases." },
+  D2: { kind: "store", x: 820, y: 120, w: 220, h: 34, t: "D2 Evaluation datasets", t2: "eval_dataset_change · _snapshot", info: "Golden sets (MLflow datasets in UC) plus change notes and full snapshots of every version." },
+  D3: { kind: "store", x: 820, y: 200, w: 220, h: 34, t: "D3 MLflow experiments", t2: "runs · traces · assessments", info: "Evaluation runs with traces, judge and human assessments." },
+  D4: { kind: "store", x: 820, y: 280, w: 220, h: 34, t: "D4 Evaluation results", t2: "eval_run · eval_case_result", info: "Run summaries and per case × criterion scores in ai_observability." },
+  D5: { kind: "store", x: 820, y: 430, w: 220, h: 34, t: "D5 Release decisions", t2: "release_decision", info: "Who approved what, on which run, with which score: the audit trail of publishing." },
+  D6: { kind: "store", x: 560, y: 560, w: 200, h: 34, t: "D6 Claims data", t2: "ai_claims (synthetic)", info: "claim_case, claim_document and the get_claim_case tool function." },
+  D7: { kind: "store", x: 560, y: 650, w: 200, h: 34, t: "D7 Knowledge base", t2: "ai_knowledge + vector index", info: "Examiner guidance documents, embedded chunks and the Vector Search index." },
+  D8: { kind: "store", x: 1010, y: 520, w: 210, h: 34, t: "D8 Usage", t2: "model_invocation · gateway_usage", info: "One row per call from the app and from the gateway's log; no prompt or response text." },
+  D9: { kind: "store", x: 1010, y: 730, w: 210, h: 34, t: "D9 Model catalog & rate card", t2: "model_catalog · model_price", info: "Governed model list (type-2 history) and effective-dated prices, synced from YAML." },
+  D10: { kind: "store", x: 250, y: 720, w: 210, h: 34, t: "D10 Sessions & cache", t2: "Lakebase (Postgres)", info: "Copilot conversations and the semantic cache (pgvector)." },
+};
+const DFLOWS = [
+  // prompt lifecycle
+  ["E1", "P1", "template, note", "prompt"], ["P1", "D1", "new version (pending review)", "prompt"],
+  ["E1", "P2", "test input, models", "prompt"], ["D1", "P2", "in-development version", "prompt"], ["P2", "E4", "chat request (tagged)", "prompt"], ["E4", "P2", "completion", "prompt"],
+  ["E1", "P3", "run: version × model × dataset", "prompt"], ["D1", "P3", "prompt version", "prompt"], ["D2", "P3", "golden cases", "prompt"],
+  ["P3", "E4", "app + judge calls", "prompt", 0.3], ["P3", "D3", "traces, assessments", "prompt"], ["P3", "D4", "scores, verdict", "prompt"],
+  ["D4", "P4", "evidence", "prompt"], ["E2", "P4", "approve / reject + rationale", "prompt"], ["P4", "D5", "release decision", "prompt"], ["P4", "D1", "@champion alias", "prompt", 0.4, 0.78],
+  // copilot
+  ["E3", "P5", "question", "copilot"], ["D1", "P5", "@champion prompt", "copilot", -0.18], ["D10", "P5", "history, cache hit", "copilot"], ["P5", "E4", "model + tool calls", "copilot"],
+  ["D6", "P5", "case file (get_claim_case)", "copilot"], ["D7", "P5", "guidance passages", "copilot"], ["P5", "D10", "turn, cache entry", "copilot"], ["P5", "E3", "answer + citations", "copilot"],
+  // usage
+  ["P5", "P6", "call records", "usage"], ["P3", "P6", "call records", "usage"], ["E4", "P6", "gateway usage log", "usage"], ["P6", "D8", "usage rows", "usage"],
+  ["D8", "P7", "calls", "usage"], ["D9", "P7", "rate in force", "usage"], ["P7", "E1", "KPIs, cost, latency", "usage"],
+];
+const DFD_SCEN = [
+  { id: "prompt", title: "Prompt lifecycle", sub: "author → test → evaluate → review → publish", summary: "From a draft to a published, evidenced prompt version.", group: "prompt" },
+  { id: "copilot", title: "Claims Copilot", sub: "question → tools → guarded answer", summary: "What data the copilot reads and writes for one question.", group: "copilot" },
+  { id: "usage", title: "Usage, cost & reporting", sub: "records → usage store → Dashboard", summary: "How every call becomes cost and latency on the Dashboard.", group: "usage" },
+];
+const dshape = (n) => n.kind === "proc" ? { x: n.cx - n.r, y: n.cy - n.r, w: 2 * n.r, h: 2 * n.r, r: n.r } : n;
+let dfdEls = {}, dfdFlowEls = [];
+function drawDfd() {
+  dfdSvg.innerHTML = "";
+  const defs = el("defs", {}, dfdSvg);
+  ["prompt:#0194e2", "copilot:#ff3621", "usage:#1f9d55"].forEach((s) => {
+    const [k, c] = s.split(":"); const m = el("marker", { id: "ar-" + k, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, defs);
+    el("path", { d: "M0,0 L10,5 L0,10 z", fill: c }, m);
+  });
+  const flows = el("g", {}, dfdSvg), labels = el("g", {});
+  dfdFlowEls = DFLOWS.map(([a, b, label, grp, bend, at], k) => {
+    const c = curve(dshape(D[a]), dshape(D[b]), bend ?? 0.1 + (k % 3) * 0.03);
+    const p = el("path", { d: c.d, class: `dflow g-${grp}`, "marker-end": `url(#ar-${grp})` }, flows);
+    const pos = at ? p.getPointAtLength(p.getTotalLength() * at) : c.mid;   // label anchor along the flow
+    const t = el("text", { x: pos.x + (at ? 8 : 0), y: pos.y - 3, "text-anchor": at ? "start" : "middle", class: "dlabel" }, labels); t.textContent = label;
+    return { a, b, label, grp, p, t, c };
+  });
+  dfdEls = {};
+  const shapes = el("g", {}, dfdSvg);
+  Object.entries(D).forEach(([id, n]) => {
+    const g = el("g", { class: `dfd-${n.kind}`, tabindex: 0 }, shapes);
+    if (n.kind === "proc") {
+      el("circle", { cx: n.cx, cy: n.cy, r: n.r }, g);
+      txt(g, n.cx, n.cy - n.r + 18, n.t[0], "", { "text-anchor": "middle", style: "font-size:11px;font-weight:700;fill:var(--uc)" });
+      n.t.slice(1).forEach((l, k) => txt(g, n.cx, n.cy - 2 + k * 15, l, "", { "text-anchor": "middle", style: "font-size:12.5px;font-weight:650" }));
+    } else if (n.kind === "store") {
+      el("rect", { class: "shape", x: n.x, y: n.y, width: n.w, height: n.h }, g);
+      el("line", { x1: n.x, y1: n.y, x2: n.x + n.w, y2: n.y }, g); el("line", { x1: n.x, y1: n.y + n.h, x2: n.x + n.w, y2: n.y + n.h }, g);
+      el("line", { x1: n.x, y1: n.y, x2: n.x, y2: n.y + n.h }, g);
+      icon(g, id === "D10" ? "pg" : id === "D1" || id === "D3" ? "mlflow" : "delta", n.x + 6, n.y + 8, 18);
+      txt(g, n.x + 30, n.y + 15, n.t, "", { style: "font-size:12px;font-weight:650" });
+      txt(g, n.x + 30, n.y + 28, n.t2, "muted", { style: "font-size:10px" });
+    } else {
+      el("rect", { class: "shape", x: n.x, y: n.y, width: n.w, height: n.h, rx: 4 }, g);
+      icon(g, id === "E4" ? "gateway" : "user", n.x + 8, n.y + 10, 22);
+      txt(g, n.x + 38, n.y + 26, n.t, "", { style: "font-size:12.5px;font-weight:650" });
+      if (n.t2) txt(g, n.x + 38, n.y + 42, n.t2, "muted", { style: "font-size:10px" });
+    }
+    g.addEventListener("click", () => {
+      const ins = DFLOWS.filter((f) => f[1] === id).map((f) => `${f[0]}: ${f[2]}`), outs = DFLOWS.filter((f) => f[0] === id).map((f) => `→ ${f[1]}: ${f[2]}`);
+      $("#dfd-detail").innerHTML = `<h3>${esc(id)} · ${esc(Array.isArray(n.t) ? n.t.slice(1).join(" ") : n.t)}</h3><p>${esc(n.info)}</p>` +
+        (ins.length ? `<div class="k">In</div><ul>${ins.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : "") +
+        (outs.length ? `<div class="k">Out</div><ul>${outs.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : "");
+    });
+    dfdEls[id] = g;
+  });
+  dfdSvg.appendChild(labels);
+  dfdSvg.appendChild(el("g", { id: "dfd-fx" }));
+}
+const dfdPlayer = new Player({
+  list: $("#dfd-steps"), caption: $("#dfd-caption"), playBtn: $("#dfd-play"), speedSel: $("#dfd-speed"),
+  clear() {
+    Object.values(dfdEls).forEach((g) => g.classList.remove("active"));
+    const grp = this.scenario?.group;
+    dfdFlowEls.forEach((f) => { f.p.classList.remove("hot"); f.t.classList.remove("hot"); f.p.classList.toggle("dim", !!grp && f.grp !== grp); f.t.classList.toggle("dim", !!grp && f.grp !== grp); });
+    const fx = $("#dfd-fx"); if (fx) fx.innerHTML = "";
+  },
+  highlight(step) { this.clear(); dfdEls[step.from]?.classList.add("active"); dfdEls[step.to]?.classList.add("active"); step.flow.p.classList.add("hot"); step.flow.t.classList.add("hot"); },
+  animate(step, dur, done) {
+    const fx = $("#dfd-fx"); fx.innerHTML = "";
+    const path = step.flow.p, len = path.getTotalLength();
+    const s0 = path.getPointAtLength(0);
+    const dot = el("circle", { r: 6, class: "dot", cx: s0.x, cy: s0.y, style: `fill:${{ prompt: "#0194e2", copilot: "#ff3621", usage: "#1f9d55" }[step.flow.grp]}` }, fx);
+    const t0 = performance.now();
+    const tick = (now) => { const k = Math.min(1, (now - t0) / dur), p = path.getPointAtLength(len * k); dot.setAttribute("cx", p.x); dot.setAttribute("cy", p.y); if (k < 1) this.anim = requestAnimationFrame(tick); else done(); };
+    this.anim = requestAnimationFrame(tick);
+  },
+});
+DFD_SCEN.forEach((s) => {
+  const b = document.createElement("button"); b.dataset.id = s.id; b.setAttribute("aria-pressed", "false");
+  b.innerHTML = `${esc(s.title)}<small>${esc(s.sub)}</small>`;
+  b.onclick = () => {
+    document.querySelectorAll("#dfd-scen button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    const steps = dfdFlowEls.filter((f) => f.grp === s.group).map((f) => ({ from: f.a, to: f.b, flow: f, text: `${f.a} → ${f.b}: ${f.label}` }));
+    dfdPlayer.load({ ...s, steps }); dfdPlayer.clear();
+  };
+  $("#dfd-scen").appendChild(b);
+});
+$("#dfd-play").onclick = () => dfdPlayer.toggle();
+$("#dfd-next").onclick = () => { dfdPlayer.stop(); dfdPlayer.next(); };
+$("#dfd-prev").onclick = () => dfdPlayer.prev();
+$("#dfd-reset").onclick = () => dfdPlayer.reset();
+
+/* ================================================================== ER (from the Alembic migrations 0001-0008) */
+const SCHEMAS = {
+  ai_marketplace: { color: "#ff3621", label: "ai_marketplace · governed reference data" },
+  ai_observability: { color: "#0194e2", label: "ai_observability · usage & quality events" },
+  ai_knowledge: { color: "#7b3fe4", label: "ai_knowledge · knowledge base" },
+  ai_claims: { color: "#0b7a75", label: "ai_claims · synthetic claims (agent tools)" },
+};
+const c = (n, ty, key = "") => ({ n, ty, key });
+const T = {
+  model_catalog: { s: "ai_marketplace", x: 20, desc: "Governed model list with type-2 history (a changed attribute closes the row and opens a new one). Synced from config/model_catalog.yaml.", cluster: "model_key", cols: [c("model_key", "STRING", "PK"), c("model_service", "STRING"), c("task", "STRING"), c("family", "STRING"), c("provider", "STRING"), c("roles", "ARRAY<STRING>"), c("status", "STRING"), c("embedding_dimensions", "INT"), c("verified_on", "DATE"), c("notes", "STRING"), c("record_hash", "STRING"), c("valid_from", "TIMESTAMP", "PK"), c("valid_to", "TIMESTAMP"), c("is_current", "BOOLEAN"), c("synced_by", "STRING")] },
+  model_price: { s: "ai_marketplace", x: 20, desc: "Rate card, effective-dated (v_model_price adds effective_to). Mirrored from config/model_pricing.yaml; shipped rates are illustrative.", cluster: "model_key", cols: [c("model_key", "STRING", "PK FK"), c("effective_from", "DATE", "PK"), c("currency", "STRING"), c("input_usd_per_1m_tokens", "DOUBLE"), c("output_usd_per_1m_tokens", "DOUBLE"), c("price_source", "STRING"), c("notes", "STRING"), c("synced_at", "TIMESTAMP"), c("synced_by", "STRING")] },
+  app_config: { s: "ai_marketplace", x: 20, desc: "Live settings of marketplace apps (model, cache, grounding, Genie, session store). Read by the running app at most once a minute: no redeploy. No secrets.", cols: [c("app_name", "STRING", "PK"), c("config_key", "STRING", "PK"), c("config_value", "STRING"), c("updated_by", "STRING"), c("updated_at", "TIMESTAMP")] },
+  schema_migration_audit: { s: "ai_marketplace", x: 20, desc: "Restore points: the Delta version of every platform table before each migration (RESTORE TABLE … VERSION AS OF).", cols: [c("migration_run_id", "STRING"), c("from_revision", "STRING"), c("intent", "STRING"), c("table_name", "STRING"), c("delta_version", "BIGINT"), c("recorded_at", "TIMESTAMP"), c("recorded_by", "STRING")] },
+  use_case: { s: "ai_marketplace", x: 300, desc: "Applications that consume marketplace models and prompts (owner, risk tier, data classification).", cols: [c("use_case_id", "STRING", "PK"), c("name", "STRING"), c("description", "STRING"), c("owner", "STRING"), c("risk_tier", "STRING"), c("data_classification", "STRING"), c("status", "STRING"), c("created_at", "TIMESTAMP"), c("updated_at", "TIMESTAMP")] },
+  release_decision: { s: "ai_marketplace", x: 300, desc: "Human review decisions bound to an evaluation run: the evidence for publishing (@champion).", cluster: "use_case_id", cols: [c("decision_id", "STRING", "PK"), c("use_case_id", "STRING", "FK"), c("prompt_name", "STRING"), c("prompt_version", "STRING"), c("decision", "STRING"), c("reviewer", "STRING"), c("rationale", "STRING"), c("eval_run_id", "STRING", "FK"), c("review_score", "DOUBLE"), c("verdict", "STRING"), c("model_key", "STRING", "FK"), c("model_service", "STRING"), c("dataset_version", "STRING"), c("git_commit", "STRING"), c("decided_at", "TIMESTAMP")] },
+  eval_dataset_change: { s: "ai_marketplace", x: 300, desc: "Change notes of evaluation datasets edited from the app: logical version, counts, content digest (runs record digest:<8>).", cols: [c("change_id", "STRING", "PK"), c("dataset_name", "STRING", "UK"), c("use_case_id", "STRING"), c("dataset_version", "INT", "UK"), c("delta_version", "BIGINT"), c("content_digest", "STRING"), c("change_note", "STRING"), c("records_added", "INT"), c("records_updated", "INT"), c("records_removed", "INT"), c("record_count", "INT"), c("changed_by", "STRING"), c("changed_at", "TIMESTAMP")] },
+  eval_dataset_snapshot: { s: "ai_marketplace", x: 300, desc: "Full record content of every dataset version (own snapshots instead of Delta time travel): show or compare any version on any warehouse.", cols: [c("dataset_name", "STRING", "PK FK"), c("dataset_version", "INT", "PK FK"), c("record_key", "STRING", "PK"), c("dataset_record_id", "STRING"), c("inputs_json", "STRING"), c("expectations_json", "STRING"), c("tags_json", "STRING"), c("captured_at", "TIMESTAMP")] },
+  eval_run: { s: "ai_observability", x: 600, desc: "One row per MLflow evaluation run: prompt version × model × dataset version, combined score and verdict.", cluster: "use_case_id", cols: [c("run_id", "STRING", "PK"), c("experiment_id", "STRING"), c("use_case_id", "STRING"), c("prompt_name", "STRING"), c("prompt_version", "STRING"), c("model_key", "STRING", "FK"), c("model_service", "STRING"), c("judge_model_key", "STRING"), c("dataset_name", "STRING"), c("dataset_version", "STRING", "FK"), c("eval_spec", "STRING"), c("scorer_version", "STRING"), c("cases", "INT"), c("combined_score", "DOUBLE"), c("verdict", "STRING"), c("git_commit", "STRING"), c("started_at", "TIMESTAMP"), c("finished_at", "TIMESTAMP")] },
+  eval_case_result: { s: "ai_observability", x: 600, desc: "Per case and criterion scores of an evaluation run (gates, rubric, judges).", cluster: "run_id", cols: [c("run_id", "STRING", "PK FK"), c("case_id", "STRING", "PK"), c("criterion", "STRING", "PK"), c("kind", "STRING"), c("value", "STRING"), c("score", "DOUBLE"), c("passed", "BOOLEAN"), c("trace_id", "STRING")] },
+  vector_query: { s: "ai_observability", x: 600, desc: "Vector Search queries (no query text).", cluster: "event_time", cols: [c("event_id", "STRING", "PK"), c("event_time", "TIMESTAMP"), c("event_date", "DATE", "GEN"), c("use_case_id", "STRING"), c("index_name", "STRING"), c("embedding_model_key", "STRING", "FK"), c("num_results_requested", "INT"), c("num_results", "INT"), c("latency_ms", "BIGINT"), c("status", "STRING"), c("error_category", "STRING")] },
+  model_invocation: { s: "ai_observability", x: 900, desc: "One row per model call made by marketplace applications. Never holds prompt or response text. event_id is sent to the gateway as request tag lh_event_id.", cluster: "event_time, use_case_id", cols: [c("event_id", "STRING", "PK"), c("event_time", "TIMESTAMP"), c("event_date", "DATE", "GEN"), c("environment", "STRING"), c("use_case_id", "STRING", "FK"), c("purpose", "STRING"), c("activity", "STRING"), c("model_key", "STRING", "FK"), c("model_service", "STRING"), c("served_model", "STRING"), c("task", "STRING"), c("prompt_name", "STRING"), c("prompt_version", "STRING"), c("app_version", "STRING"), c("git_commit", "STRING"), c("trace_id", "STRING"), c("run_id", "STRING", "FK"), c("case_id", "STRING"), c("status", "STRING"), c("error_category", "STRING"), c("latency_ms", "BIGINT"), c("input_tokens", "BIGINT"), c("output_tokens", "BIGINT"), c("input_count", "INT"), c("embedding_dimensions", "INT")] },
+  gateway_usage: { s: "ai_observability", x: 900, desc: "Incremental copy of the gateway's usage log (system.ai_gateway.usage) with every Lighthouse request tag as a column. Synced by a job; views read this instead of the slow system table.", cluster: "event_time", cols: [c("gateway_request_id", "STRING", "PK"), c("event_time", "TIMESTAMP"), c("event_date", "DATE", "GEN"), c("event_id", "STRING", "FK"), c("use_case_id", "STRING"), c("purpose", "STRING"), c("environment", "STRING"), c("activity", "STRING"), c("prompt_version", "STRING"), c("run_id", "STRING"), c("model_key", "STRING"), c("model_service", "STRING"), c("destination_model", "STRING"), c("api_type", "STRING"), c("requester", "STRING"), c("status_code", "INT"), c("latency_ms", "BIGINT"), c("time_to_first_byte_ms", "BIGINT"), c("input_tokens", "BIGINT"), c("output_tokens", "BIGINT"), c("total_tokens", "BIGINT"), c("synced_at", "TIMESTAMP")] },
+  source_document: { s: "ai_knowledge", x: 1200, desc: "Knowledge-base documents (synthetic examiner guidance).", cols: [c("doc_id", "STRING", "PK"), c("title", "STRING"), c("doc_type", "STRING"), c("product_line", "STRING"), c("version", "STRING"), c("source_uri", "STRING"), c("content_hash", "STRING"), c("classification", "STRING"), c("status", "STRING"), c("ingested_at", "TIMESTAMP")] },
+  document_chunk: { s: "ai_knowledge", x: 1200, desc: "Embedded chunks: source of the Vector Search Delta Sync index (change data feed).", cols: [c("chunk_id", "STRING", "PK"), c("doc_id", "STRING", "FK"), c("chunk_index", "INT"), c("text", "STRING"), c("char_count", "INT"), c("embedding", "ARRAY<FLOAT>"), c("embedding_model_key", "STRING"), c("embedding_model_service", "STRING"), c("embedding_dimensions", "INT"), c("content_hash", "STRING"), c("embedded_at", "TIMESTAMP")] },
+  claim_case: { s: "ai_claims", x: 1200, desc: "Synthetic claim cases (stand-in for the client's claims lakehouse); column comments describe the data for Genie.", cols: [c("case_id", "STRING", "PK"), c("product_line", "STRING"), c("claim_status", "STRING"), c("received_date", "DATE"), c("last_update_date", "DATE"), c("region", "STRING"), c("channel", "STRING"), c("assigned_team", "STRING"), c("claimant_ref", "STRING"), c("case_summary", "STRING"), c("synthetic", "BOOLEAN")] },
+  claim_document: { s: "ai_claims", x: 1200, desc: "Documents of each synthetic claim and their status: received, missing or conflicting.", cols: [c("case_id", "STRING", "PK FK"), c("document_type", "STRING", "PK"), c("doc_status", "STRING"), c("received_date", "DATE"), c("note", "STRING")] },
+};
+const RELS = [
+  ["eval_case_result", "run_id", "eval_run", "run_id", "N:1", "scores of a run"],
+  ["release_decision", "eval_run_id", "eval_run", "run_id", "N:1", "decision bound to a run"],
+  ["release_decision", "use_case_id", "use_case", "use_case_id", "N:1", "per use case"],
+  ["release_decision", "model_key", "model_catalog", "model_key", "N:1", "model evaluated"],
+  ["eval_run", "model_key", "model_catalog", "model_key", "N:1", "app model"],
+  ["eval_run", "dataset_version", "eval_dataset_change", "dataset_version", "N:1", "digest:<8> ↔ content_digest"],
+  ["eval_dataset_snapshot", "dataset_version", "eval_dataset_change", "dataset_version", "N:1", "records of a version"],
+  ["model_price", "model_key", "model_catalog", "model_key", "N:1", "rates per model"],
+  ["model_invocation", "model_key", "model_catalog", "model_key", "N:1", "logical model"],
+  ["model_invocation", "run_id", "eval_run", "run_id", "N:1", "calls made by an evaluation"],
+  ["model_invocation", "use_case_id", "use_case", "use_case_id", "N:1", "attributed use case"],
+  ["gateway_usage", "event_id", "model_invocation", "event_id", "1:1", "request tag lh_event_id"],
+  ["vector_query", "embedding_model_key", "model_catalog", "model_key", "N:1", "embedding model"],
+  ["document_chunk", "doc_id", "source_document", "doc_id", "N:1", "chunks of a document"],
+  ["claim_document", "case_id", "claim_case", "case_id", "N:1", "documents of a case"],
+];
+const VIEWS = [
+  ["v_model_catalog_current", "ai_marketplace", "model_catalog (is_current)"],
+  ["v_model_price", "ai_marketplace", "model_price + effective_to (lead)"],
+  ["v_gateway_usage", "ai_observability", "gateway_usage"],
+  ["v_model_call_cost", "ai_observability", "model_invocation ⟗ v_gateway_usage, catalog, v_model_price → one row per call with cost"],
+  ["v_model_cost_daily", "ai_observability", "v_model_call_cost by day, use case, activity, model, purpose (p50/p95)"],
+  ["v_model_usage_daily", "ai_observability", "model_invocation ⟗ v_gateway_usage by day"],
+  ["v_eval_trend", "ai_observability", "eval_run over time"],
+];
+const erSvg = $("#er");
+const ROW = 15, HEAD = 26, W = 262, GAP = 26;
+let erFilter = "all", erSel = null, erEls = {}, relEls = [];
+function layoutEr() {
+  const colY = {};
+  Object.entries(T).forEach(([name, t]) => {
+    const y = colY[t.x] ?? 40;
+    t.y = y; t.h = HEAD + t.cols.length * ROW + 8;
+    colY[t.x] = y + t.h + GAP;
+  });
+  return Math.max(...Object.values(colY)) + 10;
+}
+function colY(t, col) { const i = T[t].cols.findIndex((c) => c.n === col); return T[t].y + HEAD + i * ROW + ROW / 2 + 2; }
+function drawEr() {
+  const H = layoutEr();
+  erSvg.setAttribute("viewBox", `0 0 1480 ${H}`);
+  erSvg.innerHTML = "";
+  // schema headers
+  const heads = [[20, "ai_marketplace", "(1/2)"], [300, "ai_marketplace", "(2/2)"], [600, "ai_observability", ""], [900, "ai_observability", "(usage)"], [1200, "ai_knowledge · ai_claims", ""]];
+  heads.forEach(([x, s, n]) => txt(erSvg, x + 2, 24, `${s} ${n}`, "muted", { style: "font-size:11.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase" }));
+  const rels = el("g", {}, erSvg);
+  relEls = RELS.map(([ft, fc, pt, pc, card, label]) => {
+    const a = T[ft], b = T[pt];
+    const ay = colY(ft, fc), by = colY(pt, pc);
+    let ax, bx, dirA, dirB;
+    if (a.x === b.x) { ax = a.x + W; bx = b.x + W; dirA = 1; dirB = 1; }
+    else if (a.x < b.x) { ax = a.x + W; bx = b.x; dirA = 1; dirB = -1; }
+    else { ax = a.x; bx = b.x + W; dirA = -1; dirB = 1; }
+    const off = a.x === b.x ? 22 + (RELS.indexOf(RELS.find((r) => r[0] === ft && r[1] === fc)) % 3) * 8 : 0;
+    const mx = a.x === b.x ? ax + off : (ax + bx) / 2;
+    const d = a.x === b.x
+      ? `M${ax},${ay} H${mx} V${by} H${bx}`
+      : `M${ax},${ay} H${mx} V${by} H${bx}`;
+    const p = el("path", { d, class: "rel" }, rels);
+    // crow's foot at the many side (a), bar at the one side (b)
+    const g = el("g", { class: "rel-end" }, rels);
+    if (card === "N:1") { const x0 = ax + dirA * 10; el("path", { d: `M${ax},${ay - 5} L${x0},${ay} L${ax},${ay + 5} M${x0},${ay - 5} V${ay + 5}`, class: "rel" }, g); }
+    else el("path", { d: `M${ax + dirA * 6},${ay - 5} V${ay + 5}`, class: "rel" }, g);
+    el("path", { d: `M${bx + dirB * 6},${by - 5} V${by + 5} M${bx + dirB * 10},${by - 5} V${by + 5}`, class: "rel" }, g);
+    const title = el("title", {}, p); title.textContent = `${ft}.${fc} → ${pt}.${pc} (${card}): ${label}`;
+    return { ft, pt, p, g };
+  });
+  erEls = {};
+  Object.entries(T).forEach(([name, t]) => {
+    const sc = SCHEMAS[t.s];
+    const g = el("g", { class: "er-table", tabindex: 0 }, erSvg);
+    el("rect", { class: "body", x: t.x, y: t.y, width: W, height: t.h, rx: 8 }, g);
+    el("rect", { class: "head", x: t.x, y: t.y, width: W, height: HEAD, fill: sc.color }, g);
+    el("rect", { x: t.x, y: t.y + HEAD - 8, width: W, height: 8, fill: sc.color }, g);
+    icon(g, "delta", t.x + 6, t.y + 5, 16);
+    txt(g, t.x + 28, t.y + 17, name, "tn");
+    txt(g, t.x + W - 8, t.y + 17, t.s.replace("ai_", ""), "", { "text-anchor": "end", style: "font-size:9.5px;fill:#fff;opacity:.85" });
+    t.cols.forEach((col, i) => {
+      const y = t.y + HEAD + i * ROW + 12;
+      if (col.key) txt(g, t.x + 8, y, col.key, "key", { style: `fill:${col.key.includes("PK") ? "#c77700" : col.key === "GEN" ? "#7b3fe4" : "#0194e2"}` });
+      txt(g, t.x + 46, y, col.n, "col");
+      txt(g, t.x + W - 8, y, col.ty, "ty", { "text-anchor": "end" });
+    });
+    g.addEventListener("mouseenter", () => hiEr(name));
+    g.addEventListener("mouseleave", () => hiEr(erSel));
+    g.addEventListener("click", () => { erSel = erSel === name ? null : name; hiEr(erSel); showEr(name); });
+    erEls[name] = g;
+  });
+  applyErFilter();
+}
+function hiEr(name) {
+  const linked = new Set(name ? [name] : []);
+  relEls.forEach((r) => { const on = name && (r.ft === name || r.pt === name); if (on) { linked.add(r.ft); linked.add(r.pt); } r.p.classList.toggle("hi", !!on); r.g.querySelectorAll("path").forEach((p) => p.classList.toggle("hi", !!on)); r.p.classList.toggle("dim", !!name && !on); r.g.querySelectorAll("path").forEach((p) => p.classList.toggle("dim", !!name && !on)); });
+  Object.entries(erEls).forEach(([n, g]) => { g.classList.toggle("hi", n === name); g.classList.toggle("dim", !!name && !linked.has(n)); });
+  if (!name) applyErFilter();
+}
+function showEr(name) {
+  const t = T[name];
+  const rel = RELS.filter((r) => r[0] === name || r[2] === name).map((r) => `<li><code>${esc(r[0])}.${esc(r[1])}</code> → <code>${esc(r[2])}.${esc(r[3])}</code> (${esc(r[4])}): ${esc(r[5])}</li>`);
+  $("#er-detail").innerHTML = `<h3>${esc(t.s)}.${esc(name)}</h3><p>${esc(t.desc)}</p>
+    <p><span class="pill built">Delta</span><span class="pill">column mapping</span>${name === "eval_dataset_snapshot" ? "" : '<span class="pill">change data feed</span>'}${t.cluster ? `<span class="pill">clustered by ${esc(t.cluster)}</span>` : ""}</p>
+    <p class="muted" style="font-size:12px">${t.cols.length} columns · keys are logical (PK informational on Delta) · GEN = generated column</p>
+    ${rel.length ? `<div class="k">Relationships</div><ul>${rel.join("")}</ul>` : ""}`;
+}
+function applyErFilter() {
+  Object.entries(erEls).forEach(([n, g]) => g.classList.toggle("dim", erFilter !== "all" && T[n].s !== erFilter));
+  relEls.forEach((r) => { const off = erFilter !== "all" && T[r.ft].s !== erFilter && T[r.pt].s !== erFilter; r.p.classList.toggle("dim", off); r.g.querySelectorAll("path").forEach((p) => p.classList.toggle("dim", off)); });
+}
+[["all", "All schemas"], ...Object.keys(SCHEMAS).map((k) => [k, k])].forEach(([k, label]) => {
+  const b = document.createElement("button"); b.textContent = label; b.setAttribute("aria-pressed", String(k === "all"));
+  if (k !== "all") b.style.borderLeft = `4px solid ${SCHEMAS[k].color}`;
+  b.onclick = () => { erFilter = k; erSel = null; document.querySelectorAll("#er-filter button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); hiEr(null); applyErFilter(); };
+  $("#er-filter").appendChild(b);
+});
+$("#er-views").innerHTML = VIEWS.map(([v, s, src]) => `<p><code>${esc(s)}.${esc(v)}</code><br><span class="muted" style="font-size:12px">${esc(src)}</span></p>`).join("");
+
+/* ================================================================== tabs, theme, start */
+document.querySelectorAll("nav.tabs button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("nav.tabs button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+  document.querySelectorAll("section.tab").forEach((s) => s.classList.toggle("active", s.id === "tab-" + b.dataset.tab));
+  archPlayer.stop(); dfdPlayer.stop();
+});
+$("#theme").onclick = () => {
+  const root = document.documentElement, dark = root.dataset.theme ? root.dataset.theme === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme = dark ? "light" : "dark";
+};
+drawArch(); drawDfd(); drawEr();
+loadArchScenario(ARCH_SCEN[0]);
+document.querySelector("#dfd-scen button").click();
+selectArch("gateway");
+</script>
+</body>
+</html>

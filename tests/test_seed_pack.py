@@ -325,3 +325,12 @@ def test_import_keeps_source_version_numbers_across_deleted_versions():
     assert mlflow.aliases == {(name, "champion"): "4"}
     assert "'4'" in next(s for s in sql.statements if "eval_run" in s)
     assert any("same numbers, 2 gaps kept" in detail for step, _, detail in report.rows if step.startswith("prompt"))
+
+
+def test_without_people_replaces_person_fields_at_any_depth():
+    from lighthouse_poc.platform.seed_pack import USER, without_people
+    pack = {"reviewer": "Jane", "rationale": "fine", "tags": {"lighthouse_approval_reviewer": "Jane", "x": "Jane"},
+            "rows": [{"changed_by": "Jane", "updated_by": None}]}
+    clean = without_people(pack)
+    assert clean["reviewer"] == clean["tags"]["lighthouse_approval_reviewer"] == clean["rows"][0]["changed_by"] == USER
+    assert clean["rows"][0]["updated_by"] is None and clean["tags"]["x"] == "Jane"   # only person fields
