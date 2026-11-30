@@ -3,24 +3,25 @@
 Running record of progress, environment state and open actions. Update it at the end of each
 session; newest entries first. Synthetic data only.
 
-## Resume here (last updated 2026-11-30, evening)
+## Resume here (last updated 2026-11-30, night)
 
-**State:** `main` has #9-#13. **Dev (Free Edition):** migration **0008 applied** on `dev_<you>_`
-(2026-11-30 ~18:30 IST, run `48647485…`); main `905f562` deployed with `demo_env.py up --deploy`;
-app `lighthouse-demo-dev` and Lakebase **running** for the evening demo (stop afterwards:
-`python scripts/demo_env.py down`). Vector index `document_chunk_index` ready, 13 chunks.
-**Databricks is for demos only** (user, 2026-11-30): develop and test locally; the Vector Search
-endpoint alone uses ~96 DBU/day (see `system.billing.usage` query in the session notes below).
-**Open branches:** `fix/copilot-guidance-search` (copilot sent back to `search_guidance` when it
-answers "not in the knowledge base" without searching: the STD checklist questions were refused on
-dev) and `feat/client-setup-seed` (contains the fix; ADR-024: seed pack `seed/demo` exported from dev,
-access check, notebook 00 steps 0b + 4, `--authoring` grants, `scripts/build_handover.py`).
-Neither is deployed to dev yet (deploy = a Databricks call: ask first).
-**Next:** merge `feat/client-setup-seed` (PR, admin bypass only with the user's OK), build the zip
-(`python scripts/build_handover.py`); untested on a real fresh workspace: the import's MLflow calls
-(prompt register/delete for version gaps, run re-creation, dataset creation) and the access check's
-SDK calls were tested with fakes and the SQL on local Postgres only. Then R1a–R12, R4 (access
-control incl. admin error details), R15 (lift-and-shift; the seed pack is its first slice).
+**State:** `main` has #9-#15 (#14 client setup with demo data + access check + copilot search fix,
+ADR-024; #15 hand-over zip cleaned at build time, CLAUDE.md "Client hand-over zip" rule, architecture
+page `docs/architecture/lighthouse-architecture.html`). No open branches.
+**Dev (Free Edition):** schemas at 0008; main `f2a1461` (#14) deployed; the user validated the
+copilot (STD checklist questions now answered with quotes) and the setup; app `lighthouse-demo-dev`
+and Lakebase **stopped** (`demo_env.py down`). Vector Search endpoint `lighthouse-vs` still runs
+(~96 DBU/day idle; delete only when the user asks). #15 needs no deploy (zip tooling, docs).
+**Databricks is for demos only** (user, 2026-11-30): develop and test locally; start with
+`python scripts/demo_env.py up`, stop with `down`.
+**Client hand-over:** `~/Downloads/lighthouse-claim-settlement-poc-v2.zip` (commit `1805a3c` content,
+seed 2 prompts / 4 datasets / 9 runs) shared with the team to run on the client workspace; v1
+(2026-11-27) kept. The repository keeps everything; cleaning happens only in the zip
+(`scripts/build_handover.py`, `--deny` terms from the local assistant memory). Next zip: v3.
+**Waiting for:** the team's results from the client workspace (first real run of the access check's
+SDK calls and the seed import's MLflow calls; both were tested with fakes and local Postgres only).
+**Next:** fix what the client run reports; then R1a–R12, R4 (access control incl. admin error
+details), R15 (lift-and-shift; the seed pack is its first slice).
 The repository is **public**; merges to `main` use the admin bypass only with the user's explicit
 OK each time.
 
@@ -169,6 +170,18 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-11-30 (night: merges #14-#15, dev deploy, hand-over zip v2)
+- #14 merged and deployed to dev (`demo_env.py up --deploy`, warm-up all ok); the user validated the
+  copilot and the setup; app and Lakebase stopped afterwards.
+- Hand-over zip v2: built by `scripts/build_handover.py --version v2 --deny ...`. Leaves out LICENSE,
+  .gitignore, .github, ledger, assistant files, meeting-summariser scripts/tests and the builder;
+  rules as `docs/engineering-guide.md`; person fields in `seed/demo` -> `lighthouse-seed` (reviewer
+  names were typed as plain names, which the e-mail rule missed); `RELEASE_NOTES.md`; scan clean;
+  unzipped tests 395 passed. User decision: never remove anything from the repository, clean only
+  in the zip (CLAUDE.md rule, #15).
+- Architecture page committed (#15): solution architecture with animated flows and the Unity AI
+  Gateway / Kong toggle, data flow diagram, Delta Lake ER diagram.
 
 ### 2026-11-30 (evening: dev migration + deploy, copilot fix, client setup with demo data; ADR-024)
 - Dev: 0008 applied, main deployed and started; warm-up all `ok`. Billing (`system.billing.usage`):
