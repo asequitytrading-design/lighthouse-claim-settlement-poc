@@ -103,25 +103,29 @@ def load_model_catalog(path: Path | None = None) -> list[ModelEntry]:
 class ModelCatalogSync:
     """Builds and runs the type-2 merge of the YAML list into the catalog table."""
 
-    def __init__(self, names: PlatformNames, logger: logging.Logger):
+    def __init__(self, names: PlatformNames, logger: logging.Logger, dialect: Any = None):
+        from .dialect import DatabricksDialect
         self._table = names.table("model_catalog")
         self._logger = logger
+        self._dialect = dialect or DatabricksDialect()
 
     def _incoming(self, entries: list[ModelEntry]) -> str:
+        lit = self._dialect.literal if self._dialect.name != "databricks" else literal
         rows = []
         for e in entries:
             rows.append("(" + ", ".join([
-                literal(e.key), literal(e.model_service), literal(e.task), literal(e.family),
-                literal(e.provider), literal(list(e.roles)), literal(e.status),
-                f"CAST({literal(e.embedding_dimensions)} AS INT)",
-                f"CAST({literal(e.verified)} AS DATE)", literal(e.notes),
-                literal(e.record_hash())]) + ")")
-        return ("SELECT * FROM VALUES " + ",\n  ".join(rows) +
-                " AS s(model_key, model_service, task, family, provider, roles, status, "
-                "embedding_dimensions, verified_on, notes, record_hash)")
+                lit(e.key), lit(e.model_service), lit(e.task), lit(e.family),
+                lit(e.provider), lit(list(e.roles)), lit(e.status),
+                f"CAST({lit(e.embedding_dimensions)} AS INT)",
+                f"CAST({lit(e.verified)} AS DATE)", lit(e.notes),
+                lit(e.record_hash())]) + ")")
+        return self._dialect.values(rows, "s(model_key, model_service, task, family, provider, roles, "
+                                          "status, embedding_dimensions, verified_on, notes, record_hash)")
 
     def statements(self, entries: list[ModelEntry]) -> list[str]:
         incoming = self._incoming(entries)
+        if self._dialect.name != "databricks":
+            return self._portable_statements(entries, incoming)
         keys = ", ".join(literal(e.key) for e in entries)
         return [
             # 1. close current rows whose attributes changed
@@ -138,6 +142,22 @@ class ModelCatalogSync:
             f"is_current, synced_by) SELECT s.*, current_timestamp(), NULL, true, current_user() "
             f"FROM ({incoming}) s LEFT ANTI JOIN {self._table} t "
             "ON t.model_key = s.model_key AND t.is_current",
+        ]
+
+    def _portable_statements(self, entries: list[ModelEntry], incoming: str) -> list[str]:
+        """The same three steps in ANSI SQL (UPDATE ... FROM, NOT EXISTS) for other dialects."""
+        d = self._dialect
+        keys = ", ".join(d.literal(e.key) for e in entries)
+        return [
+            f"UPDATE {self._table} t SET is_current = false, valid_to = {d.now()} FROM ({incoming}) s "
+            "WHERE t.model_key = s.model_key AND t.is_current AND t.record_hash <> s.record_hash",
+            f"UPDATE {self._table} SET is_current = false, valid_to = {d.now()} "
+            f"WHERE is_current AND model_key NOT IN ({keys})",
+            f"INSERT INTO {self._table} (model_key, model_service, task, family, provider, roles, "
+            "status, embedding_dimensions, verified_on, notes, record_hash, valid_from, valid_to, "
+            f"is_current, synced_by) SELECT s.*, {d.now()}, NULL, true, {d.current_user()} "
+            f"FROM ({incoming}) s WHERE NOT EXISTS (SELECT 1 FROM {self._table} t "
+            "WHERE t.model_key = s.model_key AND t.is_current)",
         ]
 
     def sync(self, engine: Any, entries: list[ModelEntry]) -> dict[str, int]:

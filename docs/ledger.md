@@ -18,12 +18,14 @@ pending migrations*), then redeploy main and start: `python scripts/demo_env.py 
 platform writers skip every record while the schema is behind head.
 Dev data: use case 2 `claim_evidence_request` recorded (v1 BLOCKED, v2 READY, review/publish
 pending); dataset `claim_intake_triage_demo_01` (v3, 8 records); `claim_intake_triage_demo` (v1).
-397 tests offline. No open branches.
+414 tests offline (+6 on local Postgres). **R13 complete:** step 6 (Postgres as the second target) merged
+as #12; no Databricks changes, migrations 0001-0008 unchanged. No open branches.
 **Before the demo:** keep the `claim_intake_triage` prompt unregistered, warm up; fallback
 screenshots of the new pages were **not** taken (quota) — script
 `fallback.mjs` (scratchpad, may be gone) captured pages 5-17 with prefix/host/e-mail scrubbing.
 Next: 0008 on dev (user, when the limit lifts), `databricks bundle deploy -t dev` from main (for #11),
-then `demo_env.py up`; then R1a–R12, R4 (access control incl. admin error details) or R13 step 6.
+then `demo_env.py up`; then R1a–R12, R4 (access control incl. admin error
+details), R15 (lift-and-shift tooling) last.
 The repository is **public**; merges to `main` use the admin bypass only with the user's explicit
 OK each time.
 
@@ -109,7 +111,7 @@ vendor (AWS, Snowflake; MLflow unchanged) stays an adapter job. The coupling map
 
 | # | Item | Gap today | Target | Status |
 |---|---|---|---|---|
-| **R13** | **Portability ports (do first)** | Platform layer written against Databricks: Delta SQL dialect, `system.ai_gateway.usage`, Delta time travel for dataset versions, managed MCP tools, Lakebase/SDK auth (~1/3 of the code; map in `docs/portability.md` v1.0.0) | 15 ports (ModelGateway, UsageTagging, UsageSource, PlatformStore, DatasetStore, PromptRegistry, TraceStore, ToolProvider, VectorIndex, TextToSQL, SessionStore, Identity, Hosting, Dashboards, HumanReview) with Databricks as one implementation chosen by profile; order: DatasetStore (own snapshots) → UsageSource → PlatformStore queries → ToolProvider registry → Identity → dialect-aware migrations | **steps 1-5 built 2026-11-30** (branch `feat/r13-r14-ports-pagination`, not merged; needs migration 0008 on dev before deploy); step 6 open |
+| **R13** | **Portability ports (do first)** | Platform layer written against Databricks: Delta SQL dialect, `system.ai_gateway.usage`, Delta time travel for dataset versions, managed MCP tools, Lakebase/SDK auth (~1/3 of the code; map in `docs/portability.md` v1.0.0) | 15 ports (ModelGateway, UsageTagging, UsageSource, PlatformStore, DatasetStore, PromptRegistry, TraceStore, ToolProvider, VectorIndex, TextToSQL, SessionStore, Identity, Hosting, Dashboards, HumanReview) with Databricks as one implementation chosen by profile; order: DatasetStore (own snapshots) → UsageSource → PlatformStore queries → ToolProvider registry → Identity → dialect-aware migrations | **done 2026-11-30**: steps 1-5 merged (#10); step 6 (dialect-aware migrations + writers, Postgres as second target, `local-postgres` profile) on branch `feat/r13-step6-dialect-migrations`; AWS services map + lift-and-shift plan in `docs/portability.md` |
 | R1 | Golden sets owned by developers | Golden set = git file, synced read-only to UC | `<use case>_golden` UC dataset, adopted once from the seed file, edited/versioned in the app; evals default to it and pin its version; file sync stops after adoption | **built 2026-11-29** (adopt per use case from the UI; approvals-on-golden rule is R5) |
 | R2 | Use cases created in the app | `config/evals/*.yaml` in git | Use case = versioned UC record (adapter, variables, output fields, gates, rubric, judges, scoring); create/edit/compare in the app; runs record the use case version (successor of `scorer_version`) | open |
 | R3 | Scorer library: common + own | Scorers only inside one spec | Admin-managed **common scorers** (e.g. json_object, non_decision_boundary, safety) merged by default into every use case; owners add gates, rubric criteria and judge guidelines; preview a scorer on a dataset before saving | open |
@@ -120,6 +122,7 @@ vendor (AWS, Snowflake; MLflow unchanged) stays an adapter job. The coupling map
 | R8 | Scale and navigation | Fine for ~10 use cases | Use-case home pages (prompts, datasets, runs, owners in one place), search everywhere, pagination | open |
 | R9 | Platform plumbing | Specs/datasets per workspace prefix | Multi-team schemas, promotion dev → prod of use cases/datasets/prompts, audit log of all changes | open |
 | R14 | Pagination on every list | Tables render all rows (fine at demo size; slow and long as data grows) | One shared `Pagination` component (page size 10 default / 25 / 50 / 100, prev/next, "x-y of N"; filters reset to page 1) on: Prompt Registry list and versions, Evaluations runs, run results (cases), compare cases, use cases, datasets table, dataset records, dataset versions, dashboard calls and latency tables, eval jobs. Server-side `limit`/`offset` (or cursor) for runs, records, calls and versions; client-side for short lists. Rule in CLAUDE.md | **built 2026-11-30** (same branch; ADR-022). Records page in the browser (editing needs them all); eval jobs show at most 4 recent cards (no table) |
+| R15 | Lift-and-shift tooling (after the planned items) | Moving to a new platform (AWS first) would be manual | `lighthouse platform export/import`, datasets and prompt export/import, MLflow history (evaluate `mlflow-export-import`), index rebuild, validation (counts + checksums), cutover runbook; plan in `docs/portability.md` | planned (not started) |
 | R1a | Auto-adopt on first evaluation | A run before adoption reads the seed file and leaves an un-adopted golden table (legacy-style history) | The first evaluation of a use case adopts its golden set as v1 first, so a new workspace's history starts clean at v1 by construction | open |
 | R1b | Seed-run equivalence | Runs made before adoption point at the seed file | Adoption records the seed file + version; runs on that seed show "equivalent to golden v1" | open (only matters for workspaces that ran before adoption) |
 | R10 | Environment seeding policy | One deployment path ships the synthetic samples everywhere | **dev:** optional synthetic starter bundle (one use case with spec, scorers, prompt v1, golden set) to learn the flow. **UAT / prod:** structures only (migrations, scorer library of common scorers), no synthetic data; the client's own artifacts arrive by promotion from dev (R9: export/import of use case + scorers + dataset + approved prompt, with versions and approvals) or are created there. Controlled by the profile (e.g. `platform.seed_samples: true` on dev only); deployment runbook updated per environment | open |
@@ -171,6 +174,28 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-11-30 (R13 step 6: Postgres as the second target; branch `feat/r13-step6-dialect-migrations`)
+- One revision chain for every dialect: revisions stay Databricks SQL (authoring dialect, run as
+  written; checksum of 0001-0008 pinned by a test), `SqlDialect.ddl()` translates for Postgres,
+  `per_dialect(...)` for what does not translate (0001/0004 gateway system table, 0005 MERGE + UC
+  function → Postgres function). Postgres: one transaction per revision, dependent views restored
+  when a view's columns change, restore points SKIPPED.
+- Writers per dialect (model catalog, rate card, app settings, usage events; Databricks SQL
+  byte-identical), `dialect.round` (found by the real-database test: Postgres has no
+  round(double, n)), Postgres engine from `platform.database_url` (autocommit), profile `extends:`
+  and `config/profiles/local-postgres.yaml`; usage recording no longer requires Unity Gateway.
+- Verified on local Postgres only (demo-pg container, database `lighthouse`; no Databricks calls):
+  CLI `db upgrade` / round trip / `models sync` (idempotent), `tests/test_postgres_platform.py` (6),
+  demo app on `local-postgres`: runs page, dashboard and rate card from Postgres, a Playground call
+  recorded and read back through the cost views. 414 offline tests (+6 Postgres, skipped in CI).
+- Known gap: dataset/use-case pages need a UC prompt name (clear message on OSS MLflow): DatasetStore
+  on OSS MLflow is a follow-up. Docs: portability map 1.2.0 (dialect rules, Databricks → AWS service
+  pointers dated 2026-11, lift-and-shift tooling plan = R15), ADR-021 addendum, 3 KPIs, CLAUDE.md,
+  `docs/local-development.md`.
+- PR #12 CI fixes: a test needed the optional `psycopg` driver (now skipped without it); live
+  app settings were not applied on a machine up for less than 60 s (monotonic clock vs a last-read
+  time of 0; CI runners): "never read" is now explicit. Merged with the user's OK.
 
 ### 2026-11-30 (morning: merges, dev deploy, UI buttons; branch `fix/ui-button-consistency`)
 - CLAUDE.md rules from this session: shared `btn` variants and verb-first labels; no demo /

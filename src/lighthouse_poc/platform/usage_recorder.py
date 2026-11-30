@@ -25,7 +25,9 @@ from .observability import EventWriter, ModelInvocation
 
 
 def should_record(profile: Profile) -> bool:
-    return (profile.platform is not None and profile.gateway.kind == "unity_gateway"
+    """Record calls whenever the profile has a platform store, whatever the gateway (R13: the
+    gateway vendor does not decide whether the platform keeps its own usage records)."""
+    return (profile.platform is not None
             and os.getenv("LIGHTHOUSE_RECORD_USAGE", "true").lower() not in ("0", "false", "no"))
 
 
@@ -81,12 +83,14 @@ class PlatformWriter:
         try:
             from sqlalchemy import text
 
+            from .dialect import dialect_for
             from .migrations import SchemaMigrator
             from .observability import insert_statement
+            dialect = dialect_for(self._profile)
             names = self._names()
             engine = self._engine(names)
             try:
-                migrator = SchemaMigrator(names, self._logger, engine=engine)
+                migrator = SchemaMigrator(names, self._logger, engine=engine, dialect=dialect)
                 current, heads = migrator.current(), migrator.heads()
                 if current != heads:
                     detail = (f"platform schemas of prefix '{names.prefix}' are at {current or 'base'}, "
@@ -96,7 +100,7 @@ class PlatformWriter:
                     return FlushResult("skipped", 0, detail)
                 with engine.connect() as connection:
                     for table, rows in rows_by_table.items():
-                        statement = insert_statement(names.table(table), rows)
+                        statement = insert_statement(names.table(table), rows, dialect)
                         connection.execute(text(statement.replace(":", "\\:")))
             finally:
                 if hasattr(engine, "dispose"):

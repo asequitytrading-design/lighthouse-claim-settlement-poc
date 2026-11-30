@@ -493,11 +493,12 @@ def _engine(ctx: Context, args, names):
 
 
 def cmd_platform_db(ctx: Context, args) -> int:
+    from .platform.dialect import dialect_for
     from .platform.migrations import SchemaMigrator
     names = _platform(ctx, args)
     action = args.db_command
     if action in ("history", "sql"):
-        migrator = SchemaMigrator(names, ctx.logger)
+        migrator = SchemaMigrator(names, ctx.logger, dialect=dialect_for(ctx.profile))
         if action == "history":
             heads = set(migrator.heads())
             for rev in migrator.revisions():
@@ -509,7 +510,8 @@ def cmd_platform_db(ctx: Context, args) -> int:
         return 0
     engine = _engine(ctx, args, names)
     try:
-        return _platform_db_online(ctx, args, names, SchemaMigrator(names, ctx.logger, engine=engine))
+        return _platform_db_online(ctx, args, names, SchemaMigrator(names, ctx.logger, engine=engine,
+                                                                     dialect=dialect_for(ctx.profile)))
     finally:
         engine.dispose()   # close warehouse sessions before exit (avoids connector shutdown noise)
 
@@ -532,11 +534,16 @@ def _platform_db_online(ctx: Context, args, names, migrator) -> int:
         run_id = migrator.downgrade(args.to)
     print(f"{action} to {args.to}: done (migration run {run_id}); now at "
           f"{', '.join(migrator.current()) or 'base'}", file=ctx.out)
-    print(f"Restore points: lighthouse platform db restore-sql {run_id}", file=ctx.out)
+    if migrator.dialect.supports_restore_points:
+        print(f"Restore points: lighthouse platform db restore-sql {run_id}", file=ctx.out)
+    else:
+        print(f"Restore points: SKIPPED on {migrator.dialect.name} (no table versions; use the "
+              "database's backups / point-in-time recovery)", file=ctx.out)
     return 0
 
 
 def cmd_platform_models(ctx: Context, args) -> int:
+    from .platform.dialect import dialect_for
     from .platform.model_catalog import ModelCatalogSync, load_model_catalog
     from .platform.pricing import RateCardSync, load_rate_card
     entries = load_model_catalog(args.file)
@@ -553,8 +560,8 @@ def cmd_platform_models(ctx: Context, args) -> int:
     names = _platform(ctx, args)
     engine = _engine(ctx, args, names)
     try:
-        counts = ModelCatalogSync(names, ctx.logger).sync(engine, entries)
-        changed = RateCardSync(names, ctx.logger).sync(engine, prices)
+        counts = ModelCatalogSync(names, ctx.logger, dialect_for(ctx.profile)).sync(engine, entries)
+        changed = RateCardSync(names, ctx.logger, dialect_for(ctx.profile)).sync(engine, prices)
     finally:
         engine.dispose()
     print(f"Synced {len(entries)} models into {names.table('model_catalog')}: "

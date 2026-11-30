@@ -89,9 +89,42 @@ def load_rate_card(path: Path | None = None,
 class RateCardSync:
     """Mirrors the YAML rate card into <mkt>.model_price with one MERGE."""
 
-    def __init__(self, names: PlatformNames, logger: logging.Logger):
+    def __init__(self, names: PlatformNames, logger: logging.Logger, dialect: Any = None):
+        from .dialect import DatabricksDialect
         self._table = names.table("model_price")
         self._logger = logger
+        self._dialect = dialect or DatabricksDialect()
+
+    def statements(self, prices: list[ModelPrice]) -> list[str]:
+        """Databricks: one MERGE. Other dialects (Postgres 16 MERGE has no NOT MATCHED BY SOURCE):
+        delete rates no longer in the card, then MERGE the card."""
+        if self._dialect.name == "databricks":
+            return [self.statement(prices)]
+        d = self._dialect
+        rows = ",\n  ".join("(" + ", ".join([
+            d.literal(p.model_key), f"DATE {d.literal(p.effective_from)}", d.literal(p.currency),
+            f"CAST({p.input_per_1m_tokens!r} AS DOUBLE PRECISION)",
+            f"CAST({p.output_per_1m_tokens!r} AS DOUBLE PRECISION)",
+            d.literal(p.price_source), d.literal(p.notes)]) + ")" for p in prices)
+        source = d.values([rows], "s(model_key, effective_from, currency, input_usd_per_1m_tokens, "
+                                  "output_usd_per_1m_tokens, price_source, notes)")
+        changed = " OR ".join(d.distinct(f"t.{c}", f"s.{c}") for c in (
+            "currency", "input_usd_per_1m_tokens", "output_usd_per_1m_tokens", "price_source", "notes"))
+        return [
+            f"DELETE FROM {self._table} t WHERE NOT EXISTS (SELECT 1 FROM ({source}) s "
+            "WHERE s.model_key = t.model_key AND s.effective_from = t.effective_from)",
+            f"MERGE INTO {self._table} t USING ({source}) s "
+            "ON t.model_key = s.model_key AND t.effective_from = s.effective_from "
+            f"WHEN MATCHED AND ({changed}) THEN UPDATE SET currency = s.currency, "
+            "input_usd_per_1m_tokens = s.input_usd_per_1m_tokens, "
+            "output_usd_per_1m_tokens = s.output_usd_per_1m_tokens, "
+            f"price_source = s.price_source, notes = s.notes, synced_at = {d.now()}, "
+            f"synced_by = {d.current_user()} "
+            "WHEN NOT MATCHED THEN INSERT (model_key, effective_from, currency, "
+            "input_usd_per_1m_tokens, output_usd_per_1m_tokens, price_source, notes, synced_at, "
+            "synced_by) VALUES (s.model_key, s.effective_from, s.currency, "
+            "s.input_usd_per_1m_tokens, s.output_usd_per_1m_tokens, s.price_source, s.notes, "
+            f"{d.now()}, {d.current_user()})"]
 
     def statement(self, prices: list[ModelPrice]) -> str:
         rows = ",\n  ".join("(" + ", ".join([
@@ -118,9 +151,11 @@ class RateCardSync:
 
     def sync(self, engine: Any, prices: list[ModelPrice]) -> int:
         from sqlalchemy import text
+        changed = 0
         with engine.connect() as connection:
-            result = connection.execute(text(self.statement(prices).replace(":", "\\:")))
-        changed = max(int(getattr(result, "rowcount", 0) or 0), 0)
+            for statement in self.statements(prices):
+                result = connection.execute(text(statement.replace(":", "\\:")))
+                changed += max(int(getattr(result, "rowcount", 0) or 0), 0)
         self._logger.info("rate_card_synced", extra={
             "table": self._table, "rates": len(prices), "rows_changed": changed,
             "illustrative": sum(p.price_source == "illustrative" for p in prices),

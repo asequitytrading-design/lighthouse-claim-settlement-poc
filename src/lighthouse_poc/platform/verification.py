@@ -23,6 +23,7 @@ from typing import Any, Callable
 from ..config import Profile
 from .knowledge import (KnowledgeStore, VectorIndexManager, chunk_document, load_documents,
                         search)
+from .dialect import dialect_for
 from .migrations import SchemaMigrator
 from .model_catalog import ModelCatalogSync, ModelEntry, load_model_catalog
 from .naming import TABLE_SCHEMAS, PlatformNames
@@ -80,7 +81,8 @@ class SetupVerifier:
         self._vector_client = vector_client
         self._chat_factory = chat_factory or self._gateway_chat
         self._embed_factory = embed_factory or self._gateway_embed
-        self._writer = EventWriter(names, logger)
+        self._dialect = dialect_for(profile)
+        self._writer = EventWriter(names, logger, self._dialect)
         self._entries: list[ModelEntry] = []
 
     # ------------------------------------------------------------------ helpers
@@ -144,6 +146,9 @@ class SetupVerifier:
         return report
 
     def step_workspace(self) -> tuple[str, str]:
+        if self._dialect.name != "databricks":
+            user, database = self._query("SELECT current_user, current_database()")[0]
+            return "PASS", f"{self._dialect.name} database {database} as {user}"
         user, catalog = self._query("SELECT current_user(), current_catalog()")[0]
         found = self._query(f"SHOW CATALOGS LIKE '{self._names.catalog}'")
         if not found:
@@ -151,7 +156,7 @@ class SetupVerifier:
         return "PASS", f"user {user.split('@')[0]}@…, catalog {self._names.catalog}, warehouse session ok"
 
     def step_migrations(self, migrate: bool) -> tuple[str, str]:
-        migrator = SchemaMigrator(self._names, self._logger, engine=self._engine)
+        migrator = SchemaMigrator(self._names, self._logger, engine=self._engine, dialect=self._dialect)
         run_id = migrator.upgrade("head") if migrate else None
         current, heads = migrator.current(), migrator.heads()
         if current != heads:
@@ -160,7 +165,7 @@ class SetupVerifier:
 
     def step_objects(self) -> tuple[str, str]:
         schemas = ", ".join(f"'{s}'" for s in self._names.schemas)
-        rows = self._query(f"SELECT table_name FROM {self._names.catalog}.information_schema.tables "
+        rows = self._query(f"SELECT table_name FROM {self._dialect.tables_relation(self._names.catalog)} "
                            f"WHERE table_schema IN ({schemas})")
         present = {r[0] for r in rows}
         missing = sorted((set(TABLE_SCHEMAS) | set(VIEWS)) - present)
@@ -170,9 +175,9 @@ class SetupVerifier:
 
     def step_catalog(self) -> tuple[str, str]:
         self._entries = load_model_catalog()
-        counts = ModelCatalogSync(self._names, self._logger).sync(self._engine, self._entries)
+        counts = ModelCatalogSync(self._names, self._logger, self._dialect).sync(self._engine, self._entries)
         prices = load_rate_card(models=self._entries)
-        RateCardSync(self._names, self._logger).sync(self._engine, prices)
+        RateCardSync(self._names, self._logger, self._dialect).sync(self._engine, prices)
         current = self._query(f"SELECT count(*) FROM {self._names.table('model_catalog')} WHERE is_current")[0][0]
         if current != len(self._entries):
             return "FAIL", f"{current} current rows for {len(self._entries)} YAML entries"
@@ -215,6 +220,8 @@ class SetupVerifier:
         return "PASS", f"{len(events)} probes recorded with request tags; ok: {notes}"
 
     def step_knowledge(self) -> tuple[str, str]:
+        if self._dialect.name != "databricks":   # VectorIndex port: Databricks Vector Search only (docs/portability.md)
+            return "SKIP", f"knowledge index is Databricks Vector Search; not ported to {self._dialect.name} yet"
         entry = self._embedding_entry()
         docs = load_documents()
         chunks = [c for d in docs for c in chunk_document(d)]
@@ -239,6 +246,8 @@ class SetupVerifier:
                         f"({embeddings.dimensions}-d, one gateway call); {stored} chunks stored")
 
     def step_vectors(self, timeout_s: int) -> tuple[str, str]:
+        if self._dialect.name != "databricks":
+            return "SKIP", f"Vector Search index is Databricks-only; not ported to {self._dialect.name} yet"
         entry = self._embedding_entry()
         manager = VectorIndexManager(self._names, self._logger, client=self._vector_client)
         requested = self._profile.platform.vector_search_endpoint if self._profile.platform else "lighthouse-vs"

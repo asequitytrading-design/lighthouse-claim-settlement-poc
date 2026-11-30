@@ -139,6 +139,7 @@ class PlatformConfig:
     mcp_servers: Mapping[str, str] = field(default_factory=dict)   # tool -> MCP URL (tool_provider mcp_servers)
     identity: str = "databricks_apps"              # Identity (api/identity.py): who pressed the button
     identity_header: str | None = None             # identity oidc_header: the proxy's user header
+    database_url: str | None = None                # dialect postgres: SQLAlchemy URL of the platform database
 
 
 @dataclass(frozen=True)
@@ -249,7 +250,8 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
             tool_provider=str(platform.get("tool_provider") or "databricks_managed_mcp"),
             mcp_servers={str(k): str(v) for k, v in dict(platform.get("mcp_servers") or {}).items() if v},
             identity=str(platform.get("identity") or "databricks_apps"),
-            identity_header=str(platform.get("identity_header") or "") or None)
+            identity_header=str(platform.get("identity_header") or "") or None,
+            database_url=str(platform.get("database_url") or "") or None)
     profile = Profile(
         name=name,
         environment=str(data.get("environment", name)),
@@ -355,4 +357,28 @@ def load_profile(name: str | None = None, env: Mapping[str, str] | None = None,
         raise ConfigurationError(f"Profile {source.name} is not valid YAML") from exc
     if not isinstance(raw, Mapping):
         raise ConfigurationError(f"Profile {source.name} must be a mapping")
+    raw = _extend(raw, source, profile_dir, env)
     return _parse(source.stem, _interpolate(raw, env), source)
+
+
+def _deep_merge(base: Mapping, override: Mapping) -> dict:
+    merged = dict(base)
+    for key, value in override.items():
+        merged[key] = (_deep_merge(base[key], value)
+                       if isinstance(value, Mapping) and isinstance(base.get(key), Mapping) else value)
+    return merged
+
+
+def _extend(raw: Mapping, source: Path, profile_dir: Path, env: Mapping[str, str], depth: int = 0) -> Mapping:
+    """``extends: <profile>``: start from that profile and override with this one (nested keys merge)."""
+    parent = raw.get("extends")
+    if not parent:
+        return raw
+    if depth > 3:
+        raise ConfigurationError(f"Profile {source.name}: 'extends' nests too deeply")
+    base_path = profile_dir / f"{parent}.yaml"
+    if not base_path.is_file():
+        raise ConfigurationError(f"Profile {source.name} extends unknown profile '{parent}'")
+    base = yaml.safe_load(base_path.read_text(encoding="utf-8")) or {}
+    base = _extend(base, base_path, profile_dir, env, depth + 1)
+    return _deep_merge(base, {k: v for k, v in raw.items() if k != "extends"})

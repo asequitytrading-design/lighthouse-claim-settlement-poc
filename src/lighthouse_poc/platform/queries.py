@@ -123,17 +123,17 @@ class PlatformQueries:
         return (f"SELECT model_key, count(*) AS calls, sum(is_error) AS errors, "
                 f"{d.percentile('latency_ms', 0.5)} AS p50_ms, {d.percentile('latency_ms', 0.95)} AS p95_ms, "
                 f"sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens, "
-                f"round(sum(total_cost_usd), 6) AS cost_usd FROM {self.obs}.v_model_call_cost "
+                f"{self.dialect.round('sum(total_cost_usd)', 6)} AS cost_usd FROM {self.obs}.v_model_call_cost "
                 f"WHERE {self._usage_where(hours, use_case)} GROUP BY model_key ORDER BY calls DESC")
 
     def usage_by_activity(self, hours: int, use_case: str | None = None) -> str:
-        return (f"SELECT activity, purpose, count(*) AS calls, round(sum(total_cost_usd), 6) AS cost_usd "
+        return (f"SELECT activity, purpose, count(*) AS calls, {self.dialect.round('sum(total_cost_usd)', 6)} AS cost_usd "
                 f"FROM {self.obs}.v_model_call_cost WHERE {self._usage_where(hours, use_case)} "
                 f"GROUP BY activity, purpose ORDER BY calls DESC")
 
     def usage_timeline(self, hours: int, use_case: str | None = None) -> str:
         return (f"SELECT date_trunc('HOUR', event_time) AS hour, model_key, count(*) AS calls, "
-                f"round(sum(total_cost_usd), 6) AS cost_usd FROM {self.obs}.v_model_call_cost "
+                f"{self.dialect.round('sum(total_cost_usd)', 6)} AS cost_usd FROM {self.obs}.v_model_call_cost "
                 f"WHERE {self._usage_where(hours, use_case)} GROUP BY 1, 2 ORDER BY 1")
 
     def _usage_where(self, hours: int, use_case: str | None) -> str:
@@ -145,7 +145,7 @@ class PlatformQueries:
     def usage_recent(self, limit: int) -> str:
         limit = max(1, min(int(limit), MAX_PAGE))
         return (f"SELECT event_time, activity, purpose, model_key, status, latency_ms, input_tokens, output_tokens, "
-                f"round(total_cost_usd, 6) AS cost_usd, run_id, case_id FROM {self.obs}.v_model_call_cost "
+                f"{self.dialect.round('total_cost_usd', 6)} AS cost_usd, run_id, case_id FROM {self.obs}.v_model_call_cost "
                 f"ORDER BY event_time DESC {self.dialect.page(limit)}")
 
     def rate_card(self) -> str:
