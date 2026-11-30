@@ -134,6 +134,7 @@ def test_postgres_engine_needs_the_catalog_database():
     profile = load_profile("local-postgres", env={})
     with pytest.raises(ConfigurationError, match="must equal the Postgres database"):
         warehouse_engine(profile, PlatformNames("other", ""), LOG)
+    pytest.importorskip("psycopg")                                            # optional extra; CI may lack it
     engine = warehouse_engine(profile, PlatformNames("lighthouse", ""), LOG)   # lazy: no connection made
     assert engine.dialect.name == "postgresql"
 
