@@ -6,7 +6,7 @@ import { ArrowLeft, ChevronDown, ChevronRight, Copy, Database, FlaskConical, Git
 import { api, DatasetInfo, DatasetVersion, errorText, fmt, UseCase } from "../api";
 import { useJobs } from "./EvalJobs";
 import { Card } from "./Page";
-import { Badge, btn, CodeBlock, Empty, JsonView, Modal, MultiSelect, statusTone, Tabs, verdictTone } from "./ui";
+import { Badge, btn, CodeBlock, Empty, JsonView, Modal, MultiSelect, statusTone, Tabs, usePagination, verdictTone } from "./ui";
 
 const describe = (c: Record<string, any>) => {
   switch (c.type) {
@@ -33,6 +33,7 @@ export function UseCasesView({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenR
   const [open, setOpen] = useState<UseCase | null>(null);
   useEffect(() => { api.useCases().then(setItems).catch((e) => setError(errorText(e))); }, []);
   const rows = (items ?? []).filter((u) => !q || u.name.toLowerCase().includes(q.toLowerCase()));
+  const page = usePagination(rows, [q]);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -47,7 +48,7 @@ export function UseCasesView({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenR
           <thead className="text-xs text-muted"><tr>{["Use case", "Prompt (latest / published)", "Golden set", "Scorers", "Latest run", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
           <tbody>
             {items == null && <tr><td colSpan={6} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</td></tr>}
-            {rows.map((u) => u.error ? (
+            {page.visible.map((u) => u.error ? (
               <tr key={u.name} className="border-t border-line"><td className="px-3 py-2 font-medium">{u.name}</td><td colSpan={5} className="px-3 py-2 text-bad text-xs">{u.error}</td></tr>
             ) : (
               <tr key={u.name} onClick={() => setOpen(u)} className="border-t border-line cursor-pointer hover:bg-sunken">
@@ -67,6 +68,7 @@ export function UseCasesView({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenR
             {items && rows.length === 0 && <tr><td colSpan={6}><Empty>No use cases match.</Empty></td></tr>}
           </tbody>
         </table>
+        {page.control}
       </Card>
       <div className="text-xs text-muted">Use cases come from evaluation specs today; creating and editing use cases and scorers in the app is on the roadmap (R2, R3).</div>
       {open && <UseCaseDetail u={open} onClose={() => setOpen(null)} onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onNewPrompt={onNewPrompt} onOpenRun={onOpenRun} />}
@@ -87,6 +89,7 @@ function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, o
     api.promptVersions(u.prompt_name).then((d) => { setData(d); setVersion(d.versions[0]?.version ?? ""); }).catch(() => setData({ versions: [], eval_runs: [] }));
   }, [u.name]);
   const runs = (data?.eval_runs ?? []).filter((r) => String(r.prompt_version) === version);
+  const runPage = usePagination(runs, [version, u.name]);
   const v = data?.versions.find((x) => x.version === version);
   useEffect(() => {
     setRun(null);
@@ -139,10 +142,11 @@ function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, o
             {runs.length > 1 && (
               <div className="mt-3 pt-3 border-t border-line">
                 <div className="text-xs text-muted mb-1">All runs of version {version}</div>
-                <div className="space-y-1">{runs.map((r: any) => (
+                <div className="space-y-1">{runPage.visible.map((r: any) => (
                   <button key={r.run_id} onClick={() => { onClose(); onOpenRun?.(r.run_id); }} className="w-full text-left text-xs flex items-center gap-2 hover:bg-sunken rounded px-1 py-0.5">
                     <Badge tone={verdictTone(r.verdict)}>{r.verdict}</Badge><span>{fmt.pct(r.combined_score)}</span><span className="text-muted">{r.model_key} · {r.cases} cases · {fmt.when(r.finished_at)}</span>
                   </button>))}</div>
+                {runs.length > 10 && runPage.control}
               </div>
             )}
           </Card>
@@ -217,6 +221,8 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
     finally { setSaving(false); }
   }
   const rows = (data?.records ?? []).filter((r: any) => !q || JSON.stringify(r).toLowerCase().includes(q.toLowerCase()));
+  // records stay loaded in full (editing, copy and consistency checks need them all); the table pages them
+  const recordPage = usePagination(rows, [q, current?.name]);
   const inputKeys: string[] = data ? Array.from(new Set(data.records.flatMap((r: any) => Object.keys(r.inputs)))) as string[] : [];
   const uc = useCases.find((u) => u.name === current?.use_case);
   async function copyGolden() {
@@ -288,7 +294,7 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
                 {inputKeys.slice(0, 3).map((k) => <th key={k} className="text-left font-medium px-3 py-2 font-mono">{k}</th>)}
                 <th className="text-left font-medium px-3 py-2">Expectations</th>{editing && <th className="px-3 py-2" />}</tr></thead>
               <tbody>
-                {rows.map((r: any, i: number) => (
+                {recordPage.visible.map((r: any, j: number) => { const i = (recordPage.page - 1) * recordPage.size + j; return (
                   <Fragment key={`${r.case_id}-${i}`}>
                     <tr onClick={() => setOpen(open === `${r.case_id}-${i}` ? null : `${r.case_id}-${i}`)} className="border-t border-line cursor-pointer hover:bg-sunken align-top">
                       <td className="pl-3 pt-2.5 text-muted">{open === `${r.case_id}-${i}` ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
@@ -312,10 +318,11 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
                       </td></tr>
                     )}
                   </Fragment>
-                ))}
+                ); })}
                 {rows.length === 0 && <tr><td colSpan={6}><Empty>No cases match.</Empty></td></tr>}
               </tbody>
             </table>
+            {recordPage.control}
           </Card>
         )}
         </>}
@@ -489,18 +496,21 @@ function RecordEditor({ record, variables, outputFields = [], onClose, onSave }:
 function DatasetVersions({ name }: { name: string }) {
   const [versions, setVersions] = useState<DatasetVersion[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [picked, setPicked] = useState<number[]>([]);
+  const [picked, setPicked] = useState<string[]>([]);              // version refs: v<n> own snapshot, d<n> Delta
   const [diff, setDiff] = useState<any>(null);
   const [loadingDiff, setLoadingDiff] = useState(false);
-  useEffect(() => { api.datasetVersions(name).then((v) => { setVersions(v); setPicked(v.slice(0, 2).map((x) => x.delta_version).reverse()); }).catch((e) => setError(errorText(e))); }, [name]);
-  const label = (d: number) => { const v = versions?.find((x) => x.delta_version === d); return v?.version ? `v${v.version}` : `Delta ${d}`; };
+  useEffect(() => { api.datasetVersions(name).then((v) => { setVersions(v); setPicked(v.filter((x) => x.ref).slice(0, 2).map((x) => x.ref as string).reverse()); }).catch((e) => setError(errorText(e))); }, [name]);
+  const byRef = (ref: string) => versions?.find((x) => x.ref === ref);
+  const label = (ref: string | number) => { const v = byRef(String(ref)) ?? versions?.find((x) => x.delta_version === ref); return v?.version ? `v${v.version}` : `Delta ${String(ref).replace(/^d/, "")}`; };
+  const position = (ref: string) => versions ? versions.length - versions.findIndex((x) => x.ref === ref) : 0;   // older = smaller
   async function compare() {
-    const [a, b] = [...picked].sort((x, y) => x - y);
+    const [a, b] = [...picked].sort((x, y) => position(x) - position(y));
     setLoadingDiff(true); setDiff(null);
     try { setDiff(await api.datasetDiff(name, a, b)); } catch (e) { setError(errorText(e)); }
     finally { setLoadingDiff(false); }
   }
-  const toggle = (d: number) => setPicked((p) => p.includes(d) ? p.filter((x) => x !== d) : [...p.slice(-1), d]);
+  const toggle = (ref: string) => setPicked((p) => p.includes(ref) ? p.filter((x) => x !== ref) : [...p.slice(-1), ref]);
+  const page = usePagination(versions ?? [], [name]);
   if (error) return <div className="text-sm text-bad">{error}</div>;
   if (!versions) return <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading versions…</div>;
   return (
@@ -509,10 +519,11 @@ function DatasetVersions({ name }: { name: string }) {
         <table className="w-full text-sm">
           <thead className="text-xs text-muted"><tr>{["", "Version", "Change note", "By", "When", "Changes", "Records", "Digest"].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
           <tbody>
-            {versions.map((v) => (
-              <tr key={v.delta_version} className="border-t border-line">
-                <td className="px-3 py-2"><input type="checkbox" checked={picked.includes(v.delta_version)} onChange={() => toggle(v.delta_version)} /></td>
-                <td className="px-3 py-2 whitespace-nowrap">{v.version ? <span className="font-medium">v{v.version}</span> : <Badge tone="warn">outside the app</Badge>}<div className="text-[11px] text-muted">Delta {v.delta_version}</div></td>
+            {page.visible.map((v) => (
+              <tr key={v.ref ?? `${v.version}-${v.delta_version}`} className="border-t border-line">
+                <td className="px-3 py-2">{v.ref ? <input type="checkbox" checked={picked.includes(v.ref)} onChange={() => toggle(v.ref as string)} /> : <span title="No snapshot and no time travel on this platform" className="text-muted">–</span>}</td>
+                <td className="px-3 py-2 whitespace-nowrap">{v.version ? <span className="font-medium">v{v.version}</span> : <Badge tone="warn">outside the app</Badge>}
+                  <div className="text-[11px] text-muted">{v.snapshot ? "own snapshot" : v.delta_version != null ? `Delta ${v.delta_version}` : "no snapshot"}</div></td>
                 <td className="px-3 py-2">{v.note}</td>
                 <td className="px-3 py-2 text-muted text-xs">{v.by ?? "–"}</td>
                 <td className="px-3 py-2 text-muted text-xs whitespace-nowrap">{fmt.when(v.at)}</td>
@@ -524,20 +535,21 @@ function DatasetVersions({ name }: { name: string }) {
             {versions.length === 0 && <tr><td colSpan={8}><Empty>No versions yet.</Empty></td></tr>}
           </tbody>
         </table>
+        {page.control}
       </Card>
       <div className="flex items-center gap-2 text-sm">
-        <button onClick={compare} disabled={picked.length !== 2 || loadingDiff} className={btn.secondary}>{loadingDiff ? <Loader2 size={14} className="animate-spin" /> : <GitCompare size={14} />} Compare {picked.length === 2 ? `${label(Math.min(...picked))} → ${label(Math.max(...picked))}` : "(pick two)"}</button>
+        <button onClick={compare} disabled={picked.length !== 2 || loadingDiff} className={btn.secondary}>{loadingDiff ? <Loader2 size={14} className="animate-spin" /> : <GitCompare size={14} />} Compare {picked.length === 2 ? [...picked].sort((x, y) => position(x) - position(y)).map(label).join(" → ") : "(pick two)"}</button>
         <span className="text-xs text-muted">Evaluation runs record the dataset digest, so each run's evidence maps to one version.</span>
       </div>
       {diff && (
         <div className="space-y-3">
-          <div className="text-sm">{label(diff.from)} → {label(diff.to)}: <span className="text-ok">+{diff.added.length} added</span> · <span className="text-accent">~{diff.changed.length} changed</span> · <span className="text-bad">−{diff.removed.length} removed</span> · {diff.unchanged} unchanged</div>
+          <div className="text-sm">{label(diff.from_ref ?? diff.from)} → {label(diff.to_ref ?? diff.to)}: <span className="text-ok">+{diff.added.length} added</span> · <span className="text-accent">~{diff.changed.length} changed</span> · <span className="text-bad">−{diff.removed.length} removed</span> · {diff.unchanged} unchanged</div>
           {diff.changed.map((c: any) => (
             <Card key={c.key} className="overflow-hidden">
               <div className="px-3 py-2 text-sm font-medium border-b border-line">~ {c.key}</div>
               <div className="grid grid-cols-2 divide-x divide-line">
-                <div className="p-3 bg-bad/5"><div className="text-xs text-muted mb-1">{label(diff.from)}</div><JsonView value={c.before} className="max-h-72" /></div>
-                <div className="p-3 bg-ok/5"><div className="text-xs text-muted mb-1">{label(diff.to)}</div><JsonView value={c.after} className="max-h-72" /></div>
+                <div className="p-3 bg-bad/5"><div className="text-xs text-muted mb-1">{label(diff.from_ref ?? diff.from)}</div><JsonView value={c.before} className="max-h-72" /></div>
+                <div className="p-3 bg-ok/5"><div className="text-xs text-muted mb-1">{label(diff.to_ref ?? diff.to)}</div><JsonView value={c.after} className="max-h-72" /></div>
               </div>
             </Card>
           ))}
@@ -566,6 +578,7 @@ function DatasetList({ datasets, useCases, error, onOpen, onNew }: {
     .filter((d) => !q || `${d.name} ${d.use_case} ${kind(d)}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => sort === "updated" ? String(b.updated ?? "").localeCompare(String(a.updated ?? "")) : `${a.use_case}${a.source}${a.short_name}`.localeCompare(`${b.use_case}${b.source}${b.short_name}`));
   const useCaseNames = Array.from(new Set([...(datasets ?? []).map((d) => d.use_case), ...useCases.filter((u) => !u.error).map((u) => u.name)])).sort();
+  const page = usePagination(rows, [q, cases, kinds, sort]);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -585,7 +598,7 @@ function DatasetList({ datasets, useCases, error, onOpen, onNew }: {
           <thead className="text-xs text-muted"><tr>{["Dataset", "Use case", "Kind", "Records", "Version", "Last change", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
           <tbody>
             {datasets == null && <tr><td colSpan={7} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading datasets…</td></tr>}
-            {rows.map((d) => (
+            {page.visible.map((d) => (
               <tr key={d.name} onClick={() => onOpen(d.name)} className="border-t border-line cursor-pointer hover:bg-sunken">
                 <td className="px-3 py-2"><div className="flex items-center gap-2 font-medium"><Database size={13} className="text-muted" />{label(d)}</div>
                   <div className="text-[11px] text-muted font-mono truncate max-w-xs">{d.source === "golden_set" ? d.path : d.name}</div></td>
@@ -600,6 +613,7 @@ function DatasetList({ datasets, useCases, error, onOpen, onNew }: {
             {datasets && rows.length === 0 && <tr><td colSpan={7}><Empty>No datasets match. {cases.length || kinds.length || q ? "Clear the filters, or " : ""}create one with New dataset.</Empty></td></tr>}
           </tbody>
         </table>
+        {page.control}
       </Card>
       <div className="text-xs text-muted">{rows.length} of {datasets?.length ?? 0} datasets · names are unique per use case · each use case has one golden set: adopt it once, then you own and version it here (seed files disappear after adoption).</div>
     </div>

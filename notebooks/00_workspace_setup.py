@@ -7,7 +7,7 @@
 # MAGIC | Step | Cell | What it does | When |
 # MAGIC |---|---|---|---|
 # MAGIC | 0 | Settings | catalog, schema prefix, SQL warehouse | always |
-# MAGIC | 1 | Platform | migrations (schemas, synthetic claims, MCP tool function, app config), model catalog + rates, knowledge base, Vector Search index, end-to-end check | before the first deploy (Vector Search: 10-20 min the first time) |
+# MAGIC | 1 | Platform | migrations (schemas, synthetic claims, MCP tool function, app config), model catalog + rates, knowledge base, Vector Search index, end-to-end check | before the first deploy (Vector Search: 10-20 min the first time); **re-run before deploying a release with new migrations** (applies only the missing revisions, e.g. 0008) |
 # MAGIC | 2 | Genie | find or create the claims Genie space; writes the bundle variables file | before the first deploy |
 # MAGIC | 3 | App grants | grants the app's service principal read access (Unity Catalog) | **after** the first bundle deploy |
 # MAGIC

@@ -69,6 +69,24 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC ## Migrations: what will run
 # MAGIC Revisions live in `src/lighthouse_poc/platform/alembic/versions`. Review the SQL first
 # MAGIC (the same as `lighthouse platform db sql`), then the next cell applies it.
+# MAGIC
+# MAGIC | Revision | Adds |
+# MAGIC |---|---|
+# MAGIC | 0001_platform_baseline | marketplace, observability and knowledge schemas, tables and views |
+# MAGIC | 0002_invocation_served_model | `model_invocation.served_model` (backfilled) |
+# MAGIC | 0003_model_cost | rate card and cost views |
+# MAGIC | 0004_gateway_usage_copy | `gateway_usage` (synced copy with request tags) |
+# MAGIC | 0005_claims_data | synthetic claims data and the copilot's tool function |
+# MAGIC | 0006_app_config | live switches of the demo app |
+# MAGIC | 0007_eval_dataset_change | change notes of evaluation datasets edited in the app |
+# MAGIC | 0008_eval_dataset_snapshot | own snapshots of evaluation dataset versions (R13 DatasetStore) |
+# MAGIC
+# MAGIC **Upgrading a workspace that is already set up** (new revisions in a release): run the cells
+# MAGIC down to *Apply pending migrations*, which applies only what is missing and prints the
+# MAGIC restore points; the full verification below is optional then. Apply the migrations
+# MAGIC **with or before** deploying the bundle that ships them: while the schema is behind the
+# MAGIC code's head revision the app records no usage or platform rows (it fails safe).
+# MAGIC CLI equivalent: `lighthouse --profile databricks platform db upgrade --prefix <prefix>`.
 
 # COMMAND ----------
 
@@ -81,6 +99,23 @@ print("Revisions:", " -> ".join(r.revision for r in migrator.revisions()))
 print("Applied:  ", ", ".join(migrator.current()) or "base (not migrated yet)")
 print(migrator.offline_sql(start=(migrator.current() or [None])[0]) if migrator.current() != migrator.heads()
       else "Up to date: nothing to run.")
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Apply pending migrations
+# MAGIC Upgrades to the head revision (no-op when up to date). Each upgrade records restore points;
+# MAGIC the printed `RESTORE TABLE` statements undo it (CLI: `lighthouse platform db restore-sql <run>`).
+
+# COMMAND ----------
+
+if dbutils.widgets.get("apply_migrations") == "true" and migrator.current() != migrator.heads():
+    before = migrator.current()
+    run_id = migrator.upgrade("head")
+    print(f"Upgraded {', '.join(before) or 'base'} -> {', '.join(migrator.current())} (migration run {run_id})")
+    print("\n".join(migrator.restore_statements(run_id)) or "No restore points (new tables only).")
+else:
+    print("Applied:", ", ".join(migrator.current()) or "base", "| head:", ", ".join(migrator.heads()))
 
 # COMMAND ----------
 
@@ -119,10 +154,10 @@ display(spark.sql(f"SELECT migration_run_id, intent, count(*) AS tables, max(rec
 
 # MAGIC %md
 # MAGIC ## Optional: prove a migration round trip
-# MAGIC Downgrade the newest revision (`0003_model_cost`: drops the rate card table and the cost
-# MAGIC views), then upgrade again (recreates them) and re-load the rate card from
-# MAGIC `config/model_pricing.yaml` (reference data comes back from its source, not from the
-# MAGIC migration). Restore points for the downgrade are printed.
+# MAGIC Downgrade the newest revision (`0008_eval_dataset_snapshot`: drops the dataset snapshot
+# MAGIC table, so stored snapshots are lost; the dataset change notes stay), then upgrade again
+# MAGIC (recreates it empty). Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
+# MAGIC since reference data comes back from its source, not from a migration.
 
 # COMMAND ----------
 

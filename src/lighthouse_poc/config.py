@@ -132,6 +132,13 @@ class PlatformConfig:
     use_case: str = "claim_settlement_assistant"   # request tag lh_use_case of application calls
     environment: str = "dev"                       # request tag lh_environment (dev | ci | prod)
     genie_space_id: str | None = None              # claims copilot portfolio tool (Genie)
+    # Vendor ports (R13, ADR-021, docs/portability.md): chosen here, never in code.
+    dialect: str = "databricks"                    # PlatformStore SQL dialect (platform/dialect.py)
+    usage_source: str = "databricks_system_table"  # UsageSource (platform/usage_source.py)
+    tool_provider: str = "databricks_managed_mcp"  # ToolProvider (agents/tools/providers.py)
+    mcp_servers: Mapping[str, str] = field(default_factory=dict)   # tool -> MCP URL (tool_provider mcp_servers)
+    identity: str = "databricks_apps"              # Identity (api/identity.py): who pressed the button
+    identity_header: str | None = None             # identity oidc_header: the proxy's user header
 
 
 @dataclass(frozen=True)
@@ -236,7 +243,13 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
             embedding_model=str(platform.get("embedding_model") or "embed-default"),
             use_case=str(platform.get("use_case") or "claim_settlement_assistant"),
             environment=str(platform.get("environment") or "dev"),
-            genie_space_id=str(platform.get("genie_space_id") or "") or None)
+            genie_space_id=str(platform.get("genie_space_id") or "") or None,
+            dialect=str(platform.get("dialect") or "databricks"),
+            usage_source=str(platform.get("usage_source") or "databricks_system_table"),
+            tool_provider=str(platform.get("tool_provider") or "databricks_managed_mcp"),
+            mcp_servers={str(k): str(v) for k, v in dict(platform.get("mcp_servers") or {}).items() if v},
+            identity=str(platform.get("identity") or "databricks_apps"),
+            identity_header=str(platform.get("identity_header") or "") or None)
     profile = Profile(
         name=name,
         environment=str(data.get("environment", name)),

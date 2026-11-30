@@ -186,6 +186,18 @@ lighthouse --profile databricks platform genie ensure --catalog $CATALOG --prefi
 Search endpoint and index (10-20 minutes). Every check must be `PASSED` or `SKIPPED` (with a reason).
 Note the Genie space ID printed by `genie ensure`.
 
+**Upgrading an existing deployment.** When a release adds migrations (for example
+`0008_eval_dataset_snapshot`), apply them with or before the bundle deploy; while the schema is
+behind the code the app records no usage or platform rows:
+
+```powershell
+lighthouse --profile databricks platform db current --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE
+lighthouse --profile databricks platform db sql --from <current revision> --catalog $CATALOG --prefix $PREFIX
+lighthouse --profile databricks platform db upgrade --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE
+```
+
+Route B: re-run notebook 00 step 1 or notebook 02 (cell *Apply pending migrations*).
+
 ### A7. Lakebase (step 3)
 
 1. **Compute → Lakebase Postgres → Create**: name `lighthouse-demo`, smallest size (1 CU).

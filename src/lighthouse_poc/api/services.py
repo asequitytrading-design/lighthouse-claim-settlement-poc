@@ -288,7 +288,8 @@ class AppServices:
         if self._evaluations is None:
             from .evaluations import EvaluationService
             self._evaluations = EvaluationService(lambda sql, ttl=60.0: self._query(sql, ttl), self._obs,
-                                                  self._mkt, self.logger, host=self.host)
+                                                  self._mkt, self.logger, host=self.host,
+                                                  queries=lambda: self.queries)
         return self._evaluations
 
     @property
@@ -343,9 +344,14 @@ class AppServices:
         if getattr(self, "_datasets_service", None) is None:
             from .datasets import DatasetService
             catalog, schema = (self.profile.prompt_name or "workspace.lighthouse.x").split(".")[:2]
+            from ..platform.dataset_versions import SqlSnapshotStore
+            query = lambda sql: self._query(sql, 5)
+            dialect = self.queries.dialect
             self._datasets_service = DatasetService(
-                catalog, schema, self.logger, lambda sql: self._query(sql, 5), self._experiment_id,
-                execute=self._execute, change_table=f"{self._mkt()}.eval_dataset_change")
+                catalog, schema, self.logger, query, self._experiment_id,
+                execute=self._execute, change_table=f"{self._mkt()}.eval_dataset_change", dialect=dialect,
+                snapshots=SqlSnapshotStore(f"{self._mkt()}.eval_dataset_snapshot", query, self._execute,
+                                           self.logger, dialect))
         return self._datasets_service
 
     def _experiment_id(self) -> str:
@@ -389,11 +395,9 @@ class AppServices:
         """digest:<8> recorded on a run -> "v3" when the change log knows that digest."""
         if not (dataset and version and str(version).startswith("digest:") and str(dataset).startswith("mlflow:")):
             return None
-        from ..platform.sql import literal
         try:
-            rows = self._query(f"""SELECT dataset_version FROM {self._mkt()}.eval_dataset_change
-                WHERE dataset_name = {literal(dataset[len("mlflow:"):])} AND content_digest = {literal(version[len("digest:"):])}
-                ORDER BY dataset_version DESC LIMIT 1""", ttl=60)
+            rows = self._query(self.queries.dataset_version_for_digest(dataset[len("mlflow:"):], version[len("digest:"):]),
+                               ttl=60)
         except Exception:
             return None
         return f"v{int(rows[0]['dataset_version'])}" if rows else None
@@ -407,10 +411,7 @@ class AppServices:
     def _latest_runs(self) -> dict[str, dict]:
         """Latest evaluation run per prompt (one query)."""
         try:
-            rows = self._query(f"""
-                SELECT prompt_name, prompt_version, run_id, verdict, combined_score, cases, model_key, dataset_name, finished_at
-                FROM {self._obs()}.eval_run
-                QUALIFY row_number() OVER (PARTITION BY prompt_name ORDER BY finished_at DESC) = 1""", ttl=30)
+            rows = self._query(self.queries.latest_run_per_prompt(), ttl=30)
         except Exception as exc:
             self.logger.warning("latest_runs_unavailable", extra={"error_type": type(exc).__name__})
             return {}
@@ -604,37 +605,41 @@ class AppServices:
 
     def usage_summary(self, hours: int = 24, use_case: str | None = None) -> dict:
         hours = max(1, min(int(hours), 24 * 90))
-        where = f"event_time >= current_timestamp() - INTERVAL {hours} HOURS"
-        if use_case:
-            where += f" AND use_case_id = '{_safe(use_case)}'"
-        by_model = self._query(f"""
-            SELECT model_key, count(*) AS calls, sum(is_error) AS errors,
-                   percentile_approx(latency_ms, 0.5) AS p50_ms, percentile_approx(latency_ms, 0.95) AS p95_ms,
-                   sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens,
-                   round(sum(total_cost_usd), 6) AS cost_usd
-            FROM {self._obs()}.v_model_call_cost WHERE {where}
-            GROUP BY model_key ORDER BY calls DESC""")
-        by_activity = self._query(f"""
-            SELECT activity, purpose, count(*) AS calls, round(sum(total_cost_usd), 6) AS cost_usd
-            FROM {self._obs()}.v_model_call_cost WHERE {where}
-            GROUP BY activity, purpose ORDER BY calls DESC""")
-        timeline = self._query(f"""
-            SELECT date_trunc('HOUR', event_time) AS hour, model_key, count(*) AS calls,
-                   round(sum(total_cost_usd), 6) AS cost_usd
-            FROM {self._obs()}.v_model_call_cost WHERE {where}
-            GROUP BY 1, 2 ORDER BY 1""")
+        use_case = _safe(use_case) if use_case else None
+        q = self.queries
+        by_model = self._query(q.usage_by_model(hours, use_case))
+        by_activity = self._query(q.usage_by_activity(hours, use_case))
+        timeline = self._query(q.usage_timeline(hours, use_case))
         return {"hours": hours, "by_model": by_model, "by_activity": by_activity, "timeline": timeline,
                 "dashboard_url": self.settings.dashboard_url}
 
     def usage_recent(self, limit: int = 50) -> list[dict]:
-        limit = max(1, min(int(limit), 500))
-        return self._query(f"""
-            SELECT event_time, activity, purpose, model_key, status, latency_ms, input_tokens,
-                   output_tokens, round(total_cost_usd, 6) AS cost_usd, run_id, case_id
-            FROM {self._obs()}.v_model_call_cost ORDER BY event_time DESC LIMIT {limit}""", ttl=15)
+        return self._query(self.queries.usage_recent(limit), ttl=15)
 
     def eval_runs(self, limit: int = 50) -> list[dict]:
         return self.evaluations.runs(limit)
+
+    def eval_runs_page(self, limit: int = 10, offset: int = 0, prompt: list[str] | None = None,
+                       version: list[str] | None = None, model: list[str] | None = None,
+                       verdict: list[str] | None = None) -> dict:
+        """Runs table page (R14): filters before paging, total for "x-y of N", facets for the filters."""
+        from ..platform.queries import RunFilters
+        filters = RunFilters.of(prompt or (), version or (), model or (), verdict or ())
+        page = self.evaluations.runs_page(filters, limit, offset)
+        try:
+            page["facets"] = self.evaluations.run_facets()
+        except Exception as exc:              # filters are a convenience; the page still renders
+            self.logger.warning("run_facets_unavailable", extra={"error_type": type(exc).__name__})
+            page["facets"] = {"prompt": [], "version": [], "model": [], "verdict": []}
+        return page
+
+    @property
+    def queries(self):
+        """Named platform queries (PlatformStore port) in the profile's SQL dialect."""
+        if getattr(self, "_queries", None) is None:
+            from ..platform.queries import queries_for
+            self._queries = queries_for(self.profile)
+        return self._queries
 
     def eval_run(self, run_id: str) -> dict:
         found = self.evaluations.run(run_id)
@@ -648,14 +653,12 @@ class AppServices:
         names = platform_names(self.profile)
         return f"{names.catalog}.{names.marketplace}"
 
-    def dashboard(self, page: str = "overview", days: int | None = 7, start: str | None = None,
-                  end: str | None = None, filters: dict[str, list[str]] | None = None) -> dict:
-        """The Lakeview dashboard's pages over v_model_call_cost (api/usage_dashboard.py)."""
+    def _dashboard_rows(self, days: int | None, start: str | None, end: str | None,
+                        filters: dict[str, list[str]] | None) -> tuple[list[dict], int | None]:
+        """The window's call-grain rows (one cached 90-day window, cut in Python) and the days used."""
         from datetime import date, timedelta
 
         from . import usage_dashboard as ud
-        if page not in ("overview", "drilldown"):
-            raise ValueError("page must be overview or drilldown")
         try:
             start_d = date.fromisoformat(start) if start else None
             end_d = date.fromisoformat(end) if end else None
@@ -666,17 +669,32 @@ class AppServices:
             for value in values:
                 _safe_value(value)
         view = f"{self._obs()}.v_model_call_cost"
+        dialect = self.queries.dialect
         if start_d and start_d < date.today() - timedelta(days=ud.CACHED_DAYS):
-            rows = self._query(ud.calls_sql(view, None, start_d, end_d), ttl=60)   # older than the cache
+            rows = self._query(ud.calls_sql(view, None, start_d, end_d, dialect), ttl=60)   # older than the cache
         else:   # one cached 90-day window; the time window is cut in Python (no warehouse round trip)
-            rows = ud.in_window(self._query_swr(ud.calls_sql(view, ud.CACHED_DAYS), ttl=60), days, start_d, end_d)
+            rows = ud.in_window(self._query_swr(ud.calls_sql(view, ud.CACHED_DAYS, dialect=dialect), ttl=60),
+                                days, start_d, end_d)
+        return rows, days
+
+    def dashboard_calls(self, days: int | None = 7, start: str | None = None, end: str | None = None,
+                        filters: dict[str, list[str]] | None = None, limit: int = 10, offset: int = 0) -> dict:
+        """One page of the drill-down's individual calls, filtered before paging (R14)."""
+        from . import usage_dashboard as ud
+        rows, _ = self._dashboard_rows(days, start, end, filters)
+        return ud.calls_page(ud.apply_filters(rows, filters or {}), limit, offset)
+
+    def dashboard(self, page: str = "overview", days: int | None = 7, start: str | None = None,
+                  end: str | None = None, filters: dict[str, list[str]] | None = None) -> dict:
+        """The Lakeview dashboard's pages over v_model_call_cost (api/usage_dashboard.py)."""
+        from . import usage_dashboard as ud
+        if page not in ("overview", "drilldown"):
+            raise ValueError("page must be overview or drilldown")
+        rows, days = self._dashboard_rows(days, start, end, filters)
         body = ud.build(rows, filters or {}, page)
         if page == "overview":
             try:
-                body["rate_card"] = self._query_swr(f"""
-                    SELECT model_key, effective_from, effective_to, currency, input_usd_per_1m_tokens,
-                           output_usd_per_1m_tokens, price_source
-                    FROM {self._mkt()}.v_model_price ORDER BY model_key, effective_from""", ttl=300)
+                body["rate_card"] = self._query_swr(self.queries.rate_card(), ttl=300)
             except Exception as exc:                 # the rate card is context, not the page
                 body["rate_card"] = []
                 self.logger.warning("rate_card_unavailable", extra={"error_type": type(exc).__name__})

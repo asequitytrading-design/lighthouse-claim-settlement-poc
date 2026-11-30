@@ -13,7 +13,11 @@ Developer CLI and Roadmap pages; evaluation jobs from the UI; consistency checks
 Dev workspace: platform schemas at **0007** (applied by the user); use case 2 `claim_evidence_request`
 recorded (v1 BLOCKED, v2 READY, review/publish pending); dataset `claim_intake_triage_demo_01`
 exists (v3, 8 records); `claim_intake_triage_demo` (v1) created from the UI for the live flow.
-**Before the demo:** keep the `claim_intake_triage` prompt unregistered, warm up. **Next work:** roadmap R13 (portability ports, `docs/portability.md`) before R1a–R14.
+**Before the demo:** keep the `claim_intake_triage` prompt unregistered, warm up. R13 steps 1-5 + R14
+are merged to `main` (#10); **apply migration 0008 to dev before the dev deploy** (`lighthouse
+--profile databricks platform db upgrade --prefix dev_<you>_`, or notebook 02 *Apply pending
+migrations*): platform writers skip every record while the schema is behind head. Next: R1a–R12
+or R13 step 6.
 The repository is **public**; merges to `main` use the admin bypass only with the user's explicit
 OK each time.
 
@@ -78,7 +82,7 @@ disabling the branch endpoint; chat history in SQLite mode is lost on app restar
 Quick re-entry commands:
 ```bash
 docker compose up -d && python scripts/seed_ui_demo.py        # local stack + UI demo state
-python -m pytest -q                                            # 359 tests, offline
+python -m pytest -q                                            # 375 tests, offline
 lighthouse prompt list --prompt-name claim_intake_triage
 export DATABRICKS_CONFIG_PROFILE=lighthouse                    # Databricks CLI profile
 ```
@@ -99,7 +103,7 @@ vendor (AWS, Snowflake; MLflow unchanged) stays an adapter job. The coupling map
 
 | # | Item | Gap today | Target | Status |
 |---|---|---|---|---|
-| **R13** | **Portability ports (do first)** | Platform layer written against Databricks: Delta SQL dialect, `system.ai_gateway.usage`, Delta time travel for dataset versions, managed MCP tools, Lakebase/SDK auth (~1/3 of the code; map in `docs/portability.md` v1.0.0) | 15 ports (ModelGateway, UsageTagging, UsageSource, PlatformStore, DatasetStore, PromptRegistry, TraceStore, ToolProvider, VectorIndex, TextToSQL, SessionStore, Identity, Hosting, Dashboards, HumanReview) with Databricks as one implementation chosen by profile; order: DatasetStore (own snapshots) → UsageSource → PlatformStore queries → ToolProvider registry → Identity → dialect-aware migrations | **next** (map + rules done 2026-11-30) |
+| **R13** | **Portability ports (do first)** | Platform layer written against Databricks: Delta SQL dialect, `system.ai_gateway.usage`, Delta time travel for dataset versions, managed MCP tools, Lakebase/SDK auth (~1/3 of the code; map in `docs/portability.md` v1.0.0) | 15 ports (ModelGateway, UsageTagging, UsageSource, PlatformStore, DatasetStore, PromptRegistry, TraceStore, ToolProvider, VectorIndex, TextToSQL, SessionStore, Identity, Hosting, Dashboards, HumanReview) with Databricks as one implementation chosen by profile; order: DatasetStore (own snapshots) → UsageSource → PlatformStore queries → ToolProvider registry → Identity → dialect-aware migrations | **steps 1-5 built 2026-11-30** (branch `feat/r13-r14-ports-pagination`, not merged; needs migration 0008 on dev before deploy); step 6 open |
 | R1 | Golden sets owned by developers | Golden set = git file, synced read-only to UC | `<use case>_golden` UC dataset, adopted once from the seed file, edited/versioned in the app; evals default to it and pin its version; file sync stops after adoption | **built 2026-11-29** (adopt per use case from the UI; approvals-on-golden rule is R5) |
 | R2 | Use cases created in the app | `config/evals/*.yaml` in git | Use case = versioned UC record (adapter, variables, output fields, gates, rubric, judges, scoring); create/edit/compare in the app; runs record the use case version (successor of `scorer_version`) | open |
 | R3 | Scorer library: common + own | Scorers only inside one spec | Admin-managed **common scorers** (e.g. json_object, non_decision_boundary, safety) merged by default into every use case; owners add gates, rubric criteria and judge guidelines; preview a scorer on a dataset before saving | open |
@@ -109,7 +113,7 @@ vendor (AWS, Snowflake; MLflow unchanged) stays an adapter job. The coupling map
 | R7 | Dataset tooling | JSONL paste/upload only | CSV/Excel import, generate cases from traces (production → golden), duplicate-content detection, dataset aliases (e.g. @golden, @regression) | open |
 | R8 | Scale and navigation | Fine for ~10 use cases | Use-case home pages (prompts, datasets, runs, owners in one place), search everywhere, pagination | open |
 | R9 | Platform plumbing | Specs/datasets per workspace prefix | Multi-team schemas, promotion dev → prod of use cases/datasets/prompts, audit log of all changes | open |
-| R14 | Pagination on every list | Tables render all rows (fine at demo size; slow and long as data grows) | One shared `Pagination` component (page size 10 default / 25 / 50 / 100, prev/next, "x-y of N"; filters reset to page 1) on: Prompt Registry list and versions, Evaluations runs, run results (cases), compare cases, use cases, datasets table, dataset records, dataset versions, dashboard calls and latency tables, eval jobs. Server-side `limit`/`offset` (or cursor) for runs, records, calls and versions; client-side for short lists. Rule in CLAUDE.md | open |
+| R14 | Pagination on every list | Tables render all rows (fine at demo size; slow and long as data grows) | One shared `Pagination` component (page size 10 default / 25 / 50 / 100, prev/next, "x-y of N"; filters reset to page 1) on: Prompt Registry list and versions, Evaluations runs, run results (cases), compare cases, use cases, datasets table, dataset records, dataset versions, dashboard calls and latency tables, eval jobs. Server-side `limit`/`offset` (or cursor) for runs, records, calls and versions; client-side for short lists. Rule in CLAUDE.md | **built 2026-11-30** (same branch; ADR-022). Records page in the browser (editing needs them all); eval jobs show at most 4 recent cards (no table) |
 | R1a | Auto-adopt on first evaluation | A run before adoption reads the seed file and leaves an un-adopted golden table (legacy-style history) | The first evaluation of a use case adopts its golden set as v1 first, so a new workspace's history starts clean at v1 by construction | open |
 | R1b | Seed-run equivalence | Runs made before adoption point at the seed file | Adoption records the seed file + version; runs on that seed show "equivalent to golden v1" | open (only matters for workspaces that ran before adoption) |
 | R10 | Environment seeding policy | One deployment path ships the synthetic samples everywhere | **dev:** optional synthetic starter bundle (one use case with spec, scorers, prompt v1, golden set) to learn the flow. **UAT / prod:** structures only (migrations, scorer library of common scorers), no synthetic data; the client's own artifacts arrive by promotion from dev (R9: export/import of use case + scorers + dataset + approved prompt, with versions and approvals) or are created there. Controlled by the profile (e.g. `platform.seed_samples: true` on dev only); deployment runbook updated per environment | open |
@@ -161,6 +165,28 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-11-30 (night: R13 ports 1-5, R14 pagination; branch `feat/r13-r14-ports-pagination`)
+- Unattended session while the user slept. Nothing merged, deployed, approved or started on
+  Databricks. Branch `chore/demo-fallback-ledger`: ledger tidy-up (+ fallback screenshots when the
+  workspace quota allowed). Branch `feat/r13-r14-ports-pagination` (rebased on it): 375 tests offline.
+- R13 step 3 PlatformStore: `platform/queries.py` (named queries) + `platform/dialect.py`
+  (databricks, postgres, snowflake; `platform.dialect`); `api/services.py`, `api/evaluations.py`,
+  `api/datasets.py`, dashboard window SQL now free of Databricks-only SQL.
+- R13 step 1 DatasetStore: Alembic **0008** `eval_dataset_snapshot`; each saved version writes its
+  records (best effort, SKIPPED until 0008); versions/compare by ref `v<n>` (own) or `d<n>` (Delta,
+  optional extra for older versions). `/api/datasets/{name}/diff` takes refs (bare ints = Delta).
+- R13 step 2 UsageSource (`platform.usage_source`: `databricks_system_table` | `none`): CLI
+  `platform usage sync`, verification and notebooks 04/05 use it.
+- R13 step 4 ToolProvider (`platform.tool_provider`: `databricks_managed_mcp` | `mcp_servers` +
+  URLs); step 5 Identity (`platform.identity`: `databricks_apps` | `oidc_header` | `none`).
+- R14: shared `Pagination` (10/25/50/100, prev/next, x-y of N) on 15 lists; server paging for
+  evaluation runs (`/api/evals/runs?limit&offset&filters` -> total + facets) and drill-down calls
+  (`/api/dashboard/calls`). Checked in headless Chrome against a fake backend (37 runs: 1-10 of 37,
+  page 2, size 25, BLOCKED filter 1-12 of 12; calls 1-10 of 32).
+- Docs: portability map 1.1.0, ADR-021 addendum, ADR-022, KPIs, CLAUDE.md rules.
+- Found: the Free Edition workspace hit its **daily compute limit** around 01:00 IST on 2026-11-30
+  ("hit your free daily limit"); warehouse queries failed until the reset. Watch usage on demo day.
 
 ### 2026-11-29 (demo UI: Prompt Registry, Evaluations, Playground, Dashboard; ADR-020)
 - Branch `feat/ui-registry-evals-dashboard` (not committed yet). Sidebar: Playground, Claims

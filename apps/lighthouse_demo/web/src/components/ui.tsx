@@ -1,6 +1,6 @@
 // Small shared pieces for the registry, evaluations and dashboard pages.
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Copy, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, X } from "lucide-react";
 
 export function Tabs<T extends string>({ tabs, value, onChange }: {
   tabs: { id: T; label: ReactNode }[]; value: T; onChange: (t: T) => void;
@@ -151,3 +151,53 @@ export const btn = {
   secondary: "inline-flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm hover:bg-sunken disabled:opacity-40",
   link: "text-accent hover:underline",
 };
+
+// ------------------------------------------------------------ pagination (one control for every list)
+export const PAGE_SIZES = [10, 25, 50, 100] as const;
+
+/** Page-size dropdown (10 default / 25 / 50 / 100), previous / next and "x-y of N". Filters and
+ *  search apply before paging; callers reset to page 1 when they change (usePagination does). */
+export function Pagination({ total, page, size, onPage, onSize, className = "" }: {
+  total: number; page: number; size: number; onPage: (p: number) => void; onSize: (s: number) => void; className?: string;
+}) {
+  const pages = Math.max(1, Math.ceil(total / size));
+  const from = total === 0 ? 0 : (page - 1) * size + 1;
+  const to = Math.min(total, page * size);
+  return (
+    <div className={`flex flex-wrap items-center justify-end gap-3 px-3 py-2 text-xs text-muted border-t border-line ${className}`} data-testid="pagination">
+      <label className="inline-flex items-center gap-1.5">Rows per page
+        <select value={size} onChange={(e) => onSize(Number(e.target.value))} aria-label="Rows per page"
+                className="rounded-md border border-line bg-bg px-1.5 py-0.5 text-xs text-ink">
+          {PAGE_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
+      </label>
+      <span className="tabular-nums">{from}-{to} of {total}</span>
+      <span className="inline-flex gap-1">
+        <button onClick={() => onPage(page - 1)} disabled={page <= 1} aria-label="Previous page"
+                className="p-1 rounded-md border border-line hover:bg-sunken disabled:opacity-40"><ChevronLeft size={14} /></button>
+        <button onClick={() => onPage(page + 1)} disabled={page >= pages} aria-label="Next page"
+                className="p-1 rounded-md border border-line hover:bg-sunken disabled:opacity-40"><ChevronRight size={14} /></button>
+      </span>
+    </div>
+  );
+}
+
+/** Page state for a list; returns to page 1 whenever one of resetOn changes (search, filters). */
+export function usePageState(resetOn: unknown[] = [], initialSize = 10) {
+  const [page, setPage] = useState(1);
+  const [size, setSizeState] = useState(initialSize);
+  const key = JSON.stringify(resetOn);
+  useEffect(() => { setPage(1); }, [key]);
+  const setSize = (s: number) => { setSizeState(s); setPage(1); };
+  return { page, size, setPage, setSize, offset: (page - 1) * size };
+}
+
+/** Client-side paging for short lists (already filtered): the visible slice plus its control. */
+export function usePagination<T>(items: T[], resetOn: unknown[] = []) {
+  const state = usePageState(resetOn);
+  const pages = Math.max(1, Math.ceil(items.length / state.size));
+  const page = Math.min(state.page, pages);           // the list shrank under the current page
+  const visible = items.slice((page - 1) * state.size, page * state.size);
+  const control = <Pagination total={items.length} page={page} size={state.size} onPage={state.setPage} onSize={state.setSize} />;
+  return { visible, control, ...state, page };
+}

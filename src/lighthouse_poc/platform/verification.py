@@ -27,7 +27,7 @@ from .migrations import SchemaMigrator
 from .model_catalog import ModelCatalogSync, ModelEntry, load_model_catalog
 from .naming import TABLE_SCHEMAS, PlatformNames
 from .observability import EventWriter, ModelInvocation, VectorQuery, new_event_id
-from .gateway_usage import GatewayUsageSync
+from .usage_source import usage_source_for
 from .pricing import RateCardSync, load_rate_card
 from .runtime import catalog_chat_client, catalog_embedding_client
 
@@ -264,7 +264,8 @@ class SetupVerifier:
 
     def step_dashboard(self) -> tuple[str, str]:
         obs = f"{self._names.catalog}.{self._names.observability}"
-        GatewayUsageSync(self._names, self._logger).sync(self._engine)   # views read the copy
+        source = usage_source_for(self._profile, self._names, self._logger)
+        source.sync(self._engine)                                         # views read the copy
         today = self._query(
             f"SELECT coalesce(sum(calls), 0), coalesce(sum(gateway_confirmed), 0) FROM {obs}.v_model_usage_daily "
             f"WHERE use_case_id = :use_case AND event_date = current_date()", {"use_case": PROBE_USE_CASE})[0]
@@ -272,4 +273,4 @@ class SetupVerifier:
             return "FAIL", "v_model_usage_daily has no events for today's probes"
         lag = "" if today[1] else " (gateway usage rows arrive later: system tables lag; re-run step 8)"
         return ("PASS" if today[1] else "WARN",
-                f"{today[0]} events today, {today[1]} matched in system.ai_gateway.usage{lag}")
+                f"{today[0]} events today, {today[1]} matched in {source.label}{lag}")

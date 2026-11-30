@@ -566,15 +566,15 @@ def cmd_platform_models(ctx: Context, args) -> int:
 
 
 def cmd_platform_usage(ctx: Context, args) -> int:
-    from .platform.gateway_usage import GatewayUsageSync
+    from .platform.usage_source import usage_source_for
     names = _platform(ctx, args)
+    source = usage_source_for(ctx.profile, names, ctx.logger, lookback_hours=args.lookback_hours)
     engine = _engine(ctx, args, names)
     try:
-        inserted = GatewayUsageSync(names, ctx.logger, lookback_hours=args.lookback_hours).sync(engine)
+        result = source.sync(engine)          # UsageSource port (R13): the profile picks the gateway log
     finally:
         engine.dispose()
-    print(f"Synced system.ai_gateway.usage -> {names.catalog}.{names.observability}.gateway_usage: "
-          f"{inserted} new rows (lookback {args.lookback_hours} h)", file=ctx.out)
+    print(f"{'Synced ' if result.status == 'synced' else ''}{result.detail}", file=ctx.out)
     return 0
 
 
@@ -762,7 +762,7 @@ def build_parser() -> argparse.ArgumentParser:
     usage = platform_commands.add_parser("usage", help="Gateway usage copy for the dashboard")
     usage_commands = usage.add_subparsers(dest="usage_command", required=True, metavar="action")
     usage_sync = usage_commands.add_parser(
-        "sync", help="Copy new system.ai_gateway.usage rows into <obs>.gateway_usage")
+        "sync", help="Copy new gateway usage rows (platform.usage_source; Databricks: system.ai_gateway.usage) into <obs>.gateway_usage")
     usage_sync.add_argument("--lookback-hours", type=int, default=48,
                             help="Re-scan this many hours before the newest copied row (default 48)")
     usage_sync.set_defaults(handler=cmd_platform_usage)

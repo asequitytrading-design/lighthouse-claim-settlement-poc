@@ -223,8 +223,17 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return {"calls": services.usage_recent(limit)}
 
     @app.get("/api/evals/runs")
-    def eval_runs(limit: int = 20):
-        return {"runs": services.eval_runs(limit)}
+    def eval_runs(limit: int = 20, offset: int | None = None, prompt: list[str] = Query(default=[]),
+                  version: list[str] = Query(default=[]), model: list[str] = Query(default=[]),
+                  verdict: list[str] = Query(default=[])):
+        """Without offset: the latest runs (legacy list). With offset: one page of the runs table,
+        filters applied before paging, plus total and filter facets (R14)."""
+        if offset is None and not (prompt or version or model or verdict):
+            return {"runs": services.eval_runs(limit)}
+        try:
+            return services.eval_runs_page(limit, offset or 0, prompt, version, model, verdict)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     @app.get("/api/evals/runs/{run_id}")
     def eval_run(run_id: str):
@@ -255,13 +264,27 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
+    @app.get("/api/dashboard/calls")
+    def dashboard_calls(days: int | None = 7, start: str | None = None, end: str | None = None,
+                        limit: int = 10, offset: int = 0,
+                        model_key: list[str] = Query(default=[]), use_case_id: list[str] = Query(default=[]),
+                        activity: list[str] = Query(default=[]), purpose: list[str] = Query(default=[]),
+                        status: list[str] = Query(default=[])):
+        filters = {"model_key": model_key, "use_case_id": use_case_id, "activity": activity,
+                   "purpose": purpose, "status": status}
+        try:
+            return services.dashboard_calls(days, start, end, filters, limit, offset)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    from .identity import identity_for
+    identity = identity_for(services.profile)
+
     def _user(request: Request):
-        """Who pressed the button: Databricks Apps forwards the signed-in user; locally the
-        login name. Recorded as recorded_by next to the reviewer the form names."""
-        forwarded = request.headers.get("x-forwarded-email") or request.headers.get("x-forwarded-preferred-username")
-        if forwarded:
-            return lambda: forwarded
-        return None
+        """Who pressed the button (Identity port, R13): the host's signed-in user (Databricks Apps
+        by default; platform.identity), else None = the login name. Recorded as recorded_by next
+        to the reviewer the form names."""
+        return identity.as_callable(request.headers)
 
     def _registry_call(fn):
         try:
@@ -435,7 +458,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return {"versions": _registry_call(lambda: services.datasets_service.versions(name))}
 
     @app.get("/api/datasets/{name}/diff")
-    def dataset_diff(name: str, from_version: int = Query(alias="from"), to_version: int = Query(alias="to")):
+    def dataset_diff(name: str, from_version: str = Query(alias="from"), to_version: str = Query(alias="to")):
+        """from/to: version refs from /versions (v<n> own snapshot, d<n> or a bare integer = Delta version)."""
         return _registry_call(lambda: services.datasets_service.diff(name, from_version, to_version))
 
     @app.post("/api/usecases/{name}/golden/adopt")

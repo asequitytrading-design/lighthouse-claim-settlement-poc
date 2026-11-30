@@ -592,3 +592,35 @@ time travel). Roadmap R13 does the work first, in the order listed in the map.
 **Consequences.** A migration becomes new port implementations plus data movement, estimated in
 weeks rather than a rewrite. Slightly more indirection in platform code; vendor conveniences stay
 optional and capability-checked.
+
+**Addendum (2026-11-30, R13 steps 1-5).** Five ports now exist, each chosen in the profile's
+`platform` section (no vendor branches in code): `dialect` (PlatformStore: named queries in
+`platform/queries.py`, vendor SQL in `platform/dialect.py`), dataset versions in our own
+`eval_dataset_snapshot` table (Alembic 0008; Delta time travel only as an optional extra for older
+versions, version refs `v<n>` / `d<n>`), `usage_source` (gateway call log into `gateway_usage`),
+`tool_provider` (+ `mcp_servers`) for the agent's MCP servers, and `identity` (+ `identity_header`)
+for who pressed a button. Defaults reproduce today's Databricks behaviour exactly. Snapshot writes
+are best effort: until 0008 is applied they are SKIPPED and dataset saves still succeed. Note that
+the platform writers skip all records while the schema is behind head, so 0008 must be applied
+with (or before) deploying this change. Dialect-aware migrations (step 6) wait for the first
+non-Databricks target.
+
+## ADR-022: One pagination contract for every list (2026-11-30)
+
+**Context.** Lists in the demo app rendered every row. Fine at demo size, slow and long as runs,
+calls, records and versions grow (roadmap R14; CLAUDE.md UI-list rule).
+
+**Decision.** One shared control (`Pagination` in `web/src/components/ui.tsx`): page size 10
+(default), 25, 50, 100; previous/next; "x-y of N". Search and filters apply before paging and reset
+to page 1 (`usePageState(resetOn)`). Lists that can grow without bound page on the server:
+`GET /api/evals/runs?limit&offset&prompt&version&model&verdict` returns `{runs, total, limit, offset,
+facets}` (facets give the filter choices over all runs; without `offset` and filters the endpoint
+keeps its earlier plain list), and `GET /api/dashboard/calls?limit&offset&<filters>` pages the
+drill-down's individual calls from the cached window. Short lists (prompts, versions, use cases,
+datasets, dataset versions, per-run cases, compare cases, latency table, rate card) page in the
+browser with `usePagination`. Dataset records stay loaded in full because editing, copying and the
+consistency checks need every record; the table pages them in the browser.
+
+**Consequences.** Every new list uses the same control and contract. Server paging uses
+`LIMIT/OFFSET` through the dialect; a cursor can replace it if offsets become slow. Records move to
+server paging once records are read from our own tables rather than the MLflow dataset API.

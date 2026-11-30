@@ -584,7 +584,7 @@ def test_create_dataset_validates_inputs_and_lists_by_use_case(tmp_path):
     assert [r["case_id"] for r in records] == ["D0", "D1", "D0"]
     listing = client.get("/api/datasets").json()["datasets"]
     assert {d["name"] for d in listing if d["source"] == "golden_set"} >= {"golden:claim_intake_triage"}
-    assert any("information_schema.tables" in q and "claim_intake_triage\\_%" in q for q in seen)
+    assert any("information_schema.tables" in q and "'claim\\\\_intake\\\\_triage\\\\_%'" in q for q in seen)   # underscores literal
     inserts = [w for w in services.writes if "eval_dataset_change" in w]
     assert len(inserts) == 2 and "'Created'" in inserts[0] and "'Added 1 records'" in inserts[1]
 

@@ -13,7 +13,7 @@ from ...config import Profile, require
 from ...exceptions import ConfigurationError
 from ..core.tools import Tool
 from ..tools.databricks_tools import ClaimCaseTool, GuidanceSearchTool, PortfolioTool
-from ..tools.mcp_client import McpHttpClient, genie_path, uc_functions_path, vector_search_path
+from ..tools.providers import DatabricksManagedMcp, tool_provider_for
 
 
 def _answerer(profile: Profile, logger: logging.Logger):
@@ -42,29 +42,39 @@ def build_tools(profile: Profile, logger: logging.Logger, auth: Any = None, embe
     if embedder is None:
         from ...gateway import build_embedding_model
         embedder = build_embedding_model(profile, platform.embedding_model, logger)
+    # ToolProvider port (R13): the profile decides which MCP servers answer each tool
+    provider_key = (platform.tool_provider or DatabricksManagedMcp.key).lower()
     space_id = platform.genie_space_id
     if not portfolio:
         space_id = None
-    elif not space_id:
+    elif not space_id and provider_key == DatabricksManagedMcp.key:
         if workspace is None:
             from databricks.sdk import WorkspaceClient
             workspace = WorkspaceClient()
         space_id = GenieSpaces(workspace, logger).find(space_title(names))
-    tools: dict[str, Tool] = {
-        "get_claim_case": ClaimCaseTool(McpHttpClient(
-            host, uc_functions_path(names.catalog, names.claims), auth, logger, http=http)),
-        "search_guidance": GuidanceSearchTool(McpHttpClient(
-            host, vector_search_path(names.catalog, names.knowledge), auth, logger, http=http), embedder,
+    provider = tool_provider_for(profile, names, host, space_id)
+    tools: dict[str, Tool] = {}
+    claims = provider.endpoint("get_claim_case")
+    if claims:
+        tools["get_claim_case"] = ClaimCaseTool(claims.client(auth, logger, http=http))
+    guidance = provider.endpoint("search_guidance")
+    if guidance:
+        tools["search_guidance"] = GuidanceSearchTool(
+            guidance.client(auth, logger, http=http), embedder,
             answerer=(answerer if answerer is not None else _answerer(profile, logger)) if grounding else None,
             cache=cache, cache_threshold=cache_threshold,
             # grounded and ungrounded results differ: separate cache namespaces
             cache_namespace=f"guidance:{names.vector_index}:{platform.embedding_model}:"
-                            f"{'grounded' if grounding else 'raw'}"),
-    }
-    if space_id:
-        tools["ask_portfolio"] = PortfolioTool(McpHttpClient(
-            host, genie_path(space_id), auth, logger, timeout_seconds=90, http=http))
+                            f"{'grounded' if grounding else 'raw'}")
+    sql = provider.endpoint("ask_portfolio") if portfolio else None
+    if sql:
+        tools["ask_portfolio"] = PortfolioTool(sql.client(auth, logger, http=http))
     elif portfolio:
-        logger.warning("portfolio_tool_unavailable", extra={
-            "reason": f"no Genie space '{space_title(names)}': run lighthouse platform genie ensure"})
+        reason = (f"no Genie space '{space_title(names)}': run lighthouse platform genie ensure"
+                  if provider.key == DatabricksManagedMcp.key else f"no ask_portfolio server in {provider.key}")
+        logger.warning("portfolio_tool_unavailable", extra={"reason": reason})
+    missing = [t for t in ("get_claim_case", "search_guidance") if t not in tools]
+    if missing:
+        logger.warning("agent_tools_skipped", extra={"tools": missing, "provider": provider.key,
+                                                     "reason": "SKIPPED: no MCP server configured for these tools"})
     return tools

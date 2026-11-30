@@ -3,7 +3,7 @@ import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, DashWindow, errorText, Filters, fmt } from "../api";
 import Page, { Card } from "./Page";
-import { Chip, Empty, MultiSelect, Tabs } from "./ui";
+import { Chip, Empty, MultiSelect, Pagination, Tabs, usePageState, usePagination } from "./ui";
 
 // The Lakeview observability dashboard (platform/dashboard.py) in the app: same call-grain
 // dataset, same filters, click a bar or legend entry to filter every chart on the page.
@@ -94,7 +94,7 @@ export default function Dashboard() {
         ))}
       </div>
       {data && page === "overview" && <Overview data={data} add={add} />}
-      {data && page === "drilldown" && <Drilldown data={data} add={add} />}
+      {data && page === "drilldown" && <Drilldown data={data} add={add} window={window} filters={filters} />}
     </Page>
   );
 }
@@ -163,10 +163,10 @@ function Overview({ data, add }: { data: any; add: (dim: string, v: any) => void
         <ChartCard title="Cost per day by model (USD)"><Lines rows={data.cost_daily} x="day" series={data.models} onSeries={model} format={(v) => fmt.usd(v)} /></ChartCard>
       </div>
       <div className="grid md:grid-cols-2 gap-4 mt-4">
-        <Table title="Latency percentiles (ms, filtered window)" rows={data.latency} onRow={(r) => model(r.model_key)}
+        <Table title="Latency percentiles (ms, filtered window)" rows={data.latency} onRow={(r) => model(r.model_key)} paged
                cols={[["model_key", "Model"], ["use_case_id", "Use case"], ["activity", "Activity"], ["purpose", "Purpose"], ["calls", "Calls", fmt.int],
                       ["latency_p50_ms", "p50", fmt.ms], ["latency_p95_ms", "p95", fmt.ms], ["latency_p99_ms", "p99", fmt.ms], ["latency_max_ms", "max", fmt.ms]]} />
-        <Table title="Rate card (USD per 1M tokens, illustrative)" rows={data.rate_card ?? []}
+        <Table title="Rate card (USD per 1M tokens, illustrative)" rows={data.rate_card ?? []} paged
                cols={[["model_key", "Model"], ["effective_from", "From", fmt.when], ["effective_to", "To", fmt.when],
                       ["input_usd_per_1m_tokens", "Input"], ["output_usd_per_1m_tokens", "Output"], ["price_source", "Source"]]} />
       </div>
@@ -174,7 +174,7 @@ function Overview({ data, add }: { data: any; add: (dim: string, v: any) => void
   );
 }
 
-function Drilldown({ data, add }: { data: any; add: (dim: string, v: any) => void }) {
+function Drilldown({ data, add, window, filters }: { data: any; add: (dim: string, v: any) => void; window: DashWindow; filters: Filters }) {
   if (!data.calls_total) return <Card className="mt-4"><Empty>No calls for this model and filters in the window.</Empty></Card>;
   return (
     <>
@@ -188,7 +188,7 @@ function Drilldown({ data, add }: { data: any; add: (dim: string, v: any) => voi
         <ChartCard title="Max latency per hour (ms)"><Lines rows={data.latency_hourly} x="hour" series={data.hour_models} onSeries={(s) => add("model_key", s)} /></ChartCard>
       </div>
       <div className="mt-4">
-        <Table title={`Calls (newest first; ${fmt.int(Math.min(data.calls.length, data.calls_total))} of ${fmt.int(data.calls_total)} shown; no prompt or response text)`} rows={data.calls} small
+        <CallsTable window={window} filters={filters} total={data.calls_total}
                cols={[["event_time", "Time", fmt.when], ["model_key", "Model"], ["use_case_id", "Use case"], ["activity", "Activity"], ["purpose", "Purpose"],
                       ["status", "Status"], ["status_code", "Code"], ["error_category", "Error"], ["latency_ms", "Latency", fmt.ms], ["input_tokens", "In", fmt.int],
                       ["output_tokens", "Out", fmt.int], ["total_cost_usd", "Cost", fmt.usd], ["prompt_version", "Prompt v"], ["case_id", "Case"],
@@ -198,7 +198,25 @@ function Drilldown({ data, add }: { data: any; add: (dim: string, v: any) => voi
   );
 }
 
-function Table({ title, rows, cols, onRow, small }: { title: string; rows: any[]; cols: [string, string, ((v: any) => any)?][]; onRow?: (r: any) => void; small?: boolean }) {
+type Cols = [string, string, ((v: any) => any)?][];
+
+// The drill-down's individual calls, paged on the server (R14): filters apply before paging.
+function CallsTable({ window, filters, total, cols }: { window: DashWindow; filters: Filters; total: number; cols: Cols }) {
+  const paging = usePageState([window, filters]);
+  const [page, setPage] = useState<{ calls: any[]; total: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.dashboardCalls(window, filters, paging.size, paging.offset)
+      .then((r) => { if (live) setPage(r); }).catch(() => { if (live) setPage({ calls: [], total: 0 }); });
+    return () => { live = false; };
+  }, [JSON.stringify(window), JSON.stringify(filters), paging.page, paging.size]);
+  return <Table title="Calls (newest first; no prompt or response text)" rows={page?.calls ?? []} small cols={cols}
+                footer={<Pagination total={page?.total ?? total} page={paging.page} size={paging.size} onPage={paging.setPage} onSize={paging.setSize} />} />;
+}
+
+function Table({ title, rows, cols, onRow, small, footer, paged = false }: { title: string; rows: any[]; cols: Cols; onRow?: (r: any) => void; small?: boolean; footer?: ReactNode; paged?: boolean }) {
+  const local = usePagination(rows, [rows.length]);        // short lists page in the browser
+  const shown = paged ? local.visible : rows;
   return (
     <Card className="overflow-hidden">
       <div className="px-4 py-3 text-sm font-medium border-b border-line">{title}</div>
@@ -206,7 +224,7 @@ function Table({ title, rows, cols, onRow, small }: { title: string; rows: any[]
         <table className={`w-full ${small ? "text-xs" : "text-sm"}`}>
           <thead className="text-xs text-muted sticky top-0 bg-panel"><tr>{cols.map(([, h]) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
           <tbody>
-            {rows.map((r, i) => (
+            {shown.map((r, i) => (
               <tr key={i} onClick={() => onRow?.(r)} className={`border-t border-line ${onRow ? "cursor-pointer hover:bg-sunken" : ""}`}>
                 {cols.map(([c, , f]) => <td key={c} className={`px-3 py-1.5 whitespace-nowrap ${c === "status" ? (r[c] === "ok" ? "text-ok" : "text-bad") : ""}`}>{f ? f(r[c]) : r[c] ?? "–"}</td>)}
               </tr>
@@ -215,6 +233,7 @@ function Table({ title, rows, cols, onRow, small }: { title: string; rows: any[]
           </tbody>
         </table>
       </div>
+      {footer ?? (paged ? local.control : null)}
     </Card>
   );
 }

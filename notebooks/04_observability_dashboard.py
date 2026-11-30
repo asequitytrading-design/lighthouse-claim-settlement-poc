@@ -157,12 +157,12 @@ else:
 from lighthouse_poc.platform.model_catalog import ModelCatalogSync, load_model_catalog
 from lighthouse_poc.platform.pricing import RateCardSync, load_rate_card
 
-from lighthouse_poc.platform.gateway_usage import GatewayUsageSync
+from lighthouse_poc.platform.usage_source import usage_source_for
 
 models = load_model_catalog()
 prices = load_rate_card(models=models)
 # refresh the local copy of system.ai_gateway.usage the views read (revision 0004)
-print("gateway usage rows copied:", GatewayUsageSync(names, logger).sync(engine))
+print("gateway usage:", usage_source_for(profile, names, logger).sync(engine).detail)   # UsageSource port
 ModelCatalogSync(names, logger).sync(engine, models)
 changed = RateCardSync(names, logger).sync(engine, prices)
 print(f"{len(prices)} rates in the YAML, {changed} rows changed in {MKT}.model_price")

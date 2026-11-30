@@ -31,7 +31,11 @@ CACHED_DAYS = 90      # the API caches one 90-day window and cuts shorter window
 TABLE_ROWS = 200
 
 
-def calls_sql(view: str, days: int | None = None, start: date | None = None, end: date | None = None) -> str:
+def calls_sql(view: str, days: int | None = None, start: date | None = None, end: date | None = None,
+              dialect=None) -> str:
+    """The call-grain window query; time arithmetic comes from the PlatformStore dialect (R13)."""
+    from ..platform.dialect import DatabricksDialect
+    dialect = dialect or DatabricksDialect()
     if start or end:
         clauses = []
         if start:
@@ -40,9 +44,9 @@ def calls_sql(view: str, days: int | None = None, start: date | None = None, end
             clauses.append(f"event_date <= DATE'{end.isoformat()}'")
         where = " AND ".join(clauses)
     else:
-        where = f"event_time >= current_timestamp() - INTERVAL {int(days or 7)} DAYS"
+        where = dialect.since("event_time", int(days or 7), "DAYS")
     return (f"SELECT {', '.join(CALL_COLUMNS)} FROM {view} WHERE {where} "
-            f"ORDER BY event_time DESC LIMIT {MAX_ROWS}")
+            f"ORDER BY event_time DESC {dialect.page(MAX_ROWS)}")
 
 
 def _as_datetime(value: Any) -> datetime | None:
@@ -200,6 +204,19 @@ def overview(rows: list[dict]) -> dict:
             "latency": latency_table(rows)}
 
 
+CALL_TABLE_COLUMNS = ("event_time", "model_key", "use_case_id", "activity", "purpose", "status", "status_code",
+                      "error_category", "latency_ms", "input_tokens", "output_tokens", "total_cost_usd",
+                      "prompt_version", "case_id", "run_id", "gateway_confirmed", "app_recorded")
+
+
+def calls_page(rows: list[dict], limit: int = 10, offset: int = 0) -> dict:
+    """One page of the individual calls (newest first) for the drill-down table (R14)."""
+    limit = max(1, min(int(limit), 500))
+    offset = max(0, int(offset))
+    page = [{c: r.get(c) for c in CALL_TABLE_COLUMNS} for r in rows[offset:offset + limit]]
+    return {"calls": page, "total": len(rows), "limit": limit, "offset": offset}
+
+
 def drilldown(rows: list[dict]) -> dict:
     for r in rows:
         r.setdefault("_hour", _hour(r))
@@ -214,11 +231,7 @@ def drilldown(rows: list[dict]) -> dict:
                                       "_hour", "model_key", "tokens")
     latency_hour, _ = _pivot(_group(rows, ("_hour", "model_key"), {"max": ("max", "latency_ms")}),
                              "_hour", "model_key", "max")
-    table = [{c: r.get(c) for c in ("event_time", "model_key", "use_case_id", "activity", "purpose", "status",
-                                    "status_code", "error_category", "latency_ms", "input_tokens",
-                                    "output_tokens", "total_cost_usd", "prompt_version", "case_id",
-                                    "run_id", "gateway_confirmed", "app_recorded")}
-             for r in rows[:TABLE_ROWS]]
+    table = calls_page(rows, TABLE_ROWS)["calls"]   # first page; the table pages via /api/dashboard/calls
     return {"kpis": kpis(rows),
             "cost_by_purpose": cost_purpose, "purpose_models": purpose_models,
             "calls_by_use_case": use_case, "activities": activities,
