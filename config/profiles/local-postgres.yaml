@@ -1,0 +1,21 @@
+# Local profile + the AI Marketplace platform tables on local Postgres (R13 step 6, ADR-021).
+# Same models, gateway (Kong) and MLflow as `local`; the platform store (migrations, usage
+# events, evaluation records, model catalog, rate card, app settings, dataset versions) is the
+# `lighthouse` database in the demo-pg container: docker compose up -d demo-pg, then once
+#   docker compose exec demo-pg psql -U lighthouse -d lighthouse_demo -c "CREATE DATABASE lighthouse"
+#   lighthouse --profile local-postgres platform db upgrade
+# Local only: the password is the compose default, never a shared credential.
+extends: local
+
+platform:
+  catalog: lighthouse                    # = the Postgres database (catalog.schema.table resolves there)
+  schema_prefix: ${LIGHTHOUSE_PLATFORM_PREFIX:-}
+  database_url: ${LIGHTHOUSE_PLATFORM_DB_URL:-postgresql+psycopg://lighthouse:lighthouse-local-only@127.0.0.1:5434/lighthouse}
+  use_case: ${LIGHTHOUSE_USE_CASE:-claim_settlement_assistant}
+  environment: local
+  # Vendor ports (R13): the non-Databricks implementations
+  dialect: postgres                      # PlatformStore: migrations + queries + writers
+  usage_source: none                     # no gateway system table (Kong logs: a future UsageSource)
+  tool_provider: mcp_servers             # agent tools from MCP servers listed here
+  mcp_servers: {}
+  identity: none

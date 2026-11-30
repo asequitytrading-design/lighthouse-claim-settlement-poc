@@ -20,7 +20,7 @@ Downgrade restores the views on the system table (0001/0003 definitions) and dro
 import importlib.util
 from pathlib import Path
 
-from lighthouse_poc.platform.migrations import column_exists, run_sql
+from lighthouse_poc.platform.migrations import column_exists, per_dialect, run_sql
 
 revision = "0004_gateway_usage_copy"
 down_revision = "0003_model_cost"
@@ -82,7 +82,9 @@ def upgrade() -> None:
         ) CLUSTER BY (event_time)
         COMMENT 'Incremental copy of system.ai_gateway.usage with Lighthouse request tags as columns'
         {DELTA}""",
-        GATEWAY_COPY_MERGE,                              # data migration: initial backfill
+        per_dialect(databricks=GATEWAY_COPY_MERGE,       # data migration: initial backfill
+                    postgres=None, reason="no gateway system table: the UsageSource port fills "
+                                          "gateway_usage (platform.usage_source)"),
         """CREATE OR REPLACE VIEW {obs}.v_gateway_usage
         COMMENT 'Gateway requests (local copy of system.ai_gateway.usage) with Lighthouse tags' AS
         SELECT gateway_request_id, event_time, event_date, event_id, use_case_id, purpose,
@@ -169,7 +171,8 @@ def _previous_revision(module_file: str):
 
 def downgrade() -> None:
     # 1. the 0001 view on the system table (columns the 0003 views use)
-    run_sql("""CREATE OR REPLACE VIEW {obs}.v_gateway_usage
+    run_sql(per_dialect(postgres=_previous_revision("0001_platform_baseline").V_GATEWAY_USAGE_EMPTY_PG,
+                        databricks="""CREATE OR REPLACE VIEW {obs}.v_gateway_usage
         COMMENT 'system.ai_gateway.usage with Lighthouse request tags as columns' AS
         SELECT request_id AS gateway_request_id, event_time, CAST(event_time AS DATE) AS event_date,
                request_tags['lh_event_id'] AS event_id,
@@ -179,7 +182,7 @@ def downgrade() -> None:
                coalesce(service_name, destination_name) AS model_service, destination_model,
                api_type, requester, status_code, latency_ms, time_to_first_byte_ms,
                input_tokens, output_tokens, total_tokens
-        FROM system.ai_gateway.usage""")
+        FROM system.ai_gateway.usage"""))
     # 2. the 0003 cost views (its upgrade is re-runnable: CREATE IF NOT EXISTS / OR REPLACE)
     _previous_revision("0003_model_cost").upgrade()
     # 3. drop what 0004 added

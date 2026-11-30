@@ -67,6 +67,24 @@ Each run logs its manifest as MLflow params (profile, gateway, model alias, rout
 prompt, dataset, scorer, Git commit) and tags `lighthouse.served_models` with the
 physical models the gateway actually used.
 
+## Platform tables on local Postgres (optional)
+
+The `local-postgres` profile is `local` plus the AI Marketplace platform store on the `demo-pg`
+container (R13 step 6, `docs/portability.md`): migrations, usage events, evaluation records, model
+catalog, rate card, app settings and dataset snapshots in Postgres instead of Databricks.
+
+```bash
+docker compose up -d demo-pg
+docker compose exec demo-pg psql -U lighthouse -d lighthouse_demo -c "CREATE DATABASE lighthouse"   # once
+lighthouse --profile local-postgres platform db upgrade
+lighthouse --profile local-postgres platform models sync
+LIGHTHOUSE_TEST_PG_URL=postgresql+psycopg://lighthouse:lighthouse-local-only@127.0.0.1:5434/lighthouse \
+  pytest tests/test_postgres_platform.py
+```
+
+The database name must equal `platform.catalog` (`lighthouse`). Knowledge search, Genie and the
+dataset pages of the demo app stay Databricks features for now (see the portability map).
+
 ## MLflow artifact storage
 
 The MLflow server proxies artifacts (`--artifacts-destination /mlflow-artifacts`), so

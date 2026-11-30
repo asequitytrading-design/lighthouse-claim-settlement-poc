@@ -15,7 +15,8 @@ rows identical to the generator: re-running updates changed rows and removes ext
 Column comments describe the data for Genie.
 """
 from lighthouse_poc.agents.claims_copilot.synthetic_claims import generate
-from lighthouse_poc.platform.migrations import run_sql
+from lighthouse_poc.platform.dialect import PostgresDialect
+from lighthouse_poc.platform.migrations import per_dialect, run_sql
 from lighthouse_poc.platform.sql import literal
 
 revision = "0005_claims_data"
@@ -31,8 +32,16 @@ CASE_COLUMNS = ["case_id", "product_line", "claim_status", "received_date", "las
 DOC_COLUMNS = ["case_id", "document_type", "doc_status", "received_date", "note"]
 
 
-def _values(rows, columns) -> str:
-    return ",\n  ".join("(" + ", ".join(literal(getattr(r, c)) for c in columns) + ")" for r in rows)
+def _values(rows, columns, quote=literal) -> str:
+    return ",\n  ".join("(" + ", ".join(quote(getattr(r, c)) for c in columns) + ")" for r in rows)
+
+
+def _replace_pg(table: str, rows, columns) -> list[str]:
+    """Postgres: same end state as the MERGE (rows identical to the generator), in the revision's
+    transaction (Postgres 16 MERGE has no WHEN NOT MATCHED BY SOURCE)."""
+    pg = PostgresDialect()
+    return [f"DELETE FROM {table}",
+            f"INSERT INTO {table} ({', '.join(columns)}) VALUES\n  {_values(rows, columns, pg.literal)}"]
 
 
 def _merge(table: str, rows, columns, keys) -> str:
@@ -68,6 +77,33 @@ RETURN coalesce(
   to_json(named_struct('error', 'case not found', 'case_id', get_claim_case.case_id)))"""
 
 
+# Postgres: the same tool as a SQL function (json instead of Spark structs); on AWS the MCP tool
+# backend calls it (docs/portability.md, platform services map).
+GET_CLAIM_CASE_PG = [
+    """CREATE OR REPLACE FUNCTION {clm}.get_claim_case(case_id TEXT) RETURNS TEXT
+LANGUAGE sql STABLE AS $fn$
+SELECT coalesce(
+  (SELECT CAST(json_build_object(
+      'case_id', c.case_id, 'product_line', c.product_line, 'claim_status', c.claim_status,
+      'received_date', CAST(c.received_date AS TEXT),
+      'last_update_date', CAST(c.last_update_date AS TEXT),
+      'region', c.region, 'channel', c.channel, 'assigned_team', c.assigned_team,
+      'case_summary', c.case_summary,
+      'documents', coalesce((SELECT json_agg(json_build_object(
+          'document_type', d.document_type, 'status', d.doc_status,
+          'received_date', CAST(d.received_date AS TEXT), 'note', d.note))
+          FROM {clm}.claim_document d WHERE d.case_id = c.case_id), CAST('[]' AS json)),
+      'synthetic', c.synthetic) AS TEXT)
+   FROM {clm}.claim_case c WHERE c.case_id = upper(trim(get_claim_case.case_id))),
+  CAST(json_build_object('error', 'case not found', 'case_id', get_claim_case.case_id) AS TEXT))
+$fn$""",
+    "COMMENT ON FUNCTION {clm}.get_claim_case(TEXT) IS 'Returns one synthetic claim case file as "
+    "JSON: product line, status, dates, a short case summary and every document with its status "
+    "(received, missing or conflicting). Administrative facts only: it never contains coverage, "
+    "eligibility, fraud or benefit decisions.'",
+]
+
+
 def upgrade() -> None:
     cases, docs = generate()
     run_sql(
@@ -94,9 +130,11 @@ def upgrade() -> None:
             received_date DATE COMMENT 'Date received; NULL when missing',
             note STRING COMMENT 'Short administrative note'
         ) COMMENT 'Documents of each synthetic claim and their status' {DELTA}""",
-        _merge("{clm}.claim_case", cases, CASE_COLUMNS, ["case_id"]),
-        _merge("{clm}.claim_document", docs, DOC_COLUMNS, ["case_id", "document_type"]),
-        GET_CLAIM_CASE,
+        per_dialect(databricks=_merge("{clm}.claim_case", cases, CASE_COLUMNS, ["case_id"]),
+                    postgres=_replace_pg("{clm}.claim_case", cases, CASE_COLUMNS)),
+        per_dialect(databricks=_merge("{clm}.claim_document", docs, DOC_COLUMNS, ["case_id", "document_type"]),
+                    postgres=_replace_pg("{clm}.claim_document", docs, DOC_COLUMNS)),
+        per_dialect(databricks=GET_CLAIM_CASE, postgres=GET_CLAIM_CASE_PG),
     )
 
 

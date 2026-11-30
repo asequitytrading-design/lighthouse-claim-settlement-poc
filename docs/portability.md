@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.1.1 · 2026-11-30 · baseline: commit `b73759a`; R13 steps 1-5 merged (#10)** (see the changelog at the end)
+**Version 1.2.0 · 2026-11-30 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -31,7 +31,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | 1 | **ModelGateway** | chat + embeddings, routing, limits | Unity Gateway (OpenAI-compatible) | Kong or LiteLLM in front of Bedrock | Kong in front of Cortex REST | **exists**: `GatewayChatClient`, profile `gateway.kind` |
 | 2 | **UsageTagging** | attribute each call (use case, activity, run, case) | request-tag header to Unity Gateway | gateway headers / Kong plugins | gateway headers | partial: `request_tag_headers` only for `unity_gateway` |
 | 3 | **UsageSource** | the gateway's own record of calls (tokens, status) | `system.ai_gateway.usage` (synced to `gateway_usage`) | gateway logs (Kong/Bedrock invocation logs → S3/CloudWatch) | gateway logs / account usage views | **exists**: `platform/usage_source.py` (`platform.usage_source`: `databricks_system_table` \| `none`); only the Databricks implementation and the 0003/0004 views name the system table |
-| 4 | **PlatformStore** | platform tables, views, migrations | Databricks SQL warehouse, Delta, Unity Catalog | Postgres (RDS/Aurora) or Redshift / Athena-Iceberg | Snowflake SQL | **exists** for queries: `platform/queries.py` (named queries) + `platform/dialect.py` (`platform.dialect`: databricks \| postgres \| snowflake); migrations still Databricks DDL (step 6) |
+| 4 | **PlatformStore** | platform tables, views, migrations | Databricks SQL warehouse, Delta, Unity Catalog | Postgres (RDS/Aurora) or Redshift / Athena-Iceberg | Snowflake SQL | **exists**: named queries (`platform/queries.py`), writers and migrations through `platform/dialect.py` (`platform.dialect`: databricks \| postgres; snowflake queries only). Postgres proven end to end on a real database (`tests/test_postgres_platform.py`, profile `local-postgres`) |
 | 5 | **DatasetStore** | evaluation datasets, versions, diff | MLflow managed-evals UC datasets + Delta `DESCRIBE HISTORY` / `VERSION AS OF` | MLflow OSS evaluation datasets + own snapshot tables | own tables (+ own snapshots) | **exists**: `platform/dataset_versions.py`: own snapshots in `eval_dataset_snapshot` (0008), refs `v<n>`; Delta time travel only as an optional Databricks extra (`d<n>`) |
 | 6 | **PromptRegistry** | prompt versions, aliases, tags | MLflow registry on Unity Catalog (`databricks-uc`) | MLflow OSS registry (managed MLflow or self-hosted) | MLflow self-hosted | **exists**: `MLflowPromptRegistry` (UC quirks handled inside) |
 | 7 | **TraceStore** | traces, assessments | MLflow + Unity Catalog trace tables (ADR-017) | MLflow (S3 artifacts / DB) | MLflow self-hosted | exists: falls back to MLflow storage with a warning |
@@ -56,26 +56,27 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `experiment_assets.py` | O | Review App, labeling, Databricks-served judge registration, UC datasets | 5, 15 | every step capability-checked (SKIPPED elsewhere) |
 | `tracking.py` | A | UC trace storage (ADR-017) | 7 | falls back to MLflow storage |
 | `gateway.py` | A | Unity Gateway auth (databricks-sdk), request tags | 1, 2, 12 | Kong path already works (local profile) |
-| `config.py`, `runtime.py`, `notebook_support.py` | A | profile kinds, `dbutils` task values, model-service env from catalog | 12, 13 | task values only in jobs |
+| `config.py`, `runtime.py`, `notebook_support.py` | A | profile kinds, `dbutils` task values, model-service env from catalog | 12, 13 | profiles can `extends:` another (`local-postgres` = `local` + a Postgres platform); task values only in jobs |
 | `usage.py` | P | – | 2 | tracker is vendor-neutral; tagging is in `gateway.py` |
-| `platform/usage_recorder.py`, `platform/observability.py`, `platform/eval_records.py` | A | inserts into Databricks tables; schema-head check | 4 | row models portable; SQL generation dialect-specific |
-| `platform/connection.py`, `platform/runtime.py` | A | `databricks://` SQLAlchemy URL, databricks-sdk auth | 4, 12 | swap engine factory per vendor |
-| `platform/migrations.py`, `platform/alembic/versions/*` | **R** | Delta DDL (`CLUSTER BY`, `TBLPROPERTIES`, generated columns), UC three-level names, restore points via Delta versions | 4 | dialect-aware revisions or a second revision chain per dialect |
-| `platform/alembic/versions/0003`, `0004` (cost views, gateway copy) | **R** | `system.ai_gateway.usage`, `percentile_approx`, time-window SQL | 3, 4 | rebuild the views on the new usage source |
+| `platform/usage_recorder.py`, `platform/observability.py`, `platform/eval_records.py` | P | – (inserts with the dialect's literals; schema-head check through the migrator) | 4 | recording no longer depends on the gateway vendor (any gateway + a platform store) |
+| `platform/connection.py`, `platform/runtime.py` | A | `databricks://` SQLAlchemy URL, databricks-sdk auth | 4, 12 | `warehouse_engine` picks the engine by dialect: Databricks warehouse or `platform.database_url` (Postgres, autocommit) |
+| `platform/migrations.py`, `platform/alembic/versions/*` | P (+A) | revisions authored once in the Databricks SQL subset; translated per dialect (`SqlDialect.ddl`); Databricks-only statements have `per_dialect(...)` variants (0001/0004 gateway system table, 0005 MERGE + UC function) | 4 | restore points (Delta versions) are Databricks-only: SKIPPED elsewhere. See "Dialect-aware migrations" |
+| `platform/alembic/versions/0003`, `0004` (cost views, gateway copy) | P | cost views translate (`percentile_approx` → `percentile_cont`); the system-table backfill is SKIPPED where there is none | 3, 4 | gateway rows come from the UsageSource port |
 | `platform/gateway_usage.py` | A | syncs `system.ai_gateway.usage` | 3 | now the Databricks implementation behind UsageSource |
-| `platform/naming.py`, `platform/sql.py` | P/A | UC naming (catalog.schema), Databricks string literals | 4 | naming generalises to database.schema; new SQL uses the dialect's `literal` |
+| `platform/naming.py`, `platform/sql.py` | P/A | UC naming (catalog.schema), Databricks string literals | 4 | Postgres: catalog = database (three-part names resolve in the connected database); migration placeholders unqualified (`sql_names(qualified=False)`); `sql.literal` is the Databricks literal, other dialects use `dialect.literal` |
 | `platform/dialect.py`, `platform/queries.py` | P | – (one dialect class per vendor) | 4 | the place for vendor SQL constructs; services ask for named queries |
 | `platform/dataset_versions.py` | P (+O) | `SqlSnapshotStore` portable; `DeltaTimeTravel` Databricks-only, optional | 5 | snapshots written best effort (SKIPPED until 0008) |
 | `platform/usage_source.py` | P (+A) | `DatabricksSystemTableUsage` wraps `gateway_usage.py` | 3 | `none` reports SKIPPED |
 | `agents/tools/providers.py` | P (+A) | `DatabricksManagedMcp` builds Databricks MCP paths | 8 | `mcp_servers` takes any MCP URL |
 | `api/identity.py` | P (+A) | `DatabricksAppsIdentity` reads the Apps forwarded headers | 12 | `oidc_header` for a proxy, `none` locally |
 | `api/errors.py` | P (+A) | recognises vendor error text (Databricks daily limit, `TABLE_OR_VIEW_NOT_FOUND`, warehouse state, Lakebase/psycopg) to word user notices; no vendor calls | – | a new vendor adds its error patterns as rules (ADR-023) |
-| `platform/model_catalog.py`, `platform/pricing.py`, `platform/grounding.py`, `platform/retrieval.py`, `platform/sample_traffic.py` | P | – | – | – |
+| `platform/model_catalog.py`, `platform/pricing.py`, `platform/app_config.py` (writers) | P | Databricks: MERGE as before; other dialects: ANSI `UPDATE ... FROM` / `NOT EXISTS`, delete + MERGE, `INSERT ... ON CONFLICT` | 4 | Postgres 16 MERGE has no `WHEN NOT MATCHED BY SOURCE` |
+| `platform/grounding.py`, `platform/retrieval.py`, `platform/sample_traffic.py` | P | – | – | – |
 | `platform/knowledge.py` | **R** | Mosaic AI Vector Search (Delta Sync index, change data feed) | 9 | chunking/embedding portable; index lifecycle per vendor |
 | `platform/genie.py` | **R** | Genie spaces | 10 | no like-for-like; replace with a text-to-SQL service |
 | `platform/dashboard.py` | O | Lakeview JSON + publisher | 14 | the app's Dashboard covers the same pages |
-| `platform/app_config.py`, `platform/app_grants.py` | A | UC grants (`--authoring`: prompt schema MANAGE/CREATE, marketplace MODIFY), MLflow experiment CAN_EDIT via the Databricks permissions API, Databricks Apps resources | 4, 12 | grants map to the target's RBAC; experiment permission to the MLflow server's auth |
-| `platform/verification.py` | A | end-to-end checks of Databricks services | all | re-implement checks per vendor |
+| `platform/app_grants.py` | A | UC grants (`--authoring`: prompt schema MANAGE/CREATE, marketplace MODIFY), MLflow experiment CAN_EDIT via the Databricks permissions API, Databricks Apps resources | 4, 12 | grants map to the target's RBAC; experiment permission to the MLflow server's auth |
+| `platform/verification.py` | A | end-to-end checks of Databricks services | all | workspace, migrations, objects, catalog and gateway steps run on Postgres; knowledge and vector steps SKIP (port 9) |
 | `agents/core/*` (loop, tools contract, guardrails) | P | – | – | – |
 | `agents/tools/mcp_client.py` | A | Databricks managed MCP path helpers and auth | 8 | protocol code generic; paths chosen by the ToolProvider |
 | `agents/tools/databricks_tools.py` | **R** | tool result shapes of UC functions, Vector Search, Genie | 8, 9, 10 | tool definitions portable; backends replaced |
@@ -92,18 +93,64 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 
 ### SQL hotspots (Databricks dialect)
 
-Counted at the baseline and after R13 steps 1-5 (files outside `platform/alembic/versions`).
+Counted at the baseline, after R13 steps 1-5 and after step 6 (files outside
+`platform/alembic/versions`; the revisions keep Databricks SQL as the authoring dialect).
 
 | Construct | Files at baseline | Files now (where) | Snowflake | Postgres |
 |---|---|---|---|---|
 | `system.ai_gateway.*` | 10 | 1 code file (`gateway_usage.py`, behind UsageSource) + docstrings | n/a (port 3) | n/a (port 3) |
 | `percentile_approx` | 6 | 2 (`dialect.py`, Lakeview `dashboard.py` (O)) | `APPROX_PERCENTILE` | `percentile_cont` (exact) |
-| `TBLPROPERTIES` (Delta options) | 6 | migrations only | drop | drop |
-| `information_schema` | 4 | via `dialect.tables_relation` | similar | similar |
-| `CLUSTER BY` | 3 | migrations only | `CLUSTER BY` (different semantics) | drop / indexes |
-| `DESCRIBE HISTORY`, `VERSION AS OF` | 3 | 2 (`DeltaTimeTravel` (optional), migration restore points) | time travel by time, limited retention | none: own snapshots (port 5) |
+| `TBLPROPERTIES` (Delta options) | 6 | revisions only (dropped by the Postgres translation) | drop | drop |
+| `information_schema` | 4 | via `dialect.tables_relation` / `columns_relation` | similar | similar |
+| `CLUSTER BY` | 3 | revisions only | `CLUSTER BY` (different semantics) | index on the same columns |
+| `DESCRIBE HISTORY`, `VERSION AS OF` | 3 | 2 (`DeltaTimeTravel` (optional), migration restore points (Databricks only)) | time travel by time, limited retention | none: own snapshots (port 5); backups / PITR |
 | `current_timestamp() - INTERVAL n DAYS` | 3 | 3 (`dialect.py`, `gateway_usage.py`, Lakeview `dashboard.py`) | `DATEADD` | `now() - interval` |
 | `QUALIFY`, `max_by` | 1 each | 0 / 1 (`dialect.py`) | supported | window subquery / `array_agg` |
+| `MERGE ... FROM VALUES`, `current_timestamp()`, `current_user()` (writers) | 4 | Databricks branch of `model_catalog.py`, `pricing.py`, `app_config.py`, `knowledge.py` (port 9), `gateway_usage.py` (port 3) | not yet | `dialect.values` / `now` / `current_user`, `ON CONFLICT` |
+| `round(double, n)` | 1 | via `dialect.round` | supported | `round(CAST(x AS NUMERIC), n)` |
+
+## Dialect-aware migrations (R13 step 6)
+
+One revision chain for every target. Revisions are written once in the **authoring dialect**
+(Databricks SQL, the subset below) and `run_sql` turns each statement into the target's SQL with
+`SqlDialect.ddl()` (`platform/dialect.py`). Databricks runs the statements exactly as written (a
+test pins the checksum of revisions 0001-0008, which are applied in workspaces). Anything a target
+cannot translate **fails closed** (`UnsupportedSql`); the revision then gives an explicit variant:
+`per_dialect(databricks=..., postgres=..., reason=...)`, where `None` means "not applicable on
+that target" and is logged and printed as `-- SKIPPED on <dialect>: <reason>` in offline SQL.
+
+| Authored (Databricks) | Postgres |
+|---|---|
+| `CREATE SCHEMA IF NOT EXISTS s COMMENT '..'` | same without the comment + `COMMENT ON SCHEMA` |
+| `STRING`, `DOUBLE`, `FLOAT`, `TIMESTAMP`, `ARRAY<STRING>`, `ARRAY<FLOAT>` | `TEXT`, `DOUBLE PRECISION`, `REAL`, `TIMESTAMPTZ`, `TEXT[]`, `REAL[]` |
+| column / table `COMMENT '..'` | `COMMENT ON COLUMN / TABLE` |
+| `GENERATED ALWAYS AS (CAST(ts AS DATE))` | `GENERATED ALWAYS AS (CAST((ts AT TIME ZONE 'UTC') AS DATE)) STORED` (immutable: the UTC date) |
+| `CLUSTER BY (a, b)` | `CREATE INDEX IF NOT EXISTS <table>_a_b_idx` |
+| `TBLPROPERTIES (...)` | dropped (Delta options) |
+| `CONSTRAINT .. PRIMARY KEY` | same, **enforced** on Postgres (informational on Databricks) |
+| `CREATE OR REPLACE VIEW v COMMENT '..' AS` | same + `COMMENT ON VIEW`; when the columns change, dependent views are captured, dropped with `CASCADE` and restored at the end of the revision (Postgres binds views to columns) |
+| `percentile_approx(x, q)`, `current_timestamp()`, `current_user()` | `percentile_cont(q) WITHIN GROUP (ORDER BY x)`, `current_timestamp`, `current_user` |
+| `ALTER TABLE t ADD COLUMNS (..)` / `DROP COLUMNS IF EXISTS (..)` | `ADD COLUMN IF NOT EXISTS` / `DROP COLUMN IF EXISTS` per column |
+| `MERGE`, map access `tags['k']`, `system.*`, Spark functions, UC SQL functions | **no translation**: `per_dialect` variant (0001/0004 gateway view and backfill, 0005 claims data and `get_claim_case`) |
+
+Runtime differences, all capability-checked: Postgres runs each revision in one transaction (a failed
+revision leaves nothing behind); restore points are Databricks-only (SKIPPED: use the database's
+backups / point-in-time recovery); placeholders render unqualified (`CREATE SCHEMA` takes no
+database name) while queries keep `catalog.schema.table`, so the Postgres database must be named
+like `platform.catalog`. Snowflake has query support only; its migrations are refused with a clear
+message until a target needs them.
+
+**Local proof.** `docker compose up -d demo-pg`, create the `lighthouse` database once, then
+`lighthouse --profile local-postgres platform db upgrade` and `platform models sync`. The real-
+database tests run with `LIGHTHOUSE_TEST_PG_URL=postgresql+psycopg://lighthouse:lighthouse-local-only@127.0.0.1:5434/lighthouse pytest tests/test_postgres_platform.py`:
+round trip upgrade → base → head, every Databricks table and view present, claims data and the tool
+function, writers idempotent with safe quoting, every named query and the dashboard window, dataset
+snapshots. The demo app on `local-postgres` records Playground calls in Postgres and the Dashboard
+reads them back through the cost views.
+
+**Known gap.** The demo app's datasets and use-case pages expect a Unity Catalog prompt name
+(`catalog.schema.name`) to place evaluation datasets; on an open-source MLflow registry they answer
+with a clear configuration message. DatasetStore on OSS MLflow is a follow-up (port 5).
 
 ## Rules for new code (CLAUDE.md)
 
@@ -118,16 +165,61 @@ Counted at the baseline and after R13 steps 1-5 (files outside `platform/alembic
 
 | Step | Port | Status |
 |---|---|---|
-| 1 | **DatasetStore** with own snapshots (`eval_dataset_snapshot`, Alembic 0008) instead of Delta time travel | **done** (branch `feat/r13-r14-ports-pagination`): new versions write snapshots; older versions read through Delta where available |
+| 1 | **DatasetStore** with own snapshots (`eval_dataset_snapshot`, Alembic 0008) instead of Delta time travel | **done** (#10): new versions write snapshots; older versions read through Delta where available |
 | 2 | **UsageSource**: one interface for the gateway's record of calls; Databricks = today's sync | **done**: `platform.usage_source`; views read only our tables (unchanged) |
 | 3 | **PlatformStore queries**: SQL of `api/services.py`, `api/evaluations.py`, `api/datasets.py` behind named queries, dialect differences in one module | **done**: `platform/queries.py`, `platform/dialect.py` (databricks, postgres, snowflake) |
 | 4 | **ToolProvider registry**: tools by name with a provider chosen by profile | **done**: `platform.tool_provider` (`databricks_managed_mcp`, `mcp_servers`) |
 | 5 | **Identity**: who calls, by host | **done** for user identity (`platform.identity`); on-behalf-of credentials stay with R4 |
-| 6 | Dialect-aware migrations | open: when the first non-Databricks target is chosen (the revisions are Delta DDL) |
+| 6 | **Dialect-aware migrations** and writers; Postgres as the second target | **done**: one revision chain, `SqlDialect.ddl` + `per_dialect`; writers per dialect; profile `local-postgres`; real-database tests |
 
 Not yet ported (still Databricks-only, by design for now): VectorIndex (9), TextToSQL (10), the
-tool backends behind the MCP servers, Lakeview (14, optional), Review App (15, optional), and the
-cost views of revisions 0003/0004 (rebuilt per target with step 6).
+tool backends behind the MCP servers, Lakeview (14, optional), Review App (15, optional). They are
+platform *services*, not code seams: the next section maps each to AWS candidates.
+
+## Platform services: Databricks → AWS (pointers, as of 2026-11)
+
+**Read this as pointers, not a design.** It maps what each Databricks service does *for us* to the
+AWS offerings that could do the same job in November 2026. Cloud offerings change quickly: when a
+migration is actually planned, start from the "what our code needs" column and re-evaluate the
+current AWS (and marketplace) options against it; the candidates here are where to start looking.
+
+| Databricks service | Port | What our code needs from it | AWS candidates (2026-11, verify) | Starting point in our code |
+|---|---|---|---|---|
+| SQL warehouse + Delta + Unity Catalog (platform tables) | 4 | SQL tables and views, migrations, grants | Amazon RDS / Aurora PostgreSQL (**done**: `dialect: postgres`); Redshift or Athena + Iceberg would need a new dialect | `platform/dialect.py`, `config/profiles/local-postgres.yaml` |
+| `system.ai_gateway.usage` | 3 | the gateway's record of each call (tokens, status, latency) by request ID and tags | Kong `http-log` / `file-log` plugins → Amazon Data Firehose / S3 / CloudWatch Logs; Bedrock model invocation logging | `platform/usage_source.py`: add a `UsageSource` that loads `gateway_usage` |
+| Unity Gateway | 1, 2 | OpenAI-compatible routing, limits, request tags | Kong AI Gateway (the organisation's choice) in front of Amazon Bedrock; LiteLLM | `gateway.py` (Kong path already works locally) |
+| Mosaic AI Vector Search (Delta Sync index) | 9 | upsert chunks with **our own** embeddings, top-k similarity with metadata filters | pgvector on RDS/Aurora (same database as the platform); Amazon OpenSearch Service / Serverless (k-NN); Amazon S3 Vectors; Bedrock Knowledge Bases (managed chunking + retrieval) | `platform/knowledge.py`, `platform/retrieval.py` (retrieval logic is portable; the index client is not) |
+| Genie space | 10 | natural-language question → governed, read-only SQL over the claims tables → rows + the SQL shown | Amazon Q in QuickSight; a Bedrock agent with an own text-to-SQL tool over a read-only role; Bedrock Knowledge Bases structured-data retrieval | `platform/genie.py`; keep the tool contract (question in, rows + SQL out) |
+| Databricks managed MCP servers (UC functions, Vector Search, Genie) | 8 | MCP endpoints exposing the agent tools | own MCP servers on ECS Fargate or Lambda (behind ALB / API Gateway); Amazon Bedrock AgentCore Gateway | `agents/tools/providers.py` (`tool_provider: mcp_servers` already takes URLs) |
+| UC SQL function `get_claim_case` | 8 | one case file as JSON | the Postgres function from revision 0005 (**done**), called by an MCP tool server | `alembic/versions/0005_claims_data.py` |
+| Lakebase (sessions, semantic cache) | 11 | Postgres + pgvector | RDS / Aurora PostgreSQL + pgvector | `sessions/postgres.py` (drop the Lakebase token code) |
+| Managed MLflow (tracking, prompt registry, evaluation, traces) | 6, 7 | MLflow 3 APIs, prompt aliases, evaluation datasets, assessments | Amazon SageMaker AI managed MLflow; self-hosted MLflow on ECS + RDS + S3 | `prompt_registry.py`, `tracking.py`; check prompt-registry and evaluation-dataset support of the chosen MLflow |
+| Lakeview dashboard (optional) | 14 | observability charts | the app's Dashboard (already reads Postgres); Amazon QuickSight; Amazon Managed Grafana | `platform/dashboard.py` (optional) |
+| MLflow Review App / labeling sessions (optional) | 15 | experts label traces | the app's review page (Prompt Registry); MLflow assessments API; Amazon SageMaker Ground Truth | `experiment_assets.py` (capability-checked) |
+| Databricks Apps, Asset Bundles, jobs | 13 | host the app, deploy, schedule jobs | AWS App Runner or ECS Fargate; CDK / Terraform; EventBridge Scheduler + ECS tasks or Step Functions | `apps/lighthouse_demo`, `databricks.yml` |
+| databricks-sdk auth, Apps user headers, UC grants | 12 | workload identity, signed-in user, data permissions | IAM roles; ALB OIDC or Cognito / IAM Identity Center headers (`identity: oidc_header`); Postgres roles and GRANTs (Lake Formation for S3 data) | `api/identity.py`, `platform/app_grants.py` |
+
+## Lift-and-shift tooling (plan; build after the planned roadmap items)
+
+A move to a new platform (AWS first) needs tools that copy **data**, never structure: the target's
+structure always comes from our migrations (`lighthouse platform db upgrade` on the target, same head
+revision as the source). Planned as roadmap item **R15** (docs/ledger.md); nothing is built yet.
+
+| What moves | Source | Target | Planned tool | Notes |
+|---|---|---|---|---|
+| Platform tables (marketplace, observability, claims, knowledge) | Databricks SQL warehouse | Postgres (or the next dialect) | `lighthouse platform export` / `import`: read through the source engine, write batches with the target dialect's literals (or `COPY`), table by table in dependency order | dialect-aware, idempotent (per-table watermark), resumable; dry run prints counts |
+| Evaluation dataset content | MLflow managed-evals datasets (UC tables) + `eval_dataset_change` / `eval_dataset_snapshot` | target MLflow datasets and the same platform tables | `lighthouse datasets export` / `import` (JSONL per dataset version) | versions survive through our own snapshots (port 5); Delta history is not migrated |
+| Prompt registry | MLflow on UC | target MLflow registry | `lighthouse prompt export` / `import`: every version, alias (`@champion`) and tag (approval evidence) | version numbers may change on the target: write a source→target mapping table and keep the evidence links |
+| Experiments, runs, traces, assessments | Databricks MLflow | target MLflow | evaluate the open-source `mlflow-export-import` tooling first; else an own exporter on MLflow APIs | large; decide what history is needed |
+| Knowledge index | `document_chunk` (embeddings are stored in the table) | pgvector / OpenSearch | rebuild the index from `document_chunk` | no re-embedding while the embedding model stays the same |
+| Sessions | Lakebase (Postgres) | RDS / Aurora | `pg_dump` / `pg_restore` | both Postgres |
+| Configuration and secrets | profiles, secret scopes | target profile, AWS Secrets Manager / SSM | re-created, **never exported** | `config/profiles/<target>.yaml` |
+
+**Validation and cutover (part of the tools).** Per table: row counts and an order-independent
+checksum on both sides, a reconciliation report, `lighthouse platform verify` on the target. Cutover
+runbook: freeze writes on the source, run the final incremental copy, switch the profile, smoke-test,
+keep the source read-only for a rollback window. Synthetic data only in this POC; a real move adds
+data-classification and retention checks before anything is copied.
 
 ## Changelog
 
@@ -137,3 +229,4 @@ cost views of revisions 0003/0004 (rebuilt per target with step 6).
 | 1.0.1 | 2026-11-30 | `app_grants`: authoring grants and experiment CAN_EDIT for the app identity (Identity port); eval jobs pass `PYTHONPATH` to the child (Databricks Apps imports from `src/`) |
 | 1.1.0 | 2026-11-30 | R13 steps 1-5: PlatformStore queries + dialects (port 4), DatasetStore own snapshots + Alembic 0008 (port 5), UsageSource (port 3), ToolProvider (port 8), Identity resolver (port 12); module rows, seams and hotspot counts updated; R14 paging queries added to `platform/queries.py` |
 | 1.1.1 | 2026-11-30 | `api/errors.py` (user-facing error catalogue, ADR-023): vendor error patterns listed; header notes R13 steps 1-5 merged |
+| 1.2.0 | 2026-11-30 | R13 step 6: dialect-aware migrations (`SqlDialect.ddl`, `per_dialect`), writers per dialect, Postgres engine and `local-postgres` profile, usage recording independent of the gateway vendor, `dialect.round`; Postgres proven on a real database; new sections: dialect-aware migrations, platform services → AWS pointers, lift-and-shift tooling plan (R15) |

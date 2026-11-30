@@ -22,9 +22,33 @@ def platform_names(profile: Profile, catalog: str | None = None,
 
 def warehouse_engine(profile: Profile, names: PlatformNames, logger: logging.Logger,
                      warehouse_id: str | None = None, workspace_client=None):
+    """The platform store's SQLAlchemy engine for the profile's dialect (PlatformStore port):
+    a Databricks SQL warehouse, or ``platform.database_url`` for Postgres."""
+    dialect = getattr(profile.platform, "dialect", "databricks") if profile.platform else "databricks"
+    if dialect == "postgres":
+        return postgres_engine(profile, names, logger)
     configured = profile.platform.warehouse_id if profile.platform else None
     factory = WarehouseEngineFactory(logger, workspace_client=workspace_client)
     return factory.engine(names.catalog, warehouse_id or configured)
+
+
+def postgres_engine(profile: Profile, names: PlatformNames, logger: logging.Logger):
+    """Postgres platform database. The catalog is the database: queries name tables as
+    catalog.schema.table, which Postgres resolves in the connected database only, so the URL's
+    database must equal platform.catalog. Autocommit like a SQL warehouse (each statement is
+    durable); migrations run each revision in their own transaction (SchemaMigrator)."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.engine import make_url
+    url = profile.platform.database_url if profile.platform else None
+    if not url:
+        raise ConfigurationError("platform.dialect is postgres but platform.database_url is not set "
+                                 "(e.g. LIGHTHOUSE_PLATFORM_DB_URL)")
+    database = make_url(url).database
+    if database != names.catalog:
+        raise ConfigurationError(f"platform.catalog ({names.catalog}) must equal the Postgres database "
+                                 f"in platform.database_url ({database})")
+    logger.info("platform_engine_created", extra={"dialect": "postgres", "database": database})
+    return create_engine(url, isolation_level="AUTOCOMMIT", pool_pre_ping=True)
 
 
 def catalog_route(entry, params: dict | None = None) -> ModelRoute:

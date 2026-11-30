@@ -605,6 +605,22 @@ the platform writers skip all records while the schema is behind head, so 0008 m
 with (or before) deploying this change. Dialect-aware migrations (step 6) wait for the first
 non-Databricks target.
 
+**Addendum 2026-11-30 (R13 step 6: Postgres as the second target).** One revision chain serves
+every dialect: revisions stay written in the Databricks SQL subset (the authoring dialect, run
+as written on Databricks; a test pins the checksum of the applied revisions 0001-0008) and
+`SqlDialect.ddl()` translates each statement for Postgres (types, comments, generated columns,
+`CLUSTER BY` → index, view replacement with dependent views restored, `percentile_approx`).
+What cannot be translated fails closed and the revision gives a `per_dialect(...)` variant, or
+`None` with a reason (the gateway system-table backfill). Rejected: a second revision chain per
+dialect (two copies of every table drift) and a neutral schema DSL (rewrites applied revisions and
+risks changing Databricks SQL). Writers (model catalog, rate card, app settings, usage events) build
+their SQL through the dialect; Databricks output is byte-identical. Postgres runs each revision in a
+transaction; Delta restore points are Databricks-only (SKIPPED: backups / PITR). Usage recording now
+depends on the profile having a platform store, not on the gateway vendor. Proven on a real local
+Postgres (`local-postgres` profile, `tests/test_postgres_platform.py`). The services without a code
+seam (Vector Search, Genie, managed MCP backends, Lakeview, Review App) are mapped to AWS candidates
+as dated pointers in `docs/portability.md`, with a lift-and-shift tooling plan (roadmap R15).
+
 ## ADR-022: One pagination contract for every list (2026-11-30)
 
 **Context.** Lists in the demo app rendered every row. Fine at demo size, slow and long as runs,

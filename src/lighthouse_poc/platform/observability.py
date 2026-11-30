@@ -76,28 +76,30 @@ class VectorQuery:
     error_category: str | None = None
 
 
-def insert_statement(table: str, rows: list[Any]) -> str:
-    """INSERT ... VALUES for dataclass rows (field names are the columns)."""
-    return _insert(table, rows)
+def insert_statement(table: str, rows: list[Any], dialect: Any = None) -> str:
+    """INSERT ... VALUES for dataclass rows (field names are the columns); literals per ``dialect``
+    (PlatformStore port; Databricks when None)."""
+    return _insert(table, rows, dialect)
 
 
-def _insert(table: str, rows: list[Any]) -> str:
+def _insert(table: str, rows: list[Any], dialect: Any = None) -> str:
+    quote = dialect.literal if dialect is not None else literal
     columns = [f.name for f in fields(rows[0])]
-    values = ",\n  ".join("(" + ", ".join(literal(v) for v in asdict(r).values()) + ")" for r in rows)
+    values = ",\n  ".join("(" + ", ".join(quote(v) for v in asdict(r).values()) + ")" for r in rows)
     return f"INSERT INTO {table} ({', '.join(columns)}) VALUES {values}"
 
 
 class EventWriter:
     """Appends usage events through a SQL warehouse engine (batched per call)."""
 
-    def __init__(self, names: PlatformNames, logger: logging.Logger):
-        self._names, self._logger = names, logger
+    def __init__(self, names: PlatformNames, logger: logging.Logger, dialect: Any = None):
+        self._names, self._logger, self._dialect = names, logger, dialect
 
     def invocation_insert(self, rows: list[ModelInvocation]) -> str:
-        return _insert(self._names.table("model_invocation"), rows)
+        return _insert(self._names.table("model_invocation"), rows, self._dialect)
 
     def vector_query_insert(self, rows: list[VectorQuery]) -> str:
-        return _insert(self._names.table("vector_query"), rows)
+        return _insert(self._names.table("vector_query"), rows, self._dialect)
 
     def write(self, engine: Any, invocations: list[ModelInvocation] | None = None,
               queries: list[VectorQuery] | None = None) -> int:

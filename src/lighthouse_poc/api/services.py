@@ -343,7 +343,14 @@ class AppServices:
     def datasets_service(self):
         if getattr(self, "_datasets_service", None) is None:
             from .datasets import DatasetService
-            catalog, schema = (self.profile.prompt_name or "workspace.lighthouse.x").split(".")[:2]
+            parts = (self.profile.prompt_name or "workspace.lighthouse.x").split(".")
+            if len(parts) < 3:                   # datasets are named next to the UC prompts
+                from ..exceptions import ConfigurationError
+                raise ConfigurationError(
+                    f"Evaluation datasets need a Unity Catalog prompt name (catalog.schema.name); profile "
+                    f"'{self.profile.name}' uses '{self.profile.prompt_name}'. Datasets on an open-source "
+                    "MLflow registry are not supported yet (docs/portability.md, DatasetStore).")
+            catalog, schema = parts[:2]
             from ..platform.dataset_versions import SqlSnapshotStore
             query = lambda sql: self._query(sql, 5)
             dialect = self.queries.dialect
@@ -734,7 +741,8 @@ class AppServices:
         try:
             from ..platform.app_config import merge_rows, read_sql
             from ..platform.runtime import platform_names
-            rows = (self._query_fn or self._warehouse)(read_sql(platform_names(self.profile), self.settings.app_name))
+            rows = (self._query_fn or self._warehouse)(read_sql(platform_names(self.profile), self.settings.app_name,
+                                                                self.queries.dialect))
             models = {m["key"] for m in self.models(apply=False)}
             wanted = merge_rows(self.config, rows, models)
         except Exception as exc:                 # table missing, warehouse asleep...: keep current

@@ -9,7 +9,7 @@ later revision can rename or drop columns) and change data feed (incremental con
 Delta Sync vector index needs it on document_chunk). Liquid clustering on the columns
 dashboards filter by. Synthetic data only: no real policyholder data, no full claim narratives.
 """
-from lighthouse_poc.platform.migrations import run_sql
+from lighthouse_poc.platform.migrations import per_dialect, run_sql
 
 revision = "0001_platform_baseline"
 down_revision = None
@@ -18,6 +18,19 @@ depends_on = None
 
 DELTA = ("TBLPROPERTIES ('delta.columnMapping.mode' = 'name', "
          "'delta.enableChangeDataFeed' = 'true')")
+
+# Postgres: the gateway's system table does not exist; the view keeps its columns (typed) and no rows.
+V_GATEWAY_USAGE_EMPTY_PG = """CREATE OR REPLACE VIEW {obs}.v_gateway_usage AS
+        SELECT CAST(NULL AS TEXT) AS gateway_request_id, CAST(NULL AS TIMESTAMPTZ) AS event_time,
+               CAST(NULL AS DATE) AS event_date, CAST(NULL AS TEXT) AS event_id,
+               CAST(NULL AS TEXT) AS use_case_id, CAST(NULL AS TEXT) AS purpose,
+               CAST(NULL AS TEXT) AS environment, CAST(NULL AS TEXT) AS model_service,
+               CAST(NULL AS TEXT) AS destination_model, CAST(NULL AS TEXT) AS api_type,
+               CAST(NULL AS TEXT) AS requester, CAST(NULL AS INT) AS status_code,
+               CAST(NULL AS BIGINT) AS latency_ms, CAST(NULL AS BIGINT) AS time_to_first_byte_ms,
+               CAST(NULL AS BIGINT) AS input_tokens, CAST(NULL AS BIGINT) AS output_tokens,
+               CAST(NULL AS BIGINT) AS total_tokens
+        WHERE FALSE"""
 
 
 def upgrade() -> None:
@@ -133,7 +146,8 @@ def upgrade() -> None:
         SELECT model_key, model_service, task, family, provider, roles, status,
                embedding_dimensions, verified_on, notes, valid_from
         FROM {mkt}.model_catalog WHERE is_current""",
-        """CREATE OR REPLACE VIEW {obs}.v_gateway_usage
+        per_dialect(
+            databricks="""CREATE OR REPLACE VIEW {obs}.v_gateway_usage
         COMMENT 'system.ai_gateway.usage with Lighthouse request tags as columns' AS
         SELECT request_id AS gateway_request_id, event_time, CAST(event_time AS DATE) AS event_date,
                request_tags['lh_event_id'] AS event_id,
@@ -144,6 +158,10 @@ def upgrade() -> None:
                api_type, requester, status_code, latency_ms, time_to_first_byte_ms,
                input_tokens, output_tokens, total_tokens
         FROM system.ai_gateway.usage""",
+            # no gateway system table: same columns, no rows (UsageSource fills gateway_usage, 0004)
+            postgres=[V_GATEWAY_USAGE_EMPTY_PG,
+                      "COMMENT ON VIEW {obs}.v_gateway_usage IS 'Gateway requests: no gateway system "
+                      "table on this target (empty until revision 0004 reads gateway_usage)'"]),
         """CREATE OR REPLACE VIEW {obs}.v_model_usage_daily
         COMMENT 'Calls, errors, latency and tokens per day, use case and model (gateway values preferred)' AS
         SELECT coalesce(i.event_date, g.event_date) AS event_date,

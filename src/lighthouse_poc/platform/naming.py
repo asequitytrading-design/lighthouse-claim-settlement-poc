@@ -71,13 +71,17 @@ class PlatformNames:
         except KeyError:
             raise ConfigurationError(f"Unknown platform table {name!r}") from None
 
-    def sql_names(self) -> dict[str, str]:
-        """Placeholders for migration SQL: {catalog}, {mkt}, {obs}, {kn}, {clm} (qualified schemas)."""
+    def sql_names(self, qualified: bool = True) -> dict[str, str]:
+        """Placeholders for migration SQL: {catalog}, {mkt}, {obs}, {kn}, {clm}.
+
+        ``qualified`` (Unity Catalog): catalog.schema. Unqualified for targets where the catalog is
+        the connection's database (Postgres: CREATE SCHEMA takes no database name)."""
+        q = f"{self.catalog}." if qualified else ""
         return {"catalog": self.catalog,
-                "mkt": f"{self.catalog}.{self.marketplace}",
-                "obs": f"{self.catalog}.{self.observability}",
-                "kn": f"{self.catalog}.{self.knowledge}",
-                "clm": f"{self.catalog}.{self.claims}"}
+                "mkt": f"{q}{self.marketplace}",
+                "obs": f"{q}{self.observability}",
+                "kn": f"{q}{self.knowledge}",
+                "clm": f"{q}{self.claims}"}
 
     @property
     def vector_index(self) -> str:
