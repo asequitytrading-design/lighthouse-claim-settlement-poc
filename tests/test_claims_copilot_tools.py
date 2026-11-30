@@ -233,3 +233,19 @@ def test_eval_job_child_can_import_the_package():
     from lighthouse_poc.api.jobs import _pythonpath
     first = _pythonpath().split(os.pathsep)[0]
     assert os.path.isfile(os.path.join(first, "lighthouse_poc", "cli.py"))
+
+
+def test_experiment_permission_creates_the_experiment_in_a_fresh_workspace():
+    from types import SimpleNamespace as NS
+
+    from lighthouse_poc.platform.app_grants import experiment_permission
+
+    class NotFound(Exception):
+        pass
+    created, granted = [], []
+    client = NS(experiments=NS(
+        get_by_name=lambda name: (_ for _ in ()).throw(NotFound("missing")),
+        create_experiment=lambda name: created.append(name) or NS(experiment_id="7"),
+        update_permissions=lambda eid, access_control_list: granted.append(eid)))
+    assert experiment_permission(client, "/Shared/lighthouse", "00000000-0000-0000-0000-000000000001") == "7"
+    assert created == ["/Shared/lighthouse"] and granted == ["7"]

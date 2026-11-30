@@ -7,11 +7,15 @@
 # MAGIC | Step | Cell | What it does | When |
 # MAGIC |---|---|---|---|
 # MAGIC | 0 | Settings | catalog, schema prefix, SQL warehouse | always |
+# MAGIC | 0b | Access check | lists every permission or feature the setup needs that is missing, with the exact request for the workspace admin (read-only) | always first; stops here when something is MISSING |
 # MAGIC | 1 | Platform | migrations (schemas, synthetic claims, MCP tool function, app config), model catalog + rates, knowledge base, Vector Search index, end-to-end check | before the first deploy (Vector Search: 10-20 min the first time); **re-run before deploying a release with new migrations** (applies only the missing revisions, e.g. 0008) |
 # MAGIC | 2 | Genie | find or create the claims Genie space; writes the bundle variables file | before the first deploy |
-# MAGIC | 3 | App grants | grants the app's service principal read access (Unity Catalog) | **after** the first bundle deploy |
+# MAGIC | 3 | App grants | grants the app's service principal access (Unity Catalog, experiment; authoring from the app) | **after** the first bundle deploy |
+# MAGIC | 4 | Demo data | imports the seed pack shipped in the build (`seed/demo`): prompts with versions and review status, evaluation datasets with history, evaluation runs, release decisions, app settings | after step 3; the app is ready to use afterwards |
 # MAGIC
-# MAGIC Every step is idempotent: re-running is safe.
+# MAGIC Every step is idempotent: re-running is safe. The bundle deploy between steps 2 and 3 is the
+# MAGIC workspace's **Deployments** panel (or `databricks bundle deploy -t dev`), see
+# MAGIC `docs/deployment-runbook.md`.
 
 # COMMAND ----------
 
@@ -45,6 +49,7 @@ dbutils.widgets.text("schema_prefix", dev_prefix(me))         # same default as 
 dbutils.widgets.text("warehouse_id", "")                      # empty: first available SQL warehouse
 dbutils.widgets.text("app_name", "lighthouse-demo-dev")
 dbutils.widgets.dropdown("vector_search", "true", ["true", "false"])
+dbutils.widgets.dropdown("seed_demo_data", "true", ["true", "false"])
 
 CATALOG = dbutils.widgets.get("catalog").strip()
 PREFIX = dbutils.widgets.get("schema_prefix").strip()
@@ -52,6 +57,16 @@ WAREHOUSE = dbutils.widgets.get("warehouse_id").strip()
 os.environ.setdefault("DATABRICKS_HOST", w.config.host)
 COMMON = ["--catalog", CATALOG, "--prefix", PREFIX] + (["--warehouse", WAREHOUSE] if WAREHOUSE else [])
 print(f"project {PROJECT}\ncatalog {CATALOG} | prefix {PREFIX!r} | warehouse {WAREHOUSE or '(first available)'}")
+
+# COMMAND ----------
+
+# Step 0b: access check (read-only). MISSING lines come with the exact request for the workspace admin;
+# UNKNOWN lines are verified when their step runs. Re-run after the admin has granted access.
+access = ["--profile", "databricks", "platform", "access-check", *COMMON,
+          "--app-name", dbutils.widgets.get("app_name").strip(), "--prompt-schema", f"{PREFIX}lighthouse"]
+if lighthouse(access) != 0:
+    raise RuntimeError("Access check: something the setup needs is MISSING. Send the 'Ask the workspace "
+                       "administrator' list above to the client's admin, then re-run this cell.")
 
 # COMMAND ----------
 
@@ -89,4 +104,15 @@ app = w.apps.get(dbutils.widgets.get("app_name").strip())
 principal = app.service_principal_client_id
 print(f"app {app.name} runs as service principal {principal}")
 assert lighthouse(["--profile", "databricks", "platform", "app", "grants", *COMMON,
-                   "--principal", principal, "--prompt-schema", f"{PREFIX}lighthouse"]) == 0
+                   "--principal", principal, "--prompt-schema", f"{PREFIX}lighthouse", "--authoring"]) == 0
+
+# COMMAND ----------
+
+# Step 4: demo data from the seed pack in the build (seed/demo; synthetic only, people shown as
+# "lighthouse-seed"). Existing prompts, datasets, runs and rows are kept: re-running adds only what is missing.
+if dbutils.widgets.get("seed_demo_data") == "true":
+    seed = ["--profile", "databricks", "platform", "seed", "import", *COMMON, "--dir", str(PROJECT / "seed" / "demo"),
+            "--app-name", dbutils.widgets.get("app_name").strip(), "--prompt-schema", f"{PREFIX}lighthouse"]
+    assert lighthouse(seed) == 0, "seed import incomplete: see the FAIL lines above"
+else:
+    print("seed_demo_data = false: no demo data imported")
