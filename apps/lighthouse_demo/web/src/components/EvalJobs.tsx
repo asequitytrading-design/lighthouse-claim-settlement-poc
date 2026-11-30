@@ -133,7 +133,7 @@ function RunEvalDialog({ preset, onClose }: { preset: DialogPreset; onClose: () 
            footer={<>
              <button onClick={onClose} className={btn.secondary}>Cancel</button>
              <button onClick={submit} disabled={busy || !spec?.available || !model || !version || !check?.ok} className={btn.primary}>
-               {busy ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Start evaluation
+               {busy ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />} Start evaluation
              </button>
            </>}>
       {preset.chooseUseCase && (

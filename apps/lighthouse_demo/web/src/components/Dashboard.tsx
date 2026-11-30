@@ -81,7 +81,7 @@ export default function Dashboard() {
         {active.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 mt-2">
             {active.map(([dim, v]) => <Chip key={`${dim}:${v}`} onRemove={() => add(dim, v)}>{DIMS.find((d) => d.key === dim)?.label}: {v}</Chip>)}
-            <button onClick={() => setFilters(EMPTY)} className="text-xs text-accent ml-1">Clear all</button>
+            <button onClick={() => setFilters(EMPTY)} className="text-xs text-accent hover:underline ml-1">Clear all</button>
           </div>
         )}
         {data && <div className="text-[11px] text-muted mt-2">{fmt.int(data.rows_filtered)} of {fmt.int(data.rows_in_window)} calls in the window{data.truncated ? " (window truncated to the latest 50,000 calls)" : ""} · gateway rows arrive with a delay</div>}

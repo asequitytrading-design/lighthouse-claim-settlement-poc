@@ -30,7 +30,7 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
 
   return (
     <Page title="Prompt Registry" subtitle="Prompts in the Unity Catalog prompt registry (MLflow). A version is published only after an evidence-bound human approval; the copilot, try and the Playground load the published version (@champion)."
-          actions={<button onClick={() => setCreating(true)} className={btn.primary}><Plus size={15} /> Create prompt</button>}>
+          actions={<button onClick={() => setCreating(true)} className={btn.primary}><Plus size={14} /> Create prompt</button>}>
       {creating && <NewPromptDialog onClose={() => setCreating(false)} onCreated={(n, v) => { setCreating(false); onOpen(n, v); }} />}
       {error && <div className="text-sm text-bad mb-4">{error}</div>}
       <div className="grid md:grid-cols-3 gap-4 mb-4">
@@ -100,10 +100,10 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
   return (
     <Page title={name.split(".").pop() ?? name} subtitle={name}
           actions={<div className="flex items-center gap-2">
-            <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink mr-2"><ArrowLeft size={15} /> All prompts</button>
-            {selected && <button onClick={() => onTest(name, selected.version)} className={btn.secondary} title="Try this version on a model before evaluating it"><Wand2 size={15} /> Test in Playground</button>}
-            {selected && <button onClick={() => runEval(selected.version)} className={btn.secondary}><FlaskConical size={15} /> Run evaluation</button>}
-            {selected && <button onClick={() => setEditing(selected.version)} className={btn.primary}><FilePlus2 size={15} /> New version</button>}
+            <button onClick={onBack} className={`${btn.back} mr-2`}><ArrowLeft size={15} /> All prompts</button>
+            {selected && <button onClick={() => onTest(name, selected.version)} className={btn.secondary} title="Try this version on a model before evaluating it"><Wand2 size={14} /> Test in Playground</button>}
+            {selected && <button onClick={() => runEval(selected.version)} className={btn.secondary}><FlaskConical size={14} /> Run evaluation</button>}
+            {selected && <button onClick={() => setEditing(selected.version)} className={btn.primary}><FilePlus2 size={14} /> New version</button>}
           </div>}>
       {editing && selected && <NewVersionDialog name={name} versions={versions} base={editing} onClose={() => setEditing(null)}
                                                 onRegistered={(v, next) => { setEditing(null); load().then(() => { select(v); setTab("template");
@@ -223,7 +223,7 @@ function RunsTable({ runs, onOpenRun, onReview, onRunEval }: { runs: any[]; onOp
   if (!runs.length) return (
     <Card className="p-6 text-center">
       <div className="text-sm text-muted mb-3">No evaluation has run on this version yet. Runs of unregistered drafts (<code>draft-…</code>) are listed under Evaluations but cannot count for a version.</div>
-      <button onClick={onRunEval} className={btn.primary}><FlaskConical size={15} /> Run evaluation</button>
+      <button onClick={onRunEval} className={btn.primary}><FlaskConical size={14} /> Run evaluation</button>
     </Card>
   );
   // Responsive: Judge/Dataset hide on narrower widths, the table scrolls if still too wide, and the
@@ -310,7 +310,7 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
         <Card className="p-4 flex items-center justify-between gap-4">
           <div className="text-sm"><div className="font-medium">Approved, not published</div>
             <div className="text-muted">Approved by {version.review?.reviewer} on {version.review?.decided_at} (run {version.review?.run_id?.slice(0, 8)}). Publishing moves @champion to this version.</div></div>
-          <button onClick={doPublish} disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-accent text-white px-4 py-2 text-sm disabled:opacity-40"><Rocket size={15} /> Publish v{version.version}</button>
+          <button onClick={doPublish} disabled={busy} className={btn.primary}><Rocket size={14} /> Publish v{version.version}</button>
         </Card>
       )}
       {version.status === "published" && (
@@ -336,7 +336,7 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
           <div className="flex items-center justify-between mb-3">
             <div className="text-sm font-medium">2. Evidence checks</div>
             <div className="flex items-center gap-3 text-xs">
-              <button onClick={() => onOpenRun(runId)} className="text-accent">Open run in Evaluations</button>
+              <button onClick={() => onOpenRun(runId)} className={btn.link}>Open run in Evaluations</button>
               {run?.mlflow_url && <a href={run.mlflow_url} target="_blank" rel="noreferrer" className="text-accent inline-flex items-center gap-1">MLflow <ExternalLink size={12} /></a>}
             </div>
           </div>
@@ -382,8 +382,8 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
                       className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent/60" /></label>
           <div className="flex items-center gap-3 mt-3">
             <button onClick={submit} disabled={busy || !allowed}
-                    className={`inline-flex items-center gap-2 rounded-lg text-white px-4 py-2 text-sm disabled:opacity-40 ${decision === "approved" ? "bg-ok" : "bg-bad"}`}>
-              {busy ? <Loader2 size={15} className="animate-spin" /> : <ShieldCheck size={15} />}
+                    className={decision === "approved" ? btn.approve : btn.reject}>
+              {busy ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
               {decision === "approved" ? (publish ? "Approve and publish" : "Approve") : "Reject"}
             </button>
             <span className="text-xs text-muted">A prompt release decision, never a claim decision.</span>
@@ -494,7 +494,7 @@ function NewVersionDialog({ name, versions, base, onClose, onRegistered }: {
              <NextChoice value={next} onChange={setNext} />
              <button onClick={onClose} className={btn.secondary}>Cancel</button>
              <button onClick={submit} disabled={busy || !changed || !!identical || note.trim().length < 5 || unknownVars.length > 0} className={btn.primary}>
-               {busy ? <Loader2 size={15} className="animate-spin" /> : <FilePlus2 size={15} />} Register version
+               {busy ? <Loader2 size={14} className="animate-spin" /> : <FilePlus2 size={14} />} Register version
              </button>
            </>}>
       <div className="flex flex-wrap items-center gap-3 mb-3">
@@ -588,7 +588,7 @@ function NewPromptDialog({ onClose, onCreated }: { onClose: () => void; onCreate
              <NextChoice value={next} onChange={setNext} />
              <button onClick={onClose} className={btn.secondary}>Cancel</button>
              <button onClick={submit} disabled={busy || !uc || uc.prompt.registered || !text.trim() || note.trim().length < 5 || unknownVars.length > 0} className={btn.primary}>
-               {busy ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Create prompt (v1)
+               {busy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Create prompt (v1)
              </button>
            </>}>
       {!useCases && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</div>}

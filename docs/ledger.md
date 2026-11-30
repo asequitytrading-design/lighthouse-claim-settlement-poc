@@ -5,19 +5,24 @@ session; newest entries first. Synthetic data only.
 
 ## Resume here (last updated 2026-11-30)
 
-**State:** `main` at `ce9fb50` (PR #8 merged 2026-11-30; bundle deployed to dev, app and Lakebase
-stopped, `platform app grants --authoring` applied): demo app with Prompt Registry (new prompt / version, compare, review → approve → publish, test in
-Playground), Evaluations (runs, traces, compare, use cases table, datasets with owned golden sets
-and versions), Playground (General / published / in development), Dashboard (Lakeview filters),
-Developer CLI and Roadmap pages; evaluation jobs from the UI; consistency checks. 359 tests offline.
-Dev workspace: platform schemas at **0007** (applied by the user); use case 2 `claim_evidence_request`
-recorded (v1 BLOCKED, v2 READY, review/publish pending); dataset `claim_intake_triage_demo_01`
-exists (v3, 8 records); `claim_intake_triage_demo` (v1) created from the UI for the live flow.
-**Before the demo:** keep the `claim_intake_triage` prompt unregistered, warm up. R13 steps 1-5 + R14
-are merged to `main` (#10); **apply migration 0008 to dev before the dev deploy** (`lighthouse
---profile databricks platform db upgrade --prefix dev_<you>_`, or notebook 02 *Apply pending
-migrations*): platform writers skip every record while the schema is behind head. Next: R1a–R12
-or R13 step 6.
+**State:** `main` at `864596f` (#9 ledger + "Create prompt" label, #10 R13 ports 1-5 + R14
+pagination, both admin-merged with the user's OK on 2026-11-30). **Dev:** bundle deployed from
+`864596f` (code, UI dist, notebooks verified in the workspace files); app `lighthouse-demo-dev` and
+Lakebase **stopped**, app not yet started on the new code; platform schemas still at **0007**:
+**migration 0008 NOT applied** because the Free Edition daily compute limit locked every warehouse
+from ~01:00 IST to at least 07:07 IST on 2026-11-30 (did not reset at 00:00 UTC). The user runs the
+migration when the limit lifts:
+`lighthouse --profile databricks platform db upgrade --prefix dev_<you>_` (or notebook 02 *Apply
+pending migrations*), then `python scripts/demo_env.py up` (bundle already current; if the UI still
+shows "New prompt", `databricks bundle run lighthouse_demo -t dev`). Start the app only **after** 0008:
+platform writers skip every record while the schema is behind head. 375 tests offline.
+Dev data: use case 2 `claim_evidence_request` recorded (v1 BLOCKED, v2 READY, review/publish
+pending); dataset `claim_intake_triage_demo_01` (v3, 8 records); `claim_intake_triage_demo` (v1).
+**Open branch:** `fix/ui-button-consistency` (pushed, no PR): one shared button style.
+**Before the demo:** keep the `claim_intake_triage` prompt unregistered, warm up; fallback
+screenshots of the new pages were **not** taken (quota) — script
+`fallback.mjs` (scratchpad, may be gone) captured pages 5-17 with prefix/host/e-mail scrubbing.
+Next: PR for the button branch, 0008 + app start, then R1a–R12 or R13 step 6.
 The repository is **public**; merges to `main` use the admin bypass only with the user's explicit
 OK each time.
 
@@ -165,6 +170,21 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-11-30 (morning: merges, dev deploy, UI buttons; branch `fix/ui-button-consistency`)
+- #9 and #10 squash-merged to `main` (admin bypass, user OK); #10 conflict in this ledger resolved
+  by merging `main` into the branch (CI green before merge).
+- Notebook 02: revision table (0001-0008), *Apply pending migrations* cell (upgrade to head, prints
+  restore points), round-trip note now names 0008; notebook 00 step 1 and
+  `docs/deployment-runbook.md` (A6): upgrading an existing deployment.
+- `databricks bundle deploy -t dev` from `864596f`; 0008 blocked by the daily limit (see Resume).
+- `fix/ui-button-consistency`: `btn` in `ui.tsx` gets one base (same height via border on every
+  variant, `px-3 py-1.5`, `gap-1.5`, `font-medium`, `whitespace-nowrap shrink-0`, 14 px icons) and new
+  `approve`, `reject`, `back` variants; hand-rolled buttons moved to it (Publish, approve/reject
+  submit, Compare runs, Review version, Playground Run, back links, plain `text-accent` links).
+  Checked in headless Chrome with the fake backend: every page button 34 px, none wraps.
+  Not touched: sidebar/nav, icon-only and segmented toggle buttons (own styles by design); model
+  names wrap in the runs table (column width, not a button).
 
 ### 2026-11-30 (night: R13 ports 1-5, R14 pagination; branch `feat/r13-r14-ports-pagination`)
 - Unattended session while the user slept. Nothing merged, deployed, approved or started on

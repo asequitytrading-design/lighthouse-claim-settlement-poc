@@ -146,10 +146,16 @@ export function CodeBlock({ code, label }: { code: string; label?: string }) {
   );
 }
 
+// One size for every text button: same height (border on all variants), padding, gap and 14px icons;
+// labels never wrap and buttons never shrink in a flex row.
+const BTN = "inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed";
 export const btn = {
-  primary: "inline-flex items-center gap-2 rounded-lg bg-accent text-white px-4 py-2 text-sm disabled:opacity-40 hover:opacity-90",
-  secondary: "inline-flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm hover:bg-sunken disabled:opacity-40",
+  primary: `${BTN} border-transparent bg-accent text-white hover:opacity-90`,
+  secondary: `${BTN} border-line hover:bg-sunken`,
+  approve: `${BTN} border-transparent bg-ok text-white hover:opacity-90`,
+  reject: `${BTN} border-transparent bg-bad text-white hover:opacity-90`,
   link: "text-accent hover:underline",
+  back: "inline-flex items-center gap-1.5 whitespace-nowrap text-sm text-muted hover:text-ink",
 };
 
 // ------------------------------------------------------------ pagination (one control for every list)

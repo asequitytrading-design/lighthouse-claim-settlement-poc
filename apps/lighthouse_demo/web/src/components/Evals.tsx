@@ -86,9 +86,9 @@ function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void
         <MultiSelect label="Model" options={facets.model} value={filters.model} onChange={(v) => setFilters({ ...filters, model: v })} />
         <MultiSelect label="Verdict" options={facets.verdict} value={filters.verdict} onChange={(v) => setFilters({ ...filters, verdict: v })} />
         <div className="flex-1" />
-        <button onClick={runEval} className={btn.primary}><FlaskConical size={15} /> Run evaluation</button>
+        <button onClick={runEval} className={btn.primary}><FlaskConical size={14} /> Run evaluation</button>
         <button onClick={() => onCompare(picked)} disabled={picked.length < 2}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm hover:bg-sunken disabled:opacity-40">
+                className={btn.secondary}>
           <GitCompare size={14} /> Compare {picked.length >= 2 ? picked.length : ""} runs
         </button>
       </div>
@@ -137,7 +137,7 @@ function RunView({ runId, onBack, onReview }: { runId: string; onBack: () => voi
     <Page title={data?.mlflow?.run_name ?? `Run ${runId.slice(0, 8)}`} subtitle={run ? `${run.prompt_name} · version ${run.prompt_version} · ${run.model_key}` : runId}
           actions={<div className="flex items-center gap-3">
             {run?.mlflow_url && <a href={run.mlflow_url} target="_blank" rel="noreferrer" className="text-sm text-accent inline-flex items-center gap-1">Open in MLflow <ExternalLink size={13} /></a>}
-            <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft size={15} /> All runs</button></div>}>
+            <button onClick={onBack} className={btn.back}><ArrowLeft size={15} /> All runs</button></div>}>
       {error && <div className="text-sm text-bad mb-4">{error}</div>}
       {!data && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading run…</div>}
       {run && (
@@ -183,7 +183,7 @@ function RunView({ runId, onBack, onReview }: { runId: string; onBack: () => voi
                           : <div className="text-muted">No review decision is recorded on this run yet.</div>}
               <div className="text-muted">Approvals are recorded from the Prompt Registry: the decision is bound to this run's evidence and only an approval can publish the version.</div>
               {/^\d+$/.test(String(run.prompt_version)) ? (
-                <button onClick={() => onReview(run.prompt_name, String(run.prompt_version), run.run_id)} className="rounded-lg bg-accent text-white px-4 py-2 text-sm">Review version {run.prompt_version} with this run</button>
+                <button onClick={() => onReview(run.prompt_name, String(run.prompt_version), run.run_id)} className={btn.primary}>Review version {run.prompt_version} with this run</button>
               ) : (
                 <div className="space-y-2">
                   <div className="text-warn">This run evaluated an unregistered draft ({run.prompt_version}): a template file, not a registry version, so it cannot be approved. Drafts are for iterating without creating versions.</div>
@@ -300,14 +300,14 @@ function Compare({ ids, onBack, onOpen }: { ids: string[]; onBack: () => void; o
 
   return (
     <Page title="Compare runs" subtitle="Same golden set, different prompt versions or models: summary metrics, per-criterion pass rates and per-case combined scores side by side."
-          actions={<button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft size={15} /> All runs</button>}>
+          actions={<button onClick={onBack} className={btn.back}><ArrowLeft size={15} /> All runs</button>}>
       {error && <div className="text-sm text-bad mb-4">{error}</div>}
       {!runs && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading runs…</div>}
       {runs && (
         <Card className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead><tr className="text-xs text-muted"><th className="text-left font-medium px-4 py-2">Metric</th>
-              {runs.map((r) => <th key={r.run.run_id} className="text-left font-medium px-4 py-2"><button onClick={() => onOpen(r.run.run_id)} className="text-accent">{ver(r.run.prompt_version)} · {r.run.model_key}</button><div className="font-mono text-[10px]">{r.run.run_id.slice(0, 8)}</div></th>)}</tr></thead>
+              {runs.map((r) => <th key={r.run.run_id} className="text-left font-medium px-4 py-2"><button onClick={() => onOpen(r.run.run_id)} className={btn.link}>{ver(r.run.prompt_version)} · {r.run.model_key}</button><div className="font-mono text-[10px]">{r.run.run_id.slice(0, 8)}</div></th>)}</tr></thead>
             <tbody>
               {[["Verdict", (r: any) => <Badge tone={verdictTone(r.run.verdict)}>{r.run.verdict}</Badge>], ["Cases", (r: any) => r.run.cases],
                 ["Combined", (r: any) => fmt.pct(r.run.combined_score)], ["Hard gates", (r: any) => fmt.pct(metric(r, "lighthouse/hard_gate_pass_rate"))],

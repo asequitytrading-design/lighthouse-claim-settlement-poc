@@ -241,7 +241,7 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
 
   return (
     <div className="space-y-3">
-      <button onClick={() => onPick("")} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft size={15} /> All datasets</button>
+      <button onClick={() => onPick("")} className={btn.back}><ArrowLeft size={15} /> All datasets</button>
       <div className="min-w-0 space-y-3">
         {current && (
           <Card className="p-4">
@@ -408,7 +408,7 @@ function DatasetDialog({ mode, dataset, useCases, defaultUseCase, prefill, defau
              {error ? <span className="text-sm text-bad mr-auto">{error}</span> : blocked ? <span className="text-sm text-muted mr-auto">{blocked}</span> : null}
              <button onClick={onClose} className={btn.secondary}>Cancel</button>
              <button onClick={submit} disabled={busy || !!blocked} className={btn.primary}>
-               {busy ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} {mode === "new" ? `Create dataset (${preview.ok} records)` : `Add ${preview.ok} records`}
+               {busy ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} {mode === "new" ? `Create dataset (${preview.ok} records)` : `Add ${preview.ok} records`}
              </button>
            </>}>
       <div className="grid lg:grid-cols-[18rem_minmax(0,1fr)] gap-4">
@@ -590,7 +590,7 @@ function DatasetList({ datasets, useCases, error, onOpen, onNew }: {
           <option value="use_case">Sort: use case</option><option value="updated">Sort: last changed</option>
         </select>
         <div className="flex-1" />
-        <button onClick={onNew} className={btn.primary}><Plus size={15} /> New dataset</button>
+        <button onClick={onNew} className={btn.primary}><Plus size={14} /> New dataset</button>
       </div>
       {error && <div className="text-sm text-bad">{error}</div>}
       <Card className="overflow-x-auto">

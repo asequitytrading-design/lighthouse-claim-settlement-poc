@@ -3,7 +3,7 @@ import { CheckCircle2, ExternalLink, Loader2, Play, RefreshCw, ShieldAlert, XCir
 import { api, DevPrompt, errorText, fmt, Model, PublishedPrompt } from "../api";
 import Markdown from "./Markdown";
 import Page, { Card } from "./Page";
-import { Badge, JsonView, Tabs } from "./ui";
+import { Badge, btn, JsonView, Tabs } from "./ui";
 
 type Mode = "case" | "text";
 type Source = "published" | "development";
@@ -173,8 +173,8 @@ export default function Playground({ models, route, onRoute, onOpenRegistry }: {
           )}
         </div>
         <button onClick={run} disabled={!canRun}
-                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-accent text-white px-4 py-2 text-sm disabled:opacity-40">
-          {busy ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Run
+                className={`mt-4 ${btn.primary}`}>
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />} Run
         </button>
         {error && <div className="mt-3 text-sm text-bad">{error}</div>}
       </Card>
