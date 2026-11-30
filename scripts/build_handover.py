@@ -1,9 +1,9 @@
 """Build the hand-over zip for a client workspace (ADR-024): the committed code plus the seed pack.
 
 The zip is made from a git commit (default HEAD), so it holds exactly what was reviewed; local
-state (.env, .venv, mlruns, .databricks) never enters it. The built web UI (``web/dist``, gitignored)
-is added from the working copy and must be newer than the last UI source change at that commit
-(``npm run build`` in apps/lighthouse_demo/web otherwise). Left out: LICENSE (personal name), the
+state (.env, .venv, mlruns, .databricks) never enters it. The web UI (``web/dist``, gitignored) is
+built here with ``npm run build`` from the UI source, which must equal the commit (no local edits);
+``--skip-ui-build`` reuses an existing build. Left out: LICENSE (personal name), the
 internal ledger and the local-only meeting-summariser experiments.
 
     python scripts/build_handover.py                       # -> ~/Downloads/lighthouse-claim-settlement-poc.zip
@@ -28,21 +28,21 @@ DIST = PROJECT / "apps" / "lighthouse_demo" / "web" / "dist"
 EMAIL = re.compile(rb"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
 
-def build(out: Path, ref: str = "HEAD") -> dict:
+def build(out: Path, ref: str = "HEAD", build_ui: bool = True) -> dict:
     tracked = subprocess.run(["git", "ls-tree", "-r", "--name-only", ref, "seed/demo/manifest.json"],
                              cwd=PROJECT, capture_output=True, text=True, check=True).stdout.strip()
     if not tracked:
         raise SystemExit(f"seed/demo is not committed at {ref}: run `lighthouse --profile databricks platform seed "
                          "export --dir seed/demo` and commit it first")
-    index = DIST / "index.html"
-    if not index.exists():
-        raise SystemExit("apps/lighthouse_demo/web/dist is missing: run `npm ci && npm run build` in apps/lighthouse_demo/web")
-    ui_changed = int(subprocess.run(["git", "log", "-1", "--format=%ct", ref, "--", "apps/lighthouse_demo/web/src",
-                                     "apps/lighthouse_demo/web/package.json"], cwd=PROJECT, capture_output=True,
-                                    text=True, check=True).stdout.strip() or 0)
-    if index.stat().st_mtime < ui_changed:
-        raise SystemExit("apps/lighthouse_demo/web/dist is older than the UI source at this commit: run `npm run build` "
-                         "in apps/lighthouse_demo/web")
+    web = DIST.parent
+    if subprocess.run(["git", "diff", "--quiet", ref, "--", "apps/lighthouse_demo/web"], cwd=PROJECT).returncode:
+        raise SystemExit(f"apps/lighthouse_demo/web differs from {ref}: commit or stash the UI changes first")
+    if build_ui:
+        if not (web / "node_modules").exists():
+            subprocess.run(["npm", "ci"], cwd=web, check=True)
+        subprocess.run(["npm", "run", "build"], cwd=web, check=True, stdout=subprocess.DEVNULL)
+    if not (DIST / "index.html").exists():
+        raise SystemExit("apps/lighthouse_demo/web/dist is missing: run without --skip-ui-build")
     out.parent.mkdir(parents=True, exist_ok=True)
     pathspec = ["."] + [f":(exclude){p}" for p in EXCLUDE]
     subprocess.run(["git", "archive", "--format=zip", f"--prefix={NAME}/", "-o", str(out), ref, "--", *pathspec],
@@ -66,8 +66,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", default=str(Path.home() / "Downloads" / f"{NAME}.zip"))
     parser.add_argument("--ref", default="HEAD", help="Git commit, tag or branch to package (default HEAD)")
+    parser.add_argument("--skip-ui-build", action="store_true", help="Reuse apps/lighthouse_demo/web/dist as it is")
     args = parser.parse_args()
-    print(json.dumps(build(Path(args.out).expanduser(), args.ref), indent=2))
+    print(json.dumps(build(Path(args.out).expanduser(), args.ref, build_ui=not args.skip_ui_build), indent=2))
     return 0
 
 
