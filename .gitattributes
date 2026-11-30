@@ -1,0 +1,2 @@
+# Shell scripts must keep LF line endings, also in Windows clones (docs/developer-onboarding.md).
+*.sh text eol=lf

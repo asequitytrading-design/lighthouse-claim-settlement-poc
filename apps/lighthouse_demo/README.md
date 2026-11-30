@@ -11,7 +11,11 @@ apps/lighthouse_demo/run_local.sh --dev    # API + hot-reload UI on http://local
 curl -X POST localhost:8787/api/warmup     # before a demo: loads the copilot, touches every backend
 ```
 
-Prerequisites: `.venv` with `pip install -e '.[platform,app]'`, Node 20+, Databricks CLI profile
+No Databricks account? `apps/lighthouse_demo/run_local.sh --local` runs the app on the local stack
+(Kong + Ollama + MLflow) with the platform tables on local Postgres; setup and what works locally:
+[docs/developer-onboarding.md](../../docs/developer-onboarding.md), Track B.
+
+Prerequisites (Databricks mode): `.venv` with `pip install -e '.[platform,app]'`, Node 20+, Databricks CLI profile
 `lighthouse` (override with `DATABRICKS_CONFIG_PROFILE`), platform schemas at head
 (`lighthouse platform db upgrade --prefix dev_<you>_`) and the Genie space
 (`lighthouse platform genie ensure --prefix dev_<you>_`).
