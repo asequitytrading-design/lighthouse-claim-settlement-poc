@@ -22,7 +22,10 @@ MLflow OSS (localhost:5000)   prompt registry, evaluation runs, traces
   2 GB default, MLflow (~1.2 GB) and Kong share the VM tightly; MLflow was OOM-killed
   once before Kong's worker count was reduced.
 - Ollama running on the host with the 32k models in `kong/kong.yaml` created (see "Local models" in the [README](../README.md)).
-- Python 3.10+ virtual environment: `python -m pip install -e '.[dev]'`.
+- Python 3.10+ virtual environment: `python -m pip install -e '.[dev,platform,app]'`.
+
+New to the project? [developer-onboarding.md](developer-onboarding.md) is the step-by-step laptop
+setup (macOS and Windows) with checks; this page explains the local stack in depth.
 
 ## First-time setup
 

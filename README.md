@@ -12,13 +12,18 @@ Progress, environment state and open actions: [docs/ledger.md](docs/ledger.md).
 
 ## Local stack: MLflow + Kong AI gateway + Ollama
 
+**New developer?** Start with [docs/developer-onboarding.md](docs/developer-onboarding.md): macOS and
+Windows (WSL2) setup in three tracks (local core, the demo app locally, Databricks dev), with checks
+and troubleshooting. The summary below is the macOS/Linux short path.
+
 ### Prerequisites
 
 | What | Needed for | Install / check |
 |---|---|---|
 | macOS or Linux (Windows via WSL2), **16 GB RAM** recommended | the local models; the `mock` model and the unit tests run anywhere | |
 | **git** | cloning | `git --version` |
-| **Python 3.10+** | the package, scripts and tests | `python3 --version` |
+| **Python 3.10+** (3.12 recommended) | the package, scripts and tests | `python3 --version` |
+| **Node.js 20+** | the demo app's web UI | `node --version` |
 | [**Docker Desktop**](https://www.docker.com/products/docker-desktop/) with **4 GB+ memory** (Settings → Resources) | MLflow, Kong AI gateway and its Postgres | `docker compose version` |
 | [**Ollama**](https://ollama.com/download) | real model calls through Kong (not needed for `--model mock`) | `ollama --version` |
 | `openssl` | generating the local secrets in `.env` | preinstalled on macOS/Linux |
@@ -47,7 +52,7 @@ cd lighthouse-claim-settlement-poc
 cp .env.example .env            # set KONG_API_KEY, KONG_PG_PASSWORD (openssl rand -hex 24) and MLFLOW_CRYPTO_KEK_PASSPHRASE (openssl rand -hex 32)
 docker compose up -d            # MLflow :5000, Kong proxy :8100, Admin API :8101, Manager :8102
 docker compose run --rm kong-seed
-python3 -m venv .venv && source .venv/bin/activate && python -m pip install -e '.[dev]'
+python3 -m venv .venv && source .venv/bin/activate && python -m pip install -e '.[dev,platform,app]'
 python -m pytest                # offline unit tests: a good first check
 python scripts/register_prompt.py --profile local
 python scripts/evaluate.py --profile local --prompt-version 1 --model mock           # plumbing only
