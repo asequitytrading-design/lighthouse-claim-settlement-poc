@@ -8,15 +8,14 @@ session; newest entries first. Synthetic data only.
 **State:** `main` has #9 (ledger + "Create prompt" label), #10 (R13 ports 1-5 + R14 pagination) and
 #11 (one button style, user-facing error catalogue ADR-023, "Agentic Platform" wording, Claims Copilot
 menu order, CLAUDE.md rules), all admin-merged with the user's OK on 2026-11-30. **Dev:** bundle deployed from
-`864596f` (before #11: redeploy for #11) (code, UI dist, notebooks verified in the workspace files); app `lighthouse-demo-dev` and
+`864596f` (code, UI dist, notebooks verified in the workspace files; #11 not deployed yet); app `lighthouse-demo-dev` and
 Lakebase **stopped**, app not yet started on the new code; platform schemas still at **0007**:
 **migration 0008 NOT applied** because the Free Edition daily compute limit locked every warehouse
 from ~01:00 IST to at least 07:07 IST on 2026-11-30 (did not reset at 00:00 UTC). The user runs the
 migration when the limit lifts:
 `lighthouse --profile databricks platform db upgrade --prefix dev_<you>_` (or notebook 02 *Apply
-pending migrations*), then `python scripts/demo_env.py up` (bundle already current; if the UI still
-shows "New prompt", `databricks bundle run lighthouse_demo -t dev`). Start the app only **after** 0008:
-platform writers skip every record while the schema is behind head. 375 tests offline.
+pending migrations*), then redeploy main and start: `python scripts/demo_env.py up --deploy`. Start the app only **after** 0008:
+platform writers skip every record while the schema is behind head.
 Dev data: use case 2 `claim_evidence_request` recorded (v1 BLOCKED, v2 READY, review/publish
 pending); dataset `claim_intake_triage_demo_01` (v3, 8 records); `claim_intake_triage_demo` (v1).
 397 tests offline. No open branches.
