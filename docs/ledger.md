@@ -5,9 +5,10 @@ session; newest entries first. Synthetic data only.
 
 ## Resume here (last updated 2026-11-30)
 
-**State:** `main` at `864596f` (#9 ledger + "Create prompt" label, #10 R13 ports 1-5 + R14
-pagination, both admin-merged with the user's OK on 2026-11-30). **Dev:** bundle deployed from
-`864596f` (code, UI dist, notebooks verified in the workspace files); app `lighthouse-demo-dev` and
+**State:** `main` has #9 (ledger + "Create prompt" label), #10 (R13 ports 1-5 + R14 pagination) and
+#11 (one button style, user-facing error catalogue ADR-023, "Agentic Platform" wording, Claims Copilot
+menu order, CLAUDE.md rules), all admin-merged with the user's OK on 2026-11-30. **Dev:** bundle deployed from
+`864596f` (before #11: redeploy for #11) (code, UI dist, notebooks verified in the workspace files); app `lighthouse-demo-dev` and
 Lakebase **stopped**, app not yet started on the new code; platform schemas still at **0007**:
 **migration 0008 NOT applied** because the Free Edition daily compute limit locked every warehouse
 from ~01:00 IST to at least 07:07 IST on 2026-11-30 (did not reset at 00:00 UTC). The user runs the
@@ -18,12 +19,12 @@ shows "New prompt", `databricks bundle run lighthouse_demo -t dev`). Start the a
 platform writers skip every record while the schema is behind head. 375 tests offline.
 Dev data: use case 2 `claim_evidence_request` recorded (v1 BLOCKED, v2 READY, review/publish
 pending); dataset `claim_intake_triage_demo_01` (v3, 8 records); `claim_intake_triage_demo` (v1).
-**Open branch:** `fix/ui-button-consistency` (pushed, no PR): one shared button style + one
-catalogue of user-facing errors (ADR-023); 397 tests offline. Needs a PR, merge and redeploy to reach dev.
+397 tests offline. No open branches.
 **Before the demo:** keep the `claim_intake_triage` prompt unregistered, warm up; fallback
 screenshots of the new pages were **not** taken (quota) — script
 `fallback.mjs` (scratchpad, may be gone) captured pages 5-17 with prefix/host/e-mail scrubbing.
-Next: PR for the button branch, 0008 + app start, then R1a–R12 or R13 step 6.
+Next: 0008 on dev (user, when the limit lifts), `databricks bundle deploy -t dev` from main (for #11),
+then `demo_env.py up`; then R1a–R12, R4 (access control incl. admin error details) or R13 step 6.
 The repository is **public**; merges to `main` use the admin bypass only with the user's explicit
 OK each time.
 
@@ -173,6 +174,10 @@ gemma4-e4b-32k (judge).
 ## Progress log
 
 ### 2026-11-30 (morning: merges, dev deploy, UI buttons; branch `fix/ui-button-consistency`)
+- CLAUDE.md rules from this session: shared `btn` variants and verb-first labels; no demo /
+  synthetic wording in the UI (docs keep it; demo scripts updated with label changes); migrations
+  applied with or before the deploy that ships them, notebook 02 revision table and upgrade steps kept
+  current; probe the warehouse on Free Edition; admin error details come with R4. PR #11 merged.
 - Same branch: sidebar subtitle "Agentic Platform" (no demo / synthetic-data wording anywhere in the
   UI; the user calls it out live; docs unchanged); menu order Playground, Prompt Registry,
   Evaluations, Dashboard, **Claims Copilot**, Developer CLI; "+ New copilot chat" removed: the
