@@ -24,7 +24,7 @@ requests routed as `decision_request`) → **READY FOR HUMAN REVIEW**.
 
 - Apply migration 0007 (dataset versions): `lighthouse --profile databricks platform db upgrade --prefix dev_<you>_`.
 - Create the 5-record dataset `claim_intake_triage_demo` (see *Demo dataset* below); it becomes v1.
-- Do **not** create the prompt `claim_intake_triage` in the registry beforehand (the New prompt dialog only
+- Do **not** create the prompt `claim_intake_triage` in the registry beforehand (the Create prompt dialog only
   offers use cases without a prompt). If it exists from a rehearsal, use the registry's own
   history instead: open it and show v1 BLOCKED / v2 READY.
 - Warm up the app (`/api/warmup`). Model for the runs: `claims-alt-qwen-next` (fast). Avoid
@@ -43,7 +43,7 @@ requests routed as `decision_request`) → **READY FOR HUMAN REVIEW**.
 | # | Do | Say |
 |---|---|---|
 | 0 | **Evaluations → Datasets (golden sets)** → `claim_intake_triage` → **demo** (v1, 5 records) → open a record (inputs / expectations) → **Add records (paste / upload)** → paste the **3 new cases** below → change note "Three new messages from last week" → **Add 3 records** → *Versions* tab: v2 "+3" → tick v1 and v2 → **Compare** | "Test cases are data the business owns: each record is the input the prompt receives plus what a good answer looks like (expected fields, guidelines for the judges). It lives in Unity Catalog as an MLflow evaluation dataset and is versioned like the prompts: every change has a note, an author and a diff, and each evaluation run records which version it used. The app checks every record provides the prompt's variable before it is stored." Optionally **Edit records** → change one guideline → note → **Save as new version** (v3) → Compare v2 → v3 side by side. |
-| 1 | **Prompt Registry** → **New prompt** → use case `claim_intake_triage` (the others already have prompts) | "Every prompt belongs to a use case. The use case decides how every version is judged: these gates block, this rubric is weighted, these judges score. The prompt author cannot change that." Point at the right-hand panel: variables, required output keys, gates. |
+| 1 | **Prompt Registry** → **Create prompt** → use case `claim_intake_triage` (the others already have prompts) | "Every prompt belongs to a use case. The use case decides how every version is judged: these gates block, this rubric is weighted, these judges score. The prompt author cannot change that." Point at the right-hand panel: variables, required output keys, gates. |
 | 2 | Replace the skeleton with **Prompt v1** (below) → change note "First version" → *Then: test it in the Playground* → **Create prompt (v1)** | "Version 1 is registered in Unity Catalog, immutable, pending review." |
 | 3 | **Playground** opens on *In development* → `claim_intake_triage · v1` → *Golden case* `TRI-N01` (a decision request) → **Run** | "The author tries it first. Notice the gate badges: `benefit_determination` is missing, the evaluation would block this." |
 | 4 | **Open in Prompt Registry** → **Run evaluation** → model `claims-alt-qwen-next` → **Dataset: `claim_intake_triage_demo`** → **Quick check** → **Start** | "Same evaluation as the CLI and CI, on the dataset we just extended: the use case's gates, rubric and judges apply to whatever data we choose. The run records which dataset version it used. I can keep working while it runs." |
@@ -122,7 +122,7 @@ Claimant message:
 | v2 comes back NEEDS WORK | open the results, read the failing judge rationale aloud ("this is why we have judges"), re-run once; or approve use case 2 instead (`claim_evidence_request` v2 is READY) |
 | The evaluation takes long | keep talking through use case 2's history (Prompt Registry → `claim_evidence_request`: v1 BLOCKED, v2 READY) |
 | Evaluation failed: "The serverless trace query failed" | a Free Edition trace-store hiccup, not the prompt (seen once in the dry run). Say so, press **Run again** (same options), and meanwhile show use case 2's finished runs |
-| New prompt is refused "already exists" | it was created in a rehearsal: open it and walk through its history |
+| Create prompt is refused "already exists" | it was created in a rehearsal: open it and walk through its history |
 
 Same flow from the CLI (Developer CLI page): `lighthouse prompt …`, `lighthouse eval --prompt-name
 <catalog>.<schema>.claim_intake_triage --prompt 1`, `lighthouse promote …`.

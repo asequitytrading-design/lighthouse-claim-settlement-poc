@@ -39,7 +39,7 @@ export function UseCasesView({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenR
         <div className="relative"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search use cases" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
         <div className="text-xs text-muted flex-1">Each use case: its prompt, golden set, scoring rules and latest result. Open one to pick a version.</div>
-        <button onClick={onNewPrompt} className={btn.secondary}><Plus size={14} /> New prompt</button>
+        <button onClick={onNewPrompt} className={btn.secondary}><Plus size={14} /> Create prompt</button>
       </div>
       {error && <div className="text-sm text-bad">{error}</div>}
       <Card className="overflow-x-auto">

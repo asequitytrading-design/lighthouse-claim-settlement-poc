@@ -5,16 +5,15 @@ session; newest entries first. Synthetic data only.
 
 ## Resume here (last updated 2026-11-30)
 
-**State:** feature branch `feat/ui-registry-evals-dashboard` (PR to `main`, see the progress log):
-demo app with Prompt Registry (new prompt / version, compare, review → approve → publish, test in
+**State:** `main` at `ce9fb50` (PR #8 merged 2026-11-30; bundle deployed to dev, app and Lakebase
+stopped, `platform app grants --authoring` applied): demo app with Prompt Registry (new prompt / version, compare, review → approve → publish, test in
 Playground), Evaluations (runs, traces, compare, use cases table, datasets with owned golden sets
 and versions), Playground (General / published / in development), Dashboard (Lakeview filters),
 Developer CLI and Roadmap pages; evaluation jobs from the UI; consistency checks. 359 tests offline.
 Dev workspace: platform schemas at **0007** (applied by the user); use case 2 `claim_evidence_request`
 recorded (v1 BLOCKED, v2 READY, review/publish pending); dataset `claim_intake_triage_demo_01`
-exists (v3, 8 records). **Before the demo:** create `claim_intake_triage_demo` (v1, 5 records) for
-the live flow (or adapt the doc to `demo_01`), keep `claim_intake_triage` prompt unregistered,
-warm up. **Next work:** roadmap R13 (portability ports, `docs/portability.md`) before R1a–R14.
+exists (v3, 8 records); `claim_intake_triage_demo` (v1) created from the UI for the live flow.
+**Before the demo:** keep the `claim_intake_triage` prompt unregistered, warm up. **Next work:** roadmap R13 (portability ports, `docs/portability.md`) before R1a–R14.
 The repository is **public**; merges to `main` use the admin bypass only with the user's explicit
 OK each time.
 
@@ -79,7 +78,7 @@ disabling the branch endpoint; chat history in SQLite mode is lost on app restar
 Quick re-entry commands:
 ```bash
 docker compose up -d && python scripts/seed_ui_demo.py        # local stack + UI demo state
-python -m pytest -q                                            # 328 tests, offline
+python -m pytest -q                                            # 359 tests, offline
 lighthouse prompt list --prompt-name claim_intake_triage
 export DATABRICKS_CONFIG_PROFILE=lighthouse                    # Databricks CLI profile
 ```
