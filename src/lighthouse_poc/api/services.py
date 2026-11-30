@@ -60,7 +60,8 @@ class AppServices:
         from ..platform.app_config import AppConfig
         base_store = settings.session_store if settings.session_store in ("sqlite", "lakebase") else "sqlite"
         self.config = AppConfig(session_store=base_store, default_model=DEFAULT_MODEL)
-        self._config_ttl, self._config_read_at = config_ttl, 0.0
+        self._config_ttl = config_ttl
+        self._config_read_at: float | None = None   # never read (monotonic time can be < TTL after boot)
         self.config_status = "defaults (no stored settings read yet)"
         self._copilot_factory = copilot_factory
         self._copilot = None
@@ -729,7 +730,8 @@ class AppServices:
         """Re-read <mkt>.app_config (at most once per TTL, only when requests arrive) and apply
         changes: a new store/cache, or a rebuilt copilot. Never fails a request. background=True
         (chat, models) does not make the request wait for the warehouse query."""
-        if not force and time.monotonic() - self._config_read_at < self._config_ttl:
+        if (not force and self._config_read_at is not None
+                and time.monotonic() - self._config_read_at < self._config_ttl):
             return
         self._config_read_at = time.monotonic()
         if background:
