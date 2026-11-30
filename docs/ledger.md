@@ -13,10 +13,11 @@ Developer CLI and Roadmap pages; evaluation jobs from the UI; consistency checks
 Dev workspace: platform schemas at **0007** (applied by the user); use case 2 `claim_evidence_request`
 recorded (v1 BLOCKED, v2 READY, review/publish pending); dataset `claim_intake_triage_demo_01`
 exists (v3, 8 records); `claim_intake_triage_demo` (v1) created from the UI for the live flow.
-**Before the demo:** keep the `claim_intake_triage` prompt unregistered, warm up. **Next work:** review and merge `feat/r13-r14-ports-pagination` (R13 steps 1-5 + R14) **after the
-demo**: apply migration 0008 to dev (`lighthouse --profile databricks platform db upgrade --prefix
-dev_<you>_`) together with the deploy, because platform writers skip every record while the schema
-is behind head. Then R1a–R12 or R13 step 6.
+**Before the demo:** keep the `claim_intake_triage` prompt unregistered, warm up. R13 steps 1-5 + R14
+are merged to `main` (#10); **apply migration 0008 to dev before the dev deploy** (`lighthouse
+--profile databricks platform db upgrade --prefix dev_<you>_`, or notebook 02 *Apply pending
+migrations*): platform writers skip every record while the schema is behind head. Next: R1a–R12
+or R13 step 6.
 The repository is **public**; merges to `main` use the admin bypass only with the user's explicit
 OK each time.
 
@@ -81,7 +82,7 @@ disabling the branch endpoint; chat history in SQLite mode is lost on app restar
 Quick re-entry commands:
 ```bash
 docker compose up -d && python scripts/seed_ui_demo.py        # local stack + UI demo state
-python -m pytest -q                                            # 375 tests, offline (359 on main)
+python -m pytest -q                                            # 375 tests, offline
 lighthouse prompt list --prompt-name claim_intake_triage
 export DATABRICKS_CONFIG_PROFILE=lighthouse                    # Databricks CLI profile
 ```
