@@ -40,7 +40,8 @@ SEED_USER = "lighthouse-seed"
 CATALOG, PREFIX, APP, USER, EXPERIMENT = "@@CATALOG@@", "@@PREFIX@@", "@@APP@@", "@@SOURCE_USER@@", "@@EXPERIMENT@@"
 SCHEMA_SUFFIXES = ("lighthouse", "ai_marketplace", "ai_observability", "ai_knowledge", "ai_claims")
 SOURCE_RUN_TAG = "lighthouse_seed_source_run"
-# Fields that name a person (reviewers type a plain name, not an e-mail): always the seed user.
+# Fields that name a person (reviewers type a plain name, not an e-mail). The repository keeps them;
+# the client hand-over zip replaces them with the seed user (scripts/build_handover.py, without_people).
 PERSON_FIELDS = frozenset({"reviewer", "updated_by", "changed_by", "recorded_by", "requester", "owner",
                            "table_owner", "created_by", "published_by", "decided_by", "user",
                            "lighthouse_approval_reviewer", "lighthouse_approval_published_by",
@@ -381,7 +382,7 @@ class SeedExporter:
         report.add("mlflow runs", "OK", f"{len(pack.runs)} evaluation runs")
         for row in pack.tables.get("eval_run", []):
             row["experiment_id"] = EXPERIMENT
-        tokenized = SeedPack(*(without_people(walk(part, self.placeholders.tokenize))
+        tokenized = SeedPack(*(walk(part, self.placeholders.tokenize)
                                for part in (pack.prompts, pack.datasets, pack.runs, pack.tables)))
         tokenized.manifest = {"format": SEED_FORMAT, "exported_at": self._clock().isoformat(timespec="seconds"),
                               "usage_included": include_usage, "data": "synthetic only",

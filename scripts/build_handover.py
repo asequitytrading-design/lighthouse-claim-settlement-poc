@@ -10,6 +10,8 @@ What the client team receives is neutral: no repository tooling, no personal or 
   the local-only meeting-summariser experiments and their tests.
 - The engineering rules ship as ``docs/engineering-guide.md``; references are rewritten to it and the
   git clone URL becomes a placeholder.
+- Seed pack (``seed/demo``): every person field (reviewer, changed_by, approval tags, ...) becomes the
+  seed placeholder, imported as ``lighthouse-seed``. The repository copy keeps the names.
 - ``RELEASE_NOTES.md`` at the root names the version, the commit and the setup steps.
 - A final scan fails the build (and removes the zip) on e-mail addresses outside example domains,
   workspace hosts, assistant attribution, and every ``--deny`` term (pass people's names, the
@@ -33,6 +35,7 @@ from datetime import date
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT / "src"))
 NAME = "lighthouse-claim-settlement-poc"
 EXCLUDE = ("LICENSE", ".gitignore", ".github", "docs/ledger.md", "CLAUDE.md", "CLAUDE_HANDOFF.md",
            "scripts/meeting_summariser_iterate.py", "scripts/meeting_summary_format_judge.py",
@@ -64,6 +67,16 @@ SCAN = (
 
 def _git(*args: str) -> str:
     return subprocess.run(["git", *args], cwd=PROJECT, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def _without_people(name: str, data: bytes) -> bytes:
+    """Person fields of a seed file -> the seed placeholder (zip only; the repository keeps them)."""
+    from lighthouse_poc.platform.seed_pack import without_people
+    if name.endswith(".jsonl"):
+        lines = [json.dumps(without_people(json.loads(line)), sort_keys=True, ensure_ascii=False)
+                 for line in data.decode("utf-8").splitlines() if line.strip()]
+        return ("".join(line + "\n" for line in lines)).encode("utf-8")
+    return (json.dumps(without_people(json.loads(data)), indent=1, sort_keys=True, ensure_ascii=False) + "\n").encode()
 
 
 def release_notes(version: str, commit: str, counts: dict) -> str:
@@ -155,6 +168,8 @@ def build(out: Path, ref: str = "HEAD", build_ui: bool = True, version: str = "v
             if info.is_dir():
                 continue
             data = source.read(info.filename)
+            if info.filename.startswith("seed/") and info.filename.endswith((".json", ".jsonl")):
+                data = _without_people(info.filename, data)
             if info.filename.endswith(TEXT) or "." not in info.filename.rsplit("/", 1)[-1]:
                 try:
                     text = data.decode("utf-8")

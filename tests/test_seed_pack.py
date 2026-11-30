@@ -73,7 +73,7 @@ def _source_rows():
                       "prompt_version": "2", "dataset_name": ds, "verdict": "READY", "started_at": AT}],
         "eval_case_result": [{"run_id": RUN, "case_id": "CSET-1", "criterion": "gate", "passed": True, "score": 1.0}],
         "release_decision": [{"decision_id": "d1", "use_case_id": "uc", "decision": "approved", "prompt_name": "workspace.dev_jane_lighthouse.claim_intake_triage",
-                              "prompt_version": "2", "eval_run_id": RUN, "reviewer": "Jane",
+                              "prompt_version": "2", "eval_run_id": RUN, "reviewer": "jane.doe@corp.example",
                               "decided_at": AT}],
         "app_config": [{"app_name": "lighthouse-demo-dev", "config_key": "default_model",
                         "config_value": "claims-small", "updated_by": "jane.doe@corp.example", "updated_at": AT}],
@@ -102,7 +102,7 @@ def _exporter(**kwargs):
     prompts = {"workspace.dev_jane_lighthouse.claim_intake_triage": [
         {"version": "1", "template": "v1 {{x}}", "commit_message": "first", "tags": {}, "aliases": []},
         {"version": "2", "template": "v2 {{x}}", "commit_message": "second",
-         "tags": {"lighthouse_approval_run_id": RUN, "lighthouse_approval_reviewer": "Jane"},
+         "tags": {"lighthouse_approval_run_id": RUN, "lighthouse_approval_reviewer": "jane.doe@corp.example"},
          "aliases": ["champion"]}]}
     datasets = {"workspace.dev_jane_lighthouse.claim_intake_triage_demo": [
         {"inputs": {"x": "a"}, "expectations": {"y": 1}, "tags": {"case_id": "CSET-1"}}]}
@@ -327,8 +327,10 @@ def test_import_keeps_source_version_numbers_across_deleted_versions():
     assert any("same numbers, 2 gaps kept" in detail for step, _, detail in report.rows if step.startswith("prompt"))
 
 
-def test_export_replaces_plain_names_in_person_fields():
-    pack, _ = _exporter().export()
-    assert "Jane" not in pack.text()                               # typed names, not only e-mails
-    assert pack.tables["release_decision"][0]["reviewer"] == "@@SOURCE_USER@@"
-    assert pack.prompts[0]["versions"][1]["tags"]["lighthouse_approval_reviewer"] == "@@SOURCE_USER@@"
+def test_without_people_replaces_person_fields_at_any_depth():
+    from lighthouse_poc.platform.seed_pack import USER, without_people
+    pack = {"reviewer": "Jane", "rationale": "fine", "tags": {"lighthouse_approval_reviewer": "Jane", "x": "Jane"},
+            "rows": [{"changed_by": "Jane", "updated_by": None}]}
+    clean = without_people(pack)
+    assert clean["reviewer"] == clean["tags"]["lighthouse_approval_reviewer"] == clean["rows"][0]["changed_by"] == USER
+    assert clean["rows"][0]["updated_by"] is None and clean["tags"]["x"] == "Jane"   # only person fields
