@@ -113,7 +113,7 @@ vendor (AWS, Snowflake; MLflow unchanged) stays an adapter job. The coupling map
 | R1 | Golden sets owned by developers | Golden set = git file, synced read-only to UC | `<use case>_golden` UC dataset, adopted once from the seed file, edited/versioned in the app; evals default to it and pin its version; file sync stops after adoption | **built 2026-11-29** (adopt per use case from the UI; approvals-on-golden rule is R5) |
 | R2 | Use cases created in the app | `config/evals/*.yaml` in git | Use case = versioned UC record (adapter, variables, output fields, gates, rubric, judges, scoring); create/edit/compare in the app; runs record the use case version (successor of `scorer_version`) | open |
 | R3 | Scorer library: common + own | Scorers only inside one spec | Admin-managed **common scorers** (e.g. json_object, non_decision_boundary, safety) merged by default into every use case; owners add gates, rubric criteria and judge guidelines; preview a scorer on a dataset before saving | open |
-| R4 | Ownership and access hierarchy | No owners or roles in the app | Owner per use case / dataset / prompt / scorer; roles admin, developer, reviewer (reviewer ≠ author for approvals); mapped to UC grants; app acts on behalf of the signed-in user (OBO) instead of one service principal (also fixes the Apps write gap) | open |
+| R4 | Ownership and access hierarchy | No owners or roles in the app | Owner per use case / dataset / prompt / scorer; roles admin, developer, reviewer (reviewer ≠ author for approvals); mapped to UC grants; app acts on behalf of the signed-in user (OBO) instead of one service principal (also fixes the Apps write gap); admins get **View details** on error banners (modal with the log lines and actual error for the notice's reference, ADR-023), never shown to non-admins | open |
 | R5 | Golden-set governance | A golden edit after an approval goes unnoticed | Flag published versions whose approval used an older golden version; one-click re-evaluation on the new version; optional rule: approvals only on the golden set | open |
 | R6 | Agents as first-class artifacts | Only prompt versions are evaluated and released | Agent registry (model, prompt refs, tools/MCP servers, guardrails) with versions, trace-based evaluation (tool-call correctness, groundedness) and the same review → publish gate; Playground runs agents | open |
 | R7 | Dataset tooling | JSONL paste/upload only | CSV/Excel import, generate cases from traces (production → golden), duplicate-content detection, dataset aliases (e.g. @golden, @regression) | open |
@@ -173,6 +173,12 @@ gemma4-e4b-32k (judge).
 ## Progress log
 
 ### 2026-11-30 (morning: merges, dev deploy, UI buttons; branch `fix/ui-button-consistency`)
+- Same branch: sidebar subtitle "Agentic Platform" (no demo / synthetic-data wording anywhere in the
+  UI; the user calls it out live; docs unchanged); menu order Playground, Prompt Registry,
+  Evaluations, Dashboard, **Claims Copilot**, Developer CLI; "+ New copilot chat" removed: the
+  Claims Copilot menu item starts a new conversation, past ones stay listed below
+  (`docs/demo-script.md` steps 3 and 5 reworded). Kept: "synthetic starter bundle" (Environments
+  roadmap concept) and the new-prompt skeleton text sent to models.
 - User-facing errors (ADR-023), same branch: the user saw bare 500s on Dashboard and Evaluation run
   (cause: the daily compute limit). `api/errors.py` catalogue (daily limit, rate limit, warehouse,
   Lakebase, sign-in, permission, setup incomplete/migration, not published, registry, model, tools,

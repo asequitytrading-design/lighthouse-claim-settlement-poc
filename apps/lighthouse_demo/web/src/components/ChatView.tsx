@@ -162,7 +162,7 @@ export default function ChatView({ sessionId, models, onSession }: {
             )}
           </div>
         </div>
-        <div className="max-w-3xl mx-auto text-center text-[11px] text-muted mt-2">Synthetic data · every model call is tracked through Unity Gateway · a human examiner makes all decisions</div>
+        <div className="max-w-3xl mx-auto text-center text-[11px] text-muted mt-2">Every model call is tracked through Unity Gateway · a human examiner makes all decisions</div>
       </div>
     </div>
   );

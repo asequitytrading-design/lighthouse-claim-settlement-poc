@@ -1,13 +1,13 @@
-import { BarChart3, BookMarked, Bot, FlaskConical, GitBranch, Library, Loader2, MessageSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, ShieldCheck, Sparkles, Sun, SquareTerminal, Trash2, Wand2 } from "lucide-react";
+import { BarChart3, BookMarked, Bot, FlaskConical, GitBranch, Library, Loader2, MessageSquare, Moon, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sparkles, Sun, SquareTerminal, Trash2, Wand2 } from "lucide-react";
 
 export type View = "playground" | "chat" | "registry" | "evals" | "dashboard" | "cli" | "studio" | "scorers" | "agents" | "access" | "environments";
 
 export const NAV: { id: View; label: string; icon: any }[] = [
   { id: "playground", label: "Playground", icon: Wand2 },
-  { id: "chat", label: "Claims Copilot", icon: MessageSquare },
   { id: "registry", label: "Prompt Registry", icon: BookMarked },
   { id: "evals", label: "Evaluations", icon: FlaskConical },
   { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+  { id: "chat", label: "Claims Copilot", icon: MessageSquare },   // opens a new conversation; past ones are listed below
 ];
 const HELP: { id: View; label: string; icon: any } = { id: "cli", label: "Developer CLI", icon: SquareTerminal };
 // Roadmap pages (coming soon): the broader framework, shown with a work-in-progress banner
@@ -35,10 +35,9 @@ export default function Sidebar(p: Props) {
     return (
       <aside className="w-14 shrink-0 border-r border-line bg-panel flex flex-col items-center py-3 gap-1 transition-all">
         <button onClick={p.onCollapse} title="Expand sidebar ( [ )" className="h-9 w-9 grid place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink"><PanelLeftOpen size={17} /></button>
-        <button onClick={p.onNew} title="New copilot chat" className="h-9 w-9 grid place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink mt-1"><Plus size={17} /></button>
         <div className="h-px w-8 bg-line my-1" />
         {[...NAV, HELP, ...ROADMAP].map(({ id, label, icon: Icon }) => (
-          <button key={id} onClick={() => p.onView(id)} title={id === "evals" && p.runningEvals ? `${label} (${p.runningEvals} running)` : ROADMAP.some((r) => r.id === id) ? `${label} (coming soon)` : label}
+          <button key={id} onClick={() => id === "chat" ? p.onNew() : p.onView(id)} title={id === "evals" && p.runningEvals ? `${label} (${p.runningEvals} running)` : ROADMAP.some((r) => r.id === id) ? `${label} (coming soon)` : label}
                   className={`relative h-9 w-9 grid place-items-center rounded-lg transition ${p.view === id ? "bg-sunken text-ink" : "text-muted hover:bg-sunken hover:text-ink"} ${id === "cli" ? "mt-2" : ""}`}>
             <Icon size={17} />
             {id === "evals" && p.runningEvals > 0 && <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-accent animate-pulse" />}
@@ -59,19 +58,13 @@ export default function Sidebar(p: Props) {
         <div className="h-8 w-8 rounded-lg bg-accent/15 text-accent grid place-items-center"><Sparkles size={16} /></div>
         <div className="flex-1 min-w-0">
           <div className="font-semibold leading-tight">Lighthouse</div>
-          <div className="text-xs text-muted leading-tight">AI platform demo · synthetic data</div>
+          <div className="text-xs text-muted leading-tight">Agentic Platform</div>
         </div>
         <button onClick={p.onCollapse} title="Collapse sidebar ( [ )" className="p-1.5 rounded-md text-muted hover:bg-sunken hover:text-ink"><PanelLeftClose size={16} /></button>
       </div>
-      <div className="px-3">
-        <button onClick={p.onNew}
-                className="w-full flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm hover:bg-sunken transition">
-          <Plus size={16} /> New copilot chat
-        </button>
-      </div>
-      <nav className="px-3 mt-4 space-y-0.5">
+      <nav className="px-3 mt-1 space-y-0.5">
         {NAV.map(({ id, label, icon: Icon }) => (
-          <button key={id} onClick={() => p.onView(id)}
+          <button key={id} onClick={() => id === "chat" ? p.onNew() : p.onView(id)}
                   className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition ${
                     p.view === id ? "bg-sunken font-medium" : "text-muted hover:bg-sunken hover:text-ink"}`}>
             <Icon size={16} /> {label}

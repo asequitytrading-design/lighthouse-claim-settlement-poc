@@ -148,7 +148,7 @@ export default function Playground({ models, route, onRoute, onOpenRegistry }: {
           {!general && <div className="flex gap-2 mb-2">
             {(["case", "text"] as Mode[]).map((m) => (
               <button key={m} onClick={() => setMode(m)} className={`text-sm rounded-lg border px-3 py-1.5 ${mode === m ? "border-accent bg-accent/10 text-accent" : "border-line hover:bg-sunken"}`}>
-                {m === "case" ? (hasVars ? "Golden case" : "Synthetic case") : hasVars ? "Your own values" : "Free text"}
+                {m === "case" ? (hasVars ? "Golden case" : "Test case") : hasVars ? "Your own values" : "Free text"}
               </button>
             ))}
           </div>}

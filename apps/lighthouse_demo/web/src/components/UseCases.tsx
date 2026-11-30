@@ -282,7 +282,7 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
         )}
         {tab === "versions" && editable && current ? <DatasetVersions name={current.name} /> : <>
         <div className="flex items-center gap-2">
-          {data && <span className="text-xs text-muted">{data.records.length} cases · synthetic data only</span>}
+          {data && <span className="text-xs text-muted">{data.records.length} cases</span>}
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search cases" className="ml-auto rounded-lg border border-line bg-bg px-3 py-1.5 text-sm w-56" />
         </div>
         <ErrorNotice error={error} />
@@ -402,7 +402,7 @@ function DatasetDialog({ mode, dataset, useCases, defaultUseCase, prefill, defau
 
   return (
     <Modal wide title={mode === "new" ? "New dataset" : `Add records to ${dataset?.short_name}`}
-           subtitle="An MLflow evaluation dataset in Unity Catalog. Each record: inputs (the prompt variables), expectations (for the rubric and judges), tags.case_id. Synthetic data only."
+           subtitle="An MLflow evaluation dataset in Unity Catalog. Each record: inputs (the prompt variables), expectations (for the rubric and judges), tags.case_id."
            onClose={onClose}
            footer={<>
              {error ? <ErrorNotice error={error} className="mr-auto" compact /> : blocked ? <span className="text-sm text-muted mr-auto">{blocked}</span> : null}

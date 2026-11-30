@@ -247,7 +247,7 @@ function Results({ runId, perCase, criteria }: { runId: string; perCase: any[]; 
                     {t ? (
                       <div className="grid lg:grid-cols-2 gap-4">
                         <div className="space-y-3 min-w-0">
-                          <div><div className="text-xs text-muted mb-1">Request (synthetic case)</div><JsonView value={t.request} className="max-h-64" /></div>
+                          <div><div className="text-xs text-muted mb-1">Request (case)</div><JsonView value={t.request} className="max-h-64" /></div>
                           <div><div className="text-xs text-muted mb-1">Response</div><JsonView value={t.response} className="max-h-80" /></div>
                           <div className="text-xs text-muted">Trace <span className="font-mono">{t.trace_id}</span> · {t.state} · {fmt.ms(t.latency_ms)}</div>
                         </div>
