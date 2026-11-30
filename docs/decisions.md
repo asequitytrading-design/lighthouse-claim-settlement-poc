@@ -668,3 +668,45 @@ returns `notice` when the Unity Catalog part could not be read).
 endpoint-specific message. Wording rules: polite ("please"), factual about what still works and
 that nothing was lost (only when true), one next step, the administrator named for anything the
 user cannot fix.
+
+## ADR-024: Client workspace setup ships with the demo state and an access check (2026-11-30)
+
+**Context.** A client workspace is set up from a zip by a developer and a DevOps engineer who run
+notebooks. After the platform setup the app was empty: prompts, review history, evaluation
+datasets, evaluation runs and app settings existed only in our own workspace, and permission gaps
+surfaced one failing cell at a time, each needing a round trip to the client's administrators.
+
+**Decision.**
+1. *Seed pack* (`platform/seed_pack.py`, `lighthouse platform seed export|import`, directory
+   `seed/demo` committed with the code). Export reads an environment: every prompt version with
+   commit message, tags and aliases (`@champion` looked up explicitly: Unity Catalog omits aliases
+   in listings); evaluation datasets (current records) with their change log and a snapshot of
+   every version (versions saved before migration 0008 are read once through Delta time travel);
+   evaluation runs (MLflow params, metrics, tags) with case results; release decisions; app
+   settings; optionally usage history. Names are stored with placeholders (catalog, prefix, app),
+   people become `lighthouse-seed`, workspace hosts and IDs are removed; the export fails if any
+   personal or workspace value remains. Import (notebook 00 step 4, after the bundle deploy and app
+   grants) resolves the placeholders for the target, re-creates MLflow runs and rewrites every
+   reference to the new run IDs, keeps prompt version numbers (versions deleted in the source are
+   reproduced as gaps), and is idempotent (existing prompts, datasets, runs and rows by primary key
+   are kept). Usage history is the source environment's and is imported only on request.
+2. *Access check* (`platform/access_check.py`, `lighthouse platform access-check`, notebook 00
+   step 0b) before anything is created: identity, catalog and schema privileges, SQL warehouse
+   (`SELECT 1`), foundation models, Vector Search, Genie, managed MCP, Databricks Apps, Lakebase,
+   MLflow experiment. Each result is OK, MISSING (with the exact request for the administrator,
+   e.g. a `GRANT` statement) or UNKNOWN (verified when its step runs). The notebook stops while
+   anything is MISSING.
+3. *Hand-over zip* from a git commit (`scripts/build_handover.py`): code plus `seed/demo`, without
+   LICENSE, the internal ledger, CI and local-only experiments; it refuses to build when the seed
+   pack is not committed or contains an e-mail address.
+4. App grants in notebook 00 use `--authoring` (the app registers prompt versions, reviews,
+   publishes and edits datasets) and create the app's experiment when it does not exist yet.
+
+**Consequences.** The demo state is reviewed in git like code: refresh it with
+`lighthouse --profile databricks platform seed export --prefix <source prefix> --include-usage`
+and commit. Imported decisions and approvals are labelled with the seed user, never with a person;
+they are history from our workspace, and the client's own reviewers make the next decisions.
+Traces stay in the source workspace (run pages show "traces unavailable"). Lakebase creation and the
+`vector` extension remain a manual step (runbook A7). The seed pack is a first slice of the R15
+lift-and-shift tools (prompts, datasets, runs, platform rows) and follows the same rules.
+

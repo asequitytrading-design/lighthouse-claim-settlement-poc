@@ -51,8 +51,13 @@ def experiment_permission(workspace_client, experiment_name: str, principal: str
     from databricks.sdk.service.ml import ExperimentAccessControlRequest, ExperimentPermissionLevel
     if not _PRINCIPAL.match(principal or ""):
         raise ConfigurationError(f"Invalid principal {principal!r}")
-    experiment = workspace_client.experiments.get_by_name(experiment_name).experiment
-    workspace_client.experiments.update_permissions(experiment.experiment_id, access_control_list=[
+    try:
+        experiment_id = workspace_client.experiments.get_by_name(experiment_name).experiment.experiment_id
+    except Exception as exc:              # a fresh workspace: the app's experiment does not exist yet
+        if type(exc).__name__ not in ("NotFound", "ResourceDoesNotExist"):
+            raise
+        experiment_id = workspace_client.experiments.create_experiment(experiment_name).experiment_id
+    workspace_client.experiments.update_permissions(experiment_id, access_control_list=[
         ExperimentAccessControlRequest(service_principal_name=principal,
                                        permission_level=ExperimentPermissionLevel.CAN_EDIT)])
-    return experiment.experiment_id
+    return experiment_id

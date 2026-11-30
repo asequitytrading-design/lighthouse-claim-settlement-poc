@@ -3,29 +3,24 @@
 Running record of progress, environment state and open actions. Update it at the end of each
 session; newest entries first. Synthetic data only.
 
-## Resume here (last updated 2026-11-30)
+## Resume here (last updated 2026-11-30, evening)
 
-**State:** `main` has #9 (ledger + "Create prompt" label), #10 (R13 ports 1-5 + R14 pagination) and
-#11 (one button style, user-facing error catalogue ADR-023, "Agentic Platform" wording, Claims Copilot
-menu order, CLAUDE.md rules), all admin-merged with the user's OK on 2026-11-30. **Dev:** bundle deployed from
-`864596f` (code, UI dist, notebooks verified in the workspace files; #11 not deployed yet); app `lighthouse-demo-dev` and
-Lakebase **stopped**, app not yet started on the new code; platform schemas still at **0007**:
-**migration 0008 NOT applied** because the Free Edition daily compute limit locked every warehouse
-from ~01:00 IST to at least 07:07 IST on 2026-11-30 (did not reset at 00:00 UTC). The user runs the
-migration when the limit lifts:
-`lighthouse --profile databricks platform db upgrade --prefix dev_<you>_` (or notebook 02 *Apply
-pending migrations*), then redeploy main and start: `python scripts/demo_env.py up --deploy`. Start the app only **after** 0008:
-platform writers skip every record while the schema is behind head.
-Dev data: use case 2 `claim_evidence_request` recorded (v1 BLOCKED, v2 READY, review/publish
-pending); dataset `claim_intake_triage_demo_01` (v3, 8 records); `claim_intake_triage_demo` (v1).
-414 tests offline (+6 on local Postgres). **R13 complete:** step 6 (Postgres as the second target) merged
-as #12; no Databricks changes, migrations 0001-0008 unchanged. No open branches.
-**Before the demo:** keep the `claim_intake_triage` prompt unregistered, warm up; fallback
-screenshots of the new pages were **not** taken (quota) — script
-`fallback.mjs` (scratchpad, may be gone) captured pages 5-17 with prefix/host/e-mail scrubbing.
-Next: 0008 on dev (user, when the limit lifts), `databricks bundle deploy -t dev` from main (for #11),
-then `demo_env.py up`; then R1a–R12, R4 (access control incl. admin error
-details), R15 (lift-and-shift tooling) last.
+**State:** `main` has #9-#13. **Dev (Free Edition):** migration **0008 applied** on `dev_<you>_`
+(2026-11-30 ~18:30 IST, run `48647485…`); main `905f562` deployed with `demo_env.py up --deploy`;
+app `lighthouse-demo-dev` and Lakebase **running** for the evening demo (stop afterwards:
+`python scripts/demo_env.py down`). Vector index `document_chunk_index` ready, 13 chunks.
+**Databricks is for demos only** (user, 2026-11-30): develop and test locally; the Vector Search
+endpoint alone uses ~96 DBU/day (see `system.billing.usage` query in the session notes below).
+**Open branches:** `fix/copilot-guidance-search` (copilot sent back to `search_guidance` when it
+answers "not in the knowledge base" without searching: the STD checklist questions were refused on
+dev) and `feat/client-setup-seed` (contains the fix; ADR-024: seed pack `seed/demo` exported from dev,
+access check, notebook 00 steps 0b + 4, `--authoring` grants, `scripts/build_handover.py`).
+Neither is deployed to dev yet (deploy = a Databricks call: ask first).
+**Next:** merge `feat/client-setup-seed` (PR, admin bypass only with the user's OK), build the zip
+(`python scripts/build_handover.py`); untested on a real fresh workspace: the import's MLflow calls
+(prompt register/delete for version gaps, run re-creation, dataset creation) and the access check's
+SDK calls were tested with fakes and the SQL on local Postgres only. Then R1a–R12, R4 (access
+control incl. admin error details), R15 (lift-and-shift; the seed pack is its first slice).
 The repository is **public**; merges to `main` use the admin bypass only with the user's explicit
 OK each time.
 
@@ -174,6 +169,26 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-11-30 (evening: dev migration + deploy, copilot fix, client setup with demo data; ADR-024)
+- Dev: 0008 applied, main deployed and started; warm-up all `ok`. Billing (`system.billing.usage`):
+  Vector Search ~96 DBU/day idle, the lockout on 11-29 came at ~133 DBU that day.
+- Copilot: "What documents should a short-term disability claim file contain?" and the last-day-worked
+  question got "I do not have this information" with no tool call (logs: one model call, no
+  `mcp_tool_called`). `GuidanceSearchVerifier` sends such drafts back once; verifiers can set
+  `withheld_answer`. KPI "Unsearched refusal".
+- Client setup (ADR-024): `platform/seed_pack.py` + `lighthouse platform seed export|import`;
+  `platform/access_check.py` + `lighthouse platform access-check`; notebook 00 step 0b (stops on
+  MISSING with the admin request list) and step 4 (seed import); app grants with `--authoring`, the
+  app experiment is created when missing; `scripts/build_handover.py` (zip from a commit, seed
+  required, no LICENSE/ledger/CI/local-only scripts). Seed pack from dev: 2 prompts
+  (`claim_settlement_review` v3-v4 @champion v4, `claim_evidence_request` v1-v2 @champion v2),
+  4 datasets with 6 change-log versions (all with snapshots; 6 captured from Delta history),
+  9 runs, 351 case results, 4 decisions, 6 app settings, usage history (501 model calls, 306
+  gateway rows, 402 vector queries; imported only with `--include-usage`). Hygiene scan clean.
+- Tests: offline suite + `tests/test_seed_pack.py`; seed import on local Postgres
+  (`tests/test_postgres_platform.py`, 7 passed). Docs: runbook (steps 0 and 6, zip), portability
+  1.3.0, metrics, CLAUDE.md rule, `seed/README.md`.
 
 ### 2026-11-30 (developer onboarding; branch `docs/developer-onboarding`)
 - `docs/developer-onboarding.md`: laptop setup for macOS and Windows (WSL2 recommended, PowerShell

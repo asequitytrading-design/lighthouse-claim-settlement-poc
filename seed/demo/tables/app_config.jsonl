@@ -1,0 +1,6 @@
+{"app_name": "@@APP@@", "config_key": "genie", "config_value": "on", "updated_at": {"$ts": "2026-11-27T15:19:03.216817+00:00"}, "updated_by": "@@SOURCE_USER@@"}
+{"app_name": "@@APP@@", "config_key": "grounding_check", "config_value": "on", "updated_at": {"$ts": "2026-11-27T15:19:03.216817+00:00"}, "updated_by": "@@SOURCE_USER@@"}
+{"app_name": "@@APP@@", "config_key": "cache_threshold", "config_value": "0.95", "updated_at": {"$ts": "2026-11-27T15:19:03.216817+00:00"}, "updated_by": "@@SOURCE_USER@@"}
+{"app_name": "@@APP@@", "config_key": "semantic_cache", "config_value": "on", "updated_at": {"$ts": "2026-11-27T15:19:03.216817+00:00"}, "updated_by": "@@SOURCE_USER@@"}
+{"app_name": "@@APP@@", "config_key": "default_model", "config_value": "claims-alt-qwen-next", "updated_at": {"$ts": "2026-11-27T15:19:03.216817+00:00"}, "updated_by": "@@SOURCE_USER@@"}
+{"app_name": "@@APP@@", "config_key": "session_store", "config_value": "lakebase", "updated_at": {"$ts": "2026-11-27T15:19:03.216817+00:00"}, "updated_by": "@@SOURCE_USER@@"}

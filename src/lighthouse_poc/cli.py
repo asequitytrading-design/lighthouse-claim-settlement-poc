@@ -645,6 +645,82 @@ def cmd_platform_verify(ctx: Context, args) -> int:
     return 0 if report.passed else 1
 
 
+def _sql_functions(engine):
+    """query(sql) -> list[dict] and execute(sql) on an engine (colons escaped: no bind parameters)."""
+    from sqlalchemy import text
+
+    def query(sql: str) -> list[dict]:
+        with engine.connect() as connection:
+            return [dict(r._mapping) for r in connection.execute(text(sql.replace(":", "\\:")))]
+
+    def execute(sql: str) -> None:
+        with engine.connect() as connection:
+            connection.execute(text(sql.replace(":", "\\:")))
+            if hasattr(connection, "commit"):
+                connection.commit()
+    return query, execute
+
+
+def _prompt_schema(args, names) -> str:
+    return args.prompt_schema or f"{names.prefix}lighthouse"
+
+
+def cmd_platform_access_check(ctx: Context, args) -> int:
+    from databricks.sdk import WorkspaceClient
+
+    from .platform.access_check import AccessChecker, render
+    from .platform.model_catalog import load_model_catalog
+    names = _platform(ctx, args)
+    services = [e.model_service for e in load_model_catalog() if e.status in ("approved", "candidate")]
+    platform = ctx.profile.platform
+    results = AccessChecker(WorkspaceClient(), names, ctx.logger, _prompt_schema(args, names),
+                            warehouse_id=args.warehouse or (platform.warehouse_id if platform else None),
+                            app_name=args.app_name,
+                            vector_search_endpoint=platform.vector_search_endpoint if platform else "lighthouse-vs",
+                            model_services=services, experiment=ctx.profile.experiment).run()
+    ok = render(results, lambda line: print(line, file=ctx.out))
+    return 0 if ok else 1
+
+
+def cmd_platform_seed(ctx: Context, args) -> int:
+    from .platform.dialect import dialect_for
+    from .platform.seed_pack import MlflowWorkspace, SeedExporter, SeedImporter, SeedPack
+    names = _platform(ctx, args)
+    directory = Path(args.dir)
+    engine = _engine(ctx, args, names)
+    query, execute = _sql_functions(engine)
+    try:
+        if args.seed_command == "export":
+            from .rubric import SPEC_DIR
+            hidden = []
+            if ctx.profile.environment == "databricks":
+                from databricks.sdk import WorkspaceClient
+                client = WorkspaceClient()
+                user = client.current_user.me().user_name or ""
+                hidden = [user.split("@")[0], str(client.get_workspace_id()),
+                          (client.config.host or "").replace("https://", "")]
+            exporter = SeedExporter(names, _prompt_schema(args, names), query, MlflowWorkspace(ctx.logger),
+                                    ctx.logger, app_name=args.app_name, dialect=dialect_for(ctx.profile),
+                                    use_cases=[p.stem for p in SPEC_DIR.glob("*.yaml")], workspace_values=hidden)
+            pack, report = exporter.export(include_usage=args.include_usage)
+            pack.write(directory)
+            for step, status, detail in report.rows:
+                print(f"{status:<5} {step:<40} {detail}", file=ctx.out)
+            print(f"Seed pack written to {directory} ({json.dumps(pack.manifest['counts'])})", file=ctx.out)
+            return 0
+        pack = SeedPack.read(directory)
+        report = SeedImporter(names, _prompt_schema(args, names), query, execute, MlflowWorkspace(ctx.logger),
+                              ctx.logger, experiment=args.experiment or ctx.profile.experiment,
+                              app_name=args.app_name, dialect=dialect_for(ctx.profile)).run(
+            pack, include_usage=args.include_usage)
+        for step, status, detail in report.rows:
+            print(f"{status:<5} {step:<40} {detail}", file=ctx.out)
+        print("Seed imported." if report.passed else "Seed import incomplete: see FAIL lines.", file=ctx.out)
+        return 0 if report.passed else 1
+    finally:
+        engine.dispose()
+
+
 # ---------------------------------------------------------------- parser and entry point
 def _common(parser: argparse.ArgumentParser, suppress: bool) -> None:
     default = argparse.SUPPRESS if suppress else None
@@ -795,7 +871,27 @@ def build_parser() -> argparse.ArgumentParser:
                                  "evaluation datasets, release records, and CAN_EDIT on the experiment")
     app_grants.add_argument("--dry-run", action="store_true", help="Print the GRANT statements only")
     app_grants.set_defaults(handler=cmd_platform_app_grants)
-    for sub in (*db_actions.values(), *model_actions, usage_sync, verify, genie_ensure, app_grants):
+    access = platform_commands.add_parser(
+        "access-check", help="List the permissions and features the setup needs and what is missing (read-only)")
+    access.add_argument("--app-name", default="lighthouse-demo-dev", help="Databricks App name")
+    access.add_argument("--prompt-schema", help="Prompt registry schema (default: <prefix>lighthouse)")
+    access.set_defaults(handler=cmd_platform_access_check)
+    seed = platform_commands.add_parser("seed", help="Demo state of one environment -> files -> another environment")
+    seed_commands = seed.add_subparsers(dest="seed_command", required=True, metavar="action")
+    seed_actions = [seed_commands.add_parser("export", help="Read prompts, datasets, evaluations, decisions and "
+                                                            "app settings into a seed pack directory"),
+                    seed_commands.add_parser("import", help="Write a seed pack into this environment (idempotent; "
+                                                            "after migrations and the bundle deploy)")]
+    for sub in seed_actions:
+        sub.add_argument("--dir", default="seed/demo", help="Seed pack directory (default: seed/demo)")
+        sub.add_argument("--app-name", default="lighthouse-demo-dev", help="App whose settings are carried")
+        sub.add_argument("--prompt-schema", help="Prompt registry schema (default: <prefix>lighthouse)")
+        sub.add_argument("--include-usage", action="store_true",
+                         help="Also carry usage history (model calls, gateway usage, vector queries)")
+        sub.set_defaults(handler=cmd_platform_seed)
+    seed_actions[1].add_argument("--experiment", help="MLflow experiment for datasets and runs (default: profile)")
+    for sub in (*db_actions.values(), *model_actions, usage_sync, verify, genie_ensure, app_grants, access,
+                *seed_actions):
         _common(sub, suppress=True)
         sub.add_argument("--catalog", help="Override platform.catalog")
         sub.add_argument("--prefix", help="Override platform.schema_prefix (e.g. dev_<user>_)")

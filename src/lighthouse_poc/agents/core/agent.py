@@ -50,7 +50,8 @@ class AgentConfig:
 
 class Verifier(Protocol):
     """Checks a draft answer before guardrails; a returned message sends the draft back to the
-    model once (e.g. "these case IDs are not in any tool result: use the tools")."""
+    model once (e.g. "these case IDs are not in any tool result: use the tools"). A verifier may set
+    ``withheld_answer``: the reply when the draft still fails after the correction."""
     name: str
 
     def review(self, answer: str, user_message: str, context: "TurnContext") -> str | None: ...
@@ -132,12 +133,12 @@ class Agent:
                     "input_tokens": turn.prompt_tokens, "output_tokens": turn.completion_tokens})
                 if not turn.tool_calls:
                     answer = turn.text.strip()
-                    feedback = next((f for v in self._verifiers
-                                     if (f := v.review(answer, user_message, ctx))), None)
+                    verifier, feedback = next(((v, f) for v in self._verifiers
+                                               if (f := v.review(answer, user_message, ctx))), (None, None))
                     if feedback and sent_back:      # still unverified after one correction: withhold
                         yield AgentEvent("guardrail", {"name": "fact_check",
                                                        "note": f"answer withheld: {feedback}"})
-                        answer = UNVERIFIED_ANSWER
+                        answer = getattr(verifier, "withheld_answer", UNVERIFIED_ANSWER)
                         break
                     if feedback:                    # one corrective round
                         sent_back = True

@@ -13,13 +13,17 @@ Both routes run the same setup steps, in the same order:
 
 | # | Step | Creates |
 |---|---|---|
+| 0 | Access check | nothing (read-only): every missing permission or feature, with the exact request for the workspace admin |
 | 1 | Platform setup | schemas `<prefix>ai_marketplace`, `<prefix>ai_observability`, `<prefix>ai_knowledge`, `<prefix>ai_claims` (40 synthetic cases, 160 documents, tool function `get_claim_case`), model catalog and rate card, knowledge base, Vector Search endpoint `lighthouse-vs` + index |
 | 2 | Genie space | Genie space "Lighthouse claims (<prefix>)" over the synthetic claims tables |
 | 3 | Lakebase | Postgres project `lighthouse-demo` (chat sessions + semantic cache) |
 | 4 | Bundle deploy | schema `<prefix>lighthouse` (prompts), MLflow experiments, jobs `lighthouse-prompt-eval-dev` and `lighthouse-platform-usage-sync-dev`, app `lighthouse-demo-dev` |
-| 5 | App grants | Unity Catalog grants for the app's service principal |
-| 6 | Prompt registration + evaluation | prompt `claim_settlement_review` v1 and an evaluation run |
+| 5 | App grants | Unity Catalog grants for the app's service principal (authoring from the app), CAN_EDIT on its experiment |
+| 6 | Demo data | the seed pack in the zip (`seed/demo`): prompts with every version and `@champion`, evaluation datasets with their history, evaluation runs and case results, release decisions, app settings (ADR-024) |
 | 7 | Start, warm up, share | app URL |
+
+With the seed pack (step 6) the app shows the same prompts, datasets, evaluations and decisions as
+our demo workspace right after the setup; running an extra evaluation job is optional.
 
 `<prefix>` is the personal development prefix, `dev_<user>_` (from the user name: `jane.doe@corp.com`
 becomes `dev_jane_doe_`). The bundle's `dev` target and the notebooks use the same prefix.
@@ -174,7 +178,16 @@ $PREFIX    = "dev_" + (($ME.Split("@")[0].ToLower()) -replace "[^a-z0-9]+", "_")
 $PREFIX                                             # e.g. dev_jane_doe_
 ```
 
-### A6. Platform setup and Genie space (steps 1-2)
+### A6. Access check, platform setup and Genie space (steps 0-2)
+
+```powershell
+lighthouse --profile databricks platform access-check --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE
+```
+
+Read-only. Every `MISSING` line ends up in a list headed *Ask the workspace administrator* with the
+exact request (for example `GRANT CREATE SCHEMA, USE CATALOG ON CATALOG ...`); send that list to the
+client's admin and re-run until nothing is missing. `UNKNOWN` lines are verified when their step
+runs (creating the app, the Lakebase project, the Vector Search endpoint).
 
 ```powershell
 lighthouse --profile databricks platform verify --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE
@@ -228,13 +241,29 @@ JSON file.
 ```powershell
 $SP = (databricks apps get lighthouse-demo-dev -o json | ConvertFrom-Json).service_principal_client_id
 lighthouse --profile databricks platform app grants --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE `
-  --principal $SP --prompt-schema "${PREFIX}lighthouse"
+  --principal $SP --prompt-schema "${PREFIX}lighthouse" --authoring
 ```
+
+`--authoring` lets the app register prompt versions, record reviews, publish and edit datasets, and
+creates the app's MLflow experiment if it does not exist yet.
+
+Then load the demo data from the zip (idempotent; re-running adds only what is missing):
+
+```powershell
+lighthouse --profile databricks platform seed import --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE `
+  --dir seed\demo --app-name lighthouse-demo-dev --prompt-schema "${PREFIX}lighthouse"
+```
+
+Add `--include-usage` to also show our workspace's usage history on the Dashboard (it is history
+from another environment; by default the Dashboard starts empty and fills with this workspace's calls).
 
 If the models need explicit access: give the app's service principal **CAN_QUERY** on them
 (Serving → model → Permissions).
 
-### A10. Register the prompt and run the evaluation (step 6)
+### A10. Optional: a fresh evaluation run
+
+The seed pack already brings evaluation runs and the published (`@champion`) prompt versions. Run
+the job only to show a new run from this workspace:
 
 ```powershell
 databricks bundle run lighthouse_prompt_eval -t dev
@@ -291,7 +320,9 @@ Lakebase **instance** instead, start and stop it on its page in the UI; the app 
 ### B2. Platform, Genie, bundle variables (steps 1-2)
 
 Open `notebooks/00_workspace_setup` in that folder, attach **Serverless**, set the widgets
-(`catalog`, `warehouse_id`; `schema_prefix` is filled in) and run **steps 0-2**. Step 2 writes
+(`catalog`, `warehouse_id`; `schema_prefix` is filled in) and run **steps 0-2**. Step 0b (access check)
+stops the notebook while something is **MISSING** and prints *Ask the workspace administrator* with
+the exact requests: send that list to the client's admin, then re-run the cell. Step 2 writes
 `.databricks/bundle/dev/variable-overrides.json` in the project folder.
 
 ### B3. Lakebase (step 3)
@@ -310,11 +341,12 @@ cd /Workspace/Users/<you>/lighthouse-claim-settlement-poc
 databricks bundle deploy -t dev
 ```
 
-### B5. App grants (step 5)
+### B5. App grants and demo data (steps 5-6)
 
-Notebook `00_workspace_setup`, **step 3**.
+Notebook `00_workspace_setup`, **step 3** (grants, authoring) and **step 4** (demo data from
+`seed/demo`; widget `seed_demo_data` = `false` skips it).
 
-### B6. Prompt and evaluation (step 6)
+### B6. Optional: a fresh evaluation run
 
 **Jobs & Pipelines →** `[dev <you>] lighthouse-prompt-eval-dev` **→ Run now** (defaults: mock model).
 **Run now with different parameters**: `app_model=claims-medium`, `scorer_mode=llm-judges`,
@@ -328,10 +360,24 @@ Notebook `06_demo_app_controls`: step 1 (status and URL), step 2 (start, Lakebas
 
 ---
 
+## Build the hand-over zip (our team)
+
+```bash
+lighthouse --profile databricks platform seed export --prefix dev_<you>_ --include-usage   # refresh seed/demo
+git add seed/demo && git commit -m "Refresh the demo seed pack"                             # reviewed like code
+python scripts/build_handover.py              # -> ~/Downloads/lighthouse-claim-settlement-poc.zip (from HEAD)
+```
+
+The export fails if a person's e-mail or a workspace host/ID would end up in the pack; the zip is
+built from the commit (no local `.env`, `.venv` or state) and leaves out LICENSE, the internal
+ledger, CI workflows and local-only experiments.
+
 ## Check the deployment
 
 | Check | Where | Expected |
 |---|---|---|
+| Access | notebook 00 step 0b / `lighthouse platform access-check` | nothing `MISSING` |
+| Demo data | notebook 00 step 4 / `platform seed import` | every line `OK`; app → Prompt Registry shows `claim_settlement_review` v3-v4 (v4 published) and `claim_evidence_request` v1-v2; Evaluations lists the imported runs |
 | Platform | `lighthouse platform verify` / notebook 00 step 1 | all `PASSED` or `SKIPPED` with a reason |
 | Data | Catalog Explorer → `<prefix>ai_claims.claim_case` | 40 rows |
 | App | `/api/health` on the app URL (signed in) | `ok`; `live_settings` listed |

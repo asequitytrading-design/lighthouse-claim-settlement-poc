@@ -16,7 +16,7 @@ from typing import Any, Callable
 from ... import __version__
 from ...config import Profile
 from ...exceptions import LighthouseError
-from ..core.agent import Agent, AgentConfig
+from ..core.agent import Agent, AgentConfig, TurnContext
 from ..core.guardrails import (CaseFactVerifier, DecisionQuestionGuardrail, NonDecisionGuardrail,
                                QuoteGuardrail)
 from ..core.tools import Tool, ToolResult, ToolSpec, timed
@@ -49,6 +49,26 @@ DEFAULT_MODEL = "claims-alt-qwen-next"
 PRODUCT_SEGMENTS = {"std": "short_term_disability", "ltd": "long_term_disability",
                     "life": "life_insurance", "accident": "accident_insurance",
                     "critical_illness": "critical_illness", "dental": "dental_insurance"}
+
+
+class GuidanceSearchVerifier:
+    """"Not in the knowledge base" is only a valid answer after the knowledge base was searched in
+    this turn. Smaller models sometimes reply with it straight away (2026-11-30: "What documents
+    should a short-term disability claim file contain?" answered without any tool call although the
+    STD checklist is indexed); the draft goes back once with the instruction to search first."""
+    name = "fact_check"
+    withheld_answer = NO_INFORMATION
+
+    def __init__(self, tool_name: str = "search_guidance"):
+        self.tool_name = tool_name
+
+    def review(self, answer: str, user_message: str, context: TurnContext) -> str | None:
+        if NO_INFORMATION.rstrip(".").lower() not in (answer or "").lower():
+            return None
+        if any(result.name == self.tool_name for result in context.tool_results):
+            return None
+        return (f"you said the knowledge base has no information, but you did not search it. Call "
+                f"{self.tool_name} with the user's question first and answer only from what it returns.")
 
 
 class HandoffTool:
@@ -172,4 +192,5 @@ def build_copilot(profile: Profile, logger: logging.Logger, tools: dict[str, Too
                  model_factory or models, logger,
                  guardrails=[NonDecisionGuardrail(), DecisionQuestionGuardrail(), QuoteGuardrail()],
                  price_of=price_function(profile),
-                 verifiers=[CaseFactVerifier()])
+                 verifiers=[CaseFactVerifier()]
+                 + ([GuidanceSearchVerifier()] if "search_guidance" in tools else []))

@@ -238,3 +238,39 @@ def test_decision_questions_always_state_that_a_human_examiner_decides():
     buried = "Case summary: " + "facts. " * 60 + "A human claims examiner decides."
     text, note = guard.check(buried, TurnContext(user_message="Should we deny it?"))
     assert text.startswith(HUMAN_DECIDES) and note                    # buried mention is not enough
+
+
+def test_no_information_without_a_guidance_search_is_sent_back_to_search():
+    from lighthouse_poc.agents.claims_copilot.agent import NO_INFORMATION, GuidanceSearchVerifier
+    hit = ToolResult("search_guidance", "ok", {"passages": [PASSAGE]}, "1 passage",
+                     data={"citations": [{"doc_id": "kb-std-evidence"}]})
+    search = _Tool("search_guidance", hit)
+    agent, model = _agent([_turn(NO_INFORMATION),                                   # skipped the search
+                           _turn(calls=[("search_guidance", {"query": "STD documents"})]),
+                           _turn(f'"{PASSAGE}" [kb-std-evidence]')], {"search_guidance": search})
+    agent._verifiers = [GuidanceSearchVerifier()]
+    events = list(agent.run("What documents should a short-term disability claim file contain?"))
+    assert search.calls == [{"query": "STD documents"}]
+    assert "did not search" in model.seen[1][0][-1]["content"]
+    assert next(e for e in events if e.type == "answer").data["text"].startswith(f'"{PASSAGE}"')
+
+
+def test_no_information_after_a_search_or_twice_unsearched_stays_no_information():
+    from lighthouse_poc.agents.claims_copilot.agent import NO_INFORMATION, GuidanceSearchVerifier
+    searched = TurnContext(tool_results=[ToolResult("search_guidance", "empty", {}, "0 passages")])
+    assert GuidanceSearchVerifier().review(NO_INFORMATION, "q", searched) is None      # an honest refusal
+    assert GuidanceSearchVerifier().review("STD files need a claimant statement.", "q", TurnContext()) is None
+    agent, _ = _agent([_turn(NO_INFORMATION), _turn(NO_INFORMATION)], {})
+    agent._verifiers = [GuidanceSearchVerifier()]
+    events = list(agent.run("What is the weather?"))
+    assert next(e for e in events if e.type == "answer").data["text"] == NO_INFORMATION
+
+
+def test_copilot_checks_guidance_refusals_only_when_it_can_search():
+    from lighthouse_poc.agents.claims_copilot.agent import GuidanceSearchVerifier
+    profile = load_profile("local", env={})
+    with_search = build_copilot(profile, LOG, tools={"search_guidance": _Tool("search_guidance", None)},
+                                model_factory=lambda k: None, assistant_factory=lambda: None)
+    without = build_copilot(profile, LOG, tools={}, model_factory=lambda k: None, assistant_factory=lambda: None)
+    assert any(isinstance(v, GuidanceSearchVerifier) for v in with_search._verifiers)
+    assert not any(isinstance(v, GuidanceSearchVerifier) for v in without._verifiers)

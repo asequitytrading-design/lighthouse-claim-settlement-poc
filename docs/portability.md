@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.2.0 · 2026-11-30 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target)** (see the changelog at the end)
+**Version 1.3.0 · 2026-11-30 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -76,6 +76,8 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `platform/genie.py` | **R** | Genie spaces | 10 | no like-for-like; replace with a text-to-SQL service |
 | `platform/dashboard.py` | O | Lakeview JSON + publisher | 14 | the app's Dashboard covers the same pages |
 | `platform/app_grants.py` | A | UC grants (`--authoring`: prompt schema MANAGE/CREATE, marketplace MODIFY), MLflow experiment CAN_EDIT via the Databricks permissions API, Databricks Apps resources | 4, 12 | grants map to the target's RBAC; experiment permission to the MLflow server's auth |
+| `platform/seed_pack.py` | P (+O) | MLflow prompts, evaluation datasets and runs through one injectable `MlflowPort`; platform rows through the dialect's literals; Delta time travel only to capture pre-0008 dataset versions on export (Databricks, optional) | 4, 5, 6, 7 | portable export/import of the demo state; placeholders for catalog, prefix, app; first slice of the R15 tools |
+| `platform/access_check.py` | **R** | Databricks SDK: UC effective grants, SQL statement API, Vector Search, Genie, managed MCP, Apps, Lakebase (`postgres` API), experiments | 12, 13 | read-only pre-flight; a new vendor gets its own checker with the same OK / MISSING / UNKNOWN result |
 | `platform/verification.py` | A | end-to-end checks of Databricks services | all | workspace, migrations, objects, catalog and gateway steps run on Postgres; knowledge and vector steps SKIP (port 9) |
 | `agents/core/*` (loop, tools contract, guardrails) | P | – | – | – |
 | `agents/tools/mcp_client.py` | A | Databricks managed MCP path helpers and auth | 8 | protocol code generic; paths chosen by the ToolProvider |
@@ -209,7 +211,7 @@ revision as the source). Planned as roadmap item **R15** (docs/ledger.md); nothi
 |---|---|---|---|---|
 | Platform tables (marketplace, observability, claims, knowledge) | Databricks SQL warehouse | Postgres (or the next dialect) | `lighthouse platform export` / `import`: read through the source engine, write batches with the target dialect's literals (or `COPY`), table by table in dependency order | dialect-aware, idempotent (per-table watermark), resumable; dry run prints counts |
 | Evaluation dataset content | MLflow managed-evals datasets (UC tables) + `eval_dataset_change` / `eval_dataset_snapshot` | target MLflow datasets and the same platform tables | `lighthouse datasets export` / `import` (JSONL per dataset version) | versions survive through our own snapshots (port 5); Delta history is not migrated |
-| Prompt registry | MLflow on UC | target MLflow registry | `lighthouse prompt export` / `import`: every version, alias (`@champion`) and tag (approval evidence) | version numbers may change on the target: write a source→target mapping table and keep the evidence links |
+| Prompt registry | MLflow on UC | target MLflow registry | **started**: `lighthouse platform seed export` / `import` (ADR-024) carries every version, alias (`@champion`) and tag (approval evidence) | version numbers are kept (deleted source versions reproduced as gaps); run IDs are remapped in every reference |
 | Experiments, runs, traces, assessments | Databricks MLflow | target MLflow | evaluate the open-source `mlflow-export-import` tooling first; else an own exporter on MLflow APIs | large; decide what history is needed |
 | Knowledge index | `document_chunk` (embeddings are stored in the table) | pgvector / OpenSearch | rebuild the index from `document_chunk` | no re-embedding while the embedding model stays the same |
 | Sessions | Lakebase (Postgres) | RDS / Aurora | `pg_dump` / `pg_restore` | both Postgres |
@@ -230,3 +232,4 @@ data-classification and retention checks before anything is copied.
 | 1.1.0 | 2026-11-30 | R13 steps 1-5: PlatformStore queries + dialects (port 4), DatasetStore own snapshots + Alembic 0008 (port 5), UsageSource (port 3), ToolProvider (port 8), Identity resolver (port 12); module rows, seams and hotspot counts updated; R14 paging queries added to `platform/queries.py` |
 | 1.1.1 | 2026-11-30 | `api/errors.py` (user-facing error catalogue, ADR-023): vendor error patterns listed; header notes R13 steps 1-5 merged |
 | 1.2.0 | 2026-11-30 | R13 step 6: dialect-aware migrations (`SqlDialect.ddl`, `per_dialect`), writers per dialect, Postgres engine and `local-postgres` profile, usage recording independent of the gateway vendor, `dialect.round`; Postgres proven on a real database; new sections: dialect-aware migrations, platform services → AWS pointers, lift-and-shift tooling plan (R15) |
+| 1.3.0 | 2026-11-30 | Seed pack (`platform/seed_pack.py`: prompts, datasets with version snapshots, runs, platform rows; placeholders, hygiene check, idempotent import) and access check (`platform/access_check.py`, Databricks SDK, port 12/13); `app_grants.experiment_permission` creates a missing experiment; lift-and-shift table notes the started prompt/dataset/run carry-over (ADR-024) |
