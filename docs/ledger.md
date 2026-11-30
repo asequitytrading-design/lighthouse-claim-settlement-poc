@@ -18,13 +18,13 @@ pending migrations*), then redeploy main and start: `python scripts/demo_env.py 
 platform writers skip every record while the schema is behind head.
 Dev data: use case 2 `claim_evidence_request` recorded (v1 BLOCKED, v2 READY, review/publish
 pending); dataset `claim_intake_triage_demo_01` (v3, 8 records); `claim_intake_triage_demo` (v1).
-414 tests offline (+6 on local Postgres). **Open branch:** `feat/r13-step6-dialect-migrations` (R13 step 6,
-Postgres as the second target; no PR yet; no Databricks changes, migrations 0001-0008 unchanged).
+414 tests offline (+6 on local Postgres). **R13 complete:** step 6 (Postgres as the second target) merged
+as #12; no Databricks changes, migrations 0001-0008 unchanged. No open branches.
 **Before the demo:** keep the `claim_intake_triage` prompt unregistered, warm up; fallback
 screenshots of the new pages were **not** taken (quota) — script
 `fallback.mjs` (scratchpad, may be gone) captured pages 5-17 with prefix/host/e-mail scrubbing.
 Next: 0008 on dev (user, when the limit lifts), `databricks bundle deploy -t dev` from main (for #11),
-then `demo_env.py up`; then PR for R13 step 6, then R1a–R12, R4 (access control incl. admin error
+then `demo_env.py up`; then R1a–R12, R4 (access control incl. admin error
 details), R15 (lift-and-shift tooling) last.
 The repository is **public**; merges to `main` use the admin bypass only with the user's explicit
 OK each time.
@@ -193,6 +193,9 @@ gemma4-e4b-32k (judge).
   on OSS MLflow is a follow-up. Docs: portability map 1.2.0 (dialect rules, Databricks → AWS service
   pointers dated 2026-11, lift-and-shift tooling plan = R15), ADR-021 addendum, 3 KPIs, CLAUDE.md,
   `docs/local-development.md`.
+- PR #12 CI fixes: a test needed the optional `psycopg` driver (now skipped without it); live
+  app settings were not applied on a machine up for less than 60 s (monotonic clock vs a last-read
+  time of 0; CI runners): "never read" is now explicit. Merged with the user's OK.
 
 ### 2026-11-30 (morning: merges, dev deploy, UI buttons; branch `fix/ui-button-consistency`)
 - CLAUDE.md rules from this session: shared `btn` variants and verb-first labels; no demo /
