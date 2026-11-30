@@ -3,7 +3,7 @@ import { CheckCircle2, ExternalLink, Loader2, Play, RefreshCw, ShieldAlert, XCir
 import { api, DevPrompt, errorText, fmt, Model, PublishedPrompt } from "../api";
 import Markdown from "./Markdown";
 import Page, { Card } from "./Page";
-import { Badge, JsonView, Tabs } from "./ui";
+import { ErrorNotice, Badge, btn, JsonView, Tabs } from "./ui";
 
 type Mode = "case" | "text";
 type Source = "published" | "development";
@@ -29,13 +29,13 @@ export default function Playground({ models, route, onRoute, onOpenRegistry }: {
   const [vars, setVars] = useState<Record<string, string>>({});
   const [result, setResult] = useState<any>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [view, setView] = useState<"output" | "raw" | "input">("output");
 
   function loadPrompts() {
     setPublished(null);
     api.playgroundPrompts().then((r) => { setPublished(r.prompts); setDevelopment(r.development); })
-      .catch((e) => { setPublished([]); setError(errorText(e)); });
+      .catch((e) => { setPublished([]); setError(e); });
   }
   useEffect(loadPrompts, []);
   useEffect(() => { if (!model && models.length) setModel((models.find((m) => m.default) ?? models[0]).key); }, [models, model]);
@@ -94,7 +94,7 @@ export default function Playground({ models, route, onRoute, onOpenRegistry }: {
           variables: hasVars ? vars : null }));
       }
       setView("output");
-    } catch (e) { setError(errorText(e)); }
+    } catch (e) { setError(e); }
     finally { setBusy(false); }
   }
 
@@ -148,7 +148,7 @@ export default function Playground({ models, route, onRoute, onOpenRegistry }: {
           {!general && <div className="flex gap-2 mb-2">
             {(["case", "text"] as Mode[]).map((m) => (
               <button key={m} onClick={() => setMode(m)} className={`text-sm rounded-lg border px-3 py-1.5 ${mode === m ? "border-accent bg-accent/10 text-accent" : "border-line hover:bg-sunken"}`}>
-                {m === "case" ? (hasVars ? "Golden case" : "Synthetic case") : hasVars ? "Your own values" : "Free text"}
+                {m === "case" ? (hasVars ? "Golden case" : "Test case") : hasVars ? "Your own values" : "Free text"}
               </button>
             ))}
           </div>}
@@ -173,10 +173,10 @@ export default function Playground({ models, route, onRoute, onOpenRegistry }: {
           )}
         </div>
         <button onClick={run} disabled={!canRun}
-                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-accent text-white px-4 py-2 text-sm disabled:opacity-40">
-          {busy ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Run
+                className={`mt-4 ${btn.primary}`}>
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />} Run
         </button>
-        {error && <div className="mt-3 text-sm text-bad">{error}</div>}
+        <ErrorNotice error={error} className="mt-3" compact />
       </Card>
 
       {result && (

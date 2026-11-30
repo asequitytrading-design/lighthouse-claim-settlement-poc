@@ -6,9 +6,54 @@ export type Model = {
   input_usd_per_1m: number | null; output_usd_per_1m: number | null; default: boolean;
 };
 
+/** A failed request as people should see it: the server's catalogued notice (api/errors.py), or a
+ *  client-side one when the server could not be reached or answered without one. */
+export type Notice = { code: string; title: string; message: string; action: string; retryable: boolean; reference?: string; status?: number };
+
+export class ApiError extends Error {
+  constructor(public status: number, public notice: Notice | null, public detail: string) {
+    super(notice ? `${notice.title}. ${notice.message}` : detail);
+  }
+}
+
+const ADMIN = "your workspace administrator";
+/** Shown when the response has no catalogued notice (proxy pages, the app being stopped, offline). */
+function clientNotice(status: number): Notice | null {
+  if (status === 0) return { code: "offline", title: "The app cannot be reached", retryable: true,
+    message: "Your browser could not connect to the Lighthouse service. It may be restarting, stopped, or your network may be offline. Nothing was changed.",
+    action: `Please check your connection and try again in a minute. If the app stays unavailable, please contact ${ADMIN}.` };
+  if (status === 401 || status === 403) return { code: "signed_out", title: "Your session needs to be renewed", retryable: false,
+    message: "The workspace did not accept this request for your session, so nothing was loaded or changed.",
+    action: `Please refresh the page to sign in again. If it keeps happening, please contact ${ADMIN}.` };
+  if (status === 502 || status === 503 || status === 504) return { code: "app_unavailable", title: "The app is not available right now", retryable: true,
+    message: "The Lighthouse service is starting, stopped or busy and could not answer this request. Nothing was changed.",
+    action: `Please try again in a minute or two. If it does not come back, please ask ${ADMIN} to check that the app is running.` };
+  if (status >= 500) return { code: "unexpected", title: "Something went wrong on our side", retryable: true,
+    message: "The app ran into an unexpected problem while handling your request. Nothing was changed.",
+    action: `Please try again. If it happens again, please contact ${ADMIN}.` };
+  return null;
+}
+
+/** Turns a failed fetch Response into an ApiError (FastAPI {"detail": notice | text}). */
+export async function apiError(response: Response): Promise<ApiError> {
+  const text = await response.text().catch(() => "");
+  let detail: any = text;
+  try { detail = JSON.parse(text).detail ?? detail; } catch { /* not JSON: proxy or HTML page */ }
+  if (detail && typeof detail === "object" && "title" in detail && "message" in detail)
+    return new ApiError(response.status, detail as Notice, detail.message);
+  const plain = typeof detail === "string" ? detail : JSON.stringify(detail);
+  const looksLikeText = plain && plain.length < 400 && !/^\s*</.test(plain) && !/Internal Server Error/i.test(plain);
+  return new ApiError(response.status, looksLikeText && response.status < 500 ? null : clientNotice(response.status), looksLikeText ? plain : `Request failed (${response.status})`);
+}
+
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, { headers: { "Content-Type": "application/json" }, ...init });
-  if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+  let response: Response;
+  try { response = await fetch(path, { headers: { "Content-Type": "application/json" }, ...init }); }
+  catch (e: any) {
+    if (e?.name === "AbortError") throw e;
+    throw new ApiError(0, clientNotice(0), String(e?.message ?? e));
+  }
+  if (!response.ok) throw await apiError(response);
   return response.json() as Promise<T>;
 }
 
@@ -65,6 +110,8 @@ export const api = {
   evalJob: (id: string) => json<EvalJob>(`/api/evals/jobs/${id}`),
   cancelEval: (id: string) => json<EvalJob>(`/api/evals/jobs/${id}/cancel`, { method: "POST" }),
   datasets: () => json<{ datasets: DatasetInfo[] }>("/api/datasets").then((r) => r.datasets),
+  /** datasets plus a notice when the Unity Catalog part could not be read (seed files still listed). */
+  datasetsListing: () => json<{ datasets: DatasetInfo[]; notice: Notice | null }>("/api/datasets"),
   datasetRecords: (name: string) => json<{ label: string; version: string; records: { case_id: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> }[] }>(`/api/datasets/${enc(name)}`),
   createDataset: (body: { use_case: string; name: string; records: string }) => json<{ name: string; records: number }>("/api/datasets", { method: "POST", body: JSON.stringify(body) }),
   addRecords: (name: string, records: string, note?: string) => json<{ name: string; added: number; version?: number }>(`/api/datasets/${enc(name)}/records`, { method: "POST", body: JSON.stringify({ records, note }) }),
@@ -125,15 +172,19 @@ export type UseCase = {
 };
 export type PublishedPrompt = { name: string; short_name: string; version: string; commit_message: string | null; variables: string[]; approved_by?: string };
 
-/** Error text of a failed request: FastAPI's {"detail": ...} when present. */
+/** The notice to show for any caught error (ApiError, a chat error event, a network failure, text). */
+export function noticeOf(e: any): Notice | string {
+  if (e instanceof ApiError) return e.notice ?? e.detail;
+  if (e && typeof e === "object" && "title" in e && "message" in e) return e as Notice;
+  const text = String(e?.message ?? e);
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(text)) return clientNotice(0)!;
+  return text;
+}
+
+/** One line for places that show text only (toasts, inline checks); pages use <ErrorNotice>. */
 export function errorText(e: any): string {
-  const raw = String(e?.message ?? e);
-  const body = raw.replace(/^\d{3} /, "");
-  try {
-    const parsed = JSON.parse(body);
-    const d = parsed.detail ?? parsed;
-    return typeof d === "string" ? d : d.message ?? JSON.stringify(d);
-  } catch { return raw; }
+  const n = noticeOf(e);
+  return typeof n === "string" ? n : `${n.title}. ${n.message} ${n.action}`.trim();
 }
 
 export async function streamChat(body: { message: string; model?: string; session_id?: string | null },
@@ -141,7 +192,7 @@ export async function streamChat(body: { message: string; model?: string; sessio
   const response = await fetch("/api/chat", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
   });
-  if (!response.ok || !response.body) throw new Error(`chat failed: ${response.status}`);
+  if (!response.ok || !response.body) throw await apiError(response);
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";

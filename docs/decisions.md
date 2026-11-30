@@ -624,3 +624,31 @@ consistency checks need every record; the table pages them in the browser.
 **Consequences.** Every new list uses the same control and contract. Server paging uses
 `LIMIT/OFFSET` through the dialect; a cursor can replace it if offsets become slow. Records move to
 server paging once records are read from our own tables rather than the MLflow dataset API.
+
+## ADR-023: One catalogue of user-facing errors (2026-11-30)
+
+**Context.** When the Free Edition daily compute limit locked the warehouse, the Dashboard and
+Evaluations pages showed a bare "500 Internal Server Error", and the Datasets page silently listed
+only the seed files, as if no saved datasets existed. People use this app; a failure must say
+what happened, what state the system is in and what to do, without blaming the user or exposing
+technical internals.
+
+**Decision.** `src/lighthouse_poc/api/errors.py` holds an ordered catalogue of rules (regex over the
+exception's causal chain, exception type names, or error categories) that map a failure to a notice
+`{code, status, title, message, action, retryable, reference}`. Covered: daily compute limit, rate
+limits, warehouse unavailable, Lakebase/session store, expired sign-in, permission denied, setup
+incomplete (missing table/schema = migration not applied), no published version, prompt registry,
+model endpoint, agent tools, time-outs, unreachable services, configuration, and a generic fallback.
+`install_error_handlers` answers every unhandled exception and every 5xx `HTTPException` with the
+notice (the endpoint's status is kept; deliberate 4xx wording is left alone); chat error events and
+mid-stream failures get the same notice. The reference is logged with the error code and exception
+type, so an administrator can find the cause; raw exception text never reaches the browser. The web
+app shows every failure through one `ErrorNotice` (`ui.tsx`): amber for temporary conditions, red
+otherwise; `ApiError`/`noticeOf` in `api.ts` also cover failures without a server notice (offline,
+the app stopped behind the proxy). A partial result names what is missing (the dataset listing
+returns `notice` when the Unity Catalog part could not be read).
+
+**Consequences.** A new failure mode gets a rule and a test in `tests/test_api_errors.py`, not an
+endpoint-specific message. Wording rules: polite ("please"), factual about what still works and
+that nothing was lost (only when true), one next step, the administrator named for anything the
+user cannot fix.

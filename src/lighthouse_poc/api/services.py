@@ -362,13 +362,29 @@ class AppServices:
 
     def datasets(self) -> list[dict]:
         """Every dataset an evaluation can use: each use case's golden set + UC datasets."""
+        return self.datasets_listing()["datasets"]
+
+    def datasets_listing(self) -> dict:
+        """datasets() plus a user-facing ``notice`` when the Unity Catalog part could not be read:
+        the seed files are still listed, and the page says the rest is missing (never silently)."""
+        from .errors import CATALOG
         cases = [u for u in self.use_cases() if not u.get("error")]
-        uc_sets = self.datasets_service.list([u["name"] for u in cases])
+        notice = None
+        try:
+            uc_sets = self.datasets_service.list([u["name"] for u in cases], strict=True)
+        except Exception as exc:
+            err = CATALOG.classify(exc)
+            self.logger.warning("datasets_listing_incomplete", extra={
+                "reference": err.reference, "error_code": err.code, "error_type": type(exc).__name__})
+            notice = {**err.body()["detail"], "title": f"{err.title}: saved datasets are not shown",
+                      "message": "Only the golden-set seed files from the code are listed below; the "
+                                 "datasets saved in Unity Catalog could not be loaded. " + err.message}
+            uc_sets = []
         adopted = {d["use_case"] for d in uc_sets if d.get("golden") and d.get("adopted")}
         seeds = [{"name": f"golden:{u['name']}", "short_name": f"{u['name']} seed file", "use_case": u["name"],
                   "source": "golden_set", "records": u["dataset"]["cases"], "version": u["dataset"]["version"],
                   "path": u["dataset"]["source"]} for u in cases if u["name"] not in adopted]
-        return seeds + uc_sets
+        return {"datasets": seeds + uc_sets, "notice": notice}
 
     def adopt_golden(self, use_case_name: str, user: str | None = None) -> dict:
         use_case = self._use_case(use_case_name)

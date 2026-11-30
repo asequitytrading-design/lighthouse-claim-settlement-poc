@@ -1,0 +1,277 @@
+"""User-facing errors: one catalogue that turns any failure into a polite, factual notice.
+
+People use this app, so a failure never surfaces as a bare "Internal Server Error" or a stack
+trace. Every error response (and every chat error event) carries the same shape:
+
+    {"detail": {"code", "title", "message", "action", "retryable", "reference", "status"}}
+
+``title`` says what happened, ``message`` the factual state of the system (what still works,
+that nothing was lost), ``action`` what the person can do next (often: try later, or ask the
+workspace administrator), ``reference`` a short ID that is also in the server log, so an
+administrator can find the technical cause. Raw exception text is never sent to the browser.
+
+Rules are matched in order against the exception, its type and its causal chain; the first match
+wins and the last rule is the generic fallback. Add a rule (with a test) when a new failure mode
+shows up instead of special-casing it in an endpoint.
+"""
+from __future__ import annotations
+
+import logging
+import re
+import uuid
+from dataclasses import asdict, dataclass, field, replace
+from typing import Iterable
+
+ADMIN = "your workspace administrator"
+
+
+def _status(code: int) -> str:
+    """An HTTP status in error text ("HTTP 429", "status_code=429", "429 Client Error"), not any number."""
+    return rf"(HTTP/?[\d.]*\s+{code}\b|status(_code)?\W{{0,3}}{code}\b|\b{code} (Client Error|Too Many|Unauthori|Forbidden))"
+
+
+@dataclass(frozen=True)
+class UserFacingError:
+    code: str
+    status: int
+    title: str
+    message: str
+    action: str
+    retryable: bool
+    reference: str = ""
+
+    def body(self) -> dict:
+        return {"detail": asdict(self)}
+
+
+@dataclass(frozen=True)
+class ErrorRule:
+    code: str
+    status: int
+    title: str
+    message: str
+    action: str
+    retryable: bool = False
+    patterns: tuple[str, ...] = ()          # regex, case-insensitive, over the exception chain text
+    types: tuple[str, ...] = ()             # exception class names anywhere in the chain
+    categories: tuple[str, ...] = ()        # ModelInvocationError.category / agent error category
+    _compiled: tuple[re.Pattern, ...] = field(default=(), init=False, repr=False, compare=False)
+
+    def __post_init__(self):
+        object.__setattr__(self, "_compiled", tuple(re.compile(p, re.I) for p in self.patterns))
+
+    def matches(self, text: str, type_names: set[str], categories: set[str]) -> bool:
+        return (any(p.search(text) for p in self._compiled)
+                or bool(type_names.intersection(self.types))
+                or bool(categories.intersection(self.categories)))
+
+
+RULES: tuple[ErrorRule, ...] = (
+    ErrorRule(
+        "daily_compute_limit", 503, "Daily compute limit reached",
+        "The Databricks workspace behind this app has used its compute allowance for today, so data "
+        "cannot be loaded or saved at the moment. Nothing has been lost: your prompts, runs and "
+        "datasets are stored safely and will be available again once the allowance resets.",
+        f"Please try again later. If you need access sooner, please contact {ADMIN} about the "
+        "workspace's compute limit.",
+        retryable=True,
+        patterns=(r"free daily limit", r"daily (usage |compute )?limit", r"come back again tomorrow",
+                  r"QUOTA_EXCEEDED", r"quota (has been )?exceeded")),
+    ErrorRule(
+        "rate_limited", 429, "Too many requests right now",
+        "The model or data service is receiving more requests than it currently allows. Your "
+        "request was not completed, and nothing was changed.",
+        "Please wait a minute and try again. If this keeps happening, please let "
+        f"{ADMIN} know so they can review the rate limits.",
+        retryable=True,
+        patterns=(_status(429), r"too many requests", r"rate.?limit", r"RESOURCE_EXHAUSTED",
+                  r"REQUEST_LIMIT_EXCEEDED"),
+        categories=("rate_limit",)),
+    ErrorRule(
+        "warehouse_unavailable", 503, "The data warehouse is not available",
+        "The SQL warehouse this app reads from is stopped, starting or could not be found, so the "
+        "data on this page cannot be shown yet. Nothing has been lost.",
+        "If the warehouse is starting, please try again in a minute or two. Otherwise, please ask "
+        f"{ADMIN} to check that the SQL warehouse is running and that the app can use it.",
+        retryable=True,
+        patterns=(r"warehouse\b.*\b(stopped|starting|not running|deleted|does not exist|not found)",
+                  r"no (running )?sql warehouse", r"WAREHOUSE_(NOT_FOUND|STOPPED|DOES_NOT_EXIST)")),
+    ErrorRule(
+        "session_store_unavailable", 503, "Conversation storage is not available",
+        "The database that keeps copilot conversations (Lakebase) is stopped or cannot be reached. "
+        "Pages that do not use conversations keep working.",
+        f"Please try again shortly. If it continues, please ask {ADMIN} to start the Lakebase "
+        "instance or switch the app to local session storage.",
+        retryable=True,
+        patterns=(r"lakebase", r"psycopg", r"could not connect to server",
+                  r"connection to server .* failed")),
+    ErrorRule(
+        "signed_out", 401, "Your sign-in has expired",
+        "The app could not confirm your identity with Databricks, so it did not load or change "
+        "anything.",
+        "Please refresh the page to sign in again. If this keeps happening, please contact "
+        f"{ADMIN}.",
+        patterns=(_status(401), r"unauthori[sz]ed", r"invalid (access )?token", r"token (has )?expired",
+                  r"cannot configure default credentials", r"default auth"),
+        categories=("auth",)),
+    ErrorRule(
+        "permission_denied", 403, "Access has not been granted",
+        "Your account, or the app's service principal, does not have permission for the data or "
+        "service this page needs. Nothing was changed.",
+        f"Please ask {ADMIN} to grant the required access (for the app: `lighthouse platform app "
+        "grants`). Mention the reference below so they can see exactly what was refused.",
+        patterns=(r"PERMISSION_DENIED", _status(403), r"forbidden", r"insufficient privileges",
+                  r"does not have .* (privilege|permission)", r"not authori[sz]ed to"),
+        categories=("permission",)),
+    ErrorRule(
+        "setup_incomplete", 503, "Part of the platform is not set up yet",
+        "A table, schema or view this page needs does not exist yet in this workspace. This "
+        "usually means a platform migration has not been applied after an update. Nothing has "
+        "been lost.",
+        f"Please ask {ADMIN} to apply the pending platform migrations (`lighthouse platform db "
+        "upgrade`, or notebook 02 \"Apply pending migrations\").",
+        patterns=(r"TABLE_OR_VIEW_NOT_FOUND", r"SCHEMA_NOT_FOUND", r"CATALOG_NOT_FOUND",
+                  r"(table|view|schema) .* (does not exist|not found|cannot be found)"),
+        types=("MigrationError",)),
+    ErrorRule(
+        "model_unavailable", 502, "The model service did not respond",
+        "The AI model behind this feature could not be reached or returned an error, so no answer "
+        "was produced. Nothing was saved from this attempt.",
+        "Please try again, or choose another model if one is offered. If the problem continues, "
+        f"please let {ADMIN} know that the model endpoint may be down.",
+        retryable=True,
+        patterns=(r"ENDPOINT_NOT_FOUND", r"endpoint .* (not ready|scaling|not found)",
+                  r"serving endpoint"),
+        types=("ModelInvocationError",),
+        categories=("not_found", "upstream", "empty_response", "client_init", "bad_request")),
+    ErrorRule(
+        "tool_unavailable", 502, "A data tool did not respond",
+        "One of the tools the assistant uses (claims lookup, knowledge search or Genie) did not "
+        "answer, so the reply could not be completed.",
+        f"Please try again in a moment. If it continues, please let {ADMIN} know.",
+        retryable=True,
+        types=("McpError", "KnowledgeError"),
+        categories=("genie", "unknown_tool")),
+    ErrorRule(
+        "timed_out", 504, "This is taking longer than expected",
+        "The request did not finish in time. It may still complete in the background; nothing "
+        "was lost.",
+        "Please wait a moment and refresh. On a cold start the first request can take a minute.",
+        retryable=True,
+        patterns=(r"timed? ?out", r"deadline exceeded", r"ReadTimeout"),
+        types=("TimeoutError",),
+        categories=("timeout",)),
+    ErrorRule(
+        "service_unreachable", 503, "A service could not be reached",
+        "The app could not connect to a service it depends on. Nothing was changed.",
+        f"Please try again shortly. If it continues, please contact {ADMIN}.",
+        retryable=True,
+        patterns=(r"connection (refused|reset|aborted)", r"name or service not known",
+                  r"temporary failure in name resolution", r"max retries exceeded"),
+        types=("ConnectionError",),
+        categories=("connection",)),
+    ErrorRule(
+        "not_published", 409, "No published version yet",
+        "This prompt does not have a published (@champion) version, so there is nothing approved to "
+        "run. This is expected until a version has been reviewed and published.",
+        "Please review a version in the Prompt Registry and publish it, or try a version that is in "
+        "development instead.",
+        patterns=(r"alias not set", r"no @?champion", r"champion (alias )?(is )?(unset|not set)")),
+    ErrorRule(
+        "prompt_registry", 502, "The prompt registry did not respond as expected",
+        "The prompt registry (MLflow in Unity Catalog) could not complete this request. Nothing "
+        "was changed.",
+        f"Please try again in a moment. If it continues, please let {ADMIN} know.",
+        retryable=True,
+        types=("PromptRegistryError",)),
+    ErrorRule(
+        "configuration", 500, "The app is not fully configured",
+        "A setting this feature needs is missing or invalid, so it cannot run in this environment.",
+        f"Please contact {ADMIN} and mention the reference below.",
+        types=("ConfigurationError",)),
+)
+
+FALLBACK = ErrorRule(
+    "unexpected", 500, "Something went wrong on our side",
+    "The app ran into an unexpected problem while handling your request. Nothing was changed.",
+    "Please try again. If it happens again, please contact your workspace administrator and "
+    "mention the reference below.",
+    retryable=True)
+
+
+def _chain(exc: BaseException) -> Iterable[BaseException]:
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        yield exc
+        exc = exc.__cause__ or exc.__context__
+
+
+class ErrorCatalog:
+    """Classifies failures into user-facing notices (ordered rules, first match wins)."""
+
+    def __init__(self, rules: Iterable[ErrorRule] = RULES, fallback: ErrorRule = FALLBACK):
+        self._rules = tuple(rules)
+        self._fallback = fallback
+
+    def rule_for(self, exc: BaseException | None = None, *, text: str = "",
+                 category: str | None = None) -> ErrorRule:
+        chain = list(_chain(exc)) if exc is not None else []
+        haystack = " | ".join([text, *(f"{type(e).__name__}: {e}" for e in chain)])
+        type_names = {cls.__name__ for e in chain for cls in type(e).__mro__}
+        categories = {c for c in [category, *(getattr(e, "category", None) for e in chain)] if c}
+        for rule in self._rules:
+            if rule.matches(haystack, type_names, categories):
+                return rule
+        return self._fallback
+
+    def classify(self, exc: BaseException | None = None, *, text: str = "",
+                 category: str | None = None, reference: str | None = None) -> UserFacingError:
+        rule = self.rule_for(exc, text=text, category=category)
+        return UserFacingError(rule.code, rule.status, rule.title, rule.message, rule.action,
+                               rule.retryable, reference or new_reference())
+
+
+def new_reference() -> str:
+    return uuid.uuid4().hex[:8]
+
+
+CATALOG = ErrorCatalog()
+
+
+def install_error_handlers(app, logger: logging.Logger | logging.LoggerAdapter,
+                           catalog: ErrorCatalog = CATALOG) -> None:
+    """Every unhandled exception and every 5xx HTTPException answers with a catalogued notice.
+
+    4xx HTTPExceptions raised on purpose (validation, not found) keep their own wording; a 5xx
+    one is worded from its cause (the endpoint's status code is kept). The log line carries the reference, the
+    code and the exception type (with traceback), never the request body."""
+    from fastapi import HTTPException, Request
+    from fastapi.responses import JSONResponse
+
+    def respond(request: Request, exc: BaseException, err: UserFacingError) -> JSONResponse:
+        logger.error("api_request_failed", exc_info=exc, extra={
+            "reference": err.reference, "error_code": err.code,
+            "error_type": type(exc).__name__, "path": request.url.path})
+        return JSONResponse(err.body(), status_code=err.status)
+
+    @app.exception_handler(HTTPException)
+    async def _http(request: Request, exc: HTTPException):
+        if exc.status_code < 500:
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code,
+                                headers=getattr(exc, "headers", None))
+        cause = exc.__cause__ or exc.__context__
+        err = catalog.classify(cause or exc, text=str(exc.detail))
+        # the endpoint chose the status on purpose (e.g. 502 = upstream); the catalogue gives the words
+        return respond(request, exc, replace(err, status=exc.status_code))
+
+    @app.exception_handler(Exception)
+    async def _any(request: Request, exc: Exception):
+        return respond(request, exc, catalog.classify(exc))
+
+
+def chat_error_event(catalog: ErrorCatalog, *, exc: BaseException | None = None,
+                     category: str | None = None, text: str = "") -> dict:
+    """An SSE ``error`` event with the catalogued notice (raw text is not forwarded)."""
+    err = catalog.classify(exc, text=text, category=category)
+    return {"type": "error", "category": category or err.code, **{k: v for k, v in asdict(err).items()}}

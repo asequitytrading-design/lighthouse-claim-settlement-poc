@@ -31,9 +31,9 @@ export default function CliGuide() {
     },
     {
       id: "try", title: "2 · Try a prompt on one case",
-      intro: <>Quick manual check on a synthetic case before running the whole golden set. Tracked like every other call.</>,
+      intro: <>Quick manual check on a single case before running the whole golden set. Tracked like every other call.</>,
       commands: [
-        { cmd: `${L} cases`, what: "Synthetic cases of the golden set (IDs to use with try)." },
+        { cmd: `${L} cases`, what: "Cases of the golden set (IDs to use with try)." },
         { cmd: `${L} try --prompt file:draft.txt --case CSET-STD-001 --model claims-alt-qwen-next`, what: "Run a draft (or any reference) on one case and show the contract checks.", ui: "Playground (published prompts only)" },
         { cmd: `${L} try --case CSET-LTD-002`, what: "Without --prompt: the published version (@champion); fails closed when nothing is published." },
       ],
@@ -125,7 +125,7 @@ export DATABRICKS_CONFIG_PROFILE=lighthouse`} />
             <ul className="list-disc pl-5 space-y-1 text-muted">
               <li>Add <code>-v</code> for structured JSON logs (with tracebacks).</li>
               <li><code>eval</code> exits 1 when the verdict is BLOCKED (fails a CI job).</li>
-              <li>Synthetic data only; logs never hold claim narratives or secrets.</li>
+              <li>Logs never hold claim narratives or secrets.</li>
               <li>Live run scores come from MLflow; this app shows the same runs.</li>
             </ul>
           </Card>

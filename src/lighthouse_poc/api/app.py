@@ -52,6 +52,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from ..exceptions import ConfigurationError, PromptRegistryError
+from .errors import CATALOG, chat_error_event, install_error_handlers
 from .services import AppServices
 from .settings import AppSettings
 
@@ -127,9 +128,28 @@ class PlaygroundRequest(BaseModel):
     system: str | None = Field(default=None, max_length=8000)
 
 
-def _sse(events) -> Any:
-    for event in events:
-        yield f"event: {event.get('type', 'message')}\ndata: {json.dumps(event, default=str)}\n\n"
+def _sse(events, logger: logging.Logger | None = None) -> Any:
+    """Server-Sent Events; error events (and a failure mid-stream) become catalogued notices."""
+    def frame(event: dict) -> str:
+        return f"event: {event.get('type', 'message')}\ndata: {json.dumps(event, default=str)}\n\n"
+    try:
+        for event in events:
+            if event.get("type") == "error":
+                notice = chat_error_event(CATALOG, category=event.get("category"),
+                                          text=str(event.get("message", "")))
+                if logger:
+                    logger.warning("chat_error_event", extra={"reference": notice["reference"],
+                                                              "error_code": notice["code"],
+                                                              "error_category": event.get("category")})
+                event = notice
+            yield frame(event)
+    except Exception as exc:            # the stream has started: report in-band, log the cause
+        notice = chat_error_event(CATALOG, exc=exc)
+        if logger:
+            logger.error("chat_stream_failed", exc_info=exc, extra={
+                "reference": notice["reference"], "error_code": notice["code"],
+                "error_type": type(exc).__name__})
+        yield frame(notice)
 
 
 def default_services(settings: AppSettings) -> AppServices:
@@ -156,6 +176,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     services = services or default_services(settings)
     app = FastAPI(title="Lighthouse demo API", version="1.0")
     log = services.logger if services else logging.getLogger(__name__)
+    install_error_handlers(app, log)          # every failure answers with a polite, catalogued notice
 
     @app.get("/api/health")
     def health():
@@ -174,7 +195,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.post("/api/chat")
     def chat(request: ChatRequest):
         services.refresh_config(background=True)
-        return StreamingResponse(_sse(services.chat(request.message, request.model, request.session_id)),
+        return StreamingResponse(_sse(services.chat(request.message, request.model, request.session_id), log),
                                  media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
@@ -399,7 +420,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     @app.get("/api/datasets")
     def datasets_list():
-        return {"datasets": _registry_call(services.datasets)}
+        return _registry_call(services.datasets_listing)
 
     @app.get("/api/datasets/{name}")
     def dataset_records(name: str):

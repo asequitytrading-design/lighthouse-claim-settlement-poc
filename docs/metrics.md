@@ -113,5 +113,7 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Coupling map freshness | Commits touching vendor services that also update `docs/portability.md` (version bump) | percent | Code review / PR checklist | 100% (ADR-021) | Engineer |
 | Workspace deployment success (runbook) | Runbook steps 1-7 (`docs/deployment-runbook.md`) completed without manual code changes on a new workspace, divided by attempts | percent | Deployment checklist ("Check the deployment" table) | 100%; any code change needed is a defect | Engineer |
 | Workspace deployment time | Wall time from unzip to a warmed-up app URL on a new workspace | minutes | Deployer's notes (route A or B) | <= 60 min (first Vector Search endpoint 10-20 min of it) | Engineer |
+| User-facing error coverage | Error responses (5xx and chat error events) carrying a catalogued notice other than `unexpected`, divided by all such responses | percent | `api_request_failed` / `chat_error_event` log lines (`error_code`) | >= 95%; each `unexpected` reference gets a rule or a fix (ADR-023) | Engineer |
+| Raw error leakage | Error responses whose body contains exception text, SQL or a stack trace | count | `tests/test_api_errors.py`, UI check for "Internal Server Error" | 0 (ADR-023) | Engineer |
 
 For each module, feature or bug fix, record KPI change, baseline, target and measurement source in its PR/commit notes. Avoid logging raw narratives, diagnoses, death details, personal identifiers or secrets.

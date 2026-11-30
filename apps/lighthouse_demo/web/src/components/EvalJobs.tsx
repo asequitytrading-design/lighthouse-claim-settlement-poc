@@ -4,7 +4,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronRight, Loader2, Play, Square, X, XCircle } from "lucide-react";
 import { api, errorText, EvalJob, EvalOptions, fmt } from "../api";
-import { Badge, btn, CodeBlock, Modal, verdictTone } from "./ui";
+import { ErrorNotice, Badge, btn, CodeBlock, Modal, verdictTone } from "./ui";
 
 type Nav = { openRun: (runId: string) => void; review: (promptName: string, version: string, runId: string) => void };
 type Ctx = {
@@ -86,25 +86,25 @@ function RunEvalDialog({ preset, onClose }: { preset: DialogPreset; onClose: () 
       const withPrompt = u.filter((x) => !x.error && x.prompt.registered).map((x) => ({ name: x.name, prompt_name: x.prompt_name }));
       setUseCases(withPrompt);
       if (!promptName && withPrompt.length) setPromptName(withPrompt[0].prompt_name);
-    }).catch((e) => setError(errorText(e)));
+    }).catch((e) => setError(e));
   }, []);
   useEffect(() => {   // versions of the chosen prompt, newest first; default the latest
     if (!promptName || (!preset.chooseUseCase && preset.versions)) return;
     api.promptVersions(promptName).then((r) => {
       const vs = r.versions.map((v) => v.version);
       setVersions(vs); setVersion((cur) => (cur && vs.includes(cur) ? cur : vs[0] ?? ""));
-    }).catch((e) => setError(errorText(e)));
+    }).catch((e) => setError(e));
   }, [promptName]);
   const [model, setModel] = useState("");
   const [judges, setJudges] = useState(true);
   const [limit, setLimit] = useState<string>("");
   const [dataset, setDataset] = useState<string>(preset.dataset ?? "");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   useEffect(() => {
     if (!promptName) return;
     setOptions(null); setDataset(preset.promptName === promptName ? preset.dataset ?? "" : "");
-    api.evalOptions(promptName).then((o) => { setOptions(o); setModel((m) => m || o.default_model); }).catch((e) => setError(errorText(e)));
+    api.evalOptions(promptName).then((o) => { setOptions(o); setModel((m) => m || o.default_model); }).catch((e) => setError(e));
   }, [promptName]);
   const spec = options?.spec;
   const [check, setCheck] = useState<null | { ok: boolean; errors: string[]; warnings: string[]; prompt_variables: string[]; cases: number; loading?: boolean }>(null);
@@ -123,7 +123,7 @@ function RunEvalDialog({ preset, onClose }: { preset: DialogPreset; onClose: () 
     try {
       await start({ prompt_name: promptName, version, model, judges, limit: limit ? Number(limit) : null, dataset: dataset || null });
       onClose();
-    } catch (e) { setError(errorText(e)); }
+    } catch (e) { setError(e); }
     finally { setBusy(false); }
   }
 
@@ -133,7 +133,7 @@ function RunEvalDialog({ preset, onClose }: { preset: DialogPreset; onClose: () 
            footer={<>
              <button onClick={onClose} className={btn.secondary}>Cancel</button>
              <button onClick={submit} disabled={busy || !spec?.available || !model || !version || !check?.ok} className={btn.primary}>
-               {busy ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Start evaluation
+               {busy ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />} Start evaluation
              </button>
            </>}>
       {preset.chooseUseCase && (
@@ -145,7 +145,7 @@ function RunEvalDialog({ preset, onClose }: { preset: DialogPreset; onClose: () 
           <div className="text-[11px] text-muted mt-1">Use cases with a registered prompt. Create a prompt in the Prompt Registry to evaluate a new use case.</div></label>
       )}
       {!options && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading options…</div>}
-      {error && <div className="text-sm text-bad mb-3">{error}</div>}
+      <ErrorNotice error={error} className="mb-3" />
       {options && (
         <div className="space-y-4">
           {preset.note && <div className="text-sm rounded-lg bg-ok/10 text-ok px-3 py-2">{preset.note}</div>}

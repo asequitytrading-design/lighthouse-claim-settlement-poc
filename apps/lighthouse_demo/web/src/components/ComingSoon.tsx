@@ -31,7 +31,7 @@ const FEATURES: Record<RoadmapView, Feature> = {
     title: "Use case studio", roadmap: "R11 · R2 · R12",
     summary: "Describe a task in plain words and brainstorm it with an LLM. The studio drafts every artifact in the platform's formats, validates them, and creates them as owned drafts for review. Nothing is approved or published automatically.",
     capabilities: [
-      "Guided chat through Unity Gateway (tracked); synthetic data only, with PII detection",
+      "Guided chat through Unity Gateway (tracked), with PII detection",
       "Drafts the use case: input variables, output fields, adapter",
       "Pre-selects the common scorers and suggests gates, rubric criteria and judge guidelines",
       "Writes prompt v1 and a golden set with edge cases (decision requests, injection, out of scope, identifiers)",

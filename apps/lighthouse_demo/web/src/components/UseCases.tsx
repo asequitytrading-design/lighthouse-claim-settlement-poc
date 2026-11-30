@@ -6,7 +6,7 @@ import { ArrowLeft, ChevronDown, ChevronRight, Copy, Database, FlaskConical, Git
 import { api, DatasetInfo, DatasetVersion, errorText, fmt, UseCase } from "../api";
 import { useJobs } from "./EvalJobs";
 import { Card } from "./Page";
-import { Badge, btn, CodeBlock, Empty, JsonView, Modal, MultiSelect, statusTone, Tabs, usePagination, verdictTone } from "./ui";
+import { ErrorNotice, Badge, btn, CodeBlock, Empty, JsonView, Modal, MultiSelect, statusTone, Tabs, usePagination, verdictTone } from "./ui";
 
 const describe = (c: Record<string, any>) => {
   switch (c.type) {
@@ -28,10 +28,10 @@ export function UseCasesView({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenR
   onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onNewPrompt: () => void; onOpenRun?: (runId: string) => void;
 }) {
   const [items, setItems] = useState<UseCase[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<UseCase | null>(null);
-  useEffect(() => { api.useCases().then(setItems).catch((e) => setError(errorText(e))); }, []);
+  useEffect(() => { api.useCases().then(setItems).catch((e) => setError(e)); }, []);
   const rows = (items ?? []).filter((u) => !q || u.name.toLowerCase().includes(q.toLowerCase()));
   const page = usePagination(rows, [q]);
   return (
@@ -42,7 +42,7 @@ export function UseCasesView({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenR
         <div className="text-xs text-muted flex-1">Each use case: its prompt, golden set, scoring rules and latest result. Open one to pick a version.</div>
         <button onClick={onNewPrompt} className={btn.secondary}><Plus size={14} /> Create prompt</button>
       </div>
-      {error && <div className="text-sm text-bad">{error}</div>}
+      <ErrorNotice error={error} />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-xs text-muted"><tr>{["Use case", "Prompt (latest / published)", "Golden set", "Scorers", "Latest run", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
@@ -182,7 +182,7 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
   const [datasets, setDatasets] = useState<DatasetInfo[] | null>(null);
   const [useCases, setUseCases] = useState<UseCase[]>([]);
   const [data, setData] = useState<any>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [dialog, setDialog] = useState<null | { mode: "new" | "add"; dataset?: DatasetInfo; prefill?: string; useCase?: string; name?: string }>(null);
@@ -193,10 +193,10 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ tone: string; text: string } | null>(null);
-  const load = () => { api.datasets().then(setDatasets).catch((e) => setError(errorText(e))); api.useCases().then(setUseCases).catch(() => {}); };
+  const load = () => { api.datasetsListing().then((r) => { setDatasets(r.datasets); setError(r.notice ?? null); }).catch((e) => setError(e)); api.useCases().then(setUseCases).catch(() => {}); };
   useEffect(load, []);
   const current = selected ? datasets?.find((d) => d.name === selected) : undefined;
-  const reload = () => { if (!current) return; setData(null); setError(null); api.datasetRecords(current.name).then(setData).catch((e) => setError(errorText(e))); };
+  const reload = () => { if (!current) return; setData(null); setError(null); api.datasetRecords(current.name).then(setData).catch((e) => setError(e)); };
   useEffect(() => { reload(); setEditing(false); setTab("records"); setStaged({ add: [], update: {}, delete: [] }); setSaveMsg(null); }, [current?.name]);
   const editable = current?.source === "unity_catalog" && (!current.golden || !!current.adopted);
   const needsAdoption = !!current && (current.source === "golden_set" || (current.golden && !current.adopted));
@@ -241,7 +241,7 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
 
   return (
     <div className="space-y-3">
-      <button onClick={() => onPick("")} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft size={15} /> All datasets</button>
+      <button onClick={() => onPick("")} className={btn.back}><ArrowLeft size={15} /> All datasets</button>
       <div className="min-w-0 space-y-3">
         {current && (
           <Card className="p-4">
@@ -282,10 +282,10 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
         )}
         {tab === "versions" && editable && current ? <DatasetVersions name={current.name} /> : <>
         <div className="flex items-center gap-2">
-          {data && <span className="text-xs text-muted">{data.records.length} cases · synthetic data only</span>}
+          {data && <span className="text-xs text-muted">{data.records.length} cases</span>}
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search cases" className="ml-auto rounded-lg border border-line bg-bg px-3 py-1.5 text-sm w-56" />
         </div>
-        {error && <div className="text-sm text-bad">{error}</div>}
+        <ErrorNotice error={error} />
         {current && !data && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading records{current.source === "unity_catalog" ? " from Unity Catalog (first load ~20 s)" : ""}…</div>}
         {data && (
           <Card className="overflow-x-auto">
@@ -350,7 +350,7 @@ function DatasetDialog({ mode, dataset, useCases, defaultUseCase, prefill, defau
   const [text, setText] = useState(prefill ?? "");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const uc = usable.find((u) => u.name === useCase);
   const vars = uc?.dataset.input_variables ?? [];
   const example = JSON.stringify({ inputs: Object.fromEntries(vars.map((v) => [v, "…"])), expectations: { guidelines: ["What a good answer does"] }, tags: { case_id: "CASE-01" } });
@@ -396,19 +396,19 @@ function DatasetDialog({ mode, dataset, useCases, defaultUseCase, prefill, defau
     try {
       const r = mode === "new" ? await api.createDataset({ use_case: useCase, name, records: text }) : await api.addRecords(dataset!.name, text, note || undefined);
       onDone(r.name);
-    } catch (e) { setError(errorText(e)); }
+    } catch (e) { setError(e); }
     finally { setBusy(false); }
   }
 
   return (
     <Modal wide title={mode === "new" ? "New dataset" : `Add records to ${dataset?.short_name}`}
-           subtitle="An MLflow evaluation dataset in Unity Catalog. Each record: inputs (the prompt variables), expectations (for the rubric and judges), tags.case_id. Synthetic data only."
+           subtitle="An MLflow evaluation dataset in Unity Catalog. Each record: inputs (the prompt variables), expectations (for the rubric and judges), tags.case_id."
            onClose={onClose}
            footer={<>
-             {error ? <span className="text-sm text-bad mr-auto">{error}</span> : blocked ? <span className="text-sm text-muted mr-auto">{blocked}</span> : null}
+             {error ? <ErrorNotice error={error} className="mr-auto" compact /> : blocked ? <span className="text-sm text-muted mr-auto">{blocked}</span> : null}
              <button onClick={onClose} className={btn.secondary}>Cancel</button>
              <button onClick={submit} disabled={busy || !!blocked} className={btn.primary}>
-               {busy ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} {mode === "new" ? `Create dataset (${preview.ok} records)` : `Add ${preview.ok} records`}
+               {busy ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} {mode === "new" ? `Create dataset (${preview.ok} records)` : `Add ${preview.ok} records`}
              </button>
            </>}>
       <div className="grid lg:grid-cols-[18rem_minmax(0,1fr)] gap-4">
@@ -495,23 +495,23 @@ function RecordEditor({ record, variables, outputFields = [], onClose, onSave }:
 
 function DatasetVersions({ name }: { name: string }) {
   const [versions, setVersions] = useState<DatasetVersion[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [picked, setPicked] = useState<string[]>([]);              // version refs: v<n> own snapshot, d<n> Delta
   const [diff, setDiff] = useState<any>(null);
   const [loadingDiff, setLoadingDiff] = useState(false);
-  useEffect(() => { api.datasetVersions(name).then((v) => { setVersions(v); setPicked(v.filter((x) => x.ref).slice(0, 2).map((x) => x.ref as string).reverse()); }).catch((e) => setError(errorText(e))); }, [name]);
+  useEffect(() => { api.datasetVersions(name).then((v) => { setVersions(v); setPicked(v.filter((x) => x.ref).slice(0, 2).map((x) => x.ref as string).reverse()); }).catch((e) => setError(e)); }, [name]);
   const byRef = (ref: string) => versions?.find((x) => x.ref === ref);
   const label = (ref: string | number) => { const v = byRef(String(ref)) ?? versions?.find((x) => x.delta_version === ref); return v?.version ? `v${v.version}` : `Delta ${String(ref).replace(/^d/, "")}`; };
   const position = (ref: string) => versions ? versions.length - versions.findIndex((x) => x.ref === ref) : 0;   // older = smaller
   async function compare() {
     const [a, b] = [...picked].sort((x, y) => position(x) - position(y));
     setLoadingDiff(true); setDiff(null);
-    try { setDiff(await api.datasetDiff(name, a, b)); } catch (e) { setError(errorText(e)); }
+    try { setDiff(await api.datasetDiff(name, a, b)); } catch (e) { setError(e); }
     finally { setLoadingDiff(false); }
   }
   const toggle = (ref: string) => setPicked((p) => p.includes(ref) ? p.filter((x) => x !== ref) : [...p.slice(-1), ref]);
   const page = usePagination(versions ?? [], [name]);
-  if (error) return <div className="text-sm text-bad">{error}</div>;
+  if (error) return <ErrorNotice error={error} />;
   if (!versions) return <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading versions…</div>;
   return (
     <div className="space-y-3">
@@ -565,7 +565,7 @@ function DatasetVersions({ name }: { name: string }) {
 // All datasets as one table: search, filter by use case and kind, sort by recent change. Scales to
 // many use cases and datasets; a row opens the dataset full width.
 function DatasetList({ datasets, useCases, error, onOpen, onNew }: {
-  datasets: DatasetInfo[] | null; useCases: UseCase[]; error: string | null; onOpen: (name: string) => void; onNew: () => void;
+  datasets: DatasetInfo[] | null; useCases: UseCase[]; error: unknown; onOpen: (name: string) => void; onNew: () => void;
 }) {
   const [q, setQ] = useState("");
   const [cases, setCases] = useState<string[]>([]);
@@ -590,9 +590,9 @@ function DatasetList({ datasets, useCases, error, onOpen, onNew }: {
           <option value="use_case">Sort: use case</option><option value="updated">Sort: last changed</option>
         </select>
         <div className="flex-1" />
-        <button onClick={onNew} className={btn.primary}><Plus size={15} /> New dataset</button>
+        <button onClick={onNew} className={btn.primary}><Plus size={14} /> New dataset</button>
       </div>
-      {error && <div className="text-sm text-bad">{error}</div>}
+      <ErrorNotice error={error} />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-xs text-muted"><tr>{["Dataset", "Use case", "Kind", "Records", "Version", "Last change", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>

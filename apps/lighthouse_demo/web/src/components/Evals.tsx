@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, ChevronRight, ExternalLink, FlaskConical, GitCompare, Loader2, X } from "lucide-react";
 import { api, errorText, fmt } from "../api";
 import Page, { Card } from "./Page";
-import { Badge, Bar, btn, Empty, JsonView, KeyValues, MultiSelect, Pagination, Tabs, usePageState, usePagination, verdictTone } from "./ui";
+import { ErrorNotice, Badge, Bar, btn, Empty, JsonView, KeyValues, MultiSelect, Pagination, Tabs, usePageState, usePagination, verdictTone } from "./ui";
 import { JobCard, useJobs } from "./EvalJobs";
 import { DatasetView, UseCasesView } from "./UseCases";
 
@@ -53,7 +53,7 @@ function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void
   const [runs, setRuns] = useState<any[] | null>(null);
   const [total, setTotal] = useState(0);
   const [facets, setFacets] = useState<Record<string, string[]>>({ prompt: [], version: [], model: [], verdict: [] });
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [filters, setFilters] = useState<Record<string, string[]>>({ prompt: [], version: [], model: [], verdict: [] });
   const [picked, setPicked] = useState<string[]>([]);
   const { jobs, openDialog } = useJobs();
@@ -65,7 +65,7 @@ function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void
     setRuns(null);
     api.evalRunsPage(paging.size, paging.offset, filters)
       .then((r) => { if (live) { setRuns(r.runs); setTotal(r.total); setFacets(r.facets); setError(null); } })
-      .catch((e) => { if (live) { setRuns([]); setTotal(0); setError(errorText(e)); } });
+      .catch((e) => { if (live) { setRuns([]); setTotal(0); setError(e); } });
     return () => { live = false; };
   }, [doneCount, paging.page, paging.size, JSON.stringify(filters)]);
   const runEval = () => openDialog({ chooseUseCase: true });   // pick use case, version, dataset in the dialog
@@ -78,7 +78,7 @@ function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void
   return (
     <Page title="Evaluations" subtitle="Every lighthouse eval run: hard gates, weighted rubric and LLM judges combined into one review score (Unity Catalog summary, MLflow evidence). A verdict is evidence for a human reviewer, never an approval.">
       <SectionNav tab="runs" onRoute={onRoute} />
-      {error && <div className="text-sm text-bad mb-4">{error}</div>}
+      <ErrorNotice error={error} className="mb-4" />
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <MultiSelect label="Prompt" options={facets.prompt} value={filters.prompt} onChange={(v) => setFilters({ ...filters, prompt: v })} />
         <MultiSelect label="Version" options={Object.keys(versionLabels)} value={filters.version.map(ver)}
@@ -86,9 +86,9 @@ function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void
         <MultiSelect label="Model" options={facets.model} value={filters.model} onChange={(v) => setFilters({ ...filters, model: v })} />
         <MultiSelect label="Verdict" options={facets.verdict} value={filters.verdict} onChange={(v) => setFilters({ ...filters, verdict: v })} />
         <div className="flex-1" />
-        <button onClick={runEval} className={btn.primary}><FlaskConical size={15} /> Run evaluation</button>
+        <button onClick={runEval} className={btn.primary}><FlaskConical size={14} /> Run evaluation</button>
         <button onClick={() => onCompare(picked)} disabled={picked.length < 2}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm hover:bg-sunken disabled:opacity-40">
+                className={btn.secondary}>
           <GitCompare size={14} /> Compare {picked.length >= 2 ? picked.length : ""} runs
         </button>
       </div>
@@ -127,9 +127,9 @@ function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void
 
 function RunView({ runId, onBack, onReview }: { runId: string; onBack: () => void; onReview: (n: string, v: string, r: string) => void }) {
   const [data, setData] = useState<any>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [tab, setTab] = useState<"overview" | "results" | "review">("results");
-  useEffect(() => { setData(null); api.evalRun(runId).then(setData).catch((e) => setError(errorText(e))); }, [runId]);
+  useEffect(() => { setData(null); api.evalRun(runId).then(setData).catch((e) => setError(e)); }, [runId]);
   const run = data?.run;
   const metrics = data?.mlflow?.metrics ?? {};
 
@@ -137,8 +137,8 @@ function RunView({ runId, onBack, onReview }: { runId: string; onBack: () => voi
     <Page title={data?.mlflow?.run_name ?? `Run ${runId.slice(0, 8)}`} subtitle={run ? `${run.prompt_name} · version ${run.prompt_version} · ${run.model_key}` : runId}
           actions={<div className="flex items-center gap-3">
             {run?.mlflow_url && <a href={run.mlflow_url} target="_blank" rel="noreferrer" className="text-sm text-accent inline-flex items-center gap-1">Open in MLflow <ExternalLink size={13} /></a>}
-            <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft size={15} /> All runs</button></div>}>
-      {error && <div className="text-sm text-bad mb-4">{error}</div>}
+            <button onClick={onBack} className={btn.back}><ArrowLeft size={15} /> All runs</button></div>}>
+      <ErrorNotice error={error} className="mb-4" />
       {!data && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading run…</div>}
       {run && (
         <>
@@ -183,7 +183,7 @@ function RunView({ runId, onBack, onReview }: { runId: string; onBack: () => voi
                           : <div className="text-muted">No review decision is recorded on this run yet.</div>}
               <div className="text-muted">Approvals are recorded from the Prompt Registry: the decision is bound to this run's evidence and only an approval can publish the version.</div>
               {/^\d+$/.test(String(run.prompt_version)) ? (
-                <button onClick={() => onReview(run.prompt_name, String(run.prompt_version), run.run_id)} className="rounded-lg bg-accent text-white px-4 py-2 text-sm">Review version {run.prompt_version} with this run</button>
+                <button onClick={() => onReview(run.prompt_name, String(run.prompt_version), run.run_id)} className={btn.primary}>Review version {run.prompt_version} with this run</button>
               ) : (
                 <div className="space-y-2">
                   <div className="text-warn">This run evaluated an unregistered draft ({run.prompt_version}): a template file, not a registry version, so it cannot be approved. Drafts are for iterating without creating versions.</div>
@@ -247,7 +247,7 @@ function Results({ runId, perCase, criteria }: { runId: string; perCase: any[]; 
                     {t ? (
                       <div className="grid lg:grid-cols-2 gap-4">
                         <div className="space-y-3 min-w-0">
-                          <div><div className="text-xs text-muted mb-1">Request (synthetic case)</div><JsonView value={t.request} className="max-h-64" /></div>
+                          <div><div className="text-xs text-muted mb-1">Request (case)</div><JsonView value={t.request} className="max-h-64" /></div>
                           <div><div className="text-xs text-muted mb-1">Response</div><JsonView value={t.response} className="max-h-80" /></div>
                           <div className="text-xs text-muted">Trace <span className="font-mono">{t.trace_id}</span> · {t.state} · {fmt.ms(t.latency_ms)}</div>
                         </div>
@@ -291,8 +291,8 @@ function AssessmentValue({ value }: { value: any }) {
 
 function Compare({ ids, onBack, onOpen }: { ids: string[]; onBack: () => void; onOpen: (id: string) => void }) {
   const [runs, setRuns] = useState<any[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { Promise.all(ids.map((id) => api.evalRun(id))).then(setRuns).catch((e) => setError(errorText(e))); }, [ids.join(",")]);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => { Promise.all(ids.map((id) => api.evalRun(id))).then(setRuns).catch((e) => setError(e)); }, [ids.join(",")]);
   const criteria = useMemo(() => Array.from(new Set((runs ?? []).flatMap((r) => r.criteria.map((c: any) => `${c.kind}:${c.criterion}`)))), [runs]);
   const caseIds = useMemo(() => Array.from(new Set((runs ?? []).flatMap((r) => r.per_case.map((c: any) => c.case_id)))).sort(), [runs]);
   const metric = (r: any, k: string) => r.mlflow?.metrics?.[k];
@@ -300,14 +300,14 @@ function Compare({ ids, onBack, onOpen }: { ids: string[]; onBack: () => void; o
 
   return (
     <Page title="Compare runs" subtitle="Same golden set, different prompt versions or models: summary metrics, per-criterion pass rates and per-case combined scores side by side."
-          actions={<button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft size={15} /> All runs</button>}>
-      {error && <div className="text-sm text-bad mb-4">{error}</div>}
+          actions={<button onClick={onBack} className={btn.back}><ArrowLeft size={15} /> All runs</button>}>
+      <ErrorNotice error={error} className="mb-4" />
       {!runs && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading runs…</div>}
       {runs && (
         <Card className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead><tr className="text-xs text-muted"><th className="text-left font-medium px-4 py-2">Metric</th>
-              {runs.map((r) => <th key={r.run.run_id} className="text-left font-medium px-4 py-2"><button onClick={() => onOpen(r.run.run_id)} className="text-accent">{ver(r.run.prompt_version)} · {r.run.model_key}</button><div className="font-mono text-[10px]">{r.run.run_id.slice(0, 8)}</div></th>)}</tr></thead>
+              {runs.map((r) => <th key={r.run.run_id} className="text-left font-medium px-4 py-2"><button onClick={() => onOpen(r.run.run_id)} className={btn.link}>{ver(r.run.prompt_version)} · {r.run.model_key}</button><div className="font-mono text-[10px]">{r.run.run_id.slice(0, 8)}</div></th>)}</tr></thead>
             <tbody>
               {[["Verdict", (r: any) => <Badge tone={verdictTone(r.run.verdict)}>{r.run.verdict}</Badge>], ["Cases", (r: any) => r.run.cases],
                 ["Combined", (r: any) => fmt.pct(r.run.combined_score)], ["Hard gates", (r: any) => fmt.pct(metric(r, "lighthouse/hard_gate_pass_rate"))],

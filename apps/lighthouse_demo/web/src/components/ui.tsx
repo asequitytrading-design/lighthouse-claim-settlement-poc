@@ -1,6 +1,7 @@
 // Small shared pieces for the registry, evaluations and dashboard pages.
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, X } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Copy, X } from "lucide-react";
+import { noticeOf } from "../api";
 
 export function Tabs<T extends string>({ tabs, value, onChange }: {
   tabs: { id: T; label: ReactNode }[]; value: T; onChange: (t: T) => void;
@@ -146,10 +147,16 @@ export function CodeBlock({ code, label }: { code: string; label?: string }) {
   );
 }
 
+// One size for every text button: same height (border on all variants), padding, gap and 14px icons;
+// labels never wrap and buttons never shrink in a flex row.
+const BTN = "inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed";
 export const btn = {
-  primary: "inline-flex items-center gap-2 rounded-lg bg-accent text-white px-4 py-2 text-sm disabled:opacity-40 hover:opacity-90",
-  secondary: "inline-flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm hover:bg-sunken disabled:opacity-40",
+  primary: `${BTN} border-transparent bg-accent text-white hover:opacity-90`,
+  secondary: `${BTN} border-line hover:bg-sunken`,
+  approve: `${BTN} border-transparent bg-ok text-white hover:opacity-90`,
+  reject: `${BTN} border-transparent bg-bad text-white hover:opacity-90`,
   link: "text-accent hover:underline",
+  back: "inline-flex items-center gap-1.5 whitespace-nowrap text-sm text-muted hover:text-ink",
 };
 
 // ------------------------------------------------------------ pagination (one control for every list)
@@ -200,4 +207,37 @@ export function usePagination<T>(items: T[], resetOn: unknown[] = []) {
   const visible = items.slice((page - 1) * state.size, page * state.size);
   const control = <Pagination total={items.length} page={page} size={state.size} onPage={state.setPage} onSize={state.setSize} />;
   return { visible, control, ...state, page };
+}
+
+// ------------------------------------------------------------ errors (one notice for every failure)
+/** Polite, factual notice for any caught error: what happened, the state of the system, what to do
+ *  next, and a reference an administrator can find in the server log (api/errors.py). Temporary
+ *  conditions (limits, restarts) show in amber; the rest in red. `compact` for dialogs and forms. */
+export function ErrorNotice({ error, className = "", compact = false, onRetry }: {
+  error: unknown; className?: string; compact?: boolean; onRetry?: () => void;
+}) {
+  if (error == null || error === "") return null;
+  const n = noticeOf(error);
+  if (typeof n === "string")
+    return <div role="alert" className={`text-sm text-bad ${className}`}>{n}</div>;
+  const temporary = n.retryable;
+  const tone = temporary ? "border-warn/40 bg-warn/10" : "border-bad/40 bg-bad/10";
+  const Icon = temporary ? Clock : AlertCircle;
+  return (
+    <div role="alert" data-testid="error-notice" data-code={n.code}
+         className={`rounded-xl border ${tone} ${compact ? "px-3 py-2" : "px-4 py-3"} flex items-start gap-3 text-sm ${className}`}>
+      <Icon size={compact ? 16 : 18} className={`${temporary ? "text-warn" : "text-bad"} shrink-0 mt-0.5`} />
+      <div className="min-w-0 space-y-1">
+        <div className={`font-medium ${temporary ? "text-warn" : "text-bad"}`}>{n.title}</div>
+        <div>{n.message}</div>
+        <div className="text-muted">{n.action}</div>
+        {(n.reference || onRetry) && (
+          <div className="flex items-center gap-3 pt-0.5 text-xs text-muted">
+            {n.reference && <span>Reference: <code className="font-mono">{n.reference}</code></span>}
+            {onRetry && n.retryable && <button onClick={onRetry} className={btn.link}>Try again</button>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }

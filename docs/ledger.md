@@ -5,19 +5,25 @@ session; newest entries first. Synthetic data only.
 
 ## Resume here (last updated 2026-11-30)
 
-**State:** `main` at `ce9fb50` (PR #8 merged 2026-11-30; bundle deployed to dev, app and Lakebase
-stopped, `platform app grants --authoring` applied): demo app with Prompt Registry (new prompt / version, compare, review → approve → publish, test in
-Playground), Evaluations (runs, traces, compare, use cases table, datasets with owned golden sets
-and versions), Playground (General / published / in development), Dashboard (Lakeview filters),
-Developer CLI and Roadmap pages; evaluation jobs from the UI; consistency checks. 359 tests offline.
-Dev workspace: platform schemas at **0007** (applied by the user); use case 2 `claim_evidence_request`
-recorded (v1 BLOCKED, v2 READY, review/publish pending); dataset `claim_intake_triage_demo_01`
-exists (v3, 8 records); `claim_intake_triage_demo` (v1) created from the UI for the live flow.
-**Before the demo:** keep the `claim_intake_triage` prompt unregistered, warm up. R13 steps 1-5 + R14
-are merged to `main` (#10); **apply migration 0008 to dev before the dev deploy** (`lighthouse
---profile databricks platform db upgrade --prefix dev_<you>_`, or notebook 02 *Apply pending
-migrations*): platform writers skip every record while the schema is behind head. Next: R1a–R12
-or R13 step 6.
+**State:** `main` has #9 (ledger + "Create prompt" label), #10 (R13 ports 1-5 + R14 pagination) and
+#11 (one button style, user-facing error catalogue ADR-023, "Agentic Platform" wording, Claims Copilot
+menu order, CLAUDE.md rules), all admin-merged with the user's OK on 2026-11-30. **Dev:** bundle deployed from
+`864596f` (code, UI dist, notebooks verified in the workspace files; #11 not deployed yet); app `lighthouse-demo-dev` and
+Lakebase **stopped**, app not yet started on the new code; platform schemas still at **0007**:
+**migration 0008 NOT applied** because the Free Edition daily compute limit locked every warehouse
+from ~01:00 IST to at least 07:07 IST on 2026-11-30 (did not reset at 00:00 UTC). The user runs the
+migration when the limit lifts:
+`lighthouse --profile databricks platform db upgrade --prefix dev_<you>_` (or notebook 02 *Apply
+pending migrations*), then redeploy main and start: `python scripts/demo_env.py up --deploy`. Start the app only **after** 0008:
+platform writers skip every record while the schema is behind head.
+Dev data: use case 2 `claim_evidence_request` recorded (v1 BLOCKED, v2 READY, review/publish
+pending); dataset `claim_intake_triage_demo_01` (v3, 8 records); `claim_intake_triage_demo` (v1).
+397 tests offline. No open branches.
+**Before the demo:** keep the `claim_intake_triage` prompt unregistered, warm up; fallback
+screenshots of the new pages were **not** taken (quota) — script
+`fallback.mjs` (scratchpad, may be gone) captured pages 5-17 with prefix/host/e-mail scrubbing.
+Next: 0008 on dev (user, when the limit lifts), `databricks bundle deploy -t dev` from main (for #11),
+then `demo_env.py up`; then R1a–R12, R4 (access control incl. admin error details) or R13 step 6.
 The repository is **public**; merges to `main` use the admin bypass only with the user's explicit
 OK each time.
 
@@ -107,7 +113,7 @@ vendor (AWS, Snowflake; MLflow unchanged) stays an adapter job. The coupling map
 | R1 | Golden sets owned by developers | Golden set = git file, synced read-only to UC | `<use case>_golden` UC dataset, adopted once from the seed file, edited/versioned in the app; evals default to it and pin its version; file sync stops after adoption | **built 2026-11-29** (adopt per use case from the UI; approvals-on-golden rule is R5) |
 | R2 | Use cases created in the app | `config/evals/*.yaml` in git | Use case = versioned UC record (adapter, variables, output fields, gates, rubric, judges, scoring); create/edit/compare in the app; runs record the use case version (successor of `scorer_version`) | open |
 | R3 | Scorer library: common + own | Scorers only inside one spec | Admin-managed **common scorers** (e.g. json_object, non_decision_boundary, safety) merged by default into every use case; owners add gates, rubric criteria and judge guidelines; preview a scorer on a dataset before saving | open |
-| R4 | Ownership and access hierarchy | No owners or roles in the app | Owner per use case / dataset / prompt / scorer; roles admin, developer, reviewer (reviewer ≠ author for approvals); mapped to UC grants; app acts on behalf of the signed-in user (OBO) instead of one service principal (also fixes the Apps write gap) | open |
+| R4 | Ownership and access hierarchy | No owners or roles in the app | Owner per use case / dataset / prompt / scorer; roles admin, developer, reviewer (reviewer ≠ author for approvals); mapped to UC grants; app acts on behalf of the signed-in user (OBO) instead of one service principal (also fixes the Apps write gap); admins get **View details** on error banners (modal with the log lines and actual error for the notice's reference, ADR-023), never shown to non-admins | open |
 | R5 | Golden-set governance | A golden edit after an approval goes unnoticed | Flag published versions whose approval used an older golden version; one-click re-evaluation on the new version; optional rule: approvals only on the golden set | open |
 | R6 | Agents as first-class artifacts | Only prompt versions are evaluated and released | Agent registry (model, prompt refs, tools/MCP servers, guardrails) with versions, trace-based evaluation (tool-call correctness, groundedness) and the same review → publish gate; Playground runs agents | open |
 | R7 | Dataset tooling | JSONL paste/upload only | CSV/Excel import, generate cases from traces (production → golden), duplicate-content detection, dataset aliases (e.g. @golden, @regression) | open |
@@ -165,6 +171,40 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-11-30 (morning: merges, dev deploy, UI buttons; branch `fix/ui-button-consistency`)
+- CLAUDE.md rules from this session: shared `btn` variants and verb-first labels; no demo /
+  synthetic wording in the UI (docs keep it; demo scripts updated with label changes); migrations
+  applied with or before the deploy that ships them, notebook 02 revision table and upgrade steps kept
+  current; probe the warehouse on Free Edition; admin error details come with R4. PR #11 merged.
+- Same branch: sidebar subtitle "Agentic Platform" (no demo / synthetic-data wording anywhere in the
+  UI; the user calls it out live; docs unchanged); menu order Playground, Prompt Registry,
+  Evaluations, Dashboard, **Claims Copilot**, Developer CLI; "+ New copilot chat" removed: the
+  Claims Copilot menu item starts a new conversation, past ones stay listed below
+  (`docs/demo-script.md` steps 3 and 5 reworded). Kept: "synthetic starter bundle" (Environments
+  roadmap concept) and the new-prompt skeleton text sent to models.
+- User-facing errors (ADR-023), same branch: the user saw bare 500s on Dashboard and Evaluation run
+  (cause: the daily compute limit). `api/errors.py` catalogue (daily limit, rate limit, warehouse,
+  Lakebase, sign-in, permission, setup incomplete/migration, not published, registry, model, tools,
+  time-out, unreachable, configuration, fallback) → polite notice with a log reference; handlers for
+  every unhandled exception, 5xx HTTPException and chat stream; `ErrorNotice` + `ApiError`/`noticeOf`
+  in the web app replace every inline error text (13 pages/dialogs + chat). Dataset listing no longer
+  hides a failed Unity Catalog read (returns `notice`). Verified against the real locked workspace on a
+  local server: Dashboard, Evaluations, run page and Datasets show the amber notice, no raw text.
+  KPIs in `docs/metrics.md`, CLAUDE.md rule, portability map 1.1.1, `tests/test_api_errors.py` (22).
+- #9 and #10 squash-merged to `main` (admin bypass, user OK); #10 conflict in this ledger resolved
+  by merging `main` into the branch (CI green before merge).
+- Notebook 02: revision table (0001-0008), *Apply pending migrations* cell (upgrade to head, prints
+  restore points), round-trip note now names 0008; notebook 00 step 1 and
+  `docs/deployment-runbook.md` (A6): upgrading an existing deployment.
+- `databricks bundle deploy -t dev` from `864596f`; 0008 blocked by the daily limit (see Resume).
+- `fix/ui-button-consistency`: `btn` in `ui.tsx` gets one base (same height via border on every
+  variant, `px-3 py-1.5`, `gap-1.5`, `font-medium`, `whitespace-nowrap shrink-0`, 14 px icons) and new
+  `approve`, `reject`, `back` variants; hand-rolled buttons moved to it (Publish, approve/reject
+  submit, Compare runs, Review version, Playground Run, back links, plain `text-accent` links).
+  Checked in headless Chrome with the fake backend: every page button 34 px, none wraps.
+  Not touched: sidebar/nav, icon-only and segmented toggle buttons (own styles by design); model
+  names wrap in the runs table (column width, not a button).
 
 ### 2026-11-30 (night: R13 ports 1-5, R14 pagination; branch `feat/r13-r14-ports-pagination`)
 - Unattended session while the user slept. Nothing merged, deployed, approved or started on
