@@ -682,6 +682,52 @@ def cmd_platform_access_check(ctx: Context, args) -> int:
     return 0 if ok else 1
 
 
+def _build_doctor_runner(ctx: Context, args):
+    """Wire the doctor to the real workspace (SDK client, access check, code scan). Tests replace this."""
+    from databricks.sdk import WorkspaceClient
+
+    from .config import PROJECT_ROOT
+    from .platform.access_check import AccessChecker
+    from .platform.doctor.code_scan import CodeScanner
+    from .platform.doctor.probe import SdkWorkspaceProbe
+    from .platform.doctor.runner import DoctorRunner
+    from .platform.model_catalog import load_model_catalog
+    from .platform.workspace_config import load_optional_workspace_config, load_workspace_config
+    names = _platform(ctx, args)
+    try:
+        workspace = load_optional_workspace_config(args.workspace_file)
+    except ConfigurationError:
+        workspace = None                      # the runner reports the broken file as a finding
+    filled = (lambda value: value if workspace and not workspace.is_placeholder(value) else None)
+    platform = ctx.profile.platform
+    client = WorkspaceClient(profile=args.databricks_profile) if args.databricks_profile else WorkspaceClient()
+    services = [e.model_service for e in load_model_catalog() if e.status in ("approved", "candidate")]
+    access = AccessChecker(
+        client, names, ctx.logger, _prompt_schema(args, names),
+        warehouse_id=args.warehouse or (platform.warehouse_id if platform else None),
+        app_name=args.app_name or (filled(workspace.app_name) if workspace else None) or "lighthouse-demo-dev",
+        vector_search_endpoint=platform.vector_search_endpoint if platform else "lighthouse-vs",
+        model_services=services,
+        lakebase_project=(filled(workspace.lakebase_project) if workspace else None) or "lighthouse-demo",
+        experiment=ctx.profile.experiment)
+    scanner = CodeScanner(PROJECT_ROOT, allowlist=PROJECT_ROOT / "config" / "doctor_allowlist.yaml")
+    return DoctorRunner(lambda: load_workspace_config(args.workspace_file), SdkWorkspaceProbe(client),
+                        access, scanner, ctx.logger)
+
+
+def cmd_platform_doctor(ctx: Context, args) -> int:
+    """Read-only report: access you have and lack, differences from config/workspace.yaml, what to ask for."""
+    from .platform.doctor.report import DoctorReport
+    result = _build_doctor_runner(ctx, args).run()
+    report = DoctorReport(result.findings, user_hint=result.user)
+    ok = report.render(lambda line: print(line, file=ctx.out))
+    out_dir = Path(args.out_dir)
+    markdown = report.write_markdown(out_dir)
+    suggested = report.write_suggested(out_dir, result.found)
+    print(f"\nReport: {markdown}\nSuggested values: {suggested}", file=ctx.out)
+    return 0 if ok else 1
+
+
 def cmd_platform_workspace(ctx: Context, args) -> int:
     """``platform workspace bundle-vars``: config/workspace.yaml -> the bundle's variable overrides."""
     from .platform.workspace_config import bundle_variables, load_workspace_config
@@ -891,6 +937,16 @@ def build_parser() -> argparse.ArgumentParser:
     access.add_argument("--app-name", default="lighthouse-demo-dev", help="Databricks App name")
     access.add_argument("--prompt-schema", help="Prompt registry schema (default: <prefix>lighthouse)")
     access.set_defaults(handler=cmd_platform_access_check)
+    doctor = platform_commands.add_parser(
+        "doctor", help="Check access and config/workspace.yaml against the workspace; report what to ask for (read-only)")
+    doctor.add_argument("--app-name", help="Databricks App name (default: config/workspace.yaml, else lighthouse-demo-dev)")
+    doctor.add_argument("--prompt-schema", help="Prompt registry schema (default: <prefix>lighthouse)")
+    doctor.add_argument("--workspace-file", help="Workspace file (default: config/workspace.yaml)")
+    doctor.add_argument("--databricks-profile", help="Databricks CLI profile (default: standard SDK sign-in; "
+                                                     "never picked automatically)")
+    doctor.add_argument("--out-dir", default="doctor-out",
+                        help="Where the report and suggested values are written (default: doctor-out, not committed)")
+    doctor.set_defaults(handler=cmd_platform_doctor)
     workspace = platform_commands.add_parser(
         "workspace", help="Per-workspace values (config/workspace.yaml, ADR-025)")
     workspace_commands = workspace.add_subparsers(dest="workspace_command", required=True, metavar="action")
@@ -915,7 +971,7 @@ def build_parser() -> argparse.ArgumentParser:
         sub.set_defaults(handler=cmd_platform_seed)
     seed_actions[1].add_argument("--experiment", help="MLflow experiment for datasets and runs (default: profile)")
     for sub in (*db_actions.values(), *model_actions, usage_sync, verify, genie_ensure, app_grants, access,
-                bundle_vars, *seed_actions):
+                doctor, bundle_vars, *seed_actions):
         _common(sub, suppress=True)
         sub.add_argument("--catalog", help="Override platform.catalog")
         sub.add_argument("--prefix", help="Override platform.schema_prefix (e.g. dev_<user>_)")
