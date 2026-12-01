@@ -5,7 +5,12 @@ session; newest entries first. Synthetic data only.
 
 ## Resume here (last updated 2026-12-01)
 
-**Workspace v2 — Track A done on `dev` 2026-12-01** (A1 #18, A2 in A1, A3 #19, A4 #20, A5 #21, A6 PR open); Tracks B-D not started. Spec with owners: `docs/spec-workspace-v2.md`.
+**Workspace v2 — Track A done and on `main` 2026-12-01** (A1 #18, A2 in A1, A3 #19, A4 #20, A5 #21, A6 #22;
+`dev` → `main` #23, merge `ccc810d`; deploy job skipped, `DEPLOY_ON_MAIN` unset). Track C picked up by
+the SDE3; Tracks B and D not started. Spec with owners: `docs/spec-workspace-v2.md`.
+**Databricks on hold (user, 2026-12-01):** launch nothing on Databricks; always ask before starting
+Lakebase or the app. The Lead is adjusting the workflow and use cases and testing the visuals on the
+local stack with local data.
 (A) left panel grouped Workspace / Build / Operate (Experiments dropped: our use case is that
 container; Datasets, Use cases and Review & publish become pages; Models, AI Gateway, Observability
 with Traces added); (B) Kong as the only gateway (ngrok tunnel to local Kong for our dev
@@ -192,6 +197,16 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-01 (Track A released to `main`; Databricks on hold)
+
+- #22 (A6 + Overview blank-page fix) merged into `dev`; #23 `dev` → `main` opened and merged with the
+  Lead's admin bypass (`ccc810d`, merge commit so `main` and `dev` share history). Checks `test` and
+  "PR into main comes from dev" passed; the deploy job was skipped (`DEPLOY_ON_MAIN` not set), so
+  nothing reached the workspace. Track A has not run against the Databricks profile yet.
+- Track C (setup doctor, `config/workspace.yaml`) picked up by the SDE3.
+- Until the user says otherwise: no Databricks launches; ask before starting Lakebase or the app.
+  Work continues locally (workflow, use cases, visuals) on the `local-postgres` stack.
 
 ### 2026-12-01 (Track A on `dev`: navigation, review queue, Home, Agents/Models/Gateway, Traces)
 
