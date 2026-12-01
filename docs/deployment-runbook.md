@@ -220,7 +220,7 @@ Search endpoint and index (10-20 minutes). Every check must be `PASSED` or `SKIP
 Note the Genie space ID printed by `genie ensure`.
 
 **Upgrading an existing deployment.** When a release adds migrations (for example
-`0008_eval_dataset_snapshot`), apply them with or before the bundle deploy; while the schema is
+`0009_agent_registry`, the Agent Registry with the Claims Copilot as its default entry), apply them with or before the bundle deploy; while the schema is
 behind the code the app records no usage or platform rows:
 
 ```powershell

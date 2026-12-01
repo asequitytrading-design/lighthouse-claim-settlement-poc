@@ -5,7 +5,7 @@ Routes (all JSON under /api; chat streams Server-Sent Events):
   POST /api/warmup                      load the copilot and touch every backend (before a demo)
   GET  /api/models                      approved/candidate app models from the governed catalog
   POST /api/chat                        {message, model?, session_id?} -> SSE AgentEvents
-  GET  /api/sessions | /api/sessions/{id}   conversations and history; DELETE to remove
+  GET  /api/sessions[?agent=] | /api/sessions/{id}   conversations (per agent) and history; DELETE to remove
   POST /api/playground                  {models[], prompt, system?} -> one result per model
   GET  /api/usage/summary?hours=&use_case=  per model, per activity, hourly timeline (UC views)
   GET  /api/usage/recent?limit=         latest calls (no prompt or response text)
@@ -61,6 +61,7 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     model: str | None = None
     session_id: str | None = None
+    agent_id: str | None = Field(default=None, max_length=100, pattern=r"^[a-z0-9_]+$")   # None = the default agent
 
 
 class PromptRunRequest(BaseModel):
@@ -195,14 +196,15 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.post("/api/chat")
     def chat(request: ChatRequest):
         services.refresh_config(background=True)
-        return StreamingResponse(_sse(services.chat(request.message, request.model, request.session_id), log),
+        return StreamingResponse(_sse(services.chat(request.message, request.model, request.session_id, request.agent_id), log),
                                  media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.get("/api/sessions")
-    def sessions():
+    def sessions(agent: str | None = Query(default=None, max_length=100, pattern=r"^[a-z0-9_]+$")):
+        """Conversations, newest first; ?agent=<agent_id> lists one agent's conversations."""
         return {"sessions": [{"session_id": s.session_id, "title": s.title, "updated_at": s.updated_at,
-                              "model": s.model} for s in services.store.list()]}
+                              "model": s.model, "agent_id": s.agent_id} for s in services.store.list(agent_id=agent)]}
 
     @app.get("/api/sessions/{session_id}")
     def session(session_id: str):
@@ -210,7 +212,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         if found is None:
             raise HTTPException(404, "session not found")
         return {"session_id": found.session_id, "title": found.title, "model": found.model,
-                "messages": [m.__dict__ for m in found.messages]}
+                "agent_id": found.agent_id, "messages": [m.__dict__ for m in found.messages]}
 
     @app.delete("/api/sessions/{session_id}")
     def delete_session(session_id: str):
@@ -331,7 +333,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     def agents():
         from .platform_view import agents_view
         services.refresh_config(background=True)
-        return {"agents": agents_view(services.profile, services.config, services.registry_service.champion)}
+        entries, registry = services.agent_registry.entries()
+        return {"agents": agents_view(services.profile, services.config, services.registry_service.champion, entries),
+                "registry": registry}
 
     @app.get("/api/platform/models")
     def platform_models():

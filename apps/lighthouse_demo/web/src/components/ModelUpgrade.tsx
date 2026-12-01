@@ -1,4 +1,4 @@
-// Models → Upgrade readiness (ledger X-4): a planned feature shown as a preview with sample data.
+// Models → Upgrade readiness: a planned feature shown as a preview with sample data.
 // Use case: a model the agents depend on is retired or replaced. The platform finds every agent and
 // use case pinned to it, evaluates a replacement on the same prompts and golden sets, sends the result
 // through the human review gate and rolls the new route out through Kong with a way back.

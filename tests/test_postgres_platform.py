@@ -53,12 +53,45 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0008_eval_dataset_snapshot"]
+    assert migrator.current() == ["0009_agent_registry"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
     assert set(TABLE_SCHEMAS) | set(VIEWS) <= present          # every Databricks table and view exists
     assert migrator.restore_statements("any") == []           # no table versions: SKIPPED, not faked
+
+
+def test_agent_registry_default_entry_and_reader(pg):
+    """0009 seeds the Claims Copilot; the registry reads it through the named queries; a re-run of the
+    seed never overwrites an edited entry."""
+    from lighthouse_poc.platform.agent_registry import AgentRegistry
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.queries import PlatformQueries
+    engine, names, migrator = pg
+    queries = PlatformQueries(obs=f"{names.catalog}.{names.observability}", mkt=f"{names.catalog}.{names.marketplace}",
+                              dialect=PostgresDialect())
+    registry = AgentRegistry(lambda sql: _rows(engine, sql), queries, LOG)
+    entries, status = registry.entries()
+    assert status["source"] == "registry" and [e.agent_id for e in entries] == ["claims_copilot"]
+    copilot = entries[0]
+    assert copilot.is_default and copilot.runnable and copilot.version.prompt_name == "claim_settlement_review"
+    assert [t.tool_name for t in copilot.tools] == ["get_claim_case", "search_guidance", "ask_portfolio", "draft_handoff"]
+    from sqlalchemy import text
+    with engine.begin() as c:
+        c.execute(text(f"UPDATE {names.marketplace}.agent SET owner_team = 'Edited team' WHERE agent_id = 'claims_copilot'"))
+    migrator.downgrade("0008_eval_dataset_snapshot")
+    migrator.upgrade("head")                                   # tables dropped and re-created: seed again
+    assert registry.get("claims_copilot").owner_team == "Claims AI team"
+    with engine.begin() as c:
+        c.execute(text(f"UPDATE {names.marketplace}.agent SET owner_team = 'Edited team' WHERE agent_id = 'claims_copilot'"))
+    from lighthouse_poc.platform.migrations import statements_for
+    import importlib
+    revision = importlib.import_module("lighthouse_poc.platform.alembic.versions.0009_agent_registry")
+    seed = revision._seed("agent")[0]
+    with engine.begin() as c:                                  # re-running the seed keeps the edit
+        for sql in statements_for(seed, names, PostgresDialect()):
+            c.execute(text(sql))
+    assert registry.get("claims_copilot").owner_team == "Edited team"
 
 
 def test_claims_data_and_the_copilot_tool_function(pg):

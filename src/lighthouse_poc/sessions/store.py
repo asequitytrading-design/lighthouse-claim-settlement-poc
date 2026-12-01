@@ -5,6 +5,9 @@ Backends (selected by LIGHTHOUSE_SESSION_STORE, see api/settings.py):
             history is lost on restart, which is fine for testing)
   postgres  local Postgres + pgvector, or Lakebase for the demo (phase 5, same SQL)
 
+Each conversation belongs to one agent of the Agent Registry (``agent_id``; conversations from
+before the registry belong to the default agent, the Claims Copilot).
+
 Stored: message text the user typed and the assistant's final answer, plus metadata (tool names,
 statuses, citations, usage). Synthetic data only; no secrets.
 """
@@ -18,6 +21,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
+
+
+DEFAULT_AGENT = "claims_copilot"     # the registry's default entry (revision 0009)
 
 
 def _now() -> str:
@@ -40,12 +46,13 @@ class Session:
     updated_at: str
     model: str | None = None
     messages: list[Message] = field(default_factory=list)
+    agent_id: str = DEFAULT_AGENT
 
 
 class SessionStore(Protocol):
-    def create(self, title: str, model: str | None = None) -> Session: ...
+    def create(self, title: str, model: str | None = None, agent_id: str = DEFAULT_AGENT) -> Session: ...
     def get(self, session_id: str) -> Session | None: ...
-    def list(self, limit: int = 50) -> list[Session]: ...
+    def list(self, limit: int = 50, agent_id: str | None = None) -> list[Session]: ...
     def append(self, session_id: str, message: Message) -> None: ...
     def delete(self, session_id: str) -> None: ...
     def describe(self) -> str: ...
@@ -67,35 +74,42 @@ class SqliteSessionStore:
                     id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
                     role TEXT NOT NULL, content TEXT NOT NULL, meta TEXT, created_at TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS chat_message_session ON chat_message(session_id, id);""")
+            columns = {row[1] for row in self._conn.execute("PRAGMA table_info(chat_session)")}
+            if "agent_id" not in columns:          # stores created before the Agent Registry
+                self._conn.execute(f"ALTER TABLE chat_session ADD COLUMN agent_id TEXT NOT NULL DEFAULT '{DEFAULT_AGENT}'")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS chat_session_agent ON chat_session(agent_id, updated_at)")
+            self._conn.commit()
 
     def describe(self) -> str:
         return f"sqlite:{self._path}"
 
-    def create(self, title: str, model: str | None = None) -> Session:
-        session = Session(uuid.uuid4().hex, title[:80] or "New chat", _now(), _now(), model)
+    def create(self, title: str, model: str | None = None, agent_id: str = DEFAULT_AGENT) -> Session:
+        session = Session(uuid.uuid4().hex, title[:80] or "New chat", _now(), _now(), model, agent_id=agent_id)
         with self._lock:
-            self._conn.execute("INSERT INTO chat_session VALUES (?, ?, ?, ?, ?)",
+            self._conn.execute("INSERT INTO chat_session (session_id, title, model, created_at, updated_at, agent_id) "
+                               "VALUES (?, ?, ?, ?, ?, ?)",
                                (session.session_id, session.title, model, session.created_at,
-                                session.updated_at))
+                                session.updated_at, agent_id))
             self._conn.commit()
         return session
 
     def get(self, session_id: str) -> Session | None:
         with self._lock:
-            row = self._conn.execute("SELECT session_id, title, model, created_at, updated_at "
+            row = self._conn.execute("SELECT session_id, title, model, created_at, updated_at, agent_id "
                                      "FROM chat_session WHERE session_id = ?", (session_id,)).fetchone()
             if row is None:
                 return None
             messages = self._conn.execute("SELECT role, content, created_at, meta FROM chat_message "
                                           "WHERE session_id = ? ORDER BY id", (session_id,)).fetchall()
         return Session(row[0], row[1], row[3], row[4], row[2],
-                       [Message(m[0], m[1], m[2], json.loads(m[3] or "{}")) for m in messages])
+                       [Message(m[0], m[1], m[2], json.loads(m[3] or "{}")) for m in messages], row[5])
 
-    def list(self, limit: int = 50) -> list[Session]:
+    def list(self, limit: int = 50, agent_id: str | None = None) -> list[Session]:
+        where, args = ("WHERE agent_id = ? ", (agent_id, limit)) if agent_id else ("", (limit,))
         with self._lock:
-            rows = self._conn.execute("SELECT session_id, title, model, created_at, updated_at "
-                                      "FROM chat_session ORDER BY updated_at DESC LIMIT ?", (limit,)).fetchall()
-        return [Session(r[0], r[1], r[3], r[4], r[2]) for r in rows]
+            rows = self._conn.execute("SELECT session_id, title, model, created_at, updated_at, agent_id "
+                                      f"FROM chat_session {where}ORDER BY updated_at DESC LIMIT ?", args).fetchall()
+        return [Session(r[0], r[1], r[3], r[4], r[2], agent_id=r[5]) for r in rows]
 
     def append(self, session_id: str, message: Message) -> None:
         with self._lock:
