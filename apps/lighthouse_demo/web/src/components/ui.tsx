@@ -1,6 +1,6 @@
 // Small shared pieces for the registry, evaluations and dashboard pages.
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { AlertCircle, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Copy, X } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Copy, Info, X } from "lucide-react";
 import { noticeOf } from "../api";
 
 export function Tabs<T extends string>({ tabs, value, onChange }: {
@@ -212,7 +212,8 @@ export function usePagination<T>(items: T[], resetOn: unknown[] = []) {
 // ------------------------------------------------------------ errors (one notice for every failure)
 /** Polite, factual notice for any caught error: what happened, the state of the system, what to do
  *  next, and a reference an administrator can find in the server log (api/errors.py). Temporary
- *  conditions (limits, restarts) show in amber; the rest in red. `compact` for dialogs and forms. */
+ *  conditions (limits, restarts) show in amber; expected limits of an environment (severity "info")
+ *  in grey; the rest in red. `compact` for dialogs and forms. */
 export function ErrorNotice({ error, className = "", compact = false, onRetry }: {
   error: unknown; className?: string; compact?: boolean; onRetry?: () => void;
 }) {
@@ -220,15 +221,17 @@ export function ErrorNotice({ error, className = "", compact = false, onRetry }:
   const n = noticeOf(error);
   if (typeof n === "string")
     return <div role="alert" className={`text-sm text-bad ${className}`}>{n}</div>;
+  const info = n.severity === "info";
   const temporary = n.retryable;
-  const tone = temporary ? "border-warn/40 bg-warn/10" : "border-bad/40 bg-bad/10";
-  const Icon = temporary ? Clock : AlertCircle;
+  const tone = info ? "border-line bg-sunken/60" : temporary ? "border-warn/40 bg-warn/10" : "border-bad/40 bg-bad/10";
+  const Icon = info ? Info : temporary ? Clock : AlertCircle;
+  const ink = info ? "text-ink" : temporary ? "text-warn" : "text-bad";
   return (
-    <div role="alert" data-testid="error-notice" data-code={n.code}
+    <div role={info ? "status" : "alert"} data-testid="error-notice" data-code={n.code}
          className={`rounded-xl border ${tone} ${compact ? "px-3 py-2" : "px-4 py-3"} flex items-start gap-3 text-sm ${className}`}>
-      <Icon size={compact ? 16 : 18} className={`${temporary ? "text-warn" : "text-bad"} shrink-0 mt-0.5`} />
+      <Icon size={compact ? 16 : 18} className={`${info ? "text-muted" : ink} shrink-0 mt-0.5`} />
       <div className="min-w-0 space-y-1">
-        <div className={`font-medium ${temporary ? "text-warn" : "text-bad"}`}>{n.title}</div>
+        <div className={`font-medium ${ink}`}>{n.title}</div>
         <div>{n.message}</div>
         <div className="text-muted">{n.action}</div>
         {(n.reference || onRetry) && (

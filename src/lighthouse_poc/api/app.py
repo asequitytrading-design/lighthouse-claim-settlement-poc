@@ -51,7 +51,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from ..exceptions import ConfigurationError, PromptRegistryError
+from ..exceptions import ConfigurationError, DatasetStoreUnavailable, PromptRegistryError
 from .errors import CATALOG, chat_error_event, install_error_handlers
 from .services import AppServices
 from .settings import AppSettings
@@ -316,6 +316,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     def _registry_call(fn):
         try:
             return fn()
+        except DatasetStoreUnavailable:
+            raise                                  # catalogued notice (datasets_unavailable), not raw text
         except ConfigurationError as exc:
             raise HTTPException(400, str(exc)) from exc
         except PromptRegistryError as exc:

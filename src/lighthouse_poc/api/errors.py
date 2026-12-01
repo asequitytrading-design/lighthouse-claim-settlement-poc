@@ -134,6 +134,14 @@ RULES: tuple[ErrorRule, ...] = (
                   r"(table|view|schema) .* (does not exist|not found|cannot be found)"),
         types=("MigrationError",)),
     ErrorRule(
+        "datasets_unavailable", 409, "Evaluation datasets are not available in this environment",
+        "This environment keeps prompts in an open-source MLflow registry, which has no place for "
+        "versioned evaluation datasets yet. Use cases, prompts and the golden-set seed files still work; "
+        "nothing was changed.",
+        "To work with evaluation datasets, use a Databricks environment. If you need them here, "
+        f"please ask {ADMIN} about the planned dataset store for this environment.",
+        types=("DatasetStoreUnavailable",)),
+    ErrorRule(
         "agent_unavailable", 404, "This agent cannot be opened here",
         "The agent is not in the Agent Registry of this environment, or it is registered but not "
         "live or not runnable in this app. Nothing was sent to it.",
