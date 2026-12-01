@@ -1,0 +1,31 @@
+# Per-workspace values live ONLY in this file (spec-workspace-v2 D-7, ADR-025).
+# The shipped values are placeholders: replace each <...> with the value for your workspace.
+# `lighthouse platform doctor` compares this file with the workspace you are logged in to and
+# says what to replace (file:line, value found, replacement). Literal values only: no ${VAR}.
+# Never put a secret VALUE here, only the scope and key names. Synthetic data only.
+
+host: <workspace-host>                 # e.g. https://<workspace>.cloud.databricks.com
+app_name: <app-name>                   # Databricks App name (must be free or yours)
+lakebase:
+  project: <lakebase-project>
+  branch: <lakebase-branch>
+  database: <lakebase-database>
+experiment: <experiment-path>          # MLflow experiment path you may write to
+secrets:
+  scope: <secret-scope>                # secret scope holding the gateway key
+  key: <secret-key>                    # name of the key inside that scope
+gateway:
+  base_url: <gateway-base-url>         # Kong proxy URL reachable from the workspace
+
+# Logical model name (used by code) -> route or service name in this workspace's gateway.
+model_routes:
+  claims-small: <route-for-claims-small>
+  claims-medium: <route-for-claims-medium>
+  claims-judge: <route-for-claims-judge>
+  embeddings: <route-for-embeddings>
+
+# Which implementation runs each service here (primary Databricks path or its backup).
+services:
+  prompt_registry: <unity_catalog|own_store>
+  vector_index: <vector_search|pgvector>
+  tool_provider: <managed_mcp|app_mcp>
