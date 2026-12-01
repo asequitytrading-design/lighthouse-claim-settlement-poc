@@ -423,9 +423,13 @@ class AppServices:
             err = CATALOG.classify(exc)
             self.logger.warning("datasets_listing_incomplete", extra={
                 "reference": err.reference, "error_code": err.code, "error_type": type(exc).__name__})
-            notice = {**err.body()["detail"], "title": f"{err.title}: saved datasets are not shown",
-                      "message": "Only the golden-set seed files from the code are listed below; the "
-                                 "datasets saved in Unity Catalog could not be loaded. " + err.message}
+            if err.code == "datasets_unavailable":     # expected on local profiles: nothing failed
+                notice = {**err.body()["detail"], "severity": "info",
+                          "message": "The golden-set seed files from the code are listed below. " + err.message}
+            else:
+                notice = {**err.body()["detail"], "title": f"{err.title}: saved datasets are not shown",
+                          "message": "Only the golden-set seed files from the code are listed below; the "
+                                     "datasets saved in Unity Catalog could not be loaded. " + err.message}
             uc_sets = []
         adopted = {d["use_case"] for d in uc_sets if d.get("golden") and d.get("adopted")}
         seeds = [{"name": f"golden:{u['name']}", "short_name": f"{u['name']} seed file", "use_case": u["name"],

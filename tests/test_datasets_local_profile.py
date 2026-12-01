@@ -42,7 +42,8 @@ def test_use_cases_are_listed_without_evaluation_datasets():
 def test_datasets_page_lists_seed_files_with_a_notice():
     client, _ = _client()
     body = client.get("/api/datasets").json()
-    assert body["notice"]["code"] == "datasets_unavailable"
+    assert body["notice"]["code"] == "datasets_unavailable" and body["notice"]["severity"] == "info"
+    assert "could not be loaded" not in body["notice"]["message"]           # nothing failed here
     assert "docs/portability.md" not in str(body)              # never the raw exception text
     assert body["datasets"] and all(d["source"] == "golden_set" for d in body["datasets"])
 

@@ -8,7 +8,8 @@ export type Model = {
 
 /** A failed request as people should see it: the server's catalogued notice (api/errors.py), or a
  *  client-side one when the server could not be reached or answered without one. */
-export type Notice = { code: string; title: string; message: string; action: string; retryable: boolean; reference?: string; status?: number };
+export type Notice = { code: string; title: string; message: string; action: string; retryable: boolean; reference?: string; status?: number;
+  severity?: "info" };   // info: an expected limit of this environment, nothing failed
 
 export class ApiError extends Error {
   constructor(public status: number, public notice: Notice | null, public detail: string) {
