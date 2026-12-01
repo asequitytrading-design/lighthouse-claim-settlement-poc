@@ -189,7 +189,9 @@ databricks auth login --host <client-workspace-url> --profile <name>
 lighthouse --profile databricks platform doctor --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE --databricks-profile <name>
 ```
 
-It is read-only and runs every check even when some fail: the access you have and lack (the access
+**In the workspace, without a terminal:** run `notebooks/07_workspace_doctor` (same checks, one cell per access area and per
+configuration value, each cell explaining what it checks, where its setting is read from and where to change it; its final
+report is the one the app's Doctor page shows). It is read-only and runs every check even when some fail: the access you have and lack (the access
 check below), each value of `config/workspace.yaml` against the workspace (host, app, Lakebase, experiment,
 secret scope and key names, gateway and model routes), and a scan of the code for workspace-specific
 literals. It prints a table and writes, under `doctor-out/` (gitignored, never shipped):
