@@ -187,7 +187,7 @@ Catalog, Vector Search) are phase 3.
 | **Phase 1** |||||
 | A1 | Grouped left panel, collapsed rail, route redirects, Developer guide in footer, Admin group | Lead | M | – | panel matches "Target left panel"; old links work; demo docs updated · **done (#18)** |
 | A2 | Datasets and Use cases as their own pages (moved out of Evaluations) | Lead | S | A1 | same features, new places · **done in A1 (#18)** |
-| A3 | Review & publish queue page | Lead | M | A1 | lists pending versions across prompts with evidence; opens the version review |
+| A3 | Review & publish queue page | Lead | M | A1 | lists pending versions across prompts with evidence; opens the version review · **done (#19)** |
 | B1 | Kong on every profile (Unity Gateway path removed); `system.ai` models as optional Kong upstreams; request tags as Kong headers; key from a secret scope | TL | M | S1 | `databricks` profile calls Kong; tests offline |
 | B2 | `scripts/tunnel.py up/down` (ngrok + traffic policy), docs | TL | S | S1 | demo route documented and repeatable |
 | B3 | UsageSource `kong_log` + `platform usage collect` / `usage push`; system table shown alongside when readable | TL | M | – | Kong calls appear in `gateway_usage` locally and after a push; idempotent |

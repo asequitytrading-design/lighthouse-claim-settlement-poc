@@ -12,7 +12,7 @@ export type View =
 type Item = { id: View; label: string; icon: any; soon?: boolean };
 export const GROUPS: { label: string; items: Item[] }[] = [
   { label: "Workspace", items: [
-    { id: "home", label: "Home", icon: Home, soon: true },
+    { id: "home", label: "Home", icon: Home },
     { id: "agents", label: "Agents", icon: Bot, soon: true },
     { id: "chat", label: "Claims Copilot", icon: MessageSquare },   // opens a new conversation; past ones are listed below
     { id: "usecases", label: "Use cases", icon: Layers },

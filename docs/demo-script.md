@@ -7,9 +7,9 @@ here is synthetic. Timings are from the dry run on Databricks Apps (2026-11-27);
 (Evaluations, Prompt Registry, Playground, Dashboard; reworked 2026-11-29) were timed locally
 against the dev workspace.
 
-Left panel (grouped since 2026-12-01): **Workspace** (Home*, Agents*, Claims Copilot, Use cases) ·
+Left panel (grouped since 2026-12-01): **Workspace** (Home, Agents*, Claims Copilot, Use cases) ·
 **Build** (Prompt Registry, Playground, Datasets, Evaluations, Review & publish, Scorer library*) ·
-**Operate** (Models*, AI Gateway*, Observability); * = coming-soon preview. The
+**Operate** (Models*, AI Gateway*, Observability); * = coming-soon preview. The app opens on **Home** (what needs attention: reviews waiting, evaluations running, latest runs, live agents, calls in the last 24 h). The
 story runs copilot first (what it does), then the governance loop that feeds it: evaluate ->
 review -> approve -> publish -> try the published prompt -> observe.
 
