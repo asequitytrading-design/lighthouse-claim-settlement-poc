@@ -218,3 +218,64 @@ def test_try_unknown_case_lists_available(tmp_path, capsys):
 def test_cases_lists_golden_ids():
     code, out = run(["cases"])
     assert code == 0 and len(out.splitlines()) == 6 and out.startswith("CSET-")
+
+
+# ---------------------------------------------------------------- workspace bundle variables
+def test_bundle_vars_cli_writes_json(tmp_path):
+    workspace = tmp_path / "workspace.yaml"
+    workspace.write_text(
+        "host: https://example.invalid\napp_name: a\nlakebase: {project: proj, branch: b, database: d}\n"
+        "experiment: /Shared/e\nsecrets: {scope: s, key: k}\ngateway: {base_url: https://g.invalid}\n"
+        "model_routes: {claims-small: system.ai.s}\nservices: {vector_index: vector_search}\n", encoding="utf-8")
+    target = tmp_path / "out" / "variable-overrides.json"
+    code, _ = run(["platform", "workspace", "bundle-vars", "--catalog", "main", "--warehouse", "wh1",
+                   "--workspace-file", str(workspace), "--out", str(target)])
+    assert code == 0
+    assert json.loads(target.read_text(encoding="utf-8")) == {
+        "catalog": "main", "warehouse_id": "wh1", "lakebase_instance": "proj",
+        "small_model_service": "system.ai.s"}
+
+
+def test_bundle_vars_cli_without_catalog_is_a_configuration_error(tmp_path):
+    code, _ = run(["platform", "workspace", "bundle-vars", "--out", str(tmp_path / "v.json")])
+    assert code == 2 and not (tmp_path / "v.json").exists()
+
+
+# ---------------------------------------------------------------- platform doctor
+from pathlib import Path                                                           # noqa: E402
+
+from fakes_doctor import FakeWorkspaceProbe, write_workspace                       # noqa: E402
+
+from lighthouse_poc.platform.doctor.code_scan import CodeScanner                   # noqa: E402
+from lighthouse_poc.platform.doctor.runner import DoctorRunner                     # noqa: E402
+from lighthouse_poc.platform.workspace_config import load_workspace_config         # noqa: E402
+
+
+def _doctor(monkeypatch, tmp_path, probe=None):
+    workspace = write_workspace(tmp_path)
+    empty = tmp_path / "repo"
+    empty.mkdir(exist_ok=True)
+    monkeypatch.setattr(cli, "_build_doctor_runner", lambda ctx, args: DoctorRunner(
+        lambda: load_workspace_config(workspace), probe or FakeWorkspaceProbe(), None, CodeScanner(empty), LOGGER))
+    return tmp_path / "doctor-out"
+
+
+def test_doctor_exit_0_clean(monkeypatch, tmp_path):
+    out_dir = _doctor(monkeypatch, tmp_path)
+    code, text = run(["platform", "doctor", "--out-dir", str(out_dir)])
+    assert code == 0 and "nothing missing" in text.lower()
+
+
+def test_doctor_exit_1_when_missing(monkeypatch, tmp_path):
+    out_dir = _doctor(monkeypatch, tmp_path, FakeWorkspaceProbe(secrets={}))
+    code, text = run(["platform", "doctor", "--out-dir", str(out_dir)])
+    assert code == 1 and "Ask the workspace administrator" in text and "my-scope" in text
+
+
+def test_doctor_writes_files_only_in_out_dir(monkeypatch, tmp_path):
+    out_dir = _doctor(monkeypatch, tmp_path)
+    before = {p for p in tmp_path.rglob("*")}
+    run(["platform", "doctor", "--out-dir", str(out_dir)])
+    created = {p for p in tmp_path.rglob("*")} - before
+    assert {p.name for p in out_dir.iterdir()} == {"doctor-report.md", "workspace.suggested.yaml"}
+    assert all(out_dir == p or out_dir in p.parents for p in created)

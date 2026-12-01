@@ -344,6 +344,16 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         from .platform_view import gateway_view
         return gateway_view(services.profile)
 
+    # Doctor page: access you have and lack, differences from config/workspace.yaml, what to ask for.
+    # Read-only on the workspace; the checks run as the account this app is signed in with.
+    @app.get("/api/platform/doctor")
+    def platform_doctor():
+        return services.doctor_state()
+
+    @app.post("/api/platform/doctor/run")
+    def platform_doctor_run():
+        return services.run_doctor()
+
     @app.get("/api/review/queue")
     def review_queue():
         return _registry_call(services.registry_service.review_queue)

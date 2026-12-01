@@ -53,7 +53,8 @@ EXCLUDE = ("apps/lighthouse_demo/fallback/", "apps/lighthouse_demo/run_local.sh"
            "scripts/build_handover.py", "scripts/demo_env.py", "scripts/seed_ui_demo.py",
            "scripts/meeting_summariser_iterate.py", "scripts/meeting_summary_format_judge.py",
            "tests/test_meeting_summariser_iterate.py", "tests/test_meeting_summary_format_judge.py",
-           "tests/test_build_handover.py")
+           "tests/test_build_handover.py", "tests/test_handover.py",
+           "doctor-out/")          # doctor output names the workspace: never shipped
 MEDIA = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".svg", ".ico", ".mp4", ".mov",
          ".webm", ".avi", ".pdf")
 MEDIA_ALLOWED = ("apps/lighthouse_demo/web/public/", "apps/lighthouse_demo/web/src/assets/",
@@ -168,6 +169,8 @@ def scan(archive: zipfile.ZipFile, deny: list[str]) -> list[str]:
             found.append(f"{name}: image or video")
         elif not (path in GENERATED or shipped(path)):
             found.append(f"{name}: not on the client allow-list")
+        if "/doctor-out/" in f"/{name}" or name.endswith("workspace.suggested.yaml"):
+            found.append(f"{name}: doctor output (names the workspace)")
         data = archive.read(name)
         if not name.endswith(TEXT) and b"\0" in data[:4096]:
             data = b""                              # binary (images): names are checked, not bytes

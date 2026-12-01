@@ -10,7 +10,7 @@ pull request into `dev`; each item is then one branch and one pull request, whic
 `in review #<pr>` when opened (as a draft) and `done #<pr>` before merge. Taking someone else's
 item or adding unplanned work (`X-<n>`) is a board-only pull request first. Owners are roles.
 Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`. Shared numbers
-(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-025, revision 0009.
+(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-026, revision 0009.
 
 | Item | What | Owner | Status | Branch | Updated | Notes |
 |---|---|---|---|---|---|---|
@@ -21,8 +21,8 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | B1 | Kong on every profile; `system.ai` as Kong upstreams | TL | open | – | 2026-12-01 | After S1; C1 waits for it |
 | B2 | `scripts/tunnel.py` (ngrok) | TL | open | – | 2026-12-01 | After S1 |
 | B3 | Kong logs → `gateway_usage`; usage collect/push | TL | open | – | 2026-12-01 | |
-| C1 | `config/workspace.yaml` (D-7) | SDE3 | claimed | – | 2026-12-01 | Track C picked up; spec says after B1 |
-| C2 | `platform doctor` + notebook 00 step 0a | SDE3 | claimed | – | 2026-12-01 | Moved from Lead to SDE3 with Track C |
+| C1 | `config/workspace.yaml` (D-7) | SDE3 | done #25 | – | 2026-12-01 | ADR-025 used; databricks gateway URL and routes follow B1 |
+| C2 | `platform doctor` + notebook 00 step 0a, notebook 07, Doctor page | SDE3 | done #25 | – | 2026-12-01 | Doctor page rendering not yet checked in a browser |
 | B10 | Access check for the three requests | SDE3 | open | – | 2026-12-01 | After C1 |
 | X-1 | Workflow, use cases and visuals, local data | Lead | claimed | – | 2026-12-01 | Local only; Databricks on hold |
 | X-2 | Team workflow rules (CLAUDE.md), this board, client zip clean-up rules | Lead | in review #24 | `docs/ledger-track-a-release` | 2026-12-01 | |
@@ -33,8 +33,11 @@ Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add
 ## Resume here (last updated 2026-12-01)
 
 **Workspace v2 — Track A done and on `main` 2026-12-01** (A1 #18, A2 in A1, A3 #19, A4 #20, A5 #21, A6 #22;
-`dev` → `main` #23, merge `ccc810d`; deploy job skipped, `DEPLOY_ON_MAIN` unset). Track C picked up by
-the SDE3; Tracks B and D not started. Spec with owners: `docs/spec-workspace-v2.md`.
+`dev` → `main` #23, merge `ccc810d`; deploy job skipped, `DEPLOY_ON_MAIN` unset). **Track C (C1 + C2) merged into `dev`
+by the SDE3 as #25** (`49dd941`): `config/workspace.yaml` (ADR-025), `lighthouse platform doctor`, notebook
+`07_workspace_doctor`, notebook 00 step 0a, in-app **Doctor** page (Admin). Its notes say it was run
+read-only against a Databricks workspace; the Doctor page's browser rendering was not yet checked.
+Tracks B and D not started. Spec with owners: `docs/spec-workspace-v2.md`.
 **Databricks on hold (user, 2026-12-01):** launch nothing on Databricks; always ask before starting
 Lakebase or the app. The Lead is adjusting the workflow and use cases and testing the visuals on the
 local stack with local data.

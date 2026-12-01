@@ -37,6 +37,9 @@ sync:
     - scripts/meeting_summary_format_judge.py   # local-only experiment (never on Databricks)
     - scripts/meeting_summariser_iterate.py      # local-only experiment (never on Databricks)
 
+# Per-workspace values come from config/workspace.yaml: `lighthouse platform workspace bundle-vars`
+# writes .databricks/bundle/<target>/variable-overrides.json from it (ADR-025). The defaults below
+# apply where the workspace file still holds placeholders.
 variables:
   genie_space_id:
     description: Genie space of the claims copilot (lighthouse platform genie ensure prints it).

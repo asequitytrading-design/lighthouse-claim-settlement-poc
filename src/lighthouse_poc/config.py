@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import re
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
@@ -337,12 +337,34 @@ def load_dotenv(path: Path | None = None, env: dict | None = None) -> None:
         env.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
+def _apply_workspace(profile: Profile, workspace_file: Path | None) -> Profile:
+    """Databricks profiles take their per-workspace values from config/workspace.yaml (D-7).
+
+    Values still holding the shipped ``<placeholder>`` leave the profile as it is, so a workspace
+    that has not been filled in behaves as before. Local profiles never read the file.
+    """
+    if profile.environment != "databricks":
+        return profile
+    from .platform.workspace_config import filled_model_routes, load_optional_workspace_config
+    workspace = load_optional_workspace_config(workspace_file)
+    if workspace is None:
+        return profile
+    experiment = (profile.experiment if workspace.is_placeholder(workspace.experiment)
+                  else workspace.experiment)
+    models = dict(profile.models)
+    for alias, service in filled_model_routes(workspace).items():
+        if alias in models and models[alias].kind == "gateway":
+            models[alias] = replace(models[alias], upstream_model=service)
+    return replace(profile, experiment=experiment, models=models)
+
+
 def load_profile(name: str | None = None, env: Mapping[str, str] | None = None,
-                 profile_dir: Path | None = None) -> Profile:
+                 profile_dir: Path | None = None, workspace_file: Path | None = None) -> Profile:
     """Load a profile by name (or path). Falls back to $LIGHTHOUSE_PROFILE, then 'local'.
 
     The profile directory defaults to the repository's config/profiles and can be
-    overridden with $LIGHTHOUSE_PROFILE_DIR (e.g. for an installed wheel).
+    overridden with $LIGHTHOUSE_PROFILE_DIR (e.g. for an installed wheel). Databricks profiles
+    also read ``config/workspace.yaml`` (or ``workspace_file``) for per-workspace values.
     """
     env = os.environ if env is None else env
     profile_dir = profile_dir or Path(env.get("LIGHTHOUSE_PROFILE_DIR") or PROFILE_DIR)
@@ -358,7 +380,7 @@ def load_profile(name: str | None = None, env: Mapping[str, str] | None = None,
     if not isinstance(raw, Mapping):
         raise ConfigurationError(f"Profile {source.name} must be a mapping")
     raw = _extend(raw, source, profile_dir, env)
-    return _parse(source.stem, _interpolate(raw, env), source)
+    return _apply_workspace(_parse(source.stem, _interpolate(raw, env), source), workspace_file)
 
 
 def _deep_merge(base: Mapping, override: Mapping) -> dict:

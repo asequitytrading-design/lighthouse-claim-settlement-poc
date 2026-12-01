@@ -10,6 +10,7 @@ import Evals, { DatasetsPage, UseCasesPage } from "./components/Evals";
 import CliGuide from "./components/CliGuide";
 import ReviewQueue from "./components/ReviewQueue";
 import Home from "./components/Home";
+import DoctorPage from "./components/DoctorPage";
 import PageBoundary from "./components/PageBoundary";
 import { AgentsPage, GatewayPage, ModelsPage } from "./components/PlatformPages";
 import ComingSoon, { ROADMAP_VIEWS, RoadmapView } from "./components/ComingSoon";
@@ -116,6 +117,7 @@ export default function App() {
                                               onOpenStudio={() => go("studio")} />}
         {view === "datasets" && <DatasetsPage spec={sub[0]} onRoute={(p) => go("datasets", p)} />}
         {view === "home" && <Home go={go} health={health} />}
+        {view === "doctor" && <DoctorPage />}
         {view === "agents" && <AgentsPage go={go} />}
         {view === "models" && <ModelsPage />}
         {view === "gateway" && <GatewayPage health={health} />}

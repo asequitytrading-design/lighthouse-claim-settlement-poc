@@ -710,3 +710,34 @@ Traces stay in the source workspace (run pages show "traces unavailable"). Lakeb
 `vector` extension remain a manual step (runbook A7). The seed pack is a first slice of the R15
 lift-and-shift tools (prompts, datasets, runs, platform rows) and follows the same rules.
 
+
+## ADR-025: One file for everything that differs per workspace (2026-12-01)
+
+**Context.** The first run of the hand-over zip on the client workspace (2026-11-30) was slow because
+the workspace host, app name, Lakebase project, experiment path, secret scope and model names had to
+be found and changed by hand in profiles, the model catalog, `databricks.yml` and CLI defaults.
+(`docs/spec-workspace-v2.md`, Track C, decision D-7.)
+
+**Decision.**
+1. `config/workspace.yaml` is the only place for per-workspace values: workspace host, app name,
+   Lakebase project/branch/database, experiment path, secret scope and key **names** (never values),
+   gateway base URL, the logical model to gateway route map, and the active implementation per
+   service. The shipped file holds `<placeholders>` only (the repository is public); values are
+   literal, with no `${VAR}` substitution, so a tool can report the exact value and line.
+2. Profiles keep what makes an environment *kind* (local or databricks, gateway kind, defaults).
+   A Databricks profile and the model catalog read the workspace file after loading
+   (`config.load_profile`, `platform.model_catalog.load_model_catalog`): a filled value wins, a
+   placeholder or a missing file leaves the profile as it was, a malformed file is a
+   `ConfigurationError`. Local profiles never read it. This refines ADR-001 ("environment-specific
+   values live in profiles"): per-**workspace** values now live in the workspace file.
+3. A bundle cannot read arbitrary YAML, so `lighthouse platform workspace bundle-vars` writes the
+   bundle's `variable-overrides.json` from the file (placeholders are omitted so the bundle keeps its
+   default).
+4. The setup doctor (`lighthouse platform doctor`, Track C) compares the file with the workspace it
+   runs in and reports what differs, with `file:line` and the replacement.
+
+**Consequences.** One file to edit per workspace instead of several. The gateway base URL is
+carried in the file but the databricks profile still builds its Unity Gateway URL from
+`DATABRICKS_HOST` until Kong becomes the only gateway (Track B, item B1). An environment variable
+that sets a model service for a single run is overridden by a filled workspace file; fill the file
+or leave it as placeholders, not both.

@@ -13,6 +13,7 @@ Both routes run the same setup steps, in the same order:
 
 | # | Step | Creates |
 |---|---|---|
+| 0a | Doctor | nothing (read-only): compares `config/workspace.yaml` with the workspace, lists what differs and the access you have and lack, writes `doctor-out/` |
 | 0 | Access check | nothing (read-only): every missing permission or feature, with the exact request for the workspace admin |
 | 1 | Platform setup | schemas `<prefix>ai_marketplace`, `<prefix>ai_observability`, `<prefix>ai_knowledge`, `<prefix>ai_claims` (40 synthetic cases, 160 documents, tool function `get_claim_case`), model catalog and rate card, knowledge base, Vector Search endpoint `lighthouse-vs` + index |
 | 2 | Genie space | Genie space "Lighthouse claims (<prefix>)" over the synthetic claims tables |
@@ -178,7 +179,26 @@ $PREFIX    = "dev_" + (($ME.Split("@")[0].ToLower()) -replace "[^a-z0-9]+", "_")
 $PREFIX                                             # e.g. dev_jane_doe_
 ```
 
-### A6. Access check, platform setup and Genie space (steps 0-2)
+### A6. Doctor, access check, platform setup and Genie space (steps 0-2)
+
+**Doctor (step 0a), run on any workspace, including the client's.** Fill `config/workspace.yaml`
+first (placeholders are reported as differences), sign in with a profile you choose, then:
+
+```powershell
+databricks auth login --host <client-workspace-url> --profile <name>
+lighthouse --profile databricks platform doctor --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE --databricks-profile <name>
+```
+
+**In the workspace, without a terminal:** run `notebooks/07_workspace_doctor` (same checks, one cell per access area and per
+configuration value, each cell explaining what it checks, where its setting is read from and where to change it; its final
+report is the one the app's Doctor page shows). It is read-only and runs every check even when some fail: the access you have and lack (the access
+check below), each value of `config/workspace.yaml` against the workspace (host, app, Lakebase, experiment,
+secret scope and key names, gateway and model routes), and a scan of the code for workspace-specific
+literals. It prints a table and writes, under `doctor-out/` (gitignored, never shipped):
+`doctor-report.md` (the table plus an *Ask your administrator* section you can forward) and
+`workspace.suggested.yaml` (values found in the workspace). The doctor never edits tracked files: copy the
+suggested values you accept into `config/workspace.yaml` and run it again until nothing is MISSING. The
+catalog is always an existing one: a missing right is reported as a `GRANT`, never "create a catalog".
 
 ```powershell
 lighthouse --profile databricks platform access-check --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE
@@ -223,10 +243,14 @@ No Lakebase in the workspace: see Troubleshooting ("Lakebase not available").
 
 ### A8. Bundle variables and deploy (step 4)
 
+Fill `config/workspace.yaml` first (host, app, Lakebase, experiment, secret scope and key, model
+routes: the only file with per-workspace values, ADR-025), then generate the bundle variables from it:
+
 ```powershell
-New-Item -ItemType Directory -Force .databricks\bundle\dev | Out-Null
-@{ genie_space_id = "<genie-space-id>"; warehouse_id = $WAREHOUSE; catalog = $CATALOG } |
-  ConvertTo-Json | Set-Content .databricks\bundle\dev\variable-overrides.json
+lighthouse platform workspace bundle-vars --catalog $CATALOG --warehouse $WAREHOUSE
+# writes .databricks\bundle\dev\variable-overrides.json (catalog, warehouse_id, lakebase_instance, model services)
+# add the Genie space once it exists:
+#   edit the JSON and add  "genie_space_id": "<genie-space-id>"
 
 databricks bundle validate -t dev
 databricks bundle deploy   -t dev
