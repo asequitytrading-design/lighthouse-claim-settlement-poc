@@ -10,7 +10,7 @@ pull request into `dev`; each item is then one branch and one pull request, whic
 `in review #<pr>` when opened (as a draft) and `done #<pr>` before merge. Taking someone else's
 item or adding unplanned work (`X-<n>`) is a board-only pull request first. Owners are roles.
 Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`. Shared numbers
-(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-026, revision 0009.
+(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-027, revision 0010.
 
 | Item | What | Owner | Status | Branch | Updated | Notes |
 |---|---|---|---|---|---|---|
@@ -28,7 +28,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-2 | Team workflow rules (CLAUDE.md), this board, client zip clean-up rules | Lead | in review #24 | `docs/ledger-track-a-release` | 2026-12-01 | |
 | X-3 | Linters: ruff (Python) and ESLint/Prettier (TypeScript), config + CI check; one formatting pull request of its own | – (to be picked up) | open | – | 2026-12-01 | Reformats many files: merge when few branches are open; rebase others after |
 | X-4 | Models page: *Upgrade readiness* tab (model retirement / upgrade use case from the 11-24 mock), planned preview with sample data | Lead | done #27 | – | 2026-12-01 | UI only, no backend; banner "Planned · coming soon"; sample data |
-| X-5 | Agent Registry: data model (registry tables, Claims Copilot as the default entry), Agents page as the way into agents, chat per agent with its conversations in a sub-panel, Claims Copilot off the left panel, architecture ER update | Lead | claimed | `feat/x5-agent-registry` | 2026-12-01 | Claims ADR-026 and Alembic revision 0009 |
+| X-5 | Agent Registry: data model (registry tables, Claims Copilot as the default entry), Agents page as the way into agents, chat per agent with its conversations in a sub-panel, Claims Copilot off the left panel, architecture ER update | Lead | in review #29 | `feat/x5-agent-registry` | 2026-12-01 | ADR-026 and revision 0009 used; local Postgres at 0009; Databricks not migrated |
 
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
@@ -231,6 +231,15 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-01 (X-4 Models upgrade readiness; X-5 Agent Registry)
+
+- X-4 merged (#27): Models page tabs Catalog and Upgrade readiness (planned preview, sample data).
+- X-5 (#29): Agent Registry tables `agent`, `agent_version`, `agent_tool` (Alembic 0009, ADR-026) with
+  the Claims Copilot as the default entry; Agents page = the way into agents; chat per agent with its
+  conversations in a sub-panel; `chat_session.agent_id` in both conversation stores; old `#chat` links
+  redirect; architecture ER updated. Local Postgres upgraded to 0009; **Databricks not migrated**:
+  apply 0009 with or before the next deploy (the Agents page shows the built-in entry until then).
 
 ### 2026-12-01 (Track A released to `main`; Databricks on hold)
 

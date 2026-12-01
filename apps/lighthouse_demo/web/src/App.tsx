@@ -2,7 +2,7 @@ import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { api, Model } from "./api";
 import Sidebar, { ALL_ITEMS, View } from "./components/Sidebar";
-import ChatView from "./components/ChatView";
+import AgentWorkspace from "./components/AgentWorkspace";
 import Playground from "./components/Playground";
 import PromptRegistry from "./components/PromptRegistry";
 import Dashboard from "./components/Dashboard";
@@ -24,10 +24,14 @@ function initialTheme(): "light" | "dark" {
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
-// Hash routes: #<view>[/<sub>/<sub>...], e.g. #registry/<prompt>/<version>/<run>, #evals/<run>, #datasets/<name>, #chat/<session>
+// Hash routes: #<view>[/<sub>/<sub>...], e.g. #registry/<prompt>/<version>/<run>, #evals/<run>, #datasets/<name>,
+// #agents/<agent>/<conversation> (an agent opened from the Agents page, ADR-026)
 const VIEWS: View[] = [...ALL_ITEMS.map((i) => i.id), "studio"];
 // Links from before the grouped left panel (Track A) keep working.
-const REDIRECTS: [string, string][] = [["#evals/usecases", "#usecases"], ["#evals/datasets", "#datasets"], ["#dashboard", "#observability"]];
+// #chat/<conversation> (before the Agent Registry) opens the default agent, the Claims Copilot.
+const DEFAULT_AGENT = "claims_copilot";
+const REDIRECTS: [string, string][] = [["#evals/usecases", "#usecases"], ["#evals/datasets", "#datasets"], ["#dashboard", "#observability"],
+                                       ["#chat", `#agents/${DEFAULT_AGENT}`]];
 function redirectOldHash() {
   const h = window.location.hash;
   for (const [from, to] of REDIRECTS) {
@@ -35,32 +39,25 @@ function redirectOldHash() {
   }
 }
 redirectOldHash();
-const viewFromHash = (): View => (VIEWS.find((v) => window.location.hash.split("/")[0] === `#${v}`) ?? (window.location.hash ? "chat" : "home"));   // no hash: Home
+const viewFromHash = (): View => VIEWS.find((v) => window.location.hash.split("/")[0] === `#${v}`) ?? "home";   // no or unknown hash: Home
 const subFromHash = (): string[] => window.location.hash.split("/").slice(1).filter(Boolean);
-const sessionFromHash = (): string | null => (window.location.hash.startsWith("#chat/") ? window.location.hash.slice(6) : null);
 
 export default function App() {
   const [view, setViewState] = useState<View>(viewFromHash);
-  const [sub, setSub] = useState<string[]>(() => (viewFromHash() === "chat" ? [] : subFromHash()));
+  const [sub, setSub] = useState<string[]>(subFromHash);
   const go = (v: View, parts: string[] = []) => {
     setViewState(v); setSub(parts);
     window.history.pushState(null, "", `#${[v, ...parts].join("/")}`);
   };
   const setView = (v: View) => go(v);
   useEffect(() => {
-    const onPop = () => { redirectOldHash(); const v = viewFromHash(); setViewState(v); if (v !== "chat") setSub(subFromHash()); else setSessionIdState(sessionFromHash()); };
+    const onPop = () => { redirectOldHash(); setViewState(viewFromHash()); setSub(subFromHash()); };
     window.addEventListener("popstate", onPop);
     window.addEventListener("hashchange", onPop);
     return () => { window.removeEventListener("popstate", onPop); window.removeEventListener("hashchange", onPop); };
   }, []);
   const [theme, setTheme] = useState<"light" | "dark">(initialTheme);
   const [models, setModels] = useState<Model[]>([]);
-  const [sessions, setSessions] = useState<{ session_id: string; title: string; updated_at: string }[]>([]);
-  const [sessionId, setSessionIdState] = useState<string | null>(sessionFromHash);
-  const setSessionId = (id: string | null) => {
-    setSessionIdState(id);
-    window.history.replaceState(null, "", id ? `#chat/${id}` : "#chat");
-  };
   const [health, setHealth] = useState<Record<string, string> | null>(null);
   const [collapsed, setCollapsed] = useState<boolean>(() => { try { return localStorage.getItem("lh-sidebar") === "collapsed"; } catch { return false; } });
   const toggleSidebar = useCallback(() => setCollapsed((c) => {
@@ -81,29 +78,29 @@ export default function App() {
     try { localStorage.setItem("lh-theme", theme); } catch { /* ignore */ }
   }, [theme]);
 
-  const refreshSessions = useCallback(() => { api.sessions().then(setSessions).catch(() => setSessions([])); }, []);
   useEffect(() => {
     api.models().then(setModels).catch(() => setModels([]));
     api.health().then(setHealth).catch(() => setHealth({ workspace_auth: "unreachable" }));
-    refreshSessions();
-  }, [refreshSessions]);
+  }, []);
+  const openAgent = (agent: string, session: string | null, replace = false) => {
+    const parts = [agent, ...(session ? [session] : [])];
+    if (replace) { setSub(parts); window.history.replaceState(null, "", `#${["agents", ...parts].join("/")}`); }
+    else go("agents", parts);
+  };
 
   return (
     <JobsProvider nav={{ openRun: (id) => go("evals", id ? [id] : []), review: (name, version, run) => go("registry", [encodeURIComponent(name), version, run]) }}>
     <div className="flex h-full">
       <SidebarWithJobs
-        view={view} onView={setView} sessions={sessions} activeSession={sessionId}
-        onSelect={(id) => { setSessionId(id); setView("chat"); }}
-        onNew={() => { setSessionId(null); setView("chat"); }}
-        onDelete={async (id) => { await api.deleteSession(id); if (id === sessionId) setSessionId(null); refreshSessions(); }}
+        view={view} onView={setView}
         theme={theme} onTheme={() => setTheme(theme === "dark" ? "light" : "dark")} health={health}
         collapsed={collapsed} onCollapse={toggleSidebar}
       />
       <main className="flex-1 min-w-0 flex flex-col">
-        <PageBoundary resetKey={`${view}/${sub.join("/")}`}>
-        {view === "chat" && (
-          <ChatView key={sessionId ?? "new"} sessionId={sessionId} models={models}
-                    onSession={(id) => { setSessionId(id); refreshSessions(); }} />
+        <PageBoundary resetKey={view === "agents" ? `agents/${sub[0] ?? ""}` : `${view}/${sub.join("/")}`}>
+        {view === "agents" && sub[0] && (
+          <AgentWorkspace agentId={sub[0]} sessionId={sub[1] ?? null} models={models}
+                          onRoute={(session, replace) => openAgent(sub[0], session, replace)} onBack={() => go("agents")} />
         )}
         {view === "playground" && <Playground models={models} route={sub}
                                               onRoute={(p) => { setSub(p); window.history.replaceState(null, "", `#${["playground", ...p].join("/")}`); }}
@@ -118,7 +115,7 @@ export default function App() {
         {view === "datasets" && <DatasetsPage spec={sub[0]} onRoute={(p) => go("datasets", p)} />}
         {view === "home" && <Home go={go} health={health} />}
         {view === "doctor" && <DoctorPage />}
-        {view === "agents" && <AgentsPage go={go} />}
+        {view === "agents" && !sub[0] && <AgentsPage go={go} />}
         {view === "models" && <ModelsPage route={sub} onRoute={(p) => go("models", p)} go={go} />}
         {view === "gateway" && <GatewayPage health={health} />}
         {view === "review" && <ReviewQueue onOpen={(name, version, run) => go("registry", [encodeURIComponent(name), version, ...(run ? [run] : [])])} />}

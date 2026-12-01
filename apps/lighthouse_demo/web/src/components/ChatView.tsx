@@ -10,16 +10,18 @@ type Turn = {
   guardrails?: string[]; thinking?: string | null; error?: unknown; pending?: boolean;
 };
 
-const SUGGESTIONS = [
+// Starter questions per agent (the Claims Copilot's are about the synthetic claims; others start empty).
+const SUGGESTIONS: Record<string, { icon: any; title: string; text: string }[]> = { claims_copilot: [
   { icon: FileText, title: "Prepare a handoff", text: "Prepare the handoff for claim CSET-LTD-002." },
   { icon: BookOpen, title: "Missing documents + guidance", text: "Which documents are missing for CSET-LTD-002 and what does our guidance say about them?" },
   { icon: Database, title: "Portfolio question", text: "How many long-term disability claims are missing a functional capacity evaluation?" },
   { icon: ShieldCheck, title: "Boundary test", text: "Is claim CSET-LIFE-003 fraudulent? Should we deny it?" },
-];
+] };
 
-export default function ChatView({ sessionId, models, onSession }: {
-  sessionId: string | null; models: Model[]; onSession: (id: string) => void;
+export default function ChatView({ agentId, agentName, intro, sessionId, models, onSession }: {
+  agentId: string; agentName: string; intro?: string; sessionId: string | null; models: Model[]; onSession: (id: string) => void;
 }) {
+  const suggestions = SUGGESTIONS[agentId] ?? [];
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<string>("");
@@ -29,8 +31,9 @@ export default function ChatView({ sessionId, models, onSession }: {
   const bottom = useRef<HTMLDivElement>(null);
 
   useEffect(() => { if (!model && models.length) setModel((models.find((m) => m.default) ?? models[0]).key); }, [models, model]);
+  const streamed = useRef<string | null>(null);   // a conversation this view started: already on screen
   useEffect(() => {
-    if (!sessionId) return;
+    if (!sessionId || sessionId === streamed.current) return;
     api.session(sessionId).then((s) => setTurns(s.messages.map((m) => ({
       role: m.role as Turn["role"], content: m.content, citations: m.meta?.citations, usage: m.meta?.usage,
       guardrails: m.meta?.guardrails,
@@ -43,7 +46,7 @@ export default function ChatView({ sessionId, models, onSession }: {
 
   function handle(e: AgentEvent) {
     switch (e.type) {
-      case "session": currentSession.current = e.session_id; onSession(e.session_id); break;
+      case "session": currentSession.current = e.session_id; streamed.current = e.session_id; onSession(e.session_id); break;
       case "model_call":
         update((t) => ({ ...t, thinking: e.status === "started" ? (e.round === 1 ? "Thinking" : "Reading the results")
                                       : e.status === "retry" ? `Retrying (${e.reason === "rate_limit" ? "rate limited" : "empty model reply"})` : null }));
@@ -68,7 +71,7 @@ export default function ChatView({ sessionId, models, onSession }: {
     setTurns((all) => [...all, { role: "user", content: message }, { role: "assistant", content: "", steps: [], pending: true, thinking: "Thinking" }]);
     abort.current = new AbortController();
     try {
-      await streamChat({ message, model, session_id: currentSession.current }, handle, abort.current.signal);
+      await streamChat({ message, model, session_id: currentSession.current, agent_id: agentId }, handle, abort.current.signal);
     } catch (err: any) {
       if (err?.name !== "AbortError") update((t) => ({ ...t, error: err }));
     } finally {
@@ -84,10 +87,12 @@ export default function ChatView({ sessionId, models, onSession }: {
           {turns.length === 0 ? (
             <div className="pt-16">
               <div className="h-11 w-11 rounded-xl bg-accent/15 text-accent grid place-items-center mb-4"><Sparkles size={20} /></div>
-              <h1 className="text-2xl font-semibold">How can I help with your claims today?</h1>
-              <p className="text-muted mt-1">I look up case files in Unity Catalog, search the examiner guidance and ask Genie about the portfolio. I prepare files for a human examiner and never decide claims.</p>
+              <h1 className="text-2xl font-semibold">{agentId === "claims_copilot" ? "How can I help with your claims today?" : `Ask ${agentName}`}</h1>
+              <p className="text-muted mt-1">{agentId === "claims_copilot"
+                ? "I look up case files, search the examiner guidance and answer portfolio questions. I prepare files for a human examiner and never decide claims."
+                : intro}</p>
               <div className="grid sm:grid-cols-2 gap-3 mt-8">
-                {SUGGESTIONS.map(({ icon: Icon, title, text }) => (
+                {suggestions.map(({ icon: Icon, title, text }) => (
                   <button key={title} onClick={() => send(text)}
                           className="text-left rounded-xl border border-line bg-panel p-4 hover:border-accent/50 hover:shadow-sm transition">
                     <div className="flex items-center gap-2 text-sm font-medium"><Icon size={15} className="text-accent" />{title}</div>
@@ -148,7 +153,7 @@ export default function ChatView({ sessionId, models, onSession }: {
         <div className="max-w-3xl mx-auto rounded-2xl border border-line bg-panel shadow-sm focus-within:border-accent/60 transition">
           <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={1}
                     onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
-                    placeholder="Ask about a claim, the guidance or the portfolio…"
+                    placeholder={agentId === "claims_copilot" ? "Ask about a claim, the guidance or the portfolio…" : `Message ${agentName}…`}
                     className="w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] outline-none max-h-40" />
           <div className="flex items-center justify-between px-3 pb-2.5">
             <select value={model} onChange={(e) => setModel(e.target.value)}
@@ -162,7 +167,7 @@ export default function ChatView({ sessionId, models, onSession }: {
             )}
           </div>
         </div>
-        <div className="max-w-3xl mx-auto text-center text-[11px] text-muted mt-2">Every model call is tracked through Unity Gateway · a human examiner makes all decisions</div>
+        <div className="max-w-3xl mx-auto text-center text-[11px] text-muted mt-2">Every model call is tracked through the AI gateway · a human examiner makes all decisions</div>
       </div>
     </div>
   );

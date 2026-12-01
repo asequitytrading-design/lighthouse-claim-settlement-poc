@@ -39,59 +39,88 @@ const Loading = ({ what }: { what: string }) => <Card className="p-4 text-sm tex
 
 // ------------------------------------------------------------------------------------- Agents
 export function AgentsPage({ go }: { go: Go }) {
-  const { data, error } = useData<AgentInfo[]>(() => api.agents());
+  const { data, error } = useData(() => api.agents());
+  const [query, setQuery] = useState("");
+  const agents = (data?.agents ?? []).filter((a) => !query.trim()
+    || `${a.name} ${a.summary} ${a.use_case_id ?? ""} ${a.owner_team ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const { visible, control } = usePagination(agents, [query]);
+  const open = (a: AgentInfo) => go("agents", [a.id]);
   return (
-    <Page title="Agents" subtitle="Live agents, the published prompt each one serves, its model, tools and guardrails. Every agent prepares work for a human; none decides a claim.">
+    <Page title="Agents" subtitle="The Agent Registry: every registered agent, what its published version is made of, and a way to open it. Every agent prepares work for a human; none decides a claim.">
       <ErrorNotice error={error} />
       {data == null && error == null && <Loading what="agents" />}
+      {data?.registry.source === "built-in" && (
+        <div className="rounded-xl border border-warn/40 bg-warn/10 px-4 py-2.5 mb-4 text-sm">{data.registry.detail}</div>
+      )}
+      {data && (
+        <div className="flex items-center gap-3 mb-3">
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search agents by name, use case or owner"
+                 className="w-full max-w-sm rounded-lg border border-line bg-panel px-3 py-1.5 text-sm outline-none focus:border-accent/60" />
+          <span className="text-sm text-muted">{agents.length} of {data.agents.length} agents</span>
+        </div>
+      )}
       <div className="space-y-4">
-        {data?.map((a) => (
+        {visible.map((a) => (
           <Card key={a.id} className="p-4">
             <div className="flex items-start gap-3">
               <div className="h-9 w-9 rounded-lg bg-accent/15 text-accent grid place-items-center shrink-0"><MessageSquare size={18} /></div>
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2"><span className="font-semibold">{a.name}</span><Badge tone="ok">{a.status}</Badge></div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-semibold">{a.name}</span>
+                  <Badge tone={a.status === "live" ? "ok" : "muted"}>{a.status}</Badge>
+                  {a.is_default && <Badge tone="accent">default</Badge>}
+                  <span className="text-xs text-muted">{a.agent_type}{a.version != null ? ` · version ${a.version}` : ""}</span>
+                </div>
                 <div className="text-sm text-muted">{a.summary}</div>
               </div>
-              <button onClick={() => go("chat")} className={btn.primary}><MessageSquare size={14} /> Open</button>
+              <button onClick={() => open(a)} disabled={!a.runnable} title={a.runnable ? `Open ${a.name}` : "No runtime for this agent in this app"}
+                      className={`${btn.primary} disabled:opacity-40`}><MessageSquare size={14} /> Open</button>
             </div>
             <div className="grid md:grid-cols-3 gap-3 mt-4 text-sm">
+              <Fact label="Use case">{a.use_case_id ?? "–"}</Fact>
+              <Fact label="Owner · risk">{a.owner_team ?? "–"}{a.risk_tier ? ` · ${a.risk_tier}` : ""}</Fact>
               <Fact label="Published prompt">
-                {a.published_version
-                  ? <button onClick={() => go("registry", [encodeURIComponent(a.prompt_name), a.published_version!])} className={btn.link}>{a.prompt_name.split(".").pop()} {ver(a.published_version)}</button>
-                  : <span className="text-warn">{a.prompt_error ? "Registry unavailable" : "None published: handoffs use no approved template"}</span>}
+                {a.published_version && a.prompt_name
+                  ? <button onClick={() => go("registry", [encodeURIComponent(a.prompt_name!), a.published_version!])} className={btn.link}>{a.prompt_name.split(".").pop()} {ver(a.published_version)}</button>
+                  : <span className="text-warn">{a.prompt_error ? "Registry unavailable" : `None published (@${a.prompt_alias ?? "champion"})`}</span>}
               </Fact>
-              <Fact label="Default model">
+              <Fact label="Model">
                 <button onClick={() => go("models")} className={btn.link}>{a.default_model}</button>
-                {!a.default_model_routed && <div className="text-[11px] text-warn whitespace-normal">Not routed in this environment: pick a routed model in the app settings or add a route.</div>}
+                <div className="text-[11px] text-muted">{a.model_source}</div>
+                {!a.default_model_routed && <div className="text-[11px] text-warn whitespace-normal">Not routed in this environment.</div>}
               </Fact>
-              <Fact label="Tools served by">{a.tool_provider === "mcp_servers" ? "MCP servers named in the profile" : a.tool_provider === "databricks_managed_mcp" ? "Databricks managed MCP" : a.tool_provider}</Fact>
+              <Fact label="Judge · evaluation spec">{a.judge_model ?? "–"}{a.eval_spec ? ` · ${a.eval_spec}` : ""}</Fact>
+              <Fact label="Tools served by">{a.tool_provider === "mcp_servers" ? "MCP servers in the profile" : a.tool_provider === "databricks_managed_mcp" ? "Databricks managed MCP" : a.tool_provider}</Fact>
             </div>
-            <div className="grid lg:grid-cols-[minmax(0,1fr)_22rem] gap-4 mt-4">
-              <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
-                <thead className="text-xs text-muted"><tr><th className={th}>Tool</th><th className={th}>What it does</th><th className={th}>Served by</th><th className={th}>State</th></tr></thead>
-                <tbody>{a.tools.map((t) => (
-                  <tr key={t.name} className="border-t border-line">
-                    <td className={`${td} whitespace-nowrap`}><div className="font-medium">{t.label}</div><code className="text-[11px] text-muted">{t.name}</code></td>
-                    <td className={td}>{t.purpose}</td>
-                    <td className={`${td} text-muted`}>{t.backend}</td>
-                    <td className={td}>
-                      <Badge tone={t.enabled ? "ok" : "muted"}>{t.enabled ? "on" : "off"}</Badge>
-                      {t.note && <div className="text-[11px] text-muted mt-0.5 max-w-[14rem]">{t.note}</div>}
-                    </td>
-                  </tr>
-                ))}</tbody>
-              </table></div>
-              <div className="rounded-lg border border-line p-3">
-                <div className="text-sm font-medium mb-2 flex items-center gap-1.5"><ShieldCheck size={14} /> Guardrails</div>
-                <ul className="space-y-1.5 text-sm">{a.guardrails.map((g) => <li key={g} className="flex gap-2"><Check size={14} className="text-ok shrink-0 mt-0.5" />{g}</li>)}</ul>
-                <div className="text-[11px] text-muted mt-3">Live settings: grounding check {a.settings.grounding_check}, answer cache {a.settings.semantic_cache}, portfolio questions {a.settings.portfolio_questions}.</div>
+            {(a.tools.length > 0 || a.guardrails.length > 0) && (
+              <div className="grid lg:grid-cols-[minmax(0,1fr)_22rem] gap-4 mt-4">
+                <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
+                  <thead className="text-xs text-muted"><tr><th className={th}>Tool</th><th className={th}>What it does</th><th className={th}>Served by</th><th className={th}>State</th></tr></thead>
+                  <tbody>{a.tools.map((t) => (
+                    <tr key={t.name} className="border-t border-line">
+                      <td className={`${td} whitespace-nowrap`}><div className="font-medium">{t.label}</div><code className="text-[11px] text-muted">{t.name}</code></td>
+                      <td className={td}>{t.purpose}</td>
+                      <td className={`${td} text-muted`}>{t.backend}</td>
+                      <td className={td}>
+                        <Badge tone={t.enabled ? "ok" : "muted"}>{t.enabled ? "on" : "off"}</Badge>
+                        {t.note && <div className="text-[11px] text-muted mt-0.5 max-w-[14rem]">{t.note}</div>}
+                      </td>
+                    </tr>
+                  ))}</tbody>
+                </table></div>
+                <div className="rounded-lg border border-line p-3">
+                  <div className="text-sm font-medium mb-2 flex items-center gap-1.5"><ShieldCheck size={14} /> Guardrails</div>
+                  <ul className="space-y-1.5 text-sm">{a.guardrails.map((g) => <li key={g} className="flex gap-2"><Check size={14} className="text-ok shrink-0 mt-0.5" />{g}</li>)}</ul>
+                  <div className="text-[11px] text-muted mt-3">Live settings: grounding check {a.settings.grounding_check}, answer cache {a.settings.semantic_cache}, portfolio questions {a.settings.portfolio_questions}.</div>
+                </div>
               </div>
-            </div>
+            )}
           </Card>
         ))}
+        {data && agents.length === 0 && <Empty>No agent matches the search.</Empty>}
       </div>
-      <div className="text-xs text-muted mt-3">One agent today. Versioned agents with their own evaluations and release gate are on the roadmap (R6).</div>
+      {agents.length > 0 && <div className="mt-3">{control}</div>}
+      <div className="text-xs text-muted mt-3">Agents are registered in the Agent Registry tables (revision 0009). Registering agents from this page, and versioned agents with their own evaluations and release gate, are on the roadmap (R6).</div>
     </Page>
   );
 }
