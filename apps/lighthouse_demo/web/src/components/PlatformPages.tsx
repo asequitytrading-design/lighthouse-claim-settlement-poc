@@ -6,7 +6,8 @@ import { ReactNode, useEffect, useMemo, useState } from "react";
 import { Check, MessageSquare, Minus, ShieldCheck } from "lucide-react";
 import { AgentInfo, api, fmt, GatewayInfo, ModelInfo } from "../api";
 import Page, { Card } from "./Page";
-import { Badge, btn, Empty, ErrorNotice, usePagination } from "./ui";
+import { Badge, btn, Empty, ErrorNotice, Tabs, usePagination } from "./ui";
+import ModelUpgrade from "./ModelUpgrade";
 import type { View } from "./Sidebar";
 
 type Go = (view: View, parts?: string[]) => void;
@@ -102,14 +103,29 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 // ------------------------------------------------------------------------------------- Models
 const STATUS_TONE: Record<string, string> = { approved: "ok", candidate: "accent", unavailable: "muted", retired: "muted" };
 
-export function ModelsPage() {
+type ModelsTab = "catalog" | "upgrade";
+
+export function ModelsPage({ route = [], onRoute, go }: { route?: string[]; onRoute?: (parts: string[]) => void; go?: Go }) {
+  const tab: ModelsTab = route[0] === "upgrade" ? "upgrade" : "catalog";
+  return (
+    <Page title="Models" subtitle="The models this environment may use and, planned, how a retired model is replaced safely.">
+      <Tabs<ModelsTab> value={tab} onChange={(t) => onRoute?.(t === "catalog" ? [] : [t])}
+                       tabs={[{ id: "catalog", label: "Catalog" },
+                              { id: "upgrade", label: <span className="inline-flex items-center gap-1.5">Upgrade readiness <Badge tone="warn">soon</Badge></span> }]} />
+      {tab === "catalog" ? <ModelCatalog /> : <ModelUpgrade go={go} />}
+    </Page>
+  );
+}
+
+function ModelCatalog() {
   const { data, error } = useData<ModelInfo[]>(() => api.platformModels());
   const usage = useUsage();
   const [show, setShow] = useState<"routed" | "all">("routed");
   const rows = (data ?? []).filter((m) => show === "all" || m.routed);
   const { visible, control } = usePagination(rows, [show]);
   return (
-    <Page title="Models" subtitle="The models this environment may use: logical name, the gateway route that serves it, role, status and price. Read-only: models and prices change in config/model_catalog.yaml and config/model_pricing.yaml through a reviewed pull request, then `lighthouse platform models sync`.">
+    <>
+      <div className="text-sm text-muted mb-3">Logical name, the gateway route that serves it, role, status and price. Read-only: models and prices change in config/model_catalog.yaml and config/model_pricing.yaml through a reviewed pull request, then `lighthouse platform models sync`.</div>
       <ErrorNotice error={error} />
       <ErrorNotice error={usage.error} compact className="mb-3" />
       {data == null && error == null && <Loading what="models" />}
@@ -155,7 +171,7 @@ export function ModelsPage() {
         </Card>
       )}
       <div className="text-xs text-muted mt-3">Catalog service is the Databricks model name in the catalog; the gateway route decides what actually serves the call in this environment. Rates are illustrative until contract rates exist.</div>
-    </Page>
+    </>
   );
 }
 
