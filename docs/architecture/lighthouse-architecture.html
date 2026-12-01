@@ -346,8 +346,8 @@ const ZONES = [
   { x: 8, y: 772, w: 1384, h: 112, label: "Target architecture · client architecture review (2026-11-30)", fill: "var(--zone-plan)" },
 ];
 const N = {
-  u_dev: { x: 20, y: 96, w: 132, h: 64, icon: "user", t: "Prompt engineer", s: ["builds & tests"], status: "built",
-    what: "Developers own their prompts: create versions, try them in the Playground, run evaluations against the use case's golden dataset.",
+  u_dev: { x: 20, y: 96, w: 132, h: 64, icon: "user", t: "AI Engineer", full: "AI Engineer / Developer", s: ["/ Developer", "builds & tests"], status: "built",
+    what: "AI engineers and developers build agents and own their prompts: create versions, try them in the Playground, run evaluations against the use case's golden dataset.",
     why: "Prompts change more often than code; the people who write them need a governed loop of their own instead of a code release for every wording change.",
     benefits: ["Prompt changes ship in hours, not release cycles", "Every change is versioned, tested and evidenced before anyone approves it"],
     tech: ["Prompt Registry, Playground, Evaluations pages", "lighthouse CLI for the same loop from a laptop"] },
@@ -576,7 +576,7 @@ const ARCH_SCEN = [
       ["gateway", "sysusage", "Kong's log line carries the same tags (join key lh_event_id)"],
     ] },
   { id: "release", title: "Prompt version → evaluation → release", sub: "author, test, evaluate, review, publish",
-    summary: "A prompt engineer creates a version, tests it, evaluates it on the golden dataset; a reviewer approves it with evidence and only then is it published.",
+    summary: "An AI engineer or developer creates a version, tests it, evaluates it on the golden dataset; a reviewer approves it with evidence and only then is it published.",
     steps: [
       ["u_dev", "ui", "Prompt Registry: Create prompt / new version with a change note"],
       ["ui", "api", "Validate variables against the use case's golden set"],
@@ -676,7 +676,7 @@ function selectArch(id) {
   const pill = n.pillText ? `<span class="pill ${n.status === "planned" ? "planned" : "built"}">${esc(n.pillText)}</span>`
     : n.status === "planned" ? '<span class="pill planned">planned</span>' : n.status === "optional" ? '<span class="pill optional">optional</span>' : '<span class="pill built">built · POC</span>';
   const list = (items) => "<ul>" + items.map((t) => `<li>${esc(t)}</li>`).join("") + "</ul>";
-  $("#arch-detail").innerHTML = `<h3>${esc(n.t)}</h3>${pill}<h5>Description</h5><p>${esc(n.what || "")}</p>`
+  $("#arch-detail").innerHTML = `<h3>${esc(n.full || n.t)}</h3>${pill}<h5>Description</h5><p>${esc(n.what || "")}</p>`
     + (n.why ? `<h5>Rationale</h5><p>${esc(n.why)}</p>` : "")
     + ((n.benefits || []).length ? `<h5>Benefits</h5>${list(n.benefits)}` : "")
     + (n.need ? `<h5>Client need</h5><p class="need">${esc(n.need)}</p>` : "")
@@ -724,7 +724,7 @@ document.querySelectorAll("[data-gw]").forEach((b) => b.onclick = () => {
 /* ================================================================== DATA FLOW */
 const dfdSvg = $("#dfd");
 const D = {
-  E1: { kind: "ent", x: 30, y: 110, w: 160, h: 58, t: "Prompt engineer", info: "Authors and tests prompts, runs evaluations, reads the Dashboard." },
+  E1: { kind: "ent", x: 30, y: 110, w: 160, h: 58, t: "AI Engineer / Developer", info: "Builds agents, authors and tests prompts, runs evaluations, reads the Dashboard." },
   E2: { kind: "ent", x: 30, y: 380, w: 160, h: 58, t: "Reviewer", info: "Approves or rejects a prompt version with evidence." },
   E3: { kind: "ent", x: 30, y: 600, w: 160, h: 58, t: "Claims examiner", info: "Asks the Claims Copilot; makes every settlement decision." },
   E4: { kind: "ent", x: 1206, y: 330, w: 200, h: 66, t: "AI gateway + LLMs", t2: "Kong AI Gateway (every call)", info: "Every model call (app, judge, embeddings) goes through the gateway with request tags; the gateway logs its own usage." },
