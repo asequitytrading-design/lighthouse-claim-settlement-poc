@@ -1,0 +1,70 @@
+"""Client hand-over zip rules (scripts/build_handover.py): allow-list, exclusions, rewrites and the scan."""
+import importlib.util
+import io
+import zipfile
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("build_handover", ROOT / "scripts" / "build_handover.py")
+handover = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(handover)
+
+
+@pytest.mark.parametrize("path", ["src/lighthouse_poc/config.py", "notebooks/00_workspace_setup.py", "databricks.yml",
+                                  "seed/demo/manifest.json", "docs/deployment-runbook.md", "scripts/lighthouse.py",
+                                  "apps/lighthouse_demo/serve.py", "apps/lighthouse_demo/web/public/icon.svg"])
+def test_client_files_are_shipped(path):
+    assert handover.shipped(path)
+
+
+@pytest.mark.parametrize("path", ["CLAUDE.md", "CLAUDE_HANDOFF.md", "CLAUDE.local.md", ".claude/settings.json",
+                                  "docs/ledger.md", "docs/spec-workspace-v2.md", "docs/demo-script.md",
+                                  "docs/architecture/lighthouse-architecture.html", "docs/decisions.md", "README.md",
+                                  "app/demo.html", "docker-compose.yml", "kong/kong.yaml", ".env.example", "LICENSE",
+                                  ".github/workflows/ci.yml", "apps/lighthouse_demo/fallback/0-start.png",
+                                  "apps/lighthouse_demo/run_local.sh", "scripts/demo_env.py", "scripts/seed_ui_demo.py",
+                                  "scripts/build_handover.py", "tests/test_build_handover.py", "notes.txt",
+                                  "tests/screenshot.png", "src/shot.jpg", "notebooks/recording.mov"])
+def test_internal_files_and_screenshots_are_left_out(path):
+    assert not handover.shipped(path)
+
+
+def test_references_to_unshipped_docs_are_rewritten():
+    text = ("See [the portability map](docs/portability.md) and `docs/decisions.md`; rules in CLAUDE.md. "
+            "Set up with docs/deployment-runbook.md. Clone https://github.com/acct/lighthouse-claim-settlement-poc.git. "
+            "Open the app once, or run `python scripts/demo_env.py up` locally.")
+    out = handover.rewrite(text)
+    assert "the portability map" in out and "docs/portability.md" not in out and "docs/decisions.md" not in out
+    assert "CLAUDE" not in out and "docs/deployment-runbook.md" in out and "<repository URL>" in out
+    assert out.endswith("Open the app once.")
+
+
+def _zip(files: dict) -> zipfile.ZipFile:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, data in files.items():
+            z.writestr(f"{handover.NAME}/{name}", data)
+    return zipfile.ZipFile(io.BytesIO(buf.getvalue()))
+
+
+def test_scan_finds_internal_material():
+    found = handover.scan(_zip({
+        "src/a.py": "# path /Users/dev/projects/x and C:\\Users\\dev\\x",
+        "src/b.py": "# see docs/ledger.md, Work board, owner SDE3",
+        "docs/demo-script.md": "demo",
+        "src/c.png": b"\x89PNG\0",
+        "src/d.py": "name = 'Someone'",
+    }), deny=["someone"])
+    joined = "\n".join(found)
+    assert "src/a.py: developer machine path" in joined
+    assert "src/b.py: internal planning reference" in joined
+    assert "docs/demo-script.md: not on the client allow-list" in joined
+    assert "src/c.png: image or video" in joined
+    assert "src/d.py: denied term" in joined
+
+
+def test_scan_accepts_a_clean_zip():
+    assert handover.scan(_zip({"src/a.py": "root = '/Workspace/Users/{me}/project'", "RELEASE_NOTES.md": "notes",
+                               "docs/deployment-runbook.md": "steps"}), deny=["someone"]) == []
