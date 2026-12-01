@@ -26,3 +26,6 @@ dist/
 # demo UI
 apps/lighthouse_demo/web/node_modules/
 apps/lighthouse_demo/web/dist/
+
+# Personal assistant instructions (not shared)
+CLAUDE.local.md

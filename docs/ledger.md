@@ -3,6 +3,32 @@
 Running record of progress, environment state and open actions. Update it at the end of each
 session; newest entries first. Synthetic data only.
 
+## Work board (who has what; rules in CLAUDE.md → Team workflow)
+
+Read from `dev`: pull `dev` before branching. Items are planned here (with their owner) in a
+pull request into `dev`; each item is then one branch and one pull request, which sets its row to
+`in review #<pr>` when opened (as a draft) and `done #<pr>` before merge. Taking someone else's
+item or adding unplanned work (`X-<n>`) is a board-only pull request first. Owners are roles.
+Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`. Shared numbers
+(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-025, revision 0009.
+
+| Item | What | Owner | Status | Branch | Updated | Notes |
+|---|---|---|---|---|---|---|
+| A1-A6 | Track A: navigation, review queue, Home, Agents/Models/Gateway, Traces | Lead | done #18-#22 (on `main` #23) | – | 2026-12-01 | Local stack only; not yet run on Databricks |
+| S1 | Spike: App → ngrok → local Kong | TL | open | – | 2026-12-01 | Needs the Lead's OK to use the workspace |
+| S2 | Spike: MLflow on Databricks without UC | SDE3 | open | – | 2026-12-01 | Needs the Lead's OK to use the workspace |
+| S3 | Send the three access requests; record answers | Lead | open | – | 2026-12-01 | Sheet in the Lead's Downloads |
+| B1 | Kong on every profile; `system.ai` as Kong upstreams | TL | open | – | 2026-12-01 | After S1; C1 waits for it |
+| B2 | `scripts/tunnel.py` (ngrok) | TL | open | – | 2026-12-01 | After S1 |
+| B3 | Kong logs → `gateway_usage`; usage collect/push | TL | open | – | 2026-12-01 | |
+| C1 | `config/workspace.yaml` (D-7) | SDE3 | claimed | – | 2026-12-01 | Track C picked up; spec says after B1 |
+| C2 | `platform doctor` + notebook 00 step 0a | SDE3 | claimed | – | 2026-12-01 | Moved from Lead to SDE3 with Track C |
+| B10 | Access check for the three requests | SDE3 | open | – | 2026-12-01 | After C1 |
+| X-1 | Workflow, use cases and visuals, local data | Lead | claimed | – | 2026-12-01 | Local only; Databricks on hold |
+| X-2 | Team workflow rules (CLAUDE.md) and this board | Lead | in review #24 | `docs/ledger-track-a-release` | 2026-12-01 | |
+
+Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
+
 ## Resume here (last updated 2026-12-01)
 
 **Workspace v2 — Track A done and on `main` 2026-12-01** (A1 #18, A2 in A1, A3 #19, A4 #20, A5 #21, A6 #22;
@@ -32,9 +58,8 @@ requests into `dev` (check `test` required); `main` only through a pull request 
 (check *PR into main comes from dev*), approved by the code owner; the owner keeps the admin bypass.
 Teammates need to be added as collaborators with the **Write** role (no bypass).
 
-**State:** `main` has #9-#15 (#14 client setup with demo data + access check + copilot search fix,
-ADR-024; #15 hand-over zip cleaned at build time, CLAUDE.md "Client hand-over zip" rule, architecture
-page `docs/architecture/lighthouse-architecture.html`). No open branches.
+**State:** `main` = `dev` at `ccc810d` (#17-#23: Workspace v2 spec, branch rules, Track A). Earlier: #14
+client setup with demo data + access check (ADR-024), #15 zip cleaned at build time. Open branches: see the Work board.
 **Dev (Free Edition):** schemas at 0008; main `f2a1461` (#14) deployed; the user validated the
 copilot (STD checklist questions now answered with quotes) and the setup; app `lighthouse-demo-dev`
 and Lakebase **stopped** (`demo_env.py down`). Vector Search endpoint `lighthouse-vs` still runs
