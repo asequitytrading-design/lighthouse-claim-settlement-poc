@@ -34,11 +34,13 @@ def test_internal_files_and_screenshots_are_left_out(path):
 def test_references_to_unshipped_docs_are_rewritten():
     text = ("See [the portability map](docs/portability.md) and `docs/decisions.md`; rules in CLAUDE.md. "
             "Set up with docs/deployment-runbook.md. Clone https://github.com/acct/lighthouse-claim-settlement-poc.git. "
+            "Plan: (spec-workspace-v2 A5). Prompt file:/var/folders/1k/abc123/T/draft.txt. "
             "Open the app once, or run `python scripts/demo_env.py up` locally.")
     out = handover.rewrite(text)
     assert "the portability map" in out and "docs/portability.md" not in out and "docs/decisions.md" not in out
     assert "CLAUDE" not in out and "docs/deployment-runbook.md" in out and "<repository URL>" in out
     assert out.endswith("Open the app once.")
+    assert "spec-workspace" not in out and "(internal plan A5)" in out and "file:<temp>/draft.txt" in out
 
 
 def _zip(files: dict) -> zipfile.ZipFile:
@@ -66,5 +68,5 @@ def test_scan_finds_internal_material():
 
 
 def test_scan_accepts_a_clean_zip():
-    assert handover.scan(_zip({"src/a.py": "root = '/Workspace/Users/{me}/project'", "RELEASE_NOTES.md": "notes",
+    assert handover.scan(_zip({"src/a.py": "root = '/Workspace/Users/{me}/project'; exp = '/Users/a/new'", "RELEASE_NOTES.md": "notes",
                                "docs/deployment-runbook.md": "steps"}), deny=["someone"]) == []

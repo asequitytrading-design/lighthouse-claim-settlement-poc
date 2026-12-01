@@ -72,6 +72,8 @@ REWRITES = (                                        # (pattern, replacement), ap
      "internal documentation"),
     (re.compile(r"`?(?:apps/lighthouse_demo/run_local\.sh|scripts/(?:demo_env|seed_ui_demo)\.py)`?"), "local tooling"),
     (re.compile(r",? ?or run `python local tooling up` locally"), ""),
+    (re.compile(r"\bspec-[a-z0-9-]+-v\d+\b(?:\.md)?"), "internal plan"),
+    (re.compile(r"(?:/private)?/var/folders/[\w.-]+/[\w.-]+/T/"), "<temp>/"),      # a developer's temp folder (seed runs)
 )
 EXAMPLE_DOMAINS = ("example.com", "example.org", "corp.example", "client.example", "corp.com", "x.com", "b.com")
 SCAN = (
@@ -79,7 +81,7 @@ SCAN = (
     (re.compile(rb"dbc-[0-9a-f]{8}-[0-9a-f]{4}\.cloud\.databricks\.com|[\w-]+-\d{8,}\.[\w.]*databricksapps\.com"), "workspace host"),
     (re.compile(rb"co-authored-by|generated with \[?claude|claude code|anthropic\.com|CLAUDE\.md|CLAUDE_HANDOFF|\.claude/",
                 re.IGNORECASE), "assistant reference"),
-    (re.compile(rb"(?<![Ww]orkspace)/Users/[A-Za-z][\w.-]*/|/home/[a-z][\w-]*/|[A-Za-z]:\\\\?Users\\\\?[A-Za-z]|/private/tmp/|/var/folders/"),
+    (re.compile(rb"(?<![Ww]orkspace)/Users/[A-Za-z][\w.-]+/|/home/[a-z][\w-]*/|[A-Za-z]:\\\\?Users\\\\?[A-Za-z]|/private/tmp/|/var/folders/"),
      "developer machine path"),
     (re.compile(rb"docs/ledger|work board|spec-workspace|docs/spec-|\bSDE3\b|team workflow|engineering-guide",
                 re.IGNORECASE), "internal planning reference"),
