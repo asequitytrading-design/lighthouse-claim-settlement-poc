@@ -78,3 +78,49 @@ def test_field_lines_point_at_the_yaml_line(tmp_path):
     assert config.field_lines["host"] == 2
     assert config.field_lines["experiment"] == 8
     assert config.field_lines["secret_key"] == 11
+
+
+# ---------------------------------------------------------------- profiles and catalog read the file
+from lighthouse_poc.config import load_profile                                    # noqa: E402
+from lighthouse_poc.platform.model_catalog import load_model_catalog              # noqa: E402
+
+FILLED = VALID.replace("route-small", "system.ai.custom-small")
+
+
+def test_workspace_file_overrides_experiment_and_model_routes(tmp_path):
+    profile = load_profile("databricks", env={}, workspace_file=_write(tmp_path, FILLED))
+    assert profile.experiment == "/Shared/my-experiment"
+    assert profile.models["claims-small"].upstream_model == "system.ai.custom-small"
+    assert profile.models["mock"].kind == "mock"          # aliases not in the file are untouched
+
+
+def test_placeholder_workspace_values_leave_profile_unchanged():
+    profile = load_profile("databricks", env={})          # shipped placeholder file
+    assert profile.experiment == "/Shared/lighthouse-claim-settlement-poc"
+    assert not str(profile.models["claims-small"].upstream_model).startswith("<")
+
+
+def test_missing_workspace_file_is_ignored(tmp_path):
+    profile = load_profile("databricks", env={}, workspace_file=tmp_path / "absent.yaml")
+    assert profile.experiment == "/Shared/lighthouse-claim-settlement-poc"
+
+
+def test_malformed_workspace_file_is_a_configuration_error(tmp_path):
+    with pytest.raises(ConfigurationError, match="workspace"):
+        load_profile("databricks", env={}, workspace_file=_write(tmp_path, "host: [unclosed"))
+
+
+def test_local_profile_ignores_workspace_file(tmp_path):
+    profile = load_profile("local", env={}, workspace_file=_write(tmp_path, FILLED))
+    assert profile.experiment == "/lighthouse-claim-settlement-poc"
+
+
+def test_model_catalog_uses_workspace_route_override(tmp_path):
+    entries = {e.key: e for e in load_model_catalog(workspace_file=_write(tmp_path, FILLED))}
+    assert entries["claims-small"].model_service == "system.ai.custom-small"
+    assert entries["claims-medium"].model_service == "system.ai.qwen35-122b-a10b"   # not in the file
+
+
+def test_default_model_catalog_is_unchanged_by_placeholders():
+    entries = {e.key: e for e in load_model_catalog()}
+    assert entries["claims-small"].model_service == "system.ai.gpt-oss-20b"

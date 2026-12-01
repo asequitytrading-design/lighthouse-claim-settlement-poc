@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -84,13 +84,22 @@ def _entry(raw: dict, index: int) -> ModelEntry:
                       notes=raw.get("notes"))
 
 
-def load_model_catalog(path: Path | None = None) -> list[ModelEntry]:
+def load_model_catalog(path: Path | None = None, workspace_file: Path | None = None) -> list[ModelEntry]:
+    """The governed model list. The default catalog also takes this workspace's model routes from
+    ``config/workspace.yaml`` (D-7); a catalog file given explicitly is read as it is unless a
+    ``workspace_file`` is passed too. Placeholder routes are ignored."""
+    use_workspace = path is None or workspace_file is not None
     path = Path(path) if path else CATALOG_FILE
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError) as exc:
         raise ConfigurationError(f"Cannot read model catalog {path}") from exc
     entries = [_entry(raw, i) for i, raw in enumerate(data.get("models") or [])]
+    if use_workspace:
+        from .workspace_config import filled_model_routes, load_optional_workspace_config
+        workspace = load_optional_workspace_config(workspace_file)
+        routes = filled_model_routes(workspace) if workspace else {}
+        entries = [replace(e, model_service=routes[e.key]) if e.key in routes else e for e in entries]
     keys = [e.key for e in entries]
     duplicates = sorted({k for k in keys if keys.count(k) > 1})
     if duplicates:

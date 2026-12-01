@@ -22,7 +22,7 @@ model_routes:
   claims-small: <route-for-claims-small>
   claims-medium: <route-for-claims-medium>
   claims-judge: <route-for-claims-judge>
-  embeddings: <route-for-embeddings>
+  embed-default: <route-for-embed-default>
 
 # Which implementation runs each service here (primary Databricks path or its backup).
 services:

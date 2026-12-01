@@ -56,6 +56,21 @@ class WorkspaceConfig:
         return text.startswith("<") and text.endswith(">")
 
 
+def filled_model_routes(config: WorkspaceConfig) -> dict[str, str]:
+    """Logical model -> route for the entries the developer has filled in (placeholders dropped)."""
+    return {k: v for k, v in config.model_routes.items() if not config.is_placeholder(v)}
+
+
+def load_optional_workspace_config(path: Path | None = None) -> WorkspaceConfig | None:
+    """The workspace file, or None when it does not exist (e.g. an installed wheel).
+
+    A file that exists but is malformed still raises ``ConfigurationError``: a half-edited
+    file must not silently fall back to defaults.
+    """
+    target = Path(path) if path else WORKSPACE_FILE
+    return load_workspace_config(target) if target.is_file() else None
+
+
 def load_workspace_config(path: Path | None = None) -> WorkspaceConfig:
     path = Path(path) if path else WORKSPACE_FILE
     if not path.is_file():
