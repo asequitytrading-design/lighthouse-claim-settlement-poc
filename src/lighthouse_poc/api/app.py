@@ -243,6 +243,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     def usage_recent(limit: int = 50):
         return {"calls": services.usage_recent(limit)}
 
+    @app.get("/api/traces/recent")
+    def recent_traces(refresh: bool = False):
+        return services.traces.recent(refresh=refresh)
+
     @app.get("/api/evals/runs")
     def eval_runs(limit: int = 20, offset: int | None = None, prompt: list[str] = Query(default=[]),
                   version: list[str] = Query(default=[]), model: list[str] = Query(default=[]),

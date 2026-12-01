@@ -9,7 +9,7 @@ against the dev workspace.
 
 Left panel (grouped since 2026-12-01): **Workspace** (Home, Agents, Claims Copilot, Use cases) ·
 **Build** (Prompt Registry, Playground, Datasets, Evaluations, Review & publish, Scorer library*) ·
-**Operate** (Models, AI Gateway, Observability); * = coming-soon preview. The app opens on **Home** (what needs attention: reviews waiting, evaluations running, latest runs, live agents, calls in the last 24 h). The
+**Operate** (Models, AI Gateway, Observability with tabs Overview, Model drill-down, Traces); * = coming-soon preview. The app opens on **Home** (what needs attention: reviews waiting, evaluations running, latest runs, live agents, calls in the last 24 h). The
 story runs copilot first (what it does), then the governance loop that feeds it: evaluate ->
 review -> approve -> publish -> try the published prompt -> observe.
 

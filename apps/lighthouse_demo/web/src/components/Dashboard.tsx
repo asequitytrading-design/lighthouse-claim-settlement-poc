@@ -1,8 +1,9 @@
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, DashWindow, errorText, Filters, fmt } from "../api";
 import Page, { Card } from "./Page";
+import TracesTab from "./TracesTab";
 import { ErrorNotice, Chip, Empty, MultiSelect, Pagination, Tabs, usePageState, usePagination } from "./ui";
 
 // The Lakeview observability dashboard (platform/dashboard.py) in the app: same call-grain
@@ -17,8 +18,10 @@ const EMPTY: Filters = { model_key: [], use_case_id: [], activity: [], purpose: 
 const tooltip = { contentStyle: { background: "rgb(var(--panel))", border: "1px solid rgb(var(--line))", fontSize: 12 } };
 const axis = { tick: { fontSize: 11 }, stroke: "rgb(var(--muted))" };
 
-export default function Dashboard() {
-  const [page, setPage] = useState<"overview" | "drilldown">("overview");
+type DashPage = "overview" | "drilldown" | "traces";
+export default function Dashboard({ route = [], onRoute }: { route?: string[]; onRoute?: (parts: string[]) => void }) {
+  const page: DashPage = route[0] === "drilldown" || route[0] === "traces" ? route[0] : "overview";
+  const setPage = (p: DashPage) => onRoute?.(p === "overview" ? [] : [p]);
   const [window, setWindow] = useState<DashWindow>({ days: 7 });
   const [custom, setCustom] = useState(false);
   const [filters, setFilters] = useState<Filters>(EMPTY);
@@ -26,9 +29,15 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
+  const latest = useRef(0);
   function load() {
+    if (page === "traces") return;                       // the Traces tab loads its own data
+    const request = ++latest.current;                    // a slower, older response never overwrites a newer one
     setLoading(true); setError(null);
-    api.dashboard(page, window, filters).then(setData).catch((e) => setError(e)).finally(() => setLoading(false));
+    api.dashboard(page, window, filters)
+      .then((d) => { if (request === latest.current) setData(d); })
+      .catch((e) => { if (request === latest.current) setError(e); })
+      .finally(() => { if (request === latest.current) setLoading(false); });
   }
   useEffect(load, [page, JSON.stringify(window), JSON.stringify(filters)]);
   useEffect(() => {   // drill-down shows one model: default to the busiest
@@ -44,7 +53,10 @@ export default function Dashboard() {
     setFilters((f) => ({ ...f, [dim]: f[dim].includes(v) ? f[dim].filter((x) => x !== v) : (dim === "model_key" && page === "drilldown" ? [v] : [...f[dim], v]) }));
   };
   const active = Object.entries(filters).flatMap(([k, vs]) => vs.map((v) => [k, v] as const));
-  const k = data?.kpis ?? {};
+  // Overview and Model drill-down return different shapes: draw a tab only with data loaded for it,
+  // never with the previous tab's data while the new request runs (that crashed the page).
+  const shown = data?.page === page ? data : null;
+  const k = shown?.kpis ?? {};
 
   return (
     <Page title="Observability" subtitle="Every model call through Unity Gateway: usage, latency, tokens and cost per model (v_model_call_cost, illustrative rates). Same datasets and filters as the Lakeview dashboard; click a bar or a legend entry to filter."
@@ -56,7 +68,8 @@ export default function Dashboard() {
       <Tabs value={page} onChange={(p) => {
         if (p === "drilldown" && filters.model_key.length !== 1 && data?.by_model?.length) setFilters({ ...filters, model_key: [data.by_model[0].model_key] });
         setPage(p);
-      }} tabs={[{ id: "overview", label: "Overview" }, { id: "drilldown", label: "Model drill-down" }]} />
+      }} tabs={[{ id: "overview", label: "Overview" }, { id: "drilldown", label: "Model drill-down" }, { id: "traces", label: "Traces" }]} />
+      {page === "traces" ? <TracesTab /> : <>
       <Card className="p-3 mb-4">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex rounded-lg border border-line overflow-hidden">
@@ -90,11 +103,12 @@ export default function Dashboard() {
       <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
         {[["Calls", fmt.int(k.calls)], ["Errors", `${fmt.int(k.errors)}${k.calls ? ` (${((k.errors / k.calls) * 100).toFixed(1)}%)` : ""}`],
           ["Input tokens", fmt.int(k.input_tokens)], ["Output tokens", fmt.int(k.output_tokens)], ["Cost (USD)", fmt.usd(k.cost_usd)], ["Avg latency", fmt.ms(k.avg_latency_ms)]].map(([l, v]) => (
-          <Card key={l} className="p-3"><div className="text-xs text-muted">{l}</div><div className="text-xl font-semibold mt-1">{data ? v : error ? "–" : "…"}</div></Card>
+          <Card key={l} className="p-3"><div className="text-xs text-muted">{l}</div><div className="text-xl font-semibold mt-1">{shown ? v : error ? "–" : "…"}</div></Card>
         ))}
       </div>
-      {data && page === "overview" && <Overview data={data} add={add} />}
-      {data && page === "drilldown" && <Drilldown data={data} add={add} window={window} filters={filters} />}
+      {shown && page === "overview" && <Overview data={shown} add={add} />}
+      {shown && page === "drilldown" && <Drilldown data={shown} add={add} window={window} filters={filters} />}
+      </>}
     </Page>
   );
 }

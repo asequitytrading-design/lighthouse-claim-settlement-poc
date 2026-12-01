@@ -5,7 +5,7 @@ session; newest entries first. Synthetic data only.
 
 ## Resume here (last updated 2026-12-01)
 
-**Workspace v2 — planned 2026-12-01, not started.** Spec with owners: `docs/spec-workspace-v2.md`.
+**Workspace v2 — Track A done on `dev` 2026-12-01** (A1 #18, A2 in A1, A3 #19, A4 #20, A5 #21, A6 PR open); Tracks B-D not started. Spec with owners: `docs/spec-workspace-v2.md`.
 (A) left panel grouped Workspace / Build / Operate (Experiments dropped: our use case is that
 container; Datasets, Use cases and Review & publish become pages; Models, AI Gateway, Observability
 with Traces added); (B) Kong as the only gateway (ngrok tunnel to local Kong for our dev
@@ -192,6 +192,17 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-01 (Track A on `dev`: navigation, review queue, Home, Agents/Models/Gateway, Traces)
+
+- A1 grouped left panel (#18; A2 included), A3 Review & publish queue (#19, `GET /api/review/queue`),
+  A4 Home as landing page (#20), A5 read-only Agents, Models, AI Gateway (#21, config only, no
+  outside calls), A6 Observability → Traces (latest 100 MLflow traces, summaries only).
+- All tested on the local stack only (profile `local-postgres`, app on port 8788); no Databricks call.
+- Found on the local stack: the copilot's live default model `claims-alt-qwen-next` has no local route
+  (Agents page warns; KPI "Unrouted defaults"); no local prompt is published (Home shows 0).
+- An old app instance from 2026-11-30 still runs on port 8787 with the `databricks` profile; the user
+  may stop it (`kill 89382`).
 
 ### 2026-12-01 (Workspace v2 plan; `dev` branch and branch rules)
 
