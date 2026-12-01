@@ -29,7 +29,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-3 | Linters: ruff (Python) and ESLint/Prettier (TypeScript), config + CI check; one formatting pull request of its own | – (to be picked up) | open | – | 2026-12-01 | Reformats many files: merge when few branches are open; rebase others after |
 | X-4 | Models page: *Upgrade readiness* tab (model retirement / upgrade use case from the 11-24 mock), planned preview with sample data | Lead | done #27 | – | 2026-12-01 | UI only, no backend; banner "Planned · coming soon"; sample data |
 | X-5 | Agent Registry: data model (registry tables, Claims Copilot as the default entry), Agents page as the way into agents, chat per agent with its conversations in a sub-panel, Claims Copilot off the left panel, architecture ER update | Lead | claimed | `feat/x5-agent-registry` | 2026-12-01 | Claims ADR-026 and Alembic revision 0009 |
-| X-6 | Use cases and Datasets pages fail on local profiles (datasets need a Unity Catalog prompt name): list use cases without datasets, catalogued notice instead of raw text | Lead | claimed | `fix/x6-datasets-local-profile` | 2026-12-01 | Stopgap; real fix is B6 (own DatasetStore, SDE3) |
+| X-6 | Use cases and Datasets pages fail on local profiles (datasets need a Unity Catalog prompt name): list use cases without datasets, catalogued notice instead of raw text | Lead | in review #31 | `fix/x6-datasets-local-profile` | 2026-12-01 | Stopgap; real fix is B6 (own DatasetStore, SDE3) |
 
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 

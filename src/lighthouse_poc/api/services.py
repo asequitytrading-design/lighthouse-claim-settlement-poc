@@ -363,7 +363,7 @@ class AppServices:
             models.insert(0, {"key": default, "model_service": self.profile.models[default].request_model() or default,
                               "status": "profile default", "default": False})
         datasets = []
-        if spec_info.get("available"):
+        if spec_info.get("available") and self.datasets_available():
             datasets = [d for d in self.datasets_service.list([spec_info["name"]]) if not d.get("golden")]
             spec_info["golden"] = self.datasets_service.golden_status(spec_info["name"])
         return {"prompt_name": name, "spec": spec_info, "models": models, "default_model": default,
@@ -376,8 +376,8 @@ class AppServices:
             from .datasets import DatasetService
             parts = (self.profile.prompt_name or "workspace.lighthouse.x").split(".")
             if len(parts) < 3:                   # datasets are named next to the UC prompts
-                from ..exceptions import ConfigurationError
-                raise ConfigurationError(
+                from ..exceptions import DatasetStoreUnavailable
+                raise DatasetStoreUnavailable(
                     f"Evaluation datasets need a Unity Catalog prompt name (catalog.schema.name); profile "
                     f"'{self.profile.name}' uses '{self.profile.prompt_name}'. Datasets on an open-source "
                     "MLflow registry are not supported yet (docs/portability.md, DatasetStore).")
@@ -391,6 +391,15 @@ class AppServices:
                 snapshots=SqlSnapshotStore(f"{self._mkt()}.eval_dataset_snapshot", query, self._execute,
                                            self.logger, dialect))
         return self._datasets_service
+
+    def datasets_available(self) -> bool:
+        """False where evaluation datasets have no store (local profiles on open-source MLflow)."""
+        from ..exceptions import DatasetStoreUnavailable
+        try:
+            self.datasets_service
+        except DatasetStoreUnavailable:
+            return False
+        return True
 
     def _experiment_id(self) -> str:
         import mlflow
@@ -498,8 +507,10 @@ class AppServices:
         from ..rubric import SPEC_DIR, load_spec
         registered = {p["name"]: p for p in self.registry_service.list_prompts()}
         specs = sorted(SPEC_DIR.glob("*.yaml"))
-        # one query each for every use case's golden set and latest run (not one per use case)
-        uc_sets = self.datasets_service.list([p.stem for p in specs])
+        # one query each for every use case's golden set and latest run (not one per use case);
+        # where datasets have no store (local profiles), use cases are listed without them
+        datasets_ok = self.datasets_available()
+        uc_sets = self.datasets_service.list([p.stem for p in specs]) if datasets_ok else []
         golden = {d["use_case"]: d for d in uc_sets if d.get("golden")}
         latest = self._latest_runs()
         out = []
@@ -522,7 +533,8 @@ class AppServices:
                 "source": str(path.relative_to(PROJECT_ROOT)),
                 "prompt": {"registered": bool(prompt), "versions": prompt.get("versions") if prompt else 0,
                            "published_version": prompt.get("published_version") if prompt else None},
-                "golden": {"name": self.datasets_service.golden_name(spec.name), "exists": spec.name in golden,
+                "golden": {"available": datasets_ok,
+                           "name": self.datasets_service.golden_name(spec.name) if datasets_ok else None, "exists": spec.name in golden,
                            "adopted": bool(golden.get(spec.name, {}).get("adopted")),
                            "version": golden.get(spec.name, {}).get("version"), "records": golden.get(spec.name, {}).get("records")},
                 "latest_run": latest.get(name),

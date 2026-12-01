@@ -192,13 +192,13 @@ export type EvalOptions = {
   prompt_name: string; profile: string; default_model: string; judge_model: string; models: Model[]; datasets: DatasetInfo[];
   spec: { name: string; available: boolean; reason?: string; dataset?: string; dataset_version?: string; cases?: number | null;
           hard_gates?: string[]; rubric?: string[]; judges?: string[]; pass_threshold?: number; scorer_version?: string;
-          golden?: { name: string; exists: boolean; adopted: boolean; version?: string | null; records?: number | null } };
+          golden?: { available?: boolean; name: string | null; exists: boolean; adopted: boolean; version?: string | null; records?: number | null } };
 };
 export type DevPrompt = { name: string; short_name: string; version: string; status: string; commit_message: string | null; variables: string[]; latest: boolean };
 export type UseCase = {
   name: string; adapter: string; prompt_name: string; scorer_version: string; source: string; error?: string;
   prompt: { registered: boolean; versions: number; published_version: string | null };
-  golden?: { name: string; exists: boolean; adopted: boolean; version?: string | null; records?: number | null };
+  golden?: { available?: boolean; name: string | null; exists: boolean; adopted: boolean; version?: string | null; records?: number | null };
   latest_version?: string | null;
   latest_run?: { prompt_version: string; run_id: string; verdict: string; combined_score: number | null; cases: number; model_key: string; dataset_name: string; finished_at: string } | null;
   dataset: { label: string; version: string; cases: number; source: string; input_variables: string[]; expectation_keys: string[] };
