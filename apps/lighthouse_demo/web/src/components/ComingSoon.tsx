@@ -7,9 +7,9 @@ import Page, { Card } from "./Page";
 import { Badge } from "./ui";
 import type { View } from "./Sidebar";
 
-export type RoadmapView = "studio" | "scorers" | "agents" | "access" | "environments";
+export type RoadmapView = "studio" | "scorers" | "agents" | "access" | "environments" | "home" | "review" | "models" | "gateway";
 type Link = { label: string; view: View };
-type Feature = { title: string; roadmap: string; summary: string; capabilities: string[]; today: Link[]; preview: ReactNode };
+type Feature = { title: string; roadmap: string; summary: string; capabilities: string[]; today: Link[]; preview?: ReactNode };
 
 function Preview({ children }: { children: ReactNode }) {
   return (
@@ -38,7 +38,7 @@ const FEATURES: Record<RoadmapView, Feature> = {
       "Validates every draft against the formats, then previews prompt × dataset in the Playground",
       "On evaluation results: “explain this failing run” and “suggest a fix”; on datasets: “more cases like these”",
     ],
-    today: [{ label: "Create a prompt for a use case", view: "registry" }, { label: "Datasets and golden sets", view: "evals" }],
+    today: [{ label: "Create a prompt for a use case", view: "registry" }, { label: "Datasets and golden sets", view: "datasets" }],
     preview: (
       <div className="grid lg:grid-cols-[minmax(0,1fr)_18rem] gap-4">
         <div className="space-y-3 text-sm">
@@ -73,7 +73,7 @@ const FEATURES: Record<RoadmapView, Feature> = {
       "Versioned like prompts: diff, history and the runs that used each version",
       "Used by every evaluation; approvals refuse a run scored with an outdated scorer set",
     ],
-    today: [{ label: "Use cases & scoring (read-only)", view: "evals" }],
+    today: [{ label: "Use cases and their scoring (read-only)", view: "usecases" }],
     preview: (
       <table className="w-full text-sm">
         <thead><Row head cells={["Scorer", "Type", "Owner", "Applies to", "Version"]} /></thead>
@@ -98,7 +98,7 @@ const FEATURES: Record<RoadmapView, Feature> = {
       "The same review → approve → publish gate; the Playground runs any agent version",
       "Templates to start from: retrieval assistant, case-file copilot, document intake",
     ],
-    today: [{ label: "Claims Copilot (the first agent)", view: "chat" }, { label: "Dashboard: its calls and cost", view: "dashboard" }],
+    today: [{ label: "Claims Copilot (the first agent)", view: "chat" }, { label: "Observability: its calls and cost", view: "observability" }],
     preview: (
       <div className="grid md:grid-cols-2 gap-3">
         {[{ name: "claims_copilot", v: "v7 · published", model: "claims-alt-qwen-next", tools: ["get_claim_case (UC function)", "search_guidance (Vector Search)", "ask_portfolio (Genie)", "draft_handoff (@champion prompt)"], score: "READY · 94%" },
@@ -147,7 +147,7 @@ const FEATURES: Record<RoadmapView, Feature> = {
       "Golden-set governance: a published version approved on an older golden version is flagged, with one-click re-evaluation",
       "Audit trail across environments; rollback to the previous approved version",
     ],
-    today: [{ label: "Review & publish in one environment", view: "registry" }, { label: "Dataset versions", view: "evals" }],
+    today: [{ label: "Review & publish in one environment", view: "registry" }, { label: "Dataset versions", view: "datasets" }],
     preview: (
       <div className="flex flex-col md:flex-row items-stretch gap-2">
         {[{ env: "dev", items: ["claim_intake_triage · prompt v2 ✓", "golden set v3", "synthetic starter bundle"], tone: "ok" },
@@ -164,6 +164,50 @@ const FEATURES: Record<RoadmapView, Feature> = {
       </div>
     ),
   },
+  home: {
+    title: "Home", roadmap: "Workspace v2 · A4",
+    summary: "One page that says what needs attention: prompt versions waiting for review, evaluations running, the latest results, live agents and the gateway's status. Every number opens the page that acts on it.",
+    capabilities: [
+      "Versions pending review, with their evidence run",
+      "Evaluations running now and the last results with their verdicts",
+      "Live agents and the prompt version each one serves",
+      "Gateway status and calls in the last 24 hours",
+    ],
+    today: [{ label: "Prompt versions and their review status", view: "registry" }, { label: "Evaluation runs", view: "evals" }, { label: "Calls and cost", view: "observability" }],
+  },
+  review: {
+    title: "Review & publish", roadmap: "Workspace v2 · A3",
+    summary: "The queue of prompt versions waiting for a human decision, across every prompt, each with the evaluation run it would be approved on. Review opens the version's review page; publishing stays a separate, gated step.",
+    capabilities: [
+      "Every version pending review, oldest first, with its use case and owner",
+      "The evidence run's verdict, score and hard-gate results at a glance",
+      "Opens the existing review page for the decision (approve or reject with a reason)",
+      "Recently published and rejected versions for the audit trail",
+    ],
+    today: [{ label: "Review & publish on a prompt version (Prompt Registry)", view: "registry" }],
+  },
+  models: {
+    title: "Models", roadmap: "Workspace v2 · A5",
+    summary: "The models the platform may use: logical name, gateway route, provider, role (app, judge, embedding), price and status. Read-only: models change through configuration in a reviewed pull request.",
+    capabilities: [
+      "Logical model names mapped to their gateway routes",
+      "Role, provider and effective-dated price per model",
+      "Which models each use case and judge uses",
+      "The command and file to change a model, for developers",
+    ],
+    today: [{ label: "Try a model in the Playground", view: "playground" }, { label: "Calls and cost per model", view: "observability" }],
+  },
+  gateway: {
+    title: "AI Gateway", roadmap: "Workspace v2 · A5",
+    summary: "The organisation's AI gateway (Kong): which route serves each model, whether it answers, the last call seen and its limits. Read-only; gateway administration stays with the gateway's owners.",
+    capabilities: [
+      "Routes and the logical models they serve",
+      "Health and the last call seen per route",
+      "Rate limits and authentication in force",
+      "Which Databricks service is active or replaced by its backup",
+    ],
+    today: [{ label: "Calls by model and status", view: "observability" }],
+  },
 };
 
 export const ROADMAP_VIEWS = Object.keys(FEATURES) as RoadmapView[];
@@ -179,11 +223,9 @@ export default function ComingSoon({ view, onView }: { view: RoadmapView; onView
           <div className="text-sm">{f.summary}</div>
         </div>
       </div>
-      <div className="grid lg:grid-cols-[minmax(0,1fr)_20rem] gap-4">
-        <div className="space-y-4 min-w-0">
-          <Preview>{f.preview}</Preview>
-        </div>
-        <div className="space-y-4">
+      <div className={f.preview ? "grid lg:grid-cols-[minmax(0,1fr)_20rem] gap-4" : "grid md:grid-cols-2 gap-4 max-w-4xl"}>
+        {f.preview && <div className="space-y-4 min-w-0"><Preview>{f.preview}</Preview></div>}
+        <div className={f.preview ? "space-y-4" : "contents"}>
           <Card className="p-4">
             <div className="text-sm font-medium mb-2">What it will do</div>
             <ul className="space-y-1.5 text-sm">{f.capabilities.map((c) => <li key={c} className="flex gap-2"><Check size={14} className="text-muted shrink-0 mt-0.5" /><span>{c}</span></li>)}</ul>

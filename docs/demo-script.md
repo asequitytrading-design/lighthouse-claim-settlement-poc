@@ -7,7 +7,9 @@ here is synthetic. Timings are from the dry run on Databricks Apps (2026-11-27);
 (Evaluations, Prompt Registry, Playground, Dashboard; reworked 2026-11-29) were timed locally
 against the dev workspace.
 
-Sidebar order: **Playground · Claims Copilot · Prompt Registry · Evaluations · Dashboard**. The
+Left panel (grouped since 2026-12-01): **Workspace** (Home*, Agents*, Claims Copilot, Use cases) ·
+**Build** (Prompt Registry, Playground, Datasets, Evaluations, Review & publish*, Scorer library*) ·
+**Operate** (Models*, AI Gateway*, Observability); * = coming-soon preview. The
 story runs copilot first (what it does), then the governance loop that feeds it: evaluate ->
 review -> approve -> publish -> try the published prompt -> observe.
 
@@ -46,18 +48,18 @@ python scripts/demo_env.py up        # Lakebase on, app on, warm-up (~5 min); pr
 | 9c | (optional, if time) version page → **New version** → change one sentence → *Changes vs v4* (side-by-side) → change note → **Register version** (keep *Run an evaluation next*) → **Run evaluation**: model `claims-alt-qwen-next`, **Quick check**, 2 cases → keep talking; a notice appears when it finishes | "Authoring is the same loop from the app: a new immutable version, evaluated on the golden set; it cannot replace the published one until a reviewer approves it on its own evidence. Every button has a CLI equivalent (Developer CLI page) for CI and notebooks." | register ~3 s; quick check on 2 cases ~1-2 min; avoid `claims-medium` live (several minutes) |
 | 10 | **Playground** (opens on *General (no prompt)*: ask "What is the capital of India?" to show plain model Q&A) → prompt dropdown → *Published prompts*: `claim_settlement_review · v4` (unpublished versions never appear) → model `claims-alt-qwen-next` → case `CSET-STD-001` → Run; then switch the model to `claims-alt-llama` → Run | "The Playground only offers **published** prompts, at their latest published version: no unreviewed text reaches a user. Same prompt, another governed model: the output is checked against the contract every time (JSON, required fields, `benefit_determination = Not determined`)." Show the *Input sent* tab. | ~3-8 s per run; green "contract valid" badge; latency/tokens/cost per run |
 | 10b | (optional) **Claims Copilot** → "Prepare the handoff for claim CSET-LTD-002." | "Publishing switched the copilot too: its handoff tool now drafts with v4." | ~8 s; handoff card shows prompt version 4 |
-| 11 | **Dashboard** → 7 d → click the `claims-alt-qwen-next` bar in *Calls by model and status* → filter Activity = playground → tab *Model drill-down* | "**Observability**: the Lakeview dashboard's datasets and filters in the app. Click any bar or legend entry to filter every chart; the drill-down lists individual calls with status code, latency, tokens and cost, never prompt or response text. The Playground runs we just made are here." Point at the latency percentiles table. | first load ~4 s (warm-up does it), then every window and filter change is instant |
+| 11 | **Observability** → 7 d → click the `claims-alt-qwen-next` bar in *Calls by model and status* → filter Activity = playground → tab *Model drill-down* | "**Observability**: the Lakeview dashboard's datasets and filters in the app. Click any bar or legend entry to filter every chart; the drill-down lists individual calls with status code, latency, tokens and cost, never prompt or response text. The Playground runs we just made are here." Point at the latency percentiles table. | first load ~4 s (warm-up does it), then every window and filter change is instant |
 
 **Use cases 2 and 3.** `claim_evidence_request` already has history (v1 BLOCKED for missing
 evidence, v2 READY, publish it from the UI during rehearsal or live). The live authoring flow,
 from a new dataset row to a published prompt, is `docs/demo-usecase-intake-triage.md`.
 
-**Broader picture (2-3 min, after step 11).** Sidebar → *Roadmap* (each page has a "Coming soon ·
+**Broader picture (2-3 min, after step 11).** The pages marked *soon* in the left panel; the studio is **Use cases → Draft a use case with AI** (each page has a "Coming soon ·
 work in progress" banner and previews stamped "Preview · not live"): **Use case studio** ("describe
 the task, the studio drafts use case, scorers, prompt and golden set in our formats, you review"),
 **Scorer library** ("admins own the common rules every use case inherits, teams add their own"),
 **Agents** ("the copilot you saw becomes one versioned, evaluated agent among many"), **Access &
-roles** ("owners, reviewers, separation of duties, on Unity Catalog grants"), **Environments**
+roles** (under **Admin** in the panel footer; "owners, reviewers, separation of duties, on Unity Catalog grants"), **Environments**
 ("dev → UAT → prod with evidence; UAT and prod hold your data only"). Say plainly what is live
 today (everything before this step) and what is next.
 

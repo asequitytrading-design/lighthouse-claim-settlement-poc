@@ -1,6 +1,6 @@
 import type React from "react";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Check, ChevronDown, ChevronRight, ExternalLink, FlaskConical, GitCompare, Loader2, X } from "lucide-react";
+import { ArrowLeft, Check, Sparkles, ChevronDown, ChevronRight, ExternalLink, FlaskConical, GitCompare, Loader2, X } from "lucide-react";
 import { api, errorText, fmt } from "../api";
 import Page, { Card } from "./Page";
 import { ErrorNotice, Badge, Bar, btn, Empty, JsonView, KeyValues, MultiSelect, Pagination, Tabs, usePageState, usePagination, verdictTone } from "./ui";
@@ -11,45 +11,42 @@ const short = (name?: string) => (name ?? "").split(".").pop() ?? "";
 const ver = (v: any) => (/^\d+$/.test(String(v)) ? `v${v}` : String(v ?? "–"));
 
 // MLflow-style evaluation runs: runs table -> run (overview, evaluation results, review) and compare.
-export default function Evals({ route, onRoute, onReview, onOpenPrompt }: {
+export default function Evals({ route, onRoute, onReview }: {
   route: string[]; onRoute: (parts: string[]) => void; onReview: (promptName: string, version: string, runId: string) => void;
-  onOpenPrompt: (name?: string) => void;
 }) {
   const [first, second] = route;
   if (first === "compare" && second) return <Compare ids={second.split(",")} onBack={() => onRoute([])} onOpen={(id) => onRoute([id])} />;
-  if (first === "usecases" || first === "datasets") return <SectionTabs tab={first} onRoute={onRoute}>
-    {first === "usecases"
-      ? <UseCasesView onOpenPrompt={(n) => onOpenPrompt(n)} onOpenDataset={(s) => onRoute(["datasets", encodeURIComponent(s)])} onNewPrompt={() => onOpenPrompt()} onOpenRun={(id) => onRoute([id])} />
-      : <DatasetsTab spec={second} onRoute={onRoute} />}
-  </SectionTabs>;
   if (first) return <RunView runId={first} onBack={() => onRoute([])} onReview={onReview} />;
-  return <RunsList onOpen={(id) => onRoute([id])} onCompare={(ids) => onRoute(["compare", ids.join(",")])} onRoute={onRoute} />;
+  return <RunsList onOpen={(id) => onRoute([id])} onCompare={(ids) => onRoute(["compare", ids.join(",")])} />;
 }
 
-function SectionNav({ tab, onRoute }: { tab: "runs" | "usecases" | "datasets"; onRoute: (p: string[]) => void }) {
-  return <Tabs value={tab} onChange={(t) => onRoute(t === "runs" ? [] : [t])}
-               tabs={[{ id: "runs", label: "Runs" }, { id: "usecases", label: "Use cases & scoring" }, { id: "datasets", label: "Datasets (golden sets)" }]} />;
-}
-
-function SectionTabs({ tab, onRoute, children }: { tab: "usecases" | "datasets"; onRoute: (p: string[]) => void; children: React.ReactNode }) {
+// Use cases and Datasets are their own pages in the left panel (Track A); old #evals/usecases and
+// #evals/datasets links are redirected by App.
+export function UseCasesPage({ onOpenPrompt, onOpenDataset, onOpenRun, onOpenStudio }: {
+  onOpenPrompt: (name?: string) => void; onOpenDataset: (spec: string) => void; onOpenRun: (id: string) => void; onOpenStudio: () => void;
+}) {
   return (
-    <Page title="Evaluations" subtitle="Runs, the scoring each use case is held to, and the golden sets it is evaluated on.">
-      <SectionNav tab={tab} onRoute={onRoute} />
-      {children}
+    <Page title="Use cases" subtitle="What each use case is evaluated on: its inputs and outputs, hard gates, rubric and judges, and the golden set it is held to."
+          actions={<button onClick={onOpenStudio} className={btn.secondary} title="Use case studio (coming soon)"><Sparkles size={14} /> Draft a use case with AI</button>}>
+      <UseCasesView onOpenPrompt={(n) => onOpenPrompt(n)} onOpenDataset={onOpenDataset} onNewPrompt={() => onOpenPrompt()} onOpenRun={onOpenRun} />
     </Page>
   );
 }
 
-function DatasetsTab({ spec, onRoute }: { spec?: string; onRoute: (p: string[]) => void }) {
+export function DatasetsPage({ spec, onRoute }: { spec?: string; onRoute: (p: string[]) => void }) {
   const { openDialog } = useJobs();
-  return <DatasetView selected={spec ? decodeURIComponent(spec) : undefined} onPick={(n) => onRoute(n ? ["datasets", encodeURIComponent(n)] : ["datasets"])}
-                      onRunEval={async (promptName, dataset) => {
-                        const { versions } = await api.promptVersions(promptName);
-                        openDialog({ promptName, version: versions[0]?.version ?? "1", versions: versions.map((v) => v.version), dataset: dataset || undefined });
-                      }} />;
+  return (
+    <Page title="Datasets" subtitle="Golden sets and other evaluation datasets: records with inputs and reviewed expectations, versioned so every run pins the version it used.">
+      <DatasetView selected={spec ? decodeURIComponent(spec) : undefined} onPick={(n) => onRoute(n ? [encodeURIComponent(n)] : [])}
+                   onRunEval={async (promptName, dataset) => {
+                     const { versions } = await api.promptVersions(promptName);
+                     openDialog({ promptName, version: versions[0]?.version ?? "1", versions: versions.map((v) => v.version), dataset: dataset || undefined });
+                   }} />
+    </Page>
+  );
 }
 
-function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void; onCompare: (ids: string[]) => void; onRoute: (p: string[]) => void }) {
+function RunsList({ onOpen, onCompare }: { onOpen: (id: string) => void; onCompare: (ids: string[]) => void }) {
   const [runs, setRuns] = useState<any[] | null>(null);
   const [total, setTotal] = useState(0);
   const [facets, setFacets] = useState<Record<string, string[]>>({ prompt: [], version: [], model: [], verdict: [] });
@@ -77,7 +74,6 @@ function RunsList({ onOpen, onCompare, onRoute }: { onOpen: (id: string) => void
 
   return (
     <Page title="Evaluations" subtitle="Every lighthouse eval run: hard gates, weighted rubric and LLM judges combined into one review score (Unity Catalog summary, MLflow evidence). A verdict is evidence for a human reviewer, never an approval.">
-      <SectionNav tab="runs" onRoute={onRoute} />
       <ErrorNotice error={error} className="mb-4" />
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <MultiSelect label="Prompt" options={facets.prompt} value={filters.prompt} onChange={(v) => setFilters({ ...filters, prompt: v })} />
