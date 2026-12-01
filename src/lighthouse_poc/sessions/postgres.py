@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
 from ..exceptions import ConfigurationError
-from .store import Message, Session, _now
+from .store import DEFAULT_AGENT, Message, Session, _now
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS chat_session (
@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS chat_message (
     id BIGSERIAL PRIMARY KEY, session_id TEXT NOT NULL REFERENCES chat_session ON DELETE CASCADE,
     role TEXT NOT NULL, content TEXT NOT NULL, meta JSONB, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS chat_message_session ON chat_message(session_id, id);
+ALTER TABLE chat_session ADD COLUMN IF NOT EXISTS agent_id TEXT NOT NULL DEFAULT 'claims_copilot';
+CREATE INDEX IF NOT EXISTS chat_session_agent ON chat_session(agent_id, updated_at);
 """
 
 CACHE_SCHEMA = """
@@ -124,29 +126,31 @@ class PostgresSessionStore:
     def describe(self) -> str:
         return self._connector.describe()
 
-    def create(self, title: str, model: str | None = None) -> Session:
-        session = Session(uuid.uuid4().hex, title[:80] or "New chat", _now(), _now(), model)
+    def create(self, title: str, model: str | None = None, agent_id: str = DEFAULT_AGENT) -> Session:
+        session = Session(uuid.uuid4().hex, title[:80] or "New chat", _now(), _now(), model, agent_id=agent_id)
         with self._connector.connect() as c:
-            c.execute("INSERT INTO chat_session VALUES (%s, %s, %s, %s, %s)",
-                      (session.session_id, session.title, model, session.created_at, session.updated_at))
+            c.execute("INSERT INTO chat_session (session_id, title, model, created_at, updated_at, agent_id) "
+                      "VALUES (%s, %s, %s, %s, %s, %s)",
+                      (session.session_id, session.title, model, session.created_at, session.updated_at, agent_id))
         return session
 
     def get(self, session_id: str) -> Session | None:
         with self._connector.connect() as c:
-            row = c.execute("SELECT session_id, title, model, created_at, updated_at FROM chat_session "
+            row = c.execute("SELECT session_id, title, model, created_at, updated_at, agent_id FROM chat_session "
                             "WHERE session_id = %s", (session_id,)).fetchone()
             if row is None:
                 return None
             messages = c.execute("SELECT role, content, created_at, meta FROM chat_message "
                                  "WHERE session_id = %s ORDER BY id", (session_id,)).fetchall()
         return Session(row[0], row[1], row[3], row[4], row[2],
-                       [Message(m[0], m[1], m[2], m[3] or {}) for m in messages])
+                       [Message(m[0], m[1], m[2], m[3] or {}) for m in messages], row[5])
 
-    def list(self, limit: int = 50) -> list[Session]:
+    def list(self, limit: int = 50, agent_id: str | None = None) -> list[Session]:
+        where, args = ("WHERE agent_id = %s ", (agent_id, limit)) if agent_id else ("", (limit,))
         with self._connector.connect() as c:
-            rows = c.execute("SELECT session_id, title, model, created_at, updated_at FROM chat_session "
-                             "ORDER BY updated_at DESC LIMIT %s", (limit,)).fetchall()
-        return [Session(r[0], r[1], r[3], r[4], r[2]) for r in rows]
+            rows = c.execute("SELECT session_id, title, model, created_at, updated_at, agent_id FROM chat_session "
+                             f"{where}ORDER BY updated_at DESC LIMIT %s", args).fetchall()
+        return [Session(r[0], r[1], r[3], r[4], r[2], agent_id=r[5]) for r in rows]
 
     def append(self, session_id: str, message: Message) -> None:
         with self._connector.connect() as c:

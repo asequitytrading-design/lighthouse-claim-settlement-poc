@@ -8,7 +8,8 @@ export type Model = {
 
 /** A failed request as people should see it: the server's catalogued notice (api/errors.py), or a
  *  client-side one when the server could not be reached or answered without one. */
-export type Notice = { code: string; title: string; message: string; action: string; retryable: boolean; reference?: string; status?: number };
+export type Notice = { code: string; title: string; message: string; action: string; retryable: boolean; reference?: string; status?: number;
+  severity?: "info" };   // info: an expected limit of this environment, nothing failed
 
 export class ApiError extends Error {
   constructor(public status: number, public notice: Notice | null, public detail: string) {
@@ -61,8 +62,8 @@ export const api = {
   health: () => json<Record<string, string>>("/api/health"),
   warmup: () => json<{ steps: Record<string, { status: string; ms: number; detail: any }>; ready: boolean }>("/api/warmup", { method: "POST" }),
   models: () => json<{ models: Model[] }>("/api/models").then((r) => r.models),
-  sessions: () => json<{ sessions: { session_id: string; title: string; updated_at: string }[] }>("/api/sessions").then((r) => r.sessions),
-  session: (id: string) => json<{ session_id: string; title: string; messages: { role: string; content: string; meta: any }[] }>(`/api/sessions/${id}`),
+  sessions: (agent?: string) => json<{ sessions: SessionSummary[] }>(`/api/sessions${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`).then((r) => r.sessions),
+  session: (id: string) => json<{ session_id: string; title: string; agent_id: string; messages: { role: string; content: string; meta: any }[] }>(`/api/sessions/${id}`),
   deleteSession: (id: string) => json(`/api/sessions/${id}`, { method: "DELETE" }),
   playground: (models: string[], prompt: string, system?: string) =>
     json<{ results: any[] }>("/api/playground", { method: "POST", body: JSON.stringify({ models, prompt, system: system || null }) }).then((r) => r.results),
@@ -94,7 +95,7 @@ export const api = {
   prompts: () => json<{ prompts: PromptSummary[] }>("/api/prompts").then((r) => r.prompts),
   reviewQueue: () => json<ReviewQueue>("/api/review/queue"),
   recentTraces: (refresh = false) => json<RecentTraces>(`/api/traces/recent${refresh ? "?refresh=true" : ""}`),
-  agents: () => json<{ agents: AgentInfo[] }>("/api/agents").then((r) => r.agents),
+  agents: () => json<{ agents: AgentInfo[]; registry: AgentRegistryStatus }>("/api/agents"),
   platformModels: () => json<{ models: ModelInfo[] }>("/api/platform/models").then((r) => r.models),
   gateway: () => json<GatewayInfo>("/api/platform/gateway"),
   doctor: () => json<DoctorResult>("/api/platform/doctor"),
@@ -154,10 +155,15 @@ export type ReviewQueue = { pending: QueueEntry[]; approved: QueueEntry[]; decid
 export type TraceSummary = { trace_id: string; name: string | null; case_id: string | null; prompt_version: string | null; model: string | null; run_id: string | null; experiment_id: string | null;
   state: string; latency_ms: number | null; time_ms: number | null; assessments: number; assessments_failed: number; mlflow_url: string | null };
 export type RecentTraces = { status: "ok" | "skipped"; detail?: string; traces: TraceSummary[]; window: number; experiments?: string[] };
-export type AgentTool = { name: string; label: string; purpose: string; backend: string; enabled: boolean; note: string | null };
-export type AgentInfo = { id: string; name: string; status: string; summary: string; default_model: string; default_model_routed: boolean; prompt_name: string;
-  published_version: string | null; prompt_error: string | null; tool_provider: string; tools: AgentTool[]; guardrails: string[];
-  settings: Record<string, string> };
+export type SessionSummary = { session_id: string; title: string; updated_at: string; model?: string | null; agent_id?: string };
+export type AgentTool = { name: string; label: string; purpose: string; backend: string; backend_kind: string; requires: string;
+  enabled: boolean; note: string | null };
+export type AgentInfo = { id: string; name: string; status: string; summary: string; agent_type: string; use_case_id: string | null;
+  owner_team: string | null; risk_tier: string | null; is_default: boolean; runnable: boolean; interface: string; version: number | null;
+  default_model: string; model_source: string; default_model_routed: boolean; judge_model: string | null; eval_spec: string | null;
+  prompt_name: string | null; prompt_alias: string | null; published_version: string | null; prompt_error: string | null;
+  tool_provider: string; tools: AgentTool[]; guardrails: string[]; settings: Record<string, string> };
+export type AgentRegistryStatus = { source: "registry" | "built-in"; detail: string | null };
 export type ModelInfo = { key: string; task: string; roles: string[]; status: string; family: string | null; provider: string | null;
   catalog_service: string | null; embedding_dimensions: number | null; verified: string | null; notes: string | null; routed: boolean; via_gateway: boolean;
   route: string | null; upstream_model: string | null; input_usd_per_1m: number | null; output_usd_per_1m: number | null;
@@ -192,13 +198,13 @@ export type EvalOptions = {
   prompt_name: string; profile: string; default_model: string; judge_model: string; models: Model[]; datasets: DatasetInfo[];
   spec: { name: string; available: boolean; reason?: string; dataset?: string; dataset_version?: string; cases?: number | null;
           hard_gates?: string[]; rubric?: string[]; judges?: string[]; pass_threshold?: number; scorer_version?: string;
-          golden?: { name: string; exists: boolean; adopted: boolean; version?: string | null; records?: number | null } };
+          golden?: { available?: boolean; name: string | null; exists: boolean; adopted: boolean; version?: string | null; records?: number | null } };
 };
 export type DevPrompt = { name: string; short_name: string; version: string; status: string; commit_message: string | null; variables: string[]; latest: boolean };
 export type UseCase = {
   name: string; adapter: string; prompt_name: string; scorer_version: string; source: string; error?: string;
   prompt: { registered: boolean; versions: number; published_version: string | null };
-  golden?: { name: string; exists: boolean; adopted: boolean; version?: string | null; records?: number | null };
+  golden?: { available?: boolean; name: string | null; exists: boolean; adopted: boolean; version?: string | null; records?: number | null };
   latest_version?: string | null;
   latest_run?: { prompt_version: string; run_id: string; verdict: string; combined_score: number | null; cases: number; model_key: string; dataset_name: string; finished_at: string } | null;
   dataset: { label: string; version: string; cases: number; source: string; input_variables: string[]; expectation_keys: string[] };
@@ -222,7 +228,7 @@ export function errorText(e: any): string {
   return typeof n === "string" ? n : `${n.title}. ${n.message} ${n.action}`.trim();
 }
 
-export async function streamChat(body: { message: string; model?: string; session_id?: string | null },
+export async function streamChat(body: { message: string; model?: string; session_id?: string | null; agent_id?: string },
                                  onEvent: (e: AgentEvent) => void, signal?: AbortSignal) {
   const response = await fetch("/api/chat", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,

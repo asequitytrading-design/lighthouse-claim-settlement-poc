@@ -66,6 +66,9 @@ CORE_TABLES = (
     SeedTable("eval_case_result", ("run_id", "case_id", "criterion")),
     SeedTable("eval_dataset_change", ("change_id",)),
     SeedTable("eval_dataset_snapshot", ("dataset_name", "dataset_version", "record_key")),
+    SeedTable("agent", ("agent_id",)),                                   # Agent Registry (0009, ADR-026)
+    SeedTable("agent_version", ("agent_id", "version")),
+    SeedTable("agent_tool", ("agent_id", "version", "tool_name")),
 )
 USAGE_TABLES = (
     SeedTable("model_invocation", ("event_id",), ("event_date",)),

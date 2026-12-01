@@ -1,11 +1,12 @@
-import { BarChart3, BookMarked, Bot, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, MessageSquare, Moon, Network, PanelLeftClose, PanelLeftOpen, ShieldCheck, Settings, Sparkles, Stethoscope, Sun, SquareTerminal, Trash2, Wand2 } from "lucide-react";
+import { BarChart3, BookMarked, Bot, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, PanelLeftClose, PanelLeftOpen, ShieldCheck, Settings, Sparkles, Stethoscope, Sun, SquareTerminal, Wand2 } from "lucide-react";
 import { useState } from "react";
 
 // Left panel (docs/spec-workspace-v2.md, Track A): Workspace / Build / Operate, a footer with the
-// Admin group (Access & roles, Environments, Developer guide, Doctor). "soon" pages
-// are roadmap previews (ComingSoon).
+// Admin group (Access & roles, Environments, Developer guide, Doctor). "soon" pages are roadmap
+// previews (ComingSoon). Agents are not listed one by one: the Agents page is the way into every
+// registered agent (ADR-026), and each agent's conversations are listed next to its chat.
 export type View =
-  | "home" | "doctor" | "agents" | "chat" | "usecases"
+  | "home" | "doctor" | "agents" | "usecases"
   | "registry" | "playground" | "datasets" | "evals" | "review" | "scorers"
   | "models" | "gateway" | "observability"
   | "cli" | "access" | "environments" | "studio";
@@ -15,7 +16,6 @@ export const GROUPS: { label: string; items: Item[] }[] = [
   { label: "Workspace", items: [
     { id: "home", label: "Home", icon: Home },
     { id: "agents", label: "Agents", icon: Bot },
-    { id: "chat", label: "Claims Copilot", icon: MessageSquare },   // opens a new conversation; past ones are listed below
     { id: "usecases", label: "Use cases", icon: Layers },
   ] },
   { label: "Build", items: [
@@ -42,8 +42,6 @@ export const ALL_ITEMS: Item[] = [...GROUPS.flatMap((g) => g.items), ...ADMIN];
 
 type Props = {
   view: View; onView: (v: View) => void;
-  sessions: { session_id: string; title: string }[]; activeSession: string | null;
-  onSelect: (id: string) => void; onNew: () => void; onDelete: (id: string) => void;
   theme: "light" | "dark"; onTheme: () => void; health: Record<string, string> | null;
   collapsed: boolean; onCollapse: () => void; runningEvals: number;
 };
@@ -59,7 +57,7 @@ export default function Sidebar(p: Props) {
   const healthTitle = p.health ? JSON.stringify(p.health, null, 1) : "checking";
   const [adminOpen, setAdminOpen] = useState<boolean>(() => loadAdminOpen() || ADMIN.some((a) => a.id === p.view));
   const toggleAdmin = () => setAdminOpen((o) => { try { localStorage.setItem("lh-admin-open", o ? "0" : "1"); } catch { /* ignore */ } return !o; });
-  const open = (id: View) => (id === "chat" ? p.onNew() : p.onView(id));
+  const open = (id: View) => p.onView(id);
   const running = (id: View) => id === "evals" && p.runningEvals > 0;
   const active = (id: View) => p.view === id || (id === "usecases" && p.view === "studio");   // the studio is an action on Use cases
 
@@ -102,22 +100,6 @@ export default function Sidebar(p: Props) {
     </button>
   );
 
-  const conversations = (
-    <div className="ml-6 pl-2 border-l border-line">
-      {p.sessions.length === 0 && <div className="px-2 py-1 text-xs text-muted">No conversations yet</div>}
-      {p.sessions.map((s) => (
-        <div key={s.session_id}
-             className={`group flex items-center rounded-lg ${p.activeSession === s.session_id && p.view === "chat" ? "bg-sunken" : "hover:bg-sunken"}`}>
-          <button onClick={() => p.onSelect(s.session_id)} title={s.title} className="flex-1 min-w-0 text-left px-2 py-1 text-xs truncate">
-            {s.title}
-          </button>
-          <button onClick={() => p.onDelete(s.session_id)} title="Delete"
-                  className="opacity-0 group-hover:opacity-100 p-1 text-muted hover:text-bad"><Trash2 size={12} /></button>
-        </div>
-      ))}
-    </div>
-  );
-
   return (
     <aside className="w-64 shrink-0 border-r border-line bg-panel flex flex-col transition-all">
       <div className="px-4 pt-4 pb-2 flex items-center gap-2">
@@ -134,12 +116,7 @@ export default function Sidebar(p: Props) {
             <div key={g.label} className="mt-2">
               <div className="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">{g.label}</div>
               <div className="space-y-0.5">
-                {g.items.map((it) => (
-                  <div key={it.id}>
-                    {navButton(it)}
-                    {it.id === "chat" && conversations}
-                  </div>
-                ))}
+                {g.items.map(navButton)}
               </div>
             </div>
           ))}

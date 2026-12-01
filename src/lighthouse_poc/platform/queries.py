@@ -152,6 +152,24 @@ class PlatformQueries:
         return (f"SELECT model_key, effective_from, effective_to, currency, input_usd_per_1m_tokens, "
                 f"output_usd_per_1m_tokens, price_source FROM {self.mkt}.v_model_price ORDER BY model_key, effective_from")
 
+    # ------------------------------------------------------------ agent registry (revision 0009, ADR-026)
+    def agents(self) -> str:
+        return (f"SELECT agent_id, display_name, description, agent_type, use_case_id, owner_team, risk_tier, status, "
+                f"current_version, is_default, runtime, interface, created_by, created_at, updated_at "
+                f"FROM {self.mkt}.agent ORDER BY agent_id")
+
+    def agent_versions(self) -> str:
+        """The current version of every agent (older versions stay in the table as history)."""
+        return (f"SELECT v.agent_id, v.version, v.prompt_name, v.prompt_alias, v.model_key, v.judge_model_key, "
+                f"v.eval_spec, v.guardrails_json, v.status, v.release_decision_id, v.notes "
+                f"FROM {self.mkt}.agent_version v JOIN {self.mkt}.agent a "
+                f"ON a.agent_id = v.agent_id AND a.current_version = v.version")
+
+    def agent_tools(self) -> str:
+        return (f"SELECT t.agent_id, t.version, t.tool_name, t.label, t.purpose, t.backend_kind, t.required_feature, "
+                f"t.position FROM {self.mkt}.agent_tool t JOIN {self.mkt}.agent a "
+                f"ON a.agent_id = t.agent_id AND a.current_version = t.version ORDER BY t.agent_id, t.position")
+
     # ------------------------------------------------------------ datasets (change log)
     def dataset_version_for_digest(self, dataset: str, digest: str) -> str:
         return (f"SELECT dataset_version FROM {self.mkt}.eval_dataset_change "
