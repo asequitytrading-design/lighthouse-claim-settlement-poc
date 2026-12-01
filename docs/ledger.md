@@ -28,7 +28,9 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-2 | Team workflow rules (CLAUDE.md), this board, client zip clean-up rules | Lead | in review #24 | `docs/ledger-track-a-release` | 2026-12-01 | |
 | X-3 | Linters: ruff (Python) and ESLint/Prettier (TypeScript), config + CI check; one formatting pull request of its own | – (to be picked up) | open | – | 2026-12-01 | Reformats many files: merge when few branches are open; rebase others after |
 | X-4 | Models page: *Upgrade readiness* tab (model retirement / upgrade use case from the 11-24 mock), planned preview with sample data | Lead | done #27 | – | 2026-12-01 | UI only, no backend; banner "Planned · coming soon"; sample data |
-| X-5 | Agent Registry: data model (registry tables, Claims Copilot as the default entry), Agents page as the way into agents, chat per agent with its conversations in a sub-panel, Claims Copilot off the left panel, architecture ER update | Lead | in review #29 | `feat/x5-agent-registry` | 2026-12-01 | ADR-026 and revision 0009 used; local Postgres at 0009; Databricks not migrated |
+| X-5 | Agent Registry: data model (registry tables, Claims Copilot as the default entry), Agents page as the way into agents, chat per agent with its conversations in a sub-panel, Claims Copilot off the left panel, architecture ER update | Lead | done #29 | – | 2026-12-01 | ADR-026 and revision 0009 used; local Postgres at 0009; Databricks not migrated |
+| X-6 | Use cases and Datasets pages fail on local profiles (datasets need a Unity Catalog prompt name): list use cases without datasets, catalogued notice instead of raw text | Lead | claimed | `fix/x6-datasets-local-profile` | 2026-12-01 | Stopgap; real fix is B6 (own DatasetStore, SDE3) |
+| X-7 | Left panel: Doctor nested under Access & roles (Admin group) | Lead | claimed | `feat/x7-doctor-under-access` | 2026-12-01 | Doctor page itself is C2 (SDE3); only its place in the panel changes |
 
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
