@@ -27,6 +27,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-1 | Workflow, use cases and visuals, local data | Lead | claimed | – | 2026-12-01 | Local only; Databricks on hold |
 | X-2 | Team workflow rules (CLAUDE.md), this board, client zip clean-up rules | Lead | in review #24 | `docs/ledger-track-a-release` | 2026-12-01 | |
 | X-3 | Linters: ruff (Python) and ESLint/Prettier (TypeScript), config + CI check; one formatting pull request of its own | – (to be picked up) | open | – | 2026-12-01 | Reformats many files: merge when few branches are open; rebase others after |
+| X-4 | Models page: *Upgrade readiness* tab (model retirement / upgrade use case from the 11-24 mock), planned preview with sample data | Lead | claimed | `feat/x4-model-upgrade-readiness` | 2026-12-01 | UI only, no backend; banner "Planned · coming soon" |
 
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
