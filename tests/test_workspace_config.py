@@ -124,3 +124,22 @@ def test_model_catalog_uses_workspace_route_override(tmp_path):
 def test_default_model_catalog_is_unchanged_by_placeholders():
     entries = {e.key: e for e in load_model_catalog()}
     assert entries["claims-small"].model_service == "system.ai.gpt-oss-20b"
+
+
+# ---------------------------------------------------------------- bundle variables
+from lighthouse_poc.platform.workspace_config import bundle_variables             # noqa: E402
+
+ROUTES = VALID.replace("  claims-small: route-small\n", "  claims-small: system.ai.s\n  claims-medium: system.ai.m\n"
+                       "  claims-judge: system.ai.j\n")
+
+
+def test_bundle_variables_maps_model_routes_and_lakebase(tmp_path):
+    config = load_workspace_config(_write(tmp_path, ROUTES))
+    assert bundle_variables(config, "main", "wh1") == {
+        "catalog": "main", "warehouse_id": "wh1", "lakebase_instance": "my-project",
+        "small_model_service": "system.ai.s", "medium_model_service": "system.ai.m",
+        "judge_model_service": "system.ai.j"}
+
+
+def test_bundle_variables_omit_placeholders_and_empty_warehouse():
+    assert bundle_variables(load_workspace_config(), "main", "") == {"catalog": "main"}

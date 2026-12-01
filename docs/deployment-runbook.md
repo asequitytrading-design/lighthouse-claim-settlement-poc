@@ -223,10 +223,14 @@ No Lakebase in the workspace: see Troubleshooting ("Lakebase not available").
 
 ### A8. Bundle variables and deploy (step 4)
 
+Fill `config/workspace.yaml` first (host, app, Lakebase, experiment, secret scope and key, model
+routes: the only file with per-workspace values, ADR-025), then generate the bundle variables from it:
+
 ```powershell
-New-Item -ItemType Directory -Force .databricks\bundle\dev | Out-Null
-@{ genie_space_id = "<genie-space-id>"; warehouse_id = $WAREHOUSE; catalog = $CATALOG } |
-  ConvertTo-Json | Set-Content .databricks\bundle\dev\variable-overrides.json
+lighthouse platform workspace bundle-vars --catalog $CATALOG --warehouse $WAREHOUSE
+# writes .databricks\bundle\dev\variable-overrides.json (catalog, warehouse_id, lakebase_instance, model services)
+# add the Genie space once it exists:
+#   edit the JSON and add  "genie_space_id": "<genie-space-id>"
 
 databricks bundle validate -t dev
 databricks bundle deploy   -t dev

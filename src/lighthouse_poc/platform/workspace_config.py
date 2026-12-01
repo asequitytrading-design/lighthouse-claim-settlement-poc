@@ -61,6 +61,29 @@ def filled_model_routes(config: WorkspaceConfig) -> dict[str, str]:
     return {k: v for k, v in config.model_routes.items() if not config.is_placeholder(v)}
 
 
+# logical model -> `databricks.yml` variable that carries its route
+BUNDLE_MODEL_VARIABLES = {"claims-small": "small_model_service", "claims-medium": "medium_model_service",
+                          "claims-judge": "judge_model_service"}
+
+
+def bundle_variables(config: WorkspaceConfig, catalog: str, warehouse_id: str = "") -> dict[str, str]:
+    """Values for ``.databricks/bundle/<target>/variable-overrides.json``.
+
+    A DAB cannot read arbitrary YAML, so the workspace file is turned into the bundle's variables
+    here. Placeholders and empty values are left out so the bundle keeps its default for them.
+    """
+    variables = {"catalog": catalog}
+    if warehouse_id:
+        variables["warehouse_id"] = warehouse_id
+    if not config.is_placeholder(config.lakebase_project):
+        variables["lakebase_instance"] = config.lakebase_project
+    routes = filled_model_routes(config)
+    for logical, variable in BUNDLE_MODEL_VARIABLES.items():
+        if logical in routes:
+            variables[variable] = routes[logical]
+    return variables
+
+
 def load_optional_workspace_config(path: Path | None = None) -> WorkspaceConfig | None:
     """The workspace file, or None when it does not exist (e.g. an installed wheel).
 

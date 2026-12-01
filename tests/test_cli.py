@@ -218,3 +218,24 @@ def test_try_unknown_case_lists_available(tmp_path, capsys):
 def test_cases_lists_golden_ids():
     code, out = run(["cases"])
     assert code == 0 and len(out.splitlines()) == 6 and out.startswith("CSET-")
+
+
+# ---------------------------------------------------------------- workspace bundle variables
+def test_bundle_vars_cli_writes_json(tmp_path):
+    workspace = tmp_path / "workspace.yaml"
+    workspace.write_text(
+        "host: https://example.invalid\napp_name: a\nlakebase: {project: proj, branch: b, database: d}\n"
+        "experiment: /Shared/e\nsecrets: {scope: s, key: k}\ngateway: {base_url: https://g.invalid}\n"
+        "model_routes: {claims-small: system.ai.s}\nservices: {vector_index: vector_search}\n", encoding="utf-8")
+    target = tmp_path / "out" / "variable-overrides.json"
+    code, _ = run(["platform", "workspace", "bundle-vars", "--catalog", "main", "--warehouse", "wh1",
+                   "--workspace-file", str(workspace), "--out", str(target)])
+    assert code == 0
+    assert json.loads(target.read_text(encoding="utf-8")) == {
+        "catalog": "main", "warehouse_id": "wh1", "lakebase_instance": "proj",
+        "small_model_service": "system.ai.s"}
+
+
+def test_bundle_vars_cli_without_catalog_is_a_configuration_error(tmp_path):
+    code, _ = run(["platform", "workspace", "bundle-vars", "--out", str(tmp_path / "v.json")])
+    assert code == 2 and not (tmp_path / "v.json").exists()

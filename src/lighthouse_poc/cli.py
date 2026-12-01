@@ -34,7 +34,7 @@ from typing import Callable, TextIO
 
 from . import __version__
 from .config import Profile, apply_env_overrides, load_dotenv, require
-from .exceptions import LighthouseError
+from .exceptions import ConfigurationError, LighthouseError
 from .approval import TAG
 from .prompts import REF_HELP, PromptResolver, ResolvedPrompt
 
@@ -682,6 +682,21 @@ def cmd_platform_access_check(ctx: Context, args) -> int:
     return 0 if ok else 1
 
 
+def cmd_platform_workspace(ctx: Context, args) -> int:
+    """``platform workspace bundle-vars``: config/workspace.yaml -> the bundle's variable overrides."""
+    from .platform.workspace_config import bundle_variables, load_workspace_config
+    catalog = args.catalog or (ctx.profile.platform.catalog if ctx.profile.platform else None)
+    if not catalog:
+        raise ConfigurationError("bundle-vars needs --catalog (an existing catalog) or a profile with platform.catalog")
+    warehouse = args.warehouse or (ctx.profile.platform.warehouse_id if ctx.profile.platform else None) or ""
+    variables = bundle_variables(load_workspace_config(args.workspace_file), catalog, warehouse)
+    target = Path(args.out)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(variables, indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {target} ({', '.join(sorted(variables))})", file=ctx.out)
+    return 0
+
+
 def cmd_platform_seed(ctx: Context, args) -> int:
     from .platform.dialect import dialect_for
     from .platform.seed_pack import MlflowWorkspace, SeedExporter, SeedImporter, SeedPack
@@ -876,6 +891,15 @@ def build_parser() -> argparse.ArgumentParser:
     access.add_argument("--app-name", default="lighthouse-demo-dev", help="Databricks App name")
     access.add_argument("--prompt-schema", help="Prompt registry schema (default: <prefix>lighthouse)")
     access.set_defaults(handler=cmd_platform_access_check)
+    workspace = platform_commands.add_parser(
+        "workspace", help="Per-workspace values (config/workspace.yaml, ADR-025)")
+    workspace_commands = workspace.add_subparsers(dest="workspace_command", required=True, metavar="action")
+    bundle_vars = workspace_commands.add_parser(
+        "bundle-vars", help="Write the bundle's variable-overrides.json from config/workspace.yaml")
+    bundle_vars.add_argument("--workspace-file", help="Workspace file (default: config/workspace.yaml)")
+    bundle_vars.add_argument("--out", default=str(Path(".databricks") / "bundle" / "dev" / "variable-overrides.json"),
+                             help="Output file (default: .databricks/bundle/dev/variable-overrides.json)")
+    bundle_vars.set_defaults(handler=cmd_platform_workspace)
     seed = platform_commands.add_parser("seed", help="Demo state of one environment -> files -> another environment")
     seed_commands = seed.add_subparsers(dest="seed_command", required=True, metavar="action")
     seed_actions = [seed_commands.add_parser("export", help="Read prompts, datasets, evaluations, decisions and "
@@ -891,7 +915,7 @@ def build_parser() -> argparse.ArgumentParser:
         sub.set_defaults(handler=cmd_platform_seed)
     seed_actions[1].add_argument("--experiment", help="MLflow experiment for datasets and runs (default: profile)")
     for sub in (*db_actions.values(), *model_actions, usage_sync, verify, genie_ensure, app_grants, access,
-                *seed_actions):
+                bundle_vars, *seed_actions):
         _common(sub, suppress=True)
         sub.add_argument("--catalog", help="Override platform.catalog")
         sub.add_argument("--prefix", help="Override platform.schema_prefix (e.g. dev_<user>_)")
