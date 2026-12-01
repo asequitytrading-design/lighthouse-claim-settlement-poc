@@ -59,19 +59,29 @@ class AccessChecker:
         self.lakebase_project, self.experiment = lakebase_project, experiment
         self.user = ""
 
+    # The checks, in the order ``run`` performs them. ``identity`` first: it sets ``self.user``, which
+    # the catalog and schema checks need. Notebook 07 runs them one per cell with ``run_only``.
+    CHECKS = ("identity", "catalog", "schemas", "warehouse", "models_access", "vector_search", "genie",
+              "managed_mcp", "apps", "lakebase", "experiments")
+
     def run(self) -> list[AccessResult]:
-        results: list[AccessResult] = []
-        for check in (self.identity, self.catalog, self.schemas, self.warehouse, self.models_access,
-                      self.vector_search, self.genie, self.managed_mcp, self.apps, self.lakebase,
-                      self.experiments):
-            try:
-                results += check()
-            except Exception as exc:                     # a check that breaks never hides the others
-                self.logger.warning("access_check_error", extra={"check": check.__name__,
-                                                                 "error_type": type(exc).__name__})
-                results.append(AccessResult(check.__name__, UNKNOWN, f"check failed ({type(exc).__name__})"))
+        results = self.run_only(*self.CHECKS)
         missing = sum(1 for r in results if r.status == MISSING)
         self.logger.info("access_check_completed", extra={"kpi_name": "access_check_missing", "kpi_value": missing})
+        return results
+
+    def run_only(self, *names: str) -> list[AccessResult]:
+        """Run the named checks (see ``CHECKS``) in the order given; a check that breaks becomes UNKNOWN."""
+        unknown = [n for n in names if n not in self.CHECKS]
+        if unknown:
+            raise ValueError(f"Unknown access check(s) {unknown}; choose from {list(self.CHECKS)}")
+        results: list[AccessResult] = []
+        for name in names:
+            try:
+                results += getattr(self, name)()
+            except Exception as exc:                     # a check that breaks never hides the others
+                self.logger.warning("access_check_error", extra={"check": name, "error_type": type(exc).__name__})
+                results.append(AccessResult(name, UNKNOWN, f"check failed ({type(exc).__name__})"))
         return results
 
     # ---------------------------------------------------------------- checks

@@ -55,3 +55,25 @@ def test_failing_check_is_unknown_and_others_run():
     assert len(results) >= 11                                   # every check reported, none crashed
     assert any(r.status == UNKNOWN for r in results)
     assert USER not in " ".join(r.detail for r in results)       # full address never in details
+
+
+def test_run_only_runs_just_the_named_checks():
+    client = SimpleNamespace(current_user=SimpleNamespace(me=lambda: SimpleNamespace(user_name=USER)))
+    checker = AccessChecker(client, PlatformNames("workspace"), LOGGER, "lighthouse")
+    results = checker.run_only("identity")
+    assert [(r.area, r.status) for r in results] == [("identity", OK)]
+    assert checker.user == USER                                   # later checks (catalog, schemas) use it
+
+
+def test_run_only_isolates_a_failing_check_and_rejects_unknown_names():
+    import pytest
+    checker = AccessChecker(SimpleNamespace(), PlatformNames("workspace"), LOGGER, "lighthouse")
+    (result,) = checker.run_only("genie")
+    assert result.status == MISSING or result.status == UNKNOWN   # reported, not raised
+    with pytest.raises(ValueError, match="nope"):
+        checker.run_only("nope")
+
+
+def test_check_names_are_the_documented_areas():
+    assert AccessChecker.CHECKS == ("identity", "catalog", "schemas", "warehouse", "models_access",
+                                    "vector_search", "genie", "managed_mcp", "apps", "lakebase", "experiments")

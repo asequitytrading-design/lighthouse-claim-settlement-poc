@@ -116,3 +116,50 @@ def test_single_lakebase_project_is_suggested_when_the_file_has_a_placeholder(tm
     workspace = write_workspace(tmp_path, **{"my-project": "<lakebase-project>"})
     result = _runner(tmp_path, FakeWorkspaceProbe(projects=("found-project",)), workspace).run()
     assert result.found["lakebase_project"] == "found-project"
+
+
+# ---------------------------------------------------------------- steps (used cell by cell in notebook 07)
+from lighthouse_poc.platform.doctor.checks import default_checks                  # noqa: E402
+
+
+class SubsetAccess(FakeAccess):
+    def __init__(self):
+        self.asked = []
+
+    def run_only(self, *names):
+        self.asked.append(names)
+        return [AccessResult(name, A_OK, "ok") for name in names]
+
+
+def test_steps_give_the_same_findings_as_run(tmp_path):
+    runner = _runner(tmp_path, access=FakeAccess())
+    whole = runner.run()
+    config, findings = runner.load_config()
+    found = {}
+    for check in runner.checks:
+        findings += runner.run_check(check, config, found)
+    access_findings, user = runner.run_access()
+    findings += access_findings + runner.scan_code()
+    assert sorted((f.item, f.status) for f in findings) == sorted((f.item, f.status) for f in whole.findings)
+    assert found == whole.found and user == whole.user == "name@corp.com"
+
+
+def test_run_access_with_names_asks_only_for_those(tmp_path):
+    access = SubsetAccess()
+    findings, _ = _runner(tmp_path, access=access).run_access("identity", "catalog")
+    assert access.asked == [("identity", "catalog")] and [f.item for f in findings] == ["identity", "catalog"]
+
+
+def test_run_check_turns_a_broken_check_into_a_finding(tmp_path):
+    runner = _runner(tmp_path, FakeWorkspaceProbe(errors={"app_exists": RuntimeError("boom")}))
+    config, _ = runner.load_config()
+    app = next(c for c in default_checks() if c.item == "databricks app")
+    (finding,) = runner.run_check(app, config, {})
+    assert finding.status == UNKNOWN and "RuntimeError" in finding.found_in_workspace
+
+
+def test_load_config_reports_a_missing_file_as_one_finding(tmp_path):
+    runner = DoctorRunner(lambda: load_workspace_config(tmp_path / "absent.yaml"), FakeWorkspaceProbe(), None,
+                          CodeScanner(tmp_path), LOGGER)
+    config, findings = runner.load_config()
+    assert config is None and [f.item for f in findings] == ["workspace config"] and findings[0].status == MISSING
