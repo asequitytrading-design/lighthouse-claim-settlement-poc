@@ -70,6 +70,10 @@ ol.steps li.now::marker{color:var(--accent)}
 .pill.planned{color:var(--plan);border-color:color-mix(in srgb,var(--plan) 45%,transparent)}
 .pill.optional{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
 .detail ul{margin:4px 0;padding-left:18px;font-size:12.5px}
+.detail h5{margin:10px 0 2px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.detail .need{border-left:3px solid var(--kong-2);padding-left:8px}
+.acct rect{fill:none;stroke:var(--kong-2);stroke-width:1.6;stroke-dasharray:7 5}
+.acct .acct-l{font-size:11px;font-weight:700;fill:var(--kong-2)}
 .detail p{margin:4px 0;font-size:12.8px}
 .gwbox{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px;font-size:12.5px;background:var(--soft)}
 .gwbox h4{margin:0 0 4px;font-size:13px}
@@ -147,14 +151,14 @@ svg .muted{fill:var(--muted)}
 <main>
 <!-- ============================================================ ARCHITECTURE -->
 <section class="tab active" id="tab-arch">
-  <p class="intro">What the client sees: <b>Playground</b>, <b>Prompt Registry</b>, <b>Evaluations</b>, <b>Dashboard</b> and the <b>Claims Copilot</b> agent, served as a Databricks App on the Databricks Data Intelligence Platform. Every model call goes through an <b>AI gateway</b>: the POC runs on <b>Unity AI Gateway</b>; the client has selected <b>Kong AI Gateway</b> (not yet provisioned). Both expose the same OpenAI-compatible contract, so switching is a configuration change. Choose a scenario and press <b>Play</b>; click any component for what it does.</p>
+  <p class="intro">An enterprise agent platform with <b>Kong AI Gateway</b> as the one control point for every model call, and <b>Databricks as the engine</b> (Delta Lake, Unity Catalog, MLflow, Vector Search, SQL) rather than the place agents live. Agents are registered in the <b>Agent Registry</b> and opened from the Agents page; the Claims Copilot is the reference agent. Toggle <b>POC / Production</b> to see the account boundaries, choose a scenario and press <b>Play</b>; click any block for its description, rationale, benefits and the client need it answers.</p>
   <div class="layout">
-    <div class="card canvas"><svg id="arch" viewBox="0 0 1400 776" role="img" aria-label="Solution architecture diagram"></svg></div>
+    <div class="card canvas"><svg id="arch" viewBox="0 0 1400 890" role="img" aria-label="Solution architecture diagram"></svg></div>
     <aside class="card side">
       <div class="controls">
-        <span class="seg" role="group" aria-label="AI gateway">
-          <button class="unity" data-gw="unity" aria-pressed="true">Unity AI Gateway · POC</button>
-          <button data-gw="kong" aria-pressed="false">Kong · client target</button>
+        <span class="seg" role="group" aria-label="Deployment">
+          <button data-gw="poc" aria-pressed="true">POC · one AWS account</button>
+          <button data-gw="prod" aria-pressed="false">Production · separate accounts</button>
         </span>
       </div>
       <div class="k">Scenarios</div>
@@ -331,96 +335,222 @@ class Player {
 }
 
 /* ================================================================== ARCHITECTURE */
-const GW = { mode: "unity" };
 const archSvg = $("#arch");
 const ZONES = [
   { x: 8, y: 52, w: 156, h: 574, label: "Users", fill: "var(--zone-users)" },
-  { x: 176, y: 52, w: 282, h: 574, label: "Databricks Apps · Lighthouse", fill: "var(--zone-app)" },
-  { x: 470, y: 52, w: 188, h: 574, label: "AI gateway", fill: "var(--zone-gw)" },
-  { x: 670, y: 52, w: 182, h: 574, label: "Model serving", fill: "var(--zone-models)" },
+  { x: 176, y: 52, w: 282, h: 574, label: "App · Databricks Apps (POC)", fill: "var(--zone-app)" },
+  { x: 470, y: 52, w: 188, h: 574, label: "Kong · AWS ECS", fill: "var(--zone-gw)" },
+  { x: 670, y: 52, w: 182, h: 574, label: "Model providers", fill: "var(--zone-models)" },
   { x: 864, y: 52, w: 528, h: 574, label: "Databricks Data Intelligence Platform", fill: "var(--zone-plat)" },
-  { x: 8, y: 640, w: 1384, h: 126, label: "Roadmap (planned) · beyond the POC", fill: "var(--zone-plan)" },
+  { x: 8, y: 640, w: 1384, h: 126, label: "Roadmap (planned) · platform", fill: "var(--zone-plan)" },
+  { x: 8, y: 772, w: 1384, h: 112, label: "Target architecture · client architecture review (2026-11-30)", fill: "var(--zone-plan)" },
 ];
 const N = {
   u_dev: { x: 20, y: 96, w: 132, h: 64, icon: "user", t: "Prompt engineer", s: ["builds & tests"], status: "built",
-    what: "Developers own their prompts: create versions, try them in the Playground, run evaluations against the use case's golden dataset.", tech: ["Prompt Registry, Playground, Evaluations pages", "lighthouse CLI for the same loop from a laptop"] },
+    what: "Developers own their prompts: create versions, try them in the Playground, run evaluations against the use case's golden dataset.",
+    why: "Prompts change more often than code; the people who write them need a governed loop of their own instead of a code release for every wording change.",
+    benefits: ["Prompt changes ship in hours, not release cycles", "Every change is versioned, tested and evidenced before anyone approves it"],
+    tech: ["Prompt Registry, Playground, Evaluations pages", "lighthouse CLI for the same loop from a laptop"] },
   u_rev: { x: 20, y: 290, w: 132, h: 64, icon: "user", t: "Reviewer", s: ["approves releases"], status: "built",
-    what: "A human reviewer approves or rejects a prompt version with the evaluation evidence in front of them; only then is it published.", tech: ["evidence-bound approval (verdict is evidence, never an approval)", "reviewer ≠ author enforced with access control (planned R4)"] },
+    what: "A human reviewer approves or rejects a prompt version with the evaluation evidence in front of them; only then is it published.",
+    why: "Real-time claims use cases carry business risk: a person, not a score, decides what goes live.",
+    benefits: ["Auditable release decisions bound to an evaluation run", "Separation of duties: the author never approves their own change (with access control, R4)"],
+    tech: ["evidence-bound approval (verdict is evidence, never an approval)", "reviewer ≠ author enforced with access control (planned R4)"] },
   u_exam: { x: 20, y: 470, w: 132, h: 64, icon: "user", t: "Claims examiner", s: ["asks the copilot"], status: "built",
-    what: "Uses the Claims Copilot to prepare a claim file: facts, evidence received, missing or conflicting items, a handoff draft. The examiner decides; the copilot never does.", tech: ["synthetic claims only in the POC"] },
+    what: "Uses the Claims Copilot to prepare a claim file: facts, evidence received, missing or conflicting items, a handoff draft. The examiner decides; the copilot never does.",
+    why: "The platform prepares and evidences work; settlement decisions stay with a human examiner.",
+    benefits: ["Faster file preparation with sources quoted", "No automated coverage, eligibility, fraud or benefit decisions"],
+    tech: ["synthetic claims only in the POC"] },
   ui: { x: 190, y: 88, w: 254, h: 176, icon: "monitor", t: "Web UI (React)", s: ["pages shown to the client:"], status: "built",
-    chips: ["Playground", "Prompt Registry", "Evaluations", "Dashboard", "Claims Copilot"],
-    what: "One web app for authoring, testing, evaluating, approving and monitoring prompts and agents, plus the Claims Copilot chat.", tech: ["React + Vite, served by the API", "shared pagination on every list, polite error notices with a log reference", "runs as a Databricks App (single sign-on through the workspace)"] },
+    chips: ["Agents", "Prompt Registry", "Playground", "Evaluations", "Observability"],
+    what: "One web app for the platform: the Agents catalogue (opens any registered agent), prompt authoring, testing, evaluation, review and observability.",
+    why: "One place for every team's agents and prompts makes central governance the easy path, instead of each team building its own console.",
+    benefits: ["Teams use the governed platform instead of hosting their own agents", "Same pages for every use case; new agents need no new UI"],
+    need: "Client review (2026-11-30): discourage teams from creating and hosting agents on their own; centralise the tooling.",
+    tech: ["React + Vite, served by the API", "left panel lists places, not agents: agents open from the Agents page (Agent Registry)", "runs as a Databricks App in the POC; portable to an AWS container"] },
   api: { x: 190, y: 278, w: 254, h: 66, icon: "bolt", t: "API service (FastAPI)", s: ["REST + streamed chat (SSE)", "named queries · error catalogue"], status: "built",
-    what: "The app's backend: serves the UI, streams copilot answers, reads platform data through named, dialect-aware queries and turns every failure into a factual user notice.", tech: ["Python package lighthouse_poc (OOP, ports & adapters)", "identity from the Databricks Apps forwarded user", "live settings re-read from app_config (no redeploy)"] },
-  agent: { x: 190, y: 356, w: 254, h: 82, icon: "bot", t: "Claims Copilot agent", s: ["agent loop · MCP tools · semantic cache", "guardrails: non-decision, grounding,", "fact check"], status: "built",
-    what: "Tool-using agent that looks up case files, searches examiner guidance and answers portfolio questions, then checks its own answer before it is shown.", tech: ["loads the @champion prompt; fails closed when none is published", "guardrails: never decides coverage, eligibility, fraud or benefit; quotes must be grounded", "semantic cache (pgvector) for repeated questions"] },
+    what: "The app's backend: serves the UI, streams agent answers, reads platform data through named, dialect-aware queries and turns every failure into a factual user notice.",
+    why: "A plain Python service behind ports runs the same on Databricks Apps, ECS or EKS: the hosting decision stays open.",
+    benefits: ["No lock-in to one runtime", "Every failure reaches users as a catalogued notice with a log reference"],
+    tech: ["Python package lighthouse_poc (OOP, ports & adapters)", "identity from the platform's forwarded user", "live settings re-read from app_config"] },
+  agent: { x: 190, y: 356, w: 254, h: 82, icon: "bot", t: "Claims Copilot agent", s: ["default entry of the Agent Registry", "MCP tools · semantic cache", "guardrails: non-decision, grounding"], status: "built",
+    what: "Tool-using agent that looks up case files, searches examiner guidance and answers portfolio questions, then checks its own answer before it is shown.",
+    why: "A reference agent proves the platform end to end: registry, published prompt, tools, gateway, guardrails, evaluation and usage.",
+    benefits: ["Pattern for the next agents: same contract, same controls", "Fails closed when no approved prompt is published"],
+    tech: ["registered in the Agent Registry (agent, version, tools); loads the @champion prompt", "guardrails: never decides coverage, eligibility, fraud or benefit; quotes must be grounded"] },
   evaljob: { x: 190, y: 450, w: 254, h: 66, icon: "flask", t: "Evaluation runner", s: ["hard gates · weighted rubric", "LLM judges → one review score"], status: "built",
-    what: "Scores a prompt version × model on a versioned golden dataset: blocking gates, a weighted deterministic rubric and LLM judges combine into a verdict READY / NEEDS_REVIEW / BLOCKED.", tech: ["MLflow GenAI evaluation", "started from the UI or as a Lakeflow job", "results to MLflow and to Delta (eval_run, eval_case_result)"] },
+    what: "Scores a prompt version × model on a versioned golden dataset: blocking gates, a weighted deterministic rubric and LLM judges combine into a verdict READY / NEEDS_REVIEW / BLOCKED.",
+    why: "Decisions about models, prompts and platforms need facts, not preferences: the same cases and scorers for every option.",
+    benefits: ["Comparable evidence for executive decisions", "A regressed case is visible even when the average looks fine"],
+    need: "Client review (2026-11-30): an evaluation framework to compare approaches and present facts to management.",
+    tech: ["MLflow GenAI evaluation", "started from the UI or as a job", "results to MLflow and to Delta (eval_run, eval_case_result)"] },
   recorder: { x: 190, y: 528, w: 254, h: 62, icon: "pulse", t: "Usage tracker", s: ["lh_* request tags on every call", "call records → model_invocation"], status: "built",
-    what: "Tags every model call with use case, activity, run and case, and records one row per call (never prompt or response text) for cost and quality dashboards.", tech: ["request tags reach the gateway's own usage log", "records written in the background; skipped safely if the schema is behind"] },
-  gateway: { x: 482, y: 236, w: 164, h: 210, icon: "gateway", t: "Unity AI Gateway", s: [], status: "built" },
-  models: { x: 676, y: 132, w: 170, h: 360, icon: "model", t: "Foundation Model APIs", s: [], status: "built" },
+    what: "Tags every model call with agent, use case, activity, run and case, and records one row per call (never prompt or response text) for cost and quality dashboards.",
+    why: "Cost needs an owner: every call must say which agent and use case made it.",
+    benefits: ["Cost per agent, use case and model", "Joins with Kong's own log on one event ID"],
+    tech: ["tags travel as request headers through Kong", "records written in the background; skipped safely if the schema is behind"] },
+  k_plugins: { x: 482, y: 88, w: 164, h: 136, icon: "kong", t: "Kong plugins", s: ["key-auth: agent ID", "ai-proxy per model", "rate & token limits", "prompt guard · PII", "http-log → usage"], status: "built", pillText: "proven locally · client plugins per licence",
+    what: "The controls Kong applies to every call: who is calling, which model route, how much, what may pass, and a log line per request.",
+    why: "Controls belong in one place that no application can skip, not in each team's code.",
+    benefits: ["Policy changes without redeploying any agent", "Same controls for agents built anywhere (Databricks, AWS, SaaS)"],
+    tech: ["key-auth / consumers, ai-proxy, rate-limiting / ai-rate-limiting, ai-prompt-guard, http-log", "proven locally with Kong OSS; client plugins per Kong licence"] },
+  gateway: { x: 482, y: 236, w: 164, h: 210, icon: "kong", t: "Kong AI Gateway", s: [], status: "built", pillText: "proven locally (Kong OSS) · client ECS deploy pending" },
+  k_agentid: { x: 482, y: 458, w: 164, h: 132, icon: "kong", t: "Agent identity", s: ["only registered", "agents reach a model", "agent ID = consumer", "from Agent Registry"], status: "planned",
+    what: "Every agent calls Kong with its own credential; Kong rejects a call without a valid agent ID. The Agent Registry is the source of agent IDs.",
+    why: "Without an identity per agent, cost and data leaving the company cannot be attributed or stopped.",
+    benefits: ["Unregistered agents cannot spend money or send data to a model", "Revoke one agent without touching others"],
+    need: "Client review (2026-11-30): no valid agent ID, no communication with the LLM.",
+    tech: ["Agent Registry tables built (agent, agent_version, agent_tool)", "consumer + key per agent provisioned from the registry (planned)"] },
+  models: { x: 676, y: 132, w: 170, h: 360, icon: "model", t: "Model providers", s: [], status: "built" },
   prompts: { x: 876, y: 88, w: 160, h: 74, icon: "mlflow", t: "Prompt Registry", s: ["MLflow on Unity Catalog", "versions · @champion"], status: "built",
-    what: "Versioned prompts with change notes; the @champion alias marks the published version the copilot and Playground load.", tech: ["MLflow prompt registry backed by Unity Catalog", "aliases move only through the review gate"] },
+    what: "Versioned prompts with change notes; the @champion alias marks the published version agents and the Playground load.",
+    why: "Managed MLflow gives versions, aliases and lineage without building a registry.",
+    benefits: ["Published prompt changes only through the review gate", "Same registry API on open-source MLflow (portable)"],
+    tech: ["MLflow prompt registry backed by Unity Catalog", "aliases move only through the review gate"] },
   exp: { x: 1046, y: 88, w: 160, h: 74, icon: "mlflow", t: "MLflow Experiments", s: ["eval runs · traces", "assessments · judges"], status: "built",
-    what: "Every evaluation run with its traces, judge assessments and the human review assessment: the evidence behind a release.", tech: ["managed MLflow 3 on Databricks", "traces stored with Unity Catalog where available"] },
+    what: "Every evaluation run with its traces, judge assessments and the human review assessment: the evidence behind a release.",
+    why: "Evidence must outlive the person who ran the test.",
+    benefits: ["Release decisions traceable to cases and judges", "Traces for debugging any agent answer"],
+    tech: ["managed MLflow 3 on Databricks", "traces stored with Unity Catalog where available"] },
   evalds: { x: 1216, y: 88, w: 160, h: 74, icon: "delta", t: "Evaluation datasets", s: ["golden sets per use case", "versions · own snapshots"], status: "built",
-    what: "Golden datasets owned by developers: edited in the app with change notes, every version snapshotted in our own table so any version can be shown or compared.", tech: ["MLflow evaluation datasets in Unity Catalog", "eval_dataset_change + eval_dataset_snapshot (Delta)"] },
+    what: "Golden datasets owned by developers and reviewed by SMEs: edited in the app with change notes, every version snapshotted so any version can be shown or compared.",
+    why: "An evaluation is only as good as its cases; SMEs must be able to own and grow them.",
+    benefits: ["Every run pins the dataset version it used", "Versions comparable on any warehouse (own snapshots)"],
+    tech: ["MLflow evaluation datasets in Unity Catalog", "eval_dataset_change + eval_dataset_snapshot (Delta)"] },
   uc: { x: 876, y: 176, w: 330, h: 150, icon: "unity", t: "Unity Catalog · Delta Lake", s: ["governed tables & views · grants · lineage"], status: "built",
     chips: ["ai_marketplace", "ai_observability", "ai_knowledge", "ai_claims"],
-    what: "The platform's data: model catalog and rate card, the Agent Registry, release decisions, evaluation results, usage and cost, knowledge base and the claims data the agent reads. See the Delta Lake schema tab.", tech: ["4 schemas per environment, per-developer prefix in dev", "structure only through Alembic migrations (versioned, re-runnable)", "column mapping + change data feed; liquid clustering on filter columns"] },
+    what: "The platform's data: model catalog and rate card, the Agent Registry, release decisions, evaluation results, usage and cost, knowledge base and the claims data the agent reads. See the Delta Lake schema tab.",
+    why: "Databricks is used as the engine (compute, Delta, search, governance), not as the place agents live.",
+    benefits: ["Grants and lineage on every platform table", "Postgres proven as a second target (portable)"],
+    need: "Client review (2026-11-30): Databricks as infrastructure for the platform; agents and runtime decided per use case.",
+    tech: ["4 schemas per environment, per-developer prefix in dev", "structure only through Alembic migrations (0001-0009)"] },
   sqlwh: { x: 1216, y: 176, w: 160, h: 70, icon: "warehouse", t: "SQL Warehouse", s: ["serverless", "queries · migrations"], status: "built",
-    what: "Runs every SQL statement of the app, the migrations and the copilot's UC function tool.", tech: ["Databricks SQL (serverless)", "SQL behind a dialect port: Postgres proven as second target"] },
+    what: "Runs every SQL statement of the app, the migrations and the copilot's tool function.",
+    why: "Serverless SQL scales to zero between demos and needs no cluster management.",
+    benefits: ["Pay per query", "SQL behind a dialect port (Postgres proven)"],
+    tech: ["Databricks SQL (serverless)"] },
   lakebase: { x: 1216, y: 256, w: 160, h: 70, icon: "pg", t: "Lakebase", s: ["Postgres + pgvector", "sessions · semantic cache"], status: "built",
-    what: "Operational Postgres for chat sessions and the semantic cache (vector similarity of past questions).", tech: ["Databricks Lakebase (managed Postgres)", "OAuth token for the app identity"] },
+    what: "Operational Postgres for conversations (per agent) and the semantic cache (vector similarity of past questions).",
+    why: "Chat needs millisecond reads and writes that a warehouse is not built for.",
+    benefits: ["Fast conversation history per agent", "Repeated questions answered from the cache: fewer model calls, lower cost"],
+    tech: ["Databricks Lakebase (managed Postgres)", "same code on RDS/Aurora Postgres"] },
   mcp: { x: 876, y: 340, w: 160, h: 78, icon: "plug", t: "MCP servers", s: ["Databricks managed:", "UC functions · Vector", "Search · Genie as tools"], status: "built",
-    what: "Expose governed data as agent tools over the Model Context Protocol, with the caller's permissions.", tech: ["Databricks managed MCP", "tool provider is a port: own MCP servers can replace it"] },
+    what: "Expose governed data as agent tools over the Model Context Protocol, with the caller's permissions.",
+    why: "A standard tool protocol lets agents built anywhere use the same governed data tools.",
+    benefits: ["Tools reusable across agents and runtimes", "Data access keeps the caller's permissions"],
+    tech: ["Databricks managed MCP", "tool provider is a port: own MCP servers (e.g. on ECS) can replace it"] },
   vs: { x: 1046, y: 340, w: 160, h: 78, icon: "vector", t: "Vector Search", s: ["Mosaic AI · Delta Sync", "index on the chunks"], status: "built",
-    what: "Retrieves examiner guidance passages for the copilot (top-k similarity with filters).", tech: ["embeddings computed through the AI gateway (self-managed)", "index syncs from the Delta table"] },
+    what: "Retrieves examiner guidance passages for the copilot (top-k similarity with filters).",
+    why: "Managed sync from Delta keeps the index current without a pipeline to run.",
+    benefits: ["Answers quote the guidance they rely on", "pgvector backup where Vector Search is not granted"],
+    tech: ["embeddings computed through Kong (self-managed vectors)", "index syncs from the Delta table"] },
   genie: { x: 1216, y: 340, w: 160, h: 78, icon: "genie", t: "Genie space", s: ["portfolio questions", "text-to-SQL on ai_claims"], status: "built",
-    what: "Answers portfolio questions (\"how many LTD claims miss a functional capacity evaluation?\") with governed, read-only SQL.", tech: ["AI/BI Genie on the claims tables", "the generated SQL is shown with the answer"] },
-  jobs: { x: 876, y: 432, w: 160, h: 74, icon: "jobs", t: "Lakeflow Jobs", s: ["prompt evaluation job", "gateway usage sync"], status: "built",
-    what: "Scheduled and on-demand work: evaluating registered prompt versions against @champion, and syncing the gateway's usage log into our table.", tech: ["deployed with Asset Bundles", "max one concurrent run for migrations"] },
-  sysusage: { x: 1046, y: 432, w: 160, h: 74, icon: "table", t: "Gateway usage", s: ["system.ai_gateway.usage", "every call, with our tags"], status: "built",
-    what: "Databricks system table with every gateway request: tokens, status, latency and our request tags.", tech: ["copied incrementally to gateway_usage (fast to query)"] },
-  lakeview: { x: 1216, y: 432, w: 160, h: 74, icon: "chart", t: "AI/BI dashboard", s: ["optional · same views", "as the app Dashboard"], status: "optional",
-    what: "Lakeview dashboard generated from code on the same cost and usage views; the app's own Dashboard covers the same pages.", tech: ["defined in code, published by a notebook"] },
-  dab: { x: 876, y: 520, w: 500, h: 58, icon: "git", t: "Delivery: Asset Bundles · GitHub Actions CI", s: ["tests on every push · deploy as a service principal (OAuth M2M) · per-developer dev targets"], status: "built",
-    what: "Everything is code: the app, jobs, schemas and experiments deploy with one bundle; CI runs the test suite and deploys on demand.", tech: ["databricks.yml targets dev / ci", "no personal tokens in CI"] },
-  p_kong: { x: 20, y: 678, w: 216, h: 74, icon: "kong", t: "Kong AI Gateway", s: ["client-selected,", "not yet provisioned"], status: "planned",
-    what: "The client's chosen AI gateway. The code already speaks to Kong (the local POC runs Kong OSS); switching is a profile change.", tech: ["key-auth, ai-proxy per logical model, rate limiting, logging plugins", "usage via Kong logs → the UsageSource port"] },
-  p_access: { x: 248, y: 678, w: 216, h: 74, icon: "road", t: "Access & roles (R4)", s: ["owners · reviewer ≠ author", "on-behalf-of identity"], status: "planned",
-    what: "Roles (admin, developer, reviewer), owners per use case and prompt, and admin-only error details from the notice reference.", tech: ["mapped to Unity Catalog grants"] },
-  p_env: { x: 476, y: 678, w: 216, h: 74, icon: "road", t: "Environments (R9/R10)", s: ["dev → UAT → prod", "with evidence & approvals"], status: "planned",
-    what: "Artifacts move between environments with their versions, evidence and approvals.", tech: [] },
-  p_studio: { x: 704, y: 678, w: 216, h: 74, icon: "road", t: "Use case studio & more", s: ["use cases, scorers, agents", "as platform data (R11/R2/R6)"], status: "planned",
-    what: "Self-service for new use cases: specs, golden sets, reusable scorers and agents as platform data.", tech: [] },
-  p_port: { x: 932, y: 678, w: 216, h: 74, icon: "road", t: "Portability (R13: done)", s: ["Postgres proven as 2nd target", "Databricks → AWS service map"], status: "built",
-    what: "Vendor services sit behind ports; the platform tables, migrations and queries run on Postgres too.", tech: ["docs/portability.md"] },
-  p_lift: { x: 1160, y: 678, w: 216, h: 74, icon: "road", t: "Lift-and-shift tools (R15)", s: ["export / import, validation,", "cutover runbook"], status: "planned",
-    what: "Tools that copy data (never structure) to a new platform with counts and checksums.", tech: [] },
+    what: "Answers portfolio questions (\"how many LTD claims miss a functional capacity evaluation?\") with governed, read-only SQL.",
+    why: "Business questions over tables without writing SQL, within Unity Catalog permissions.",
+    benefits: ["The generated SQL is shown with the answer", "Read-only by design"],
+    tech: ["AI/BI Genie on the claims tables"] },
+  jobs: { x: 876, y: 432, w: 160, h: 74, icon: "jobs", t: "Lakeflow Jobs", s: ["prompt evaluation job", "usage collection"], status: "built",
+    what: "Scheduled and on-demand work: evaluating registered prompt versions against @champion, and loading the gateway's usage into our table.",
+    why: "Batch work next to the data, deployed with the same bundle as the app.",
+    benefits: ["Evaluations run without a laptop", "Usage tables always current for the dashboards"],
+    tech: ["deployed with Asset Bundles", "max one concurrent run for migrations"] },
+  sysusage: { x: 1046, y: 432, w: 160, h: 74, icon: "table", t: "Gateway usage", s: [], status: "built" },
+  lakeview: { x: 1216, y: 432, w: 160, h: 74, icon: "chart", t: "AI/BI dashboard", s: ["optional · same views", "as the app's Observability"], status: "optional",
+    what: "Lakeview dashboard generated from code on the same cost and usage views; the app's own Observability page covers the same content.",
+    why: "Some audiences live in Databricks dashboards; the views are the same, so both agree.",
+    benefits: ["No second source of numbers"],
+    tech: ["defined in code, published by a notebook"] },
+  dab: { x: 876, y: 520, w: 500, h: 58, icon: "git", t: "Delivery: Asset Bundles · GitHub Actions CI", s: ["tests on every push · deploy as a service principal (OAuth M2M) · Kong on ECS via Terraform"], status: "built",
+    what: "Everything is code: the app, jobs, schemas and experiments deploy with one bundle; CI runs the test suite and deploys on demand. Kong is deployed on ECS with the client's Terraform.",
+    why: "Repeatable environments; nothing configured by hand that a second account would have to repeat.",
+    benefits: ["Same deployment for POC and production accounts", "No personal tokens in CI"],
+    tech: ["databricks.yml targets dev / ci", "client Terraform modules for ECS (reused, not rebuilt)"] },
+  p_access: { x: 20, y: 678, w: 216, h: 74, icon: "road", t: "Access & roles (R4)", s: ["owners · reviewer ≠ author", "on-behalf-of identity"], status: "planned",
+    what: "Roles (admin, developer, reviewer), owners per use case and prompt, and admin-only error details from the notice reference.",
+    why: "Governance needs named owners and enforced separation of duties.", benefits: ["Reviewer ≠ author enforced", "Admins see error details, users see notices"],
+    tech: ["mapped to Unity Catalog grants and Kong consumers"] },
+  p_env: { x: 248, y: 678, w: 216, h: 74, icon: "road", t: "Environments (R9/R10)", s: ["dev → UAT → prod", "with evidence & approvals"], status: "planned",
+    what: "Artifacts move between environments with their versions, evidence and approvals.",
+    why: "What was approved in UAT must be exactly what runs in production.", benefits: ["Promotion carries its evidence"], tech: [] },
+  p_studio: { x: 476, y: 678, w: 216, h: 74, icon: "road", t: "Use case studio & more", s: ["use cases, scorers, agents", "as platform data (R11/R2/R6)"], status: "planned",
+    what: "Self-service for new use cases: specs, golden sets, reusable scorers and agent registration as platform data.",
+    why: "Teams get a governed way to start, instead of building outside the platform.", benefits: ["New use case in days with the same controls"], tech: [] },
+  p_port: { x: 704, y: 678, w: 216, h: 74, icon: "road", t: "Portability (R13: done)", s: ["Postgres proven as 2nd target", "Databricks → AWS service map"], status: "built",
+    what: "Vendor services sit behind ports; the platform tables, migrations and queries run on Postgres too.",
+    why: "Keep each capability where it fits best (AWS or Databricks) without rewriting the platform.", benefits: ["Hybrid AWS + Databricks by design"],
+    tech: ["docs/portability.md"] },
+  p_lift: { x: 932, y: 678, w: 216, h: 74, icon: "road", t: "Lift-and-shift tools (R15)", s: ["export / import, validation,", "cutover runbook"], status: "planned",
+    what: "Tools that copy data (never structure) to a new platform with counts and checksums.",
+    why: "A platform decision must be reversible at a known cost.", benefits: ["Measured, rehearsed moves"], tech: [] },
+  p_ds: { x: 1160, y: 678, w: 216, h: 74, icon: "road", t: "Own dataset store (B6)", s: ["datasets without Unity Catalog", "records + snapshots"], status: "planned",
+    what: "Evaluation datasets in our own tables, so they work on any environment (local, Lakebase, any warehouse).",
+    why: "Datasets are the evaluation framework's core asset; they should not depend on one vendor feature.", benefits: ["Datasets on every environment"], tech: [] },
+  t_runtime: { x: 20, y: 802, w: 270, h: 74, icon: "jobs", t: "Agent runtime on AWS", s: ["ECS / EKS + orchestrator", "for real-time, high-volume agents"], status: "planned",
+    what: "Real-time agents (claims, benefits, document processing at thousands of documents a day) run as containers on the client's AWS runtime with an orchestrator; they reach models through Kong and data through MCP tools.",
+    why: "Real-time business use cases need their own compute, scaling and control; hosting them inside the data platform is not the right fit.",
+    benefits: ["Scale per agent with the client's existing ECS/EKS practice", "Same registry, gateway, evaluation and usage controls as every other agent"],
+    need: "Client review (2026-11-30): agents should not be hosted in Databricks; real-time agents need an orchestrator (e.g. EKS).",
+    tech: ["API service is a plain container: Databricks Apps today, ECS/EKS as the target", "client Terraform modules"] },
+  t_accounts: { x: 302, y: 802, w: 270, h: 74, icon: "kong", t: "Separate accounts (prod)", s: ["Kong in its own AWS account", "private routes to Databricks"], status: "planned",
+    what: "In production Kong sits in its own AWS account; Databricks workspaces, agent runtimes and Kong talk over private networking with routes enabled per account.",
+    why: "Security boundary: the gateway is shared infrastructure that no single workspace should own.",
+    benefits: ["Blast radius contained per account", "One gateway for Databricks, AWS and SaaS agents"],
+    need: "Client review (2026-11-30): POC in one account; production Kong in a separate account. Integration to be proven.",
+    tech: ["PrivateLink / VPC peering (to be decided)", "Databricks Apps outbound access to the Kong host; key from a secret scope"] },
+  t_data: { x: 584, y: 802, w: 270, h: 74, icon: "warehouse", t: "Enterprise data in place", s: ["Snowflake · Teradata · SQL Server", "query in place, no needless copies"], status: "planned",
+    what: "Agents and tools read enterprise data where it lives (Snowflake today, more after the migration) through federation or MCP tools, instead of copying it into S3 and Databricks first.",
+    why: "Every copy adds cost, delay and another security surface.",
+    benefits: ["No duplicate storage or pipelines for agent use", "Data stays under its owner's controls"],
+    need: "Client review (2026-11-30): avoid Snowflake → S3 → Databricks data movement where it only adds cost.",
+    tech: ["Lakehouse Federation or MCP tools over Snowflake (to be evaluated)"] },
+  t_eval: { x: 866, y: 802, w: 250, h: 74, icon: "flask", t: "One evaluation framework", s: ["for every agent, wherever built", "facts for platform decisions"], status: "planned",
+    what: "The evaluation runner and golden sets applied to agents built by any team or on any platform, through Kong, so options are compared on the same cases.",
+    why: "Teams already build agents in different places; one framework makes them comparable and reviewable.",
+    benefits: ["Same bar for every agent before production", "Factual comparisons for executive management"],
+    need: "Client review (2026-11-30): a detailed evaluation framework before more agents are created.",
+    tech: ["evaluation spec per use case (config/evals)", "judges and scorers reused across agents"] },
+  t_kg: { x: 1128, y: 802, w: 248, h: 74, icon: "road", t: "Ontology & knowledge graph", s: ["SME-defined relationships", "POC scope to be agreed"], status: "planned",
+    what: "A business ontology and knowledge graph over the data assets, defined with SMEs, as the foundation agents reason over.",
+    why: "Without a shared foundation, each agent re-learns the business differently.",
+    benefits: ["Consistent meaning across agents", "Reuse instead of per-agent prompts about the data"],
+    need: "Client review (2026-11-30): ontology and knowledge graph are the foundation; a dedicated POC scope discussion is planned.",
+    tech: [] },
 };
+const DEPLOY = { mode: "poc" };
 const GW_TEXT = {
-  unity: {
-    gateway: { icon: "gateway", t: "Unity AI Gateway", s: ["POC route (live)", "OpenAI-compatible API", "routing · rate limits", "request tags → usage", "system table"],
-      what: "Databricks' governed gateway in front of the model services. Used for the POC because the client's Kong is not provisioned yet.", tech: ["qualified model-service names", "workspace OAuth, no keys in code", "usage logged to system.ai_gateway.usage with our tags"] },
-    models: { icon: "model", t: "Foundation Model APIs", s: ["claims-small", "  gpt-oss-20b", "claims-medium", "  qwen3.5-122b", "copilot default", "  qwen3-next-80b", "claims-judge", "  gpt-oss-120b", "embed-default", "  qwen3-embedding", "candidate", "  llama-4-maverick"],
-      what: "Pay-per-token model services. Code uses logical names; the governed model catalog maps them to services and prices.", tech: ["config/model_catalog.yaml → model_catalog (type-2 history)", "rate card → model_price (effective-dated)"] },
-    sysusage: { t: "Gateway usage", s: ["system.ai_gateway.usage", "every call, with our tags"] },
-    explain: "<h4>Unity AI Gateway · POC (live)</h4>The POC routes every chat and embedding call through Unity AI Gateway with request tags, and reads the gateway's usage system table for cost and latency. <b>Same contract as Kong</b>: logical model names, OpenAI-compatible calls, tags.",
+  poc: {
+    gateway: { s: ["POC: same AWS", "account as Databricks", "", "route per model", "OpenAI-compatible", "key: secret scope", "dev: Kong OSS"],
+      what: "Kong is the one gateway in front of every model call. In the POC it runs on ECS in the same AWS account as the Databricks workspace; locally the same contract runs on Kong OSS.",
+      why: "The organisation already selected Kong; one gateway for all LLM traffic gives one place to review what goes out, what comes back and what it costs. Databricks' own gateway would be a second gateway to govern.",
+      benefits: ["Every LLM call reviewed, limited and logged in one place", "Calls that bypass the gateway fail by design", "Switching a model is gateway configuration, not code"],
+      need: "Client review (2026-11-30): every call to any LLM goes through the AI gateway for cost control and visibility.",
+      tech: ["app and jobs send logical model names; Kong routes them", "request tags as headers; Kong http-log → gateway_usage (UsageSource port)", "Databricks Apps outbound access to Kong (POC: same account)"] },
+    explain: "<h4>POC · one AWS account</h4>Kong runs on ECS in the <b>same AWS account</b> as the Databricks workspace, so routes are simple. The app, jobs and evaluation runner reach Kong over the account's network; Kong reaches the model providers. This is the setup to prove the integration before production.",
   },
-  kong: {
-    gateway: { icon: "kong", t: "Kong AI Gateway", s: ["client target (planned)", "key-auth · ai-proxy", "per logical model", "rate limiting · logs", "POC: Kong OSS locally"],
-      what: "The client's selected AI gateway. Not provisioned yet; the code path is already proven locally with Kong OSS → Ollama models, and the profile switch needs no code change.", tech: ["one route per logical model (claims-small, claims-medium, claims-judge)", "request tags as headers; Kong http-log → UsageSource port (to build)", "Kong state in Postgres; config as code (decK)"] },
-    models: { icon: "model", t: "Client LLM providers", s: ["behind Kong:", "client-approved models", "", "local POC (Ollama):", "  qwen3.5-4b / 9b", "  gemma4-e4b (judge)", "", "same logical names:", "  claims-small", "  claims-medium", "  claims-judge"],
-      what: "Whatever model providers the client approves sit behind Kong; the app keeps using the same logical model names.", tech: ["provider choice is Kong configuration", "judges must name their model (Kong pins it)"] },
-    sysusage: { t: "Kong usage logs", s: ["http-log → UsageSource", "port (planned)"] },
-    explain: "<h4>Kong AI Gateway · client target</h4>Kong is the organisation's selected gateway but is not provisioned yet, so the POC ran on Unity AI Gateway. The code already supports Kong (proven locally with Kong OSS → Ollama). Moving is a <b>profile change</b>: <code>gateway.kind: kong</code> plus Kong routes per logical model; usage then comes from Kong's logs through the UsageSource port.",
+  prod: {
+    gateway: { s: ["PROD: own AWS", "account, shared by", "every agent", "", "private routes", "agent ID = consumer", "central cost control"],
+      what: "In production Kong runs in its own AWS account and serves every agent, wherever it runs (Databricks, AWS runtimes, SaaS). Databricks workspaces and agent runtimes reach it over private routes enabled per account.",
+      why: "The gateway is shared enterprise infrastructure: it must not belong to one workspace, and no team may route around it.",
+      benefits: ["One control point across accounts and platforms", "Per-agent identity and limits", "Cost visible per agent, use case and team"],
+      need: "Client review (2026-11-30): production Kong sits in a separate account; how well Databricks routes through it is the integration to prove.",
+      tech: ["PrivateLink / VPC peering between accounts (to be decided)", "Kong consumers per registered agent", "same routes and logical names as the POC"] },
+    explain: "<h4>Production · separate accounts</h4>Kong moves to its <b>own AWS account</b>. Databricks workspaces and AWS agent runtimes reach it over <b>private routes</b> enabled per account; each agent calls with its own identity. The app needs no code change: the gateway URL and key come from configuration (config/workspace.yaml and a secret scope).",
+  },
+  shared: {
+    models: { s: ["behind Kong:", "Databricks FMAPI", "  (system.ai)", "client-approved", "  (e.g. Bedrock)", "dev: Ollama", "", "logical names:", "  claims-small", "  claims-medium", "  claims-judge", "  embed-default"],
+      what: "Whatever model providers the client approves sit behind Kong as upstreams: Databricks Foundation Model APIs, cloud providers, or local models for development. Applications only know logical model names.",
+      why: "Model choice changes faster than applications; keeping providers behind the gateway makes a model change a configuration change, and model retirement a managed upgrade (Models → Upgrade readiness).",
+      benefits: ["No provider lock-in in application code", "Model upgrades evaluated on the same golden sets before rollout"],
+      tech: ["config/model_catalog.yaml → model_catalog (type-2 history)", "rate card → model_price (effective-dated)", "judges on a different model family from the app model"] },
+    sysusage: { s: ["Kong logs →", "gateway_usage, tags", "+ Databricks usage", "  where readable"],
+      what: "Kong writes one log line per request (tokens, status, latency, our tags); a collector loads it into gateway_usage. Where the Databricks usage system table is readable it is shown alongside.",
+      why: "Cost and latency must come from the gateway that saw the call, not from each application's own claim.",
+      benefits: ["Independent record of every model call", "Joins with the app's records on lh_event_id"],
+      tech: ["UsageSource port: kong_log (planned B3), system table optional"] },
   },
 };
 const ARCH_EDGES = [["u_dev", "ui"], ["u_rev", "ui"], ["u_exam", "ui"], ["ui", "api"], ["api", "agent"], ["api", "evaljob"], ["agent", "recorder"],
-  ["agent", "gateway"], ["evaljob", "gateway"], ["api", "gateway"], ["gateway", "models"], ["agent", "mcp"], ["mcp", "vs"], ["mcp", "sqlwh"], ["mcp", "genie"],
+  ["agent", "gateway"], ["evaljob", "gateway"], ["k_plugins", "gateway"], ["k_agentid", "gateway"], ["api", "gateway"], ["gateway", "models"], ["agent", "mcp"], ["mcp", "vs"], ["mcp", "sqlwh"], ["mcp", "genie"],
   ["api", "sqlwh"], ["sqlwh", "uc"], ["api", "lakebase"], ["api", "prompts"], ["evaljob", "exp"], ["evaljob", "evalds"], ["gateway", "sysusage"],
   ["jobs", "sysusage"], ["jobs", "uc"], ["uc", "lakeview"], ["vs", "uc"], ["genie", "uc"], ["recorder", "uc"]];
 const ARCH_SCEN = [
@@ -432,7 +562,7 @@ const ARCH_SCEN = [
       ["api", "lakebase", "Load the conversation and check the semantic cache (pgvector similarity)"],
       ["api", "agent", "Start an agent turn with the published @champion prompt; the tracker tags the run"],
       ["agent", "gateway", "Chat completion with tool definitions; request tags (use case, activity, run) travel with the call"],
-      ["gateway", "models", "Gateway routes the logical model to the served model, applies limits and logs usage"],
+      ["gateway", "models", "Kong checks the caller, routes the logical model to its provider, applies limits and logs the call"],
       ["models", "agent", "Model asks for tools: get_claim_case and search_guidance"],
       ["agent", "mcp", "Tool calls through the managed MCP servers, with the caller's permissions"],
       ["mcp", "sqlwh", "UC function get_claim_case runs on the SQL warehouse"],
@@ -443,7 +573,7 @@ const ARCH_SCEN = [
       ["api", "ui", "Answer streams with citations and tool cards; a human examiner decides"],
       ["agent", "recorder", "Each model call recorded (no prompt or response text)"],
       ["recorder", "uc", "Rows appended to ai_observability.model_invocation"],
-      ["gateway", "sysusage", "The gateway's own usage record carries the same tags (join key lh_event_id)"],
+      ["gateway", "sysusage", "Kong's log line carries the same tags (join key lh_event_id)"],
     ] },
   { id: "release", title: "Prompt version → evaluation → release", sub: "author, test, evaluate, review, publish",
     summary: "A prompt engineer creates a version, tests it, evaluates it on the golden dataset; a reviewer approves it with evidence and only then is it published.",
@@ -452,7 +582,7 @@ const ARCH_SCEN = [
       ["ui", "api", "Validate variables against the use case's golden set"],
       ["api", "prompts", "Register the version in the Unity Catalog prompt registry (pending review)"],
       ["u_dev", "ui", "Playground: test the in-development version on a golden case or own input"],
-      ["api", "gateway", "Model call through the gateway (tagged activity=playground)"],
+      ["api", "gateway", "Model call through Kong (tagged activity=playground)"],
       ["gateway", "models", "Served model answers; usage logged"],
       ["u_dev", "ui", "Evaluations: Run evaluation (version × model × dataset version)"],
       ["api", "evaljob", "Start the evaluation runner (UI job, or the Lakeflow evaluation job)"],
@@ -468,7 +598,7 @@ const ARCH_SCEN = [
   { id: "dashboard", title: "Dashboard: usage, latency & cost", sub: "gateway log + app records + rate card",
     summary: "Usage and cost combine the app's call records with the gateway's own log and the effective-dated rate card.",
     steps: [
-      ["jobs", "sysusage", "Usage sync job reads the gateway's usage log (last 48 h)"],
+      ["jobs", "sysusage", "Usage job collects Kong's request log (and the Databricks usage table where readable)"],
       ["jobs", "uc", "MERGE into ai_observability.gateway_usage, tags as columns"],
       ["u_dev", "ui", "Open the Dashboard (window, model, use case, activity filters)"],
       ["ui", "api", "GET /api/dashboard and /api/dashboard/calls (server-side paging)"],
@@ -493,7 +623,7 @@ const ARCH_SCEN = [
 let archNodeEls = {}, archEdgeEls = {}, archSelected = null;
 function nodeData(id) {
   const base = N[id];
-  const over = (id === "gateway" || id === "models" || id === "sysusage") ? GW_TEXT[GW.mode][id] : null;
+  const over = id === "gateway" ? GW_TEXT[DEPLOY.mode].gateway : (id === "models" || id === "sysusage") ? GW_TEXT.shared[id] : null;
   return over ? { ...base, ...over } : base;
 }
 function drawArch() {
@@ -502,6 +632,7 @@ function drawArch() {
   const edges = el("g", {}, archSvg);
   archEdgeEls = {};
   ARCH_EDGES.forEach(([a, b]) => { const c = curve(N[a], N[b], 0.06); archEdgeEls[a + ">" + b] = el("path", { d: c.d, class: "edge" }, edges); });
+  drawAccounts();
   const nodes = el("g", {}, archSvg);
   archNodeEls = {};
   Object.keys(N).forEach((id) => {
@@ -528,15 +659,28 @@ function drawArch() {
   });
   archSvg.appendChild(el("g", { id: "arch-fx" }));
   if (archSelected) selectArch(archSelected);
-  $("#gw-explain").innerHTML = GW_TEXT[GW.mode].explain;
+  $("#gw-explain").innerHTML = GW_TEXT[DEPLOY.mode].explain;
+}
+// Account boundaries: one AWS account in the POC; Kong in its own account in production.
+function drawAccounts() {
+  const g = el("g", { class: "acct" }, archSvg);
+  const box = (x, y, w, h, label) => { el("rect", { x, y, width: w, height: h, rx: 16 }, g); txt(g, x + 10, y + h - 8, label, "acct-l"); };
+  if (DEPLOY.mode === "poc") box(172, 44, 1224, 590, "AWS account (POC): Databricks workspace + Kong on ECS");
+  else { box(466, 44, 196, 590, "Kong AWS account"); box(172, 44, 290, 590, "Databricks workspace (app)"); box(860, 44, 536, 590, "Databricks workspace account"); }
 }
 function selectArch(id) {
   archSelected = id;
   Object.values(archNodeEls).forEach((g) => g.classList.remove("selected"));
   archNodeEls[id]?.classList.add("selected");
   const n = nodeData(id);
-  const pill = n.status === "planned" ? '<span class="pill planned">planned</span>' : n.status === "optional" ? '<span class="pill optional">optional</span>' : '<span class="pill built">built · POC</span>';
-  $("#arch-detail").innerHTML = `<h3>${esc(n.t)}</h3>${pill}<p>${esc(n.what || "")}</p>${(n.tech || []).length ? "<ul>" + n.tech.map((t) => `<li>${esc(t)}</li>`).join("") + "</ul>" : ""}`;
+  const pill = n.pillText ? `<span class="pill ${n.status === "planned" ? "planned" : "built"}">${esc(n.pillText)}</span>`
+    : n.status === "planned" ? '<span class="pill planned">planned</span>' : n.status === "optional" ? '<span class="pill optional">optional</span>' : '<span class="pill built">built · POC</span>';
+  const list = (items) => "<ul>" + items.map((t) => `<li>${esc(t)}</li>`).join("") + "</ul>";
+  $("#arch-detail").innerHTML = `<h3>${esc(n.t)}</h3>${pill}<h5>Description</h5><p>${esc(n.what || "")}</p>`
+    + (n.why ? `<h5>Rationale</h5><p>${esc(n.why)}</p>` : "")
+    + ((n.benefits || []).length ? `<h5>Benefits</h5>${list(n.benefits)}` : "")
+    + (n.need ? `<h5>Client need</h5><p class="need">${esc(n.need)}</p>` : "")
+    + ((n.tech || []).length ? `<h5>Technology</h5>${list(n.tech)}` : "");
 }
 const archPlayer = new Player({
   list: $("#arch-steps"), caption: $("#arch-caption"), playBtn: $("#arch-play"), speedSel: $("#arch-speed"),
@@ -571,7 +715,7 @@ $("#arch-next").onclick = () => { archPlayer.stop(); archPlayer.next(); };
 $("#arch-prev").onclick = () => archPlayer.prev();
 $("#arch-reset").onclick = () => archPlayer.reset();
 document.querySelectorAll("[data-gw]").forEach((b) => b.onclick = () => {
-  GW.mode = b.dataset.gw;
+  DEPLOY.mode = b.dataset.gw;
   document.querySelectorAll("[data-gw]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
   const keep = archPlayer.scenario, i = archPlayer.i, was = archPlayer.playing; archPlayer.stop(); drawArch();
   if (keep && i >= 0) { archPlayer.playing = was; if (was) archPlayer.playBtn.textContent = "❚❚ Pause"; archPlayer.go(i); }
@@ -583,7 +727,7 @@ const D = {
   E1: { kind: "ent", x: 30, y: 110, w: 160, h: 58, t: "Prompt engineer", info: "Authors and tests prompts, runs evaluations, reads the Dashboard." },
   E2: { kind: "ent", x: 30, y: 380, w: 160, h: 58, t: "Reviewer", info: "Approves or rejects a prompt version with evidence." },
   E3: { kind: "ent", x: 30, y: 600, w: 160, h: 58, t: "Claims examiner", info: "Asks the Claims Copilot; makes every settlement decision." },
-  E4: { kind: "ent", x: 1206, y: 330, w: 200, h: 66, t: "AI gateway + LLMs", t2: "Unity AI Gateway · Kong (target)", info: "Every model call (app, judge, embeddings) goes through the gateway with request tags; the gateway logs its own usage." },
+  E4: { kind: "ent", x: 1206, y: 330, w: 200, h: 66, t: "AI gateway + LLMs", t2: "Kong AI Gateway (every call)", info: "Every model call (app, judge, embeddings) goes through the gateway with request tags; the gateway logs its own usage." },
   P1: { kind: "proc", cx: 330, cy: 120, r: 50, t: ["1", "Author &", "version"], info: "Create a prompt or a new version with a change note; variables checked against the use case's golden set." },
   P2: { kind: "proc", cx: 330, cy: 290, r: 50, t: ["2", "Test in", "Playground"], info: "Try a version on a golden case or own input, on one or more models." },
   P3: { kind: "proc", cx: 610, cy: 220, r: 54, t: ["3", "Evaluate"], info: "Run version × model on a dataset version: gates, rubric and judges → review score and verdict." },
