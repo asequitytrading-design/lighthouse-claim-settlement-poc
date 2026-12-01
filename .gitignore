@@ -27,5 +27,8 @@ dist/
 apps/lighthouse_demo/web/node_modules/
 apps/lighthouse_demo/web/dist/
 
+# Personal assistant instructions (not shared)
+CLAUDE.local.md
+
 # setup doctor output (reports hold workspace values; never commit)
 doctor-out/

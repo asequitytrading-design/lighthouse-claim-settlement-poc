@@ -5,23 +5,32 @@ state (.env, .venv, mlruns, .databricks) never enters it. The web UI (``web/dist
 built here with ``npm run build`` from the UI source, which must equal the commit (no local edits);
 ``--skip-ui-build`` reuses an existing build.
 
-What the client team receives is neutral: no repository tooling, no personal or account references.
-- Left out: LICENSE, .gitignore, .github (CI), the internal ledger, assistant instruction files, and
-  the local-only meeting-summariser experiments and their tests.
-- The engineering rules ship as ``docs/engineering-guide.md``; references are rewritten to it and the
-  git clone URL becomes a placeholder.
+Nothing internal goes to the client: the zip holds only what is needed to set up and run the platform.
+- **Allow-list** (``SHIP``): source, config, notebooks, bundle, synthetic data and seed pack, tests, the
+  app (with its built UI), the CLI scripts and ``docs/deployment-runbook.md``. Anything else is left out
+  by default, so a new top-level file or doc never reaches a client unless it is added here.
+- **Left out inside the allowed folders** (``EXCLUDE``): developer and demo tooling (``demo_env.py``,
+  ``seed_ui_demo.py``, ``run_local.sh``, the demo fallback screenshots), the local-only meeting-summariser
+  experiments and their tests, and this builder with its test.
+- **Never shipped:** the engineering rules and team workflow (``CLAUDE.md``), the ledger, specs and plans,
+  demo scripts and mocks, every other doc, the READMEs (replaced by ``RELEASE_NOTES.md``), the local stack
+  (``docker-compose.yml``, ``kong/``, ``.env.example``), repository files (LICENSE, .git*, .github), and
+  images or videos outside the app's own assets (screenshots taken during testing).
+- **Rewritten** (text files and the built UI): references to documents that are not shipped become
+  "internal documentation"; the git clone URL becomes a placeholder.
 - Seed pack (``seed/demo``): every person field (reviewer, changed_by, approval tags, ...) becomes the
   seed placeholder, imported as ``lighthouse-seed``. The repository copy keeps the names.
 - ``RELEASE_NOTES.md`` at the root names the version, the commit and the setup steps.
-- A final scan fails the build (and removes the zip) on e-mail addresses outside example domains,
-  workspace hosts, assistant attribution, and every ``--deny`` term (pass people's names, the
-  repository account and workspace IDs on the command line: they must never be written into this
-  repository). Binary files are skipped by the content scan.
+- A final scan fails the build (and removes the zip) on: a file outside the allow-list, an image or video,
+  e-mail addresses outside example domains, workspace hosts, developer machine paths, assistant
+  attribution, internal planning terms (ledger, Work board, specs, team roles), and every ``--deny``
+  term (pass people's names, the repository account and workspace IDs on the command line: they must
+  never be written into this repository). Binary files are skipped by the content scan.
 
     python scripts/build_handover.py --version v2 --deny "<name>" --deny "<name>"
     # -> ~/Downloads/lighthouse-claim-settlement-poc-v2.zip
 
-The developer then follows docs/deployment-runbook.md: unzip, open notebooks/00_workspace_setup,
+The client developer then follows docs/deployment-runbook.md: unzip, open notebooks/00_workspace_setup,
 run its steps (access check first; demo data last).
 """
 import argparse
@@ -37,33 +46,62 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / "src"))
 NAME = "lighthouse-claim-settlement-poc"
-EXCLUDE = ("LICENSE", ".gitignore", ".github", "docs/ledger.md", "CLAUDE.md", "CLAUDE_HANDOFF.md",
+SHIP = ("src/", "config/", "notebooks/", "resources/", "data/", "samples/", "seed/", "prompts/", "tests/",
+        "apps/lighthouse_demo/", "scripts/", "databricks.yml", "pyproject.toml", "requirements.txt",
+        "docs/deployment-runbook.md")
+EXCLUDE = ("apps/lighthouse_demo/fallback/", "apps/lighthouse_demo/run_local.sh", "apps/lighthouse_demo/README.md",
+           "scripts/build_handover.py", "scripts/demo_env.py", "scripts/seed_ui_demo.py",
            "scripts/meeting_summariser_iterate.py", "scripts/meeting_summary_format_judge.py",
            "tests/test_meeting_summariser_iterate.py", "tests/test_meeting_summary_format_judge.py",
-           "scripts/build_handover.py", "doctor-out",          # doctor output names the workspace: never shipped
-           "docs/superpowers")                          # internal design and plan documents (like the ledger)
-GUIDE_SOURCE, GUIDE = "CLAUDE.md", "docs/engineering-guide.md"
+           "tests/test_build_handover.py", "tests/test_handover.py",
+           "doctor-out/")          # doctor output names the workspace: never shipped
+MEDIA = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".svg", ".ico", ".mp4", ".mov",
+         ".webm", ".avi", ".pdf")
+MEDIA_ALLOWED = ("apps/lighthouse_demo/web/public/", "apps/lighthouse_demo/web/src/assets/",
+                 "apps/lighthouse_demo/web/dist/")          # the app's own icons and assets only
+GENERATED = ("RELEASE_NOTES.md",)
 DIST = PROJECT / "apps" / "lighthouse_demo" / "web" / "dist"
 TEXT = (".md", ".py", ".yaml", ".yml", ".toml", ".txt", ".json", ".jsonl", ".sh", ".ps1", ".html", ".tsx",
-        ".ts", ".cfg", ".ini", ".sql", ".example")
+        ".ts", ".js", ".css", ".cfg", ".ini", ".sql", ".example")
+SHIPPED_DOCS = ("deployment-runbook.md",)
 REWRITES = (                                        # (pattern, replacement), applied to text files in order
-    (re.compile(r"\]\(\.\./CLAUDE\.md\)"), "](engineering-guide.md)"),
-    (re.compile(r"\]\(CLAUDE\.md\)"), "](docs/engineering-guide.md)"),
-    (re.compile(r"`CLAUDE\.md`"), "`docs/engineering-guide.md`"),
-    (re.compile(r"CLAUDE\.md"), "the engineering guide"),
-    (re.compile(r"Progress, environment state and open actions: \[docs/ledger\.md\]\(docs/ledger\.md\)\."),
-     "Version and setup steps: [RELEASE_NOTES.md](RELEASE_NOTES.md)."),
-    (re.compile(r"\(docs/ledger\.md(, \"[^\"]*\")?\)"), "(project roadmap)"),
-    (re.compile(r"docs/ledger\.md"), "the project roadmap"),
     (re.compile(r"https://github\.com/[\w.-]+/lighthouse-claim-settlement-poc(\.git)?"), "<repository URL>"),
+    (re.compile(r"\[([^\]]+)\]\((?:\.\./)?(?:docs/)?(?!(?:%s)\b)[\w./-]+\.(?:md|html)(?:#[\w-]*)?(?:, \"[^\"]*\")?\)"
+                % "|".join(re.escape(d) for d in SHIPPED_DOCS)), r"\1"),     # [text](unshipped.md) -> text
+    (re.compile(r"`?CLAUDE(?:_HANDOFF)?\.md`?"), "internal documentation"),
+    (re.compile(r"`?docs/(?!(?:%s)\b)[\w./-]+\.(?:md|html)`?" % "|".join(re.escape(d) for d in SHIPPED_DOCS)),
+     "internal documentation"),
+    (re.compile(r"`?(?:apps/lighthouse_demo/run_local\.sh|scripts/(?:demo_env|seed_ui_demo)\.py)`?"), "local tooling"),
+    (re.compile(r",? ?or run `python local tooling up` locally"), ""),
+    (re.compile(r"\bspec-[a-z0-9-]+-v\d+\b(?:\.md)?"), "internal plan"),
+    (re.compile(r"(?:/private)?/var/folders/[\w.-]+/[\w.-]+/T/"), "<temp>/"),      # a developer's temp folder (seed runs)
 )
 EXAMPLE_DOMAINS = ("example.com", "example.org", "corp.example", "client.example", "corp.com", "x.com", "b.com")
 SCAN = (
     (re.compile(rb"[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})"), "e-mail address"),
     (re.compile(rb"dbc-[0-9a-f]{8}-[0-9a-f]{4}\.cloud\.databricks\.com|[\w-]+-\d{8,}\.[\w.]*databricksapps\.com"), "workspace host"),
-    (re.compile(rb"co-authored-by|generated with \[?claude|claude code|anthropic\.com|CLAUDE\.md|CLAUDE_HANDOFF",
+    (re.compile(rb"co-authored-by|generated with \[?claude|claude code|anthropic\.com|CLAUDE\.md|CLAUDE_HANDOFF|\.claude/",
                 re.IGNORECASE), "assistant reference"),
+    (re.compile(rb"(?<![Ww]orkspace)/Users/[A-Za-z][\w.-]+/|/home/[a-z][\w-]*/|[A-Za-z]:\\\\?Users\\\\?[A-Za-z]|/private/tmp/|/var/folders/"),
+     "developer machine path"),
+    (re.compile(rb"docs/ledger|work board|spec-workspace|docs/spec-|\bSDE3\b|team workflow|engineering-guide",
+                re.IGNORECASE), "internal planning reference"),
 )
+
+
+def shipped(path: str) -> bool:
+    """True if a repository file goes into the client zip (allow-list, then exclusions, then no media)."""
+    if not any(path == p or (p.endswith("/") and path.startswith(p)) for p in SHIP):
+        return False
+    if any(path == p or (p.endswith("/") and path.startswith(p)) for p in EXCLUDE):
+        return False
+    return not path.lower().endswith(MEDIA) or path.startswith(MEDIA_ALLOWED)
+
+
+def rewrite(text: str) -> str:
+    for pattern, replacement in REWRITES:
+        text = pattern.sub(replacement, text)
+    return text
 
 
 def _git(*args: str) -> str:
@@ -114,7 +152,6 @@ Follow `docs/deployment-runbook.md` (route B: workspace UI and notebooks only).
   dashboard; one button style and polite error notices in the app; pagination on every list.
 - **Portability**: platform SQL through one dialect module and dialect-aware migrations (Postgres
   proven as a second target); see `docs/portability.md`.
-- Engineering rules: `docs/engineering-guide.md`. Decisions: `docs/decisions.md`.
 
 ## Reporting issues
 
@@ -127,6 +164,11 @@ def scan(archive: zipfile.ZipFile, deny: list[str]) -> list[str]:
     deny_re = [re.compile(re.escape(term.encode()), re.IGNORECASE) for term in deny if term.strip()]
     found = []
     for name in archive.namelist():
+        path = name.split("/", 1)[1] if name.startswith(f"{NAME}/") else name
+        if path.lower().endswith(MEDIA) and not path.startswith(MEDIA_ALLOWED):
+            found.append(f"{name}: image or video")
+        elif not (path in GENERATED or shipped(path)):
+            found.append(f"{name}: not on the client allow-list")
         if "/doctor-out/" in f"/{name}" or name.endswith("workspace.suggested.yaml"):
             found.append(f"{name}: doctor output (names the workspace)")
         data = archive.read(name)
@@ -159,11 +201,9 @@ def build(out: Path, ref: str = "HEAD", build_ui: bool = True, version: str = "v
     if not (DIST / "index.html").exists():
         raise SystemExit("apps/lighthouse_demo/web/dist is missing: run without --skip-ui-build")
     commit = _git("rev-parse", "--short", ref)
-    pathspec = ["."] + [f":(exclude){p}" for p in EXCLUDE]
-    raw = subprocess.run(["git", "archive", "--format=zip", ref, "--", *pathspec], cwd=PROJECT,
+    files = [f for f in _git("ls-tree", "-r", "--name-only", ref).splitlines() if shipped(f)]
+    raw = subprocess.run(["git", "archive", "--format=zip", ref, "--", *files], cwd=PROJECT,
                          capture_output=True, check=True).stdout
-    guide = subprocess.run(["git", "show", f"{ref}:{GUIDE_SOURCE}"], cwd=PROJECT, capture_output=True,
-                           check=True).stdout.decode()
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(io.BytesIO(raw)) as source, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
         counts = json.loads(source.read("seed/demo/manifest.json"))["counts"]
@@ -175,21 +215,18 @@ def build(out: Path, ref: str = "HEAD", build_ui: bool = True, version: str = "v
                 data = _without_people(info.filename, data)
             if info.filename.endswith(TEXT) or "." not in info.filename.rsplit("/", 1)[-1]:
                 try:
-                    text = data.decode("utf-8")
-                    for pattern, replacement in REWRITES:
-                        text = pattern.sub(replacement, text)
-                    data = text.encode("utf-8")
+                    data = rewrite(data.decode("utf-8")).encode("utf-8")
                 except UnicodeDecodeError:
                     pass
             entry = zipfile.ZipInfo(f"{NAME}/{info.filename}", info.date_time)
             entry.external_attr, entry.compress_type = info.external_attr, zipfile.ZIP_DEFLATED
             target.writestr(entry, data)
-        for pattern, replacement in REWRITES:
-            guide = pattern.sub(replacement, guide)
-        target.writestr(f"{NAME}/{GUIDE}", guide)
         target.writestr(f"{NAME}/RELEASE_NOTES.md", release_notes(version, commit, counts))
         for path in sorted(p for p in DIST.rglob("*") if p.is_file()):
-            target.write(path, f"{NAME}/{path.relative_to(PROJECT).as_posix()}")
+            data = path.read_bytes()
+            if path.suffix in TEXT:
+                data = rewrite(data.decode("utf-8")).encode("utf-8")
+            target.writestr(f"{NAME}/{path.relative_to(PROJECT).as_posix()}", data)
     with zipfile.ZipFile(out) as archive:
         names = archive.namelist()
         found = scan(archive, deny or [])
