@@ -119,7 +119,7 @@ export default function App() {
         {view === "home" && <Home go={go} health={health} />}
         {view === "doctor" && <DoctorPage />}
         {view === "agents" && <AgentsPage go={go} />}
-        {view === "models" && <ModelsPage />}
+        {view === "models" && <ModelsPage route={sub} onRoute={(p) => go("models", p)} go={go} />}
         {view === "gateway" && <GatewayPage health={health} />}
         {view === "review" && <ReviewQueue onOpen={(name, version, run) => go("registry", [encodeURIComponent(name), version, ...(run ? [run] : [])])} />}
         {view === "observability" && <Dashboard route={sub} onRoute={(p) => go("observability", p)} />}
