@@ -57,7 +57,10 @@ model names across files by hand was slow → Track C.
 **Branching (from 2026-12-01):** `dev` is the default branch; feature branches from `dev`, pull
 requests into `dev` (check `test` required); `main` only through a pull request from `dev`
 (check *PR into main comes from dev*), approved by the code owner; the owner keeps the admin bypass.
-Teammates need to be added as collaborators with the **Write** role (no bypass).
+TL and SDE3 are collaborators with the **Write** role (no bypass; the SDE3's invite was pending on 2026-12-01).
+`dev` and `main` cannot be deleted or force-pushed; `dev` takes squash merges only, `main` merge commits
+only; merged branches are deleted on GitHub automatically (locally: `git pull --prune`, `git branch -D`).
+Rollback = a revert pull request into `dev` (CLAUDE.md → Team workflow).
 
 **State:** `main` = `dev` at `ccc810d` (#17-#23: Workspace v2 spec, branch rules, Track A). Earlier: #14
 client setup with demo data + access check (ADR-024), #15 zip cleaned at build time. Open branches: see the Work board.
@@ -232,6 +235,9 @@ gemma4-e4b-32k (judge).
   nothing reached the workspace. Track A has not run against the Databricks profile yet.
 - Track C (setup doctor, `config/workspace.yaml`) picked up by the SDE3.
 - Until the user says otherwise: no Databricks launches; ask before starting Lakebase or the app.
+- Team workflow rules in CLAUDE.md, the Work board, client zip allow-list (nothing internal ships; the new
+  scan found a developer temp path in `seed/demo/runs.json`, rewritten in the zip, fix at the next seed
+  export), branch auto-delete, squash-only `dev`, rollback by revert pull request (#24).
   Work continues locally (workflow, use cases, visuals) on the `local-postgres` stack.
 
 ### 2026-12-01 (Track A on `dev`: navigation, review queue, Home, Agents/Models/Gateway, Traces)
