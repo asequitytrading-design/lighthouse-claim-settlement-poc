@@ -45,7 +45,7 @@ Three drivers:
 WORKSPACE        Home · Agents (+ copilot conversations) · Use cases
 BUILD            Prompts · Playground · Datasets · Evaluations · Review & publish · Scorer library (soon)
 OPERATE          Models · AI Gateway · Observability
-footer           Admin (Access & roles* › Doctor, Environments*, Developer guide) · status · theme   (X-7)
+footer           Admin (Access & roles*, Environments*, Developer guide, Doctor) · status · theme   (X-7)
 ```
 
 Rules: group headers are labels, not links; the collapsed rail keeps one icon per page with a
