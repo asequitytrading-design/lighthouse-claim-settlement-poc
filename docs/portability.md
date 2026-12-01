@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.3.0 · 2026-11-30 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.4.0 · 2026-12-01 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -78,6 +78,8 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `platform/app_grants.py` | A | UC grants (`--authoring`: prompt schema MANAGE/CREATE, marketplace MODIFY), MLflow experiment CAN_EDIT via the Databricks permissions API, Databricks Apps resources | 4, 12 | grants map to the target's RBAC; experiment permission to the MLflow server's auth |
 | `platform/seed_pack.py` | P (+O) | MLflow prompts, evaluation datasets and runs through one injectable `MlflowPort`; platform rows through the dialect's literals; Delta time travel only to capture pre-0008 dataset versions on export (Databricks, optional) | 4, 5, 6, 7 | portable export/import of the demo state; placeholders for catalog, prefix, app; first slice of the R15 tools |
 | `platform/access_check.py` | **R** | Databricks SDK: UC effective grants, SQL statement API, Vector Search, Genie, managed MCP, Apps, Lakebase (`postgres` API), experiments | 12, 13 | read-only pre-flight; a new vendor gets its own checker with the same OK / MISSING / UNKNOWN result |
+| `platform/doctor/probe.py` | **R** | Databricks SDK: current host, Apps `get`, Lakebase (`postgres` API), MLflow experiments, workspace folders, secret scopes and key **names** (values never read) | 12, 13 | read-only; the only doctor module that touches the SDK (`WorkspaceProbe` port); a new vendor gets its own probe |
+| `platform/doctor/*` (checks, runner, code scan, report), `platform/workspace_config.py` | P | – | – | per-workspace values in `config/workspace.yaml` (ADR-025) |
 | `platform/verification.py` | A | end-to-end checks of Databricks services | all | workspace, migrations, objects, catalog and gateway steps run on Postgres; knowledge and vector steps SKIP (port 9) |
 | `agents/core/*` (loop, tools contract, guardrails) | P | – | – | – |
 | `agents/tools/mcp_client.py` | A | Databricks managed MCP path helpers and auth | 8 | protocol code generic; paths chosen by the ToolProvider |
@@ -233,3 +235,4 @@ data-classification and retention checks before anything is copied.
 | 1.1.1 | 2026-11-30 | `api/errors.py` (user-facing error catalogue, ADR-023): vendor error patterns listed; header notes R13 steps 1-5 merged |
 | 1.2.0 | 2026-11-30 | R13 step 6: dialect-aware migrations (`SqlDialect.ddl`, `per_dialect`), writers per dialect, Postgres engine and `local-postgres` profile, usage recording independent of the gateway vendor, `dialect.round`; Postgres proven on a real database; new sections: dialect-aware migrations, platform services → AWS pointers, lift-and-shift tooling plan (R15) |
 | 1.3.0 | 2026-11-30 | Seed pack (`platform/seed_pack.py`: prompts, datasets with version snapshots, runs, platform rows; placeholders, hygiene check, idempotent import) and access check (`platform/access_check.py`, Databricks SDK, port 12/13); `app_grants.experiment_permission` creates a missing experiment; lift-and-shift table notes the started prompt/dataset/run carry-over (ADR-024) |
+| 1.4.0 | 2026-12-01 | Setup doctor (Track C): `platform/doctor/probe.py` (`WorkspaceProbe`, Databricks SDK, read-only), per-workspace values in `config/workspace.yaml` (ADR-025); access check asks for grants on an existing catalog |

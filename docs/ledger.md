@@ -5,6 +5,8 @@ session; newest entries first. Synthetic data only.
 
 ## Resume here (last updated 2026-12-01)
 
+**Track C built (not yet merged):** C1 `config/workspace.yaml` (ADR-025, `platform workspace bundle-vars`) and C2 `lighthouse platform doctor` (code scan, environment checks, access check, report under `doctor-out/`, notebook 00 step 0a) on three stacked branches `feat/c1-workspace-config`, `feat/c2a-doctor-scan-report`, `feat/c2b-doctor-probes-cli`; not yet run against a real workspace (tested with fakes only).
+
 **Workspace v2 — Track A done on `dev` 2026-12-01** (A1 #18, A2 in A1, A3 #19, A4 #20, A5 #21, A6 PR open); Tracks B-D not started. Spec with owners: `docs/spec-workspace-v2.md`.
 (A) left panel grouped Workspace / Build / Operate (Experiments dropped: our use case is that
 container; Datasets, Use cases and Review & publish become pages; Models, AI Gateway, Observability

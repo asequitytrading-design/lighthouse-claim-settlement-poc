@@ -130,5 +130,8 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Unrouted defaults | Live default app or judge models with no route in the environment's profile (Agents page warning, `default_model_routed`) | count | `GET /api/agents`, `GET /api/platform/models` | 0 (local stack today: 1, `claims-alt-qwen-next`) | Engineer |
 | Trace list latency | Time to list the latest 100 traces for Observability → Traces (cached 60 s) | ms | `recent_traces_loaded` log line (`latency_ms`) | p95 < 3000 | Engineer |
 | Blank-page crashes | Pages that fail while drawing (caught by `PageBoundary`, shown as the "This page could not be shown" notice) | count | browser console `page_render_failed`; manual tab round trips (Overview ↔ Model drill-down ↔ Traces) | 0 (fixed 2026-12-01: Overview drew drill-down data while the new request ran) | Engineer |
+| Manual fixes during setup | Edits needed outside `config/workspace.yaml` to set up a workspace (doctor code-scan hits plus hand edits) | count | doctor report (`doctor_completed`, code scan section) | 0 | Engineer |
+| Doctor MISSING count | Findings with status MISSING in one doctor run | count | `doctor_completed` log line (`kpi_name=doctor_missing_count`) | 0 before the first deploy | Engineer |
+| Setup time to first answer | Minutes from unzip to the copilot answering on a fresh workspace | minutes | manual stopwatch in the setup log | < 60 | Product owner |
 
 For each module, feature or bug fix, record KPI change, baseline, target and measurement source in its PR/commit notes. Avoid logging raw narratives, diagnoses, death details, personal identifiers or secrets.
