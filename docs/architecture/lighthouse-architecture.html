@@ -166,7 +166,7 @@ svg .muted{fill:var(--muted)}
 <main>
 <!-- ============================================================ ARCHITECTURE -->
 <section class="tab active" id="tab-arch">
-  <p class="intro">An enterprise agent platform with <b>Kong AI Gateway</b> as the one control point for every model call, and <b>Databricks as the managed platform</b> that runs it: Apps, serverless SQL and jobs, Model Serving, Delta Lake, Unity Catalog, MLflow, Vector Search and Lakebase. Agents run on Databricks next to the governed data they use, are registered in the <b>Agent Registry</b> and opened from the Agents page; the Claims Copilot is the reference agent. Toggle <b>POC / Production</b> to see the account boundaries, choose a scenario and press <b>Play</b>; click any block for its description, rationale, benefits and the client need it answers. <b>Why Databricks</b> is below the diagram.</p>
+  <p class="intro">An enterprise agent platform with <b>Kong AI Gateway</b> as the one control point for every model call, and <b>Databricks as the managed platform</b> that runs it: Apps, serverless SQL and jobs, Model Serving, Delta Lake, Unity Catalog, MLflow, Vector Search and Lakebase. Agents run on Databricks and reach enterprise data where it lives (Snowflake preferred, Teradata) through governed tools; they are registered in the <b>Agent Registry</b> and opened from the Agents page; the Claims Copilot is the reference agent. Toggle <b>POC / Production</b> to see the account boundaries, choose a scenario and press <b>Play</b>; click any block for its description, rationale, benefits and the client need it answers. <b>Why Databricks</b> is below the diagram.</p>
   <div class="layout">
     <div class="leftcol">
     <div class="card canvas"><svg id="arch" viewBox="0 0 1400 776" role="img" aria-label="Solution architecture diagram"></svg></div>
@@ -179,10 +179,10 @@ svg .muted{fill:var(--muted)}
 
   <div class="why">
     <h2>Why Databricks runs the agentic platform</h2>
-    <p class="lead">The POC runs the whole platform (the app, the agents, evaluation, data, prompts, usage and cost) as managed services on Databricks, with Kong in front of every model call. The point is scale without building or running a platform team's worth of infrastructure: capacity, patching and upgrades are the platform's job, and the agentic capabilities sit next to the governed data they use.</p>
+    <p class="lead">The POC runs the whole platform (the app, the agents, evaluation, data, prompts, usage and cost) as managed services on Databricks, with Kong in front of every model call. The point is scale without building or running a platform team's worth of infrastructure: capacity, patching and upgrades are the platform's job, and the platform's own data (prompts, evaluation evidence, the Agent Registry, usage and cost) is governed in one place. Enterprise data stays where it is today: Snowflake (the preferred source) and Teradata.</p>
     <div class="grid">
       <div class="card adv"><h3>Scale without cluster management</h3><p>Serverless SQL, serverless jobs and Model Serving scale up and down with demand (serving and SQL can scale to zero). No node groups, autoscaling policies, AMIs or cluster upgrades to look after.</p></div>
-      <div class="card adv"><h3>Agents next to the data</h3><p>Tools are governed objects on the lakehouse (Unity Catalog functions, Vector Search, Genie through managed MCP) and run with the caller's permissions. No pipelines that copy data just so an agent can read it.</p></div>
+      <div class="card adv"><h3>Governed, reusable tools</h3><p>Agent tools are governed objects (functions, search indexes, Genie spaces) exposed through managed MCP: defined once, reused by every agent, run with the caller's permissions. How tools reach Snowflake and Teradata (a connector or a dedicated tool per source) is a design choice still to make.</p></div>
       <div class="card adv"><h3>Governance by default</h3><p>One permission model, lineage and audit across tables, functions, prompts, models and evaluation data (Unity Catalog), instead of IAM plus a separate registry and audit trail per service.</p></div>
       <div class="card adv"><h3>The AI lifecycle is included</h3><p>Managed MLflow 3: prompt registry with aliases, tracing, evaluation with LLM judges and human review. Nothing to host, secure or back up.</p></div>
       <div class="card adv"><h3>Faster to production</h3><p>App, jobs, schemas and experiments deploy as one Asset Bundle from CI. The POC went from empty workspace to a governed copilot with evaluation and release gates in weeks, with a small team.</p></div>
@@ -195,7 +195,7 @@ svg .muted{fill:var(--muted)}
           <tr><td>Hosting the app and agents</td><td>Databricks Apps: managed containers with workspace sign-on, deployed from the bundle</td><td>Images, task definitions or Helm charts, load balancer, ingress, TLS and sign-on to build and run</td></tr>
           <tr><td>Scaling interactive agents</td><td>App compute size per app; agents can also be served from Model Serving endpoints that autoscale and scale to zero</td><td>Service or pod autoscaling, cluster autoscaler, capacity planning per node group</td></tr>
           <tr><td>High-volume batch work</td><td>Serverless Lakeflow Jobs and batch model calls in SQL (<code>ai_query</code>), no cluster to size</td><td>Queues, workers and an orchestrator (e.g. Step Functions or Argo) to build, scale and monitor</td></tr>
-          <tr><td>Data access for tools</td><td>Unity Catalog functions, Vector Search and Genie over Delta tables, with the caller's permissions</td><td>Network paths, credentials and connectors to each store; copies for search indexes</td></tr>
+          <tr><td>Tools for agents</td><td>Defined once as governed objects and shared by every agent through managed MCP, with the caller's permissions; enterprise sources (Snowflake, Teradata) reached through a connector or tool</td><td>A tool service per capability to build, host and secure; a connector, credentials and network path per agent and source</td></tr>
           <tr><td>Governance and audit</td><td>Unity Catalog: grants, lineage and audit across data, functions, prompts and models</td><td>IAM plus a separate registry, audit and lineage per service</td></tr>
           <tr><td>Prompts, tracing, evaluation</td><td>Managed MLflow 3 (registry, traces, judges, review)</td><td>Self-hosted MLflow server, database and artifact store to secure and back up</td></tr>
           <tr><td>Operational state</td><td>Lakebase: managed Postgres with pgvector for conversations and the answer cache</td><td>RDS or Aurora to provision, patch and connect</td></tr>
@@ -496,7 +496,7 @@ const N = {
     tech: ["AI/BI Genie on the claims tables"] },
   jobs: { x: 876, y: 432, w: 160, h: 74, icon: "jobs", t: "Lakeflow Jobs", s: ["prompt evaluation job", "usage collection"], status: "built",
     what: "Scheduled and on-demand work: evaluating registered prompt versions against @champion, and loading the gateway's usage into our table.",
-    why: "Batch work next to the data, deployed with the same bundle as the app.",
+    why: "Batch work on serverless compute, deployed with the same bundle as the app.",
     benefits: ["Evaluations run without a laptop", "Usage tables always current for the dashboards"],
     tech: ["deployed with Asset Bundles", "max one concurrent run for migrations"] },
   sysusage: { x: 1046, y: 432, w: 160, h: 74, icon: "table", t: "Gateway usage", s: [], status: "built" },
