@@ -35,7 +35,7 @@ def test_flags_email_and_space_id(tmp_path):
 
 
 def test_reserved_example_addresses_are_not_flagged(tmp_path):
-    root = _tree(tmp_path, {"src/a.py": 'A = "user@example.com"\nB = "x@example.org"\nC = "y@host.invalid"\n'})
+    root = _tree(tmp_path, {"src/a.py": 'A = "user@example.com"\nB = "x@example.org"\nC = "y@client.example"\n'})
     assert CodeScanner(root).scan() == []
 
 

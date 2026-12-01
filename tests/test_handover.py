@@ -22,6 +22,10 @@ def test_doctor_out_is_excluded_from_the_archive():
     assert "doctor-out" in module.EXCLUDE
 
 
+def test_internal_design_and_plan_documents_are_excluded():
+    assert "docs/superpowers" in module.EXCLUDE
+
+
 def test_scan_flags_doctor_output_in_a_zip():
     found = module.scan(_zip(["p/doctor-out/doctor-report.md", "p/workspace.suggested.yaml", "p/README.md"]), [])
     assert len(found) == 2 and all("doctor output" in line for line in found)

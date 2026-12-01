@@ -40,7 +40,8 @@ NAME = "lighthouse-claim-settlement-poc"
 EXCLUDE = ("LICENSE", ".gitignore", ".github", "docs/ledger.md", "CLAUDE.md", "CLAUDE_HANDOFF.md",
            "scripts/meeting_summariser_iterate.py", "scripts/meeting_summary_format_judge.py",
            "tests/test_meeting_summariser_iterate.py", "tests/test_meeting_summary_format_judge.py",
-           "scripts/build_handover.py", "doctor-out")          # doctor output names the workspace: never shipped
+           "scripts/build_handover.py", "doctor-out",          # doctor output names the workspace: never shipped
+           "docs/superpowers")                          # internal design and plan documents (like the ledger)
 GUIDE_SOURCE, GUIDE = "CLAUDE.md", "docs/engineering-guide.md"
 DIST = PROJECT / "apps" / "lighthouse_demo" / "web" / "dist"
 TEXT = (".md", ".py", ".yaml", ".yml", ".toml", ".txt", ".json", ".jsonl", ".sh", ".ps1", ".html", ".tsx",
