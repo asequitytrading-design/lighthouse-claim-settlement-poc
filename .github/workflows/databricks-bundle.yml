@@ -15,7 +15,7 @@ name: databricks-bundle
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
     inputs:
