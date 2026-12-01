@@ -124,5 +124,7 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Raw error leakage | Error responses whose body contains exception text, SQL or a stack trace | count | `tests/test_api_errors.py`, UI check for "Internal Server Error" | 0 (ADR-023) | Engineer |
 | Navigation link integrity | Links from before the grouped left panel (`#evals/usecases`, `#evals/datasets`, `#dashboard`) and in-app links that land on a page other than the one named | count | manual check of the redirect table in `App.tsx` and the ComingSoon links (spec-workspace-v2 A1) | 0 | Engineer |
 | Pages one click away | Live pages reachable from the left panel in one click, divided by live pages | percent | `Sidebar.tsx` `GROUPS` vs routed views in `App.tsx` | 100% (A1; was 71%: Datasets and Use cases sat behind Evaluations tabs) | Product lead |
+| Review queue age | Age of the oldest prompt version waiting for review (Review & publish page, oldest first) | days | `GET /api/review/queue` (`pending[0].created_ms`) | < 5 working days | Product lead |
+| Decisions without evidence | Versions in the review queue with no evaluation run (shown as "No evaluation yet") | count | `GET /api/review/queue` (`evidence` null) | 0 before a review meeting | Engineer |
 
 For each module, feature or bug fix, record KPI change, baseline, target and measurement source in its PR/commit notes. Avoid logging raw narratives, diagnoses, death details, personal identifiers or secrets.

@@ -754,3 +754,40 @@ def test_cli_eval_prefers_the_owned_golden_set(monkeypatch):
     assert prompt_eval.split_dataset_label(label, "1.0.0") == ("mlflow:w.s.claim_intake_triage_golden", "digest:12345678")
     seeded, seed_label = prompt_eval.load_records(spec, golden="w.s.other_golden")          # not created yet: seed file
     assert seed_label == "golden.jsonl" and len(seeded) == 11
+
+
+# ---------------------------------------------------------------- review & publish queue (spec-workspace-v2 A3)
+def test_review_queue_lists_pending_versions_oldest_first_with_evidence():
+    client, _, _, _ = _client()
+    queue = client.get("/api/review/queue").json()
+    assert [e["version"] for e in queue["pending"]] == ["1", "2"]            # oldest first
+    v2 = queue["pending"][1]
+    assert v2["short_name"] == "claim_settlement_review" and v2["evidence"]["run_id"] == "ready"
+    assert v2["runs"] == 1 and v2["evidence_error"] is None
+    assert queue["pending"][0]["evidence"] is None and queue["pending"][0]["runs"] == 0   # v1: no run yet
+    assert queue["approved"] == [] and queue["decided"] == [] and queue["unavailable"] == []
+
+
+def test_review_queue_moves_versions_through_approved_and_decided():
+    client, _, _, _ = _client()
+    body = {"run_id": "ready", "reviewer": "A. Examiner (claims lead)",
+            "rationale": "All gates pass on the golden set; judge rationale reviewed.", "publish": False}
+    client.post(f"/api/prompts/{NAME}/versions/2/decision", json=body)
+    queue = client.get("/api/review/queue").json()
+    assert [e["version"] for e in queue["pending"]] == ["1"]
+    assert [e["version"] for e in queue["approved"]] == ["2"] and queue["approved"][0]["evidence"]["run_id"] == "ready"
+    client.post(f"/api/prompts/{NAME}/versions/2/publish")
+    queue = client.get("/api/review/queue").json()
+    assert queue["approved"] == [] and queue["decided"][0]["version"] == "2"
+    assert queue["decided"][0]["status"] == "published" and queue["decided"][0]["review"]["decision"] == "approved"
+
+
+def test_review_queue_reports_missing_evaluation_records_instead_of_failing():
+    client, _, _, _ = _client()
+
+    def broken(name, version):
+        raise RuntimeError("warehouse unavailable")
+    client.services.registry_service._eval_runs = broken
+    queue = client.get("/api/review/queue").json()
+    assert len(queue["pending"]) == 2 and all(e["evidence"] is None for e in queue["pending"])
+    assert queue["pending"][0]["evidence_error"] == "Evaluation records are unavailable right now."

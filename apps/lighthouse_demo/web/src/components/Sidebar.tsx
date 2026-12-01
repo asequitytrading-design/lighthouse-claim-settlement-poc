@@ -22,7 +22,7 @@ export const GROUPS: { label: string; items: Item[] }[] = [
     { id: "playground", label: "Playground", icon: Wand2 },
     { id: "datasets", label: "Datasets", icon: Database },
     { id: "evals", label: "Evaluations", icon: FlaskConical },
-    { id: "review", label: "Review & publish", icon: ClipboardCheck, soon: true },
+    { id: "review", label: "Review & publish", icon: ClipboardCheck },
     { id: "scorers", label: "Scorer library", icon: Library, soon: true },
   ] },
   { label: "Operate", items: [

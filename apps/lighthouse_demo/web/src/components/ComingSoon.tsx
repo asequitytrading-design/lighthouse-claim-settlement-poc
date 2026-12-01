@@ -7,7 +7,7 @@ import Page, { Card } from "./Page";
 import { Badge } from "./ui";
 import type { View } from "./Sidebar";
 
-export type RoadmapView = "studio" | "scorers" | "agents" | "access" | "environments" | "home" | "review" | "models" | "gateway";
+export type RoadmapView = "studio" | "scorers" | "agents" | "access" | "environments" | "home" | "models" | "gateway";
 type Link = { label: string; view: View };
 type Feature = { title: string; roadmap: string; summary: string; capabilities: string[]; today: Link[]; preview?: ReactNode };
 
@@ -173,18 +173,7 @@ const FEATURES: Record<RoadmapView, Feature> = {
       "Live agents and the prompt version each one serves",
       "Gateway status and calls in the last 24 hours",
     ],
-    today: [{ label: "Prompt versions and their review status", view: "registry" }, { label: "Evaluation runs", view: "evals" }, { label: "Calls and cost", view: "observability" }],
-  },
-  review: {
-    title: "Review & publish", roadmap: "Workspace v2 · A3",
-    summary: "The queue of prompt versions waiting for a human decision, across every prompt, each with the evaluation run it would be approved on. Review opens the version's review page; publishing stays a separate, gated step.",
-    capabilities: [
-      "Every version pending review, oldest first, with its use case and owner",
-      "The evidence run's verdict, score and hard-gate results at a glance",
-      "Opens the existing review page for the decision (approve or reject with a reason)",
-      "Recently published and rejected versions for the audit trail",
-    ],
-    today: [{ label: "Review & publish on a prompt version (Prompt Registry)", view: "registry" }],
+    today: [{ label: "Versions waiting for review", view: "review" }, { label: "Evaluation runs", view: "evals" }, { label: "Calls and cost", view: "observability" }],
   },
   models: {
     title: "Models", roadmap: "Workspace v2 · A5",
