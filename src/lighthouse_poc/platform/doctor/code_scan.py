@@ -40,6 +40,8 @@ class _Rule:
     status: str
     replace_with: str
     ask: str = ""
+    suffixes: tuple[str, ...] | None = None     # only these file types (None: every scanned type)
+    skip_comments: bool = False                 # advisory rules: a comment is not a consumer
 
 
 RULES = (
@@ -56,11 +58,12 @@ RULES = (
     _Rule("system_ai", "system.ai model service",
           re.compile(r"\bsystem\.ai\.[A-Za-z0-9_.-]+"),
           UNKNOWN, "move to config/workspace.yaml key model_routes.<logical-model>",
-          "advisory until every consumer reads config/workspace.yaml"),
+          "advisory until every consumer reads config/workspace.yaml", skip_comments=True),
     _Rule("catalog", "catalog name",
           re.compile(r"(?:LIGHTHOUSE_CATALOG:-|\bcatalog:\s*)(?![$<\s])([A-Za-z_][\w-]*)"),
           UNKNOWN, "pass the existing catalog with --catalog (never hard-code it)",
-          "advisory until every consumer takes the catalog from the command line"),
+          "advisory until every consumer takes the catalog from the command line",
+          suffixes=(".yaml", ".yml", ".json", ".toml"), skip_comments=True),
 )
 
 
@@ -81,7 +84,10 @@ class CodeScanner:
                 LOGGER.warning("doctor_scan_unreadable", extra={"file": relative, "error_type": type(exc).__name__})
                 continue
             for number, line in enumerate(text.splitlines(), start=1):
+                comment = line.lstrip().startswith(("#", "//"))
                 for rule in RULES:
+                    if (rule.skip_comments and comment) or (rule.suffixes and path.suffix not in rule.suffixes):
+                        continue
                     for match in rule.pattern.finditer(line):
                         value = match.group(0)
                         if self._ignored(rule, value, relative):

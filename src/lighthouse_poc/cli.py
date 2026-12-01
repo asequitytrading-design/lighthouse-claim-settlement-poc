@@ -683,36 +683,11 @@ def cmd_platform_access_check(ctx: Context, args) -> int:
 
 
 def _build_doctor_runner(ctx: Context, args):
-    """Wire the doctor to the real workspace (SDK client, access check, code scan). Tests replace this."""
-    from databricks.sdk import WorkspaceClient
-
-    from .config import PROJECT_ROOT
-    from .platform.access_check import AccessChecker
-    from .platform.doctor.code_scan import CodeScanner
-    from .platform.doctor.probe import SdkWorkspaceProbe
-    from .platform.doctor.runner import DoctorRunner
-    from .platform.model_catalog import load_model_catalog
-    from .platform.workspace_config import load_optional_workspace_config, load_workspace_config
-    names = _platform(ctx, args)
-    try:
-        workspace = load_optional_workspace_config(args.workspace_file)
-    except ConfigurationError:
-        workspace = None                      # the runner reports the broken file as a finding
-    filled = (lambda value: value if workspace and not workspace.is_placeholder(value) else None)
-    platform = ctx.profile.platform
-    client = WorkspaceClient(profile=args.databricks_profile) if args.databricks_profile else WorkspaceClient()
-    services = [e.model_service for e in load_model_catalog() if e.status in ("approved", "candidate")]
-    access = AccessChecker(
-        client, names, ctx.logger, _prompt_schema(args, names),
-        warehouse_id=args.warehouse or (platform.warehouse_id if platform else None),
-        app_name=args.app_name or (filled(workspace.app_name) if workspace else None) or "lighthouse-demo-dev",
-        vector_search_endpoint=platform.vector_search_endpoint if platform else "lighthouse-vs",
-        model_services=services,
-        lakebase_project=(filled(workspace.lakebase_project) if workspace else None) or "lighthouse-demo",
-        experiment=ctx.profile.experiment)
-    scanner = CodeScanner(PROJECT_ROOT, allowlist=PROJECT_ROOT / "config" / "doctor_allowlist.yaml")
-    return DoctorRunner(lambda: load_workspace_config(args.workspace_file), SdkWorkspaceProbe(client),
-                        access, scanner, ctx.logger)
+    """Wire the doctor to the real workspace (shared with the app's Doctor page). Tests replace this."""
+    from .platform.doctor.wiring import build_doctor_runner
+    return build_doctor_runner(ctx.profile, ctx.logger, catalog=args.catalog, prefix=args.prefix,
+                               warehouse=args.warehouse, app_name=args.app_name, prompt_schema=args.prompt_schema,
+                               workspace_file=args.workspace_file, databricks_profile=args.databricks_profile)
 
 
 def cmd_platform_doctor(ctx: Context, args) -> int:

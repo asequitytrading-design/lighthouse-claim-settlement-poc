@@ -15,10 +15,11 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Callable, Iterator
 
 from ..config import Profile
-from ..exceptions import LighthouseError
+from ..exceptions import ConfigurationError, LighthouseError
 from ..platform.usage_recorder import FlushResult, UsageRecorder, tracked_run
 from ..sessions.store import Message, SessionStore, _now, history_for_agent
 from .settings import AppSettings
@@ -52,7 +53,8 @@ class AppServices:
                  cache: Any = None, store_factory: Callable[[str], tuple] | None = None,
                  config_ttl: float = 60.0, registry_service: Any = None,
                  evaluations: Any = None, cases: list[dict] | None = None, eval_jobs: Any = None,
-                 execute: Callable[[str], None] | None = None):
+                 execute: Callable[[str], None] | None = None,
+                 doctor_factory: Callable[[], Any] | None = None):
         self.profile, self.settings, self.store, self.logger = profile, settings, store, logger
         self.cache = cache
         self._store_factory = store_factory
@@ -69,6 +71,9 @@ class AppServices:
         self._query_fn = query
         self._engine = None
         self._lock = threading.Lock()                # one tracked turn at a time (see module doc)
+        self._doctor_factory = doctor_factory
+        self._doctor_lock = threading.Lock()
+        self._doctor_last: dict | None = None
         self._cache: dict[str, CachedQuery] = {}
         self._refreshing: set[str] = set()
         self.host = host or (profile.gateway.base_url or "").split("/ai-gateway")[0]
@@ -790,6 +795,46 @@ class AppServices:
             self._copilot = None                 # rebuilt on next use with the new options
         self.logger.info("app_config_applied", extra={"config": wanted.as_dict(),
                                                       "previous": old.as_dict()})
+
+    # ------------------------------------------------------------ setup doctor (Doctor page)
+    def doctor_state(self) -> dict:
+        """The last doctor result of this process, or "not run yet". Nothing is checked here."""
+        unavailable = self._doctor_unavailable()
+        if unavailable:
+            return unavailable
+        return self._doctor_last or {"available": True, "ran": False}
+
+    def run_doctor(self) -> dict:
+        """Run the read-only setup doctor as the account this app is signed in with and keep the result."""
+        from .platform_view import doctor_unavailable, doctor_view
+        unavailable = self._doctor_unavailable()
+        if unavailable:
+            return unavailable
+        with self._doctor_lock:
+            try:
+                runner = self._doctor_factory() if self._doctor_factory else self._default_doctor()
+            except ConfigurationError as exc:                 # our own message: names what is not configured
+                return doctor_unavailable(str(exc))
+            except Exception as exc:                          # sign-in problems: never echo the SDK's text
+                self.logger.warning("doctor_unavailable", extra={"error_type": type(exc).__name__})
+                return doctor_unavailable("The app could not sign in to the workspace to run the checks. "
+                                          "Run `lighthouse platform doctor` from a terminal, or ask the administrator.")
+            result = runner.run()
+            self._doctor_last = doctor_view(result.findings, result.found, result.user,
+                                            datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
+            return self._doctor_last
+
+    def _doctor_unavailable(self) -> dict | None:
+        if self.profile.platform is None or self.profile.environment != "databricks":
+            from .platform_view import doctor_unavailable
+            return doctor_unavailable("This environment is not a Databricks workspace. The doctor checks the "
+                                      "workspace you deploy to: run the app against it, or use "
+                                      "`lighthouse platform doctor` from a terminal.")
+        return None
+
+    def _default_doctor(self):
+        from ..platform.doctor.wiring import build_doctor_runner
+        return build_doctor_runner(self.profile, self.logger)
 
     # ------------------------------------------------------------ warm-up (before a demo)
     def warmup(self) -> dict:

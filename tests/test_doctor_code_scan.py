@@ -72,3 +72,18 @@ def test_repo_has_no_blocking_hits():
     findings = CodeScanner(PROJECT_ROOT, allowlist=PROJECT_ROOT / "config" / "doctor_allowlist.yaml").scan()
     blocking = [f"{f.file}:{f.line} {f.value_in_file}" for f in findings if f.status == MISSING]
     assert blocking == []
+
+
+def test_catalog_type_hint_in_python_is_not_flagged(tmp_path):
+    root = _tree(tmp_path, {"src/a.py": "def f(catalog: str, other: int):\n    return catalog\n"})
+    assert CodeScanner(root).scan() == []
+
+
+def test_advisory_rules_skip_comment_lines(tmp_path):
+    root = _tree(tmp_path, {"config/m.yaml": "# catalog: the models, e.g. system.ai.gpt-oss-20b\nkey: value\n"})
+    assert CodeScanner(root).scan() == []
+
+
+def test_comments_are_still_scanned_for_blocking_values(tmp_path):
+    root = _tree(tmp_path, {"config/m.yaml": "# owner: jane.doe@corp.com\n"})
+    assert [f.status for f in CodeScanner(root).scan()] == [MISSING]
