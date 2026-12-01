@@ -8,6 +8,7 @@ import PromptRegistry from "./components/PromptRegistry";
 import Dashboard from "./components/Dashboard";
 import Evals, { DatasetsPage, UseCasesPage } from "./components/Evals";
 import CliGuide from "./components/CliGuide";
+import ReviewQueue from "./components/ReviewQueue";
 import ComingSoon, { ROADMAP_VIEWS, RoadmapView } from "./components/ComingSoon";
 import { JobsProvider, useJobs } from "./components/EvalJobs";
 
@@ -110,6 +111,7 @@ export default function App() {
                                               onOpenDataset={(spec) => go("datasets", [encodeURIComponent(spec)])} onOpenRun={(id) => go("evals", [id])}
                                               onOpenStudio={() => go("studio")} />}
         {view === "datasets" && <DatasetsPage spec={sub[0]} onRoute={(p) => go("datasets", p)} />}
+        {view === "review" && <ReviewQueue onOpen={(name, version, run) => go("registry", [encodeURIComponent(name), version, ...(run ? [run] : [])])} />}
         {view === "observability" && <Dashboard />}
         {view === "cli" && <CliGuide />}
         {ROADMAP_VIEWS.includes(view as RoadmapView) && <ComingSoon view={view as RoadmapView} onView={setView} />}

@@ -322,6 +322,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     def prompts():
         return {"prompts": _registry_call(services.registry_service.list_prompts)}
 
+    @app.get("/api/review/queue")
+    def review_queue():
+        return _registry_call(services.registry_service.review_queue)
+
     @app.get("/api/prompts/{name}/versions")
     def prompt_versions(name: str):
         return {"name": name, "versions": _registry_call(lambda: services.registry_service.versions(name)),

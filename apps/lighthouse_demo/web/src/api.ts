@@ -92,6 +92,7 @@ export const api = {
     return json<{ calls: any[]; total: number; limit: number; offset: number }>(`/api/dashboard/calls?${q}`);
   },
   prompts: () => json<{ prompts: PromptSummary[] }>("/api/prompts").then((r) => r.prompts),
+  reviewQueue: () => json<ReviewQueue>("/api/review/queue"),
   promptVersions: (name: string) => json<{ versions: PromptVersion[]; eval_runs: any[] }>(`/api/prompts/${enc(name)}/versions`),
   review: (name: string, version: string, run_id: string, decision = "approved") =>
     json<any>(`/api/prompts/${enc(name)}/versions/${version}/review`, { method: "POST", body: JSON.stringify({ run_id, decision }) }),
@@ -139,6 +140,11 @@ export type PromptSummary = {
   name: string; short_name: string; versions: number; latest_version: string | null; updated_ms: number | null;
   published_version: string | null; approved_versions: string[]; pending_versions: string[]; configured: boolean; error?: string;
 };
+export type QueueEvidence = { run_id: string; verdict: string | null; combined_score: number | null; model_key: string | null;
+  dataset_name: string | null; dataset_version: string | null; cases: number | null; finished_at: string | null };
+export type QueueEntry = { name: string; short_name: string; version: string; status: PromptVersion["status"]; created_ms: number | null;
+  commit_message: string | null; review: Record<string, string> | null; evidence?: QueueEvidence | null; runs?: number; evidence_error?: string | null };
+export type ReviewQueue = { pending: QueueEntry[]; approved: QueueEntry[]; decided: QueueEntry[]; unavailable: { name: string; short_name: string; detail: string }[] };
 export type PromptVersion = {
   version: string; status: "published" | "approved" | "rejected" | "pending review"; aliases: string[];
   created_ms: number | null; commit_message: string | null; template: string; is_chat: boolean; variables: string[];

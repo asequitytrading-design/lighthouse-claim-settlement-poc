@@ -185,8 +185,8 @@ Catalog, Vector Search) are phase 3.
 | S2 | Spike: MLflow on Databricks without UC (experiment runs, traces, evaluate; registry unavailable) | SDE3 | S | – | what works and what does not, recorded |
 | S3 | Send the three requests to the client; record each answer (granted / refused / pending) and the client Kong URL | Lead | S | – | answers in the ledger; layers to build confirmed |
 | **Phase 1** |||||
-| A1 | Grouped left panel, collapsed rail, route redirects, Developer guide in footer, Admin group | Lead | M | – | panel matches "Target left panel"; old links work; demo docs updated |
-| A2 | Datasets and Use cases as their own pages (moved out of Evaluations) | Lead | S | A1 | same features, new places |
+| A1 | Grouped left panel, collapsed rail, route redirects, Developer guide in footer, Admin group | Lead | M | – | panel matches "Target left panel"; old links work; demo docs updated · **done (#18)** |
+| A2 | Datasets and Use cases as their own pages (moved out of Evaluations) | Lead | S | A1 | same features, new places · **done in A1 (#18)** |
 | A3 | Review & publish queue page | Lead | M | A1 | lists pending versions across prompts with evidence; opens the version review |
 | B1 | Kong on every profile (Unity Gateway path removed); `system.ai` models as optional Kong upstreams; request tags as Kong headers; key from a secret scope | TL | M | S1 | `databricks` profile calls Kong; tests offline |
 | B2 | `scripts/tunnel.py up/down` (ngrok + traffic policy), docs | TL | S | S1 | demo route documented and repeatable |
