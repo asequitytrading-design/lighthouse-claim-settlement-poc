@@ -9,7 +9,7 @@ export type View =
   | "models" | "gateway" | "observability"
   | "cli" | "access" | "environments" | "studio";
 
-type Item = { id: View; label: string; icon: any; soon?: boolean };
+type Item = { id: View; label: string; icon: any; soon?: boolean; under?: View };   // under: shown nested below that item
 export const GROUPS: { label: string; items: Item[] }[] = [
   { label: "Workspace", items: [
     { id: "home", label: "Home", icon: Home },
@@ -33,8 +33,8 @@ export const GROUPS: { label: string; items: Item[] }[] = [
 ];
 const HELP: Item = { id: "cli", label: "Developer guide", icon: SquareTerminal };
 const ADMIN: Item[] = [
-  { id: "doctor", label: "Doctor", icon: Stethoscope },
   { id: "access", label: "Access & roles", icon: ShieldCheck, soon: true },
+  { id: "doctor", label: "Doctor", icon: Stethoscope, under: "access" },   // setup and access checks
   { id: "environments", label: "Environments", icon: GitBranch, soon: true },
 ];
 export const ALL_ITEMS: Item[] = [...GROUPS.flatMap((g) => g.items), HELP, ...ADMIN];
@@ -152,7 +152,9 @@ export default function Sidebar(p: Props) {
           <Settings size={16} className="shrink-0" /> Admin
           <span className="ml-auto">{adminOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
         </button>
-        {adminOpen && <div className="pl-3">{ADMIN.map(navButton)}</div>}
+        {adminOpen && <div className="pl-3">{ADMIN.map((it) => it.under
+          ? <div key={it.id} className="ml-6 pl-2 border-l border-line">{navButton(it)}</div>
+          : navButton(it))}</div>}
       </div>
       <div className="border-t border-line px-4 py-3 flex items-center justify-between text-xs text-muted">
         <span className="flex items-center gap-1.5" title={healthTitle}>
