@@ -39,7 +39,7 @@ class _Rule:
     pattern: re.Pattern
     status: str
     replace_with: str
-    ask: str = ""
+    note: str = ""                               # shown in 'found'; never a request for the administrator
     suffixes: tuple[str, ...] | None = None     # only these file types (None: every scanned type)
     skip_comments: bool = False                 # advisory rules: a comment is not a consumer
 
@@ -94,7 +94,7 @@ class CodeScanner:
                             continue
                         findings.append(DoctorFinding(
                             item=rule.item, file=relative, line=number, value_in_file=value,
-                            replace_with=rule.replace_with, status=rule.status, ask=rule.ask))
+                            found_in_workspace=rule.note, replace_with=rule.replace_with, status=rule.status))
         return findings
 
     # ------------------------------------------------------------------ helpers

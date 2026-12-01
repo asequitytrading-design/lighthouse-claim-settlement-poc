@@ -87,3 +87,10 @@ def test_advisory_rules_skip_comment_lines(tmp_path):
 def test_comments_are_still_scanned_for_blocking_values(tmp_path):
     root = _tree(tmp_path, {"config/m.yaml": "# owner: jane.doe@corp.com\n"})
     assert [f.status for f in CodeScanner(root).scan()] == [MISSING]
+
+
+def test_advisory_findings_carry_no_administrator_request(tmp_path):
+    root = _tree(tmp_path, {"config/m.yaml": "model_service: system.ai.gpt-oss-20b\ncatalog: ${LIGHTHOUSE_CATALOG:-workspace}\n"})
+    findings = CodeScanner(root).scan()
+    assert findings and all(f.ask == "" for f in findings)
+    assert all("advisory" in f.found_in_workspace for f in findings)

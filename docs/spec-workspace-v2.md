@@ -197,7 +197,7 @@ Catalog, Vector Search) are phase 3.
 | A5 | Agents catalogue; Models page; AI Gateway page (shows the active implementation per service) | Lead | M | A1, B1, C1 | read-only pages from config + gateway status · **done (#21) from today's config; the per-service active implementation follows B1/C1** |
 | A6 | Observability with Usage & cost and Traces tabs | Lead | S | A1 | traces listed from the experiment or UC · **done (A6 PR): Traces is a third tab next to Overview and Model drill-down** |
 | B7a | Vector Search index with Kong embeddings (self-managed vectors) | TL | S | B1 | copilot guidance answers with quotes, no Databricks model |
-| C2 | `platform doctor`: code scan, environment scan, report + suggested file; notebook 00 step 0a | Lead | M | C1 | a wrong host or model name is reported with file:line and the replacement · **built (PR 3); merge to `dev` pending** |
+| C2 | `platform doctor`: code scan, environment scan, report + suggested file; notebook 00 step 0a | Lead | M | C1 | a wrong host or model name is reported with file:line and the replacement · **built (PR 3); merge to `dev` pending**; also shown in the app: **Doctor** page under Workspace, below Home (`GET /api/platform/doctor`, `POST /api/platform/doctor/run`; checks run as the account the app is signed in with) |
 | B10 | Access check for the three requests (on / SKIPPED / MISSING), notebook 00 per-service switch, app grants for both paths | SDE3 | M | C1 | a workspace with any subset of grants sets up; the report names the active path per service |
 | **Phase 3 — backups** |||||
 | B4 | Platform store on Lakebase (`dialect: postgres`, OAuth token) | SDE3 | M | S2 | migrations to head on Lakebase; app reads its tables there |
