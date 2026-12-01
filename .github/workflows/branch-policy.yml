@@ -1,0 +1,26 @@
+# Branch policy (docs/spec-workspace-v2.md, "How we work"): feature work goes into `dev`;
+# `main` accepts pull requests from `dev` only. Required check on the `main` ruleset.
+name: branch-policy
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  main-from-dev:
+    name: PR into main comes from dev
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the source branch
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          if [ "$HEAD_REF" != "dev" ] || [ "$HEAD_REPO" != "$BASE_REPO" ]; then
+            echo "::error::Pull requests into main come from this repository's dev branch (got $HEAD_REPO:$HEAD_REF). Open your pull request into dev instead."
+            exit 1
+          fi
+          echo "Source branch is dev."
