@@ -741,3 +741,38 @@ carried in the file but the databricks profile still builds its Unity Gateway UR
 `DATABRICKS_HOST` until Kong becomes the only gateway (Track B, item B1). An environment variable
 that sets a model service for a single run is overridden by a filled workspace file; fill the file
 or leave it as placeholders, not both.
+
+
+## ADR-026: Agent Registry; agents are opened from the Agents page (2026-12-01)
+
+**Context.** The left panel listed the Claims Copilot (and its conversations) as an item of its own.
+With every new agent the panel would grow by an item and a conversation list; it becomes
+unmanageable once teams register their own agents. The platform also had no record of what an agent
+is made of (prompt, model, judge, tools, guardrails, owner, use case) beyond code constants.
+
+**Decision.**
+1. **Agent Registry tables** in the marketplace schema (Alembic 0009): `agent` (identity, owner team,
+   use case, risk tier, status, runtime, interface, published version, default flag),
+   `agent_version` (prompt short name + alias, model or NULL for the app setting, judge model,
+   evaluation spec, guardrails, status, the release decision that published it) and `agent_tool`
+   (tool, purpose, backend kind, the workspace feature it needs, order). Keys are logical, as for the
+   other platform tables: `agent.use_case_id` → `use_case`, `agent_version.model_key` /
+   `judge_model_key` → `model_catalog`, `agent_version.release_decision_id` → `release_decision`.
+2. **The Claims Copilot is the default entry.** The revision inserts it when missing and never
+   overwrites an edited entry; the same definition lives in `platform/agent_registry.py`, and the app
+   falls back to it (and says so) when the registry cannot be read.
+3. **The Agents page is the way into agents.** The left panel lists places, not agents. Each agent
+   opens at `#agents/<agent>` in the shared chat interface, with its own conversations in a panel next
+   to the chat. Old `#chat/<id>` links open the default agent.
+4. **Conversations belong to an agent:** `chat_session.agent_id` in both conversation stores (added
+   in place, default `claims_copilot`); `GET /api/sessions?agent=` lists one agent's conversations;
+   the chat refuses an agent that is not registered, not live or has no runtime in this app with the
+   catalogued notice `agent_unavailable` (ADR-023).
+5. An agent runs only where the app has its runtime (`RUNTIMES`); other registered agents are listed
+   but cannot be opened. Registering agents from the UI, versioned agents with their own evaluations
+   and release gate remain roadmap R6.
+
+**Consequences.** One left-panel item whatever the number of agents. Apply 0009 with or before
+deploying this code; until then the Agents page shows the built-in default entry with a note.
+Agents are seed-pack tables (export/import with the demo state). The agent's model comes from the
+app setting unless a version pins one.

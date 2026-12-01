@@ -97,15 +97,27 @@ class AppServices:
         return self._copilot
 
     def chat(self, message: str, model: str | None = None,
-             session_id: str | None = None) -> Iterator[dict]:
-        """One copilot turn as event dicts (session, model_call, tool_call, ..., answer, usage, done)."""
+             session_id: str | None = None, agent_id: str | None = None) -> Iterator[dict]:
+        """One agent turn as event dicts (session, model_call, tool_call, ..., answer, usage, done).
+        The agent comes from the Agent Registry; this app runs the agents whose runtime it has."""
+        from ..platform.agent_registry import DEFAULT_AGENT_ID
         message = (message or "").strip()
         if not message:
             yield {"type": "error", "category": "validation", "message": "empty message"}
             return
+        agent_id = agent_id or DEFAULT_AGENT_ID
+        entry = self.agent_registry.get(agent_id)
+        if entry is None or not entry.runnable:
+            yield {"type": "error", "category": "agent_unavailable", "agent_id": agent_id,
+                   "message": f"agent {agent_id} is not registered or cannot run in this app"}
+            return
         session = self.store.get(session_id) if session_id else None
+        if session is not None and session.agent_id != agent_id:
+            yield {"type": "error", "category": "validation",
+                   "message": "this conversation belongs to another agent"}
+            return
         if session is None:
-            session = self.store.create(message[:60], model)
+            session = self.store.create(message[:60], model, agent_id=agent_id)
         history = history_for_agent(session)
         self.store.append(session.session_id, Message("user", message, _now()))
         yield {"type": "session", "session_id": session.session_id, "title": session.title}
@@ -702,6 +714,15 @@ class AppServices:
             self.logger.warning("run_facets_unavailable", extra={"error_type": type(exc).__name__})
             page["facets"] = {"prompt": [], "version": [], "model": [], "verdict": []}
         return page
+
+    @property
+    def agent_registry(self):
+        """Agent Registry (ADR-026): registered agents from the platform tables, cached for a minute;
+        the built-in default entry when the tables cannot be read."""
+        if getattr(self, "_agent_registry", None) is None:
+            from ..platform.agent_registry import AgentRegistry
+            self._agent_registry = AgentRegistry(lambda sql: self._query(sql, ttl=60), self.queries, self.logger)
+        return self._agent_registry
 
     @property
     def queries(self):

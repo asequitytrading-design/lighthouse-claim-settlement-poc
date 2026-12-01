@@ -17,24 +17,12 @@ from ..exceptions import LighthouseError
 from ..platform.app_config import AppConfig
 from ..platform.doctor.view import doctor_group, doctor_view  # noqa: F401 (the Doctor page and notebook 07 share them)
 
-COPILOT_TOOLS = (
-    ("get_claim_case", "Case file", "Reads one synthetic claim case: facts, documents received, dates."),
-    ("search_guidance", "Examiner guidance", "Searches the examiner guidance and answers with quotes."),
-    ("ask_portfolio", "Portfolio questions", "Answers counts and lists over the claims portfolio with the SQL shown."),
-    ("draft_handoff", "Handoff draft", "Drafts the examiner handoff with the published prompt; never decides a claim."),
-)
 TOOL_BACKENDS = {   # what serves each tool, per ToolProvider (agents/tools/providers.py)
     "databricks_managed_mcp": {"get_claim_case": "Unity Catalog function (managed MCP)",
                                "search_guidance": "Vector Search index (managed MCP)",
                                "ask_portfolio": "Genie space (managed MCP)"},
     "mcp_servers": {},
 }
-GUARDRAILS = (
-    "Non-decision boundary: never decides coverage, eligibility, fraud, causation or benefit amount",
-    "Case facts are checked against the case file before an answer is shown",
-    "Says the knowledge base has no answer only after searching it",
-    "Handoff output is validated; benefit_determination must be \"Not determined\"",
-)
 
 
 def safe_url(url: str | None) -> str | None:
@@ -102,45 +90,62 @@ def _route(route) -> str | None:
     return route.route or route.alias
 
 
-def agents_view(profile: Profile, config: AppConfig, published: Callable[[str], str | None]) -> list[dict]:
-    """The live agents (the Claims Copilot today; the agent registry is roadmap R6)."""
+def resolve_prompt(profile: Profile, short_name: str) -> str:
+    """A registry prompt name with this environment's prefix (the profile's prompt lives in the same schema)."""
+    prefix = profile.prompt_name.rsplit(".", 1)[0] if "." in profile.prompt_name else ""
+    return f"{prefix}.{short_name}" if prefix else short_name
+
+
+def agents_view(profile: Profile, config: AppConfig, published: Callable[[str], str | None], entries) -> list[dict]:
+    """Registered agents (Agent Registry, ADR-026) joined with this environment: which backend serves
+    each tool, the published prompt version, whether the model is routed here."""
     platform = profile.platform
     provider = ((platform.tool_provider if platform else None) or "none").lower()
     servers = dict(platform.mcp_servers) if platform else {}
     backends = TOOL_BACKENDS.get(provider, {})
-    tools = []
-    for name, label, purpose in COPILOT_TOOLS:
-        if name == "draft_handoff":
-            backend, enabled, note = "Built in (published prompt)", True, None
-        elif name == "ask_portfolio" and config.genie != "on":
-            backend, enabled, note = backends.get(name, "–"), False, "Turned off in the app settings"
-        elif provider == "mcp_servers":
-            url = servers.get(name)
-            backend, enabled = (safe_url(url) if url else "No MCP server configured"), bool(url)
-            note = None if url else "Skipped until platform.mcp_servers names a server for this tool"
-        elif provider == "databricks_managed_mcp":
-            backend, enabled, note = backends.get(name, "–"), True, None
-            if name == "ask_portfolio" and not (platform and platform.genie_space_id):
-                note = "Genie space is found by its title at the first question"
-        else:
-            backend, enabled, note = "No tool provider configured", False, None
-        tools.append({"name": name, "label": label, "purpose": purpose, "backend": backend,
-                      "enabled": enabled, "note": note})
-    try:
-        version = published(profile.prompt_name)
-        prompt_error = None
-    except LighthouseError as exc:
-        version, prompt_error = None, type(exc).__name__
-    return [{
-        "id": "claims_copilot", "name": "Claims Copilot", "status": "live",
-        "summary": "Prepares claim files for a human examiner: case facts, evidence received and missing, "
-                   "guidance with quotes, portfolio questions and a handoff draft.",
-        "default_model": config.default_model, "default_model_routed": config.default_model in profile.models,
-        "prompt_name": profile.prompt_name,
-        "published_version": version, "prompt_error": prompt_error, "tool_provider": provider,
-        "tools": tools, "guardrails": list(GUARDRAILS),
-        "settings": {"grounding_check": config.grounding_check, "semantic_cache": config.semantic_cache,
-                     "portfolio_questions": config.genie}}]
+    listed = []
+    for entry in entries:
+        v = entry.version
+        tools = []
+        for t in entry.tools:
+            if t.backend_kind == "builtin":
+                backend, enabled, note = "Built in (published prompt)", True, None
+            elif t.required_feature == "genie" and config.genie != "on":
+                backend, enabled, note = backends.get(t.tool_name, "–"), False, "Turned off in the app settings"
+            elif provider == "mcp_servers":
+                url = servers.get(t.tool_name)
+                backend, enabled = (safe_url(url) if url else "No MCP server configured"), bool(url)
+                note = None if url else "Skipped until platform.mcp_servers names a server for this tool"
+            elif provider == "databricks_managed_mcp":
+                backend, enabled, note = backends.get(t.tool_name, "Managed MCP"), True, None
+                if t.required_feature == "genie" and not (platform and platform.genie_space_id):
+                    note = "Genie space is found by its title at the first question"
+            else:
+                backend, enabled, note = "No tool provider configured", False, None
+            tools.append({"name": t.tool_name, "label": t.label, "purpose": t.purpose, "backend": backend,
+                          "backend_kind": t.backend_kind, "requires": t.required_feature, "enabled": enabled, "note": note})
+        prompt_name = resolve_prompt(profile, v.prompt_name) if v else None
+        version, prompt_error = None, None
+        if prompt_name:
+            try:
+                version = published(prompt_name)
+            except LighthouseError as exc:
+                prompt_error = type(exc).__name__
+        model = (v.model_key if v and v.model_key else None) or config.default_model
+        listed.append({
+            "id": entry.agent_id, "name": entry.display_name, "status": entry.status, "summary": entry.description,
+            "agent_type": entry.agent_type, "use_case_id": entry.use_case_id, "owner_team": entry.owner_team,
+            "risk_tier": entry.risk_tier, "is_default": entry.is_default, "runnable": entry.runnable,
+            "interface": entry.interface, "version": entry.current_version,
+            "default_model": model, "model_source": "pinned in the agent version" if v and v.model_key else "app setting",
+            "default_model_routed": model in profile.models,
+            "judge_model": v.judge_model_key if v else None, "eval_spec": v.eval_spec if v else None,
+            "prompt_name": prompt_name, "prompt_alias": v.prompt_alias if v else None,
+            "published_version": version, "prompt_error": prompt_error, "tool_provider": provider,
+            "tools": tools, "guardrails": list(v.guardrails) if v else [],
+            "settings": {"grounding_check": config.grounding_check, "semantic_cache": config.semantic_cache,
+                         "portfolio_questions": config.genie}})
+    return listed
 
 
 def doctor_unavailable(reason: str) -> dict:

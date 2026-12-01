@@ -142,6 +142,13 @@ RULES: tuple[ErrorRule, ...] = (
         f"please ask {ADMIN} about the planned dataset store for this environment.",
         types=("DatasetStoreUnavailable",)),
     ErrorRule(
+        "agent_unavailable", 404, "This agent cannot be opened here",
+        "The agent is not in the Agent Registry of this environment, or it is registered but not "
+        "live or not runnable in this app. Nothing was sent to it.",
+        f"Please open the Agents page and choose a live agent. If this agent should be available, "
+        f"please ask {ADMIN} to check its registry entry (status and runtime).",
+        categories=("agent_unavailable",)),
+    ErrorRule(
         "model_unavailable", 502, "The model service did not respond",
         "The AI model behind this feature could not be reached or returned an error, so no answer "
         "was produced. Nothing was saved from this attempt.",

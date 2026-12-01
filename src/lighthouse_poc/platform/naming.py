@@ -104,6 +104,9 @@ TABLE_SCHEMAS = {
     "app_config": lambda n: n.marketplace,
     "eval_dataset_change": lambda n: n.marketplace,
     "eval_dataset_snapshot": lambda n: n.marketplace,
+    "agent": lambda n: n.marketplace,
+    "agent_version": lambda n: n.marketplace,
+    "agent_tool": lambda n: n.marketplace,
     "claim_case": lambda n: n.claims,
     "claim_document": lambda n: n.claims,
 }

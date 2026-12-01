@@ -143,7 +143,7 @@ Postgres (R13, [portability.md](portability.md)).
 
 ```bash
 docker compose exec demo-pg psql -U lighthouse -d lighthouse_demo -c "CREATE DATABASE lighthouse"   # once
-lighthouse --profile local-postgres platform db upgrade      # platform tables (migrations 0001-0008)
+lighthouse --profile local-postgres platform db upgrade      # platform tables (migrations 0001-0009)
 lighthouse --profile local-postgres platform models sync     # model catalog + rate card
 python scripts/register_prompt.py --profile local            # a prompt in the local MLflow registry
 apps/lighthouse_demo/run_local.sh --local                    # builds the UI once (Node 20+), serves http://localhost:8787
@@ -156,7 +156,7 @@ for now: **Claims Copilot** tools (Genie, Vector Search, managed MCP), **Use cas
 **Datasets** (they need Unity Catalog; the page says so). UI hot reload while you edit:
 `apps/lighthouse_demo/run_local.sh --local --dev` (UI on http://localhost:5173).
 
-Verify: `lighthouse --profile local-postgres platform db current` prints `0008_eval_dataset_snapshot`;
+Verify: `lighthouse --profile local-postgres platform db current` prints `0009_agent_registry`;
 a Playground call appears on the Dashboard (Overview → calls; refresh after a minute).
 
 Optional real-database tests (when you change platform SQL; CLAUDE.md):
