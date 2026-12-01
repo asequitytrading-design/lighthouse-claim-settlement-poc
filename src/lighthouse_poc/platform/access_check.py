@@ -86,8 +86,9 @@ class AccessChecker:
             info = self.w.catalogs.get(name)
         except Exception as exc:
             return [AccessResult("catalog", MISSING, f"catalog {name} not visible ({type(exc).__name__})",
-                                 f"Create catalog `{name}` (or name an existing one in the setup) and grant "
-                                 f"USE CATALOG and CREATE SCHEMA on it to {self.user or 'the setup user'}")]
+                                 f"Use an existing catalog: grant USE CATALOG and CREATE SCHEMA on `{name}` to "
+                                 f"{self.user or 'the setup user'}, or tell us which existing catalog to use "
+                                 "(the setup never creates a catalog)")]
         have = self._privileges("catalog", name)
         if getattr(info, "owner", None) == self.user or "ALL_PRIVILEGES" in have or _CATALOG_NEEDS <= have:
             return [AccessResult("catalog", OK, f"{name}: can create schemas")]
