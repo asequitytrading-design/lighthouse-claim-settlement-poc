@@ -1,4 +1,4 @@
-# Spec: Workspace v2 — navigation, Kong-first without Unity Catalog, setup doctor
+# Spec: Workspace v2 — navigation, Kong-first with Databricks showcase layers, setup doctor
 
 **Status:** proposed 2026-12-01 (product lead: the Lead). Work is split into items with owners at the
 end; each item is a branch from `dev` and a pull request into `dev` (see "How we work").
@@ -7,10 +7,14 @@ Decisions marked **D-n** become ADRs (ADR-025 onwards) when the first item that 
 Three drivers:
 1. The left panel has grown page by page; the mock (`demo.html`, 2026-11-24) groups it into
    **Workspace / Build / Operate**. We take the grouping, not every page.
-2. The client asked us to **remove Unity Catalog**. Unity Catalog (UC) sits under the prompt
-   registry, evaluation datasets, platform tables, Vector Search, Genie, managed MCP, trace tables
-   and the gateway's usage system table, so this changes most of the platform layer. Kong is the
-   organisation's chosen AI gateway, so it becomes the only gateway everywhere.
+2. The client first asked us to **remove Unity Catalog**, yet the engagement must also **show the
+   Databricks offerings** (Unity Catalog, Vector Search, Genie, managed MCP, Lakeview, UC traces,
+   Databricks-hosted models, gateway usage tables), most of which sit on Unity Catalog. Resolution
+   (2026-12-01): a **base layer** that needs no Unity Catalog and almost no admin, plus
+   **Databricks showcase layers** switched on per service as the client grants access; when a
+   service is not available, its backup takes over (capability-checked, SKIPPED with the reason).
+   Unity Catalog and Vector Search are expected to be granted first. Kong is the organisation's
+   chosen AI gateway and the only gateway on every profile.
 3. The first setup on the client workspace (zip v2) was slow because workspace names and model
    names had to be found and fixed by hand across several files. Setup must find these differences
    itself and tell the developer exactly what to replace, and where.
@@ -50,33 +54,41 @@ divider between groups; old hash routes keep working (`#evals/usecases` → `#us
 CLAUDE.md (verb-first, sentence case, never "demo"/"POC"); `docs/demo-script.md` and
 `docs/demo-usecase-intake-triage.md` change in the same pull requests.
 
-## Track B — No Unity Catalog; Kong as the only gateway
+## Track B — Base layer and Databricks showcase layers (Kong-first)
 
-### Assumption to confirm with the client (item S3)
+### The rule (D-1)
 
-"Remove Unity Catalog" is read as: **no UC catalogs, schemas, functions, volumes, Delta tables,
-grants or system tables**, while Databricks Apps, Lakebase, MLflow experiments, secret scopes and
-serverless notebooks stay available. Note: **UC volumes and Delta tables are UC objects too**, so
-"upload the metrics to a volume / Delta table" would bring UC back. **D-1:** the Databricks-side
-store is **Lakebase (managed Postgres)**: no UC, no SQL warehouse, and our Postgres dialect is
-already proven end to end (R13 step 6). If the client means something narrower (for example "no
-new catalog, but you may use one schema"), the plan gets smaller, not different.
+Every Databricks service below is the **primary** implementation where the client grants it, and a
+**backup** implementation takes over where it is not available. Setup decides per service from the
+access check (on / SKIPPED with the reason) and writes the choice into `config/workspace.yaml`;
+the app shows which one is active (Models, AI Gateway and Observability pages). Both paths sit
+behind the existing ports (`docs/portability.md`), so neither is a fork of the code. The base
+layer alone must run the full demo; each granted layer adds its Databricks feature on top.
 
-### Replacements
+The client's access requests are grouped in three requests (Track D) and sent as one sheet
+(`lighthouse-databricks-access-requests.xlsx`, shared outside the repository).
 
-| Today (needs UC or a Databricks-only service) | v2 | Port | Item |
-|---|---|---|---|
-| Unity Gateway (`system.ai.*` models, `CAN_QUERY`) | **Kong** on every profile (D-2). Local: Kong OSS on the developer machine. Our dev workspace: the app reaches local Kong through an **ngrok** tunnel (D-3). Client: their Kong. Model names live only in the gateway routes and `config/model_catalog.yaml`. | 1, 2 | B1, B2 |
-| `system.ai_gateway.usage` (admin `SELECT`) | **Kong logs** (`file-log` with ai-proxy token statistics, `correlation-id`) parsed into `gateway_usage` locally; `lighthouse platform usage push` uploads new rows to the Databricks-side store, idempotent by request ID (D-4) | 3 | B3 |
-| Platform tables in UC schemas + SQL warehouse | Same Alembic chain on **Lakebase** (`dialect: postgres`, OAuth token connection) | 4 | B4 |
-| Prompt registry on UC (`databricks-uc`) | Own registry tables (prompt, version, alias, tag) behind `PromptRegistry`; one implementation for every environment; seed pack imports into it (D-5) | 6 | B5 |
-| MLflow managed-evals UC datasets | Own dataset records + the existing snapshot table behind `DatasetStore` | 5 | B6 |
-| Mosaic AI Vector Search (UC index) | **pgvector** in the same Postgres; embeddings through Kong | 9 | B7 |
-| Managed MCP (UC functions, Vector Search, Genie) | MCP tools served by the app itself (`get_claim_case`, `search_guidance`); `tool_provider: mcp_servers` pointing at it | 8 | B8 |
-| Genie (UC tables) | **Deferred** (D-6): portfolio questions answer "not available in this environment" (catalogued notice) until an own text-to-SQL tool exists (read-only role, allow-listed views, row limit) | 10 | B9 (stretch) |
-| UC trace tables (ADR-017) | MLflow experiment trace storage (the existing fallback) | 7 | B5 |
-| Lakeview dashboard (needs a warehouse) | The app's *Observability* page only | 14 | B10 |
-| UC grants for the app (`platform app grants`) | Lakebase role for the app's service principal, `CAN_EDIT` on the experiment, `READ` on the secret scope | 12 | B10 |
+### Services, primary and backup
+
+| Service | Primary (when granted) | Backup (base layer) | Needs | Port | Item |
+|---|---|---|---|---|---|
+| Model gateway | **Kong** everywhere (D-2). Our dev workspace reaches local Kong through an **ngrok** tunnel (D-3); a client uses its own Kong | – (no backup needed) | Apps egress to the Kong host, secret scope | 1, 2 | B1, B2 |
+| Databricks-hosted models | `system.ai.*` models as **Kong upstreams** (Databricks models shown through the client's gateway) | Kong upstreams outside Databricks (Ollama locally, provider APIs) | Request 3 | 1 | B1 |
+| Gateway usage | Kong logs → `gateway_usage` (always, D-4) **plus** `system.ai_gateway.usage` shown side by side when readable | Kong logs only | Request 3 (system table) | 3 | B3 |
+| Platform tables | Unity Catalog schema (today's code) | **Lakebase** (`dialect: postgres`, proven in R13 step 6) | Request 1 | 4 | B4 |
+| Prompt registry | MLflow prompt registry on Unity Catalog (today) | own registry tables (prompt, version, alias, tag) | Request 1 | 6 | B5 |
+| Evaluation datasets | MLflow evaluation datasets on Unity Catalog (today) | own records + the existing snapshot table | Request 1 | 5 | B6 |
+| Traces | Unity Catalog trace tables (ADR-017) | MLflow experiment storage (existing fallback) | Request 1 (+ preview if the workspace needs one) | 7 | B5 |
+| Guidance retrieval | **Mosaic AI Vector Search**, index in our schema, **embeddings from Kong** (self-managed: no Databricks model needed) | pgvector in Lakebase | Request 1 + Request 2 (endpoint) | 9 | B7 |
+| Agent tools | Databricks **managed MCP** (UC function, Vector Search index, Genie) | MCP tools served by the app (`tool_provider: mcp_servers`) | Request 2 (+ the services behind it) | 8 | B8 |
+| Portfolio questions | **Genie** space on our tables | none until our own text-to-SQL tool (D-6); a catalogued "not available here" notice | Request 1 (warehouse) + Request 2 | 10 | B9 (stretch) |
+| Dashboard | **Lakeview** dashboard (`platform/dashboard.py`) **and** the app's Observability page | the app's Observability page | Request 1 (warehouse) | 14 | B10 |
+| App permissions | UC grants to the app's service principal (today) | Lakebase role, experiment `CAN_EDIT`, secret scope `READ` | – | 12 | B10 |
+
+**Order follows the expected grants:** Unity Catalog and Vector Search are expected at once, so
+their primary paths (today's code) stay the main line and their backups (B4, B6, B7 pgvector) come
+after the Kong work. The Kong switch (B1-B3) comes first because it removes the Unity Gateway
+dependency in every case.
 
 **D-3, the ngrok route, is for our dev workspace and demos only.** A client workspace never calls a
 developer laptop: there the gateway URL is the client's Kong. Tunnel rules: Kong `key-auth` stays
@@ -86,10 +98,10 @@ secret scope, never in the bundle; synthetic data only; the tunnel runs only whi
 one call before anything is built on it. Fallback: run the app locally (local mode exists) for the
 demo and use the workspace only to show hosting.
 
-**Data flow (dev):** app (Databricks Apps) → ngrok → Kong (laptop) → Ollama / provider APIs. Kong
-writes one log line per call → `lighthouse platform usage collect` (local Postgres `gateway_usage`)
-→ `usage push` → Lakebase `gateway_usage` → the app's Observability page. The app keeps recording
-its own `model_invocation` rows as today, so the dashboard works even before the first push.
+**Usage data flow (dev):** app (Databricks Apps) → ngrok → Kong (laptop) → model. Kong writes one
+log line per call → `lighthouse platform usage collect` (local `gateway_usage`) → `usage push` →
+the active platform store (Unity Catalog schema or Lakebase) → Observability. The app keeps
+recording its own `model_invocation` rows, so the dashboard works before the first push.
 
 ## Track C — Setup doctor (finds the differences, says what to replace)
 
@@ -109,27 +121,43 @@ and the bundle read from it; nothing workspace-specific lives anywhere else.
    with`, plus `config/workspace.suggested.yaml` with the values found. The developer replaces the
    values (the doctor never edits tracked files); the notebook stops while a difference remains.
 
-## Track D — Admin access: remove what we can, justify what stays
+## Track D — Access the client grants: three requests
 
-| Component | Admin needed today | v2 | If kept: why |
+Sent to the client as one sheet (`lighthouse-databricks-access-requests.xlsx`, kept outside the
+repository). Each line names the minimum ask, who can grant it, what it shows and the backup if it
+is refused. Setup never blocks on a refused line: the backup runs and the access check reports it.
+
+**Request 1 — one schema and one SQL warehouse (unlocks most of the showcase)**
+
+| Ask | Shows | Backup |
+|---|---|---|
+| The admin creates one schema (e.g. `lighthouse`) in any catalog, makes the developer its **owner**, and grants `USE CATALOG` on that catalog | UC tables, prompt registry, evaluation datasets, the `get_claim_case` UC function, trace tables; the owner grants the app's service principal itself | Lakebase tables, own registry and dataset store, experiment traces |
+| `CAN_USE` on one existing SQL warehouse (serverless preferred) | Genie, Lakeview, SQL from the app | Lakebase (no warehouse), app dashboard only |
+
+**Request 2 — three feature switches**
+
+| Ask | Shows | Backup |
+|---|---|---|
+| `CAN_USE` on an existing Vector Search endpoint, or the right to create one | Vector Search (index in our schema; embeddings from Kong) | pgvector in Lakebase |
+| Genie enabled (on some accounts also the account setting for partner-powered AI features) | Genie on our tables | "not available here" until our own text-to-SQL tool |
+| Managed MCP servers enabled (if still a preview on the workspace) | Managed MCP over our function, index and Genie room | MCP tools served by the app |
+
+**Request 3 — admin-only, optional (no Databricks-side workaround)**
+
+| Ask | Who can grant | Why | Backup |
 |---|---|---|---|
-| UC catalog `USE CATALOG` / `CREATE SCHEMA` | often | **removed** (Lakebase) | – |
-| SQL warehouse `CAN_USE` | sometimes | **removed** | – |
-| `system.ai` models `CAN_QUERY` / Unity Gateway | yes | **removed** (Kong) | – |
-| `system.ai_gateway.usage` `SELECT` | yes | **removed** (Kong logs) | – |
-| Vector Search endpoint | often | **removed** (pgvector) | – |
-| Genie spaces | sometimes | **removed** (deferred, D-6) | – |
-| Managed MCP preview | yes (workspace preview) | **removed** (app-served MCP) | – |
-| UC trace tables, Lakeview | sometimes | **removed** | – |
-| Databricks Apps enabled + allowed to create apps | if disabled | **kept** | the hosting; no Databricks alternative without it. One-time toggle, or the admin creates the app and gives `CAN_MANAGE`. |
-| Lakebase enabled + allowed to create a project | if disabled | **kept** | the only Databricks-side database without UC (platform tables, sessions, vectors). Or the admin creates the project and gives `CAN_MANAGE`. |
-| Outbound HTTPS from Apps to the gateway host | if serverless egress is restricted (account network policy) | **kept** | the app must reach Kong. Ask to allow one host (the client's Kong). |
-| Secret scope for the gateway key | only if scope creation is restricted | **kept** | the gateway key must not sit in code or the bundle. Or the admin creates the scope and grants `WRITE`. |
-| Serverless notebooks | if disabled | **kept, optional** | runs notebook 00; the same setup runs from a laptop CLI instead. |
-| MLflow experiment in the user's folder, app `CAN_USE` for viewers | no | kept | owner grants these; no admin. |
+| `EXECUTE` on the named `system.ai` models (chat, judge, embedding), or `CAN_QUERY` on their serving endpoints | metastore or workspace admin | show Databricks-hosted models, still through Kong | models outside Databricks behind Kong |
+| `SELECT` on `system.ai_gateway.usage` (system schema enabled) | metastore or account admin | Databricks' own usage record next to Kong's | Kong logs (already complete for the Observability page) |
 
-The access check (`platform/access_check.py`) is rewritten for this footprint, and notebook 00
-prints this table's "why" next to every request it sends to the admin.
+**Always needed (base layer)** — Databricks Apps enabled and allowed to create apps (hosting);
+Lakebase enabled and allowed to create a project, or `CAN_MANAGE` on one (sessions and the backups);
+outbound HTTPS from Apps to the client's Kong host (if serverless egress is restricted); a secret
+scope for the gateway key (only if scope creation is restricted). No admin: MLflow experiment in the
+user's folder, `CAN_USE` on the app for viewers, serverless notebooks (optional: setup also runs
+from a laptop CLI).
+
+The access check (`platform/access_check.py`) reports each line as on / SKIPPED (backup active) /
+MISSING (base layer only) and notebook 00 prints the reason next to every request.
 
 ## How we work (branches)
 
@@ -147,36 +175,38 @@ prints this table's "why" next to every request it sends to the admin.
 Owners are roles: **Lead** (product owner; approves `main`), **TL** (tech lead), **SDE3**. Names stay out of this public repository.
 
 Sizes: S ≤ 1 day, M 2-3 days, L 4-5 days. Order: phase 0 first; within a phase, items run in
-parallel unless "after" says otherwise.
+parallel unless "after" says otherwise. Backups for services expected to be granted at once (Unity
+Catalog, Vector Search) are phase 3.
 
 | # | Item | Owner | Size | After | Done when |
 |---|---|---|---|---|---|
-| **Phase 0 — de-risk** |||||
+| **Phase 0 — de-risk and ask** |||||
 | S1 | Spike: Databricks App → ngrok → local Kong (one call, key + header) on our dev workspace | TL | S | – | answer recorded in the ledger; fallback chosen if blocked |
 | S2 | Spike: MLflow on Databricks without UC (experiment runs, traces, evaluate; registry unavailable) | SDE3 | S | – | what works and what does not, recorded |
-| S3 | Confirm with the client what "remove UC" covers (Apps, Lakebase, secrets, experiments allowed?) and the client Kong URL | Lead | S | – | written answer; D-1 confirmed or changed |
+| S3 | Send the three requests to the client; record each answer (granted / refused / pending) and the client Kong URL | Lead | S | – | answers in the ledger; layers to build confirmed |
 | **Phase 1** |||||
 | A1 | Grouped left panel, collapsed rail, route redirects, Developer guide in footer, Admin group | Lead | M | – | panel matches "Target left panel"; old links work; demo docs updated |
 | A2 | Datasets and Use cases as their own pages (moved out of Evaluations) | Lead | S | A1 | same features, new places |
 | A3 | Review & publish queue page | Lead | M | A1 | lists pending versions across prompts with evidence; opens the version review |
-| B1 | Kong on every profile; Unity Gateway path removed; request tags as Kong headers; key from a secret scope | TL | M | S1 | `databricks` profile calls Kong; tests offline |
+| B1 | Kong on every profile (Unity Gateway path removed); `system.ai` models as optional Kong upstreams; request tags as Kong headers; key from a secret scope | TL | M | S1 | `databricks` profile calls Kong; tests offline |
 | B2 | `scripts/tunnel.py up/down` (ngrok + traffic policy), docs | TL | S | S1 | demo route documented and repeatable |
-| B3 | UsageSource `kong_log` + `platform usage collect` / `usage push` | TL | M | – | Kong calls appear in `gateway_usage` locally and after a push on the Databricks side; idempotent |
-| B4 | Platform store on Lakebase (`dialect: postgres`, OAuth token), no SQL warehouse | SDE3 | M | S2, S3 | migrations to head on Lakebase; app reads its tables there |
+| B3 | UsageSource `kong_log` + `platform usage collect` / `usage push`; system table shown alongside when readable | TL | M | – | Kong calls appear in `gateway_usage` locally and after a push; idempotent |
+| C1 | `config/workspace.yaml` (D-7) incl. the active implementation per service; profiles, model catalog and bundle read from it | SDE3 | M | B1 | no workspace-specific value outside the file |
 | **Phase 2** |||||
 | A4 | Home page | Lead | M | A1 | counts link to their pages |
-| A5 | Agents catalogue; Models page; AI Gateway page | Lead | M | A1, B1 | read-only pages from config + gateway status |
-| A6 | Observability with Usage & cost and Traces tabs | Lead | S | A1 | traces listed from the experiment |
-| B5 | PromptRegistry on our store (new revision), traces in experiment storage, seed pack imports prompts there | SDE3 | L | B4 | Prompt Registry, review and publish work without UC; seed import complete |
-| B6 | DatasetStore on our store (records + snapshots) | SDE3 | M | B4 | Datasets and evaluations work without UC |
-| B7 | VectorIndex on pgvector; knowledge build through Kong embeddings | TL | M | B1, B4 | copilot guidance answers with quotes |
-| B8 | App-served MCP tools; `tool_provider: mcp_servers` | TL | M | B4, B7 | copilot works with no managed MCP |
-| C1 | `config/workspace.yaml` (D-7); profiles, model catalog and bundle read from it | SDE3 | M | B1, B4 | no workspace-specific value outside the file |
+| A5 | Agents catalogue; Models page; AI Gateway page (shows the active implementation per service) | Lead | M | A1, B1, C1 | read-only pages from config + gateway status |
+| A6 | Observability with Usage & cost and Traces tabs | Lead | S | A1 | traces listed from the experiment or UC |
+| B7a | Vector Search index with Kong embeddings (self-managed vectors) | TL | S | B1 | copilot guidance answers with quotes, no Databricks model |
 | C2 | `platform doctor`: code scan, environment scan, report + suggested file; notebook 00 step 0a | Lead | M | C1 | a wrong host or model name is reported with file:line and the replacement |
-| **Phase 3** |||||
-| B10 | Setup without UC: notebook 00, app grants (Lakebase role, experiment, secret scope), bundle resources, access check for the v2 footprint (Track D) | SDE3 | M | B5-B8 | fresh workspace set up by notebook 00 with only Track D's kept items |
-| D1 | Docs and rules: CLAUDE.md (Kong-only, no UC), ADR-025+, portability map 2.0.0, runbook, metrics | Lead | S | B10 | docs match the code |
-| E1 | Zip v3 and a run on the client workspace | Lead + all | S | all above | setup completes; findings fixed |
+| B10 | Access check for the three requests (on / SKIPPED / MISSING), notebook 00 per-service switch, app grants for both paths | SDE3 | M | C1 | a workspace with any subset of grants sets up; the report names the active path per service |
+| **Phase 3 — backups** |||||
+| B4 | Platform store on Lakebase (`dialect: postgres`, OAuth token) | SDE3 | M | S2 | migrations to head on Lakebase; app reads its tables there |
+| B5 | PromptRegistry on our store (new revision), experiment traces, seed pack imports there | SDE3 | L | B4 | Prompt Registry, review and publish work without UC |
+| B6 | DatasetStore on our store (records + snapshots) | SDE3 | M | B4 | Datasets and evaluations work without UC |
+| B7 | VectorIndex on pgvector | TL | M | B4 | same answers as Vector Search on the golden questions |
+| B8 | App-served MCP tools; `tool_provider: mcp_servers` | TL | M | B7 | copilot works with no managed MCP |
+| D1 | Docs and rules: CLAUDE.md (Kong-only, layers), ADR-025+, portability map 2.0.0, runbook, metrics | Lead | S | B10 | docs match the code |
+| E1 | Zip v3 and a run on the client workspace | Lead + all | S | phase 2 (+ the backups for refused services) | setup completes; findings fixed |
 | B9 | (stretch) own text-to-SQL tool for portfolio questions | TL | M | B8 | read-only, allow-listed, row-limited; evaluated |
 
 ## KPIs (added to `docs/metrics.md` by the items that build them)
@@ -184,6 +214,7 @@ parallel unless "after" says otherwise.
 - **Setup time to first answer** (minutes from unzip to the copilot answering on a fresh workspace;
   target < 60).
 - **Manual fixes during setup** (edits outside `config/workspace.yaml`; target 0).
-- **Admin requests per setup** (target ≤ 4, Track D's kept items).
+- **Showcase coverage** (Databricks services running on their primary path ÷ services requested; reported by the access check).
+- **Admin requests per setup** (target: the three requests, sent once).
 - **Gateway usage coverage** (calls in `gateway_usage` ÷ calls the app recorded; target ≥ 99 %).
 - **Navigation:** clicks from Home to an open review (target ≤ 2).

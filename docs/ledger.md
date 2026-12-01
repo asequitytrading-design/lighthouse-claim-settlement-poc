@@ -8,14 +8,18 @@ session; newest entries first. Synthetic data only.
 **Workspace v2 — planned 2026-12-01, not started.** Spec with owners: `docs/spec-workspace-v2.md`.
 (A) left panel grouped Workspace / Build / Operate (Experiments dropped: our use case is that
 container; Datasets, Use cases and Review & publish become pages; Models, AI Gateway, Observability
-with Traces added); (B) **no Unity Catalog** (client request): Kong as the only gateway (ngrok
-tunnel to local Kong for our dev workspace/demos only), Kong logs replace the usage system table,
-Lakebase replaces UC tables + SQL warehouse, own prompt registry and dataset store, pgvector,
-app-served MCP tools, Genie deferred; (C) `platform doctor` + `config/workspace.yaml`: setup
-reports workspace/model differences with file:line and the replacement; (D) admin-access register:
-only Apps, Lakebase, Apps egress to the gateway and a secret scope remain, each with its reason.
-Phase 0 spikes first: S1 (App → ngrok → Kong on Free Edition egress), S2 (MLflow without UC), S3
-(client confirms what "remove UC" covers). Owners are roles in git (Lead, TL, SDE3).
+with Traces added); (B) Kong as the only gateway (ngrok tunnel to local Kong for our dev
+workspace/demos only; Kong logs feed `gateway_usage`) and **Databricks showcase layers with
+backups**: each Databricks service (Unity Catalog, Vector Search, Genie, managed MCP, Lakeview, UC
+traces, `system.ai` models, usage system table) is used where the client grants it, and its backup
+(Lakebase, own registry/dataset store, pgvector, app-served MCP, experiment traces, Kong logs) runs
+where it is not; (C) `platform doctor` + `config/workspace.yaml`: setup reports workspace/model
+differences with file:line and the replacement; (D) three access requests to the client (one
+schema + one warehouse; Vector Search, Genie, managed MCP switches; optional admin-only
+`system.ai` + usage table), sheet `~/Downloads/lighthouse-databricks-access-requests.xlsx`.
+Unity Catalog and Vector Search are expected at once, so their backups are phase 3.
+Phase 0: S1 (App → ngrok → Kong on Free Edition egress), S2 (MLflow without UC), S3
+(send the three requests; record the answers). Owners are roles in git (Lead, TL, SDE3).
 **Client run of zip v2 (2026-11-30):** setup worked but finding and fixing the workspace name and
 model names across files by hand was slow → Track C.
 **Branching (from 2026-12-01):** `dev` is the default branch; feature branches from `dev`, pull
