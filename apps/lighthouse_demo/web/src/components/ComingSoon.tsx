@@ -7,7 +7,7 @@ import Page, { Card } from "./Page";
 import { Badge } from "./ui";
 import type { View } from "./Sidebar";
 
-export type RoadmapView = "studio" | "scorers" | "agents" | "access" | "environments" | "models" | "gateway";
+export type RoadmapView = "studio" | "scorers" | "access" | "environments";
 type Link = { label: string; view: View };
 type Feature = { title: string; roadmap: string; summary: string; capabilities: string[]; today: Link[]; preview?: ReactNode };
 
@@ -88,31 +88,6 @@ const FEATURES: Record<RoadmapView, Feature> = {
       </table>
     ),
   },
-  agents: {
-    title: "Agents", roadmap: "R6",
-    summary: "Agents become first-class, versioned artifacts: model, prompts, tools (MCP servers) and guardrails in one definition. They're evaluated on traces and released through the same review gate as prompts, so developers build their own agents on the platform.",
-    capabilities: [
-      "Agent definition: model, prompt references (@champion), MCP tools, guardrails, limits",
-      "Versions with diff (a tool added, a model switched, a prompt bumped)",
-      "Trace-based evaluation: tool-call correctness, groundedness, refusals, latency and cost per task",
-      "The same review → approve → publish gate; the Playground runs any agent version",
-      "Templates to start from: retrieval assistant, case-file copilot, document intake",
-    ],
-    today: [{ label: "Claims Copilot (the first agent)", view: "chat" }, { label: "Observability: its calls and cost", view: "observability" }],
-    preview: (
-      <div className="grid md:grid-cols-2 gap-3">
-        {[{ name: "claims_copilot", v: "v7 · published", model: "claims-alt-qwen-next", tools: ["get_claim_case (UC function)", "search_guidance (Vector Search)", "ask_portfolio (Genie)", "draft_handoff (@champion prompt)"], score: "READY · 94%" },
-          { name: "broker_quote_intake", v: "v2 · in review", model: "claims-small", tools: ["read_email", "lookup_product (UC)", "draft_reply"], score: "NEEDS WORK · 71%" }].map((a) => (
-          <div key={a.name} className="rounded-lg border border-line bg-panel p-3">
-            <div className="flex items-center gap-2"><Bot size={15} className="text-accent" /><span className="font-medium">{a.name}</span><Badge>{a.v}</Badge></div>
-            <div className="text-xs text-muted mt-1">model {a.model}</div>
-            <ul className="text-xs mt-2 space-y-0.5">{a.tools.map((t) => <li key={t}>• {t}</li>)}</ul>
-            <div className="mt-2"><Badge tone={a.score.startsWith("READY") ? "ok" : "warn"}>{a.score}</Badge></div>
-          </div>
-        ))}
-      </div>
-    ),
-  },
   access: {
     title: "Access & roles", roadmap: "R4",
     summary: "Every use case, dataset, prompt, scorer and agent has an owner. Roles decide who can change what, and a reviewer can never approve their own work. Roles map to Unity Catalog grants, and the app acts as the signed-in user.",
@@ -163,28 +138,6 @@ const FEATURES: Record<RoadmapView, Feature> = {
         ))}
       </div>
     ),
-  },
-  models: {
-    title: "Models", roadmap: "Workspace v2 · A5",
-    summary: "The models the platform may use: logical name, gateway route, provider, role (app, judge, embedding), price and status. Read-only: models change through configuration in a reviewed pull request.",
-    capabilities: [
-      "Logical model names mapped to their gateway routes",
-      "Role, provider and effective-dated price per model",
-      "Which models each use case and judge uses",
-      "The command and file to change a model, for developers",
-    ],
-    today: [{ label: "Try a model in the Playground", view: "playground" }, { label: "Calls and cost per model", view: "observability" }],
-  },
-  gateway: {
-    title: "AI Gateway", roadmap: "Workspace v2 · A5",
-    summary: "The organisation's AI gateway (Kong): which route serves each model, whether it answers, the last call seen and its limits. Read-only; gateway administration stays with the gateway's owners.",
-    capabilities: [
-      "Routes and the logical models they serve",
-      "Health and the last call seen per route",
-      "Rate limits and authentication in force",
-      "Which Databricks service is active or replaced by its backup",
-    ],
-    today: [{ label: "Calls by model and status", view: "observability" }],
   },
 };
 

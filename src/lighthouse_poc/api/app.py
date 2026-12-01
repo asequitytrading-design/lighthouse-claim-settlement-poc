@@ -322,6 +322,24 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     def prompts():
         return {"prompts": _registry_call(services.registry_service.list_prompts)}
 
+    # Agents, Models and AI Gateway pages (spec-workspace-v2 A5): configuration only, no outside calls
+    @app.get("/api/agents")
+    def agents():
+        from .platform_view import agents_view
+        services.refresh_config(background=True)
+        return {"agents": agents_view(services.profile, services.config, services.registry_service.champion)}
+
+    @app.get("/api/platform/models")
+    def platform_models():
+        from .platform_view import models_view
+        services.refresh_config(background=True)
+        return {"models": models_view(services.profile, services.config)}
+
+    @app.get("/api/platform/gateway")
+    def platform_gateway():
+        from .platform_view import gateway_view
+        return gateway_view(services.profile)
+
     @app.get("/api/review/queue")
     def review_queue():
         return _registry_call(services.registry_service.review_queue)

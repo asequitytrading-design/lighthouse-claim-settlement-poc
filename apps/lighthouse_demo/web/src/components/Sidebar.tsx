@@ -13,7 +13,7 @@ type Item = { id: View; label: string; icon: any; soon?: boolean };
 export const GROUPS: { label: string; items: Item[] }[] = [
   { label: "Workspace", items: [
     { id: "home", label: "Home", icon: Home },
-    { id: "agents", label: "Agents", icon: Bot, soon: true },
+    { id: "agents", label: "Agents", icon: Bot },
     { id: "chat", label: "Claims Copilot", icon: MessageSquare },   // opens a new conversation; past ones are listed below
     { id: "usecases", label: "Use cases", icon: Layers },
   ] },
@@ -26,8 +26,8 @@ export const GROUPS: { label: string; items: Item[] }[] = [
     { id: "scorers", label: "Scorer library", icon: Library, soon: true },
   ] },
   { label: "Operate", items: [
-    { id: "models", label: "Models", icon: Cpu, soon: true },
-    { id: "gateway", label: "AI Gateway", icon: Network, soon: true },
+    { id: "models", label: "Models", icon: Cpu },
+    { id: "gateway", label: "AI Gateway", icon: Network },
     { id: "observability", label: "Observability", icon: BarChart3 },
   ] },
 ];
