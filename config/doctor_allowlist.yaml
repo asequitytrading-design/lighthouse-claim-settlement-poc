@@ -1,0 +1,4 @@
+# Legitimate non-hits for `lighthouse platform doctor` (code scan). Every entry needs a reason.
+#   path:  glob relative to the repository root
+#   kinds: optional subset of host | id | email | system_ai | catalog (default: all)
+allow: []
