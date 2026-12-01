@@ -143,3 +143,9 @@ def test_bundle_variables_maps_model_routes_and_lakebase(tmp_path):
 
 def test_bundle_variables_omit_placeholders_and_empty_warehouse():
     assert bundle_variables(load_workspace_config(), "main", "") == {"catalog": "main"}
+
+
+def test_field_lines_include_model_routes_and_services(tmp_path):
+    config = load_workspace_config(_write(tmp_path, VALID))
+    assert config.field_lines["model_routes.claims-small"] == 15
+    assert config.field_lines["services.vector_index"] == 17

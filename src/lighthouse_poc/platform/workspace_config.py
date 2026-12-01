@@ -117,6 +117,8 @@ def load_workspace_config(path: Path | None = None) -> WorkspaceConfig:
         if not isinstance(section, dict) or not section:
             raise ConfigurationError(f"Workspace config {path}: key '{key}' must be a non-empty mapping")
         values[key] = {str(k): str(v) for k, v in section.items()}
+        for name in values[key]:
+            lines[f"{key}.{name}"] = _line_of(root, f"{key}.{name}")
     return WorkspaceConfig(**values, field_lines=lines, source=str(path))
 
 
