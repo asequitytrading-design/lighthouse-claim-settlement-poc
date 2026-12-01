@@ -126,5 +126,6 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Pages one click away | Live pages reachable from the left panel in one click, divided by live pages | percent | `Sidebar.tsx` `GROUPS` vs routed views in `App.tsx` | 100% (A1; was 71%: Datasets and Use cases sat behind Evaluations tabs) | Product lead |
 | Review queue age | Age of the oldest prompt version waiting for review (Review & publish page, oldest first) | days | `GET /api/review/queue` (`pending[0].created_ms`) | < 5 working days | Product lead |
 | Decisions without evidence | Versions in the review queue with no evaluation run (shown as "No evaluation yet") | count | `GET /api/review/queue` (`evidence` null) | 0 before a review meeting | Engineer |
+| Clicks from Home to a decision | Clicks from opening the app to the review page of the oldest version waiting for review | clicks | manual check (Home → Waiting for review row) | <= 2 (A4: 1) | Product lead |
 
 For each module, feature or bug fix, record KPI change, baseline, target and measurement source in its PR/commit notes. Avoid logging raw narratives, diagnoses, death details, personal identifiers or secrets.

@@ -9,6 +9,7 @@ import Dashboard from "./components/Dashboard";
 import Evals, { DatasetsPage, UseCasesPage } from "./components/Evals";
 import CliGuide from "./components/CliGuide";
 import ReviewQueue from "./components/ReviewQueue";
+import Home from "./components/Home";
 import ComingSoon, { ROADMAP_VIEWS, RoadmapView } from "./components/ComingSoon";
 import { JobsProvider, useJobs } from "./components/EvalJobs";
 
@@ -31,7 +32,7 @@ function redirectOldHash() {
   }
 }
 redirectOldHash();
-const viewFromHash = (): View => (VIEWS.find((v) => window.location.hash.split("/")[0] === `#${v}`) ?? "chat");
+const viewFromHash = (): View => (VIEWS.find((v) => window.location.hash.split("/")[0] === `#${v}`) ?? (window.location.hash ? "chat" : "home"));   // no hash: Home
 const subFromHash = (): string[] => window.location.hash.split("/").slice(1).filter(Boolean);
 const sessionFromHash = (): string | null => (window.location.hash.startsWith("#chat/") ? window.location.hash.slice(6) : null);
 
@@ -111,6 +112,7 @@ export default function App() {
                                               onOpenDataset={(spec) => go("datasets", [encodeURIComponent(spec)])} onOpenRun={(id) => go("evals", [id])}
                                               onOpenStudio={() => go("studio")} />}
         {view === "datasets" && <DatasetsPage spec={sub[0]} onRoute={(p) => go("datasets", p)} />}
+        {view === "home" && <Home go={go} health={health} />}
         {view === "review" && <ReviewQueue onOpen={(name, version, run) => go("registry", [encodeURIComponent(name), version, ...(run ? [run] : [])])} />}
         {view === "observability" && <Dashboard />}
         {view === "cli" && <CliGuide />}
