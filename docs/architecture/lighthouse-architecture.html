@@ -126,6 +126,21 @@ svg .muted{fill:var(--muted)}
 .rel{fill:none;stroke:var(--muted);stroke-width:1.2;opacity:.75}
 .rel.dim{opacity:.08}
 .rel.hi{stroke:var(--accent);stroke-width:2.2;opacity:1}
+.leftcol{min-width:0}
+.why{margin-top:14px}
+.why h2{font-size:17px;margin:0 0 4px}
+.why .lead{color:var(--muted);max-width:1180px;margin:0 0 12px}
+.why .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.why .adv{padding:12px 14px}
+.why .adv h3{font-size:14px;margin:0 0 4px}
+.why .adv p{margin:0;font-size:13px;color:var(--muted)}
+.why table{width:100%;border-collapse:collapse;font-size:13px}
+.why th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--line)}
+.why td{padding:8px 10px;border-top:1px solid var(--line);vertical-align:top}
+.why td:first-child{font-weight:600;white-space:nowrap}
+.why .cmp{margin-top:14px;overflow-x:auto}
+.why .note{font-size:12.5px;color:var(--muted);margin-top:10px;max-width:1180px}
+.why ul{margin:6px 0 0;padding-left:18px;font-size:13px}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:8px 2px}
 .legend span{display:inline-flex;align-items:center;gap:6px}
 .sw{width:14px;height:10px;border-radius:3px;display:inline-block}
@@ -151,9 +166,47 @@ svg .muted{fill:var(--muted)}
 <main>
 <!-- ============================================================ ARCHITECTURE -->
 <section class="tab active" id="tab-arch">
-  <p class="intro">An enterprise agent platform with <b>Kong AI Gateway</b> as the one control point for every model call, and <b>Databricks as the engine</b> (Delta Lake, Unity Catalog, MLflow, Vector Search, SQL) rather than the place agents live. Agents are registered in the <b>Agent Registry</b> and opened from the Agents page; the Claims Copilot is the reference agent. Toggle <b>POC / Production</b> to see the account boundaries, choose a scenario and press <b>Play</b>; click any block for its description, rationale, benefits and the client need it answers.</p>
+  <p class="intro">An enterprise agent platform with <b>Kong AI Gateway</b> as the one control point for every model call, and <b>Databricks as the managed platform</b> that runs it: Apps, serverless SQL and jobs, Model Serving, Delta Lake, Unity Catalog, MLflow, Vector Search and Lakebase. Agents run on Databricks next to the governed data they use, are registered in the <b>Agent Registry</b> and opened from the Agents page; the Claims Copilot is the reference agent. Toggle <b>POC / Production</b> to see the account boundaries, choose a scenario and press <b>Play</b>; click any block for its description, rationale, benefits and the client need it answers. <b>Why Databricks</b> is below the diagram.</p>
   <div class="layout">
-    <div class="card canvas"><svg id="arch" viewBox="0 0 1400 890" role="img" aria-label="Solution architecture diagram"></svg></div>
+    <div class="leftcol">
+    <div class="card canvas"><svg id="arch" viewBox="0 0 1400 776" role="img" aria-label="Solution architecture diagram"></svg></div>
+  <div class="legend">
+    <span><span class="sw" style="border:1.5px solid var(--line);background:var(--panel)"></span>Built (POC, running)</span>
+    <span><span class="sw" style="border:1.5px dashed var(--plan)"></span>Planned (roadmap)</span>
+    <span><span class="sw" style="border:1.5px dotted var(--warn)"></span>Optional</span>
+    <span><span class="sw" style="background:var(--accent)"></span>Request in flight</span>
+  </div>
+
+  <div class="why">
+    <h2>Why Databricks runs the agentic platform</h2>
+    <p class="lead">The POC runs the whole platform (the app, the agents, evaluation, data, prompts, usage and cost) as managed services on Databricks, with Kong in front of every model call. The point is scale without building or running a platform team's worth of infrastructure: capacity, patching and upgrades are the platform's job, and the agentic capabilities sit next to the governed data they use.</p>
+    <div class="grid">
+      <div class="card adv"><h3>Scale without cluster management</h3><p>Serverless SQL, serverless jobs and Model Serving scale up and down with demand (serving and SQL can scale to zero). No node groups, autoscaling policies, AMIs or cluster upgrades to look after.</p></div>
+      <div class="card adv"><h3>Agents next to the data</h3><p>Tools are governed objects on the lakehouse (Unity Catalog functions, Vector Search, Genie through managed MCP) and run with the caller's permissions. No pipelines that copy data just so an agent can read it.</p></div>
+      <div class="card adv"><h3>Governance by default</h3><p>One permission model, lineage and audit across tables, functions, prompts, models and evaluation data (Unity Catalog), instead of IAM plus a separate registry and audit trail per service.</p></div>
+      <div class="card adv"><h3>The AI lifecycle is included</h3><p>Managed MLflow 3: prompt registry with aliases, tracing, evaluation with LLM judges and human review. Nothing to host, secure or back up.</p></div>
+      <div class="card adv"><h3>Faster to production</h3><p>App, jobs, schemas and experiments deploy as one Asset Bundle from CI. The POC went from empty workspace to a governed copilot with evaluation and release gates in weeks, with a small team.</p></div>
+      <div class="card adv"><h3>Control stays with the organisation</h3><p>Kong remains the one gateway for every model call, and the platform's code sits behind ports (Postgres already proven as a second target), so a use case that needs its own runtime can move without a rewrite.</p></div>
+    </div>
+    <div class="card cmp">
+      <table>
+        <thead><tr><th>Concern</th><th>Databricks (this POC)</th><th>Self-managed on ECS / EKS</th></tr></thead>
+        <tbody>
+          <tr><td>Hosting the app and agents</td><td>Databricks Apps: managed containers with workspace sign-on, deployed from the bundle</td><td>Images, task definitions or Helm charts, load balancer, ingress, TLS and sign-on to build and run</td></tr>
+          <tr><td>Scaling interactive agents</td><td>App compute size per app; agents can also be served from Model Serving endpoints that autoscale and scale to zero</td><td>Service or pod autoscaling, cluster autoscaler, capacity planning per node group</td></tr>
+          <tr><td>High-volume batch work</td><td>Serverless Lakeflow Jobs and batch model calls in SQL (<code>ai_query</code>), no cluster to size</td><td>Queues, workers and an orchestrator (e.g. Step Functions or Argo) to build, scale and monitor</td></tr>
+          <tr><td>Data access for tools</td><td>Unity Catalog functions, Vector Search and Genie over Delta tables, with the caller's permissions</td><td>Network paths, credentials and connectors to each store; copies for search indexes</td></tr>
+          <tr><td>Governance and audit</td><td>Unity Catalog: grants, lineage and audit across data, functions, prompts and models</td><td>IAM plus a separate registry, audit and lineage per service</td></tr>
+          <tr><td>Prompts, tracing, evaluation</td><td>Managed MLflow 3 (registry, traces, judges, review)</td><td>Self-hosted MLflow server, database and artifact store to secure and back up</td></tr>
+          <tr><td>Operational state</td><td>Lakebase: managed Postgres with pgvector for conversations and the answer cache</td><td>RDS or Aurora to provision, patch and connect</td></tr>
+          <tr><td>Platform operations</td><td>Patching, upgrades and capacity handled by the platform</td><td>Kubernetes upgrades, node patching, scaling and an observability stack run by a platform team</td></tr>
+          <tr><td>Cost model</td><td>Pay per use; serverless scales to zero; usage visible in system tables and Kong's logs</td><td>Pay for provisioned capacity; idle nodes unless tuned</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note"><b>Trade-offs to keep in view.</b> Some capabilities are in preview or not enabled on every workspace (managed MCP, Genie, Vector Search): each is capability-checked, and a backup takes over where one is missing. Very large or long-running real-time workloads may need Model Serving capacity or a dedicated container runtime; the code is a plain service behind ports, so that is a deployment choice, not a rewrite. Network routes from Databricks to Kong across AWS accounts are the integration to prove before production.</p>
+  </div>
+    </div>
     <aside class="card side">
       <div class="controls">
         <span class="seg" role="group" aria-label="Deployment">
@@ -176,12 +229,6 @@ svg .muted{fill:var(--muted)}
       <div class="detail" id="arch-detail"><p class="muted">Click a component in the diagram.</p></div>
       <div class="gwbox" id="gw-explain"></div>
     </aside>
-  </div>
-  <div class="legend">
-    <span><span class="sw" style="border:1.5px solid var(--line);background:var(--panel)"></span>Built (POC, running)</span>
-    <span><span class="sw" style="border:1.5px dashed var(--plan)"></span>Planned (roadmap)</span>
-    <span><span class="sw" style="border:1.5px dotted var(--warn)"></span>Optional</span>
-    <span><span class="sw" style="background:var(--accent)"></span>Request in flight</span>
   </div>
 </section>
 
@@ -343,7 +390,6 @@ const ZONES = [
   { x: 670, y: 52, w: 182, h: 574, label: "Model providers", fill: "var(--zone-models)" },
   { x: 864, y: 52, w: 528, h: 574, label: "Databricks Data Intelligence Platform", fill: "var(--zone-plat)" },
   { x: 8, y: 640, w: 1384, h: 126, label: "Roadmap (planned) · platform", fill: "var(--zone-plan)" },
-  { x: 8, y: 772, w: 1384, h: 112, label: "Target architecture · client architecture review (2026-11-30)", fill: "var(--zone-plan)" },
 ];
 const N = {
   u_dev: { x: 20, y: 96, w: 132, h: 64, icon: "user", t: "AI Engineer", full: "AI Engineer / Developer", s: ["/ Developer", "builds & tests"], status: "built",
@@ -356,7 +402,7 @@ const N = {
     why: "Real-time claims use cases carry business risk: a person, not a score, decides what goes live.",
     benefits: ["Auditable release decisions bound to an evaluation run", "Separation of duties: the author never approves their own change (with access control, R4)"],
     tech: ["evidence-bound approval (verdict is evidence, never an approval)", "reviewer ≠ author enforced with access control (planned R4)"] },
-  u_exam: { x: 20, y: 470, w: 132, h: 64, icon: "user", t: "Claims examiner", s: ["asks the copilot"], status: "built",
+  u_exam: { x: 20, y: 470, w: 132, h: 64, icon: "user", t: "Examiner", full: "Claims examiner", s: ["claims examiner,", "asks the copilot"], status: "built",
     what: "Uses the Claims Copilot to prepare a claim file: facts, evidence received, missing or conflicting items, a handoff draft. The examiner decides; the copilot never does.",
     why: "The platform prepares and evidences work; settlement decisions stay with a human examiner.",
     benefits: ["Faster file preparation with sources quoted", "No automated coverage, eligibility, fraud or benefit decisions"],
@@ -370,8 +416,8 @@ const N = {
     tech: ["React + Vite, served by the API", "left panel lists places, not agents: agents open from the Agents page (Agent Registry)", "runs as a Databricks App in the POC; portable to an AWS container"] },
   api: { x: 190, y: 278, w: 254, h: 66, icon: "bolt", t: "API service (FastAPI)", s: ["REST + streamed chat (SSE)", "named queries · error catalogue"], status: "built",
     what: "The app's backend: serves the UI, streams agent answers, reads platform data through named, dialect-aware queries and turns every failure into a factual user notice.",
-    why: "A plain Python service behind ports runs the same on Databricks Apps, ECS or EKS: the hosting decision stays open.",
-    benefits: ["No lock-in to one runtime", "Every failure reaches users as a catalogued notice with a log reference"],
+    why: "Runs as a Databricks App: managed hosting with workspace sign-on and no servers, clusters or load balancers to run. Kept a plain Python service behind ports so it stays portable.",
+    benefits: ["No infrastructure to operate for the app", "Every failure reaches users as a catalogued notice with a log reference", "Portable if a runtime decision changes later"],
     tech: ["Python package lighthouse_poc (OOP, ports & adapters)", "identity from the platform's forwarded user", "live settings re-read from app_config"] },
   agent: { x: 190, y: 356, w: 254, h: 82, icon: "bot", t: "Claims Copilot agent", s: ["default entry of the Agent Registry", "MCP tools · semantic cache", "guardrails: non-decision, grounding"], status: "built",
     what: "Tool-using agent that looks up case files, searches examiner guidance and answers portfolio questions, then checks its own answer before it is shown.",
@@ -420,9 +466,8 @@ const N = {
   uc: { x: 876, y: 176, w: 330, h: 150, icon: "unity", t: "Unity Catalog · Delta Lake", s: ["governed tables & views · grants · lineage"], status: "built",
     chips: ["ai_marketplace", "ai_observability", "ai_knowledge", "ai_claims"],
     what: "The platform's data: model catalog and rate card, the Agent Registry, release decisions, evaluation results, usage and cost, knowledge base and the claims data the agent reads. See the Delta Lake schema tab.",
-    why: "Databricks is used as the engine (compute, Delta, search, governance), not as the place agents live.",
+    why: "One governed home for the platform's data, prompts, models, tools and evaluation evidence, with permissions and lineage across all of them.",
     benefits: ["Grants and lineage on every platform table", "Postgres proven as a second target (portable)"],
-    need: "Client review (2026-11-30): Databricks as infrastructure for the platform; agents and runtime decided per use case.",
     tech: ["4 schemas per environment, per-developer prefix in dev", "structure only through Alembic migrations (0001-0009)"] },
   sqlwh: { x: 1216, y: 176, w: 160, h: 70, icon: "warehouse", t: "SQL Warehouse", s: ["serverless", "queries · migrations"], status: "built",
     what: "Runs every SQL statement of the app, the migrations and the copilot's tool function.",
@@ -485,36 +530,6 @@ const N = {
   p_ds: { x: 1160, y: 678, w: 216, h: 74, icon: "road", t: "Own dataset store (B6)", s: ["datasets without Unity Catalog", "records + snapshots"], status: "planned",
     what: "Evaluation datasets in our own tables, so they work on any environment (local, Lakebase, any warehouse).",
     why: "Datasets are the evaluation framework's core asset; they should not depend on one vendor feature.", benefits: ["Datasets on every environment"], tech: [] },
-  t_runtime: { x: 20, y: 802, w: 270, h: 74, icon: "jobs", t: "Agent runtime on AWS", s: ["ECS / EKS + orchestrator", "for real-time, high-volume agents"], status: "planned",
-    what: "Real-time agents (claims, benefits, document processing at thousands of documents a day) run as containers on the client's AWS runtime with an orchestrator; they reach models through Kong and data through MCP tools.",
-    why: "Real-time business use cases need their own compute, scaling and control; hosting them inside the data platform is not the right fit.",
-    benefits: ["Scale per agent with the client's existing ECS/EKS practice", "Same registry, gateway, evaluation and usage controls as every other agent"],
-    need: "Client review (2026-11-30): agents should not be hosted in Databricks; real-time agents need an orchestrator (e.g. EKS).",
-    tech: ["API service is a plain container: Databricks Apps today, ECS/EKS as the target", "client Terraform modules"] },
-  t_accounts: { x: 302, y: 802, w: 270, h: 74, icon: "kong", t: "Separate accounts (prod)", s: ["Kong in its own AWS account", "private routes to Databricks"], status: "planned",
-    what: "In production Kong sits in its own AWS account; Databricks workspaces, agent runtimes and Kong talk over private networking with routes enabled per account.",
-    why: "Security boundary: the gateway is shared infrastructure that no single workspace should own.",
-    benefits: ["Blast radius contained per account", "One gateway for Databricks, AWS and SaaS agents"],
-    need: "Client review (2026-11-30): POC in one account; production Kong in a separate account. Integration to be proven.",
-    tech: ["PrivateLink / VPC peering (to be decided)", "Databricks Apps outbound access to the Kong host; key from a secret scope"] },
-  t_data: { x: 584, y: 802, w: 270, h: 74, icon: "warehouse", t: "Enterprise data in place", s: ["Snowflake · Teradata · SQL Server", "query in place, no needless copies"], status: "planned",
-    what: "Agents and tools read enterprise data where it lives (Snowflake today, more after the migration) through federation or MCP tools, instead of copying it into S3 and Databricks first.",
-    why: "Every copy adds cost, delay and another security surface.",
-    benefits: ["No duplicate storage or pipelines for agent use", "Data stays under its owner's controls"],
-    need: "Client review (2026-11-30): avoid Snowflake → S3 → Databricks data movement where it only adds cost.",
-    tech: ["Lakehouse Federation or MCP tools over Snowflake (to be evaluated)"] },
-  t_eval: { x: 866, y: 802, w: 250, h: 74, icon: "flask", t: "One evaluation framework", s: ["for every agent, wherever built", "facts for platform decisions"], status: "planned",
-    what: "The evaluation runner and golden sets applied to agents built by any team or on any platform, through Kong, so options are compared on the same cases.",
-    why: "Teams already build agents in different places; one framework makes them comparable and reviewable.",
-    benefits: ["Same bar for every agent before production", "Factual comparisons for executive management"],
-    need: "Client review (2026-11-30): a detailed evaluation framework before more agents are created.",
-    tech: ["evaluation spec per use case (config/evals)", "judges and scorers reused across agents"] },
-  t_kg: { x: 1128, y: 802, w: 248, h: 74, icon: "road", t: "Ontology & knowledge graph", s: ["SME-defined relationships", "POC scope to be agreed"], status: "planned",
-    what: "A business ontology and knowledge graph over the data assets, defined with SMEs, as the foundation agents reason over.",
-    why: "Without a shared foundation, each agent re-learns the business differently.",
-    benefits: ["Consistent meaning across agents", "Reuse instead of per-agent prompts about the data"],
-    need: "Client review (2026-11-30): ontology and knowledge graph are the foundation; a dedicated POC scope discussion is planned.",
-    tech: [] },
 };
 const DEPLOY = { mode: "poc" };
 const GW_TEXT = {
@@ -724,7 +739,7 @@ document.querySelectorAll("[data-gw]").forEach((b) => b.onclick = () => {
 /* ================================================================== DATA FLOW */
 const dfdSvg = $("#dfd");
 const D = {
-  E1: { kind: "ent", x: 30, y: 110, w: 160, h: 58, t: "AI Engineer / Developer", info: "Builds agents, authors and tests prompts, runs evaluations, reads the Dashboard." },
+  E1: { kind: "ent", x: 30, y: 110, w: 160, h: 58, t: "AI Engineer", t2: "/ Developer", info: "Builds agents, authors and tests prompts, runs evaluations, reads the Dashboard." },
   E2: { kind: "ent", x: 30, y: 380, w: 160, h: 58, t: "Reviewer", info: "Approves or rejects a prompt version with evidence." },
   E3: { kind: "ent", x: 30, y: 600, w: 160, h: 58, t: "Claims examiner", info: "Asks the Claims Copilot; makes every settlement decision." },
   E4: { kind: "ent", x: 1206, y: 330, w: 200, h: 66, t: "AI gateway + LLMs", t2: "Kong AI Gateway (every call)", info: "Every model call (app, judge, embeddings) goes through the gateway with request tags; the gateway logs its own usage." },
