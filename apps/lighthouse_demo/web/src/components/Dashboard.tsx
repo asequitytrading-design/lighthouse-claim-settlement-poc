@@ -3,6 +3,7 @@ import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, DashWindow, errorText, Filters, fmt } from "../api";
 import Page, { Card } from "./Page";
+import TracesTab from "./TracesTab";
 import { ErrorNotice, Chip, Empty, MultiSelect, Pagination, Tabs, usePageState, usePagination } from "./ui";
 
 // The Lakeview observability dashboard (platform/dashboard.py) in the app: same call-grain
@@ -17,8 +18,10 @@ const EMPTY: Filters = { model_key: [], use_case_id: [], activity: [], purpose: 
 const tooltip = { contentStyle: { background: "rgb(var(--panel))", border: "1px solid rgb(var(--line))", fontSize: 12 } };
 const axis = { tick: { fontSize: 11 }, stroke: "rgb(var(--muted))" };
 
-export default function Dashboard() {
-  const [page, setPage] = useState<"overview" | "drilldown">("overview");
+type DashPage = "overview" | "drilldown" | "traces";
+export default function Dashboard({ route = [], onRoute }: { route?: string[]; onRoute?: (parts: string[]) => void }) {
+  const page: DashPage = route[0] === "drilldown" || route[0] === "traces" ? route[0] : "overview";
+  const setPage = (p: DashPage) => onRoute?.(p === "overview" ? [] : [p]);
   const [window, setWindow] = useState<DashWindow>({ days: 7 });
   const [custom, setCustom] = useState(false);
   const [filters, setFilters] = useState<Filters>(EMPTY);
@@ -27,6 +30,7 @@ export default function Dashboard() {
   const [error, setError] = useState<unknown>(null);
 
   function load() {
+    if (page === "traces") return;                       // the Traces tab loads its own data
     setLoading(true); setError(null);
     api.dashboard(page, window, filters).then(setData).catch((e) => setError(e)).finally(() => setLoading(false));
   }
@@ -56,7 +60,8 @@ export default function Dashboard() {
       <Tabs value={page} onChange={(p) => {
         if (p === "drilldown" && filters.model_key.length !== 1 && data?.by_model?.length) setFilters({ ...filters, model_key: [data.by_model[0].model_key] });
         setPage(p);
-      }} tabs={[{ id: "overview", label: "Overview" }, { id: "drilldown", label: "Model drill-down" }]} />
+      }} tabs={[{ id: "overview", label: "Overview" }, { id: "drilldown", label: "Model drill-down" }, { id: "traces", label: "Traces" }]} />
+      {page === "traces" ? <TracesTab /> : <>
       <Card className="p-3 mb-4">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex rounded-lg border border-line overflow-hidden">
@@ -95,6 +100,7 @@ export default function Dashboard() {
       </div>
       {data && page === "overview" && <Overview data={data} add={add} />}
       {data && page === "drilldown" && <Drilldown data={data} add={add} window={window} filters={filters} />}
+      </>}
     </Page>
   );
 }

@@ -93,6 +93,7 @@ export const api = {
   },
   prompts: () => json<{ prompts: PromptSummary[] }>("/api/prompts").then((r) => r.prompts),
   reviewQueue: () => json<ReviewQueue>("/api/review/queue"),
+  recentTraces: (refresh = false) => json<RecentTraces>(`/api/traces/recent${refresh ? "?refresh=true" : ""}`),
   agents: () => json<{ agents: AgentInfo[] }>("/api/agents").then((r) => r.agents),
   platformModels: () => json<{ models: ModelInfo[] }>("/api/platform/models").then((r) => r.models),
   gateway: () => json<GatewayInfo>("/api/platform/gateway"),
@@ -148,6 +149,9 @@ export type QueueEvidence = { run_id: string; verdict: string | null; combined_s
 export type QueueEntry = { name: string; short_name: string; version: string; status: PromptVersion["status"]; created_ms: number | null;
   commit_message: string | null; review: Record<string, string> | null; evidence?: QueueEvidence | null; runs?: number; evidence_error?: string | null };
 export type ReviewQueue = { pending: QueueEntry[]; approved: QueueEntry[]; decided: QueueEntry[]; unavailable: { name: string; short_name: string; detail: string }[] };
+export type TraceSummary = { trace_id: string; name: string | null; case_id: string | null; prompt_version: string | null; model: string | null; run_id: string | null; experiment_id: string | null;
+  state: string; latency_ms: number | null; time_ms: number | null; assessments: number; assessments_failed: number; mlflow_url: string | null };
+export type RecentTraces = { status: "ok" | "skipped"; detail?: string; traces: TraceSummary[]; window: number; experiments?: string[] };
 export type AgentTool = { name: string; label: string; purpose: string; backend: string; enabled: boolean; note: string | null };
 export type AgentInfo = { id: string; name: string; status: string; summary: string; default_model: string; default_model_routed: boolean; prompt_name: string;
   published_version: string | null; prompt_error: string | null; tool_provider: string; tools: AgentTool[]; guardrails: string[];

@@ -118,7 +118,7 @@ export default function App() {
         {view === "models" && <ModelsPage />}
         {view === "gateway" && <GatewayPage health={health} />}
         {view === "review" && <ReviewQueue onOpen={(name, version, run) => go("registry", [encodeURIComponent(name), version, ...(run ? [run] : [])])} />}
-        {view === "observability" && <Dashboard />}
+        {view === "observability" && <Dashboard route={sub} onRoute={(p) => go("observability", p)} />}
         {view === "cli" && <CliGuide />}
         {ROADMAP_VIEWS.includes(view as RoadmapView) && <ComingSoon view={view as RoadmapView} onView={setView} />}
       </main>

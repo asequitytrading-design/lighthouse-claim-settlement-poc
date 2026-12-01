@@ -128,5 +128,6 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Decisions without evidence | Versions in the review queue with no evaluation run (shown as "No evaluation yet") | count | `GET /api/review/queue` (`evidence` null) | 0 before a review meeting | Engineer |
 | Clicks from Home to a decision | Clicks from opening the app to the review page of the oldest version waiting for review | clicks | manual check (Home → Waiting for review row) | <= 2 (A4: 1) | Product lead |
 | Unrouted defaults | Live default app or judge models with no route in the environment's profile (Agents page warning, `default_model_routed`) | count | `GET /api/agents`, `GET /api/platform/models` | 0 (local stack today: 1, `claims-alt-qwen-next`) | Engineer |
+| Trace list latency | Time to list the latest 100 traces for Observability → Traces (cached 60 s) | ms | `recent_traces_loaded` log line (`latency_ms`) | p95 < 3000 | Engineer |
 
 For each module, feature or bug fix, record KPI change, baseline, target and measurement source in its PR/commit notes. Avoid logging raw narratives, diagnoses, death details, personal identifiers or secrets.
