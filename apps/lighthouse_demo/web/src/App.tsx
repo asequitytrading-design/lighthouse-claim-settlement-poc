@@ -10,6 +10,7 @@ import Evals, { DatasetsPage, UseCasesPage } from "./components/Evals";
 import CliGuide from "./components/CliGuide";
 import ReviewQueue from "./components/ReviewQueue";
 import Home from "./components/Home";
+import PageBoundary from "./components/PageBoundary";
 import { AgentsPage, GatewayPage, ModelsPage } from "./components/PlatformPages";
 import ComingSoon, { ROADMAP_VIEWS, RoadmapView } from "./components/ComingSoon";
 import { JobsProvider, useJobs } from "./components/EvalJobs";
@@ -98,6 +99,7 @@ export default function App() {
         collapsed={collapsed} onCollapse={toggleSidebar}
       />
       <main className="flex-1 min-w-0 flex flex-col">
+        <PageBoundary resetKey={`${view}/${sub.join("/")}`}>
         {view === "chat" && (
           <ChatView key={sessionId ?? "new"} sessionId={sessionId} models={models}
                     onSession={(id) => { setSessionId(id); refreshSessions(); }} />
@@ -121,6 +123,7 @@ export default function App() {
         {view === "observability" && <Dashboard route={sub} onRoute={(p) => go("observability", p)} />}
         {view === "cli" && <CliGuide />}
         {ROADMAP_VIEWS.includes(view as RoadmapView) && <ComingSoon view={view as RoadmapView} onView={setView} />}
+        </PageBoundary>
       </main>
     </div>
     </JobsProvider>

@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, DashWindow, errorText, Filters, fmt } from "../api";
@@ -29,10 +29,15 @@ export default function Dashboard({ route = [], onRoute }: { route?: string[]; o
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
+  const latest = useRef(0);
   function load() {
     if (page === "traces") return;                       // the Traces tab loads its own data
+    const request = ++latest.current;                    // a slower, older response never overwrites a newer one
     setLoading(true); setError(null);
-    api.dashboard(page, window, filters).then(setData).catch((e) => setError(e)).finally(() => setLoading(false));
+    api.dashboard(page, window, filters)
+      .then((d) => { if (request === latest.current) setData(d); })
+      .catch((e) => { if (request === latest.current) setError(e); })
+      .finally(() => { if (request === latest.current) setLoading(false); });
   }
   useEffect(load, [page, JSON.stringify(window), JSON.stringify(filters)]);
   useEffect(() => {   // drill-down shows one model: default to the busiest
@@ -48,7 +53,10 @@ export default function Dashboard({ route = [], onRoute }: { route?: string[]; o
     setFilters((f) => ({ ...f, [dim]: f[dim].includes(v) ? f[dim].filter((x) => x !== v) : (dim === "model_key" && page === "drilldown" ? [v] : [...f[dim], v]) }));
   };
   const active = Object.entries(filters).flatMap(([k, vs]) => vs.map((v) => [k, v] as const));
-  const k = data?.kpis ?? {};
+  // Overview and Model drill-down return different shapes: draw a tab only with data loaded for it,
+  // never with the previous tab's data while the new request runs (that crashed the page).
+  const shown = data?.page === page ? data : null;
+  const k = shown?.kpis ?? {};
 
   return (
     <Page title="Observability" subtitle="Every model call through Unity Gateway: usage, latency, tokens and cost per model (v_model_call_cost, illustrative rates). Same datasets and filters as the Lakeview dashboard; click a bar or a legend entry to filter."
@@ -95,11 +103,11 @@ export default function Dashboard({ route = [], onRoute }: { route?: string[]; o
       <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
         {[["Calls", fmt.int(k.calls)], ["Errors", `${fmt.int(k.errors)}${k.calls ? ` (${((k.errors / k.calls) * 100).toFixed(1)}%)` : ""}`],
           ["Input tokens", fmt.int(k.input_tokens)], ["Output tokens", fmt.int(k.output_tokens)], ["Cost (USD)", fmt.usd(k.cost_usd)], ["Avg latency", fmt.ms(k.avg_latency_ms)]].map(([l, v]) => (
-          <Card key={l} className="p-3"><div className="text-xs text-muted">{l}</div><div className="text-xl font-semibold mt-1">{data ? v : error ? "–" : "…"}</div></Card>
+          <Card key={l} className="p-3"><div className="text-xs text-muted">{l}</div><div className="text-xl font-semibold mt-1">{shown ? v : error ? "–" : "…"}</div></Card>
         ))}
       </div>
-      {data && page === "overview" && <Overview data={data} add={add} />}
-      {data && page === "drilldown" && <Drilldown data={data} add={add} window={window} filters={filters} />}
+      {shown && page === "overview" && <Overview data={shown} add={add} />}
+      {shown && page === "drilldown" && <Drilldown data={shown} add={add} window={window} filters={filters} />}
       </>}
     </Page>
   );
