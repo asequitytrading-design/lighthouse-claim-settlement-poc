@@ -3,7 +3,29 @@
 Running record of progress, environment state and open actions. Update it at the end of each
 session; newest entries first. Synthetic data only.
 
-## Resume here (last updated 2026-11-30, night)
+## Resume here (last updated 2026-12-01)
+
+**Workspace v2 — Track A done on `dev` 2026-12-01** (A1 #18, A2 in A1, A3 #19, A4 #20, A5 #21, A6 PR open); Tracks B-D not started. Spec with owners: `docs/spec-workspace-v2.md`.
+(A) left panel grouped Workspace / Build / Operate (Experiments dropped: our use case is that
+container; Datasets, Use cases and Review & publish become pages; Models, AI Gateway, Observability
+with Traces added); (B) Kong as the only gateway (ngrok tunnel to local Kong for our dev
+workspace/demos only; Kong logs feed `gateway_usage`) and **Databricks showcase layers with
+backups**: each Databricks service (Unity Catalog, Vector Search, Genie, managed MCP, Lakeview, UC
+traces, `system.ai` models, usage system table) is used where the client grants it, and its backup
+(Lakebase, own registry/dataset store, pgvector, app-served MCP, experiment traces, Kong logs) runs
+where it is not; (C) `platform doctor` + `config/workspace.yaml`: setup reports workspace/model
+differences with file:line and the replacement; (D) three access requests to the client (one
+schema + one warehouse; Vector Search, Genie, managed MCP switches; optional admin-only
+`system.ai` + usage table), sheet `~/Downloads/lighthouse-databricks-access-requests.xlsx`.
+Unity Catalog and Vector Search are expected at once, so their backups are phase 3.
+Phase 0: S1 (App → ngrok → Kong on Free Edition egress), S2 (MLflow without UC), S3
+(send the three requests; record the answers). Owners are roles in git (Lead, TL, SDE3).
+**Client run of zip v2 (2026-11-30):** setup worked but finding and fixing the workspace name and
+model names across files by hand was slow → Track C.
+**Branching (from 2026-12-01):** `dev` is the default branch; feature branches from `dev`, pull
+requests into `dev` (check `test` required); `main` only through a pull request from `dev`
+(check *PR into main comes from dev*), approved by the code owner; the owner keeps the admin bypass.
+Teammates need to be added as collaborators with the **Write** role (no bypass).
 
 **State:** `main` has #9-#15 (#14 client setup with demo data + access check + copilot search fix,
 ADR-024; #15 hand-over zip cleaned at build time, CLAUDE.md "Client hand-over zip" rule, architecture
@@ -170,6 +192,26 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-01 (Track A on `dev`: navigation, review queue, Home, Agents/Models/Gateway, Traces)
+
+- A1 grouped left panel (#18; A2 included), A3 Review & publish queue (#19, `GET /api/review/queue`),
+  A4 Home as landing page (#20), A5 read-only Agents, Models, AI Gateway (#21, config only, no
+  outside calls), A6 Observability → Traces (latest 100 MLflow traces, summaries only).
+- All tested on the local stack only (profile `local-postgres`, app on port 8788); no Databricks call.
+- Found on the local stack: the copilot's live default model `claims-alt-qwen-next` has no local route
+  (Agents page warns; KPI "Unrouted defaults"); no local prompt is published (Home shows 0).
+- An old app instance from 2026-11-30 still runs on port 8787 with the `databricks` profile; the user
+  may stop it (`kill 89382`).
+
+### 2026-12-01 (Workspace v2 plan; `dev` branch and branch rules)
+
+- Compared the mock's navigation (Workspace / Build / Operate) with the app; decisions per page in
+  the spec (Track A).
+- Planned the Unity Catalog removal around Kong and Lakebase (Track B), the setup doctor (Track C)
+  and the admin-access register (Track D); 22 work items in 4 phases with role owners and sizes.
+- Created `dev` from `main`, made it the default branch, added rulesets and the source-branch check
+  (`.github/workflows/branch-policy.yml`); CI tests also run on pushes to `dev`.
 
 ### 2026-11-30 (night: merges #14-#15, dev deploy, hand-over zip v2)
 - #14 merged and deployed to dev (`demo_env.py up --deploy`, warm-up all ok); the user validated the

@@ -64,8 +64,8 @@ export default function CliGuide() {
       commands: [
         { cmd: `${L} platform verify --prefix ${prefix}`, what: "End-to-end check: migrations, catalog, gateway, knowledge, vectors, views." },
         { cmd: `${L} platform db current --prefix ${prefix}`, what: "Applied schema revision (history / sql / upgrade for the rest)." },
-        { cmd: `${L} platform models sync --prefix ${prefix}`, what: "Merge the model list and rate card into the catalog tables.", ui: "Dashboard → Rate card" },
-        { cmd: `${L} platform usage sync --prefix ${prefix}`, what: "Copy new gateway usage rows for the dashboard (also an hourly job).", ui: "Dashboard" },
+        { cmd: `${L} platform models sync --prefix ${prefix}`, what: "Merge the model list and rate card into the catalog tables.", ui: "Observability → Rate card" },
+        { cmd: `${L} platform usage sync --prefix ${prefix}`, what: "Copy new gateway usage rows for the dashboard (also an hourly job).", ui: "Observability" },
         { cmd: `${L} platform genie ensure --prefix ${prefix}`, what: "Find or create the claims Genie space (portfolio questions in the copilot)." },
       ],
     },
@@ -76,7 +76,7 @@ export default function CliGuide() {
                         .filter((s) => s.commands.length);
 
   return (
-    <Page title="Developer CLI" subtitle="Everything the app does is also a lighthouse command, for scripts, CI and notebooks. Commands below use this app's profile; copy them as they are.">
+    <Page title="Developer guide" subtitle="Everything the app does is also a lighthouse command, for scripts, CI and notebooks. Commands below use this app's profile; copy them as they are.">
       <div className="grid lg:grid-cols-[minmax(0,1fr)_20rem] gap-4">
         <div className="space-y-4 min-w-0">
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search commands (e.g. eval, diff, promote)"

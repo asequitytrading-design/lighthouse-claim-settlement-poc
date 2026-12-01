@@ -92,6 +92,11 @@ export const api = {
     return json<{ calls: any[]; total: number; limit: number; offset: number }>(`/api/dashboard/calls?${q}`);
   },
   prompts: () => json<{ prompts: PromptSummary[] }>("/api/prompts").then((r) => r.prompts),
+  reviewQueue: () => json<ReviewQueue>("/api/review/queue"),
+  recentTraces: (refresh = false) => json<RecentTraces>(`/api/traces/recent${refresh ? "?refresh=true" : ""}`),
+  agents: () => json<{ agents: AgentInfo[] }>("/api/agents").then((r) => r.agents),
+  platformModels: () => json<{ models: ModelInfo[] }>("/api/platform/models").then((r) => r.models),
+  gateway: () => json<GatewayInfo>("/api/platform/gateway"),
   promptVersions: (name: string) => json<{ versions: PromptVersion[]; eval_runs: any[] }>(`/api/prompts/${enc(name)}/versions`),
   review: (name: string, version: string, run_id: string, decision = "approved") =>
     json<any>(`/api/prompts/${enc(name)}/versions/${version}/review`, { method: "POST", body: JSON.stringify({ run_id, decision }) }),
@@ -139,6 +144,24 @@ export type PromptSummary = {
   name: string; short_name: string; versions: number; latest_version: string | null; updated_ms: number | null;
   published_version: string | null; approved_versions: string[]; pending_versions: string[]; configured: boolean; error?: string;
 };
+export type QueueEvidence = { run_id: string; verdict: string | null; combined_score: number | null; model_key: string | null;
+  dataset_name: string | null; dataset_version: string | null; cases: number | null; finished_at: string | null };
+export type QueueEntry = { name: string; short_name: string; version: string; status: PromptVersion["status"]; created_ms: number | null;
+  commit_message: string | null; review: Record<string, string> | null; evidence?: QueueEvidence | null; runs?: number; evidence_error?: string | null };
+export type ReviewQueue = { pending: QueueEntry[]; approved: QueueEntry[]; decided: QueueEntry[]; unavailable: { name: string; short_name: string; detail: string }[] };
+export type TraceSummary = { trace_id: string; name: string | null; case_id: string | null; prompt_version: string | null; model: string | null; run_id: string | null; experiment_id: string | null;
+  state: string; latency_ms: number | null; time_ms: number | null; assessments: number; assessments_failed: number; mlflow_url: string | null };
+export type RecentTraces = { status: "ok" | "skipped"; detail?: string; traces: TraceSummary[]; window: number; experiments?: string[] };
+export type AgentTool = { name: string; label: string; purpose: string; backend: string; enabled: boolean; note: string | null };
+export type AgentInfo = { id: string; name: string; status: string; summary: string; default_model: string; default_model_routed: boolean; prompt_name: string;
+  published_version: string | null; prompt_error: string | null; tool_provider: string; tools: AgentTool[]; guardrails: string[];
+  settings: Record<string, string> };
+export type ModelInfo = { key: string; task: string; roles: string[]; status: string; family: string | null; provider: string | null;
+  catalog_service: string | null; embedding_dimensions: number | null; verified: string | null; notes: string | null; routed: boolean; via_gateway: boolean;
+  route: string | null; upstream_model: string | null; input_usd_per_1m: number | null; output_usd_per_1m: number | null;
+  price_from: string | null; price_source: string | null; default_app: boolean; default_judge: boolean };
+export type GatewayInfo = { kind: string; base_url: string | null; auth_type: string; auth_header: string | null; timeout_seconds: number;
+  max_retries: number; profile: string; environment: string };
 export type PromptVersion = {
   version: string; status: "published" | "approved" | "rejected" | "pending review"; aliases: string[];
   created_ms: number | null; commit_message: string | null; template: string; is_chat: boolean; variables: string[];

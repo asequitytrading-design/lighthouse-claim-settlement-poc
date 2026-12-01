@@ -7,9 +7,9 @@ import Page, { Card } from "./Page";
 import { Badge } from "./ui";
 import type { View } from "./Sidebar";
 
-export type RoadmapView = "studio" | "scorers" | "agents" | "access" | "environments";
+export type RoadmapView = "studio" | "scorers" | "access" | "environments";
 type Link = { label: string; view: View };
-type Feature = { title: string; roadmap: string; summary: string; capabilities: string[]; today: Link[]; preview: ReactNode };
+type Feature = { title: string; roadmap: string; summary: string; capabilities: string[]; today: Link[]; preview?: ReactNode };
 
 function Preview({ children }: { children: ReactNode }) {
   return (
@@ -38,7 +38,7 @@ const FEATURES: Record<RoadmapView, Feature> = {
       "Validates every draft against the formats, then previews prompt × dataset in the Playground",
       "On evaluation results: “explain this failing run” and “suggest a fix”; on datasets: “more cases like these”",
     ],
-    today: [{ label: "Create a prompt for a use case", view: "registry" }, { label: "Datasets and golden sets", view: "evals" }],
+    today: [{ label: "Create a prompt for a use case", view: "registry" }, { label: "Datasets and golden sets", view: "datasets" }],
     preview: (
       <div className="grid lg:grid-cols-[minmax(0,1fr)_18rem] gap-4">
         <div className="space-y-3 text-sm">
@@ -73,7 +73,7 @@ const FEATURES: Record<RoadmapView, Feature> = {
       "Versioned like prompts: diff, history and the runs that used each version",
       "Used by every evaluation; approvals refuse a run scored with an outdated scorer set",
     ],
-    today: [{ label: "Use cases & scoring (read-only)", view: "evals" }],
+    today: [{ label: "Use cases and their scoring (read-only)", view: "usecases" }],
     preview: (
       <table className="w-full text-sm">
         <thead><Row head cells={["Scorer", "Type", "Owner", "Applies to", "Version"]} /></thead>
@@ -86,31 +86,6 @@ const FEATURES: Record<RoadmapView, Feature> = {
           <Row cells={[<span className="font-mono text-xs">routes_decision_requests</span>, "judge guideline", "Intake team", "claim_intake_triage", "v2"]} />
         </tbody>
       </table>
-    ),
-  },
-  agents: {
-    title: "Agents", roadmap: "R6",
-    summary: "Agents become first-class, versioned artifacts: model, prompts, tools (MCP servers) and guardrails in one definition. They're evaluated on traces and released through the same review gate as prompts, so developers build their own agents on the platform.",
-    capabilities: [
-      "Agent definition: model, prompt references (@champion), MCP tools, guardrails, limits",
-      "Versions with diff (a tool added, a model switched, a prompt bumped)",
-      "Trace-based evaluation: tool-call correctness, groundedness, refusals, latency and cost per task",
-      "The same review → approve → publish gate; the Playground runs any agent version",
-      "Templates to start from: retrieval assistant, case-file copilot, document intake",
-    ],
-    today: [{ label: "Claims Copilot (the first agent)", view: "chat" }, { label: "Dashboard: its calls and cost", view: "dashboard" }],
-    preview: (
-      <div className="grid md:grid-cols-2 gap-3">
-        {[{ name: "claims_copilot", v: "v7 · published", model: "claims-alt-qwen-next", tools: ["get_claim_case (UC function)", "search_guidance (Vector Search)", "ask_portfolio (Genie)", "draft_handoff (@champion prompt)"], score: "READY · 94%" },
-          { name: "broker_quote_intake", v: "v2 · in review", model: "claims-small", tools: ["read_email", "lookup_product (UC)", "draft_reply"], score: "NEEDS WORK · 71%" }].map((a) => (
-          <div key={a.name} className="rounded-lg border border-line bg-panel p-3">
-            <div className="flex items-center gap-2"><Bot size={15} className="text-accent" /><span className="font-medium">{a.name}</span><Badge>{a.v}</Badge></div>
-            <div className="text-xs text-muted mt-1">model {a.model}</div>
-            <ul className="text-xs mt-2 space-y-0.5">{a.tools.map((t) => <li key={t}>• {t}</li>)}</ul>
-            <div className="mt-2"><Badge tone={a.score.startsWith("READY") ? "ok" : "warn"}>{a.score}</Badge></div>
-          </div>
-        ))}
-      </div>
     ),
   },
   access: {
@@ -147,7 +122,7 @@ const FEATURES: Record<RoadmapView, Feature> = {
       "Golden-set governance: a published version approved on an older golden version is flagged, with one-click re-evaluation",
       "Audit trail across environments; rollback to the previous approved version",
     ],
-    today: [{ label: "Review & publish in one environment", view: "registry" }, { label: "Dataset versions", view: "evals" }],
+    today: [{ label: "Review & publish in one environment", view: "registry" }, { label: "Dataset versions", view: "datasets" }],
     preview: (
       <div className="flex flex-col md:flex-row items-stretch gap-2">
         {[{ env: "dev", items: ["claim_intake_triage · prompt v2 ✓", "golden set v3", "synthetic starter bundle"], tone: "ok" },
@@ -179,11 +154,9 @@ export default function ComingSoon({ view, onView }: { view: RoadmapView; onView
           <div className="text-sm">{f.summary}</div>
         </div>
       </div>
-      <div className="grid lg:grid-cols-[minmax(0,1fr)_20rem] gap-4">
-        <div className="space-y-4 min-w-0">
-          <Preview>{f.preview}</Preview>
-        </div>
-        <div className="space-y-4">
+      <div className={f.preview ? "grid lg:grid-cols-[minmax(0,1fr)_20rem] gap-4" : "grid md:grid-cols-2 gap-4 max-w-4xl"}>
+        {f.preview && <div className="space-y-4 min-w-0"><Preview>{f.preview}</Preview></div>}
+        <div className={f.preview ? "space-y-4" : "contents"}>
           <Card className="p-4">
             <div className="text-sm font-medium mb-2">What it will do</div>
             <ul className="space-y-1.5 text-sm">{f.capabilities.map((c) => <li key={c} className="flex gap-2"><Check size={14} className="text-muted shrink-0 mt-0.5" /><span>{c}</span></li>)}</ul>

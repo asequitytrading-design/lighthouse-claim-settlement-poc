@@ -7,7 +7,9 @@ here is synthetic. Timings are from the dry run on Databricks Apps (2026-11-27);
 (Evaluations, Prompt Registry, Playground, Dashboard; reworked 2026-11-29) were timed locally
 against the dev workspace.
 
-Sidebar order: **Playground · Claims Copilot · Prompt Registry · Evaluations · Dashboard**. The
+Left panel (grouped since 2026-12-01): **Workspace** (Home, Agents, Claims Copilot, Use cases) ·
+**Build** (Prompt Registry, Playground, Datasets, Evaluations, Review & publish, Scorer library*) ·
+**Operate** (Models, AI Gateway, Observability with tabs Overview, Model drill-down, Traces); * = coming-soon preview. The app opens on **Home** (what needs attention: reviews waiting, evaluations running, latest runs, live agents, calls in the last 24 h). The
 story runs copilot first (what it does), then the governance loop that feeds it: evaluate ->
 review -> approve -> publish -> try the published prompt -> observe.
 
@@ -41,23 +43,23 @@ python scripts/demo_env.py up        # Lakebase on, app on, warm-up (~5 min); pr
 | 6 | "We have a pet insurance claim for a broken dog leg. Which documents do we need?" | "Grounding: not in our knowledge, so it says so instead of improvising." | ~1-2 s; "I do not have this information in the knowledge base." |
 | 7 | Composer model → `claims-alt-llama`, repeat question 1 | "**Model management**: same agent, another model, one click; the gateway routes and tracks every call." | ~8-10 s; same facts, different cost |
 | 8 | **Evaluations** → filter Prompt = claim_settlement_review → open run `10f758e4` (BLOCKED, v4 on claims-medium) → tab *Evaluation results* → expand `CSET-LIFE-003` | "**Evaluation framework**, MLflow-style: every run of a prompt version on the versioned golden set. Hard gates, a weighted rubric and LLM judges add up to one review score. Here one case failed a hard gate: the model call errored, so there is no JSON and no `Not determined`. Every assessment carries its rationale." Then tick runs `10f758e4` + `1ee28c79` → *Compare*. | runs table loads ~5 s; traces cached by the warm-up (else up to ~45 s); compare shows the per-criterion pass rates side by side |
-| 9 | **Prompt Registry** → `claim_settlement_review` → version 4 → *Compare* with v3 → *Review & publish* → pick run `10f758e4` | "**Prompt registry** in Unity Catalog with a human review gate. A BLOCKED run cannot carry an approval:" the checks show `verdict_ready` and `hard_gates_all_pass` failing. | checks in ~2-5 s; red banner "evidence does not support…" |
+| 9 | **Review & publish** (the queue: v4 waiting, with its evidence run) → **Review**, or **Prompt Registry** → `claim_settlement_review` → version 4 → *Compare* with v3 → *Review & publish* → pick run `10f758e4` | "**Prompt registry** in Unity Catalog with a human review gate. A BLOCKED run cannot carry an approval:" the checks show `verdict_ready` and `hard_gates_all_pass` failing. | checks in ~2-5 s; red banner "evidence does not support…" |
 | 9b | Same tab → pick run `1ee28c79` → all 7 checks green → reviewer "<your name>, engineering manager", rationale (≥ 20 chars, e.g. "All gates pass on the golden set; judge rationales reviewed; replaces nothing in production yet.") → keep *Publish now* ticked → **Approve and publish** | "The approval is bound to this exact run: same version, current evaluation spec, every gate passing. It is recorded on the MLflow run, on the prompt version and in Unity Catalog, and only then does `@champion` move. This is a prompt release decision, never a claim decision." | ~3-5 s; green "Recorded approved … published: @champion → v4"; lifecycle strip turns green; prompt list shows Published v4 |
 | 9c | (optional, if time) version page → **New version** → change one sentence → *Changes vs v4* (side-by-side) → change note → **Register version** (keep *Run an evaluation next*) → **Run evaluation**: model `claims-alt-qwen-next`, **Quick check**, 2 cases → keep talking; a notice appears when it finishes | "Authoring is the same loop from the app: a new immutable version, evaluated on the golden set; it cannot replace the published one until a reviewer approves it on its own evidence. Every button has a CLI equivalent (Developer CLI page) for CI and notebooks." | register ~3 s; quick check on 2 cases ~1-2 min; avoid `claims-medium` live (several minutes) |
 | 10 | **Playground** (opens on *General (no prompt)*: ask "What is the capital of India?" to show plain model Q&A) → prompt dropdown → *Published prompts*: `claim_settlement_review · v4` (unpublished versions never appear) → model `claims-alt-qwen-next` → case `CSET-STD-001` → Run; then switch the model to `claims-alt-llama` → Run | "The Playground only offers **published** prompts, at their latest published version: no unreviewed text reaches a user. Same prompt, another governed model: the output is checked against the contract every time (JSON, required fields, `benefit_determination = Not determined`)." Show the *Input sent* tab. | ~3-8 s per run; green "contract valid" badge; latency/tokens/cost per run |
 | 10b | (optional) **Claims Copilot** → "Prepare the handoff for claim CSET-LTD-002." | "Publishing switched the copilot too: its handoff tool now drafts with v4." | ~8 s; handoff card shows prompt version 4 |
-| 11 | **Dashboard** → 7 d → click the `claims-alt-qwen-next` bar in *Calls by model and status* → filter Activity = playground → tab *Model drill-down* | "**Observability**: the Lakeview dashboard's datasets and filters in the app. Click any bar or legend entry to filter every chart; the drill-down lists individual calls with status code, latency, tokens and cost, never prompt or response text. The Playground runs we just made are here." Point at the latency percentiles table. | first load ~4 s (warm-up does it), then every window and filter change is instant |
+| 11 | **Observability** → 7 d → click the `claims-alt-qwen-next` bar in *Calls by model and status* → filter Activity = playground → tab *Model drill-down* | "**Observability**: the Lakeview dashboard's datasets and filters in the app. Click any bar or legend entry to filter every chart; the drill-down lists individual calls with status code, latency, tokens and cost, never prompt or response text. The Playground runs we just made are here." Point at the latency percentiles table. | first load ~4 s (warm-up does it), then every window and filter change is instant |
 
 **Use cases 2 and 3.** `claim_evidence_request` already has history (v1 BLOCKED for missing
 evidence, v2 READY, publish it from the UI during rehearsal or live). The live authoring flow,
 from a new dataset row to a published prompt, is `docs/demo-usecase-intake-triage.md`.
 
-**Broader picture (2-3 min, after step 11).** Sidebar → *Roadmap* (each page has a "Coming soon ·
+**Broader picture (2-3 min, after step 11).** The pages marked *soon* in the left panel; the studio is **Use cases → Draft a use case with AI** (each page has a "Coming soon ·
 work in progress" banner and previews stamped "Preview · not live"): **Use case studio** ("describe
 the task, the studio drafts use case, scorers, prompt and golden set in our formats, you review"),
 **Scorer library** ("admins own the common rules every use case inherits, teams add their own"),
-**Agents** ("the copilot you saw becomes one versioned, evaluated agent among many"), **Access &
-roles** ("owners, reviewers, separation of duties, on Unity Catalog grants"), **Environments**
+**Agents** (live page: the copilot's published prompt, model, tools and guardrails; next: "the copilot you saw becomes one versioned, evaluated agent among many"), **Access &
+roles** (under **Admin** in the panel footer; "owners, reviewers, separation of duties, on Unity Catalog grants"), **Environments**
 ("dev → UAT → prod with evidence; UAT and prod hold your data only"). Say plainly what is live
 today (everything before this step) and what is next.
 

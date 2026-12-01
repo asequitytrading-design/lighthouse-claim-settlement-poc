@@ -172,6 +172,47 @@ class PromptRegistryService:
                 "configured": name == self.profile.prompt_name})
         return listed
 
+    def review_queue(self, recent: int = 20) -> dict:
+        """Review & publish page (spec-workspace-v2 A3): across every prompt, the versions waiting
+        for a decision (oldest first) with their latest evaluation run as evidence, the approved
+        versions not yet published, and the most recent decisions. A prompt whose versions cannot
+        be read, or whose evaluation records are unavailable, is reported instead of hidden."""
+        pending, approved, decided, unavailable = [], [], [], []
+        for name in self.prompt_names():
+            try:
+                versions = self.versions(name)
+            except PromptRegistryError as exc:
+                unavailable.append({"name": name, "short_name": short_name(name), "detail": str(exc)})
+                continue
+            open_versions = [v for v in versions if v["status"] in (PENDING, APPROVED)]
+            runs: list[dict] = []
+            evidence_error = None
+            if open_versions:
+                try:
+                    runs = self._eval_runs(name, None)
+                except Exception as exc:  # platform store behind or unreachable: show the queue without evidence
+                    self.logger.warning("review_queue_eval_runs_unavailable",
+                                        extra={"prompt_name": name, "error_type": type(exc).__name__})
+                    evidence_error = "Evaluation records are unavailable right now."
+            for v in versions:
+                entry = {"name": name, "short_name": short_name(name), "version": v["version"],
+                         "status": v["status"], "created_ms": v["created_ms"],
+                         "commit_message": v["commit_message"], "review": v["review"]}
+                if v["status"] in (PENDING, APPROVED):
+                    mine = [r for r in runs if str(r.get("prompt_version")) == v["version"]]
+                    bound = (v["review"] or {}).get("run_id")
+                    evidence = next((r for r in mine if r.get("run_id") == bound), None) or (mine[0] if mine else None)
+                    entry.update(evidence=evidence, runs=len(mine), evidence_error=evidence_error)
+                    (pending if v["status"] == PENDING else approved).append(entry)
+                elif (v["review"] or {}).get("decided_at"):
+                    decided.append(entry)
+        by_age = lambda e: (e["created_ms"] is None, e["created_ms"] or 0)
+        pending.sort(key=by_age)
+        approved.sort(key=by_age)
+        decided.sort(key=lambda e: str((e["review"] or {}).get("decided_at") or ""), reverse=True)
+        return {"pending": pending, "approved": approved, "decided": decided[:recent],
+                "unavailable": unavailable}
+
     def version_detail(self, name: str, version: str) -> dict:
         found = next((v for v in self.versions(name) if v["version"] == str(version)), None)
         if found is None:

@@ -73,6 +73,7 @@ class AppServices:
         self._refreshing: set[str] = set()
         self.host = host or (profile.gateway.base_url or "").split("/ai-gateway")[0]
         self._registry_service, self._evaluations, self._cases = registry_service, evaluations, cases
+        self._traces = None                                   # RecentTraces, built on first use (A6)
         self._eval_jobs = eval_jobs
         self._execute_fn = execute
 
@@ -283,6 +284,30 @@ class AppServices:
             self._registry_service = PromptRegistryService(
                 self.profile, self.logger, eval_runs=lambda name, version: self.evaluations.runs_for_version(name, version))
         return self._registry_service
+
+    @property
+    def traces(self):
+        """Recent MLflow traces (Observability → Traces, spec-workspace-v2 A6)."""
+        if self._traces is None:
+            from .traces import RecentTraces, experiment_link, mlflow_search
+            on_databricks = str(self.profile.tracking_uri or "").startswith("databricks")
+            self._traces = RecentTraces(mlflow_search, self._trace_experiments,
+                                        experiment_link(self.host if on_databricks else None, self.profile.tracking_uri),
+                                        self.logger)
+        return self._traces
+
+    def _trace_experiments(self) -> list[str]:
+        """The profile's experiment and the experiments of the latest evaluation runs."""
+        import mlflow
+        found = []
+        experiment = mlflow.get_experiment_by_name(self.profile.experiment)
+        if experiment is not None:
+            found.append(str(experiment.experiment_id))
+        try:
+            found += [str(r["experiment_id"]) for r in self.evaluations.runs(20) if r.get("experiment_id")]
+        except Exception as exc:  # platform store behind or unreachable: the profile's experiment still lists
+            self.logger.warning("trace_experiments_from_runs_unavailable", extra={"error_type": type(exc).__name__})
+        return found
 
     @property
     def evaluations(self):
