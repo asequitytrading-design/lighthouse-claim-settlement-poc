@@ -1,0 +1,211 @@
+// Agents, Models and AI Gateway (docs/spec-workspace-v2.md, A5): read-only views of what is
+// configured (profile, model catalog, rate card, live settings) next to what happened (calls in the
+// last 7 days from the usage summary). Nothing here changes configuration: models and routes change
+// through a reviewed pull request, gateway administration stays with the gateway's owners.
+import { ReactNode, useEffect, useMemo, useState } from "react";
+import { Check, MessageSquare, Minus, ShieldCheck } from "lucide-react";
+import { AgentInfo, api, fmt, GatewayInfo, ModelInfo } from "../api";
+import Page, { Card } from "./Page";
+import { Badge, btn, Empty, ErrorNotice, usePagination } from "./ui";
+import type { View } from "./Sidebar";
+
+type Go = (view: View, parts?: string[]) => void;
+type Usage = Record<string, { calls: number; errors: number; p95_ms: number | null }>;
+const th = "text-left font-medium px-3 py-2 whitespace-nowrap";
+const td = "px-3 py-2 align-top";
+const ver = (v: string) => (/^\d+$/.test(v) ? `v${v}` : v);
+
+function useData<T>(fetcher: () => Promise<T>) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => {
+    let live = true;
+    fetcher().then((d) => { if (live) setData(d); }).catch((e) => { if (live) setError(e); });
+    return () => { live = false; };
+  }, []);
+  return { data, error };
+}
+
+/** Calls per logical model over the last 7 days (the gateway's and the app's records). */
+function useUsage() {
+  const { data, error } = useData<any>(() => api.usage(168));
+  const byModel = useMemo<Usage>(() => Object.fromEntries(((data?.by_model ?? []) as any[]).map((m) =>
+    [m.model_key, { calls: m.calls ?? 0, errors: m.errors ?? 0, p95_ms: m.p95_ms ?? null }])), [data]);
+  return { byModel, error, loaded: data != null };
+}
+
+const Loading = ({ what }: { what: string }) => <Card className="p-4 text-sm text-muted">Loading {what}…</Card>;
+
+// ------------------------------------------------------------------------------------- Agents
+export function AgentsPage({ go }: { go: Go }) {
+  const { data, error } = useData<AgentInfo[]>(() => api.agents());
+  return (
+    <Page title="Agents" subtitle="Live agents, the published prompt each one serves, its model, tools and guardrails. Every agent prepares work for a human; none decides a claim.">
+      <ErrorNotice error={error} />
+      {data == null && error == null && <Loading what="agents" />}
+      <div className="space-y-4">
+        {data?.map((a) => (
+          <Card key={a.id} className="p-4">
+            <div className="flex items-start gap-3">
+              <div className="h-9 w-9 rounded-lg bg-accent/15 text-accent grid place-items-center shrink-0"><MessageSquare size={18} /></div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2"><span className="font-semibold">{a.name}</span><Badge tone="ok">{a.status}</Badge></div>
+                <div className="text-sm text-muted">{a.summary}</div>
+              </div>
+              <button onClick={() => go("chat")} className={btn.primary}><MessageSquare size={14} /> Open</button>
+            </div>
+            <div className="grid md:grid-cols-3 gap-3 mt-4 text-sm">
+              <Fact label="Published prompt">
+                {a.published_version
+                  ? <button onClick={() => go("registry", [encodeURIComponent(a.prompt_name), a.published_version!])} className={btn.link}>{a.prompt_name.split(".").pop()} {ver(a.published_version)}</button>
+                  : <span className="text-warn">{a.prompt_error ? "Registry unavailable" : "None published: handoffs use no approved template"}</span>}
+              </Fact>
+              <Fact label="Default model">
+                <button onClick={() => go("models")} className={btn.link}>{a.default_model}</button>
+                {!a.default_model_routed && <div className="text-[11px] text-warn whitespace-normal">Not routed in this environment: pick a routed model in the app settings or add a route.</div>}
+              </Fact>
+              <Fact label="Tools served by">{a.tool_provider === "mcp_servers" ? "MCP servers named in the profile" : a.tool_provider === "databricks_managed_mcp" ? "Databricks managed MCP" : a.tool_provider}</Fact>
+            </div>
+            <div className="grid lg:grid-cols-[minmax(0,1fr)_22rem] gap-4 mt-4">
+              <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
+                <thead className="text-xs text-muted"><tr><th className={th}>Tool</th><th className={th}>What it does</th><th className={th}>Served by</th><th className={th}>State</th></tr></thead>
+                <tbody>{a.tools.map((t) => (
+                  <tr key={t.name} className="border-t border-line">
+                    <td className={`${td} whitespace-nowrap`}><div className="font-medium">{t.label}</div><code className="text-[11px] text-muted">{t.name}</code></td>
+                    <td className={td}>{t.purpose}</td>
+                    <td className={`${td} text-muted`}>{t.backend}</td>
+                    <td className={td}>
+                      <Badge tone={t.enabled ? "ok" : "muted"}>{t.enabled ? "on" : "off"}</Badge>
+                      {t.note && <div className="text-[11px] text-muted mt-0.5 max-w-[14rem]">{t.note}</div>}
+                    </td>
+                  </tr>
+                ))}</tbody>
+              </table></div>
+              <div className="rounded-lg border border-line p-3">
+                <div className="text-sm font-medium mb-2 flex items-center gap-1.5"><ShieldCheck size={14} /> Guardrails</div>
+                <ul className="space-y-1.5 text-sm">{a.guardrails.map((g) => <li key={g} className="flex gap-2"><Check size={14} className="text-ok shrink-0 mt-0.5" />{g}</li>)}</ul>
+                <div className="text-[11px] text-muted mt-3">Live settings: grounding check {a.settings.grounding_check}, answer cache {a.settings.semantic_cache}, portfolio questions {a.settings.portfolio_questions}.</div>
+              </div>
+            </div>
+          </Card>
+        ))}
+      </div>
+      <div className="text-xs text-muted mt-3">One agent today. Versioned agents with their own evaluations and release gate are on the roadmap (R6).</div>
+    </Page>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="rounded-lg bg-sunken/60 px-3 py-2 min-w-0"><div className="text-[11px] text-muted">{label}</div><div className="truncate">{children}</div></div>;
+}
+
+// ------------------------------------------------------------------------------------- Models
+const STATUS_TONE: Record<string, string> = { approved: "ok", candidate: "accent", unavailable: "muted", retired: "muted" };
+
+export function ModelsPage() {
+  const { data, error } = useData<ModelInfo[]>(() => api.platformModels());
+  const usage = useUsage();
+  const [show, setShow] = useState<"routed" | "all">("routed");
+  const rows = (data ?? []).filter((m) => show === "all" || m.routed);
+  const { visible, control } = usePagination(rows, [show]);
+  return (
+    <Page title="Models" subtitle="The models this environment may use: logical name, the gateway route that serves it, role, status and price. Read-only: models and prices change in config/model_catalog.yaml and config/model_pricing.yaml through a reviewed pull request, then `lighthouse platform models sync`.">
+      <ErrorNotice error={error} />
+      <ErrorNotice error={usage.error} compact className="mb-3" />
+      {data == null && error == null && <Loading what="models" />}
+      {data && (
+        <Card className="overflow-hidden">
+          <div className="px-4 pt-3 pb-2 flex items-center gap-3 text-sm">
+            <span className="text-muted">{rows.length} of {data.length} models</span>
+            <div className="ml-auto inline-flex rounded-lg border border-line overflow-hidden text-xs">
+              {(["routed", "all"] as const).map((k) => (
+                <button key={k} onClick={() => setShow(k)} className={`px-2.5 py-1 ${show === k ? "bg-sunken font-medium" : "text-muted hover:bg-sunken"}`}>
+                  {k === "routed" ? "Routed here" : "Whole catalog"}</button>
+              ))}
+            </div>
+          </div>
+          {rows.length === 0 ? <Empty>No model is routed in this environment.</Empty> : (
+            <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
+              <thead className="text-xs text-muted"><tr>
+                <th className={th}>Logical model</th><th className={th}>Role</th><th className={th}>Status</th><th className={th}>Gateway route</th>
+                <th className={th}>Catalog service</th><th className={th}>Price / 1M tokens (in · out)</th><th className={th}>Calls, 7 d</th></tr></thead>
+              <tbody>{visible.map((m) => {
+                const u = usage.byModel[m.key];
+                return (
+                  <tr key={m.key} className="border-t border-line">
+                    <td className={`${td} whitespace-nowrap`}>
+                      <div className="font-medium flex items-center gap-1.5">{m.key}
+                        {m.default_app && <Badge tone="accent">app default</Badge>}{m.default_judge && <Badge tone="accent">judge default</Badge>}</div>
+                      <div className="text-[11px] text-muted">{[m.family, m.provider].filter(Boolean).join(" · ") || m.task}</div>
+                    </td>
+                    <td className={td}>{m.roles.length ? m.roles.join(", ") : m.task}</td>
+                    <td className={td}><Badge tone={STATUS_TONE[m.status] ?? "warn"}>{m.status}</Badge></td>
+                    <td className={`${td} whitespace-nowrap`}>{m.route ?? <span className="text-muted">not routed here</span>}
+                      {m.upstream_model && <div className="text-[11px] text-muted">pinned: {m.upstream_model}</div>}</td>
+                    <td className={`${td} text-muted`}><code className="text-xs">{m.catalog_service ?? "–"}</code></td>
+                    <td className={`${td} whitespace-nowrap`}>{m.input_usd_per_1m == null ? <span className="text-muted">no rate</span>
+                      : <span title={`${m.price_source ?? ""} from ${m.price_from ?? "–"}`}>${m.input_usd_per_1m} · ${m.output_usd_per_1m}</span>}</td>
+                    <td className={`${td} whitespace-nowrap`}>{u ? <>{fmt.int(u.calls)}{u.errors > 0 && <span className="text-bad"> · {u.errors} err</span>}</> : <span className="text-muted">{usage.loaded ? "0" : "–"}</span>}</td>
+                  </tr>
+                );
+              })}</tbody>
+            </table></div>
+          )}
+          {rows.length > 0 && <div className="px-3 pb-2">{control}</div>}
+        </Card>
+      )}
+      <div className="text-xs text-muted mt-3">Catalog service is the Databricks model name in the catalog; the gateway route decides what actually serves the call in this environment. Rates are illustrative until contract rates exist.</div>
+    </Page>
+  );
+}
+
+// ------------------------------------------------------------------------------------- AI Gateway
+export function GatewayPage({ health }: { health: Record<string, string> | null }) {
+  const gw = useData<GatewayInfo>(() => api.gateway());
+  const models = useData<ModelInfo[]>(() => api.platformModels());
+  const usage = useUsage();
+  const routed = (models.data ?? []).filter((m) => m.via_gateway);   // mock makes no gateway call
+  const { visible, control } = usePagination(routed);
+  const connected = health?.workspace_auth === "ok";
+  const label = gw.data?.kind === "kong" ? "Kong" : gw.data?.kind === "unity_gateway" ? "Unity Gateway" : gw.data?.kind;
+  return (
+    <Page title="AI Gateway" subtitle="The single entry point for every model call: which route serves each logical model, how calls authenticate, and what the routes did in the last 7 days. Read-only; gateway administration stays with the gateway's owners.">
+      <ErrorNotice error={gw.error} />
+      {gw.data && (
+        <div className="grid md:grid-cols-4 gap-3 mb-4">
+          <Fact label="Gateway">{label}</Fact>
+          <Fact label="Address"><span title={gw.data.base_url ?? ""}>{gw.data.base_url ?? "–"}</span></Fact>
+          <Fact label="Authentication">{gw.data.auth_type.replace(/_/g, " ")}{gw.data.auth_header ? ` (${gw.data.auth_header} header)` : ""}</Fact>
+          <Fact label="Credentials">{health == null ? "checking…" : connected ? <span className="text-ok">available</span> : <span className="text-bad">{health.workspace_auth}</span>}</Fact>
+        </div>
+      )}
+      <ErrorNotice error={models.error} compact className="mb-3" />
+      <ErrorNotice error={usage.error} compact className="mb-3" />
+      <Card className="overflow-hidden">
+        <div className="px-4 pt-3 pb-2 font-medium">Routes</div>
+        {models.data == null && models.error == null ? <div className="px-4 pb-3 text-sm text-muted">Loading routes…</div>
+          : routed.length === 0 ? <Empty>No routes configured.</Empty> : (
+          <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
+            <thead className="text-xs text-muted"><tr><th className={th}>Logical model</th><th className={th}>Route</th><th className={th}>Pinned upstream model</th>
+              <th className={th}>Calls, 7 d</th><th className={th}>Errors</th><th className={th}>p95 latency</th></tr></thead>
+            <tbody>{visible.map((m) => {
+              const u = usage.byModel[m.key];
+              return (
+                <tr key={m.key} className="border-t border-line">
+                  <td className={`${td} font-medium whitespace-nowrap`}>{m.key}</td>
+                  <td className={`${td} whitespace-nowrap`}><code className="text-xs">{m.route}</code></td>
+                  <td className={`${td} text-muted`}>{m.upstream_model ?? <span title="The gateway route decides the model"><Minus size={14} /></span>}</td>
+                  <td className={td}>{u ? fmt.int(u.calls) : usage.loaded ? "0" : "–"}</td>
+                  <td className={td}>{u && u.errors > 0 ? <span className="text-bad">{u.errors}</span> : u ? "0" : "–"}</td>
+                  <td className={td}>{u ? fmt.ms(u.p95_ms) : "–"}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table></div>
+        )}
+        {routed.length > 0 && <div className="px-3 pb-2">{control}</div>}
+      </Card>
+      <div className="text-xs text-muted mt-3">Profile <code>{gw.data?.profile ?? "–"}</code>. Which Databricks services are active or replaced by their backup, and rate limits from the gateway's own records, arrive with the gateway work (spec Track B).</div>
+    </Page>
+  );
+}

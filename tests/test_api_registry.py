@@ -791,3 +791,36 @@ def test_review_queue_reports_missing_evaluation_records_instead_of_failing():
     queue = client.get("/api/review/queue").json()
     assert len(queue["pending"]) == 2 and all(e["evidence"] is None for e in queue["pending"])
     assert queue["pending"][0]["evidence_error"] == "Evaluation records are unavailable right now."
+
+
+# ---------------------------------------------------------------- agents, models, gateway (spec-workspace-v2 A5)
+def test_agents_view_lists_the_copilot_with_tools_and_published_prompt():
+    client, store, _, _ = _client()
+    agent = client.get("/api/agents").json()["agents"][0]
+    assert agent["id"] == "claims_copilot" and agent["published_version"] is None
+    assert agent["prompt_name"] == NAME and agent["tool_provider"] == "databricks_managed_mcp"
+    assert agent["default_model_routed"] is (agent["default_model"] in client.services.profile.models)
+    tools = {t["name"]: t for t in agent["tools"]}
+    assert set(tools) == {"get_claim_case", "search_guidance", "ask_portfolio", "draft_handoff"}
+    assert tools["search_guidance"]["backend"].startswith("Vector Search") and tools["draft_handoff"]["enabled"]
+    store.alias["champion"] = 2
+    client.services.registry_service._cache.clear()
+    assert client.get("/api/agents").json()["agents"][0]["published_version"] == "2"
+
+
+def test_models_view_joins_catalog_routes_and_prices():
+    client, _, _, _ = _client()
+    models = {m["key"]: m for m in client.get("/api/platform/models").json()["models"]}
+    small = models["claims-small"]
+    assert small["routed"] and small["catalog_service"].startswith("system.ai.") and small["input_usd_per_1m"] is not None
+    assert any(m["default_judge"] for m in models.values())
+    assert all(m["route"] is None for m in models.values() if not m["routed"])
+    assert models["mock"]["routed"] and not models["mock"]["via_gateway"] and models["claims-small"]["via_gateway"]
+
+
+def test_gateway_view_never_shows_secrets():
+    from lighthouse_poc.api.platform_view import safe_url
+    client, _, _, _ = _client()
+    gw = client.get("/api/platform/gateway").json()
+    assert gw["kind"] and gw["profile"] == "databricks" and "token" not in json.dumps(gw).lower()
+    assert safe_url("https://user:secret@kong.example.com:8443/ai?apikey=abc#x") == "https://kong.example.com:8443/ai"

@@ -7,9 +7,9 @@ here is synthetic. Timings are from the dry run on Databricks Apps (2026-11-27);
 (Evaluations, Prompt Registry, Playground, Dashboard; reworked 2026-11-29) were timed locally
 against the dev workspace.
 
-Left panel (grouped since 2026-12-01): **Workspace** (Home, Agents*, Claims Copilot, Use cases) ·
+Left panel (grouped since 2026-12-01): **Workspace** (Home, Agents, Claims Copilot, Use cases) ·
 **Build** (Prompt Registry, Playground, Datasets, Evaluations, Review & publish, Scorer library*) ·
-**Operate** (Models*, AI Gateway*, Observability); * = coming-soon preview. The app opens on **Home** (what needs attention: reviews waiting, evaluations running, latest runs, live agents, calls in the last 24 h). The
+**Operate** (Models, AI Gateway, Observability); * = coming-soon preview. The app opens on **Home** (what needs attention: reviews waiting, evaluations running, latest runs, live agents, calls in the last 24 h). The
 story runs copilot first (what it does), then the governance loop that feeds it: evaluate ->
 review -> approve -> publish -> try the published prompt -> observe.
 
@@ -58,7 +58,7 @@ from a new dataset row to a published prompt, is `docs/demo-usecase-intake-triag
 work in progress" banner and previews stamped "Preview · not live"): **Use case studio** ("describe
 the task, the studio drafts use case, scorers, prompt and golden set in our formats, you review"),
 **Scorer library** ("admins own the common rules every use case inherits, teams add their own"),
-**Agents** ("the copilot you saw becomes one versioned, evaluated agent among many"), **Access &
+**Agents** (live page: the copilot's published prompt, model, tools and guardrails; next: "the copilot you saw becomes one versioned, evaluated agent among many"), **Access &
 roles** (under **Admin** in the panel footer; "owners, reviewers, separation of duties, on Unity Catalog grants"), **Environments**
 ("dev → UAT → prod with evidence; UAT and prod hold your data only"). Say plainly what is live
 today (everything before this step) and what is next.
