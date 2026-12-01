@@ -7,6 +7,7 @@
 # MAGIC | Step | Cell | What it does | When |
 # MAGIC |---|---|---|---|
 # MAGIC | 0 | Settings | catalog, schema prefix, SQL warehouse | always |
+# MAGIC | 0a | Doctor | compares `config/workspace.yaml` with this workspace and reports the access you have and lack, what differs, and what to ask the admin for; writes `doctor-out/` (read-only) | always first; stops while something is MISSING |
 # MAGIC | 0b | Access check | lists every permission or feature the setup needs that is missing, with the exact request for the workspace admin (read-only) | always first; stops here when something is MISSING |
 # MAGIC | 1 | Platform | migrations (schemas, synthetic claims, MCP tool function, app config), model catalog + rates, knowledge base, Vector Search index, end-to-end check | before the first deploy (Vector Search: 10-20 min the first time); **re-run before deploying a release with new migrations** (applies only the missing revisions, e.g. 0008) |
 # MAGIC | 2 | Genie | find or create the claims Genie space; writes the bundle variables file | before the first deploy |
@@ -57,6 +58,19 @@ WAREHOUSE = dbutils.widgets.get("warehouse_id").strip()
 os.environ.setdefault("DATABRICKS_HOST", w.config.host)
 COMMON = ["--catalog", CATALOG, "--prefix", PREFIX] + (["--warehouse", WAREHOUSE] if WAREHOUSE else [])
 print(f"project {PROJECT}\ncatalog {CATALOG} | prefix {PREFIX!r} | warehouse {WAREHOUSE or '(first available)'}")
+
+# COMMAND ----------
+
+# Step 0a: setup doctor (read-only). Compares config/workspace.yaml with this workspace and reports the access
+# you have and lack, the values to replace (file:line) and the requests for the workspace admin. The report
+# and suggested values are written to doctor-out/ (never committed or shipped). Re-run after every fix.
+doctor = ["--profile", "databricks", "platform", "doctor", *COMMON,
+          "--app-name", dbutils.widgets.get("app_name").strip(), "--prompt-schema", f"{PREFIX}lighthouse",
+          "--out-dir", os.path.join(str(PROJECT), "doctor-out")]
+if lighthouse(doctor) != 0:
+    raise RuntimeError("Doctor: something is MISSING or differs from config/workspace.yaml. Replace the values "
+                       "listed above (see doctor-out/workspace.suggested.yaml), send the 'Ask the workspace "
+                       "administrator' list to the client's admin, then re-run this cell.")
 
 # COMMAND ----------
 

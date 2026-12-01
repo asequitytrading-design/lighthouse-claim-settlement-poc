@@ -97,6 +97,8 @@ export const api = {
   agents: () => json<{ agents: AgentInfo[] }>("/api/agents").then((r) => r.agents),
   platformModels: () => json<{ models: ModelInfo[] }>("/api/platform/models").then((r) => r.models),
   gateway: () => json<GatewayInfo>("/api/platform/gateway"),
+  doctor: () => json<DoctorResult>("/api/platform/doctor"),
+  runDoctor: () => json<DoctorResult>("/api/platform/doctor/run", { method: "POST" }),
   promptVersions: (name: string) => json<{ versions: PromptVersion[]; eval_runs: any[] }>(`/api/prompts/${enc(name)}/versions`),
   review: (name: string, version: string, run_id: string, decision = "approved") =>
     json<any>(`/api/prompts/${enc(name)}/versions/${version}/review`, { method: "POST", body: JSON.stringify({ run_id, decision }) }),
@@ -162,6 +164,16 @@ export type ModelInfo = { key: string; task: string; roles: string[]; status: st
   price_from: string | null; price_source: string | null; default_app: boolean; default_judge: boolean };
 export type GatewayInfo = { kind: string; base_url: string | null; auth_type: string; auth_header: string | null; timeout_seconds: number;
   max_retries: number; profile: string; environment: string };
+export type DoctorStatus = "MISSING" | "UNKNOWN" | "OK";
+export type DoctorFinding = {
+  status: DoctorStatus; item: string; group: "access" | "config" | "code"; file: string; line: number | null;
+  value_in_file: string; found_in_workspace: string; replace_with: string; ask: string;
+};
+export type DoctorResult =
+  | { available: false; reason: string }
+  | { available: true; ran: false }
+  | { available: true; ran: true; generated_at: string; runs_as: string; ok: boolean; counts: Record<DoctorStatus, number>;
+      findings: DoctorFinding[]; asks: { status: DoctorStatus; item: string; ask: string }[]; suggested_yaml: string };
 export type PromptVersion = {
   version: string; status: "published" | "approved" | "rejected" | "pending review"; aliases: string[];
   created_ms: number | null; commit_message: string | null; template: string; is_chat: boolean; variables: string[];

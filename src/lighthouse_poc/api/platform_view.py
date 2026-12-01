@@ -15,6 +15,7 @@ from urllib.parse import urlsplit, urlunsplit
 from ..config import Profile
 from ..exceptions import LighthouseError
 from ..platform.app_config import AppConfig
+from ..platform.doctor.view import doctor_group, doctor_view  # noqa: F401 (the Doctor page and notebook 07 share them)
 
 COPILOT_TOOLS = (
     ("get_claim_case", "Case file", "Reads one synthetic claim case: facts, documents received, dates."),
@@ -140,3 +141,7 @@ def agents_view(profile: Profile, config: AppConfig, published: Callable[[str], 
         "tools": tools, "guardrails": list(GUARDRAILS),
         "settings": {"grounding_check": config.grounding_check, "semantic_cache": config.semantic_cache,
                      "portfolio_questions": config.genie}}]
+
+
+def doctor_unavailable(reason: str) -> dict:
+    return {"available": False, "reason": reason}

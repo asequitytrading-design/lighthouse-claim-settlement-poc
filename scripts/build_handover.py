@@ -40,7 +40,8 @@ NAME = "lighthouse-claim-settlement-poc"
 EXCLUDE = ("LICENSE", ".gitignore", ".github", "docs/ledger.md", "CLAUDE.md", "CLAUDE_HANDOFF.md",
            "scripts/meeting_summariser_iterate.py", "scripts/meeting_summary_format_judge.py",
            "tests/test_meeting_summariser_iterate.py", "tests/test_meeting_summary_format_judge.py",
-           "scripts/build_handover.py")
+           "scripts/build_handover.py", "doctor-out",          # doctor output names the workspace: never shipped
+           "docs/superpowers")                          # internal design and plan documents (like the ledger)
 GUIDE_SOURCE, GUIDE = "CLAUDE.md", "docs/engineering-guide.md"
 DIST = PROJECT / "apps" / "lighthouse_demo" / "web" / "dist"
 TEXT = (".md", ".py", ".yaml", ".yml", ".toml", ".txt", ".json", ".jsonl", ".sh", ".ps1", ".html", ".tsx",
@@ -126,6 +127,8 @@ def scan(archive: zipfile.ZipFile, deny: list[str]) -> list[str]:
     deny_re = [re.compile(re.escape(term.encode()), re.IGNORECASE) for term in deny if term.strip()]
     found = []
     for name in archive.namelist():
+        if "/doctor-out/" in f"/{name}" or name.endswith("workspace.suggested.yaml"):
+            found.append(f"{name}: doctor output (names the workspace)")
         data = archive.read(name)
         if not name.endswith(TEXT) and b"\0" in data[:4096]:
             data = b""                              # binary (images): names are checked, not bytes

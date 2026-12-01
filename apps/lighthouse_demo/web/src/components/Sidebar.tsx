@@ -1,10 +1,10 @@
-import { BarChart3, BookMarked, Bot, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, MessageSquare, Moon, Network, PanelLeftClose, PanelLeftOpen, ShieldCheck, Settings, Sparkles, Sun, SquareTerminal, Trash2, Wand2 } from "lucide-react";
+import { BarChart3, BookMarked, Bot, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, MessageSquare, Moon, Network, PanelLeftClose, PanelLeftOpen, ShieldCheck, Settings, Sparkles, Stethoscope, Sun, SquareTerminal, Trash2, Wand2 } from "lucide-react";
 import { useState } from "react";
 
 // Left panel (docs/spec-workspace-v2.md, Track A): Workspace / Build / Operate, a footer with the
 // developer guide and the Admin group. "soon" pages are roadmap previews (ComingSoon).
 export type View =
-  | "home" | "agents" | "chat" | "usecases"
+  | "home" | "doctor" | "agents" | "chat" | "usecases"
   | "registry" | "playground" | "datasets" | "evals" | "review" | "scorers"
   | "models" | "gateway" | "observability"
   | "cli" | "access" | "environments" | "studio";
@@ -33,6 +33,7 @@ export const GROUPS: { label: string; items: Item[] }[] = [
 ];
 const HELP: Item = { id: "cli", label: "Developer guide", icon: SquareTerminal };
 const ADMIN: Item[] = [
+  { id: "doctor", label: "Doctor", icon: Stethoscope },
   { id: "access", label: "Access & roles", icon: ShieldCheck, soon: true },
   { id: "environments", label: "Environments", icon: GitBranch, soon: true },
 ];

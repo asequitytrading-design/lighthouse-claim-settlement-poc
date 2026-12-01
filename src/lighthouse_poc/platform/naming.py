@@ -21,7 +21,7 @@ _PREFIX = re.compile(r"^([a-z][a-z0-9_]*_)?$")
 
 
 def dev_prefix(user_name: str) -> str:
-    """Personal schema prefix from a user name or e-mail: 'a.b-c@x.com' -> 'dev_a_b_c_'."""
+    """Personal schema prefix from a user name or e-mail: 'a.b-c@example.com' -> 'dev_a_b_c_'."""
     local = user_name.split("@", 1)[0].lower()
     slug = re.sub(r"[^a-z0-9]+", "_", local).strip("_") or "user"
     return f"dev_{slug}_"
