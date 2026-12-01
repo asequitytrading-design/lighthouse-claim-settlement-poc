@@ -47,7 +47,7 @@ export default function Dashboard() {
   const k = data?.kpis ?? {};
 
   return (
-    <Page title="Dashboard" subtitle="Every model call through Unity Gateway: usage, latency, tokens and cost per model (v_model_call_cost, illustrative rates). Same datasets and filters as the Lakeview dashboard; click a bar or a legend entry to filter."
+    <Page title="Observability" subtitle="Every model call through Unity Gateway: usage, latency, tokens and cost per model (v_model_call_cost, illustrative rates). Same datasets and filters as the Lakeview dashboard; click a bar or a legend entry to filter."
           actions={<div className="flex items-center gap-2">
             {loading && data && <span className="text-xs text-muted">updating…</span>}
             <button onClick={load} className="p-2 rounded-lg border border-line hover:bg-sunken" title="Refresh">{loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}</button>
