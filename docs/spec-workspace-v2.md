@@ -36,7 +36,7 @@ Three drivers:
 | Model Management | `config/model_catalog.yaml` + prices in platform tables; no page | **Add** *Models*, read-only: logical name, gateway route, provider, role, price, status. Changes stay in config through a pull request (governed), shown with the command. |
 | AI Gateway | Kong locally; Unity Gateway on Databricks; no page | **Add** *AI Gateway* (Kong): routes ↔ logical models, health, last call seen, rate limits, tunnel status in dev. Read-only; no gateway admin from the app. |
 | Observability & Traces | Dashboard | **Rename** to *Observability* with tabs *Usage & cost* (today's dashboard) and *Traces* (recent MLflow traces, link to the MLflow UI). No separate Traces page. |
-| — | Developer CLI | Moves to the panel footer as *Developer guide*. |
+| — | Developer CLI | Moves to the panel footer as *Developer guide*; since X-7 it sits in the Admin group. |
 | — | Roadmap: Use case studio, Scorer library, Agents, Access & roles, Environments | *Agents* becomes real. *Scorer library* stays under Build (marked "soon"). *Use case studio* becomes an action on *Use cases* later (R11), not a page. *Access & roles* and *Environments* go into a collapsed **Admin** group (soon). |
 
 ### Target left panel
@@ -45,7 +45,7 @@ Three drivers:
 WORKSPACE        Home · Agents (+ copilot conversations) · Use cases
 BUILD            Prompts · Playground · Datasets · Evaluations · Review & publish · Scorer library (soon)
 OPERATE          Models · AI Gateway · Observability
-footer           Developer guide · Admin (soon: Access & roles, Environments) · status · theme
+footer           Admin (Access & roles* › Doctor, Environments*, Developer guide) · status · theme   (X-7)
 ```
 
 Rules: group headers are labels, not links; the collapsed rail keeps one icon per page with a

@@ -2,7 +2,8 @@ import { BarChart3, BookMarked, Bot, ChevronDown, ChevronRight, ClipboardCheck, 
 import { useState } from "react";
 
 // Left panel (docs/spec-workspace-v2.md, Track A): Workspace / Build / Operate, a footer with the
-// developer guide and the Admin group. "soon" pages are roadmap previews (ComingSoon).
+// Admin group (Access & roles with Doctor beneath it, Environments, Developer guide). "soon" pages
+// are roadmap previews (ComingSoon).
 export type View =
   | "home" | "doctor" | "agents" | "chat" | "usecases"
   | "registry" | "playground" | "datasets" | "evals" | "review" | "scorers"
@@ -31,13 +32,13 @@ export const GROUPS: { label: string; items: Item[] }[] = [
     { id: "observability", label: "Observability", icon: BarChart3 },
   ] },
 ];
-const HELP: Item = { id: "cli", label: "Developer guide", icon: SquareTerminal };
 const ADMIN: Item[] = [
   { id: "access", label: "Access & roles", icon: ShieldCheck, soon: true },
   { id: "doctor", label: "Doctor", icon: Stethoscope, under: "access" },   // setup and access checks
   { id: "environments", label: "Environments", icon: GitBranch, soon: true },
+  { id: "cli", label: "Developer guide", icon: SquareTerminal },
 ];
-export const ALL_ITEMS: Item[] = [...GROUPS.flatMap((g) => g.items), HELP, ...ADMIN];
+export const ALL_ITEMS: Item[] = [...GROUPS.flatMap((g) => g.items), ...ADMIN];
 
 type Props = {
   view: View; onView: (v: View) => void;
@@ -82,7 +83,6 @@ export default function Sidebar(p: Props) {
         ))}
         <div className="flex-1" />
         <div className="h-px w-8 bg-line my-1" />
-        {railButton(HELP)}
         {ADMIN.map(railButton)}
         <span title={healthTitle} className="h-9 w-9 grid place-items-center">{dot}</span>
         <button onClick={p.onTheme} className="h-9 w-9 grid place-items-center rounded-lg text-muted hover:bg-sunken" title="Toggle theme">
@@ -146,7 +146,6 @@ export default function Sidebar(p: Props) {
         </nav>
       </div>
       <div className="border-t border-line px-3 py-2 space-y-0.5">
-        {navButton(HELP)}
         <button onClick={toggleAdmin} aria-expanded={adminOpen}
                 className="w-full flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm text-muted hover:bg-sunken hover:text-ink">
           <Settings size={16} className="shrink-0" /> Admin
