@@ -72,8 +72,6 @@ ol.steps li.now::marker{color:var(--accent)}
 .detail ul{margin:4px 0;padding-left:18px;font-size:12.5px}
 .detail h5{margin:10px 0 2px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 .detail .need{border-left:3px solid var(--kong-2);padding-left:8px}
-.acct rect{fill:none;stroke:var(--kong-2);stroke-width:1.6;stroke-dasharray:7 5}
-.acct .acct-l{font-size:11px;font-weight:700;fill:var(--kong-2)}
 .detail p{margin:4px 0;font-size:12.8px}
 .gwbox{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px;font-size:12.5px;background:var(--soft)}
 .gwbox h4{margin:0 0 4px;font-size:13px}
@@ -228,7 +226,7 @@ svg .muted{fill:var(--muted)}
           <tr><td>Platform UI and API</td><td>ECS, shared enterprise account</td><td>Route 53, WAF and load balancer in front; Entra ID sign-in</td></tr>
           <tr><td>Agent tools (MCP servers)</td><td>ECS, shared enterprise account</td><td>Built once, reused by every application; reach enterprise APIs and data</td></tr>
           <tr><td>Agents, workflows, services</td><td>Each application's account (ECS / EKS)</td><td>Registered caller ID; active prompt and one previous version kept locally</td></tr>
-          <tr><td>Model calls</td><td>Kong account</td><td>Caller ID check, PII / PHI guard, token thresholds, request log; approved models on Amazon Bedrock</td></tr>
+          <tr><td>Model calls</td><td>Kong account</td><td>Caller ID check, PII / PHI guard, token thresholds, request log; approved models on Amazon Bedrock and Databricks Model Serving</td></tr>
           <tr><td>Prompt registry</td><td>Databricks (MLflow)</td><td>Enterprise copy with full history, retired models included; publishing hands the approved version to the application</td></tr>
           <tr><td>Evaluation</td><td>Databricks (MLflow) + evaluation runner on ECS</td><td>Model tier owned by the enterprise, application tier by each team; LLMs only for now</td></tr>
           <tr><td>Platform data</td><td>Aurora PostgreSQL</td><td>Caller registry, model catalog and rates, results and decisions, conversations, cache and knowledge index (pgvector)</td></tr>
@@ -549,11 +547,14 @@ const N = {
     why: "Cost and latency must come from the gateway that saw the call.", benefits: ["Independent record of every model call"],
     tech: ["http-log → metrics stores"] },
   bedrock: { x: 925, y: 265, w: 120, icon: "bedrock", t: "Amazon Bedrock", s: ["approved LLMs"], status: "std",
-    what: "Approved foundation models behind Kong (e.g. Claude Sonnet versions enabled per application).",
+    what: "Approved foundation models behind Kong (e.g. Claude Sonnet versions enabled per application), next to Databricks Model Serving; other approved providers can be added the same way.",
     why: "Model choice changes faster than applications; behind the gateway a model change is configuration.",
     benefits: ["No provider lock-in in application code"], tech: ["logical names → provider models in Kong"] },
-  otherllm: { x: 1055, y: 265, w: 115, icon: "model", t: "Other providers", s: ["approved, via Kong"], status: "optional",
-    what: "Any other provider the organisation approves, reached the same way.", why: "Keeps the option open without code changes.", benefits: [], tech: [] },
+  dbxllm: { x: 1055, y: 265, w: 115, icon: "databricks", t: "Databricks", s: ["Model Serving"], status: "built", pillText: "used in the POC · behind Kong",
+    what: "Models served by Databricks (foundation model APIs and the organisation's own served models) as a second provider behind Kong, next to Bedrock. Applications still use logical model names; Kong decides which provider serves them.",
+    why: "Two providers behind one gateway: a model can move between them, or fall back, without touching an application; models trained by data scientists can be served to applications under the same controls.",
+    benefits: ["Provider choice is gateway configuration", "Same caller ID, PII / PHI guard, thresholds and log for every provider"],
+    tech: ["Databricks Model Serving endpoints (OpenAI-compatible) as Kong upstreams", "the POC calls Databricks foundation models"] },
 
   queue: { x: 222, y: 530, w: 120, icon: "queue", t: "Queues & events", s: ["start processes"], status: "std",
     what: "Most use cases are faceless business processes: a message on a queue or topic starts the work, with no user interface.",
@@ -623,6 +624,7 @@ const ARCH_EDGES = [
   ["mcp", "teradata", "", { pts: [[1215, 372], [1215, 304], [1276, 304]] }],
   ["mcp", "snow", "", { pts: [[1215, 304], [1215, 96], [1276, 96]] }],
   ["kong", "bedrock", "approved models", { pts: [[985, 162], [985, 269]], l: [992, 230, "start"] }],
+  ["kong", "dbxllm", "", { pts: [[1020, 162], [1020, 259], [1112, 259], [1112, 269]] }],
   ["k_log", "snow", "usage metrics", { pts: [[1170, 184], [1203, 184], [1203, 78], [1276, 78]], l: [1112, 212, "middle"], b: [1203, 150, 7] }],
   ["k_log", "mongo", "", { pts: [[1203, 184], [1203, 199], [1276, 199]] }],
   ["mlreg", "agents", "approved version → app's own copy", { pts: [[700, 607], [700, 624], [422, 624], [422, 607]], l: [560, 620, "middle"] }],
