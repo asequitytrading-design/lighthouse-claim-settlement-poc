@@ -31,6 +31,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-5 | Agent Registry: data model (registry tables, Claims Copilot as the default entry), Agents page as the way into agents, chat per agent with its conversations in a sub-panel, Claims Copilot off the left panel, architecture ER update | Lead | done #29 | – | 2026-12-01 | ADR-026 and revision 0009 used; local Postgres at 0009; Databricks not migrated |
 | X-6 | Use cases and Datasets pages fail on local profiles (datasets need a Unity Catalog prompt name): list use cases without datasets, catalogued notice instead of raw text | Lead | done #31 | – | 2026-12-01 | Stopgap; real fix is B6 (own DatasetStore, SDE3) |
 | X-7 | Left panel Admin group: Access & roles, Environments, Developer guide (moved from the footer), Doctor (last) | Lead | done #33 | – | 2026-12-01 | Doctor page itself is C2 (SDE3); only places in the panel change |
+| X-8 | Architecture page: target architecture from the 2026-12-02 review (single AWS view, Kong with three model providers, MCP servers on AWS, metrics in Snowflake/MongoDB, evaluation traces in Unity Catalog, Still to agree table), data flow and data model split Aurora / Delta / metrics, no application data in the platform | Lead | claimed | – | 2026-12-02 | Docs only (`docs/architecture/lighthouse-architecture.html`); code still keeps platform data in Delta: Aurora profile, prompt hand-over, metrics export are later items |
 
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
@@ -233,6 +234,10 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-02 (X-8 claimed)
+
+- X-8 added to the board (Lead): architecture page aligned to the 2026-12-02 architecture review; docs only.
 
 ### 2026-12-01 (X-4 Models upgrade readiness; X-5 Agent Registry)
 
