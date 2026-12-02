@@ -204,7 +204,7 @@ svg .muted{fill:var(--muted)}
     <div class="card canvas"><svg id="arch" viewBox="0 0 1400 870" role="img" aria-label="Solution architecture diagram"></svg></div>
   <div class="legend">
     <span><span class="sw" style="border:1.5px dashed var(--plan)"></span>Planned (dashed outline)</span>
-    <span>Click a service: the side panel says whether it is proven in the POC, planned or a client standard</span>
+    <span>Click a service: the side panel says whether it is proven in the POC, planned or an enterprise standard</span>
     <span><span class="sw" style="background:var(--accent)"></span>Request in flight</span>
   </div>
 
@@ -264,11 +264,11 @@ svg .muted{fill:var(--muted)}
       <table>
         <thead><tr><th>Open question</th><th>Why it matters</th><th>If the answer changes the plan</th></tr></thead>
         <tbody>
-          <tr><td>Is the client's Databricks storage protected by Private Link?</td><td>Unity Catalog trace storage cannot write to Private Link-protected storage</td><td>Run open-source MLflow on ECS with Aurora and S3 in the shared account (no trace cap; operated by the platform team)</td></tr>
+          <tr><td>Is the Databricks storage protected by Private Link?</td><td>Unity Catalog trace storage cannot write to Private Link-protected storage</td><td>Run open-source MLflow on ECS with Aurora and S3 in the shared account (no trace cap; operated by the platform team)</td></tr>
           <tr><td>Where do live-traffic traces go?</td><td>Production agents can produce tens of thousands of traces a day</td><td>Unity Catalog trace tables, or the organisation's observability tool (Dynatrace) with only evaluation traces in MLflow</td></tr>
           <tr><td>Which metrics go to Snowflake and which to MongoDB?</td><td>Decides the metric pipelines and the dashboards' sources</td><td>Agree per metric family (usage, cost, latency, quality)</td></tr>
           <tr><td>Private routes between the accounts</td><td>The shared account, the Kong account and Databricks must reach each other</td><td>PrivateLink or VPC peering, enabled per account</td></tr>
-          <tr><td>Kong plugins in the client's licence</td><td>PII / PHI sanitising may need an enterprise plugin</td><td>Prompt guard only, or a sanitising service in front of Kong</td></tr>
+          <tr><td>Plugins included in the Kong licence</td><td>PII / PHI sanitising may need an enterprise plugin</td><td>Prompt guard only, or a sanitising service in front of Kong</td></tr>
           <tr><td>Identity flow from Entra ID to platform roles</td><td>Reviewer must never be the author; admins see error details</td><td>Group-to-role mapping at the load balancer or in the app</td></tr>
         </tbody>
       </table>
@@ -444,7 +444,7 @@ class Player {
 }
 
 /* ================================================================== ARCHITECTURE */
-// One target architecture, drawn in the style of the client's AWS reference diagrams:
+// One target architecture, drawn in the style of the organisation's AWS reference diagrams:
 // nested boundaries (cloud, accounts, VPC, subnets), service icons with labels, orthogonal
 // labelled arrows, numbered flows with a key below, and a security & operations band.
 const archSvg = $("#arch");
@@ -483,7 +483,7 @@ Object.assign(ICONS, {
 
 // Boundaries, outermost first.
 const BOXES = [
-  { kind: "cloud", x: 195, y: 20, w: 1000, h: 760, icon: "cloud", label: "AWS Cloud · client accounts" },
+  { kind: "cloud", x: 195, y: 20, w: 1000, h: 760, icon: "cloud", label: "AWS Cloud · enterprise accounts" },
   { kind: "acct", x: 210, y: 55, w: 690, h: 425, icon: "flag", label: "Shared enterprise account · AI platform" },
   { kind: "vpc", x: 340, y: 80, w: 470, h: 385, icon: "vpc", label: "VPC · private subnets" },
   { kind: "subnet", x: 355, y: 112, w: 440, h: 168, icon: "lock", label: "Application · ECS" },
@@ -496,7 +496,7 @@ const BOXES = [
 ];
 const OPS = [["iam", "AWS IAM"], ["kms", "AWS KMS"], ["secrets", "Secrets Manager"], ["cloudtrail", "CloudTrail"], ["dynatrace", "Dynatrace"], ["terraform", "Terraform"], ["git", "GitHub Actions"]];
 
-// status: built = proven in the POC; planned = to build; std = the client's existing standard.
+// status: built = proven in the POC; planned = to build; std = an existing enterprise standard.
 const N = {
   entra: { x: 25, y: 70, w: 140, icon: "entra", t: "Microsoft Entra ID", s: ["SSO, groups"], status: "std",
     what: "People sign in with the organisation's identity provider; groups map to platform roles (developer, reviewer, administrator).",
@@ -573,7 +573,7 @@ const N = {
     what: "Kong inspects every prompt and masks or blocks personal and health information before it reaches a model provider.",
     why: "Claims carry PII and PHI; filtering once at the gateway protects every application.",
     benefits: ["One filter for every application"], need: "Client review (2026-12-02): the gateway checks prompts for PII/PHI and filters them.",
-    tech: ["prompt guard proven locally", "PII sanitiser per the client's Kong licence"] },
+    tech: ["prompt guard proven locally", "PII sanitiser per the Kong licence"] },
   k_limit: { kind: "chip", x: 1055, y: 144, w: 115, h: 24, icon: "kong", t: "Token thresholds", status: "built",
     what: "Request and token limits per caller; thresholds raise alerts to owners.",
     why: "The platform can set thresholds and recommend savings; it does not stop an application.",
@@ -621,7 +621,7 @@ const N = {
     what: "Every evaluation run with its traces, judge assessments and the human review: the evidence behind a release or a model upgrade. Traces are stored in Unity Catalog tables (OpenTelemetry format), not in the experiment's default storage; run summaries and per-case scores are also kept in Aurora for the platform's reports.",
     why: "Default experiment storage is capped at 100,000 traces per experiment (fixed); Unity Catalog trace storage has no cap and makes traces queryable with SQL.",
     benefits: ["Decisions traceable to cases and judges", "No trace cap as evaluations and monitoring grow", "Traces governed and retained like other tables (grants, SQL)"],
-    need: "Open question: Unity Catalog trace storage cannot write to storage protected by Private Link; to confirm for the client workspace (see Still to agree).",
+    need: "Open question: Unity Catalog trace storage cannot write to storage protected by Private Link; to confirm for the workspace (see Still to agree).",
     tech: ["managed MLflow 3 (3.14 or later), experiment linked to Unity Catalog trace tables at creation", "tables <prefix>_otel_spans, _otel_logs, _otel_annotations, _otel_metrics", "ingestion 200 traces/s per workspace (raisable); a SQL warehouse to view traces"] },
   evalds: { x: 919, y: 530, w: 125, icon: "delta", t: "Eval datasets", s: ["golden sets · versions"], status: "built",
     what: "Golden datasets per use case, owned by developers and reviewed by SMEs; every version kept so runs stay comparable.",
@@ -630,12 +630,12 @@ const N = {
     what: "Scheduled and on-demand work: evaluating registered prompt versions, and on a model retirement re-running every affected application's prompts on the replacement.",
     why: "Batch work runs on the data and ML platform, next to MLflow.", benefits: ["Retirement impact known before the date"], tech: ["Databricks Jobs, deployed from code"] },
 
-  snow: { x: 1225, y: 60, w: 150, icon: "snowflake", t: "Snowflake", s: ["metrics · enterprise data", "preferred"], status: "std", pillText: "client standard · metrics storage planned",
+  snow: { x: 1225, y: 60, w: 150, icon: "snowflake", t: "Snowflake", s: ["metrics · enterprise data", "preferred"], status: "std", pillText: "enterprise standard · metrics storage planned",
     what: "Usage, cost and efficiency metrics (by metric type, with MongoDB), and the preferred source of enterprise data.",
     why: "Metrics go to the organisation's analytics stores, not to a store only the platform uses.",
     benefits: ["Platform metrics next to the organisation's other analytics"],
     need: "Client guidance: dashboard metrics are stored in Snowflake and MongoDB depending on the metric.", tech: [] },
-  mongo: { x: 1225, y: 175, w: 150, icon: "mongo", t: "MongoDB", s: ["metrics, by type"], status: "std", pillText: "client standard · metrics storage planned",
+  mongo: { x: 1225, y: 175, w: 150, icon: "mongo", t: "MongoDB", s: ["metrics, by type"], status: "std", pillText: "enterprise standard · metrics storage planned",
     what: "Metrics that fit a document store (e.g. per-call details), alongside Snowflake.", why: "Store each metric where it fits.", benefits: [],
     need: "Client guidance: dashboard metrics are stored in Snowflake and MongoDB depending on the metric.", tech: [] },
   teradata: { x: 1225, y: 280, w: 150, icon: "teradata", t: "Teradata", s: ["enterprise data"], status: "std",
@@ -791,7 +791,7 @@ function drawArch() {
   archSvg.appendChild(el("g", { id: "arch-fx" }));
   if (archSelected) selectArch(archSelected);
 }
-const STATUS_PILL = { built: ["built", "proven in the POC"], planned: ["planned", "planned"], optional: ["optional", "optional"], std: ["", "client standard"], persona: ["", "persona"] };
+const STATUS_PILL = { built: ["built", "proven in the POC"], planned: ["planned", "planned"], optional: ["optional", "optional"], std: ["", "enterprise standard"], persona: ["", "persona"] };
 function selectArch(id) {
   archSelected = id;
   Object.values(archNodeEls).forEach((g) => g.classList.remove("selected"));
@@ -1001,7 +1001,7 @@ const T = {
   gateway_usage: { s: "ai_observability", x: 900, desc: "Incremental copy of the gateway's usage log (system.ai_gateway.usage) with every Lighthouse request tag as a column. Synced by a job; views read this instead of the slow system table.", cluster: "event_time", cols: [c("gateway_request_id", "STRING", "PK"), c("event_time", "TIMESTAMP"), c("event_date", "DATE", "GEN"), c("event_id", "STRING", "FK"), c("use_case_id", "STRING"), c("purpose", "STRING"), c("environment", "STRING"), c("activity", "STRING"), c("prompt_version", "STRING"), c("run_id", "STRING"), c("model_key", "STRING"), c("model_service", "STRING"), c("destination_model", "STRING"), c("api_type", "STRING"), c("requester", "STRING"), c("status_code", "INT"), c("latency_ms", "BIGINT"), c("time_to_first_byte_ms", "BIGINT"), c("input_tokens", "BIGINT"), c("output_tokens", "BIGINT"), c("total_tokens", "BIGINT"), c("synced_at", "TIMESTAMP")] },
   source_document: { s: "ai_knowledge", x: 1200, desc: "Knowledge-base documents (synthetic examiner guidance).", cols: [c("doc_id", "STRING", "PK"), c("title", "STRING"), c("doc_type", "STRING"), c("product_line", "STRING"), c("version", "STRING"), c("source_uri", "STRING"), c("content_hash", "STRING"), c("classification", "STRING"), c("status", "STRING"), c("ingested_at", "TIMESTAMP")] },
   document_chunk: { s: "ai_knowledge", x: 1200, desc: "Embedded chunks: source of the Vector Search Delta Sync index (change data feed).", cols: [c("chunk_id", "STRING", "PK"), c("doc_id", "STRING", "FK"), c("chunk_index", "INT"), c("text", "STRING"), c("char_count", "INT"), c("embedding", "ARRAY<FLOAT>"), c("embedding_model_key", "STRING"), c("embedding_model_service", "STRING"), c("embedding_dimensions", "INT"), c("content_hash", "STRING"), c("embedded_at", "TIMESTAMP")] },
-  claim_case: { s: "ai_claims", x: 1200, desc: "Synthetic claim cases (stand-in for the client's claims lakehouse); column comments describe the data for Genie.", cols: [c("case_id", "STRING", "PK"), c("product_line", "STRING"), c("claim_status", "STRING"), c("received_date", "DATE"), c("last_update_date", "DATE"), c("region", "STRING"), c("channel", "STRING"), c("assigned_team", "STRING"), c("claimant_ref", "STRING"), c("case_summary", "STRING"), c("synthetic", "BOOLEAN")] },
+  claim_case: { s: "ai_claims", x: 1200, desc: "Synthetic claim cases (stand-in for the enterprise claims data); column comments describe the data for Genie.", cols: [c("case_id", "STRING", "PK"), c("product_line", "STRING"), c("claim_status", "STRING"), c("received_date", "DATE"), c("last_update_date", "DATE"), c("region", "STRING"), c("channel", "STRING"), c("assigned_team", "STRING"), c("claimant_ref", "STRING"), c("case_summary", "STRING"), c("synthetic", "BOOLEAN")] },
   claim_document: { s: "ai_claims", x: 1200, desc: "Documents of each synthetic claim and their status: received, missing or conflicting.", cols: [c("case_id", "STRING", "PK FK"), c("document_type", "STRING", "PK"), c("doc_status", "STRING"), c("received_date", "DATE"), c("note", "STRING")] },
   chat_session: { s: "lighthouse_app", x: 900, desc: "Conversations of the app, in its own store (Lakebase on Databricks, SQLite or Postgres locally), not in Unity Catalog. Each conversation belongs to one agent (agent_id, added with the registry; earlier conversations belong to the Claims Copilot). The Agents page lists an agent's conversations next to its chat.", store: true, cols: [c("session_id", "TEXT", "PK"), c("agent_id", "TEXT", "FK"), c("title", "TEXT"), c("model", "TEXT"), c("created_at", "TEXT"), c("updated_at", "TEXT")] },
   chat_message: { s: "lighthouse_app", x: 900, desc: "Messages of a conversation: what the person typed and the agent's final answer, with tool names, statuses, citations and usage as metadata. Synthetic data only.", store: true, cols: [c("id", "BIGSERIAL", "PK"), c("session_id", "TEXT", "FK"), c("role", "TEXT"), c("content", "TEXT"), c("meta", "JSONB"), c("created_at", "TEXT")] },
