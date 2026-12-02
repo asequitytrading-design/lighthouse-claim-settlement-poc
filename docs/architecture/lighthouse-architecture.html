@@ -226,7 +226,7 @@ svg .muted{fill:var(--muted)}
           <tr><td>Platform UI and API</td><td>ECS, shared enterprise account</td><td>Route 53, WAF and load balancer in front; Entra ID sign-in</td></tr>
           <tr><td>Agent tools (MCP servers)</td><td>ECS, shared enterprise account</td><td>Built once, reused by every application; reach enterprise APIs and data</td></tr>
           <tr><td>Agents, workflows, services</td><td>Each application's account (ECS / EKS)</td><td>Registered caller ID; active prompt and one previous version kept locally</td></tr>
-          <tr><td>Model calls</td><td>Kong account</td><td>Caller ID check, PII / PHI guard, token thresholds, request log; approved models on Amazon Bedrock and Databricks Model Serving</td></tr>
+          <tr><td>Model calls</td><td>Kong account</td><td>Caller ID check, PII / PHI guard, token thresholds, request log; approved models on Amazon Bedrock and Databricks Model Serving; any other approved provider added as one more Kong upstream</td></tr>
           <tr><td>Prompt registry</td><td>Databricks (MLflow)</td><td>Enterprise copy with full history, retired models included; publishing hands the approved version to the application</td></tr>
           <tr><td>Evaluation</td><td>Databricks (MLflow) + evaluation runner on ECS</td><td>Model tier owned by the enterprise, application tier by each team; LLMs only for now</td></tr>
           <tr><td>Platform data</td><td>Aurora PostgreSQL</td><td>Caller registry, model catalog and rates, results and decisions, conversations, cache and knowledge index (pgvector)</td></tr>
@@ -546,15 +546,20 @@ const N = {
     what: "One log line per request: caller, model, tokens, latency, status and our tags; never prompt or response text.",
     why: "Cost and latency must come from the gateway that saw the call.", benefits: ["Independent record of every model call"],
     tech: ["http-log → metrics stores"] },
-  bedrock: { x: 925, y: 265, w: 120, icon: "bedrock", t: "Amazon Bedrock", s: ["approved LLMs"], status: "std",
+  bedrock: { x: 918, y: 265, w: 80, icon: "bedrock", t: "Bedrock", full: "Amazon Bedrock", s: ["Amazon", "approved LLMs"], status: "std",
     what: "Approved foundation models behind Kong (e.g. Claude Sonnet versions enabled per application), next to Databricks Model Serving; other approved providers can be added the same way.",
     why: "Model choice changes faster than applications; behind the gateway a model change is configuration.",
     benefits: ["No provider lock-in in application code"], tech: ["logical names → provider models in Kong"] },
-  dbxllm: { x: 1055, y: 265, w: 115, icon: "databricks", t: "Databricks", s: ["Model Serving"], status: "built", pillText: "used in the POC · behind Kong",
+  dbxllm: { x: 1007, y: 265, w: 80, icon: "databricks", t: "Databricks", full: "Databricks Model Serving", s: ["Model", "Serving"], status: "built", pillText: "used in the POC · behind Kong",
     what: "Models served by Databricks (foundation model APIs and the organisation's own served models) as a second provider behind Kong, next to Bedrock. Applications still use logical model names; Kong decides which provider serves them.",
     why: "Two providers behind one gateway: a model can move between them, or fall back, without touching an application; models trained by data scientists can be served to applications under the same controls.",
     benefits: ["Provider choice is gateway configuration", "Same caller ID, PII / PHI guard, thresholds and log for every provider"],
     tech: ["Databricks Model Serving endpoints (OpenAI-compatible) as Kong upstreams", "the POC calls Databricks foundation models"] },
+  otherllm: { x: 1096, y: 265, w: 80, icon: "model", t: "Others", full: "Other approved providers", s: ["any approved", "provider"], status: "optional", pillText: "extension point",
+    what: "Any provider the organisation approves (another cloud, a direct model API, a self-hosted model) is added as one more Kong upstream. Applications see no change: they keep calling logical model names.",
+    why: "The platform must outlive today's model choices; adding a provider is gateway configuration, not a project for every application.",
+    benefits: ["New provider without touching any application", "Evaluate it on the same golden sets before anyone switches", "Same caller ID, PII / PHI guard, thresholds and log from day one"],
+    tech: ["Kong upstream + route per provider", "logical model names in the model catalog", "self-hosted models (e.g. Ollama) already used for local development"] },
 
   queue: { x: 222, y: 530, w: 120, icon: "queue", t: "Queues & events", s: ["start processes"], status: "std",
     what: "Most use cases are faceless business processes: a message on a queue or topic starts the work, with no user interface.",
@@ -623,8 +628,9 @@ const ARCH_EDGES = [
   ["mcp", "entapi", "tools: APIs and data", { pts: [[741, 174], [815, 174], [815, 372], [1215, 372], [1215, 409], [1276, 409]], l: [1100, 388, "middle"], b: [960, 372, 5] }],
   ["mcp", "teradata", "", { pts: [[1215, 372], [1215, 304], [1276, 304]] }],
   ["mcp", "snow", "", { pts: [[1215, 304], [1215, 96], [1276, 96]] }],
-  ["kong", "bedrock", "approved models", { pts: [[985, 162], [985, 269]], l: [992, 230, "start"] }],
-  ["kong", "dbxllm", "", { pts: [[1020, 162], [1020, 259], [1112, 259], [1112, 269]] }],
+  ["kong", "bedrock", "approved models", { pts: [[985, 162], [985, 261], [958, 261], [958, 269]], l: [992, 230, "start"] }],
+  ["kong", "dbxllm", "", { pts: [[985, 261], [1047, 261], [1047, 269]] }],
+  ["kong", "otherllm", "", { pts: [[1047, 261], [1136, 261], [1136, 269]] }],
   ["k_log", "snow", "usage metrics", { pts: [[1170, 184], [1203, 184], [1203, 78], [1276, 78]], l: [1112, 212, "middle"], b: [1203, 150, 7] }],
   ["k_log", "mongo", "", { pts: [[1203, 184], [1203, 199], [1276, 199]] }],
   ["mlreg", "agents", "approved version → app's own copy", { pts: [[700, 607], [700, 624], [422, 624], [422, 607]], l: [560, 620, "middle"] }],
