@@ -297,7 +297,7 @@ svg .muted{fill:var(--muted)}
 
 <!-- ============================================================ DATA FLOW -->
 <section class="tab" id="tab-dfd">
-  <p class="intro">Level-1 data flow of the target architecture: <b>external entities</b> (rectangles), <b>processes</b> (circles) and <b>data stores</b> (open boxes; the icon shows where each lives: <b>Aurora PostgreSQL</b> for the platform's operational data, <b>Delta Lake / MLflow</b> on Databricks for golden datasets, runs and traces, <b>Snowflake / MongoDB</b> for usage metrics). Process 5 is the reference application (Claims Copilot): its stores D7, D10 and D11 belong to the application's team, not the platform; applications keep their own copy of the approved prompt, so they never read the registry at runtime. Observability stores never hold prompt or response text. Choose a flow and press <b>Play</b>.</p>
+  <p class="intro">Level-1 data flow of the target architecture: <b>external entities</b> (rectangles), <b>processes</b> (circles) and <b>data stores</b> (open boxes; the icon shows where each lives: <b>Aurora PostgreSQL</b> for the platform's operational data, <b>Delta Lake / MLflow</b> on Databricks for golden datasets, runs and traces, <b>Snowflake / MongoDB</b> for usage metrics). Process 5 is the reference application (Claims Copilot), shown only where it touches the platform: it receives the approved prompt into its own store (D11), calls models through Kong and reaches enterprise data through the shared tools. Its conversations, cache and knowledge base belong to its team and are not part of the platform's data flow; prompts and answers pass through Kong but are never stored by the platform. Observability stores never hold prompt or response text. Choose a flow and press <b>Play</b>.</p>
   <div class="layout">
     <div class="card canvas"><svg id="dfd" viewBox="0 0 1420 790" role="img" aria-label="Data flow diagram"></svg></div>
     <aside class="card side">
@@ -853,7 +853,7 @@ const D = {
   P2: { kind: "proc", cx: 330, cy: 290, r: 50, t: ["2", "Test in", "Playground"], info: "Try a version on a golden case or own input, on one or more approved models." },
   P3: { kind: "proc", cx: 610, cy: 220, r: 54, t: ["3", "Evaluate"], info: "Run version × model on a dataset version: gates, rubric and judges → review score and verdict." },
   P4: { kind: "proc", cx: 610, cy: 420, r: 54, t: ["4", "Review &", "publish"], info: "Human approval bound to an evaluation run; publishing sets the alias and hands the approved version to the application." },
-  P5: { kind: "proc", cx: 380, cy: 610, r: 56, t: ["5", "Answer claim", "questions"], info: "Claims Copilot (reference agent): agent loop with MCP tools, guardrails and a semantic cache." },
+  P5: { kind: "proc", cx: 380, cy: 610, r: 56, t: ["5", "Answer claim", "questions"], info: "Claims Copilot, the reference application, running in its own team's account: agent loop with tools and guardrails. Its conversations, cache and knowledge base are kept by that team, outside the platform." },
   P6: { kind: "proc", cx: 900, cy: 640, r: 54, t: ["6", "Record usage", "& cost"], info: "Kong's request log and the applications' call records become usage metrics; cost = tokens × the rate in force." },
   P7: { kind: "proc", cx: 1270, cy: 640, r: 52, t: ["7", "Report"], info: "Cost, latency and efficiency per application, use case and model; thresholds and recommendations, never blocking." },
   D1: { kind: "store", ic: "mlflow", x: 520, y: 34, w: 210, h: 34, t: "D1 Prompt Registry", t2: "MLflow (Databricks) · full history", info: "The enterprise copy of every application's prompts: versions, change notes, aliases, the model each was written for, retired models included." },
@@ -862,10 +862,8 @@ const D = {
   D4: { kind: "store", ic: "aurora", x: 820, y: 280, w: 220, h: 34, t: "D4 Evaluation results", t2: "Aurora · eval_run · eval_case_result", info: "Run summaries and per case × criterion scores, for the platform's pages and reports." },
   D5: { kind: "store", ic: "aurora", x: 820, y: 430, w: 220, h: 34, t: "D5 Release decisions", t2: "Aurora · release_decision", info: "Who approved what, on which run, with which score: the audit trail of publishing." },
   D6: { kind: "store", ic: "api", x: 560, y: 560, w: 200, h: 34, t: "D6 Enterprise claims data", t2: "APIs · Snowflake · Teradata", info: "Claim and policy data reached by MCP tools through the enterprise APIs and data stores; synthetic claims stand in for it in the POC." },
-  D7: { kind: "store", ic: "table", x: 560, y: 650, w: 200, h: 34, t: "D7 Knowledge base", t2: "application team's store", info: "Examiner guidance documents and their search index, owned by the Copilot's team (application data: not in the platform)." },
   D8: { kind: "store", ic: "snowflake", x: 1010, y: 520, w: 210, h: 34, t: "D8 Usage metrics", t2: "Snowflake / MongoDB", info: "One row per call from Kong's log and the applications' records, stored by metric type; never prompt or response text." },
   D9: { kind: "store", ic: "aurora", x: 1010, y: 730, w: 220, h: 34, t: "D9 Model catalog & rate card", t2: "Aurora · model_catalog · model_price", info: "Governed model list (type-2 history) and effective-dated prices; the rate card is copied to the metrics store for cost views." },
-  D10: { kind: "store", ic: "table", x: 250, y: 720, w: 210, h: 34, t: "D10 Sessions & cache", t2: "application team's store", info: "The Copilot's conversations and semantic answer cache, owned by its team (application data: not in the platform)." },
   D11: { kind: "store", ic: "table", x: 400, y: 495, w: 210, h: 34, t: "D11 Application prompts", t2: "application team's store", info: "The approved prompt the application runs, plus the previous version, in the application's own store: it keeps running if the platform is down." },
   D12: { kind: "store", ic: "aurora", x: 1180, y: 230, w: 220, h: 34, t: "D12 Caller registry", t2: "Aurora · agent · agent_version", info: "Registered applications, agents, workflows and services with their status; Kong checks every caller ID against it." },
 };
@@ -878,16 +876,16 @@ const DFLOWS = [
   ["D4", "P4", "evidence", "prompt"], ["E2", "P4", "approve / reject + rationale", "prompt"], ["P4", "D5", "release decision", "prompt"], ["P4", "D1", "alias on the approved version", "prompt", 0.4, 0.78],
   ["P4", "D11", "approved version", "prompt"], ["P4", "D12", "published agent version", "prompt"],
   // copilot
-  ["E3", "P5", "question", "copilot"], ["D11", "P5", "active prompt (own copy)", "copilot"], ["D10", "P5", "history, cache hit", "copilot"],
+  ["E3", "P5", "question", "copilot"], ["D11", "P5", "active prompt (own copy)", "copilot"], 
   ["P5", "E4", "model + tool calls (caller ID)", "copilot"], ["D12", "E4", "caller check", "copilot"],
-  ["D6", "P5", "case file (MCP tool)", "copilot"], ["D7", "P5", "guidance passages", "copilot"], ["P5", "D10", "turn, cache entry", "copilot"], ["P5", "E3", "answer + citations", "copilot"],
+  ["D6", "P5", "case file (MCP tool)", "copilot"], ["P5", "E3", "answer + citations", "copilot"],
   // usage
   ["E4", "P6", "Kong request log", "usage"], ["P5", "P6", "call records", "usage"], ["P3", "P6", "call records", "usage"], ["P6", "D8", "usage rows", "usage"],
   ["D8", "P7", "calls", "usage"], ["D9", "P7", "rate in force", "usage"], ["P7", "E1", "cost, latency, efficiency", "usage"],
 ];
 const DFD_SCEN = [
   { id: "prompt", title: "Prompt lifecycle", sub: "author → test → evaluate → review → publish", summary: "From a draft to a published, evidenced prompt version.", group: "prompt" },
-  { id: "copilot", title: "Claims Copilot", sub: "question → tools → guarded answer", summary: "What data the copilot reads and writes for one question.", group: "copilot" },
+  { id: "copilot", title: "Claims Copilot", sub: "question → tools → guarded answer", summary: "Where the reference application touches the platform for one question; its conversation and cache stay in its own store.", group: "copilot" },
   { id: "usage", title: "Usage, cost & reporting", sub: "Kong log → metrics stores → reports", summary: "How every call becomes cost and latency on the Dashboard.", group: "usage" },
 ];
 const dshape = (n) => n.kind === "proc" ? { x: n.cx - n.r, y: n.cy - n.r, w: 2 * n.r, h: 2 * n.r, r: n.r } : n;
