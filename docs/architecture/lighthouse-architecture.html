@@ -228,7 +228,7 @@ svg .muted{fill:var(--muted)}
           <tr><td>Agents, workflows, services</td><td>Each application's account (ECS / EKS)</td><td>Registered caller ID; active prompt and one previous version kept locally</td></tr>
           <tr><td>Model calls</td><td>Kong account</td><td>Caller ID check, PII / PHI guard, token thresholds, request log; approved models on Amazon Bedrock and Databricks Model Serving; any other approved provider added as one more Kong upstream</td></tr>
           <tr><td>Prompt registry</td><td>Databricks (MLflow)</td><td>Enterprise copy with full history, retired models included; publishing hands the approved version to the application</td></tr>
-          <tr><td>Evaluation</td><td>Databricks (MLflow) + evaluation runner on ECS</td><td>Model tier owned by the enterprise, application tier by each team; LLMs only for now</td></tr>
+          <tr><td>Evaluation</td><td>Databricks (MLflow) + evaluation runner on ECS</td><td>Model tier owned by the enterprise, application tier by each team; LLMs only for now; traces in Unity Catalog tables (no per-experiment cap), run summaries in Aurora</td></tr>
           <tr><td>Platform data</td><td>Aurora PostgreSQL</td><td>Caller registry, model catalog and rates, results and decisions, conversations, cache and knowledge index (pgvector)</td></tr>
           <tr><td>Usage and cost metrics</td><td>Snowflake, MongoDB</td><td>Stored by metric type; thresholds and recommendations per application</td></tr>
           <tr><td>Alerts</td><td>Amazon SNS</td><td>Model retirements with test results, thresholds reached</td></tr>
@@ -237,7 +237,43 @@ svg .muted{fill:var(--muted)}
         </tbody>
       </table>
     </div>
-    <p class="note"><b>Still to agree.</b> Which metrics go to Snowflake and which to MongoDB; the private routes between the accounts; the Kong plugins the client's licence provides (PII / PHI sanitising); the identity flow from Entra ID to platform roles. The POC proves these capabilities with the same code behind ports (Postgres already proven as a second target), so placing each part here is deployment and configuration.</p>
+    <h2 style="margin-top:22px">Evaluation traces: where they are stored</h2>
+    <p class="lead">MLflow on Databricks offers two places for traces. The platform uses <b>Unity Catalog trace storage</b>: the default experiment storage stops at 100,000 traces per experiment, a limit that cannot be raised. Evaluation alone stays well below it when each application has its own experiment; tracing live traffic would not (for example 8,000 documents a day with 4–5 agent steps each is 30,000–40,000 traces a day).</p>
+    <div class="card cmp">
+      <table>
+        <thead><tr><th>Aspect</th><th>Default experiment storage</th><th>Unity Catalog trace storage (chosen)</th></tr></thead>
+        <tbody>
+          <tr><td>Traces per experiment</td><td>100,000, fixed (cannot be raised)</td><td>Unlimited</td></tr>
+          <tr><td>Trace creation rate</td><td>50 per second per workspace</td><td>200 per second per workspace (100 MB/s per table)</td></tr>
+          <tr><td>Trace search rate</td><td>25 per second</td><td>25 per second</td></tr>
+          <tr><td>Raising rate limits</td><td>Through the Databricks account team</td><td>Through the Databricks account team</td></tr>
+          <tr><td>Querying</td><td>MLflow UI and SDK</td><td>MLflow UI and SDK, plus SQL and dashboards</td></tr>
+          <tr><td>Governance</td><td>Experiment permissions</td><td>Unity Catalog grants on the trace tables (SELECT, MODIFY)</td></tr>
+          <tr><td>Format</td><td>MLflow</td><td>OpenTelemetry: tables <code>_otel_spans</code>, <code>_otel_logs</code>, <code>_otel_annotations</code>, <code>_otel_metrics</code></td></tr>
+          <tr><td>Requirements</td><td>None beyond MLflow</td><td>MLflow 3.14 or later; a SQL warehouse to view traces; the experiment linked when it is created</td></tr>
+          <tr><td>Retention and deletion</td><td>Through MLflow</td><td>With SQL on the tables (single traces cannot be deleted from the UI)</td></tr>
+          <tr><td>Very large traces</td><td>Through MLflow</td><td>Over 25 MB: SQL only</td></tr>
+          <tr><td>Network restriction</td><td>None stated</td><td>Cannot write to storage protected by Private Link</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Source: Databricks documentation (resource limits; MLflow tracing FAQ; store traces in Unity Catalog), as of November 2026. The POC already links its experiments to Unity Catalog trace tables and falls back to experiment storage, with the reason logged, where a workspace does not offer it.</p>
+
+    <h2 style="margin-top:22px">Still to agree</h2>
+    <div class="card cmp">
+      <table>
+        <thead><tr><th>Open question</th><th>Why it matters</th><th>If the answer changes the plan</th></tr></thead>
+        <tbody>
+          <tr><td>Is the client's Databricks storage protected by Private Link?</td><td>Unity Catalog trace storage cannot write to Private Link-protected storage</td><td>Run open-source MLflow on ECS with Aurora and S3 in the shared account (no trace cap; operated by the platform team)</td></tr>
+          <tr><td>Where do live-traffic traces go?</td><td>Production agents can produce tens of thousands of traces a day</td><td>Unity Catalog trace tables, or the organisation's observability tool (Dynatrace) with only evaluation traces in MLflow</td></tr>
+          <tr><td>Which metrics go to Snowflake and which to MongoDB?</td><td>Decides the metric pipelines and the dashboards' sources</td><td>Agree per metric family (usage, cost, latency, quality)</td></tr>
+          <tr><td>Private routes between the accounts</td><td>The shared account, the Kong account and Databricks must reach each other</td><td>PrivateLink or VPC peering, enabled per account</td></tr>
+          <tr><td>Kong plugins in the client's licence</td><td>PII / PHI sanitising may need an enterprise plugin</td><td>Prompt guard only, or a sanitising service in front of Kong</td></tr>
+          <tr><td>Identity flow from Entra ID to platform roles</td><td>Reviewer must never be the author; admins see error details</td><td>Group-to-role mapping at the load balancer or in the app</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">The POC proves these capabilities with the same code behind ports (Postgres already proven as a second target), so placing each part here is deployment and configuration.</p>
   </div>
     </div>
     <aside class="card side">
@@ -581,9 +617,12 @@ const N = {
     benefits: ["No single point of failure for applications", "Retirements prepared centrally", "Tokens, cost and accuracy over time per application"],
     need: "Client review (2026-12-02): applications own their active prompts; the enterprise registry keeps the history; MLflow is the tool.",
     tech: ["MLflow prompt registry (versions, aliases)", "aliases move only through the review gate"] },
-  mlexp: { x: 792, y: 530, w: 120, icon: "mlflow", t: "Evaluations", s: ["MLflow runs · judges"], status: "built",
-    what: "Every evaluation run with traces, judge assessments and the human review: the evidence behind a release or a model upgrade.",
-    why: "Evidence must outlive the person who ran the test.", benefits: ["Decisions traceable to cases and judges"], tech: ["managed MLflow 3"] },
+  mlexp: { x: 792, y: 530, w: 120, icon: "mlflow", t: "Evaluations", s: ["MLflow runs · judges", "traces in Unity Catalog"], status: "built", pillText: "proven in the POC · traces in Unity Catalog",
+    what: "Every evaluation run with its traces, judge assessments and the human review: the evidence behind a release or a model upgrade. Traces are stored in Unity Catalog tables (OpenTelemetry format), not in the experiment's default storage; run summaries and per-case scores are also kept in Aurora for the platform's reports.",
+    why: "Default experiment storage is capped at 100,000 traces per experiment (fixed); Unity Catalog trace storage has no cap and makes traces queryable with SQL.",
+    benefits: ["Decisions traceable to cases and judges", "No trace cap as evaluations and monitoring grow", "Traces governed and retained like other tables (grants, SQL)"],
+    need: "Open question: Unity Catalog trace storage cannot write to storage protected by Private Link; to confirm for the client workspace (see Still to agree).",
+    tech: ["managed MLflow 3 (3.14 or later), experiment linked to Unity Catalog trace tables at creation", "tables <prefix>_otel_spans, _otel_logs, _otel_annotations, _otel_metrics", "ingestion 200 traces/s per workspace (raisable); a SQL warehouse to view traces"] },
   evalds: { x: 919, y: 530, w: 125, icon: "delta", t: "Eval datasets", s: ["golden sets · versions"], status: "built",
     what: "Golden datasets per use case, owned by developers and reviewed by SMEs; every version kept so runs stay comparable.",
     why: "An evaluation is only as good as its cases.", benefits: ["Every run pins its dataset version"], tech: ["MLflow evaluation datasets (Unity Catalog)", "own snapshots for comparison"] },
