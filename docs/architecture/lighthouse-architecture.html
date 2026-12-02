@@ -70,11 +70,47 @@ ol.steps li.now::marker{color:var(--accent)}
 .pill.planned{color:var(--plan);border-color:color-mix(in srgb,var(--plan) 45%,transparent)}
 .pill.optional{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
 .detail ul{margin:4px 0;padding-left:18px;font-size:12.5px}
+.detail h5{margin:10px 0 2px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.detail .need{border-left:3px solid var(--kong-2);padding-left:8px}
 .detail p{margin:4px 0;font-size:12.8px}
 .gwbox{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px;font-size:12.5px;background:var(--soft)}
 .gwbox h4{margin:0 0 4px;font-size:13px}
 footer{color:var(--muted);font-size:12px;padding:0 20px 20px;max-width:1200px}
 /* SVG */
+.abox rect.frame{fill:none;stroke-width:1.5}
+.abox.cloud rect.frame{stroke:var(--ink);stroke-width:1.8}
+.abox.acct rect.frame{stroke:#14b3a8;stroke-dasharray:8 5}
+.abox.vpc rect.frame{stroke:#8C4FFF;stroke-width:1.8}
+.abox.subnet rect.frame{stroke:#0b7a75;stroke-width:1.6}
+.abox.models rect.frame{stroke:#01A88D;stroke-dasharray:4 4}
+.abox.dbx rect.frame{stroke:#ff3621;stroke-dasharray:8 5}
+.abox.band rect.frame{stroke:var(--muted);stroke-dasharray:6 5}
+.abox .bl{font-size:12.5px;font-weight:600}
+.opl{font-size:12px}
+.anode{cursor:pointer}
+.anode rect.hit{fill:transparent;stroke:transparent;stroke-width:1.4;transition:stroke .2s}
+.anode:hover rect.hit,.anode:focus rect.hit{stroke:var(--accent)}
+.anode:focus{outline:none}
+.anode.planned rect.hit{stroke:var(--plan);stroke-dasharray:5 4}
+.anode.optional rect.hit{stroke:var(--warn);stroke-dasharray:2 3}
+.anode.selected rect.hit{stroke:var(--ink);stroke-width:1.8}
+.anode.active rect.hit{stroke:var(--accent);stroke-width:2.6;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--accent) 55%,transparent))}
+.anode.chip rect.hit{fill:var(--soft);stroke:var(--line)}
+.anode.chip.planned rect.hit{stroke:var(--plan)}
+.anode .l{font-size:12.5px;font-weight:650}
+.anode .sl{font-size:10.5px;fill:var(--muted)}
+.anode .ct{font-size:10.8px;font-weight:600}
+.aedge{fill:none;stroke:var(--ink);stroke-width:1.3;opacity:.7}
+.aedge.hot{stroke:var(--accent);stroke-width:2.6;opacity:1}
+.arrhead{fill:var(--ink)}
+.arrhead.hot{fill:var(--accent)}
+.elabel{font-size:10.5px;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:3.5px;stroke-linejoin:round}
+.badge circle{fill:#1b3139}
+.badge text{fill:#fff;font-size:11.5px;font-weight:700}
+:root[data-theme="dark"] .badge circle{fill:#e7eef2}
+:root[data-theme="dark"] .badge text{fill:#0f1417}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .badge circle{fill:#e7eef2}:root:not([data-theme="light"]) .badge text{fill:#0f1417}}
+.fk{font-size:12.5px}
 svg text{fill:var(--ink);font-family:inherit}
 svg .muted{fill:var(--muted)}
 .zone rect{stroke:var(--line);stroke-width:1}
@@ -122,6 +158,21 @@ svg .muted{fill:var(--muted)}
 .rel{fill:none;stroke:var(--muted);stroke-width:1.2;opacity:.75}
 .rel.dim{opacity:.08}
 .rel.hi{stroke:var(--accent);stroke-width:2.2;opacity:1}
+.leftcol{min-width:0}
+.why{margin-top:14px}
+.why h2{font-size:17px;margin:0 0 4px}
+.why .lead{color:var(--muted);max-width:1180px;margin:0 0 12px}
+.why .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.why .adv{padding:12px 14px}
+.why .adv h3{font-size:14px;margin:0 0 4px}
+.why .adv p{margin:0;font-size:13px;color:var(--muted)}
+.why table{width:100%;border-collapse:collapse;font-size:13px}
+.why th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--line)}
+.why td{padding:8px 10px;border-top:1px solid var(--line);vertical-align:top}
+.why td:first-child{font-weight:600;white-space:nowrap}
+.why .cmp{margin-top:14px;overflow-x:auto}
+.why .note{font-size:12.5px;color:var(--muted);margin-top:10px;max-width:1180px}
+.why ul{margin:6px 0 0;padding-left:18px;font-size:13px}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:8px 2px}
 .legend span{display:inline-flex;align-items:center;gap:6px}
 .sw{width:14px;height:10px;border-radius:3px;display:inline-block}
@@ -134,12 +185,12 @@ svg .muted{fill:var(--muted)}
 <header>
   <div class="logo">
     <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="8" fill="#ff3621"/><path d="M17 6l9 5-9 5-9-5 9-5zm-9 9l9 5 9-5v4l-9 5-9-5v-4z" fill="#fff"/></svg>
-    <div><h1>Lighthouse · Agentic Platform</h1><div class="sub">Solution architecture, data flow and Delta Lake schema · claims settlement preparation (human examiner decides)</div></div>
+    <div><h1>Lighthouse · Agentic Platform</h1><div class="sub">Solution architecture, data flow and data model · claims settlement preparation (human examiner decides)</div></div>
   </div>
   <nav class="tabs" role="tablist">
     <button role="tab" aria-selected="true" data-tab="arch">Solution architecture</button>
     <button role="tab" aria-selected="false" data-tab="dfd">Data flow</button>
-    <button role="tab" aria-selected="false" data-tab="er">Delta Lake schema (ER)</button>
+    <button role="tab" aria-selected="false" data-tab="er">Data model (ER)</button>
   </nav>
   <button class="theme" id="theme" title="Toggle light / dark">◐</button>
 </header>
@@ -147,16 +198,86 @@ svg .muted{fill:var(--muted)}
 <main>
 <!-- ============================================================ ARCHITECTURE -->
 <section class="tab active" id="tab-arch">
-  <p class="intro">What the client sees: <b>Playground</b>, <b>Prompt Registry</b>, <b>Evaluations</b>, <b>Dashboard</b> and the <b>Claims Copilot</b> agent, served as a Databricks App on the Databricks Data Intelligence Platform. Every model call goes through an <b>AI gateway</b>: the POC runs on <b>Unity AI Gateway</b>; the client has selected <b>Kong AI Gateway</b> (not yet provisioned). Both expose the same OpenAI-compatible contract, so switching is a configuration change. Choose a scenario and press <b>Play</b>; click any component for what it does.</p>
+  <p class="intro">The target architecture of the AI platform, used for every environment. People sign in with Entra ID and use the platform UI on <b>ECS in a shared enterprise AWS account</b>; every application, agent, workflow or service calls models only through <b>Kong</b> in its own account, with a registered caller ID. <b>Databricks</b> holds the MLflow prompt registry (full history), evaluations and golden datasets; usage metrics go to <b>Snowflake and MongoDB</b>; enterprise data stays in Snowflake (preferred) and Teradata, reached by shared <b>MCP servers on AWS</b>. Numbers on the arrows match the key under the diagram; choose a scenario and press <b>Play</b>, or click any service for its description, rationale, benefits and the client need it answers.</p>
   <div class="layout">
-    <div class="card canvas"><svg id="arch" viewBox="0 0 1400 776" role="img" aria-label="Solution architecture diagram"></svg></div>
+    <div class="leftcol">
+    <div class="card canvas"><svg id="arch" viewBox="0 0 1400 870" role="img" aria-label="Solution architecture diagram"></svg></div>
+  <div class="legend">
+    <span><span class="sw" style="border:1.5px dashed var(--plan)"></span>Planned (dashed outline)</span>
+    <span>Click a service: the side panel says whether it is proven in the POC, planned or an enterprise standard</span>
+    <span><span class="sw" style="background:var(--accent)"></span>Request in flight</span>
+  </div>
+
+  <div class="why">
+    <h2>Where each part runs</h2>
+    <p class="lead">Understand the problem first, then pick the tool. Databricks does what it is built for (MLflow, evaluation, data and models); the enterprise AWS foundation does what it already provides securely (hosting, integration, identity, keys, messaging); Kong is shared infrastructure in front of every model call. No user interfaces are hosted on Databricks.</p>
+    <div class="grid">
+      <div class="card adv"><h3>Shared enterprise account</h3><p>The platform UI and API, the MCP servers and the evaluation runner on ECS behind Route 53, WAF and a load balancer; Aurora PostgreSQL for the platform's own data; SNS for alerts. Sign-in with Entra ID.</p></div>
+      <div class="card adv"><h3>Kong account</h3><p>Every model call: the caller's registered ID is checked, PII and PHI are filtered, token thresholds apply and every request is logged. Access from the other accounts is enabled per account.</p></div>
+      <div class="card adv"><h3>Databricks</h3><p>The MLflow prompt registry with every application's history, evaluation runs with judges and human review, golden datasets, batch evaluation and model sanity jobs.</p></div>
+      <div class="card adv"><h3>Application accounts</h3><p>Faceless business processes started by queues and events. Deterministic automation first, agents where they add value, each with one task and a contract. Each team owns its application's runtime and data (conversations, caches, knowledge bases); applications keep their active prompts and run 24x7 on their own.</p></div>
+      <div class="card adv"><h3>Shared MCP tools</h3><p>Integrations built once as tools on AWS and reused by every application: claim and policy services through the enterprise APIs and enterprise data in Snowflake and Teradata.</p></div>
+      <div class="card adv"><h3>Metrics where the organisation keeps them</h3><p>Usage, cost and efficiency metrics go to Snowflake or MongoDB depending on the metric. The platform sets thresholds and recommends savings; it never blocks an application.</p></div>
+    </div>
+    <div class="card cmp">
+      <table>
+        <thead><tr><th>Capability</th><th>Runs on</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td>Platform UI and API</td><td>ECS, shared enterprise account</td><td>Route 53, WAF and load balancer in front; Entra ID sign-in</td></tr>
+          <tr><td>Agent tools (MCP servers)</td><td>ECS, shared enterprise account</td><td>Built once, reused by every application; reach enterprise APIs and data</td></tr>
+          <tr><td>Agents, workflows, services</td><td>Each application's account (ECS / EKS)</td><td>Registered caller ID; active prompt and one previous version kept locally</td></tr>
+          <tr><td>Model calls</td><td>Kong account</td><td>Caller ID check, PII / PHI guard, token thresholds, request log; approved models on Amazon Bedrock and Databricks Model Serving; any other approved provider added as one more Kong upstream</td></tr>
+          <tr><td>Prompt registry</td><td>Databricks (MLflow)</td><td>Enterprise copy with full history, retired models included; publishing hands the approved version to the application</td></tr>
+          <tr><td>Evaluation</td><td>Databricks (MLflow) + evaluation runner on ECS</td><td>Model tier owned by the enterprise, application tier by each team; LLMs only for now; traces in Unity Catalog tables (no per-experiment cap), run summaries in Aurora</td></tr>
+          <tr><td>Platform data</td><td>Aurora PostgreSQL</td><td>Caller registry, use cases, model catalog and rates, released prompts, evaluation results and decisions</td></tr>
+          <tr><td>Application data</td><td>Each application's account</td><td>Conversations, caches, knowledge bases, settings and business data are owned and stored by the application team; the platform stores none of it</td></tr>
+          <tr><td>Usage and cost metrics</td><td>Snowflake, MongoDB</td><td>Stored by metric type; thresholds and recommendations per application</td></tr>
+          <tr><td>Alerts</td><td>Amazon SNS</td><td>Model retirements with test results, thresholds reached</td></tr>
+          <tr><td>Enterprise data</td><td>Snowflake (preferred), Teradata</td><td>Stays where it is; reached by tools</td></tr>
+          <tr><td>Security and operations</td><td>IAM, KMS, Secrets Manager, CloudTrail, Dynatrace, Terraform, GitHub Actions</td><td>Shared across environments</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h2 style="margin-top:22px">Evaluation traces: where they are stored</h2>
+    <p class="lead">MLflow on Databricks offers two places for traces. The platform uses <b>Unity Catalog trace storage</b>: the default experiment storage stops at 100,000 traces per experiment, a limit that cannot be raised. Evaluation alone stays well below it when each application has its own experiment; tracing live traffic would not (for example 8,000 documents a day with 4–5 agent steps each is 30,000–40,000 traces a day).</p>
+    <div class="card cmp">
+      <table>
+        <thead><tr><th>Aspect</th><th>Default experiment storage</th><th>Unity Catalog trace storage (chosen)</th></tr></thead>
+        <tbody>
+          <tr><td>Traces per experiment</td><td>100,000, fixed (cannot be raised)</td><td>Unlimited</td></tr>
+          <tr><td>Trace creation rate</td><td>50 per second per workspace</td><td>200 per second per workspace (100 MB/s per table)</td></tr>
+          <tr><td>Trace search rate</td><td>25 per second</td><td>25 per second</td></tr>
+          <tr><td>Raising rate limits</td><td>Through the Databricks account team</td><td>Through the Databricks account team</td></tr>
+          <tr><td>Querying</td><td>MLflow UI and SDK</td><td>MLflow UI and SDK, plus SQL and dashboards</td></tr>
+          <tr><td>Governance</td><td>Experiment permissions</td><td>Unity Catalog grants on the trace tables (SELECT, MODIFY)</td></tr>
+          <tr><td>Format</td><td>MLflow</td><td>OpenTelemetry: tables <code>_otel_spans</code>, <code>_otel_logs</code>, <code>_otel_annotations</code>, <code>_otel_metrics</code></td></tr>
+          <tr><td>Requirements</td><td>None beyond MLflow</td><td>MLflow 3.14 or later; a SQL warehouse to view traces; the experiment linked when it is created</td></tr>
+          <tr><td>Retention and deletion</td><td>Through MLflow</td><td>With SQL on the tables (single traces cannot be deleted from the UI)</td></tr>
+          <tr><td>Very large traces</td><td>Through MLflow</td><td>Over 25 MB: SQL only</td></tr>
+          <tr><td>Network restriction</td><td>None stated</td><td>Cannot write to storage protected by Private Link</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Source: Databricks documentation (resource limits; MLflow tracing FAQ; store traces in Unity Catalog), as of November 2026. The POC already links its experiments to Unity Catalog trace tables and falls back to experiment storage, with the reason logged, where a workspace does not offer it.</p>
+
+    <h2 style="margin-top:22px">Still to agree</h2>
+    <div class="card cmp">
+      <table>
+        <thead><tr><th>Open question</th><th>Why it matters</th><th>If the answer changes the plan</th></tr></thead>
+        <tbody>
+          <tr><td>Is the Databricks storage protected by Private Link?</td><td>Unity Catalog trace storage cannot write to Private Link-protected storage</td><td>Run open-source MLflow on ECS with Aurora and S3 in the shared account (no trace cap; operated by the platform team)</td></tr>
+          <tr><td>Where do live-traffic traces go?</td><td>Production agents can produce tens of thousands of traces a day</td><td>Unity Catalog trace tables, or the organisation's observability tool (Dynatrace) with only evaluation traces in MLflow</td></tr>
+          <tr><td>Which metrics go to Snowflake and which to MongoDB?</td><td>Decides the metric pipelines and the dashboards' sources</td><td>Agree per metric family (usage, cost, latency, quality)</td></tr>
+          <tr><td>Private routes between the accounts</td><td>The shared account, the Kong account and Databricks must reach each other</td><td>PrivateLink or VPC peering, enabled per account</td></tr>
+          <tr><td>Plugins included in the Kong licence</td><td>PII / PHI sanitising may need an enterprise plugin</td><td>Prompt guard only, or a sanitising service in front of Kong</td></tr>
+          <tr><td>Identity flow from Entra ID to platform roles</td><td>Reviewer must never be the author; admins see error details</td><td>Group-to-role mapping at the load balancer or in the app</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">The POC proves these capabilities with the same code behind ports (Postgres already proven as a second target), so placing each part here is deployment and configuration.</p>
+  </div>
+    </div>
     <aside class="card side">
-      <div class="controls">
-        <span class="seg" role="group" aria-label="AI gateway">
-          <button class="unity" data-gw="unity" aria-pressed="true">Unity AI Gateway · POC</button>
-          <button data-gw="kong" aria-pressed="false">Kong · client target</button>
-        </span>
-      </div>
       <div class="k">Scenarios</div>
       <div class="scen" id="arch-scen"></div>
       <div class="controls" style="margin-top:10px">
@@ -170,20 +291,13 @@ svg .muted{fill:var(--muted)}
       <ol class="steps" id="arch-steps"></ol>
       <div class="k">Component</div>
       <div class="detail" id="arch-detail"><p class="muted">Click a component in the diagram.</p></div>
-      <div class="gwbox" id="gw-explain"></div>
     </aside>
-  </div>
-  <div class="legend">
-    <span><span class="sw" style="border:1.5px solid var(--line);background:var(--panel)"></span>Built (POC, running)</span>
-    <span><span class="sw" style="border:1.5px dashed var(--plan)"></span>Planned (roadmap)</span>
-    <span><span class="sw" style="border:1.5px dotted var(--warn)"></span>Optional</span>
-    <span><span class="sw" style="background:var(--accent)"></span>Request in flight</span>
   </div>
 </section>
 
 <!-- ============================================================ DATA FLOW -->
 <section class="tab" id="tab-dfd">
-  <p class="intro">Level-1 data flow: <b>external entities</b> (rectangles), <b>processes</b> (circles) and <b>data stores</b> (open boxes; all Delta tables in Unity Catalog except the Lakebase session store). Synthetic data only: observability tables never hold prompt or response text. Choose a flow and press <b>Play</b>.</p>
+  <p class="intro">Level-1 data flow of the target architecture: <b>external entities</b> (rectangles), <b>processes</b> (circles) and <b>data stores</b> (open boxes; the icon shows where each lives: <b>Aurora PostgreSQL</b> for the platform's operational data, <b>Delta Lake / MLflow</b> on Databricks for golden datasets, runs and traces, <b>Snowflake / MongoDB</b> for usage metrics). Process 5 is the reference application (Claims Copilot), shown only where it touches the platform: it receives the approved prompt into its own store (D11), calls models through Kong and reaches enterprise data through the shared tools. Its conversations, cache and knowledge base belong to its team and are not part of the platform's data flow; prompts and answers pass through Kong but are never stored by the platform. Observability stores never hold prompt or response text. Choose a flow and press <b>Play</b>.</p>
   <div class="layout">
     <div class="card canvas"><svg id="dfd" viewBox="0 0 1420 790" role="img" aria-label="Data flow diagram"></svg></div>
     <aside class="card side">
@@ -211,26 +325,29 @@ svg .muted{fill:var(--muted)}
 
 <!-- ============================================================ ER -->
 <section class="tab" id="tab-er">
-  <p class="intro">The platform's Delta Lake tables in Unity Catalog, created by versioned Alembic migrations (0001–0009), one catalog and four schemas per environment, each prefixed per developer in dev (<code>dev_&lt;user&gt;_ai_marketplace</code>…). All tables use Delta column mapping and change data feed; dashboards' filter columns use liquid clustering. Keys are <b>logical</b> (Delta primary keys are informational). The Agent Registry (<code>agent</code>, <code>agent_version</code>, <code>agent_tool</code>, revision 0009) ties each agent to its use case, prompt, models, tools and release decision; conversations (grey) live in the app's own store (Lakebase or SQLite), linked to their agent. Hover or click a table to trace its relationships.</p>
+  <p class="intro">The platform's own data model in the target architecture, split by store. <b>Aurora PostgreSQL</b> (shared enterprise account): the caller registry and use cases, models and rates, the prompt versions released to each application, evaluation results and release decisions. <b>Delta Lake in Unity Catalog</b> (Databricks): golden datasets with their snapshots and the MLflow trace tables. <b>Snowflake / MongoDB</b>: usage metrics by type. <b>Application data is not here</b>: conversations, caches, knowledge bases, settings and business data belong to each application's team and stay in its account; the Claims Copilot is a reference application. One migration chain creates the Aurora and Delta tables (Postgres already proven as a target); keys are <b>logical</b>, and links across stores are logical keys. Hover or click a table to trace its relationships; the side panel says where it lives today in the POC.</p>
   <div class="layout">
     <div class="card canvas"><svg id="er" role="img" aria-label="Entity relationship diagram"></svg></div>
     <aside class="card side">
       <div class="controls" id="er-filter"></div>
       <div class="k">Table</div>
       <div class="detail" id="er-detail"><p>Click a table.</p></div>
-      <div class="k">Views (dashboards read these)</div>
+      <div class="k">Views (pages and dashboards read these)</div>
       <div class="views" id="er-views"></div>
-      <div class="k">Also in Unity Catalog</div>
+      <div class="k">Also on Databricks</div>
       <div class="views">
-        <p><code>&lt;prefix&gt;lighthouse</code>: MLflow prompts (versions, <code>@champion</code> alias) and the evaluation dataset tables managed by MLflow.</p>
-        <p><code>ai_knowledge.document_chunk_index</code>: Mosaic AI Vector Search Delta Sync index (self-managed embeddings).</p>
-        <p><code>ai_claims.get_claim_case(case_id)</code>: SQL function exposed to the copilot as an MCP tool.</p>
+        <p><code>&lt;prefix&gt;lighthouse</code>: MLflow prompt registry (versions, aliases, full history) and the evaluation datasets managed by MLflow.</p>
+        <p>MLflow experiments: runs, metrics and artifacts; their traces are in the trace tables shown in the diagram.</p>
+      </div>
+      <div class="k">In the POC only (reference application data)</div>
+      <div class="views">
+        <p>The POC runs the Claims Copilot inside the platform app, so its data sits next to the platform tables today: conversations (<code>chat_session</code>, <code>chat_message</code>) and the <code>semantic_cache</code> in Lakebase or SQLite; the guidance knowledge base (<code>ai_knowledge</code>) with a Vector Search index; synthetic claims (<code>ai_claims</code>) with the <code>get_claim_case</code> tool; knowledge-search telemetry (<code>vector_query</code>); the Copilot's runtime settings (<code>app_config</code>). In the target these belong to the application's team.</p>
       </div>
     </aside>
   </div>
 </section>
 </main>
-<footer>Icons are simplified stand-ins drawn in each product's colours (no external assets, so the file runs offline); for a formal deck, swap in the official Databricks architecture icon set. Built items reflect the POC as running on Databricks (Free Edition, synthetic data); planned items follow the roadmap. A human claims examiner makes every settlement decision; the platform prepares, evaluates and evidences, it never decides coverage, eligibility or benefit.</footer>
+<footer>Icons are simplified stand-ins drawn in each product's colours (no external assets, so the file runs offline); for a formal deck, swap in the official AWS and Databricks icon sets. The diagrams show the target architecture; each component and table says whether it is proven in the POC (synthetic data only) or planned. A human claims examiner makes every settlement decision; the platform prepares, evaluates and evidences, it never decides coverage, eligibility or benefit.</footer>
 
 <script>
 "use strict";
@@ -331,227 +448,381 @@ class Player {
 }
 
 /* ================================================================== ARCHITECTURE */
-const GW = { mode: "unity" };
+// One target architecture, drawn in the style of the organisation's AWS reference diagrams:
+// nested boundaries (cloud, accounts, VPC, subnets), service icons with labels, orthogonal
+// labelled arrows, numbered flows with a key below, and a security & operations band.
 const archSvg = $("#arch");
-const ZONES = [
-  { x: 8, y: 52, w: 156, h: 574, label: "Users", fill: "var(--zone-users)" },
-  { x: 176, y: 52, w: 282, h: 574, label: "Databricks Apps · Lighthouse", fill: "var(--zone-app)" },
-  { x: 470, y: 52, w: 188, h: 574, label: "AI gateway", fill: "var(--zone-gw)" },
-  { x: 670, y: 52, w: 182, h: 574, label: "Model serving", fill: "var(--zone-models)" },
-  { x: 864, y: 52, w: 528, h: 574, label: "Databricks Data Intelligence Platform", fill: "var(--zone-plat)" },
-  { x: 8, y: 640, w: 1384, h: 126, label: "Roadmap (planned) · beyond the POC", fill: "var(--zone-plan)" },
+const tile = (g, c) => el("rect", { width: 24, height: 24, rx: 5, fill: c }, g);
+const ST = { fill: "none", stroke: "#fff", "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" };
+const glyph = (g, d, extra = {}) => el("path", { d, ...ST, ...extra }, g);
+Object.assign(ICONS, {
+  r53: (g) => { tile(g, "#8C4FFF"); glyph(g, "M12 4l6 2.5v5c0 4-2.7 6.6-6 8-3.3-1.4-6-4-6-8v-5z"); const t = el("text", { x: 12, y: 14.6, "text-anchor": "middle", style: "font-size:6.6px;font-weight:700;fill:#fff" }, g); t.textContent = "53"; },
+  alb: (g) => { tile(g, "#8C4FFF"); el("circle", { cx: 12, cy: 7.5, r: 2.6, ...ST }, g); glyph(g, "M12 10.1v3.4M12 13.5H6.5v2.2M12 13.5h5.5v2.2"); [4.5, 10, 15.5].forEach((x) => el("rect", { x, y: 15.7, width: 4, height: 3.4, fill: "#fff" }, g)); },
+  waf: (g) => { tile(g, "#DD344C"); el("rect", { x: 5, y: 6, width: 14, height: 12, ...ST }, g); glyph(g, "M5 10h14M5 14h14M9 6v4M15 6v4M12 10v4M8 14v4M16 14v4", { "stroke-width": 1.2 }); },
+  ecs: (g) => { tile(g, "#ED7100"); [[5, 5], [13, 5], [9, 13]].forEach(([x, y]) => el("rect", { x, y, width: 6, height: 6, rx: 1, ...ST }, g)); },
+  eks: (g) => { tile(g, "#ED7100"); glyph(g, "M12 4l7 4v8l-7 4-7-4V8z"); glyph(g, "M10 8.5v7M10 12l4-3.5M11 11.2l3.4 4.3"); },
+  mcp: (g) => { tile(g, "#ED7100"); glyph(g, "M9 4v4M15 4v4M7 8h10v3a5 5 0 0 1-10 0zM12 16v4"); },
+  evalc: (g) => { tile(g, "#ED7100"); glyph(g, "M10 4h4M10.5 4v5L6 18h12l-4.5-9V4"); },
+  aurora: (g) => { tile(g, "#3B48CC"); el("ellipse", { cx: 11, cy: 7, rx: 6, ry: 2.4, ...ST }, g); glyph(g, "M5 7v10c0 1.3 2.7 2.4 6 2.4M17 7v4M5 12c0 1.3 2.7 2.4 6 2.4"); glyph(g, "M17.5 13.5v6M14.5 16.5h6", { "stroke-width": 1.4 }); },
+  sns: (g) => { tile(g, "#E7157B"); el("circle", { cx: 7.5, cy: 12, r: 2.3, fill: "#fff" }, g); glyph(g, "M10 12h4M14 12l4-5M14 12l4 5M14 12h5"); },
+  bedrock: (g) => { tile(g, "#01A88D"); glyph(g, "M7 8l5 8 5-8M7 8h10"); [[7, 8], [17, 8], [12, 16]].forEach(([cx, cy]) => el("circle", { cx, cy, r: 2, fill: "#fff" }, g)); },
+  iam: (g) => { tile(g, "#DD344C"); el("rect", { x: 5, y: 7, width: 14, height: 10, rx: 1.5, ...ST }, g); el("circle", { cx: 9.5, cy: 12, r: 1.8, fill: "#fff" }, g); glyph(g, "M13 10.5h4M13 13.5h3"); },
+  kms: (g) => { tile(g, "#DD344C"); el("circle", { cx: 8.5, cy: 12, r: 3, ...ST }, g); glyph(g, "M11.5 12H19M16.5 12v2.5M18.5 12v2"); },
+  secrets: (g) => { tile(g, "#DD344C"); el("rect", { x: 7, y: 11, width: 10, height: 8, rx: 1.5, ...ST }, g); glyph(g, "M9 11V8.5a3 3 0 0 1 6 0V11"); },
+  cloudtrail: (g) => { tile(g, "#E7157B"); glyph(g, "M5 17l4-6 3 3 3-6 4 5"); },
+  dynatrace: (g) => { tile(g, "#1496FF"); glyph(g, "M7 7h7l3 3v7h-7l-3-3z"); },
+  terraform: (g) => { tile(g, "#7B42BC"); el("path", { d: "M6 5l4 2.3v4.6L6 9.6zM11 7.9l4 2.3v4.6l-4-2.3zM15.6 10.2l3.4-2v4.6l-3.4 2zM11 13.4l4 2.3v4.6l-4-2.3z", fill: "#fff" }, g); },
+  entra: (g) => { el("path", { d: "M12 2.5l9 11.5-9 7.5-9-7.5z", fill: "#0078D4" }, g); el("path", { d: "M12 2.5l4.5 11.5L12 21.5 7.5 14z", fill: "#50E6FF", opacity: 0.85 }, g); },
+  snowflake: (g) => { tile(g, "#29B5E8"); glyph(g, "M12 4v16M5.1 8l13.8 8M5.1 16l13.8-8M10 5.5l2 2 2-2M10 18.5l2-2 2 2"); },
+  mongo: (g) => { tile(g, "#00684A"); el("path", { d: "M12 4c3.2 3.6 4.2 7.6 0 15.5C7.8 11.6 8.8 7.6 12 4z", fill: "#fff" }, g); glyph(g, "M12 15v5", { stroke: "#00684A", "stroke-width": 1.2 }); },
+  teradata: (g) => { tile(g, "#F37440"); const t = el("text", { x: 12, y: 16.5, "text-anchor": "middle", style: "font-size:12px;font-weight:800;fill:#fff" }, g); t.textContent = "T"; },
+  api: (g) => { tile(g, "#00A0DF"); glyph(g, "M9 7l-4 5 4 5M15 7l4 5-4 5"); },
+  queue: (g) => { tile(g, "#E7157B"); glyph(g, "M6 7h12M6 12h12M6 17h12", { "stroke-width": 2.4 }); },
+  cloud: (g) => { tile(g, "#232F3E"); glyph(g, "M7.5 16.5h9a3 3 0 0 0 .4-6 4.5 4.5 0 0 0-8.6-1.2A3.4 3.4 0 0 0 7.5 16.5z"); },
+  flag: (g) => { tile(g, "#0b7a75"); glyph(g, "M7 19V5M7 6h9l-2 3 2 3H7"); },
+  vpc: (g) => { tile(g, "#8C4FFF"); glyph(g, "M7.5 15.5h9a3 3 0 0 0 .4-6 4.5 4.5 0 0 0-8.6-1.2A3.4 3.4 0 0 0 7.5 15.5z"); el("rect", { x: 10, y: 13, width: 5, height: 4, fill: "#fff" }, g); },
+  lock: (g) => { tile(g, "#0b7a75"); el("rect", { x: 7, y: 11, width: 10, height: 8, rx: 1.5, ...ST }, g); glyph(g, "M9 11V8.5a3 3 0 0 1 6 0V11"); },
+  shield: (g) => { tile(g, "#5f6b72"); glyph(g, "M12 4l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V7z"); },
+});
+
+// Boundaries, outermost first.
+const BOXES = [
+  { kind: "cloud", x: 195, y: 20, w: 1000, h: 760, icon: "cloud", label: "AWS Cloud · enterprise accounts" },
+  { kind: "acct", x: 210, y: 55, w: 690, h: 425, icon: "flag", label: "Shared enterprise account · AI platform" },
+  { kind: "vpc", x: 340, y: 80, w: 470, h: 385, icon: "vpc", label: "VPC · private subnets" },
+  { kind: "subnet", x: 355, y: 112, w: 440, h: 168, icon: "lock", label: "Application · ECS" },
+  { kind: "subnet", x: 355, y: 295, w: 440, h: 160, icon: "lock", label: "Data" },
+  { kind: "acct", x: 915, y: 55, w: 265, h: 165, icon: "flag", label: "Kong account · AI gateway" },
+  { kind: "models", x: 915, y: 235, w: 265, h: 125, icon: "bedrock", label: "Model providers" },
+  { kind: "acct", x: 210, y: 495, w: 430, h: 150, icon: "flag", label: "Application accounts" },
+  { kind: "dbx", x: 655, y: 495, w: 525, h: 150, icon: "databricks", label: "Databricks workspace" },
+  { kind: "band", x: 210, y: 660, w: 970, h: 105, icon: "shield", label: "Security and operations · shared across environments" },
 ];
+const OPS = [["iam", "AWS IAM"], ["kms", "AWS KMS"], ["secrets", "Secrets Manager"], ["cloudtrail", "CloudTrail"], ["dynatrace", "Dynatrace"], ["terraform", "Terraform"], ["git", "GitHub Actions"]];
+
+// status: built = proven in the POC; planned = to build; std = an existing enterprise standard.
 const N = {
-  u_dev: { x: 20, y: 96, w: 132, h: 64, icon: "user", t: "Prompt engineer", s: ["builds & tests"], status: "built",
-    what: "Developers own their prompts: create versions, try them in the Playground, run evaluations against the use case's golden dataset.", tech: ["Prompt Registry, Playground, Evaluations pages", "lighthouse CLI for the same loop from a laptop"] },
-  u_rev: { x: 20, y: 290, w: 132, h: 64, icon: "user", t: "Reviewer", s: ["approves releases"], status: "built",
-    what: "A human reviewer approves or rejects a prompt version with the evaluation evidence in front of them; only then is it published.", tech: ["evidence-bound approval (verdict is evidence, never an approval)", "reviewer ≠ author enforced with access control (planned R4)"] },
-  u_exam: { x: 20, y: 470, w: 132, h: 64, icon: "user", t: "Claims examiner", s: ["asks the copilot"], status: "built",
-    what: "Uses the Claims Copilot to prepare a claim file: facts, evidence received, missing or conflicting items, a handoff draft. The examiner decides; the copilot never does.", tech: ["synthetic claims only in the POC"] },
-  ui: { x: 190, y: 88, w: 254, h: 176, icon: "monitor", t: "Web UI (React)", s: ["pages shown to the client:"], status: "built",
-    chips: ["Playground", "Prompt Registry", "Evaluations", "Dashboard", "Claims Copilot"],
-    what: "One web app for authoring, testing, evaluating, approving and monitoring prompts and agents, plus the Claims Copilot chat.", tech: ["React + Vite, served by the API", "shared pagination on every list, polite error notices with a log reference", "runs as a Databricks App (single sign-on through the workspace)"] },
-  api: { x: 190, y: 278, w: 254, h: 66, icon: "bolt", t: "API service (FastAPI)", s: ["REST + streamed chat (SSE)", "named queries · error catalogue"], status: "built",
-    what: "The app's backend: serves the UI, streams copilot answers, reads platform data through named, dialect-aware queries and turns every failure into a factual user notice.", tech: ["Python package lighthouse_poc (OOP, ports & adapters)", "identity from the Databricks Apps forwarded user", "live settings re-read from app_config (no redeploy)"] },
-  agent: { x: 190, y: 356, w: 254, h: 82, icon: "bot", t: "Claims Copilot agent", s: ["agent loop · MCP tools · semantic cache", "guardrails: non-decision, grounding,", "fact check"], status: "built",
-    what: "Tool-using agent that looks up case files, searches examiner guidance and answers portfolio questions, then checks its own answer before it is shown.", tech: ["loads the @champion prompt; fails closed when none is published", "guardrails: never decides coverage, eligibility, fraud or benefit; quotes must be grounded", "semantic cache (pgvector) for repeated questions"] },
-  evaljob: { x: 190, y: 450, w: 254, h: 66, icon: "flask", t: "Evaluation runner", s: ["hard gates · weighted rubric", "LLM judges → one review score"], status: "built",
-    what: "Scores a prompt version × model on a versioned golden dataset: blocking gates, a weighted deterministic rubric and LLM judges combine into a verdict READY / NEEDS_REVIEW / BLOCKED.", tech: ["MLflow GenAI evaluation", "started from the UI or as a Lakeflow job", "results to MLflow and to Delta (eval_run, eval_case_result)"] },
-  recorder: { x: 190, y: 528, w: 254, h: 62, icon: "pulse", t: "Usage tracker", s: ["lh_* request tags on every call", "call records → model_invocation"], status: "built",
-    what: "Tags every model call with use case, activity, run and case, and records one row per call (never prompt or response text) for cost and quality dashboards.", tech: ["request tags reach the gateway's own usage log", "records written in the background; skipped safely if the schema is behind"] },
-  gateway: { x: 482, y: 236, w: 164, h: 210, icon: "gateway", t: "Unity AI Gateway", s: [], status: "built" },
-  models: { x: 676, y: 132, w: 170, h: 360, icon: "model", t: "Foundation Model APIs", s: [], status: "built" },
-  prompts: { x: 876, y: 88, w: 160, h: 74, icon: "mlflow", t: "Prompt Registry", s: ["MLflow on Unity Catalog", "versions · @champion"], status: "built",
-    what: "Versioned prompts with change notes; the @champion alias marks the published version the copilot and Playground load.", tech: ["MLflow prompt registry backed by Unity Catalog", "aliases move only through the review gate"] },
-  exp: { x: 1046, y: 88, w: 160, h: 74, icon: "mlflow", t: "MLflow Experiments", s: ["eval runs · traces", "assessments · judges"], status: "built",
-    what: "Every evaluation run with its traces, judge assessments and the human review assessment: the evidence behind a release.", tech: ["managed MLflow 3 on Databricks", "traces stored with Unity Catalog where available"] },
-  evalds: { x: 1216, y: 88, w: 160, h: 74, icon: "delta", t: "Evaluation datasets", s: ["golden sets per use case", "versions · own snapshots"], status: "built",
-    what: "Golden datasets owned by developers: edited in the app with change notes, every version snapshotted in our own table so any version can be shown or compared.", tech: ["MLflow evaluation datasets in Unity Catalog", "eval_dataset_change + eval_dataset_snapshot (Delta)"] },
-  uc: { x: 876, y: 176, w: 330, h: 150, icon: "unity", t: "Unity Catalog · Delta Lake", s: ["governed tables & views · grants · lineage"], status: "built",
-    chips: ["ai_marketplace", "ai_observability", "ai_knowledge", "ai_claims"],
-    what: "The platform's data: model catalog and rate card, the Agent Registry, release decisions, evaluation results, usage and cost, knowledge base and the claims data the agent reads. See the Delta Lake schema tab.", tech: ["4 schemas per environment, per-developer prefix in dev", "structure only through Alembic migrations (versioned, re-runnable)", "column mapping + change data feed; liquid clustering on filter columns"] },
-  sqlwh: { x: 1216, y: 176, w: 160, h: 70, icon: "warehouse", t: "SQL Warehouse", s: ["serverless", "queries · migrations"], status: "built",
-    what: "Runs every SQL statement of the app, the migrations and the copilot's UC function tool.", tech: ["Databricks SQL (serverless)", "SQL behind a dialect port: Postgres proven as second target"] },
-  lakebase: { x: 1216, y: 256, w: 160, h: 70, icon: "pg", t: "Lakebase", s: ["Postgres + pgvector", "sessions · semantic cache"], status: "built",
-    what: "Operational Postgres for chat sessions and the semantic cache (vector similarity of past questions).", tech: ["Databricks Lakebase (managed Postgres)", "OAuth token for the app identity"] },
-  mcp: { x: 876, y: 340, w: 160, h: 78, icon: "plug", t: "MCP servers", s: ["Databricks managed:", "UC functions · Vector", "Search · Genie as tools"], status: "built",
-    what: "Expose governed data as agent tools over the Model Context Protocol, with the caller's permissions.", tech: ["Databricks managed MCP", "tool provider is a port: own MCP servers can replace it"] },
-  vs: { x: 1046, y: 340, w: 160, h: 78, icon: "vector", t: "Vector Search", s: ["Mosaic AI · Delta Sync", "index on the chunks"], status: "built",
-    what: "Retrieves examiner guidance passages for the copilot (top-k similarity with filters).", tech: ["embeddings computed through the AI gateway (self-managed)", "index syncs from the Delta table"] },
-  genie: { x: 1216, y: 340, w: 160, h: 78, icon: "genie", t: "Genie space", s: ["portfolio questions", "text-to-SQL on ai_claims"], status: "built",
-    what: "Answers portfolio questions (\"how many LTD claims miss a functional capacity evaluation?\") with governed, read-only SQL.", tech: ["AI/BI Genie on the claims tables", "the generated SQL is shown with the answer"] },
-  jobs: { x: 876, y: 432, w: 160, h: 74, icon: "jobs", t: "Lakeflow Jobs", s: ["prompt evaluation job", "gateway usage sync"], status: "built",
-    what: "Scheduled and on-demand work: evaluating registered prompt versions against @champion, and syncing the gateway's usage log into our table.", tech: ["deployed with Asset Bundles", "max one concurrent run for migrations"] },
-  sysusage: { x: 1046, y: 432, w: 160, h: 74, icon: "table", t: "Gateway usage", s: ["system.ai_gateway.usage", "every call, with our tags"], status: "built",
-    what: "Databricks system table with every gateway request: tokens, status, latency and our request tags.", tech: ["copied incrementally to gateway_usage (fast to query)"] },
-  lakeview: { x: 1216, y: 432, w: 160, h: 74, icon: "chart", t: "AI/BI dashboard", s: ["optional · same views", "as the app Dashboard"], status: "optional",
-    what: "Lakeview dashboard generated from code on the same cost and usage views; the app's own Dashboard covers the same pages.", tech: ["defined in code, published by a notebook"] },
-  dab: { x: 876, y: 520, w: 500, h: 58, icon: "git", t: "Delivery: Asset Bundles · GitHub Actions CI", s: ["tests on every push · deploy as a service principal (OAuth M2M) · per-developer dev targets"], status: "built",
-    what: "Everything is code: the app, jobs, schemas and experiments deploy with one bundle; CI runs the test suite and deploys on demand.", tech: ["databricks.yml targets dev / ci", "no personal tokens in CI"] },
-  p_kong: { x: 20, y: 678, w: 216, h: 74, icon: "kong", t: "Kong AI Gateway", s: ["client-selected,", "not yet provisioned"], status: "planned",
-    what: "The client's chosen AI gateway. The code already speaks to Kong (the local POC runs Kong OSS); switching is a profile change.", tech: ["key-auth, ai-proxy per logical model, rate limiting, logging plugins", "usage via Kong logs → the UsageSource port"] },
-  p_access: { x: 248, y: 678, w: 216, h: 74, icon: "road", t: "Access & roles (R4)", s: ["owners · reviewer ≠ author", "on-behalf-of identity"], status: "planned",
-    what: "Roles (admin, developer, reviewer), owners per use case and prompt, and admin-only error details from the notice reference.", tech: ["mapped to Unity Catalog grants"] },
-  p_env: { x: 476, y: 678, w: 216, h: 74, icon: "road", t: "Environments (R9/R10)", s: ["dev → UAT → prod", "with evidence & approvals"], status: "planned",
-    what: "Artifacts move between environments with their versions, evidence and approvals.", tech: [] },
-  p_studio: { x: 704, y: 678, w: 216, h: 74, icon: "road", t: "Use case studio & more", s: ["use cases, scorers, agents", "as platform data (R11/R2/R6)"], status: "planned",
-    what: "Self-service for new use cases: specs, golden sets, reusable scorers and agents as platform data.", tech: [] },
-  p_port: { x: 932, y: 678, w: 216, h: 74, icon: "road", t: "Portability (R13: done)", s: ["Postgres proven as 2nd target", "Databricks → AWS service map"], status: "built",
-    what: "Vendor services sit behind ports; the platform tables, migrations and queries run on Postgres too.", tech: ["docs/portability.md"] },
-  p_lift: { x: 1160, y: 678, w: 216, h: 74, icon: "road", t: "Lift-and-shift tools (R15)", s: ["export / import, validation,", "cutover runbook"], status: "planned",
-    what: "Tools that copy data (never structure) to a new platform with counts and checksums.", tech: [] },
+  entra: { x: 25, y: 70, w: 140, icon: "entra", t: "Microsoft Entra ID", s: ["SSO, groups"], status: "std",
+    what: "People sign in with the organisation's identity provider; groups map to platform roles (developer, reviewer, administrator).",
+    why: "One identity and the organisation's existing access reviews, instead of platform-specific accounts.",
+    benefits: ["Single sign-on", "Roles managed in groups the organisation already governs"],
+    tech: ["OIDC sign-in at the load balancer or in the app", "group → role mapping (access & roles item)"] },
+  u_dev: { x: 25, y: 195, w: 140, icon: "user", t: "AI Engineer", s: ["/ Developer", "builds & tests prompts"], status: "persona", full: "AI Engineer / Developer",
+    what: "Application teams' engineers: bring their prompts, test them on approved models, run evaluations against their golden datasets, read cost and efficiency for their application.",
+    why: "Applications own their prompts; the platform gives them a governed loop to change them safely.",
+    benefits: ["Prompt changes tested and evidenced before release", "Model upgrades tested before a retirement hits production"],
+    tech: ["Prompt Registry, Playground, Evaluations and Observability pages", "lighthouse CLI for the same loop from a laptop"] },
+  u_rev: { x: 25, y: 330, w: 140, icon: "user", t: "Reviewer", s: ["approves releases"], status: "persona",
+    what: "Approves or rejects a prompt version with the evaluation evidence in front of them; only then is it published.",
+    why: "A person, not a score, decides what goes live.",
+    benefits: ["Auditable decisions bound to an evaluation run", "Reviewer is never the author (with access & roles)"], tech: [] },
+  u_exam: { x: 25, y: 535, w: 140, icon: "user", t: "Claims examiner", s: ["uses the Copilot"], status: "persona",
+    what: "Uses the Claims Copilot to prepare a claim file: facts, evidence received, missing or conflicting items, a handoff draft. The examiner decides; the copilot never does.",
+    why: "Settlement decisions stay with a human examiner.", benefits: ["Faster file preparation with sources quoted"], tech: [] },
+
+  r53: { x: 225, y: 95, w: 100, icon: "r53", t: "Route 53", s: ["DNS"], status: "std",
+    what: "The platform's DNS name.", why: "The organisation's standard entry point for web applications.", benefits: [], tech: [] },
+  alb: { x: 225, y: 205, w: 100, icon: "alb", t: "Load balancer", s: ["ALB · TLS"], status: "std",
+    what: "Terminates TLS and routes requests to the platform UI and API on ECS.", why: "Standard ingress for services on ECS.", benefits: ["Health checks and rolling deploys"], tech: [] },
+  waf: { x: 225, y: 330, w: 100, icon: "waf", t: "AWS WAF", s: ["web ACL"], status: "std",
+    what: "Filters requests before they reach the load balancer.", why: "The organisation's standard protection for web entry points.", benefits: [], tech: [] },
+
+  ui: { x: 365, y: 150, w: 135, icon: "ecs", t: "Platform UI + API", s: ["React · FastAPI", "on ECS"], status: "built", pillText: "proven in the POC · runs on ECS",
+    what: "One web app for the platform: agents catalogue, prompt registry, playground, evaluations, review and observability, with its API.",
+    why: "UIs run on ECS in the shared account, not on Databricks; one place for every team keeps governance the easy path.",
+    benefits: ["Same pages for every application; a new use case needs no new UI", "Uses the organisation's IAM, KMS and sign-on"],
+    need: "Client review (2026-12-02): no user interfaces hosted on Databricks; UIs on ECS in a shared enterprise account.",
+    tech: ["React + Vite served by a FastAPI service (Python package lighthouse_poc)", "every failure reaches users as a catalogued notice with a log reference"] },
+  evalrun: { x: 510, y: 150, w: 135, icon: "evalc", t: "Evaluation runner", s: ["app + model tiers", "on ECS"], status: "built", pillText: "application tier proven · model tier planned",
+    what: "Two tiers. Application level: scores a prompt version × model on the use case's versioned golden dataset (gates, weighted rubric, LLM judges → READY / NEEDS_REVIEW / BLOCKED). Model level: an enterprise sanity set run on every new or replacement model, like unit tests.",
+    why: "Decisions about prompts and models need facts: the same cases and scorers for every option.",
+    benefits: ["Comparable evidence for management", "A regressed case is visible even when the average looks fine"],
+    need: "Client reviews (2026-11-30, 2026-12-02): an evaluation framework; model-level evaluations owned by the enterprise, application-level by each team; LLMs only for now.",
+    tech: ["MLflow evaluation (runs, judges) on Databricks", "all model and judge calls through Kong"] },
+  mcp: { x: 655, y: 150, w: 132, icon: "mcp", t: "MCP servers", s: ["tools for agents", "on ECS"], status: "built", pillText: "tool contract proven · own servers on ECS planned",
+    what: "Shared agent tools over the Model Context Protocol: claim and policy look-ups through enterprise APIs and enterprise data queries. Built once and reused by every application; tools over an application's own data (for example its knowledge base) stay with that application's team.",
+    why: "Integrations are built once as tools instead of again in every agent; legacy services can be wrapped without new APIs.",
+    benefits: ["Tools reused across applications", "One place to secure and log data access"],
+    tech: ["MCP servers on ECS in the shared account", "reach Layer 7 / MuleSoft / Salesforce APIs and Snowflake / Teradata", "the POC proved the same tool contract on Databricks managed MCP"] },
+  pgplat: { x: 365, y: 325, w: 180, icon: "aurora", t: "Aurora PostgreSQL", s: ["caller registry · models", "released prompts", "eval results · decisions"], status: "built", pillText: "proven on Postgres · Aurora planned",
+    what: "The platform's own data only: the prompt versions released to each application (a schema per application), evaluation results and release decisions, the caller registry (applications, agents, workflows, services; active or inactive), the model catalog and rate card.",
+    why: "Plain Postgres in the shared account: the organisation's standard database, no vendor feature needed.",
+    benefits: ["Same tables and migrations as the POC (Postgres proven as a target)", "Kong checks caller IDs against the registry"],
+    tech: ["one migration chain for every target", "schema per application for prompt copies"] },
+  sns: { x: 826, y: 330, w: 68, icon: "sns", t: "SNS", s: ["alerts"], status: "planned", full: "Amazon SNS",
+    what: "Notifies application owners: model retirements with the test results on the replacement, and cost thresholds reached.",
+    why: "Retirement notices reach the platform team, not application teams; the platform passes them on with evidence.",
+    benefits: ["No application surprised by a retired model", "Owners act on facts; nothing is forced"],
+    need: "Client review (2026-12-02): an application went down when a model was retired because the notice never reached the team.",
+    tech: ["SNS topics per application or owner group"] },
+
+  kong: { x: 925, y: 85, w: 120, icon: "kong", t: "Kong AI Gateway", s: ["on ECS"], status: "built", pillText: "proven locally (Kong OSS) · client deploy pending",
+    what: "The one gateway in front of every model call, in its own AWS account, shared by every application, agent, workflow and service. Applications use logical model names; Kong routes them to approved providers.",
+    why: "The organisation selected Kong; one control point for what goes out, what comes back and what it costs.",
+    benefits: ["Every LLM call identified, filtered, limited and logged in one place", "A model change is gateway configuration, not code"],
+    need: "Client reviews (2026-11-30, 2026-12-02): every LLM call goes through the AI gateway; Kong sits in its own account with access enabled per account.",
+    tech: ["OpenAI-compatible routes per logical model", "request tags as headers (application, use case, activity, run)"] },
+  k_id: { kind: "chip", x: 1055, y: 88, w: 115, h: 24, icon: "kong", t: "Caller ID check", status: "planned",
+    what: "Every application, agent, workflow or service calls Kong with its registered credential; Kong rejects unregistered or inactive callers.",
+    why: "Without an identity per caller, cost and data leaving the company cannot be attributed or stopped.",
+    benefits: ["No valid ID, no model call", "Retire one caller without touching others"],
+    need: "Client reviews (2026-11-30, 2026-12-02): one registry of applications, agents, workflows and services; Kong validates against it.",
+    tech: ["registry tables built for agents; widening to all callers planned", "Kong consumer + key per registered caller"] },
+  k_pii: { kind: "chip", x: 1055, y: 116, w: 115, h: 24, icon: "kong", t: "PII / PHI guard", status: "planned",
+    what: "Kong inspects every prompt and masks or blocks personal and health information before it reaches a model provider.",
+    why: "Claims carry PII and PHI; filtering once at the gateway protects every application.",
+    benefits: ["One filter for every application"], need: "Client review (2026-12-02): the gateway checks prompts for PII/PHI and filters them.",
+    tech: ["prompt guard proven locally", "PII sanitiser per the Kong licence"] },
+  k_limit: { kind: "chip", x: 1055, y: 144, w: 115, h: 24, icon: "kong", t: "Token thresholds", status: "built",
+    what: "Request and token limits per caller; thresholds raise alerts to owners.",
+    why: "The platform can set thresholds and recommend savings; it does not stop an application.",
+    benefits: ["Cost surprises seen early"], tech: ["rate limiting proven locally"] },
+  k_log: { kind: "chip", x: 1055, y: 172, w: 115, h: 24, icon: "kong", t: "Request log", status: "built",
+    what: "One log line per request: caller, model, tokens, latency, status and our tags; never prompt or response text.",
+    why: "Cost and latency must come from the gateway that saw the call.", benefits: ["Independent record of every model call"],
+    tech: ["http-log → metrics stores"] },
+  bedrock: { x: 918, y: 265, w: 80, icon: "bedrock", t: "Bedrock", full: "Amazon Bedrock", s: ["Amazon", "approved LLMs"], status: "std",
+    what: "Approved foundation models behind Kong (e.g. Claude Sonnet versions enabled per application), next to Databricks Model Serving; other approved providers can be added the same way.",
+    why: "Model choice changes faster than applications; behind the gateway a model change is configuration.",
+    benefits: ["No provider lock-in in application code"], tech: ["logical names → provider models in Kong"] },
+  dbxllm: { x: 1007, y: 265, w: 80, icon: "databricks", t: "Databricks", full: "Databricks Model Serving", s: ["Model", "Serving"], status: "built", pillText: "used in the POC · behind Kong",
+    what: "Models served by Databricks (foundation model APIs and the organisation's own served models) as a second provider behind Kong, next to Bedrock. Applications still use logical model names; Kong decides which provider serves them.",
+    why: "Two providers behind one gateway: a model can move between them, or fall back, without touching an application; models trained by data scientists can be served to applications under the same controls.",
+    benefits: ["Provider choice is gateway configuration", "Same caller ID, PII / PHI guard, thresholds and log for every provider"],
+    tech: ["Databricks Model Serving endpoints (OpenAI-compatible) as Kong upstreams", "the POC calls Databricks foundation models"] },
+  otherllm: { x: 1096, y: 265, w: 80, icon: "model", t: "Others", full: "Other approved providers", s: ["any approved", "provider"], status: "optional", pillText: "extension point",
+    what: "Any provider the organisation approves (another cloud, a direct model API, a self-hosted model) is added as one more Kong upstream. Applications see no change: they keep calling logical model names.",
+    why: "The platform must outlive today's model choices; adding a provider is gateway configuration, not a project for every application.",
+    benefits: ["New provider without touching any application", "Evaluate it on the same golden sets before anyone switches", "Same caller ID, PII / PHI guard, thresholds and log from day one"],
+    tech: ["Kong upstream + route per provider", "logical model names in the model catalog", "self-hosted models (e.g. Ollama) already used for local development"] },
+
+  queue: { x: 222, y: 530, w: 120, icon: "queue", t: "Queues & events", s: ["start processes"], status: "std",
+    what: "Most use cases are faceless business processes: a message on a queue or topic starts the work, with no user interface.",
+    why: "The platform must serve processes as well as people.", benefits: [], tech: [] },
+  agents: { x: 355, y: 530, w: 135, icon: "eks", t: "Agents · workflows", s: ["services · ECS / EKS"], status: "std",
+    what: "Each application's own runtime and data, owned by its team (the platform hosts and stores none of it): deterministic automation and integration first, agents where they add value, each agent with one task and an input/output contract. Every caller is registered and calls models only through Kong.",
+    why: "Applications own their runtime and 24x7 operation; the platform governs model access, prompts, evaluation and cost.",
+    benefits: ["Keeps running if a platform component is down (active prompts held locally)"],
+    need: "Client review (2026-12-02): do not overuse agents; most of the work is deterministic integration.",
+    tech: ["registered caller ID", "active prompt + one previous version in the application's own store"] },
+  copilot: { x: 500, y: 530, w: 130, icon: "bot", t: "Claims Copilot", s: ["reference agent"], status: "built",
+    what: "The reference application that showcases the platform scenarios. Like every agent or application it is owned and run by its own team: its conversations, cache, knowledge base and business data live in its own account, not in the platform. It is tool-using, grounded and never decides coverage, eligibility, fraud or benefit.",
+    why: "A working example for the next applications: same contract, same controls.", benefits: ["Pattern for new agents"],
+    tech: ["synthetic claims only", "guardrails: non-decision, grounded quotes"] },
+
+  mlreg: { x: 665, y: 530, w: 120, icon: "mlflow", t: "Prompt Registry", s: ["MLflow · full history"], status: "built",
+    what: "The enterprise copy of every application's prompts with full history: versions, change notes, the model each was written for, retired models included. Publishing hands the approved version to the application, which keeps its own active copy.",
+    why: "Applications must not depend on a central registry at runtime; the history lets the platform test prompts on a new model before a retirement and measure efficiency over time.",
+    benefits: ["No single point of failure for applications", "Retirements prepared centrally", "Tokens, cost and accuracy over time per application"],
+    need: "Client review (2026-12-02): applications own their active prompts; the enterprise registry keeps the history; MLflow is the tool.",
+    tech: ["MLflow prompt registry (versions, aliases)", "aliases move only through the review gate"] },
+  mlexp: { x: 792, y: 530, w: 120, icon: "mlflow", t: "Evaluations", s: ["MLflow runs · judges", "traces in Unity Catalog"], status: "built", pillText: "proven in the POC · traces in Unity Catalog",
+    what: "Every evaluation run with its traces, judge assessments and the human review: the evidence behind a release or a model upgrade. Traces are stored in Unity Catalog tables (OpenTelemetry format), not in the experiment's default storage; run summaries and per-case scores are also kept in Aurora for the platform's reports.",
+    why: "Default experiment storage is capped at 100,000 traces per experiment (fixed); Unity Catalog trace storage has no cap and makes traces queryable with SQL.",
+    benefits: ["Decisions traceable to cases and judges", "No trace cap as evaluations and monitoring grow", "Traces governed and retained like other tables (grants, SQL)"],
+    need: "Open question: Unity Catalog trace storage cannot write to storage protected by Private Link; to confirm for the workspace (see Still to agree).",
+    tech: ["managed MLflow 3 (3.14 or later), experiment linked to Unity Catalog trace tables at creation", "tables <prefix>_otel_spans, _otel_logs, _otel_annotations, _otel_metrics", "ingestion 200 traces/s per workspace (raisable); a SQL warehouse to view traces"] },
+  evalds: { x: 919, y: 530, w: 125, icon: "delta", t: "Eval datasets", s: ["golden sets · versions"], status: "built",
+    what: "Golden datasets per use case, owned by developers and reviewed by SMEs; every version kept so runs stay comparable.",
+    why: "An evaluation is only as good as its cases.", benefits: ["Every run pins its dataset version"], tech: ["MLflow evaluation datasets (Unity Catalog)", "own snapshots for comparison"] },
+  jobs: { x: 1050, y: 530, w: 120, icon: "jobs", t: "Jobs", s: ["batch evaluation", "model sanity runs"], status: "built", pillText: "batch evaluation proven · model sanity planned",
+    what: "Scheduled and on-demand work: evaluating registered prompt versions, and on a model retirement re-running every affected application's prompts on the replacement.",
+    why: "Batch work runs on the data and ML platform, next to MLflow.", benefits: ["Retirement impact known before the date"], tech: ["Databricks Jobs, deployed from code"] },
+
+  snow: { x: 1225, y: 60, w: 150, icon: "snowflake", t: "Snowflake", s: ["metrics · enterprise data", "preferred"], status: "std", pillText: "enterprise standard · metrics storage planned",
+    what: "Usage, cost and efficiency metrics (by metric type, with MongoDB), and the preferred source of enterprise data.",
+    why: "Metrics go to the organisation's analytics stores, not to a store only the platform uses.",
+    benefits: ["Platform metrics next to the organisation's other analytics"],
+    need: "Client guidance: dashboard metrics are stored in Snowflake and MongoDB depending on the metric.", tech: [] },
+  mongo: { x: 1225, y: 175, w: 150, icon: "mongo", t: "MongoDB", s: ["metrics, by type"], status: "std", pillText: "enterprise standard · metrics storage planned",
+    what: "Metrics that fit a document store (e.g. per-call details), alongside Snowflake.", why: "Store each metric where it fits.", benefits: [],
+    need: "Client guidance: dashboard metrics are stored in Snowflake and MongoDB depending on the metric.", tech: [] },
+  teradata: { x: 1225, y: 280, w: 150, icon: "teradata", t: "Teradata", s: ["enterprise data"], status: "std",
+    what: "Enterprise data that is not in Snowflake; reached by tools, never copied to the platform.", why: "Data stays where it is.", benefits: [], tech: [] },
+  entapi: { x: 1225, y: 385, w: 150, icon: "api", t: "Enterprise APIs", s: ["Layer 7 · MuleSoft", "Salesforce"], status: "std",
+    what: "The organisation's existing APIs for claims, policy and customer systems; MCP servers call them.", why: "Use what is already secured and approved.", benefits: [], tech: [] },
 };
-const GW_TEXT = {
-  unity: {
-    gateway: { icon: "gateway", t: "Unity AI Gateway", s: ["POC route (live)", "OpenAI-compatible API", "routing · rate limits", "request tags → usage", "system table"],
-      what: "Databricks' governed gateway in front of the model services. Used for the POC because the client's Kong is not provisioned yet.", tech: ["qualified model-service names", "workspace OAuth, no keys in code", "usage logged to system.ai_gateway.usage with our tags"] },
-    models: { icon: "model", t: "Foundation Model APIs", s: ["claims-small", "  gpt-oss-20b", "claims-medium", "  qwen3.5-122b", "copilot default", "  qwen3-next-80b", "claims-judge", "  gpt-oss-120b", "embed-default", "  qwen3-embedding", "candidate", "  llama-4-maverick"],
-      what: "Pay-per-token model services. Code uses logical names; the governed model catalog maps them to services and prices.", tech: ["config/model_catalog.yaml → model_catalog (type-2 history)", "rate card → model_price (effective-dated)"] },
-    sysusage: { t: "Gateway usage", s: ["system.ai_gateway.usage", "every call, with our tags"] },
-    explain: "<h4>Unity AI Gateway · POC (live)</h4>The POC routes every chat and embedding call through Unity AI Gateway with request tags, and reads the gateway's usage system table for cost and latency. <b>Same contract as Kong</b>: logical model names, OpenAI-compatible calls, tags.",
-  },
-  kong: {
-    gateway: { icon: "kong", t: "Kong AI Gateway", s: ["client target (planned)", "key-auth · ai-proxy", "per logical model", "rate limiting · logs", "POC: Kong OSS locally"],
-      what: "The client's selected AI gateway. Not provisioned yet; the code path is already proven locally with Kong OSS → Ollama models, and the profile switch needs no code change.", tech: ["one route per logical model (claims-small, claims-medium, claims-judge)", "request tags as headers; Kong http-log → UsageSource port (to build)", "Kong state in Postgres; config as code (decK)"] },
-    models: { icon: "model", t: "Client LLM providers", s: ["behind Kong:", "client-approved models", "", "local POC (Ollama):", "  qwen3.5-4b / 9b", "  gemma4-e4b (judge)", "", "same logical names:", "  claims-small", "  claims-medium", "  claims-judge"],
-      what: "Whatever model providers the client approves sit behind Kong; the app keeps using the same logical model names.", tech: ["provider choice is Kong configuration", "judges must name their model (Kong pins it)"] },
-    sysusage: { t: "Kong usage logs", s: ["http-log → UsageSource", "port (planned)"] },
-    explain: "<h4>Kong AI Gateway · client target</h4>Kong is the organisation's selected gateway but is not provisioned yet, so the POC ran on Unity AI Gateway. The code already supports Kong (proven locally with Kong OSS → Ollama). Moving is a <b>profile change</b>: <code>gateway.kind: kong</code> plus Kong routes per logical model; usage then comes from Kong's logs through the UsageSource port.",
-  },
-};
-const ARCH_EDGES = [["u_dev", "ui"], ["u_rev", "ui"], ["u_exam", "ui"], ["ui", "api"], ["api", "agent"], ["api", "evaljob"], ["agent", "recorder"],
-  ["agent", "gateway"], ["evaljob", "gateway"], ["api", "gateway"], ["gateway", "models"], ["agent", "mcp"], ["mcp", "vs"], ["mcp", "sqlwh"], ["mcp", "genie"],
-  ["api", "sqlwh"], ["sqlwh", "uc"], ["api", "lakebase"], ["api", "prompts"], ["evaljob", "exp"], ["evaljob", "evalds"], ["gateway", "sysusage"],
-  ["jobs", "sysusage"], ["jobs", "uc"], ["uc", "lakeview"], ["vs", "uc"], ["genie", "uc"], ["recorder", "uc"]];
+Object.values(N).forEach((n) => { if (!n.h) n.h = 64 + 13 * (n.s || []).length; });
+
+// Edges: [from, to, label, {pts, l: [x, y, anchor], b: [x, y, number], noArrow}]. Points are hand-routed.
+const ARCH_EDGES = [
+  ["u_dev", "entra", "sign in", { pts: [[95, 199], [95, 147]], l: [102, 176, "start"], b: [62, 172, 1] }],
+  ["u_dev", "r53", "HTTPS", { pts: [[118, 219], [190, 219], [190, 119], [255, 119]], l: [200, 113, "start"], b: [190, 160, 2] }],
+  ["u_rev", "r53", "", { pts: [[118, 354], [190, 354], [190, 219]], noArrow: true }],
+  ["r53", "alb", "", { pts: [[275, 172], [275, 209]] }],
+  ["waf", "alb", "filters", { pts: [[275, 334], [275, 282]], l: [281, 312, "start"] }],
+  ["alb", "ui", "REST", { pts: [[295, 229], [348, 229], [348, 174], [412, 174]], l: [321, 223, "middle"] }],
+  ["ui", "pgplat", "records", { pts: [[445, 240], [445, 329]], l: [451, 312, "start"] }],
+  ["ui", "evalrun", "", { pts: [[452, 174], [557, 174]] }],
+  ["ui", "mlreg", "versions · publish", { pts: [[480, 240], [480, 288], [560, 288], [560, 484], [725, 484], [725, 534]], l: [566, 445, "start"], b: [560, 400, 3] }],
+  ["evalrun", "mlexp", "", { pts: [[595, 240], [595, 492], [852, 492], [852, 534]] }],
+  ["evalrun", "kong", "model + judge calls", { pts: [[577, 154], [577, 132], [945, 132], [945, 118], [965, 118]], l: [760, 127, "middle"], b: [610, 132, 6] }],
+  ["agents", "kong", "LLM calls · caller ID", { pts: [[422, 534], [422, 472], [907, 472], [907, 100], [965, 100]], l: [800, 467, "middle"], b: [680, 472, 4] }],
+  ["copilot", "kong", "", { pts: [[565, 534], [565, 472]], noArrow: true }],
+  ["queue", "agents", "", { pts: [[302, 554], [402, 554]] }],
+  ["u_exam", "copilot", "asks", { pts: [[115, 559], [185, 559], [185, 638], [565, 638], [565, 607]], l: [300, 633, "middle"] }],
+  ["mcp", "entapi", "tools: APIs and data", { pts: [[741, 174], [815, 174], [815, 372], [1215, 372], [1215, 409], [1276, 409]], l: [1100, 388, "middle"], b: [960, 372, 5] }],
+  ["mcp", "teradata", "", { pts: [[1215, 372], [1215, 304], [1276, 304]] }],
+  ["mcp", "snow", "", { pts: [[1215, 304], [1215, 96], [1276, 96]] }],
+  ["kong", "bedrock", "approved models", { pts: [[985, 162], [985, 261], [958, 261], [958, 269]], l: [992, 230, "start"] }],
+  ["kong", "dbxllm", "", { pts: [[985, 261], [1047, 261], [1047, 269]] }],
+  ["kong", "otherllm", "", { pts: [[1047, 261], [1136, 261], [1136, 269]] }],
+  ["k_log", "snow", "usage metrics", { pts: [[1170, 184], [1203, 184], [1203, 78], [1276, 78]], l: [1112, 212, "middle"], b: [1203, 150, 7] }],
+  ["k_log", "mongo", "", { pts: [[1203, 184], [1203, 199], [1276, 199]] }],
+  ["mlreg", "agents", "approved version → app's own copy", { pts: [[700, 607], [700, 624], [422, 624], [422, 607]], l: [560, 620, "middle"] }],
+  ["jobs", "sns", "retirement & threshold alerts", { pts: [[1110, 534], [1110, 505], [860, 505], [860, 407]], l: [1000, 500, "middle"], b: [880, 505, 8] }],
+];
+const FLOW_KEY = ["Sign in with Entra ID", "Open the platform", "Author, evaluate and publish prompts", "Every model call through Kong",
+  "Agents use shared MCP tools", "Evaluate on approved models", "Usage metrics to Snowflake / MongoDB", "Retirement and cost alerts"];
+
 const ARCH_SCEN = [
-  { id: "copilot", title: "Claims Copilot question", sub: "chat → agent → tools → guarded answer",
-    summary: "A claims examiner asks the copilot about a claim file. The agent calls models through the gateway, uses governed tools and checks its answer before streaming it.",
+  { id: "copilot", title: "Claims Copilot question", sub: "examiner → agent → Kong → tools → guarded answer",
+    summary: "A claims examiner asks the reference agent about a claim file. Every model call goes through Kong with the agent's registered ID; tools run on the shared MCP servers.",
     steps: [
-      ["u_exam", "ui", "Examiner asks: \"Which documents are missing for CSET-LTD-002, and what does our guidance say?\""],
-      ["ui", "api", "POST /api/chat; the answer streams back (Server-Sent Events)"],
-      ["api", "lakebase", "Load the conversation and check the semantic cache (pgvector similarity)"],
-      ["api", "agent", "Start an agent turn with the published @champion prompt; the tracker tags the run"],
-      ["agent", "gateway", "Chat completion with tool definitions; request tags (use case, activity, run) travel with the call"],
-      ["gateway", "models", "Gateway routes the logical model to the served model, applies limits and logs usage"],
-      ["models", "agent", "Model asks for tools: get_claim_case and search_guidance"],
-      ["agent", "mcp", "Tool calls through the managed MCP servers, with the caller's permissions"],
-      ["mcp", "sqlwh", "UC function get_claim_case runs on the SQL warehouse"],
-      ["sqlwh", "uc", "Reads ai_claims.claim_case + claim_document (synthetic)"],
-      ["mcp", "vs", "Vector Search returns the top guidance passages from the knowledge index"],
-      ["agent", "gateway", "Second model call: draft the answer from the case file and guidance"],
-      ["agent", "api", "Guardrails: no coverage/eligibility decision, quotes grounded in sources, facts checked"],
-      ["api", "ui", "Answer streams with citations and tool cards; a human examiner decides"],
-      ["agent", "recorder", "Each model call recorded (no prompt or response text)"],
-      ["recorder", "uc", "Rows appended to ai_observability.model_invocation"],
-      ["gateway", "sysusage", "The gateway's own usage record carries the same tags (join key lh_event_id)"],
+      ["u_exam", "copilot", "Examiner asks: \"Which documents are missing for this claim, and what does our guidance say?\" (the Copilot keeps its conversation, cache and guidance index in its own team's store)"],
+      ["copilot", "kong", "Model call with the Copilot's registered caller ID and request tags"],
+      ["kong", "k_id", "Kong checks the caller ID against the registry (unknown or inactive: rejected)"],
+      ["kong", "k_pii", "PII / PHI guard filters the prompt"],
+      ["kong", "bedrock", "Logical model routed to an approved model; token thresholds apply"],
+      ["bedrock", "copilot", "The model asks for tools: the claim file and the examiner guidance"],
+      ["copilot", "mcp", "Tool calls go to the shared MCP servers"],
+      ["mcp", "entapi", "Claim and policy data through the enterprise APIs"],
+      ["copilot", "kong", "Second model call drafts the answer from the sources"],
+      ["copilot", "u_exam", "Guardrails checked (no coverage or eligibility decision); the examiner decides"],
+      ["kong", "k_log", "Kong logs each call with its tags, never prompt or response text"],
+      ["k_log", "snow", "Usage metrics land in Snowflake / MongoDB"],
     ] },
   { id: "release", title: "Prompt version → evaluation → release", sub: "author, test, evaluate, review, publish",
-    summary: "A prompt engineer creates a version, tests it, evaluates it on the golden dataset; a reviewer approves it with evidence and only then is it published.",
+    summary: "An AI engineer brings a prompt version, tests and evaluates it; a reviewer approves it with evidence; the application takes the approved version into its own store.",
     steps: [
-      ["u_dev", "ui", "Prompt Registry: Create prompt / new version with a change note"],
-      ["ui", "api", "Validate variables against the use case's golden set"],
-      ["api", "prompts", "Register the version in the Unity Catalog prompt registry (pending review)"],
-      ["u_dev", "ui", "Playground: test the in-development version on a golden case or own input"],
-      ["api", "gateway", "Model call through the gateway (tagged activity=playground)"],
-      ["gateway", "models", "Served model answers; usage logged"],
-      ["u_dev", "ui", "Evaluations: Run evaluation (version × model × dataset version)"],
-      ["api", "evaljob", "Start the evaluation runner (UI job, or the Lakeflow evaluation job)"],
-      ["evaljob", "evalds", "Read the golden dataset version (snapshotted, comparable)"],
-      ["evaljob", "gateway", "App model per case + LLM judges (tagged activity=eval)"],
-      ["evaljob", "exp", "MLflow run: traces, judge assessments, review score"],
-      ["evaljob", "uc", "eval_run + eval_case_result; verdict READY / NEEDS_REVIEW / BLOCKED"],
-      ["u_rev", "ui", "Review: approve or reject with rationale, evidence on screen"],
-      ["api", "uc", "release_decision row (evidence-bound, auditable)"],
-      ["api", "prompts", "Publish: move the @champion alias to the approved version"],
-      ["agent", "prompts", "Copilot and Playground load @champion (fail closed if unset)"],
+      ["u_dev", "entra", "Sign in with Entra ID"],
+      ["u_dev", "r53", "Open the platform over HTTPS"],
+      ["waf", "alb", "WAF filters the request; the load balancer routes it"],
+      ["alb", "ui", "Platform UI and API on ECS"],
+      ["ui", "mlreg", "Create a prompt version with a change note (MLflow prompt registry)"],
+      ["ui", "kong", "Playground: try the version on one or more approved models"],
+      ["ui", "evalrun", "Run evaluation: version × model × golden dataset version"],
+      ["evalrun", "mlexp", "Read the golden set, score it; MLflow run with traces and judge scores"],
+      ["evalrun", "kong", "Application model and LLM judges through Kong"],
+      ["ui", "pgplat", "Results and the verdict READY / NEEDS_REVIEW / BLOCKED stored"],
+      ["u_rev", "r53", "Reviewer opens the evidence"],
+      ["ui", "pgplat", "Approve or reject with rationale: release decision recorded"],
+      ["ui", "mlreg", "Publish: the approved version gets the alias"],
+      ["mlreg", "agents", "The application takes the approved version into its own store; it runs without depending on the registry"],
     ] },
-  { id: "dashboard", title: "Dashboard: usage, latency & cost", sub: "gateway log + app records + rate card",
-    summary: "Usage and cost combine the app's call records with the gateway's own log and the effective-dated rate card.",
+  { id: "usage", title: "Usage, cost & efficiency", sub: "Kong log → Snowflake / MongoDB → Observability",
+    summary: "Kong's request log becomes metrics in the organisation's stores; the platform reports cost and efficiency per application and recommends, never blocks.",
     steps: [
-      ["jobs", "sysusage", "Usage sync job reads the gateway's usage log (last 48 h)"],
-      ["jobs", "uc", "MERGE into ai_observability.gateway_usage, tags as columns"],
-      ["u_dev", "ui", "Open the Dashboard (window, model, use case, activity filters)"],
-      ["ui", "api", "GET /api/dashboard and /api/dashboard/calls (server-side paging)"],
-      ["api", "sqlwh", "Named queries through the SQL dialect port"],
-      ["sqlwh", "uc", "v_model_call_cost: our records ⟗ gateway log × rate card in force"],
-      ["api", "ui", "KPIs, charts, latency percentiles, per-call drill-down"],
-      ["uc", "lakeview", "The same views power the optional AI/BI dashboard"],
+      ["kong", "k_log", "Every call logged: caller, model, tokens, latency, tags"],
+      ["k_log", "snow", "Metrics stored in Snowflake…"],
+      ["k_log", "mongo", "…or MongoDB, depending on the metric"],
+      ["u_dev", "ui", "Open Observability: cost, latency and efficiency over time"],
+      ["ui", "snow", "Read metrics per application, use case and model"],
+      ["ui", "pgplat", "Join with the model catalog and rate card"],
+      ["jobs", "sns", "Thresholds reached: owners alerted with recommendations"],
     ] },
-  { id: "playground", title: "Playground: compare models", sub: "same prompt on up to four models",
-    summary: "A developer compares models side by side; each call is tagged, priced and recorded.",
+  { id: "retire", title: "Model retirement", sub: "notice → re-test every affected prompt → owners decide",
+    summary: "A provider retires a model. The platform finds every application prompt written for it, tests them on the replacement and tells each owner, with the results.",
     steps: [
-      ["u_dev", "ui", "Playground: pick models, enter a prompt"],
-      ["ui", "api", "POST /api/playground"],
-      ["api", "gateway", "One call per model, tagged activity=playground"],
-      ["gateway", "models", "Each logical model routed to its served model"],
-      ["models", "api", "Answers, tokens, latency, served model"],
-      ["api", "ui", "Side-by-side results with cost from the rate card"],
-      ["recorder", "uc", "Calls recorded for the Dashboard"],
+      ["bedrock", "jobs", "Retirement notice reaches the platform team (not each application)"],
+      ["jobs", "mlreg", "Find every application's prompts written for that model (full history)"],
+      ["jobs", "kong", "Model-level sanity tests on the replacement model"],
+      ["kong", "bedrock", "Calls to the replacement model"],
+      ["jobs", "mlexp", "Re-run each application's prompts and evaluations on the replacement"],
+      ["jobs", "sns", "Each owner notified with the results"],
+      ["sns", "u_dev", "The owner tests and decides; the platform recommends, never forces"],
     ] },
 ];
 
 let archNodeEls = {}, archEdgeEls = {}, archSelected = null;
-function nodeData(id) {
-  const base = N[id];
-  const over = (id === "gateway" || id === "models" || id === "sysusage") ? GW_TEXT[GW.mode][id] : null;
-  return over ? { ...base, ...over } : base;
-}
+const polyD = (pts) => "M" + pts.map((p) => p.join(",")).join(" L");
 function drawArch() {
   archSvg.innerHTML = "";
-  ZONES.forEach((z) => { const g = el("g", { class: "zone" }, archSvg); el("rect", { x: z.x, y: z.y, width: z.w, height: z.h, rx: 14, fill: z.fill }, g); txt(g, z.x + 12, z.y + 20, z.label); });
-  const edges = el("g", {}, archSvg);
+  const defs = el("defs", {}, archSvg);
+  [["arr", "arrhead"], ["arrhot", "arrhead hot"]].forEach(([id, cls]) => {
+    const m = el("marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, defs);
+    el("path", { d: "M0,0 L10,5 L0,10 z", class: cls }, m);
+  });
+  const boxes = el("g", {}, archSvg);
+  BOXES.forEach((b) => {
+    const g = el("g", { class: `abox ${b.kind}` }, boxes);
+    el("rect", { class: "frame", x: b.x, y: b.y, width: b.w, height: b.h, rx: b.kind === "cloud" ? 4 : 8 }, g);
+    icon(g, b.icon, b.x, b.y, 24);
+    txt(g, b.x + 32, b.y + 17, b.label, "bl");
+  });
+  ["Application data", "(conversations, caches,", "knowledge, business data)", "stays in each", "application's account"].forEach((line, i) => txt(boxes, 712, 345 + i * 15, line, "sl", { "text-anchor": "middle", style: "font-style:italic" }));
+  OPS.forEach(([ic, label], k) => { const x = 228 + k * 136; icon(boxes, ic, x, 700, 30); txt(boxes, x + 38, 720, label, "opl"); });
+  const edges = el("g", {}, archSvg), labels = el("g", {}, archSvg);
   archEdgeEls = {};
-  ARCH_EDGES.forEach(([a, b]) => { const c = curve(N[a], N[b], 0.06); archEdgeEls[a + ">" + b] = el("path", { d: c.d, class: "edge" }, edges); });
+  ARCH_EDGES.forEach(([a, b, label, o]) => {
+    const p = el("path", { d: polyD(o.pts), class: "aedge", "marker-end": o.noArrow ? "" : "url(#arr)" }, edges);
+    archEdgeEls[a + ">" + b] = p;
+    if (label && o.l) txt(labels, o.l[0], o.l[1], label, "elabel", { "text-anchor": o.l[2] || "middle" });
+    if (o.b) { const g = el("g", { class: "badge" }, labels); el("circle", { cx: o.b[0], cy: o.b[1], r: 10.5 }, g); txt(g, o.b[0], o.b[1] + 4, String(o.b[2]), "", { "text-anchor": "middle" }); }
+  });
   const nodes = el("g", {}, archSvg);
   archNodeEls = {};
   Object.keys(N).forEach((id) => {
-    const n = nodeData(id);
-    const g = el("g", { class: `node ${n.status === "planned" ? "planned" : ""} ${n.status === "optional" ? "optional" : ""}`, tabindex: 0, "data-id": id }, nodes);
-    el("rect", { class: "box", x: n.x, y: n.y, width: n.w, height: n.h, rx: 10 }, g);
-    icon(g, n.icon, n.x + 9, n.y + 9, 24);
-    txt(g, n.x + 40, n.y + 20, n.t, "t");
-    let y = n.y + 34;
-    (n.s || []).forEach((line) => { txt(g, n.x + (line.startsWith("  ") ? 52 : 40), y, line.trim(), "s"); y += 13; });
-    if (n.chips) {
-      const cols = id === "ui" ? 2 : 2, cw = (n.w - 30) / cols, top = id === "ui" ? n.y + 52 : n.y + 50;
-      n.chips.forEach((c, k) => {
-        const cx = n.x + 12 + (k % cols) * (cw + 6), cy = top + Math.floor(k / cols) * 30;
-        const cg = el("g", { class: "chip" }, g);
-        el("rect", { class: "cbox", x: cx, y: cy, width: cw, height: 24, rx: 6 }, cg);
-        if (id === "uc") icon(cg, "delta", cx + 5, cy + 4, 16);
-        txt(cg, cx + (id === "uc" ? 26 : 10), cy + 16, c);
-      });
+    const n = N[id];
+    const g = el("g", { class: `anode ${n.kind === "chip" ? "chip" : ""} ${n.status}`, tabindex: 0, "data-id": id }, nodes);
+    el("rect", { class: "hit", x: n.x, y: n.y, width: n.w, height: n.h, rx: n.kind === "chip" ? 6 : 10 }, g);
+    if (n.kind === "chip") { icon(g, n.icon, n.x + 5, n.y + 4, 16); txt(g, n.x + 26, n.y + 16, n.t, "ct"); }
+    else {
+      const cx = n.x + n.w / 2;
+      icon(g, n.icon, cx - 20, n.y + 4, 40);
+      txt(g, cx, n.y + 58, n.t, "l", { "text-anchor": "middle" });
+      (n.s || []).forEach((line, i) => txt(g, cx, n.y + 72 + i * 13, line, "sl", { "text-anchor": "middle" }));
     }
     g.addEventListener("click", () => selectArch(id));
     g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectArch(id); } });
     archNodeEls[id] = g;
   });
+  // Numbered key under the diagram
+  const key = el("g", { class: "fkey" }, archSvg);
+  FLOW_KEY.forEach((t, i) => {
+    const x = 30 + (i % 4) * 345, y = 812 + Math.floor(i / 4) * 34;
+    const g = el("g", { class: "badge" }, key); el("circle", { cx: x, cy: y, r: 11 }, g); txt(g, x, y + 4, String(i + 1), "", { "text-anchor": "middle" });
+    txt(key, x + 20, y + 4.5, t, "fk");
+  });
   archSvg.appendChild(el("g", { id: "arch-fx" }));
   if (archSelected) selectArch(archSelected);
-  $("#gw-explain").innerHTML = GW_TEXT[GW.mode].explain;
 }
+const STATUS_PILL = { built: ["built", "proven in the POC"], planned: ["planned", "planned"], optional: ["optional", "optional"], std: ["", "enterprise standard"], persona: ["", "persona"] };
 function selectArch(id) {
   archSelected = id;
   Object.values(archNodeEls).forEach((g) => g.classList.remove("selected"));
   archNodeEls[id]?.classList.add("selected");
-  const n = nodeData(id);
-  const pill = n.status === "planned" ? '<span class="pill planned">planned</span>' : n.status === "optional" ? '<span class="pill optional">optional</span>' : '<span class="pill built">built · POC</span>';
-  $("#arch-detail").innerHTML = `<h3>${esc(n.t)}</h3>${pill}<p>${esc(n.what || "")}</p>${(n.tech || []).length ? "<ul>" + n.tech.map((t) => `<li>${esc(t)}</li>`).join("") + "</ul>" : ""}`;
+  const n = N[id], [cls, label] = STATUS_PILL[n.status] || ["", ""];
+  const pill = `<span class="pill ${n.status === "planned" ? "planned" : cls}">${esc(n.pillText || label)}</span>`;
+  const list = (items) => "<ul>" + items.map((t) => `<li>${esc(t)}</li>`).join("") + "</ul>";
+  $("#arch-detail").innerHTML = `<h3>${esc(n.full || n.t)}</h3>${pill}<h5>Description</h5><p>${esc(n.what || "")}</p>`
+    + (n.why ? `<h5>Rationale</h5><p>${esc(n.why)}</p>` : "")
+    + ((n.benefits || []).length ? `<h5>Benefits</h5>${list(n.benefits)}` : "")
+    + (n.need ? `<h5>Client need</h5><p class="need">${esc(n.need)}</p>` : "")
+    + ((n.tech || []).length ? `<h5>Technology</h5>${list(n.tech)}` : "");
 }
 const archPlayer = new Player({
   list: $("#arch-steps"), caption: $("#arch-caption"), playBtn: $("#arch-play"), speedSel: $("#arch-speed"),
-  clear() { Object.values(archNodeEls).forEach((g) => g.classList.remove("active")); Object.values(archEdgeEls).forEach((e) => e.classList.remove("hot")); const fx = $("#arch-fx"); if (fx) fx.innerHTML = ""; },
-  highlight(step) { this.clear(); archNodeEls[step.from]?.classList.add("active"); archNodeEls[step.to]?.classList.add("active"); const e = archEdgeEls[step.from + ">" + step.to] || archEdgeEls[step.to + ">" + step.from]; e?.classList.add("hot"); },
+  clear() {
+    Object.values(archNodeEls).forEach((g) => g.classList.remove("active"));
+    Object.values(archEdgeEls).forEach((e) => { e.classList.remove("hot"); if (e.getAttribute("marker-end")) e.setAttribute("marker-end", "url(#arr)"); });
+    const fx = $("#arch-fx"); if (fx) fx.innerHTML = "";
+  },
+  highlight(step) {
+    this.clear(); archNodeEls[step.from]?.classList.add("active"); archNodeEls[step.to]?.classList.add("active");
+    const e = archEdgeEls[step.from + ">" + step.to] || archEdgeEls[step.to + ">" + step.from];
+    if (e) { e.classList.add("hot"); if (e.getAttribute("marker-end")) e.setAttribute("marker-end", "url(#arrhot)"); }
+  },
   animate(step, dur, done) {
     const fx = $("#arch-fx"); fx.innerHTML = "";
-    const c = curve(N[step.from], N[step.to], 0.12);
-    const path = el("path", { d: c.d, fill: "none", stroke: "var(--accent)", "stroke-width": 2.4, "stroke-dasharray": "6 5", opacity: .9 }, fx);
-    const len = path.getTotalLength(), start = path.getPointAtLength(0), dot = el("circle", { r: 6.5, class: "dot", cx: start.x, cy: start.y }, fx);
-    const label = el("text", { x: c.mid.x, y: c.mid.y - 8, "text-anchor": "middle", class: "flow-label", style: "font-weight:650;fill:var(--accent)" }, fx);
-    label.textContent = `${this.i + 1}`;
+    const fwd = archEdgeEls[step.from + ">" + step.to], rev = archEdgeEls[step.to + ">" + step.from];
+    const d = (fwd || rev)?.getAttribute("d") || curve(N[step.from], N[step.to], 0.08).d;
+    const path = el("path", { d, fill: "none", stroke: "var(--accent)", "stroke-width": 2.4, "stroke-dasharray": "6 5", opacity: .9 }, fx);
+    const len = path.getTotalLength(), at = (k) => path.getPointAtLength(!fwd && rev ? len * (1 - k) : len * k);
+    const start = at(0), dot = el("circle", { r: 6.5, class: "dot", cx: start.x, cy: start.y }, fx);
     const t0 = performance.now();
     const tick = (now) => {
-      const k = Math.min(1, (now - t0) / dur), p = path.getPointAtLength(len * (1 - Math.pow(1 - k, 2)));
+      const k = Math.min(1, (now - t0) / dur), p = at(1 - Math.pow(1 - k, 2));
       dot.setAttribute("cx", p.x); dot.setAttribute("cy", p.y);
       if (k < 1) this.anim = requestAnimationFrame(tick); else done();
     };
@@ -570,56 +841,52 @@ $("#arch-play").onclick = () => archPlayer.toggle();
 $("#arch-next").onclick = () => { archPlayer.stop(); archPlayer.next(); };
 $("#arch-prev").onclick = () => archPlayer.prev();
 $("#arch-reset").onclick = () => archPlayer.reset();
-document.querySelectorAll("[data-gw]").forEach((b) => b.onclick = () => {
-  GW.mode = b.dataset.gw;
-  document.querySelectorAll("[data-gw]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-  const keep = archPlayer.scenario, i = archPlayer.i, was = archPlayer.playing; archPlayer.stop(); drawArch();
-  if (keep && i >= 0) { archPlayer.playing = was; if (was) archPlayer.playBtn.textContent = "❚❚ Pause"; archPlayer.go(i); }
-});
 
 /* ================================================================== DATA FLOW */
 const dfdSvg = $("#dfd");
 const D = {
-  E1: { kind: "ent", x: 30, y: 110, w: 160, h: 58, t: "Prompt engineer", info: "Authors and tests prompts, runs evaluations, reads the Dashboard." },
+  E1: { kind: "ent", x: 30, y: 110, w: 160, h: 58, t: "AI Engineer", t2: "/ Developer", info: "Brings and tests prompts, runs evaluations, reads cost and efficiency for their application." },
   E2: { kind: "ent", x: 30, y: 380, w: 160, h: 58, t: "Reviewer", info: "Approves or rejects a prompt version with evidence." },
   E3: { kind: "ent", x: 30, y: 600, w: 160, h: 58, t: "Claims examiner", info: "Asks the Claims Copilot; makes every settlement decision." },
-  E4: { kind: "ent", x: 1206, y: 330, w: 200, h: 66, t: "AI gateway + LLMs", t2: "Unity AI Gateway · Kong (target)", info: "Every model call (app, judge, embeddings) goes through the gateway with request tags; the gateway logs its own usage." },
+  E4: { kind: "ent", x: 1206, y: 330, w: 200, h: 66, t: "Kong AI Gateway", t2: "+ model providers (every call)", info: "Every model call (application, judge, embeddings) goes through Kong with a registered caller ID and request tags; Kong logs every request." },
   P1: { kind: "proc", cx: 330, cy: 120, r: 50, t: ["1", "Author &", "version"], info: "Create a prompt or a new version with a change note; variables checked against the use case's golden set." },
-  P2: { kind: "proc", cx: 330, cy: 290, r: 50, t: ["2", "Test in", "Playground"], info: "Try a version on a golden case or own input, on one or more models." },
+  P2: { kind: "proc", cx: 330, cy: 290, r: 50, t: ["2", "Test in", "Playground"], info: "Try a version on a golden case or own input, on one or more approved models." },
   P3: { kind: "proc", cx: 610, cy: 220, r: 54, t: ["3", "Evaluate"], info: "Run version × model on a dataset version: gates, rubric and judges → review score and verdict." },
-  P4: { kind: "proc", cx: 610, cy: 420, r: 54, t: ["4", "Review &", "publish"], info: "Human approval bound to an evaluation run; publishing moves the @champion alias." },
-  P5: { kind: "proc", cx: 380, cy: 610, r: 56, t: ["5", "Answer claim", "questions"], info: "Claims Copilot: agent loop with tools, guardrails and a semantic cache." },
-  P6: { kind: "proc", cx: 900, cy: 640, r: 54, t: ["6", "Record usage", "& cost"], info: "Every call recorded with tags; the gateway's usage log is synced; cost = tokens × the rate in force." },
-  P7: { kind: "proc", cx: 1270, cy: 640, r: 52, t: ["7", "Report"], info: "Dashboard KPIs, latency percentiles, cost per model / use case / activity, per-call drill-down." },
-  D1: { kind: "store", x: 520, y: 34, w: 200, h: 34, t: "D1 Prompt Registry", t2: "UC prompts · @champion", info: "MLflow prompt registry in Unity Catalog: versions, change notes, tags, aliases." },
-  D2: { kind: "store", x: 820, y: 120, w: 220, h: 34, t: "D2 Evaluation datasets", t2: "eval_dataset_change · _snapshot", info: "Golden sets (MLflow datasets in UC) plus change notes and full snapshots of every version." },
-  D3: { kind: "store", x: 820, y: 200, w: 220, h: 34, t: "D3 MLflow experiments", t2: "runs · traces · assessments", info: "Evaluation runs with traces, judge and human assessments." },
-  D4: { kind: "store", x: 820, y: 280, w: 220, h: 34, t: "D4 Evaluation results", t2: "eval_run · eval_case_result", info: "Run summaries and per case × criterion scores in ai_observability." },
-  D5: { kind: "store", x: 820, y: 430, w: 220, h: 34, t: "D5 Release decisions", t2: "release_decision", info: "Who approved what, on which run, with which score: the audit trail of publishing." },
-  D6: { kind: "store", x: 560, y: 560, w: 200, h: 34, t: "D6 Claims data", t2: "ai_claims (synthetic)", info: "claim_case, claim_document and the get_claim_case tool function." },
-  D7: { kind: "store", x: 560, y: 650, w: 200, h: 34, t: "D7 Knowledge base", t2: "ai_knowledge + vector index", info: "Examiner guidance documents, embedded chunks and the Vector Search index." },
-  D8: { kind: "store", x: 1010, y: 520, w: 210, h: 34, t: "D8 Usage", t2: "model_invocation · gateway_usage", info: "One row per call from the app and from the gateway's log; no prompt or response text." },
-  D9: { kind: "store", x: 1010, y: 730, w: 210, h: 34, t: "D9 Model catalog & rate card", t2: "model_catalog · model_price", info: "Governed model list (type-2 history) and effective-dated prices, synced from YAML." },
-  D10: { kind: "store", x: 250, y: 720, w: 210, h: 34, t: "D10 Sessions & cache", t2: "Lakebase (Postgres)", info: "Copilot conversations and the semantic cache (pgvector)." },
+  P4: { kind: "proc", cx: 610, cy: 420, r: 54, t: ["4", "Review &", "publish"], info: "Human approval bound to an evaluation run; publishing sets the alias and hands the approved version to the application." },
+  P5: { kind: "proc", cx: 380, cy: 610, r: 56, t: ["5", "Answer claim", "questions"], info: "Claims Copilot, the reference application, running in its own team's account: agent loop with tools and guardrails. Its conversations, cache and knowledge base are kept by that team, outside the platform." },
+  P6: { kind: "proc", cx: 900, cy: 640, r: 54, t: ["6", "Record usage", "& cost"], info: "Kong's request log and the applications' call records become usage metrics; cost = tokens × the rate in force." },
+  P7: { kind: "proc", cx: 1270, cy: 640, r: 52, t: ["7", "Report"], info: "Cost, latency and efficiency per application, use case and model; thresholds and recommendations, never blocking." },
+  D1: { kind: "store", ic: "mlflow", x: 520, y: 34, w: 210, h: 34, t: "D1 Prompt Registry", t2: "MLflow (Databricks) · full history", info: "The enterprise copy of every application's prompts: versions, change notes, aliases, the model each was written for, retired models included." },
+  D2: { kind: "store", ic: "delta", x: 820, y: 120, w: 220, h: 34, t: "D2 Evaluation datasets", t2: "Delta · dataset changes · snapshots", info: "Golden sets (MLflow evaluation datasets in Unity Catalog) plus change notes and full snapshots of every version." },
+  D3: { kind: "store", ic: "mlflow", x: 820, y: 200, w: 220, h: 34, t: "D3 MLflow runs & traces", t2: "trace tables in Unity Catalog", info: "Evaluation runs with traces, judge and human assessments; traces stored in Unity Catalog tables (no per-experiment cap)." },
+  D4: { kind: "store", ic: "aurora", x: 820, y: 280, w: 220, h: 34, t: "D4 Evaluation results", t2: "Aurora · eval_run · eval_case_result", info: "Run summaries and per case × criterion scores, for the platform's pages and reports." },
+  D5: { kind: "store", ic: "aurora", x: 820, y: 430, w: 220, h: 34, t: "D5 Release decisions", t2: "Aurora · release_decision", info: "Who approved what, on which run, with which score: the audit trail of publishing." },
+  D6: { kind: "store", ic: "api", x: 560, y: 560, w: 200, h: 34, t: "D6 Enterprise claims data", t2: "APIs · Snowflake · Teradata", info: "Claim and policy data reached by MCP tools through the enterprise APIs and data stores; synthetic claims stand in for it in the POC." },
+  D8: { kind: "store", ic: "snowflake", x: 1010, y: 520, w: 210, h: 34, t: "D8 Usage metrics", t2: "Snowflake / MongoDB", info: "One row per call from Kong's log and the applications' records, stored by metric type; never prompt or response text." },
+  D9: { kind: "store", ic: "aurora", x: 1010, y: 730, w: 220, h: 34, t: "D9 Model catalog & rate card", t2: "Aurora · model_catalog · model_price", info: "Governed model list (type-2 history) and effective-dated prices; the rate card is copied to the metrics store for cost views." },
+  D11: { kind: "store", ic: "table", x: 400, y: 495, w: 210, h: 34, t: "D11 Application prompts", t2: "application team's store", info: "The approved prompt the application runs, plus the previous version, in the application's own store: it keeps running if the platform is down." },
+  D12: { kind: "store", ic: "aurora", x: 1180, y: 230, w: 220, h: 34, t: "D12 Caller registry", t2: "Aurora · agent · agent_version", info: "Registered applications, agents, workflows and services with their status; Kong checks every caller ID against it." },
 };
 const DFLOWS = [
   // prompt lifecycle
   ["E1", "P1", "template, note", "prompt"], ["P1", "D1", "new version (pending review)", "prompt"],
-  ["E1", "P2", "test input, models", "prompt"], ["D1", "P2", "in-development version", "prompt"], ["P2", "E4", "chat request (tagged)", "prompt"], ["E4", "P2", "completion", "prompt"],
+  ["E1", "P2", "test input, models", "prompt"], ["D1", "P2", "in-development version", "prompt"], ["P2", "E4", "chat request (caller ID, tags)", "prompt"], ["E4", "P2", "completion", "prompt"],
   ["E1", "P3", "run: version × model × dataset", "prompt"], ["D1", "P3", "prompt version", "prompt"], ["D2", "P3", "golden cases", "prompt"],
   ["P3", "E4", "app + judge calls", "prompt", 0.3], ["P3", "D3", "traces, assessments", "prompt"], ["P3", "D4", "scores, verdict", "prompt"],
-  ["D4", "P4", "evidence", "prompt"], ["E2", "P4", "approve / reject + rationale", "prompt"], ["P4", "D5", "release decision", "prompt"], ["P4", "D1", "@champion alias", "prompt", 0.4, 0.78],
+  ["D4", "P4", "evidence", "prompt"], ["E2", "P4", "approve / reject + rationale", "prompt"], ["P4", "D5", "release decision", "prompt"], ["P4", "D1", "alias on the approved version", "prompt", 0.4, 0.78],
+  ["P4", "D11", "approved version", "prompt"], ["P4", "D12", "published agent version", "prompt"],
   // copilot
-  ["E3", "P5", "question", "copilot"], ["D1", "P5", "@champion prompt", "copilot", -0.18], ["D10", "P5", "history, cache hit", "copilot"], ["P5", "E4", "model + tool calls", "copilot"],
-  ["D6", "P5", "case file (get_claim_case)", "copilot"], ["D7", "P5", "guidance passages", "copilot"], ["P5", "D10", "turn, cache entry", "copilot"], ["P5", "E3", "answer + citations", "copilot"],
+  ["E3", "P5", "question", "copilot"], ["D11", "P5", "active prompt (own copy)", "copilot"], 
+  ["P5", "E4", "model + tool calls (caller ID)", "copilot"], ["D12", "E4", "caller check", "copilot"],
+  ["D6", "P5", "case file (MCP tool)", "copilot"], ["P5", "E3", "answer + citations", "copilot"],
   // usage
-  ["P5", "P6", "call records", "usage"], ["P3", "P6", "call records", "usage"], ["E4", "P6", "gateway usage log", "usage"], ["P6", "D8", "usage rows", "usage"],
-  ["D8", "P7", "calls", "usage"], ["D9", "P7", "rate in force", "usage"], ["P7", "E1", "KPIs, cost, latency", "usage"],
+  ["E4", "P6", "Kong request log", "usage"], ["P5", "P6", "call records", "usage"], ["P3", "P6", "call records", "usage"], ["P6", "D8", "usage rows", "usage"],
+  ["D8", "P7", "calls", "usage"], ["D9", "P7", "rate in force", "usage"], ["P7", "E1", "cost, latency, efficiency", "usage"],
 ];
 const DFD_SCEN = [
   { id: "prompt", title: "Prompt lifecycle", sub: "author → test → evaluate → review → publish", summary: "From a draft to a published, evidenced prompt version.", group: "prompt" },
-  { id: "copilot", title: "Claims Copilot", sub: "question → tools → guarded answer", summary: "What data the copilot reads and writes for one question.", group: "copilot" },
-  { id: "usage", title: "Usage, cost & reporting", sub: "records → usage store → Dashboard", summary: "How every call becomes cost and latency on the Dashboard.", group: "usage" },
+  { id: "copilot", title: "Claims Copilot", sub: "question → tools → guarded answer", summary: "Where the reference application touches the platform for one question; its conversation and cache stay in its own store.", group: "copilot" },
+  { id: "usage", title: "Usage, cost & reporting", sub: "Kong log → metrics stores → reports", summary: "How every call becomes cost and latency on the Dashboard.", group: "usage" },
 ];
 const dshape = (n) => n.kind === "proc" ? { x: n.cx - n.r, y: n.cy - n.r, w: 2 * n.r, h: 2 * n.r, r: n.r } : n;
 let dfdEls = {}, dfdFlowEls = [];
@@ -650,12 +917,12 @@ function drawDfd() {
       el("rect", { class: "shape", x: n.x, y: n.y, width: n.w, height: n.h }, g);
       el("line", { x1: n.x, y1: n.y, x2: n.x + n.w, y2: n.y }, g); el("line", { x1: n.x, y1: n.y + n.h, x2: n.x + n.w, y2: n.y + n.h }, g);
       el("line", { x1: n.x, y1: n.y, x2: n.x, y2: n.y + n.h }, g);
-      icon(g, id === "D10" ? "pg" : id === "D1" || id === "D3" ? "mlflow" : "delta", n.x + 6, n.y + 8, 18);
+      icon(g, n.ic || "delta", n.x + 6, n.y + 8, 18);
       txt(g, n.x + 30, n.y + 15, n.t, "", { style: "font-size:12px;font-weight:650" });
       txt(g, n.x + 30, n.y + 28, n.t2, "muted", { style: "font-size:10px" });
     } else {
       el("rect", { class: "shape", x: n.x, y: n.y, width: n.w, height: n.h, rx: 4 }, g);
-      icon(g, id === "E4" ? "gateway" : "user", n.x + 8, n.y + 10, 22);
+      icon(g, id === "E4" ? "kong" : "user", n.x + 8, n.y + 10, 22);
       txt(g, n.x + 38, n.y + 26, n.t, "", { style: "font-size:12.5px;font-weight:650" });
       if (n.t2) txt(g, n.x + 38, n.y + 42, n.t2, "muted", { style: "font-size:10px" });
     }
@@ -704,38 +971,38 @@ $("#dfd-next").onclick = () => { dfdPlayer.stop(); dfdPlayer.next(); };
 $("#dfd-prev").onclick = () => dfdPlayer.prev();
 $("#dfd-reset").onclick = () => dfdPlayer.reset();
 
-/* ================================================================== ER (from the Alembic migrations 0001-0009; conversations from the app's session store) */
+/* ================================================================== ER: the platform's own tables (application data stays with each application) */
 const SCHEMAS = {
-  ai_marketplace: { color: "#ff3621", label: "ai_marketplace · governed reference data" },
-  ai_observability: { color: "#0194e2", label: "ai_observability · usage & quality events" },
-  ai_knowledge: { color: "#7b3fe4", label: "ai_knowledge · knowledge base" },
-  ai_claims: { color: "#0b7a75", label: "ai_claims · synthetic claims (agent tools)" },
-  lighthouse_app: { color: "#5b6573", label: "lighthouse_app · conversations (Lakebase / SQLite, not Delta)" },
+  reg: { color: "#3B48CC", store: "aurora", short: "Aurora · registry", label: "Aurora · caller registry and use cases" },
+  cat: { color: "#6d5bd0", store: "aurora", short: "Aurora · models & prompts", label: "Aurora · models, rates, released prompts" },
+  evr: { color: "#2E73B8", store: "aurora", short: "Aurora · evaluation", label: "Aurora · evaluation results and decisions" },
+  uc: { color: "#ff3621", store: "delta", short: "Delta · Unity Catalog", label: "Delta Lake · Unity Catalog on Databricks (datasets, traces)" },
+  met: { color: "#1a9fd6", store: "metrics", short: "Snowflake / MongoDB", label: "Metrics stores · Snowflake / MongoDB (by metric type)" },
+};
+const STORE = {
+  aurora: { icon: "aurora", name: "Aurora PostgreSQL", where: "shared enterprise account" },
+  delta: { icon: "delta", name: "Delta Lake · Unity Catalog", where: "Databricks workspace" },
+  metrics: { icon: "snowflake", name: "Snowflake / MongoDB", where: "enterprise metrics stores" },
+  poc: { icon: "delta", name: "Delta (POC only)", where: "replaced by enterprise APIs and data" },
 };
 const c = (n, ty, key = "") => ({ n, ty, key });
 const T = {
-  model_catalog: { s: "ai_marketplace", x: 20, desc: "Governed model list with type-2 history (a changed attribute closes the row and opens a new one). Synced from config/model_catalog.yaml.", cluster: "model_key", cols: [c("model_key", "STRING", "PK"), c("model_service", "STRING"), c("task", "STRING"), c("family", "STRING"), c("provider", "STRING"), c("roles", "ARRAY<STRING>"), c("status", "STRING"), c("embedding_dimensions", "INT"), c("verified_on", "DATE"), c("notes", "STRING"), c("record_hash", "STRING"), c("valid_from", "TIMESTAMP", "PK"), c("valid_to", "TIMESTAMP"), c("is_current", "BOOLEAN"), c("synced_by", "STRING")] },
-  model_price: { s: "ai_marketplace", x: 20, desc: "Rate card, effective-dated (v_model_price adds effective_to). Mirrored from config/model_pricing.yaml; shipped rates are illustrative.", cluster: "model_key", cols: [c("model_key", "STRING", "PK FK"), c("effective_from", "DATE", "PK"), c("currency", "STRING"), c("input_usd_per_1m_tokens", "DOUBLE"), c("output_usd_per_1m_tokens", "DOUBLE"), c("price_source", "STRING"), c("notes", "STRING"), c("synced_at", "TIMESTAMP"), c("synced_by", "STRING")] },
-  app_config: { s: "ai_marketplace", x: 20, desc: "Live settings of marketplace apps (model, cache, grounding, Genie, session store). Read by the running app at most once a minute: no redeploy. No secrets.", cols: [c("app_name", "STRING", "PK"), c("config_key", "STRING", "PK"), c("config_value", "STRING"), c("updated_by", "STRING"), c("updated_at", "TIMESTAMP")] },
-  agent: { s: "ai_marketplace", x: 20, desc: "Agent Registry (ADR-026, revision 0009): one row per registered agent: who owns it, which use case it serves, its status, the runtime that runs it, the interface it opens in, the published version and the default flag. The Agents page is the way into every agent; the Claims Copilot is the default entry, written by the migration.", cols: [c("agent_id", "STRING", "PK"), c("display_name", "STRING"), c("agent_type", "STRING"), c("use_case_id", "STRING", "FK"), c("owner_team", "STRING"), c("risk_tier", "STRING"), c("status", "STRING"), c("current_version", "INT", "FK"), c("is_default", "BOOLEAN"), c("runtime", "STRING"), c("interface", "STRING")] },
-  agent_version: { s: "ai_marketplace", x: 20, desc: "What an agent version is made of: the prompt it loads (short name + alias, resolved with the environment's prefix), the model (NULL = the app setting default_model), the LLM judge, the evaluation spec and the guardrails. A published version points to the release decision that approved it.", cols: [c("agent_id", "STRING", "PK FK"), c("version", "INT", "PK"), c("prompt_name", "STRING"), c("prompt_alias", "STRING"), c("model_key", "STRING", "FK"), c("judge_model_key", "STRING", "FK"), c("eval_spec", "STRING"), c("guardrails_json", "STRING"), c("status", "STRING"), c("release_decision_id", "STRING", "FK")] },
-  agent_tool: { s: "ai_marketplace", x: 20, desc: "Tools of an agent version: name, purpose, backend kind (managed MCP, MCP server or built in) and the workspace feature it needs (Unity Catalog functions, Vector Search, Genie), so a missing feature turns that tool off instead of failing the agent.", cols: [c("agent_id", "STRING", "PK FK"), c("version", "INT", "PK FK"), c("tool_name", "STRING", "PK"), c("label", "STRING"), c("backend_kind", "STRING"), c("required_feature", "STRING"), c("position", "INT")] },
-  schema_migration_audit: { s: "ai_marketplace", x: 20, desc: "Restore points: the Delta version of every platform table before each migration (RESTORE TABLE … VERSION AS OF).", cols: [c("migration_run_id", "STRING"), c("from_revision", "STRING"), c("intent", "STRING"), c("table_name", "STRING"), c("delta_version", "BIGINT"), c("recorded_at", "TIMESTAMP"), c("recorded_by", "STRING")] },
-  use_case: { s: "ai_marketplace", x: 300, desc: "Applications that consume marketplace models and prompts (owner, risk tier, data classification).", cols: [c("use_case_id", "STRING", "PK"), c("name", "STRING"), c("description", "STRING"), c("owner", "STRING"), c("risk_tier", "STRING"), c("data_classification", "STRING"), c("status", "STRING"), c("created_at", "TIMESTAMP"), c("updated_at", "TIMESTAMP")] },
-  release_decision: { s: "ai_marketplace", x: 300, desc: "Human review decisions bound to an evaluation run: the evidence for publishing (@champion).", cluster: "use_case_id", cols: [c("decision_id", "STRING", "PK"), c("use_case_id", "STRING", "FK"), c("prompt_name", "STRING"), c("prompt_version", "STRING"), c("decision", "STRING"), c("reviewer", "STRING"), c("rationale", "STRING"), c("eval_run_id", "STRING", "FK"), c("review_score", "DOUBLE"), c("verdict", "STRING"), c("model_key", "STRING", "FK"), c("model_service", "STRING"), c("dataset_version", "STRING"), c("git_commit", "STRING"), c("decided_at", "TIMESTAMP")] },
-  eval_dataset_change: { s: "ai_marketplace", x: 300, desc: "Change notes of evaluation datasets edited from the app: logical version, counts, content digest (runs record digest:<8>).", cols: [c("change_id", "STRING", "PK"), c("dataset_name", "STRING", "UK"), c("use_case_id", "STRING"), c("dataset_version", "INT", "UK"), c("delta_version", "BIGINT"), c("content_digest", "STRING"), c("change_note", "STRING"), c("records_added", "INT"), c("records_updated", "INT"), c("records_removed", "INT"), c("record_count", "INT"), c("changed_by", "STRING"), c("changed_at", "TIMESTAMP")] },
-  eval_dataset_snapshot: { s: "ai_marketplace", x: 300, desc: "Full record content of every dataset version (own snapshots instead of Delta time travel): show or compare any version on any warehouse.", cols: [c("dataset_name", "STRING", "PK FK"), c("dataset_version", "INT", "PK FK"), c("record_key", "STRING", "PK"), c("dataset_record_id", "STRING"), c("inputs_json", "STRING"), c("expectations_json", "STRING"), c("tags_json", "STRING"), c("captured_at", "TIMESTAMP")] },
-  eval_run: { s: "ai_observability", x: 600, desc: "One row per MLflow evaluation run: prompt version × model × dataset version, combined score and verdict.", cluster: "use_case_id", cols: [c("run_id", "STRING", "PK"), c("experiment_id", "STRING"), c("use_case_id", "STRING"), c("prompt_name", "STRING"), c("prompt_version", "STRING"), c("model_key", "STRING", "FK"), c("model_service", "STRING"), c("judge_model_key", "STRING"), c("dataset_name", "STRING"), c("dataset_version", "STRING", "FK"), c("eval_spec", "STRING"), c("scorer_version", "STRING"), c("cases", "INT"), c("combined_score", "DOUBLE"), c("verdict", "STRING"), c("git_commit", "STRING"), c("started_at", "TIMESTAMP"), c("finished_at", "TIMESTAMP")] },
-  eval_case_result: { s: "ai_observability", x: 600, desc: "Per case and criterion scores of an evaluation run (gates, rubric, judges).", cluster: "run_id", cols: [c("run_id", "STRING", "PK FK"), c("case_id", "STRING", "PK"), c("criterion", "STRING", "PK"), c("kind", "STRING"), c("value", "STRING"), c("score", "DOUBLE"), c("passed", "BOOLEAN"), c("trace_id", "STRING")] },
-  vector_query: { s: "ai_observability", x: 600, desc: "Vector Search queries (no query text).", cluster: "event_time", cols: [c("event_id", "STRING", "PK"), c("event_time", "TIMESTAMP"), c("event_date", "DATE", "GEN"), c("use_case_id", "STRING"), c("index_name", "STRING"), c("embedding_model_key", "STRING", "FK"), c("num_results_requested", "INT"), c("num_results", "INT"), c("latency_ms", "BIGINT"), c("status", "STRING"), c("error_category", "STRING")] },
-  model_invocation: { s: "ai_observability", x: 900, desc: "One row per model call made by marketplace applications. Never holds prompt or response text. event_id is sent to the gateway as request tag lh_event_id.", cluster: "event_time, use_case_id", cols: [c("event_id", "STRING", "PK"), c("event_time", "TIMESTAMP"), c("event_date", "DATE", "GEN"), c("environment", "STRING"), c("use_case_id", "STRING", "FK"), c("purpose", "STRING"), c("activity", "STRING"), c("model_key", "STRING", "FK"), c("model_service", "STRING"), c("served_model", "STRING"), c("task", "STRING"), c("prompt_name", "STRING"), c("prompt_version", "STRING"), c("app_version", "STRING"), c("git_commit", "STRING"), c("trace_id", "STRING"), c("run_id", "STRING", "FK"), c("case_id", "STRING"), c("status", "STRING"), c("error_category", "STRING"), c("latency_ms", "BIGINT"), c("input_tokens", "BIGINT"), c("output_tokens", "BIGINT"), c("input_count", "INT"), c("embedding_dimensions", "INT")] },
-  gateway_usage: { s: "ai_observability", x: 900, desc: "Incremental copy of the gateway's usage log (system.ai_gateway.usage) with every Lighthouse request tag as a column. Synced by a job; views read this instead of the slow system table.", cluster: "event_time", cols: [c("gateway_request_id", "STRING", "PK"), c("event_time", "TIMESTAMP"), c("event_date", "DATE", "GEN"), c("event_id", "STRING", "FK"), c("use_case_id", "STRING"), c("purpose", "STRING"), c("environment", "STRING"), c("activity", "STRING"), c("prompt_version", "STRING"), c("run_id", "STRING"), c("model_key", "STRING"), c("model_service", "STRING"), c("destination_model", "STRING"), c("api_type", "STRING"), c("requester", "STRING"), c("status_code", "INT"), c("latency_ms", "BIGINT"), c("time_to_first_byte_ms", "BIGINT"), c("input_tokens", "BIGINT"), c("output_tokens", "BIGINT"), c("total_tokens", "BIGINT"), c("synced_at", "TIMESTAMP")] },
-  source_document: { s: "ai_knowledge", x: 1200, desc: "Knowledge-base documents (synthetic examiner guidance).", cols: [c("doc_id", "STRING", "PK"), c("title", "STRING"), c("doc_type", "STRING"), c("product_line", "STRING"), c("version", "STRING"), c("source_uri", "STRING"), c("content_hash", "STRING"), c("classification", "STRING"), c("status", "STRING"), c("ingested_at", "TIMESTAMP")] },
-  document_chunk: { s: "ai_knowledge", x: 1200, desc: "Embedded chunks: source of the Vector Search Delta Sync index (change data feed).", cols: [c("chunk_id", "STRING", "PK"), c("doc_id", "STRING", "FK"), c("chunk_index", "INT"), c("text", "STRING"), c("char_count", "INT"), c("embedding", "ARRAY<FLOAT>"), c("embedding_model_key", "STRING"), c("embedding_model_service", "STRING"), c("embedding_dimensions", "INT"), c("content_hash", "STRING"), c("embedded_at", "TIMESTAMP")] },
-  claim_case: { s: "ai_claims", x: 1200, desc: "Synthetic claim cases (stand-in for the client's claims lakehouse); column comments describe the data for Genie.", cols: [c("case_id", "STRING", "PK"), c("product_line", "STRING"), c("claim_status", "STRING"), c("received_date", "DATE"), c("last_update_date", "DATE"), c("region", "STRING"), c("channel", "STRING"), c("assigned_team", "STRING"), c("claimant_ref", "STRING"), c("case_summary", "STRING"), c("synthetic", "BOOLEAN")] },
-  claim_document: { s: "ai_claims", x: 1200, desc: "Documents of each synthetic claim and their status: received, missing or conflicting.", cols: [c("case_id", "STRING", "PK FK"), c("document_type", "STRING", "PK"), c("doc_status", "STRING"), c("received_date", "DATE"), c("note", "STRING")] },
-  chat_session: { s: "lighthouse_app", x: 900, desc: "Conversations of the app, in its own store (Lakebase on Databricks, SQLite or Postgres locally), not in Unity Catalog. Each conversation belongs to one agent (agent_id, added with the registry; earlier conversations belong to the Claims Copilot). The Agents page lists an agent's conversations next to its chat.", store: true, cols: [c("session_id", "TEXT", "PK"), c("agent_id", "TEXT", "FK"), c("title", "TEXT"), c("model", "TEXT"), c("created_at", "TEXT"), c("updated_at", "TEXT")] },
-  chat_message: { s: "lighthouse_app", x: 900, desc: "Messages of a conversation: what the person typed and the agent's final answer, with tool names, statuses, citations and usage as metadata. Synthetic data only.", store: true, cols: [c("id", "BIGSERIAL", "PK"), c("session_id", "TEXT", "FK"), c("role", "TEXT"), c("content", "TEXT"), c("meta", "JSONB"), c("created_at", "TEXT")] },
+  model_catalog: { s: "cat", x: 300, poc: "Delta (ai_marketplace)", desc: "Governed model list with type-2 history (a changed attribute closes the row and opens a new one). Synced from config/model_catalog.yaml.", cluster: "model_key", cols: [c("model_key", "STRING", "PK"), c("model_service", "STRING"), c("task", "STRING"), c("family", "STRING"), c("provider", "STRING"), c("roles", "ARRAY<STRING>"), c("status", "STRING"), c("embedding_dimensions", "INT"), c("verified_on", "DATE"), c("notes", "STRING"), c("record_hash", "STRING"), c("valid_from", "TIMESTAMP", "PK"), c("valid_to", "TIMESTAMP"), c("is_current", "BOOLEAN"), c("synced_by", "STRING")] },
+  model_price: { s: "cat", x: 300, poc: "Delta (ai_marketplace)", desc: "Rate card, effective-dated (v_model_price adds effective_to). Mirrored from config/model_pricing.yaml and copied to the metrics store for cost views; shipped rates are illustrative.", cluster: "model_key", cols: [c("model_key", "STRING", "PK FK"), c("effective_from", "DATE", "PK"), c("currency", "STRING"), c("input_usd_per_1m_tokens", "DOUBLE"), c("output_usd_per_1m_tokens", "DOUBLE"), c("price_source", "STRING"), c("notes", "STRING"), c("synced_at", "TIMESTAMP"), c("synced_by", "STRING")] },
+  agent: { s: "reg", x: 20, poc: "Delta (ai_marketplace)", desc: "Agent Registry: one row per registered agent: who owns it, which use case it serves, its status, the runtime that runs it, the interface it opens in, the published version and the default flag. The Agents page is the way into every agent; the Claims Copilot is the default entry, written by the migration.", cols: [c("agent_id", "STRING", "PK"), c("display_name", "STRING"), c("agent_type", "STRING"), c("use_case_id", "STRING", "FK"), c("owner_team", "STRING"), c("risk_tier", "STRING"), c("status", "STRING"), c("current_version", "INT", "FK"), c("is_default", "BOOLEAN"), c("runtime", "STRING"), c("interface", "STRING")] },
+  agent_version: { s: "reg", x: 20, poc: "Delta (ai_marketplace)", desc: "What an agent version is made of: the prompt it loads (short name + alias, resolved with the environment's prefix), the model (NULL = the app setting default_model), the LLM judge, the evaluation spec and the guardrails. A published version points to the release decision that approved it.", cols: [c("agent_id", "STRING", "PK FK"), c("version", "INT", "PK"), c("prompt_name", "STRING"), c("prompt_alias", "STRING"), c("model_key", "STRING", "FK"), c("judge_model_key", "STRING", "FK"), c("eval_spec", "STRING"), c("guardrails_json", "STRING"), c("status", "STRING"), c("release_decision_id", "STRING", "FK")] },
+  agent_tool: { s: "reg", x: 20, poc: "Delta (ai_marketplace)", desc: "Tools of an agent version: name, purpose, backend kind (MCP server or built in) and the capability it needs, so a missing capability turns that tool off instead of failing the agent.", cols: [c("agent_id", "STRING", "PK FK"), c("version", "INT", "PK FK"), c("tool_name", "STRING", "PK"), c("label", "STRING"), c("backend_kind", "STRING"), c("required_feature", "STRING"), c("position", "INT")] },
+  schema_migration_audit: { s: "uc", x: 900, poc: "Delta (ai_marketplace)", desc: "Restore points for Delta tables: the version of every Delta table before each migration (RESTORE TABLE … VERSION AS OF). Aurora uses snapshots and point-in-time recovery instead.", cols: [c("migration_run_id", "STRING"), c("from_revision", "STRING"), c("intent", "STRING"), c("table_name", "STRING"), c("delta_version", "BIGINT"), c("recorded_at", "TIMESTAMP"), c("recorded_by", "STRING")] },
+  use_case: { s: "reg", x: 20, poc: "Delta (ai_marketplace)", desc: "Applications that consume marketplace models and prompts (owner, risk tier, data classification).", cols: [c("use_case_id", "STRING", "PK"), c("name", "STRING"), c("description", "STRING"), c("owner", "STRING"), c("risk_tier", "STRING"), c("data_classification", "STRING"), c("status", "STRING"), c("created_at", "TIMESTAMP"), c("updated_at", "TIMESTAMP")] },
+  release_decision: { s: "evr", x: 600, poc: "Delta (ai_marketplace)", desc: "Human review decisions bound to an evaluation run: the evidence for publishing (@champion).", cluster: "use_case_id", cols: [c("decision_id", "STRING", "PK"), c("use_case_id", "STRING", "FK"), c("prompt_name", "STRING"), c("prompt_version", "STRING"), c("decision", "STRING"), c("reviewer", "STRING"), c("rationale", "STRING"), c("eval_run_id", "STRING", "FK"), c("review_score", "DOUBLE"), c("verdict", "STRING"), c("model_key", "STRING", "FK"), c("model_service", "STRING"), c("dataset_version", "STRING"), c("git_commit", "STRING"), c("decided_at", "TIMESTAMP")] },
+  eval_dataset_change: { s: "uc", x: 900, poc: "Delta (ai_marketplace)", desc: "Change notes of evaluation datasets edited from the app: logical version, counts, content digest (runs record digest:<8>).", cols: [c("change_id", "STRING", "PK"), c("dataset_name", "STRING", "UK"), c("use_case_id", "STRING"), c("dataset_version", "INT", "UK"), c("delta_version", "BIGINT"), c("content_digest", "STRING"), c("change_note", "STRING"), c("records_added", "INT"), c("records_updated", "INT"), c("records_removed", "INT"), c("record_count", "INT"), c("changed_by", "STRING"), c("changed_at", "TIMESTAMP")] },
+  eval_dataset_snapshot: { s: "uc", x: 900, poc: "Delta (ai_marketplace)", desc: "Full record content of every dataset version (own snapshots instead of Delta time travel): show or compare any version on any warehouse.", cols: [c("dataset_name", "STRING", "PK FK"), c("dataset_version", "INT", "PK FK"), c("record_key", "STRING", "PK"), c("dataset_record_id", "STRING"), c("inputs_json", "STRING"), c("expectations_json", "STRING"), c("tags_json", "STRING"), c("captured_at", "TIMESTAMP")] },
+  eval_run: { s: "evr", x: 600, poc: "Delta (ai_observability)", desc: "One row per evaluation run: prompt version × model × dataset version, combined score and verdict. Written by the evaluation runner next to the MLflow run it summarises.", cluster: "use_case_id", cols: [c("run_id", "STRING", "PK"), c("experiment_id", "STRING"), c("use_case_id", "STRING"), c("prompt_name", "STRING"), c("prompt_version", "STRING"), c("model_key", "STRING", "FK"), c("model_service", "STRING"), c("judge_model_key", "STRING"), c("dataset_name", "STRING"), c("dataset_version", "STRING", "FK"), c("eval_spec", "STRING"), c("scorer_version", "STRING"), c("cases", "INT"), c("combined_score", "DOUBLE"), c("verdict", "STRING"), c("git_commit", "STRING"), c("started_at", "TIMESTAMP"), c("finished_at", "TIMESTAMP")] },
+  eval_case_result: { s: "evr", x: 600, poc: "Delta (ai_observability)", desc: "Per case and criterion scores of an evaluation run (gates, rubric, judges).", cluster: "run_id", cols: [c("run_id", "STRING", "PK FK"), c("case_id", "STRING", "PK"), c("criterion", "STRING", "PK"), c("kind", "STRING"), c("value", "STRING"), c("score", "DOUBLE"), c("passed", "BOOLEAN"), c("trace_id", "STRING")] },
+  model_invocation: { s: "met", x: 1200, poc: "Delta (ai_observability)", desc: "One row per model call made by marketplace applications. Never holds prompt or response text. event_id is sent to the gateway as request tag lh_event_id.", cluster: "event_time, use_case_id", cols: [c("event_id", "STRING", "PK"), c("event_time", "TIMESTAMP"), c("event_date", "DATE", "GEN"), c("environment", "STRING"), c("use_case_id", "STRING", "FK"), c("purpose", "STRING"), c("activity", "STRING"), c("model_key", "STRING", "FK"), c("model_service", "STRING"), c("served_model", "STRING"), c("task", "STRING"), c("prompt_name", "STRING"), c("prompt_version", "STRING"), c("app_version", "STRING"), c("git_commit", "STRING"), c("trace_id", "STRING"), c("run_id", "STRING", "FK"), c("case_id", "STRING"), c("status", "STRING"), c("error_category", "STRING"), c("latency_ms", "BIGINT"), c("input_tokens", "BIGINT"), c("output_tokens", "BIGINT"), c("input_count", "INT"), c("embedding_dimensions", "INT")] },
+  gateway_usage: { s: "met", x: 1200, poc: "Delta (ai_observability)", desc: "Kong's request log with every request tag as a column (tokens, latency, status, caller). Loaded by a collector; cost views read it with the applications' records.", cluster: "event_time", cols: [c("gateway_request_id", "STRING", "PK"), c("event_time", "TIMESTAMP"), c("event_date", "DATE", "GEN"), c("event_id", "STRING", "FK"), c("use_case_id", "STRING"), c("purpose", "STRING"), c("environment", "STRING"), c("activity", "STRING"), c("prompt_version", "STRING"), c("run_id", "STRING"), c("model_key", "STRING"), c("model_service", "STRING"), c("destination_model", "STRING"), c("api_type", "STRING"), c("requester", "STRING"), c("status_code", "INT"), c("latency_ms", "BIGINT"), c("time_to_first_byte_ms", "BIGINT"), c("input_tokens", "BIGINT"), c("output_tokens", "BIGINT"), c("total_tokens", "BIGINT"), c("synced_at", "TIMESTAMP")] },
+  prompt_release: { s: "cat", x: 300, poc: "not yet (the POC loads the alias at start)", planned: true, desc: "Planned. One schema per application: the approved prompt the application runs and the previous version, handed over on publish. The application caches it in its own store, so it keeps running if the platform is down.", cols: [c("agent_id", "STRING", "PK FK"), c("prompt_name", "STRING", "PK"), c("slot", "STRING", "PK"), c("prompt_version", "STRING"), c("template", "STRING"), c("model_key", "STRING", "FK"), c("release_decision_id", "STRING", "FK"), c("published_at", "TIMESTAMP")] },
+  mlflow_traces: { s: "uc", x: 900, poc: "Delta (Unity Catalog trace tables)", desc: "Trace tables managed by MLflow for an experiment linked to Unity Catalog (OpenTelemetry format): spans, logs, annotations (judge and human assessments) and metrics. No per-experiment trace cap; queryable with SQL.", cols: [c("<prefix>_otel_spans", "TABLE"), c("<prefix>_otel_logs", "TABLE"), c("<prefix>_otel_annotations", "TABLE"), c("<prefix>_otel_metrics", "TABLE")] },
 };
 const RELS = [
   ["eval_case_result", "run_id", "eval_run", "run_id", "N:1", "scores of a run"],
@@ -750,9 +1017,6 @@ const RELS = [
   ["model_invocation", "run_id", "eval_run", "run_id", "N:1", "calls made by an evaluation"],
   ["model_invocation", "use_case_id", "use_case", "use_case_id", "N:1", "attributed use case"],
   ["gateway_usage", "event_id", "model_invocation", "event_id", "1:1", "request tag lh_event_id"],
-  ["vector_query", "embedding_model_key", "model_catalog", "model_key", "N:1", "embedding model"],
-  ["document_chunk", "doc_id", "source_document", "doc_id", "N:1", "chunks of a document"],
-  ["claim_document", "case_id", "claim_case", "case_id", "N:1", "documents of a case"],
   ["agent", "use_case_id", "use_case", "use_case_id", "N:1", "use case the agent serves"],
   ["agent", "current_version", "agent_version", "version", "1:1", "published version"],
   ["agent_version", "agent_id", "agent", "agent_id", "N:1", "versions of an agent"],
@@ -760,17 +1024,18 @@ const RELS = [
   ["agent_version", "judge_model_key", "model_catalog", "model_key", "N:1", "LLM judge"],
   ["agent_version", "release_decision_id", "release_decision", "decision_id", "N:1", "approval that published it"],
   ["agent_tool", "version", "agent_version", "version", "N:1", "tools of a version"],
-  ["chat_session", "agent_id", "agent", "agent_id", "N:1", "conversations of an agent (cross-store)"],
-  ["chat_message", "session_id", "chat_session", "session_id", "N:1", "messages of a conversation"],
+  ["prompt_release", "agent_id", "agent", "agent_id", "N:1", "prompts released to a caller"],
+  ["prompt_release", "release_decision_id", "release_decision", "decision_id", "N:1", "approval behind it"],
+  ["prompt_release", "model_key", "model_catalog", "model_key", "N:1", "model it was approved on"],
 ];
 const VIEWS = [
-  ["v_model_catalog_current", "ai_marketplace", "model_catalog (is_current)"],
-  ["v_model_price", "ai_marketplace", "model_price + effective_to (lead)"],
-  ["v_gateway_usage", "ai_observability", "gateway_usage"],
-  ["v_model_call_cost", "ai_observability", "model_invocation ⟗ v_gateway_usage, catalog, v_model_price → one row per call with cost"],
-  ["v_model_cost_daily", "ai_observability", "v_model_call_cost by day, use case, activity, model, purpose (p50/p95)"],
-  ["v_model_usage_daily", "ai_observability", "model_invocation ⟗ v_gateway_usage by day"],
-  ["v_eval_trend", "ai_observability", "eval_run over time"],
+  ["v_model_catalog_current", "Aurora", "model_catalog (is_current)"],
+  ["v_model_price", "Aurora", "model_price + effective_to (lead)"],
+  ["v_eval_trend", "Aurora", "eval_run over time"],
+  ["v_gateway_usage", "Snowflake", "gateway_usage"],
+  ["v_model_call_cost", "Snowflake", "model_invocation ⟗ v_gateway_usage, catalog, rate card → one row per call with cost"],
+  ["v_model_cost_daily", "Snowflake", "v_model_call_cost by day, use case, activity, model, purpose (p50/p95)"],
+  ["v_model_usage_daily", "Snowflake", "model_invocation ⟗ v_gateway_usage by day"],
 ];
 const erSvg = $("#er");
 const ROW = 15, HEAD = 26, W = 262, GAP = 26;
@@ -778,7 +1043,7 @@ let erFilter = "all", erSel = null, erEls = {}, relEls = [];
 function layoutEr() {
   const colY = {};
   Object.entries(T).forEach(([name, t]) => {
-    const y = colY[t.x] ?? 40;
+    const y = colY[t.x] ?? 62;
     t.y = y; t.h = HEAD + t.cols.length * ROW + 8;
     colY[t.x] = y + t.h + GAP;
   });
@@ -789,9 +1054,13 @@ function drawEr() {
   const H = layoutEr();
   erSvg.setAttribute("viewBox", `0 0 1480 ${H}`);
   erSvg.innerHTML = "";
-  // schema headers
-  const heads = [[20, "ai_marketplace", "(1/2)"], [300, "ai_marketplace", "(2/2)"], [600, "ai_observability", ""], [900, "ai_observability · app store", ""], [1200, "ai_knowledge · ai_claims", ""]];
-  heads.forEach(([x, s, n]) => txt(erSvg, x + 2, 24, `${s} ${n}`, "muted", { style: "font-size:11.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase" }));
+  // store bands, then one heading per column
+  [[16, 862, "Aurora PostgreSQL · shared enterprise account", "#3B48CC"], [896, 1166, "Delta Lake · Unity Catalog (Databricks)", "#ff3621"], [1196, 1466, "Snowflake / MongoDB · metrics", "#1a9fd6"]].forEach(([x1, x2, label, col]) => {
+    el("rect", { x: x1, y: 6, width: x2 - x1, height: 24, rx: 6, fill: col, opacity: 0.12 }, erSvg);
+    txt(erSvg, x1 + 10, 23, label, "", { style: `font-size:12.5px;font-weight:700;fill:${col}` });
+  });
+  const heads = [[20, "reg"], [300, "cat"], [600, "evr"], [900, "uc"], [1200, "met"]];
+  heads.forEach(([x, k]) => txt(erSvg, x + 2, 50, SCHEMAS[k].short, "muted", { style: "font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase" }));
   const rels = el("g", {}, erSvg);
   relEls = RELS.map(([ft, fc, pt, pc, card, label]) => {
     const a = T[ft], b = T[pt];
@@ -821,9 +1090,9 @@ function drawEr() {
     el("rect", { class: "body", x: t.x, y: t.y, width: W, height: t.h, rx: 8 }, g);
     el("rect", { class: "head", x: t.x, y: t.y, width: W, height: HEAD, fill: sc.color }, g);
     el("rect", { x: t.x, y: t.y + HEAD - 8, width: W, height: 8, fill: sc.color }, g);
-    if (!t.store) icon(g, "delta", t.x + 6, t.y + 5, 16);
+    icon(g, STORE[sc.store].icon, t.x + 6, t.y + 5, 16);
     txt(g, t.x + 28, t.y + 17, name, "tn");
-    txt(g, t.x + W - 8, t.y + 17, t.s.replace("ai_", ""), "", { "text-anchor": "end", style: "font-size:9.5px;fill:#fff;opacity:.85" });
+    txt(g, t.x + W - 8, t.y + 17, t.planned ? "planned" : sc.store === "poc" ? "POC only" : "", "", { "text-anchor": "end", style: "font-size:9.5px;fill:#fff;opacity:.9" });
     t.cols.forEach((col, i) => {
       const y = t.y + HEAD + i * ROW + 12;
       if (col.key) txt(g, t.x + 8, y, col.key, "key", { style: `fill:${col.key.includes("PK") ? "#c77700" : col.key === "GEN" ? "#7b3fe4" : "#0194e2"}` });
@@ -844,24 +1113,27 @@ function hiEr(name) {
   if (!name) applyErFilter();
 }
 function showEr(name) {
-  const t = T[name];
-  const rel = RELS.filter((r) => r[0] === name || r[2] === name).map((r) => `<li><code>${esc(r[0])}.${esc(r[1])}</code> → <code>${esc(r[2])}.${esc(r[3])}</code> (${esc(r[4])}): ${esc(r[5])}</li>`);
-  $("#er-detail").innerHTML = `<h3>${esc(t.s)}.${esc(name)}</h3><p>${esc(t.desc)}</p>
-    <p>${t.store ? '<span class="pill">Postgres (Lakebase) · SQLite</span><span class="pill">app conversation store</span>' : `<span class="pill built">Delta</span><span class="pill">column mapping</span>${["eval_dataset_snapshot", "agent", "agent_version", "agent_tool"].includes(name) ? "" : '<span class="pill">change data feed</span>'}`}${t.cluster ? `<span class="pill">clustered by ${esc(t.cluster)}</span>` : ""}</p>
-    <p class="muted" style="font-size:12px">${t.cols.length} columns · keys are logical (PK informational on Delta) · GEN = generated column</p>
+  const t = T[name], sc = SCHEMAS[t.s], st = STORE[sc.store];
+  const rel = RELS.filter((r) => r[0] === name || r[2] === name).map((r) => {
+    const cross = STORE[SCHEMAS[T[r[0]].s].store] !== STORE[SCHEMAS[T[r[2]].s].store] ? " · across stores (logical key)" : "";
+    return `<li><code>${esc(r[0])}.${esc(r[1])}</code> → <code>${esc(r[2])}.${esc(r[3])}</code> (${esc(r[4])}): ${esc(r[5])}${cross}</li>`;
+  });
+  $("#er-detail").innerHTML = `<h3>${esc(name)}</h3><p>${esc(t.desc)}</p>
+    <p><span class="pill ${t.planned ? "planned" : "built"}">${esc(st.name)}</span><span class="pill">${esc(sc.label)}</span></p>
+    <p class="muted" style="font-size:12px">POC: ${esc(t.poc || "")} · ${t.cols.length} columns · types in the migrations' notation, translated per store · keys are logical</p>
     ${rel.length ? `<div class="k">Relationships</div><ul>${rel.join("")}</ul>` : ""}`;
 }
 function applyErFilter() {
   Object.entries(erEls).forEach(([n, g]) => g.classList.toggle("dim", erFilter !== "all" && T[n].s !== erFilter));
   relEls.forEach((r) => { const off = erFilter !== "all" && T[r.ft].s !== erFilter && T[r.pt].s !== erFilter; r.p.classList.toggle("dim", off); r.g.querySelectorAll("path").forEach((p) => p.classList.toggle("dim", off)); });
 }
-[["all", "All schemas"], ...Object.keys(SCHEMAS).map((k) => [k, k])].forEach(([k, label]) => {
+[["all", "All stores"], ...Object.keys(SCHEMAS).map((k) => [k, SCHEMAS[k].short])].forEach(([k, label]) => {
   const b = document.createElement("button"); b.textContent = label; b.setAttribute("aria-pressed", String(k === "all"));
   if (k !== "all") b.style.borderLeft = `4px solid ${SCHEMAS[k].color}`;
   b.onclick = () => { erFilter = k; erSel = null; document.querySelectorAll("#er-filter button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); hiEr(null); applyErFilter(); };
   $("#er-filter").appendChild(b);
 });
-$("#er-views").innerHTML = VIEWS.map(([v, s, src]) => `<p><code>${esc(s)}.${esc(v)}</code><br><span class="muted" style="font-size:12px">${esc(src)}</span></p>`).join("");
+$("#er-views").innerHTML = VIEWS.map(([v, s, src]) => `<p><code>${esc(v)}</code> <span class="pill">${esc(s)}</span><br><span class="muted" style="font-size:12px">${esc(src)}</span></p>`).join("");
 
 /* ================================================================== tabs, theme, start */
 document.querySelectorAll("nav.tabs button").forEach((b) => b.onclick = () => {
@@ -876,7 +1148,7 @@ $("#theme").onclick = () => {
 drawArch(); drawDfd(); drawEr();
 loadArchScenario(ARCH_SCEN[0]);
 document.querySelector("#dfd-scen button").click();
-selectArch("gateway");
+selectArch("kong");
 </script>
 </body>
 </html>
