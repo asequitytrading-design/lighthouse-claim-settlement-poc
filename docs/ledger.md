@@ -32,6 +32,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-6 | Use cases and Datasets pages fail on local profiles (datasets need a Unity Catalog prompt name): list use cases without datasets, catalogued notice instead of raw text | Lead | done #31 | – | 2026-12-01 | Stopgap; real fix is B6 (own DatasetStore, SDE3) |
 | X-7 | Left panel Admin group: Access & roles, Environments, Developer guide (moved from the footer), Doctor (last) | Lead | done #33 | – | 2026-12-01 | Doctor page itself is C2 (SDE3); only places in the panel change |
 | X-8 | Architecture page: target architecture from the 2026-12-02 review (single AWS view, Kong with three model providers, MCP servers on AWS, metrics in Snowflake/MongoDB, evaluation traces in Unity Catalog, Still to agree table), data flow and data model split Aurora / Delta / metrics, no application data in the platform | Lead | done #35 | – | 2026-12-02 | Docs only (`docs/architecture/lighthouse-architecture.html`); code still keeps platform data in Delta: Aurora profile, prompt hand-over, metrics export are later items |
+| X-9 | Architecture page in two variants: AWS + Databricks + Kong centric (the X-8 page, renamed) and Databricks + Kong centric (new, same format: Databricks Apps, Unity Catalog for platform data and usage metrics, managed MCP, Kong in its own account) | Lead | claimed | – | 2026-12-03 | Docs only (`docs/architecture/`); requested so both options can be presented |
 
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
@@ -234,6 +235,10 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-03 (X-9 claimed)
+
+- X-9 added to the board (Lead): the architecture page in two variants (AWS + Databricks + Kong; Databricks + Kong); docs only.
 
 ### 2026-12-02 (X-8 claimed)
 
