@@ -21,7 +21,8 @@ def test_client_files_are_shipped(path):
 
 @pytest.mark.parametrize("path", ["CLAUDE.md", "CLAUDE_HANDOFF.md", "CLAUDE.local.md", ".claude/settings.json",
                                   "docs/ledger.md", "docs/spec-workspace-v2.md", "docs/demo-script.md",
-                                  "docs/architecture/lighthouse-architecture.html", "docs/decisions.md", "README.md",
+                                  "docs/architecture/lighthouse-architecture-aws-databricks-kong.html",
+                                  "docs/architecture/lighthouse-architecture-databricks-kong.html", "docs/decisions.md", "README.md",
                                   "app/demo.html", "docker-compose.yml", "kong/kong.yaml", ".env.example", "LICENSE",
                                   ".github/workflows/ci.yml", "apps/lighthouse_demo/fallback/0-start.png",
                                   "apps/lighthouse_demo/run_local.sh", "scripts/demo_env.py", "scripts/seed_ui_demo.py",
