@@ -233,6 +233,7 @@ def test_notebook_cli_helper_captures_output_and_json():
         print(json.dumps({"argv": argv}), file=out)
         return 0
     result = run_cli(["eval", "--json"], main=fake_main, echo=False)
-    assert result.command == "lighthouse --profile databricks eval --json"
+    assert result.command == "lighthouse --profile databricks-serving eval --json"   # notebooks: no gateway (ADR-027)
+    assert run_cli(["eval"], profile="databricks", main=fake_main, echo=False).command == "lighthouse --profile databricks eval"
     assert result.exit_code == 0 and result.data["argv"][-1] == "--json"
     assert model_service_env()["UNITY_GATEWAY_JUDGE_MODEL"] == "system.ai.gpt-oss-120b"

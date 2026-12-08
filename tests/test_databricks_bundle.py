@@ -31,7 +31,8 @@ def test_task_scripts_exist_and_use_databricks_profile():
         script = (ROOT / "resources" / task["spark_python_task"]["python_file"]).resolve()
         assert script.is_file(), script
         params = task["spark_python_task"]["parameters"]
-        assert params[params.index("--profile") + 1] == "databricks"
+        # the profile is a bundle variable (databricks-serving by default, databricks for Unity Gateway)
+        assert params[params.index("--profile") + 1] in ("databricks", "${var.profile}")
         assert task["environment_key"] in {e["environment_key"] for e in JOB["environments"]}
 
 
@@ -45,7 +46,8 @@ def test_job_parameter_defaults_name_real_profile_models():
 
 def test_env_overrides_cover_every_profile_variable():
     profile_text = (ROOT / "config" / "profiles" / "databricks.yaml").read_text()
-    profile_vars = set(re.findall(r"\$\{([A-Z_]+)", profile_text))
+    serving_text = (ROOT / "config" / "profiles" / "databricks-serving.yaml").read_text()   # ADR-027
+    profile_vars = set(re.findall(r"\$\{([A-Z_]+)", profile_text + serving_text))
     required = set(re.findall(r"\$\{([A-Z_]+)\}", profile_text))   # no ":-default"
     passed = {pair.split("=", 1)[0] for pair in env_args(TASKS["evaluate"])}
     # Every variable without a default must be supplied by the job; DATABRICKS_HOST is resolved
@@ -72,9 +74,10 @@ def test_evaluate_scores_registered_version_against_champion():
     # Substitute what Databricks fills in: job parameter defaults and the task value.
     values = {f"{{{{job.parameters.{p['name']}}}}}": p["default"] for p in JOB["parameters"]}
     values["{{tasks.register_prompt.values.prompt_version}}"] = "3"
+    values["${var.profile}"] = "databricks-serving"
     args = build_parser().parse_args([values.get(p, p) for p in params])
     assert args.scorer_mode == "deterministic" and args.model == "mock" and args.prompt == "3"
-    assert args.command == "eval" and args.profile == "databricks" and args.baseline_optional
+    assert args.command == "eval" and args.profile == "databricks-serving" and args.baseline_optional
     register = TASKS["register_prompt"]["spark_python_task"]["parameters"]
     assert register[register.index("--task-value-key") + 1] == "prompt_version"
     assert "--if-changed" in register
@@ -223,3 +226,42 @@ def test_ensure_databricks_host_errors_are_typed():
         ensure_databricks_host(LOGGER, {}, broken)
     with pytest.raises(ConfigurationError):
         ensure_databricks_host(LOGGER, {}, lambda: SimpleNamespace(host=None))
+
+
+# ---------------------------------------------------------------- direct serving (ADR-027)
+APP_DEF = RESOURCES["resources"]["apps"]["lighthouse_demo"]
+APP_ENV = {e["name"]: e.get("value", e.get("value_from")) for e in APP_DEF["config"]["env"]}
+APP_RESOURCES = {r["name"]: r for r in APP_DEF["resources"]}
+BUNDLE = yaml.safe_load((ROOT / "databricks.yml").read_text())
+
+
+def test_app_runs_the_serving_profile_with_feature_flags_and_a_known_experiment():
+    assert APP_ENV["LIGHTHOUSE_PROFILE"] == "${var.profile}"
+    assert {"LIGHTHOUSE_FEATURES", "LIGHTHOUSE_EXPERIMENT"} <= set(APP_ENV)
+    assert BUNDLE["variables"]["profile"]["default"] == "databricks-serving"
+    assert BUNDLE["variables"]["features"]["default"] == ""
+
+
+def test_app_has_no_gateway_or_genie_dependency_and_may_query_its_endpoints():
+    assert "genie-space" not in APP_RESOURCES and "LIGHTHOUSE_GENIE_SPACE_ID" not in APP_ENV
+    endpoints = {n for n in APP_RESOURCES if n.startswith("serving-")}
+    assert endpoints == {"serving-small", "serving-medium", "serving-judge"}
+    assert all(APP_RESOURCES[n]["serving_endpoint"]["permission"] == "CAN_QUERY" for n in endpoints)
+    assert {"sql-warehouse", "lakebase"} <= set(APP_RESOURCES)
+
+
+def test_gateway_usage_sync_job_is_optional_and_not_deployed_by_default():
+    assert "lighthouse_platform_usage_sync" not in RESOURCES["resources"]["jobs"]
+    optional = yaml.safe_load((ROOT / "resources" / "optional" / "gateway_usage_sync.yml").read_text())
+    job = optional["resources"]["jobs"]["lighthouse_platform_usage_sync"]
+    script = job["tasks"][0]["spark_python_task"]["python_file"]
+    assert (ROOT / "resources" / "optional" / script).resolve().is_file()
+    assert "resources/optional/gateway_usage_sync.yml" not in BUNDLE["include"]
+
+
+def test_serving_profile_variables_are_supplied_by_the_job_and_the_app():
+    text = (ROOT / "config" / "profiles" / "databricks-serving.yaml").read_text()
+    wanted = {"SERVING_SMALL_ENDPOINT", "SERVING_MEDIUM_ENDPOINT", "SERVING_JUDGE_ENDPOINT"}
+    assert wanted <= set(re.findall(r"\$\{([A-Z_]+)", text))
+    passed = {pair.split("=", 1)[0] for pair in env_args(TASKS["evaluate"])}
+    assert wanted <= passed and wanted <= set(APP_ENV)

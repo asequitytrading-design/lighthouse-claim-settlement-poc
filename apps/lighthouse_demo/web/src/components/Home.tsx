@@ -54,12 +54,13 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 
 const dash = <Loader2 size={18} className="animate-spin text-muted" />;
 
-export default function Home({ go, health }: { go: Go; health: Record<string, string> | null }) {
+export default function Home({ go, health, features }: { go: Go; health: Record<string, any> | null; features?: Record<string, boolean> }) {
+  const on = (f: string) => !features || features[f] !== false;   // switched off in config/features.yaml
   const queue = useLoad<ReviewQueue>(() => api.reviewQueue());
   const runs = useLoad(() => api.evalRunsPage(5, 0, {}));
   const published = useLoad<PublishedPrompt[]>(() => api.publishedPrompts());
   const usage = useLoad<any>(() => api.usage(24));
-  const agents = useLoad(() => api.agents());
+  const agents = useLoad(() => (on("agents") ? api.agents() : Promise.resolve({ agents: [] as any[] })));
   const { active } = useJobs();
 
   const pending = queue.data?.pending ?? [];
@@ -81,7 +82,7 @@ export default function Home({ go, health }: { go: Go; health: Record<string, st
               note={active.length ? active.map((j) => `${j.prompt_name.split(".").pop()} ${ver(j.version)}`).slice(0, 2).join(", ") : "none running"} />
         <Tile icon={MessageSquare} label="Published prompts" onClick={() => go("registry")}
               value={published.error ? "–" : published.data ? published.data.length : dash}
-              note={published.error ? "unavailable" : published.data?.length ? "serving the copilot and Playground" : published.data ? "none published yet" : ""} />
+              note={published.error ? "unavailable" : published.data?.length ? "approved and published" : published.data ? "none published yet" : ""} />
         <Tile icon={BarChart3} label="Model calls, last 24 h" onClick={() => go("observability")}
               value={usage.error ? "–" : usage.data ? fmt.int(callCount) : dash} tone={errorCount ? "bad" : undefined}
               note={usage.error ? "unavailable" : usage.data ? `${errorCount} error${errorCount === 1 ? "" : "s"} · ${fmt.usd(cost)}` : ""} />
@@ -132,9 +133,9 @@ export default function Home({ go, health }: { go: Go; health: Record<string, st
           ))}
         </Section>
 
-        <Section title="Live agents" action={<button onClick={() => go("agents")} className={btn.link}>All agents</button>}>
+        <Section title={on("agents") ? "Live agents" : "Published prompts"} action={on("agents") ? <button onClick={() => go("agents")} className={btn.link}>All agents</button> : undefined}>
           <div className="px-4 pb-3 text-sm space-y-2">
-            <ErrorNotice error={agents.error} compact />
+            {on("agents") && <ErrorNotice error={agents.error} compact />}
             {agents.data?.agents.filter((a) => a.status === "live").slice(0, 4).map((a) => (
               <div key={a.id} className="flex items-start gap-2">
                 <MessageSquare size={16} className="text-accent mt-0.5 shrink-0" />
@@ -159,8 +160,14 @@ export default function Home({ go, health }: { go: Go; health: Record<string, st
             <span className="text-muted">Connection</span>
             <span>{health == null ? "checking…" : connected ? <Badge tone="ok">connected</Badge> : <Badge tone="bad">{health.workspace_auth}</Badge>}</span>
             <span className="text-muted">Environment profile</span><span>{health?.profile ?? "–"}</span>
-            <span className="text-muted">Conversation store</span><span className="truncate" title={health?.session_store}>{health?.session_store ?? "–"}</span>
-            <span className="text-muted">Answer cache</span><span>{health?.semantic_cache ?? "–"}</span>
+            {on("lakebase") && <>
+              <span className="text-muted">Lakebase</span>
+              <span>{health == null ? "checking…" : health.lakebase?.connected ? <Badge tone="ok">connected</Badge> : <Badge tone="bad">{health.lakebase?.fallback ? "fell back to sqlite" : "not connected"}</Badge>}</span>
+            </>}
+            {on("agents") && <>
+              <span className="text-muted">Conversation store</span><span className="truncate" title={health?.session_store}>{health?.session_store ?? "–"}</span>
+              <span className="text-muted">Answer cache</span><span>{health?.semantic_cache ?? "–"}</span>
+            </>}
           </div>
         </Section>
       </div>

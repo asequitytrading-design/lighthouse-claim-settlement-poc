@@ -26,7 +26,12 @@ resources:
       config:
         command: ["python", "apps/lighthouse_demo/serve.py"]
         env:
-          - {name: LIGHTHOUSE_PROFILE, value: databricks}
+          - {name: LIGHTHOUSE_PROFILE, value: "${var.profile}"}
+          - {name: LIGHTHOUSE_FEATURES, value: "${var.features}"}
+          - {name: LIGHTHOUSE_EXPERIMENT, value: "${resources.experiments.lighthouse_eval_uc.name}"}
+          - {name: SERVING_SMALL_ENDPOINT, value: "${var.small_serving_endpoint}"}
+          - {name: SERVING_MEDIUM_ENDPOINT, value: "${var.medium_serving_endpoint}"}
+          - {name: SERVING_JUDGE_ENDPOINT, value: "${var.judge_serving_endpoint}"}
           - {name: LIGHTHOUSE_CATALOG, value: "${var.catalog}"}
           - {name: LIGHTHOUSE_SCHEMA, value: "${resources.schemas.lighthouse.name}"}
           - {name: LIGHTHOUSE_PLATFORM_PREFIX, value: "${var.platform_prefix}"}
@@ -36,17 +41,23 @@ resources:
           - {name: LIGHTHOUSE_SESSION_STORE, value: "${var.session_store}"}
           - {name: LIGHTHOUSE_LAKEBASE_INSTANCE, value: "${var.lakebase_instance}"}
           - {name: LIGHTHOUSE_SQLITE_PATH, value: /tmp/lighthouse/sessions.db}
-          - {name: LIGHTHOUSE_GENIE_SPACE_ID, value: "${var.genie_space_id}"}
+          # Genie is off in the demo scope; to enable it add LIGHTHOUSE_GENIE_SPACE_ID (docs/feature-flags.md)
           - {name: DATABRICKS_WAREHOUSE_ID, value_from: sql-warehouse}
           - {name: MLFLOW_DISABLE_AGENT_HINT, value: "1"}
       resources:
         - name: sql-warehouse
           sql_warehouse: {id: "${var.warehouse_id}", permission: CAN_USE}
-        - name: genie-space
-          genie_space: {name: lighthouse-claims, space_id: "${var.genie_space_id}", permission: CAN_RUN}
+        # Direct model calls (no gateway, ADR-027): the app's service principal may query these endpoints.
+        - name: serving-small
+          serving_endpoint: {name: "${var.small_serving_endpoint}", permission: CAN_QUERY}
+        - name: serving-medium
+          serving_endpoint: {name: "${var.medium_serving_endpoint}", permission: CAN_QUERY}
+        - name: serving-judge
+          serving_endpoint: {name: "${var.judge_serving_endpoint}", permission: CAN_QUERY}
+        # Genie is off in the demo scope; to enable it add a genie_space resource (docs/feature-flags.md)
         # Lakebase (sessions + pgvector cache); sets PGHOST, PGDATABASE, PGUSER, PGPORT for the app
         - name: lakebase
-          database: {instance_name: "${var.lakebase_instance}", database_name: databricks_postgres,
+          database: {instance_name: "${var.lakebase_instance}", database_name: "${var.lakebase_database}",
                      permission: CAN_CONNECT_AND_CREATE}
 
   jobs:
@@ -98,7 +109,7 @@ resources:
             python_file: ../scripts/register_prompt.py
             parameters:
               - --profile
-              - databricks
+              - ${var.profile}
               - --if-changed
               - --change-note
               - "Deployed from ${bundle.name} (${bundle.target}) at ${bundle.git.commit}"
@@ -122,7 +133,7 @@ resources:
             python_file: ../scripts/lighthouse.py
             parameters:
               - --profile
-              - databricks
+              - ${var.profile}
               - --env
               - LIGHTHOUSE_CATALOG=${var.catalog}
               - --env
@@ -135,6 +146,12 @@ resources:
               - LIGHTHOUSE_PLATFORM_PREFIX=${var.platform_prefix}
               - --env
               - LIGHTHOUSE_ENVIRONMENT=${bundle.target}
+              - --env
+              - SERVING_SMALL_ENDPOINT=${var.small_serving_endpoint}
+              - --env
+              - SERVING_MEDIUM_ENDPOINT=${var.medium_serving_endpoint}
+              - --env
+              - SERVING_JUDGE_ENDPOINT=${var.judge_serving_endpoint}
               - --env
               - UNITY_GATEWAY_SMALL_MODEL=${var.small_model_service}
               - --env
@@ -155,42 +172,3 @@ resources:
               - "{{job.parameters.judge_model}}"
               - --limit
               - "{{job.parameters.limit}}"
-
-    # Keeps <prefix>ai_observability.gateway_usage (the local copy of system.ai_gateway.usage
-    # that the usage/cost views and the dashboard read, revision 0004) up to date. In the dev
-    # target, development mode pauses the schedule: unpause it in the Jobs UI, or run the sync
-    # from notebook 04 / `lighthouse platform usage sync`.
-    lighthouse_platform_usage_sync:
-      name: lighthouse-platform-usage-sync-${bundle.target}
-      description: Copies new Unity Gateway usage rows (with Lighthouse request tags) into ai_observability.gateway_usage.
-      max_concurrent_runs: 1
-      timeout_seconds: 900
-      schedule:
-        quartz_cron_expression: "0 5 * * * ?"     # hourly, 5 minutes past
-        timezone_id: UTC
-      tags:
-        project: lighthouse-poc
-        data: synthetic
-      environments:
-        - environment_key: platform
-          spec:
-            environment_version: "5"
-            dependencies:
-              - pyyaml>=6
-              - openai>=1.0
-              - databricks-sqlalchemy>=2.0.8,<3
-      tasks:
-        - task_key: usage_sync
-          environment_key: platform
-          spark_python_task:
-            python_file: ../scripts/lighthouse.py
-            parameters:
-              - --profile
-              - databricks
-              - platform
-              - usage
-              - sync
-              - --env
-              - LIGHTHOUSE_CATALOG=${var.catalog}
-              - --prefix
-              - ${var.platform_prefix}

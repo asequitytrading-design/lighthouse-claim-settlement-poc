@@ -1,0 +1,24 @@
+# Feature switches of the Lighthouse app (ADR-027, docs/feature-flags.md).
+# A switched-off feature disappears from the left navigation and its /api routes answer with a
+# polite "turned off" notice. Nothing is deleted: set a value to true (or use LIGHTHOUSE_FEATURES,
+# e.g. LIGHTHOUSE_FEATURES="+agents,-playground") and redeploy/restart to turn it back on.
+# Environment variable LIGHTHOUSE_FEATURES overrides this file; "all" enables everything.
+#
+# Client demo scope: prompt registry, evaluations, observability, Lakebase and scorers.
+features:
+  home: true            # landing page
+  registry: true        # Prompt Registry: prompts, versions, aliases
+  review: true          # Review queue: human approval before @champion moves
+  evals: true           # Evaluations: runs, jobs, judges
+  datasets: true        # Golden sets / evaluation datasets
+  usecases: true        # Use cases: gates, rubric, judges per use case
+  playground: true      # Playground: try a prompt on a model
+  scorers: true         # Scorer library page (preview) and judge toggle in Run evaluation
+  observability: true   # Dashboard, model drill-down, traces, usage
+  lakebase: true        # Lakebase status card (session store / semantic cache)
+  agents: false         # Agent registry and Claims Copilot chat (needs Genie, MCP, Vector Search)
+  models: false         # Model catalog and upgrade pages
+  gateway: false        # AI Gateway page
+  doctor: false         # Workspace doctor page
+  cli_guide: false      # Developer guide page
+  roadmap: false        # "soon" previews: Access & roles, Environments

@@ -9,7 +9,7 @@ against the dev workspace.
 
 Left panel (grouped since 2026-12-01): **Workspace** (Home, Agents, Use cases) ·
 **Build** (Prompt Registry, Playground, Datasets, Evaluations, Review & publish, Scorer library*) ·
-**Operate** (Models with tabs Catalog and Upgrade readiness*, AI Gateway, Observability with tabs Overview, Model drill-down, Traces); * = coming-soon preview. The app opens on **Home** (what needs attention: reviews waiting, evaluations running, latest runs, live agents, calls in the last 24 h). The
+**Operate** (Models with tabs Catalog and Upgrade readiness*, AI Gateway, Observability with tabs Overview, Model drill-down, Traces, Lakebase). In the client demo configuration (ADR-027, `docs/feature-flags.md`) the Agents, Models and AI Gateway pages, the Doctor and the Developer guide are switched off: the left panel shows only Home, Use cases, Prompt Registry, Playground, Datasets, Evaluations, Review & publish, Scorer library and Observability, and the Lakebase tab shows the live store (connection, schema, pgvector, table row counts); * = coming-soon preview. The app opens on **Home** (what needs attention: reviews waiting, evaluations running, latest runs, live agents, calls in the last 24 h). The
 story runs copilot first (what it does), then the governance loop that feeds it: evaluate ->
 review -> approve -> publish -> try the published prompt -> observe.
 Agents are opened from the **Agents** page (the Agent Registry; the Claims Copilot is the default entry): **Agents → Claims Copilot → Open**, or **Open** next to it under *Live agents* on Home. Its conversations are listed in the panel next to the chat (**New conversation** at the top). Old `#chat` links open the Claims Copilot.

@@ -126,6 +126,19 @@ class PostgresSessionStore:
     def describe(self) -> str:
         return self._connector.describe()
 
+    def probe(self) -> dict:
+        """Connection facts for the Lakebase status card: names and counts only, never message text."""
+        with self._connector.connect() as c:
+            database, user = c.execute("SELECT current_database(), current_user").fetchone()
+            vector = c.execute("SELECT 1 FROM pg_extension WHERE extname = 'vector'").fetchone() is not None
+            counts = {}
+            for table in ("chat_session", "chat_message", "semantic_cache"):
+                exists = c.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0]
+                counts[table] = (int(c.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+                                 if exists else None)
+        return {"database": database, "user": user, "schema": self._connector.schema,
+                "pgvector": vector, "tables": counts}
+
     def create(self, title: str, model: str | None = None, agent_id: str = DEFAULT_AGENT) -> Session:
         session = Session(uuid.uuid4().hex, title[:80] or "New chat", _now(), _now(), model, agent_id=agent_id)
         with self._connector.connect() as c:

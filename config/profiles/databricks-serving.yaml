@@ -1,0 +1,34 @@
+# Databricks profile WITHOUT Kong and WITHOUT Unity Gateway (ADR-027): model calls go straight to
+# Databricks Foundation Model API serving endpoints (<host>/serving-endpoints, OpenAI-compatible).
+# This is the profile the Databricks App uses on the client workspace (resources/lighthouse.yml).
+# upstream_model is the SERVING ENDPOINT NAME (not a system.ai.* gateway service). VERIFY the names
+# in Serving > endpoints on the client workspace, then set them in config/workspace.yaml
+# model_routes (preferred) or the SERVING_* environment variables. The app service principal needs
+# CAN_QUERY on each endpoint (serving_endpoint app resources in resources/lighthouse.yml).
+extends: databricks
+
+gateway:
+  kind: databricks_serving
+  base_url: ${DATABRICKS_HOST}/serving-endpoints
+  auth:
+    type: databricks_sdk
+  timeout_seconds: 300
+  max_retries: 2
+
+models:
+  claims-small:
+    upstream_model: ${SERVING_SMALL_ENDPOINT:-databricks-gpt-oss-20b}
+  claims-medium:
+    upstream_model: ${SERVING_MEDIUM_ENDPOINT:-databricks-gpt-oss-120b}
+  claims-judge:
+    upstream_model: ${SERVING_JUDGE_ENDPOINT:-databricks-gpt-oss-120b}
+  claims-alt-qwen-next:
+    upstream_model: ${SERVING_ALT_QWEN_ENDPOINT:-databricks-gpt-oss-20b}
+  claims-alt-llama:
+    upstream_model: ${SERVING_ALT_LLAMA_ENDPOINT:-databricks-llama-4-maverick}
+  embed-default:
+    task: embeddings
+    upstream_model: ${SERVING_EMBEDDING_ENDPOINT:-databricks-gte-large-en}
+
+platform:
+  usage_source: none        # no gateway system table; app-recorded model_invocation rows still feed observability

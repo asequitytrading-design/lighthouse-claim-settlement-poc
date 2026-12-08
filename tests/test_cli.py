@@ -232,8 +232,8 @@ def test_bundle_vars_cli_writes_json(tmp_path):
                    "--workspace-file", str(workspace), "--out", str(target)])
     assert code == 0
     assert json.loads(target.read_text(encoding="utf-8")) == {
-        "catalog": "main", "warehouse_id": "wh1", "lakebase_instance": "proj",
-        "small_model_service": "system.ai.s"}
+        "catalog": "main", "warehouse_id": "wh1", "lakebase_instance": "proj", "lakebase_database": "d",
+        "small_model_service": "system.ai.s", "small_serving_endpoint": "system.ai.s"}
 
 
 def test_bundle_vars_cli_without_catalog_is_a_configuration_error(tmp_path):

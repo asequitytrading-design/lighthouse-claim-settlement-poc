@@ -74,8 +74,9 @@ def test_placeholder_value_is_a_difference_even_when_unreachable(tmp_path):
                                                          "folder_exists", "secret_present", "gateway_routes")})
     runner = DoctorRunner(lambda: shipped, probe, None, CodeScanner(tmp_path), LOGGER)
     items = _by_item(runner.run())
-    for item in ("workspace host", "databricks app", "lakebase project", "mlflow experiment", "gateway base URL"):
+    for item in ("workspace host", "databricks app", "lakebase project", "mlflow experiment"):
         assert items[item][0].status == MISSING, item
+    assert items["gateway base URL"][0].status == OK and "not used" in items["gateway base URL"][0].found_in_workspace
     assert all(f.status == MISSING for f in items["model route"])
     assert items["model route"][0].file == "config/workspace.yaml" and items["model route"][0].line
 
@@ -163,3 +164,40 @@ def test_load_config_reports_a_missing_file_as_one_finding(tmp_path):
                           CodeScanner(tmp_path), LOGGER)
     config, findings = runner.load_config()
     assert config is None and [f.item for f in findings] == ["workspace config"] and findings[0].status == MISSING
+
+
+# ---------------------------------------------------------------- no gateway: serving endpoints (ADR-027)
+def _serving_workspace(tmp_path, routes=("databricks-gpt-oss-20b",)):
+    path = write_workspace(tmp_path)
+    text = path.read_text(encoding="utf-8")
+    import re
+    text = re.sub(r"secrets:\s*\n\s+scope: .*\n\s+key: .*\n", "secrets: {scope: not-used, key: not-used}\n", text)
+    text = re.sub(r"gateway:\s*\n\s+base_url: .*\n", "gateway: {base_url: not-used}\n", text)
+    text = re.sub(r"model_routes:\s*\n(\s+.*\n)+?(?=\S)", "model_routes: {claims-small: %s}\n" % routes[0], text)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_no_gateway_checks_model_routes_against_serving_endpoints(tmp_path):
+    path = _serving_workspace(tmp_path)
+    result = _runner(tmp_path, FakeWorkspaceProbe(endpoints=("databricks-gpt-oss-20b",)), path).run()
+    items = _by_item(result)
+    assert items["gateway base URL"][0].status == OK and "not used" in items["gateway base URL"][0].found_in_workspace
+    assert items["secret"][0].status == OK and "not used" in items["secret"][0].found_in_workspace
+    assert [f.status for f in items["model route"]] == [OK]
+
+
+def test_no_gateway_missing_serving_endpoint_is_missing_with_an_ask(tmp_path):
+    path = _serving_workspace(tmp_path)
+    result = _runner(tmp_path, FakeWorkspaceProbe(endpoints=("other-endpoint",)), path).run()
+    (route,) = _by_item(result)["model route"]
+    assert route.status == MISSING and route.value_in_file == "databricks-gpt-oss-20b" and "Serving" in route.ask
+    assert "other-endpoint" in route.replace_with        # the endpoints that do exist
+
+
+def test_no_gateway_unlistable_serving_endpoints_are_unknown_not_a_crash(tmp_path):
+    path = _serving_workspace(tmp_path)
+    probe = FakeWorkspaceProbe(errors={"serving_endpoints": ProbeError("denied", "serving endpoints")})
+    result = _runner(tmp_path, probe, path).run()
+    (row,) = _by_item(result)["serving endpoints"]
+    assert row.status == UNKNOWN and "denied" in row.found_in_workspace

@@ -70,6 +70,7 @@ sys.path.insert(0, str(PROJECT / "src"))
 from databricks.sdk import WorkspaceClient
 
 from lighthouse_poc.config import load_profile
+from lighthouse_poc.notebook_support import notebook_profile
 from lighthouse_poc.logging_config import configure_logging
 from lighthouse_poc.platform.naming import PlatformNames, dev_prefix
 
@@ -89,7 +90,7 @@ os.environ["LIGHTHOUSE_PLATFORM_PREFIX"] = dbutils.widgets.get("schema_prefix").
 os.environ["DATABRICKS_WAREHOUSE_ID"] = dbutils.widgets.get("warehouse_id").strip()
 os.environ.setdefault("DATABRICKS_HOST", w.config.host)
 
-profile = load_profile("databricks")
+profile = load_profile(notebook_profile())
 names = PlatformNames(profile.platform.catalog, profile.platform.schema_prefix)
 MKT = f"{names.catalog}.{names.marketplace}"
 OBS = f"{names.catalog}.{names.observability}"

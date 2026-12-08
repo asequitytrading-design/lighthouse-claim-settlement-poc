@@ -4,6 +4,8 @@ A Python-first starter for prompt versioning and evaluation for a synthetic life
 
 Progress, environment state and open actions: [docs/ledger.md](docs/ledger.md).
 
+**Client Databricks workspace (no Docker, no Kong, no gateway):** [docs/databricks-app-runbook.md](docs/databricks-app-runbook.md) is the step-by-step guide; the features that are switched off and how to enable them: [docs/feature-flags.md](docs/feature-flags.md); every required configuration field with file and line: [docs/required-config.md](docs/required-config.md).
+
 ## Two ways to demonstrate
 
 - **Local development:** run the open-source MLflow server with Docker Compose and use its actual MLflow UI at `http://localhost:5000`. This supports local prompt/evaluation development with a SQL-backed tracking store. Unity Catalog integrations and Unity Gateway are Databricks workspace capabilities, not part of the local container.

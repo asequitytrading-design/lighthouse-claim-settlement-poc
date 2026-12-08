@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.4.0 · 2026-12-01 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.6.0 · 2026-12-08 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -28,7 +28,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 
 | # | Port | Purpose | Databricks (today) | AWS candidate | Snowflake candidate | Seam today |
 |---|---|---|---|---|---|---|
-| 1 | **ModelGateway** | chat + embeddings, routing, limits | Unity Gateway (OpenAI-compatible) | Kong or LiteLLM in front of Bedrock | Kong in front of Cortex REST | **exists**: `GatewayChatClient`, profile `gateway.kind` |
+| 1 | **ModelGateway** | chat + embeddings, routing, limits | Unity Gateway (OpenAI-compatible), or direct Databricks serving endpoints (`gateway.kind: databricks_serving`, ADR-027) | Kong or LiteLLM in front of Bedrock | Kong in front of Cortex REST | **exists**: `GatewayChatClient`, profile `gateway.kind` |
 | 2 | **UsageTagging** | attribute each call (use case, activity, run, case) | request-tag header to Unity Gateway | gateway headers / Kong plugins | gateway headers | partial: `request_tag_headers` only for `unity_gateway` |
 | 3 | **UsageSource** | the gateway's own record of calls (tokens, status) | `system.ai_gateway.usage` (synced to `gateway_usage`) | gateway logs (Kong/Bedrock invocation logs → S3/CloudWatch) | gateway logs / account usage views | **exists**: `platform/usage_source.py` (`platform.usage_source`: `databricks_system_table` \| `none`); only the Databricks implementation and the 0003/0004 views name the system table |
 | 4 | **PlatformStore** | platform tables, views, migrations | Databricks SQL warehouse, Delta, Unity Catalog | Postgres (RDS/Aurora) or Redshift / Athena-Iceberg | Snowflake SQL | **exists**: named queries (`platform/queries.py`), writers and migrations through `platform/dialect.py` (`platform.dialect`: databricks \| postgres; snowflake queries only). Postgres proven end to end on a real database (`tests/test_postgres_platform.py`, profile `local-postgres`) |
@@ -55,7 +55,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `scorers.py`, `ui_judges.py` | P | judges through the gateway; `databricks` managed judge optional | 1 | `kind: mlflow_uri` judge is Databricks-only (O) |
 | `experiment_assets.py` | O | Review App, labeling, Databricks-served judge registration, UC datasets | 5, 15 | every step capability-checked (SKIPPED elsewhere) |
 | `tracking.py` | A | UC trace storage (ADR-017) | 7 | falls back to MLflow storage |
-| `gateway.py` | A | Unity Gateway auth (databricks-sdk), request tags | 1, 2, 12 | Kong path already works (local profile) |
+| `gateway.py`, `config.py` `workspace_host` | A | Unity Gateway auth (databricks-sdk), request tags; serving-endpoint kind needs no code (same OpenAI client); workspace host independent of the gateway URL | 1, 2, 12 | Kong path already works (local profile) |
 | `config.py`, `runtime.py`, `notebook_support.py` | A | profile kinds, `dbutils` task values, model-service env from catalog | 12, 13 | profiles can `extends:` another (`local-postgres` = `local` + a Postgres platform); task values only in jobs |
 | `usage.py` | P | – | 2 | tracker is vendor-neutral; tagging is in `gateway.py` |
 | `platform/usage_recorder.py`, `platform/observability.py`, `platform/eval_records.py` | P | – (inserts with the dialect's literals; schema-head check through the migrator) | 4 | recording no longer depends on the gateway vendor (any gateway + a platform store) |
@@ -238,3 +238,4 @@ data-classification and retention checks before anything is copied.
 | 1.3.0 | 2026-11-30 | Seed pack (`platform/seed_pack.py`: prompts, datasets with version snapshots, runs, platform rows; placeholders, hygiene check, idempotent import) and access check (`platform/access_check.py`, Databricks SDK, port 12/13); `app_grants.experiment_permission` creates a missing experiment; lift-and-shift table notes the started prompt/dataset/run carry-over (ADR-024) |
 | 1.5.0 | 2026-12-01 | Agent Registry (ADR-026, Alembic 0009): `platform/agent_registry.py`, named queries `agents`/`agent_versions`/`agent_tools` (port 4), `chat_session.agent_id` in both session stores (port 11); no new vendor construct |
 | 1.4.0 | 2026-12-01 | Setup doctor (Track C): `platform/doctor/probe.py` (`WorkspaceProbe`, Databricks SDK, read-only), per-workspace values in `config/workspace.yaml` (ADR-025); access check asks for grants on an existing catalog |
+| 1.6.0 | 2026-12-08 | Databricks App without Docker/Kong/gateway (ADR-027): `gateway.kind: databricks_serving` + profile `databricks-serving` (port 1), `usage_source: none` there (port 3), `workspace_host()` replaces the `/ai-gateway` split, doctor `serving_endpoints` probe, Lakebase status (`sessions/status.py`), feature switches (`features.py`); the Unity Gateway usage-sync job moved to `resources/optional/` |

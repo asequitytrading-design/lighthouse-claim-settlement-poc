@@ -35,6 +35,7 @@ class WorkspaceProbe(Protocol):
     def secret_present(self, scope: str, key: str) -> tuple[bool, bool]: ...
     def gateway_reachable(self, base_url: str) -> bool: ...
     def gateway_routes(self, base_url: str) -> list[str] | None: ...
+    def serving_endpoints(self) -> list[str]: ...
 
 
 def default_http_get(url: str, timeout: float = 10.0) -> tuple[int, str]:
@@ -93,6 +94,10 @@ class SdkWorkspaceProbe:
             return [str(item["id"]) for item in json.loads(body)["data"]]
         except (OSError, ValueError, KeyError, TypeError):
             return None
+
+    def serving_endpoints(self) -> list[str]:
+        """Names of the serving endpoints visible to the caller (direct model calls, ADR-027)."""
+        return [str(e.name) for e in self._read(lambda: list(self._w.serving_endpoints.list()), "serving endpoints")]
 
     # ------------------------------------------------------------------ helpers
     @staticmethod

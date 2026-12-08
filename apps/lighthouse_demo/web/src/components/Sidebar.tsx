@@ -11,6 +11,17 @@ export type View =
   | "models" | "gateway" | "observability"
   | "cli" | "access" | "environments" | "studio";
 
+// Feature switches (config/features.yaml, ADR-027): the API reports them in /api/health and the
+// UI hides what is off. Unknown (health not loaded or unreachable) means everything is shown.
+export type Features = Record<string, boolean>;
+export const FEATURE_OF: Record<View, string> = {
+  home: "home", agents: "agents", usecases: "usecases", studio: "usecases", registry: "registry", playground: "playground",
+  datasets: "datasets", evals: "evals", review: "review", scorers: "scorers", models: "models", gateway: "gateway",
+  observability: "observability", cli: "cli_guide", doctor: "doctor", access: "roadmap", environments: "roadmap",
+};
+export const featureOn = (features: Features | null | undefined, view: View): boolean =>
+  !features || features[FEATURE_OF[view]] !== false;
+
 type Item = { id: View; label: string; icon: any; soon?: boolean };
 export const GROUPS: { label: string; items: Item[] }[] = [
   { label: "Workspace", items: [
@@ -42,7 +53,7 @@ export const ALL_ITEMS: Item[] = [...GROUPS.flatMap((g) => g.items), ...ADMIN];
 
 type Props = {
   view: View; onView: (v: View) => void;
-  theme: "light" | "dark"; onTheme: () => void; health: Record<string, string> | null;
+  theme: "light" | "dark"; onTheme: () => void; health: Record<string, any> | null;
   collapsed: boolean; onCollapse: () => void; runningEvals: number;
 };
 
@@ -51,6 +62,9 @@ function loadAdminOpen(): boolean {
 }
 
 export default function Sidebar(p: Props) {
+  const features = p.health?.features as Features | undefined;
+  const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => featureOn(features, i.id)) })).filter((g) => g.items.length > 0);
+  const admin = ADMIN.filter((i) => featureOn(features, i.id));
   const ok = p.health?.workspace_auth === "ok";
   const local = String(p.health?.profile ?? "").startsWith("local");   // local stack: Kong + local Postgres
   const dot = <span className={`h-2 w-2 rounded-full shrink-0 ${p.health == null ? "bg-muted" : ok ? "bg-ok" : "bg-bad"}`} />;
@@ -73,7 +87,7 @@ export default function Sidebar(p: Props) {
     return (
       <aside className="w-14 shrink-0 border-r border-line bg-panel flex flex-col items-center py-3 gap-1 transition-all overflow-y-auto scrollbar-thin">
         <button onClick={p.onCollapse} title="Expand sidebar ( [ )" className="h-9 w-9 grid place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink"><PanelLeftOpen size={17} /></button>
-        {GROUPS.map((g) => (
+        {groups.map((g) => (
           <div key={g.label} className="flex flex-col items-center gap-1" title={g.label}>
             <div className="h-px w-8 bg-line my-1" />
             {g.items.map(railButton)}
@@ -81,7 +95,7 @@ export default function Sidebar(p: Props) {
         ))}
         <div className="flex-1" />
         <div className="h-px w-8 bg-line my-1" />
-        {ADMIN.map(railButton)}
+        {admin.map(railButton)}
         <span title={healthTitle} className="h-9 w-9 grid place-items-center">{dot}</span>
         <button onClick={p.onTheme} className="h-9 w-9 grid place-items-center rounded-lg text-muted hover:bg-sunken" title="Toggle theme">
           {p.theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
@@ -112,7 +126,7 @@ export default function Sidebar(p: Props) {
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin">
         <nav className="px-3">
-          {GROUPS.map((g) => (
+          {groups.map((g) => (
             <div key={g.label} className="mt-2">
               <div className="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">{g.label}</div>
               <div className="space-y-0.5">
@@ -122,14 +136,14 @@ export default function Sidebar(p: Props) {
           ))}
         </nav>
       </div>
-      <div className="border-t border-line px-3 py-2 space-y-0.5">
+      {admin.length > 0 && <div className="border-t border-line px-3 py-2 space-y-0.5">
         <button onClick={toggleAdmin} aria-expanded={adminOpen}
                 className="w-full flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm text-muted hover:bg-sunken hover:text-ink">
           <Settings size={16} className="shrink-0" /> Admin
           <span className="ml-auto">{adminOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
         </button>
-        {adminOpen && <div className="pl-3">{ADMIN.map(navButton)}</div>}
-      </div>
+        {adminOpen && <div className="pl-3">{admin.map(navButton)}</div>}
+      </div>}
       <div className="border-t border-line px-4 py-3 flex items-center justify-between text-xs text-muted">
         <span className="flex items-center gap-1.5" title={healthTitle}>
           {dot}

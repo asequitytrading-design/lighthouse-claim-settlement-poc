@@ -532,6 +532,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path.cwd().parent / "src"))       # project code next to notebooks/
 
 from lighthouse_poc.config import load_profile
+from lighthouse_poc.notebook_support import notebook_profile
 from lighthouse_poc.logging_config import configure_logging
 from lighthouse_poc.platform.knowledge import vector_search_client
 from lighthouse_poc.platform.model_catalog import load_model_catalog
@@ -551,7 +552,7 @@ dbutils.widgets.text("vector_search_endpoint", "lighthouse-vs")
 logger = configure_logging()
 os.environ.setdefault("DATABRICKS_HOST", WorkspaceClient().config.host)
 os.environ["LIGHTHOUSE_CATALOG"], os.environ["LIGHTHOUSE_PLATFORM_PREFIX"] = CATALOG, PREFIX
-profile = load_profile("databricks")
+profile = load_profile(notebook_profile())
 names = PlatformNames(CATALOG, PREFIX)
 
 # what the strategies need besides the index: product lines (router) and chunk texts (parent docs)

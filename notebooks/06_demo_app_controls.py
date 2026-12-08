@@ -64,7 +64,7 @@ dbutils.widgets.dropdown("default_model", DEFAULTS.default_model, APP_MODELS)
 dbutils.widgets.dropdown("semantic_cache", "on", ["on", "off"])
 dbutils.widgets.dropdown("cache_threshold", DEFAULTS.cache_threshold, ["0.90", "0.92", "0.95", "0.97"])
 dbutils.widgets.dropdown("grounding_check", "on", ["on", "off"])
-dbutils.widgets.dropdown("genie", "on", ["on", "off"])
+dbutils.widgets.dropdown("genie", "off", ["on", "off"])
 dbutils.widgets.dropdown("stop_now", "no", ["no", "yes"])     # guards step 4 against "Run all"
 
 W = {k: dbutils.widgets.get(k).strip() for k in ("app_name", "lakebase_project", "catalog", "platform_prefix")}

@@ -37,7 +37,8 @@ def test_loads_placeholder_file():
     config = load_workspace_config()          # the shipped file: placeholders only
     assert isinstance(config, WorkspaceConfig)
     assert config.is_placeholder(config.host)
-    assert config.is_placeholder(config.secret_key)
+    assert config.is_not_used(config.secret_key) and config.is_not_used(config.gateway_base_url)   # no gateway (ADR-027)
+    assert config.is_not_used(config.secret_scope)
     assert config.model_routes
 
 
@@ -136,9 +137,11 @@ ROUTES = VALID.replace("  claims-small: route-small\n", "  claims-small: system.
 def test_bundle_variables_maps_model_routes_and_lakebase(tmp_path):
     config = load_workspace_config(_write(tmp_path, ROUTES))
     assert bundle_variables(config, "main", "wh1") == {
-        "catalog": "main", "warehouse_id": "wh1", "lakebase_instance": "my-project",
+        "catalog": "main", "warehouse_id": "wh1", "lakebase_instance": "my-project", "lakebase_database": "my-db",
         "small_model_service": "system.ai.s", "medium_model_service": "system.ai.m",
-        "judge_model_service": "system.ai.j"}
+        "judge_model_service": "system.ai.j",
+        "small_serving_endpoint": "system.ai.s", "medium_serving_endpoint": "system.ai.m",
+        "judge_serving_endpoint": "system.ai.j"}
 
 
 def test_bundle_variables_omit_placeholders_and_empty_warehouse():
@@ -149,3 +152,15 @@ def test_field_lines_include_model_routes_and_services(tmp_path):
     config = load_workspace_config(_write(tmp_path, VALID))
     assert config.field_lines["model_routes.claims-small"] == 15
     assert config.field_lines["services.vector_index"] == 17
+
+
+def test_gateway_secret_and_services_are_optional_without_a_gateway(tmp_path):
+    text = ("host: https://h.invalid\napp_name: a\nlakebase: {project: p, branch: b, database: d}\n"
+            "experiment: /Shared/e\nmodel_routes: {claims-small: ep}\n")
+    config = load_workspace_config(_write(tmp_path, text))
+    assert config.is_not_used(config.gateway_base_url) and config.is_not_used(config.secret_scope)
+    assert config.services == {}
+    assert not config.is_not_used("https://kong.example")
+    # required keys stay required
+    with pytest.raises(ConfigurationError, match="missing key 'experiment'"):
+        load_workspace_config(_write(tmp_path, text.replace("experiment: /Shared/e\n", "")))

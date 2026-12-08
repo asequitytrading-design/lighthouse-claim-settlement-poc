@@ -12,6 +12,8 @@ bundle:
 
 include:
   - resources/*.yml
+  # optional resources stay out of the deploy until enabled (docs/feature-flags.md):
+  #   - resources/optional/gateway_usage_sync.yml     # Unity Gateway usage copy (profile `databricks`)
 
 sync:
   # .gitignore is honoured (.env, .venv, MLflow state are never uploaded).
@@ -41,8 +43,27 @@ sync:
 # writes .databricks/bundle/<target>/variable-overrides.json from it (ADR-025). The defaults below
 # apply where the workspace file still holds placeholders.
 variables:
+  profile:
+    description: >-
+      Config profile of the app and the jobs. databricks-serving = model calls go straight to Databricks
+      serving endpoints, no Kong and no Unity Gateway (ADR-027, client demo). databricks = Unity Gateway.
+    default: databricks-serving
+  features:
+    description: >-
+      Feature switches on top of config/features.yaml, e.g. "+agents,-playground". Empty keeps the
+      shipped defaults (prompt registry, evaluations, observability, Lakebase, scorers).
+    default: ""
+  small_serving_endpoint:
+    description: Serving endpoint for logical model claims-small (profile databricks-serving). Check Serving > endpoints.
+    default: databricks-gpt-oss-20b
+  medium_serving_endpoint:
+    description: Serving endpoint for claims-medium, the default application model.
+    default: databricks-gpt-oss-120b
+  judge_serving_endpoint:
+    description: Serving endpoint for the LLM judge claims-judge.
+    default: databricks-gpt-oss-120b
   genie_space_id:
-    description: Genie space of the claims copilot (lighthouse platform genie ensure prints it).
+    description: Only when the `agents` feature and Genie are enabled (docs/feature-flags.md). Not used by the demo scope.
     default: ""
   warehouse_id:
     description: SQL warehouse the demo app queries (usage, evals, Genie).
@@ -51,8 +72,11 @@ variables:
     description: Demo app sessions + semantic cache. sqlite (testing; app disk is ephemeral) or lakebase (demo; start the instance first).
     default: sqlite
   lakebase_instance:
-    description: Lakebase database instance bound to the demo app (create with scripts/lakebase.py).
+    description: Lakebase database instance bound to the demo app (create it first, see docs/databricks-app-runbook.md step 5).
     default: lighthouse-demo
+  lakebase_database:
+    description: Postgres database inside the Lakebase instance.
+    default: databricks_postgres
   catalog:
     description: Unity Catalog catalog for the schema that holds prompts (Free Edition usually `workspace`).
     default: workspace

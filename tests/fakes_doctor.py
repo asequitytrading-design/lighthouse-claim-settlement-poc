@@ -38,8 +38,9 @@ class FakeWorkspaceProbe:
 
     def __init__(self, host=HOST, apps=("my-app",), projects=("my-project",), experiments=("/Shared/my-experiment",),
                  folders=("/Shared",), secrets=None, reachable=True, routes=("route-small", "route-medium"),
-                 errors=None):
+                 errors=None, endpoints=("databricks-gpt-oss-20b",)):
         self._host, self.apps, self.projects = host, set(apps), list(projects)
+        self.endpoints = list(endpoints)
         self.experiments, self.folders = set(experiments), set(folders)
         self.secrets = {"my-scope": ["my-key"]} if secrets is None else secrets
         self.reachable, self.routes, self.errors = reachable, routes, errors or {}
@@ -79,3 +80,7 @@ class FakeWorkspaceProbe:
     def gateway_routes(self, base_url):
         self._maybe("gateway_routes")
         return None if self.routes is None else list(self.routes)
+
+    def serving_endpoints(self):
+        self._maybe("serving_endpoints")
+        return list(self.endpoints)

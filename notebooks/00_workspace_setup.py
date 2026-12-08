@@ -10,7 +10,7 @@
 # MAGIC | 0a | Doctor | compares `config/workspace.yaml` with this workspace and reports the access you have and lack, what differs, and what to ask the admin for; writes `doctor-out/` (read-only) | always first; stops while something is MISSING |
 # MAGIC | 0b | Access check | lists every permission or feature the setup needs that is missing, with the exact request for the workspace admin (read-only) | always first; stops here when something is MISSING |
 # MAGIC | 1 | Platform | migrations (schemas, synthetic claims, MCP tool function, app config, Agent Registry), model catalog + rates, knowledge base, Vector Search index, end-to-end check | before the first deploy (Vector Search: 10-20 min the first time); **re-run before deploying a release with new migrations** (applies only the missing revisions, e.g. 0008) |
-# MAGIC | 2 | Genie | find or create the claims Genie space; writes the bundle variables file | before the first deploy |
+# MAGIC | 2 | Bundle variables | writes the bundle variables file from `config/workspace.yaml`; finds or creates the claims Genie space only when the `genie` widget is true | before the first deploy |
 # MAGIC | 3 | App grants | grants the app's service principal access (Unity Catalog, experiment; authoring from the app) | **after** the first bundle deploy |
 # MAGIC | 4 | Demo data | imports the seed pack shipped in the build (`seed/demo`): prompts with versions and review status, evaluation datasets with history, evaluation runs, release decisions, app settings | after step 3; the app is ready to use afterwards |
 # MAGIC
@@ -40,6 +40,7 @@ sys.path.insert(0, str(PROJECT / "src"))
 from databricks.sdk import WorkspaceClient
 
 from lighthouse_poc.cli import main as lighthouse
+from lighthouse_poc.notebook_support import notebook_profile
 from lighthouse_poc.platform.naming import dev_prefix
 
 w = WorkspaceClient()
@@ -49,13 +50,15 @@ dbutils.widgets.text("catalog", "workspace")                  # a catalog you ma
 dbutils.widgets.text("schema_prefix", dev_prefix(me))         # same default as the bundle's dev target
 dbutils.widgets.text("warehouse_id", "")                      # empty: first available SQL warehouse
 dbutils.widgets.text("app_name", "lighthouse-demo-dev")
-dbutils.widgets.dropdown("vector_search", "true", ["true", "false"])
+dbutils.widgets.dropdown("vector_search", "false", ["true", "false"])   # off in the client demo (docs/feature-flags.md)
+dbutils.widgets.dropdown("genie", "false", ["true", "false"])           # off in the client demo (docs/feature-flags.md)
 dbutils.widgets.dropdown("seed_demo_data", "true", ["true", "false"])
 
 CATALOG = dbutils.widgets.get("catalog").strip()
 PREFIX = dbutils.widgets.get("schema_prefix").strip()
 WAREHOUSE = dbutils.widgets.get("warehouse_id").strip()
 os.environ.setdefault("DATABRICKS_HOST", w.config.host)
+PROFILE = notebook_profile()                                  # databricks-serving: no gateway (ADR-027)
 COMMON = ["--catalog", CATALOG, "--prefix", PREFIX] + (["--warehouse", WAREHOUSE] if WAREHOUSE else [])
 print(f"project {PROJECT}\ncatalog {CATALOG} | prefix {PREFIX!r} | warehouse {WAREHOUSE or '(first available)'}")
 
@@ -64,7 +67,7 @@ print(f"project {PROJECT}\ncatalog {CATALOG} | prefix {PREFIX!r} | warehouse {WA
 # Step 0a: setup doctor (read-only). Compares config/workspace.yaml with this workspace and reports the access
 # you have and lack, the values to replace (file:line) and the requests for the workspace admin. The report
 # and suggested values are written to doctor-out/ (never committed or shipped). Re-run after every fix.
-doctor = ["--profile", "databricks", "platform", "doctor", *COMMON,
+doctor = ["--profile", PROFILE, "platform", "doctor", *COMMON,
           "--app-name", dbutils.widgets.get("app_name").strip(), "--prompt-schema", f"{PREFIX}lighthouse",
           "--out-dir", os.path.join(str(PROJECT), "doctor-out")]
 if lighthouse(doctor) != 0:
@@ -76,7 +79,7 @@ if lighthouse(doctor) != 0:
 
 # Step 0b: access check (read-only). MISSING lines come with the exact request for the workspace admin;
 # UNKNOWN lines are verified when their step runs. Re-run after the admin has granted access.
-access = ["--profile", "databricks", "platform", "access-check", *COMMON,
+access = ["--profile", PROFILE, "platform", "access-check", *COMMON,
           "--app-name", dbutils.widgets.get("app_name").strip(), "--prompt-schema", f"{PREFIX}lighthouse"]
 if lighthouse(access) != 0:
     raise RuntimeError("Access check: something the setup needs is MISSING. Send the 'Ask the workspace "
@@ -85,30 +88,36 @@ if lighthouse(access) != 0:
 # COMMAND ----------
 
 # Step 1: platform (migrations, model catalog, knowledge, vectors, verification)
-verify = ["--profile", "databricks", "platform", "verify", *COMMON]
+verify = ["--profile", PROFILE, "platform", "verify", *COMMON]
 if dbutils.widgets.get("vector_search") == "false":
     verify.append("--no-vectors")
 assert lighthouse(verify) == 0, "platform verify failed: see the report above"
-assert lighthouse(["--profile", "databricks", "platform", "models", "sync", *COMMON]) == 0
+assert lighthouse(["--profile", PROFILE, "platform", "models", "sync", *COMMON]) == 0
 
 # COMMAND ----------
 
-# Step 2: Genie space + bundle variables (read by `databricks bundle deploy -t dev`)
+# Step 2: bundle variables (read by `databricks bundle deploy -t dev`) from config/workspace.yaml, plus the
+# Genie space only when the genie widget is true. The file with every required field: docs/required-config.md
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.platform.connection import resolve_warehouse
-from lighthouse_poc.platform.genie import GenieSpaces
 from lighthouse_poc.platform.naming import PlatformNames
+from lighthouse_poc.platform.workspace_config import bundle_variables, load_workspace_config
 from lighthouse_poc.logging_config import configure_logging
 
 os.environ["LIGHTHOUSE_CATALOG"], os.environ["LIGHTHOUSE_PLATFORM_PREFIX"] = CATALOG, PREFIX
 warehouse_id = resolve_warehouse(w, WAREHOUSE or None)
-load_profile("databricks")                                    # validates the profile on this workspace
-space = GenieSpaces(w, configure_logging()).ensure(PlatformNames(CATALOG, PREFIX), warehouse_id, None)
-overrides = {"genie_space_id": space.space_id, "warehouse_id": warehouse_id, "catalog": CATALOG}
+load_profile(PROFILE)                                         # validates the profile on this workspace
+overrides = bundle_variables(load_workspace_config(), CATALOG, warehouse_id)
+if dbutils.widgets.get("genie") == "true":
+    from lighthouse_poc.platform.genie import GenieSpaces
+    space = GenieSpaces(w, configure_logging()).ensure(PlatformNames(CATALOG, PREFIX), warehouse_id, None)
+    overrides["genie_space_id"] = space.space_id
+    print(f"Genie space {space.title}: {space.space_id} ({'created' if space.created else 'existing'})")
+else:
+    print("genie = false: no Genie space (the agents feature is off)")
 target = PROJECT / ".databricks" / "bundle" / "dev" / "variable-overrides.json"
 target.parent.mkdir(parents=True, exist_ok=True)
 target.write_text(json.dumps(overrides, indent=2))
-print(f"Genie space {space.title}: {space.space_id} ({'created' if space.created else 'existing'})")
 print(f"wrote {target}:\n{json.dumps(overrides, indent=2)}")
 
 # COMMAND ----------
@@ -117,7 +126,7 @@ print(f"wrote {target}:\n{json.dumps(overrides, indent=2)}")
 app = w.apps.get(dbutils.widgets.get("app_name").strip())
 principal = app.service_principal_client_id
 print(f"app {app.name} runs as service principal {principal}")
-assert lighthouse(["--profile", "databricks", "platform", "app", "grants", *COMMON,
+assert lighthouse(["--profile", PROFILE, "platform", "app", "grants", *COMMON,
                    "--principal", principal, "--prompt-schema", f"{PREFIX}lighthouse", "--authoring"]) == 0
 
 # COMMAND ----------
@@ -125,7 +134,7 @@ assert lighthouse(["--profile", "databricks", "platform", "app", "grants", *COMM
 # Step 4: demo data from the seed pack in the build (seed/demo; synthetic only, people shown as
 # "lighthouse-seed"). Existing prompts, datasets, runs and rows are kept: re-running adds only what is missing.
 if dbutils.widgets.get("seed_demo_data") == "true":
-    seed = ["--profile", "databricks", "platform", "seed", "import", *COMMON, "--dir", str(PROJECT / "seed" / "demo"),
+    seed = ["--profile", PROFILE, "platform", "seed", "import", *COMMON, "--dir", str(PROJECT / "seed" / "demo"),
             "--app-name", dbutils.widgets.get("app_name").strip(), "--prompt-schema", f"{PREFIX}lighthouse"]
     assert lighthouse(seed) == 0, "seed import incomplete: see the FAIL lines above"
 else:
