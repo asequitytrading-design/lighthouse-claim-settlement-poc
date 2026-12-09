@@ -28,6 +28,23 @@ What disappears compared with the local stack: Docker, Kong (+ its Postgres and 
 local MLflow server, Ollama and the local `demo-pg`. They stay in the repository for local
 development but are never deployed (`databricks.yml` `sync.exclude`).
 
+## Shortcut: notebook 08 and the Genie script
+
+Two ways to do steps 2-7 below with less typing:
+
+- **[`notebooks/08_client_setup_standalone.py`](../notebooks/08_client_setup_standalone.py)**: one notebook with every
+  setting hard-coded in its `CONFIG` cell (no config file is read for workspace values). Run it with
+  `AFTER_DEPLOY = False` for the access pre-flight, model probe, schemas, migrations, model catalog,
+  experiment, pgvector extension and `variable-overrides.json` (steps 2-5 and the variables of step 6).
+  Deploy from a terminal (step 6; a notebook cannot run the CLI). Then run it again with
+  `AFTER_DEPLOY = True` for app grants, demo data and smoke checks (steps 7-8).
+- **[`genie-deploy-script.md`](genie-deploy-script.md)**: the same sequence written for Genie Code, with the
+  values to use, what a human must do first (serving endpoint names, the `/Workspace/Shared/...` folder,
+  catalog rights, the built `dist/`, the Lakebase `vector` extension) and the check after each step.
+
+Keep real workspace values only in your working copy: the repository holds placeholders, and
+`scripts/build_handover.py` fails on a workspace host.
+
 ## 0. What you need (ask the client admin for these first)
 
 | Need | Why | How to check |

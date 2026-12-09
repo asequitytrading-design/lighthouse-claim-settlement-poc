@@ -17,11 +17,11 @@ gateway:
 
 models:
   claims-small:
-    upstream_model: ${SERVING_SMALL_ENDPOINT:-databricks-gpt-oss-20b}
+    upstream_model: ${SERVING_SMALL_ENDPOINT:-databricks-claude-haiku-4-5}
   claims-medium:
-    upstream_model: ${SERVING_MEDIUM_ENDPOINT:-databricks-gpt-oss-120b}
+    upstream_model: ${SERVING_MEDIUM_ENDPOINT:-databricks-claude-haiku-4-5}
   claims-judge:
-    upstream_model: ${SERVING_JUDGE_ENDPOINT:-databricks-gpt-oss-120b}
+    upstream_model: ${SERVING_JUDGE_ENDPOINT:-databricks-claude-haiku-4-5}
   claims-alt-qwen-next:
     upstream_model: ${SERVING_ALT_QWEN_ENDPOINT:-databricks-gpt-oss-20b}
   claims-alt-llama:

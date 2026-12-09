@@ -55,13 +55,13 @@ variables:
     default: ""
   small_serving_endpoint:
     description: Serving endpoint for logical model claims-small (profile databricks-serving). Check Serving > endpoints.
-    default: databricks-gpt-oss-20b
+    default: databricks-claude-haiku-4-5
   medium_serving_endpoint:
     description: Serving endpoint for claims-medium, the default application model.
-    default: databricks-gpt-oss-120b
+    default: databricks-claude-haiku-4-5
   judge_serving_endpoint:
     description: Serving endpoint for the LLM judge claims-judge.
-    default: databricks-gpt-oss-120b
+    default: databricks-claude-haiku-4-5
   genie_space_id:
     description: Only when the `agents` feature and Genie are enabled (docs/feature-flags.md). Not used by the demo scope.
     default: ""

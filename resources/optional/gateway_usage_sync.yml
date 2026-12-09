@@ -1,0 +1,46 @@
+# OPTIONAL, not deployed by default (ADR-027): the hourly copy of Unity Gateway usage into
+# <prefix>ai_observability.gateway_usage. Only useful when models are called through Unity Gateway
+# (profile `databricks`, usage_source databricks_system_table). The client demo calls serving endpoints
+# directly, so the job is off. To enable: add `- resources/optional/gateway_usage_sync.yml` under
+# `include:` in databricks.yml, set the profile variable to `databricks` and redeploy
+# (docs/feature-flags.md, "AI Gateway").
+resources:
+  jobs:
+    # Keeps <prefix>ai_observability.gateway_usage (the local copy of system.ai_gateway.usage
+    # that the usage/cost views and the dashboard read, revision 0004) up to date. In the dev
+    # target, development mode pauses the schedule: unpause it in the Jobs UI, or run the sync
+    # from notebook 04 / `lighthouse platform usage sync`.
+    lighthouse_platform_usage_sync:
+      name: lighthouse-platform-usage-sync-${bundle.target}
+      description: Copies new Unity Gateway usage rows (with Lighthouse request tags) into ai_observability.gateway_usage.
+      max_concurrent_runs: 1
+      timeout_seconds: 900
+      schedule:
+        quartz_cron_expression: "0 5 * * * ?"     # hourly, 5 minutes past
+        timezone_id: UTC
+      tags:
+        project: lighthouse-poc
+        data: synthetic
+      environments:
+        - environment_key: platform
+          spec:
+            environment_version: "5"
+            dependencies:
+              - pyyaml>=6
+              - openai>=1.0
+              - databricks-sqlalchemy>=2.0.8,<3
+      tasks:
+        - task_key: usage_sync
+          environment_key: platform
+          spark_python_task:
+            python_file: ../../scripts/lighthouse.py
+            parameters:
+              - --profile
+              - databricks
+              - platform
+              - usage
+              - sync
+              - --env
+              - LIGHTHOUSE_CATALOG=${var.catalog}
+              - --prefix
+              - ${var.platform_prefix}

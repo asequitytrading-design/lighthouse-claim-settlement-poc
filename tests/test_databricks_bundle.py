@@ -93,10 +93,11 @@ def test_apply_env_overrides_sets_values_and_returns_names_only():
             apply_env_overrides(bad, {})
 
 
-def test_empty_override_counts_as_unset_for_profiles():
+def test_empty_override_counts_as_unset_for_profiles(tmp_path):
     env = {"UNITY_GATEWAY_MEDIUM_MODEL": "", "DATABRICKS_HOST": "https://h"}
     with pytest.raises(ConfigurationError, match="UNITY_GATEWAY_MEDIUM_MODEL"):
-        load_profile("databricks", env=env).model("claims-medium").request_model()
+        # no workspace file: the test must not depend on the values filled into config/workspace.yaml
+        load_profile("databricks", env=env, workspace_file=tmp_path / "absent.yaml").model("claims-medium").request_model()
 
 
 # ---------------------------------------------------------------- registry idempotency
