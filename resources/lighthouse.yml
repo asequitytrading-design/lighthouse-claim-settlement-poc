@@ -45,6 +45,8 @@ resources:
           - {name: LIGHTHOUSE_SQLITE_PATH, value: /tmp/lighthouse/sessions.db}
           # Genie is off in the demo scope; to enable it add LIGHTHOUSE_GENIE_SPACE_ID (docs/feature-flags.md)
           - {name: DATABRICKS_WAREHOUSE_ID, value_from: sql-warehouse}
+          # MLflow GenAI evaluation writes traces/results through a SQL warehouse ("sql_warehouse_id is required")
+          - {name: MLFLOW_TRACING_SQL_WAREHOUSE_ID, value_from: sql-warehouse}
           - {name: MLFLOW_DISABLE_AGENT_HINT, value: "1"}
       resources:
         - name: sql-warehouse

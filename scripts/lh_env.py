@@ -278,6 +278,8 @@ command: ["python", "apps/lighthouse_demo/serve.py"]
 env:
 {lines}  - name: DATABRICKS_WAREHOUSE_ID
     valueFrom: sql-warehouse
+  - name: MLFLOW_TRACING_SQL_WAREHOUSE_ID
+    valueFrom: sql-warehouse
 """
 
 
@@ -379,6 +381,7 @@ def render_dotenv(d: dict) -> str:
         ("LIGHTHOUSE_LAKEBASE_INSTANCE", lb["project"]),
         ("LIGHTHOUSE_SQLITE_PATH", "/tmp/lighthouse/sessions.db"),
         ("DATABRICKS_WAREHOUSE_ID", w["warehouse_id"]),
+        ("MLFLOW_TRACING_SQL_WAREHOUSE_ID", w["warehouse_id"]),
         ("LIGHTHOUSE_GATEWAY_USAGE_SOURCE", p["gateway_usage_source"]),
         ("MLFLOW_DISABLE_AGENT_HINT", "1"),
     ]
