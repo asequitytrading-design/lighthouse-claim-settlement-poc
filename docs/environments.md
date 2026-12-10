@@ -20,7 +20,8 @@ python scripts/lh_env.py --env local check    # validate a file (missing keys, <
 python scripts/lh_env.py --env local render   # generate the files for it
 ```
 
-`render` for a `databricks_app` environment writes `config/workspace.yaml`,
+`render` for a `databricks_app` environment writes `app.yaml` (read by the **Deploy** button in the Databricks Apps UI),
+`config/workspace.yaml`,
 `.databricks/bundle/<target>/variable-overrides.json`, `resources/generated/lakebase.yml` and the settings
 block of notebook 08. For a `docker` environment it writes **only** gitignored files (`.env`,
 `.lighthouse/workspace.<env>.yaml`), so working on `local` never changes what you ship to the client.

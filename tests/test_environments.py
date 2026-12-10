@@ -1,6 +1,7 @@
 """config/environments/<env>.yaml -> generated files (scripts/lh_env.py)."""
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -98,3 +99,24 @@ def test_no_workspace_host_in_the_environment_files_and_it_comes_from_the_shell(
     assert lh_env.load_env("dev")["workspace"]["host"] == "https://example.cloud.databricks.com"
     monkeypatch.delenv("DATABRICKS_HOST")
     assert lh_env.load_env("dev")["workspace"]["host"] == lh_env.HOST_PLACEHOLDER
+
+
+def test_app_yaml_has_the_same_environment_as_the_bundle_app(monkeypatch):
+    """The UI Deploy button (app.yaml) and `bundle deploy` (resources/lighthouse.yml) must run the same app."""
+    monkeypatch.delenv("DATABRICKS_HOST", raising=False)
+    dev = lh_env.load_env("dev")
+    variables = lh_env.bundle_variables(dev)
+    bundle_app = yaml.safe_load((ROOT / "resources" / "lighthouse.yml").read_text())["resources"]["apps"]["lighthouse_demo"]
+    app_yaml = yaml.safe_load((ROOT / "app.yaml").read_text())
+    assert app_yaml["command"] == bundle_app["config"]["command"]
+    resolved = {}
+    for item in bundle_app["config"]["env"]:
+        if "value_from" in item:
+            resolved[item["name"]] = ("from", item["value_from"])
+            continue
+        value = str(item["value"])
+        value = re.sub(r"\$\{var\.(\w+)\}", lambda m: variables[m.group(1)], value)
+        value = value.replace("${bundle.target}", dev["workspace"]["bundle_target"])
+        resolved[item["name"]] = value
+    actual = {i["name"]: ("from", i["valueFrom"]) if "valueFrom" in i else i["value"] for i in app_yaml["env"]}
+    assert actual == resolved
