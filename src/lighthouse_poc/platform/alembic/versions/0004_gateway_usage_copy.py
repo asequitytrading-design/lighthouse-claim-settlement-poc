@@ -18,9 +18,14 @@ explorer, verify, notebook); existing rows are backfilled from their use case.
 Downgrade restores the views on the system table (0001/0003 definitions) and drops the copy.
 """
 import importlib.util
+import os
 from pathlib import Path
 
 from lighthouse_poc.platform.migrations import column_exists, per_dialect, run_sql
+
+# Same switch as revision 0001 (config/environments/<env>.yaml platform.gateway_usage_source).
+GATEWAY_USAGE_FROM_SYSTEM_TABLE = (
+    os.environ.get("LIGHTHOUSE_GATEWAY_USAGE_SOURCE", "none").strip().lower() == "system_table")
 
 revision = "0004_gateway_usage_copy"
 down_revision = "0003_model_cost"
@@ -82,7 +87,9 @@ def upgrade() -> None:
         ) CLUSTER BY (event_time)
         COMMENT 'Incremental copy of system.ai_gateway.usage with Lighthouse request tags as columns'
         {DELTA}""",
-        per_dialect(databricks=GATEWAY_COPY_MERGE,       # data migration: initial backfill
+        # Initial backfill from system.ai_gateway.usage only where that table is the usage source
+        # (LIGHTHOUSE_GATEWAY_USAGE_SOURCE=system_table); otherwise nothing to copy.
+        per_dialect(databricks=GATEWAY_COPY_MERGE if GATEWAY_USAGE_FROM_SYSTEM_TABLE else None,
                     postgres=None, reason="no gateway system table: the UsageSource port fills "
                                           "gateway_usage (platform.usage_source)"),
         """CREATE OR REPLACE VIEW {obs}.v_gateway_usage

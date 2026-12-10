@@ -1,0 +1,40 @@
+# LOCAL = my laptop. The app runs in Docker (docker compose up lighthouse-app) and talks to the personal
+# Databricks FREE EDITION workspace below. Same structure and switches as dev (profile databricks-serving,
+# no Kong, no Unity Gateway); only the workspace values and the model endpoints differ.
+# Credentials: DATABRICKS_TOKEN only in the gitignored .env (or exported in the shell), never in this file.
+env: local
+description: Laptop, Docker, personal Databricks Free Edition workspace
+runtime: docker                    # databricks_app | docker  (docker: render also writes .env)
+
+workspace:
+  host: <workspace-host>           # NOT stored in git: set DATABRICKS_HOST (https://<workspace>) when you render/deploy
+  bundle_target: dev
+  app_name: lighthouse-demo-local
+  catalog: workspace               # Free Edition default catalog
+  warehouse_id: 383a8a9fa8cb57aa   # Serverless Starter Warehouse
+  platform_prefix: local_
+  prompt_schema: lighthouse
+  app_prompt_schema: local_lighthouse
+  experiment: /Workspace/Shared/lighthouse-claim-settlement-poc-local
+
+lakebase:
+  project: lighthouse-demo         # not used on Free Edition (session_store sqlite)
+  branch: production
+  database: databricks_postgres
+  host: ""
+  session_store: sqlite            # sessions on the container disk; Free Edition has no Lakebase
+  bind_as_app_resource: false
+
+models:                            # serving endpoints that exist on Free Edition (probed 2026-12-10)
+  small: databricks-gpt-oss-20b
+  medium: databricks-qwen35-122b-a10b
+  judge: databricks-gpt-oss-120b   # different family from medium (ADR-003)
+  embed: databricks-qwen3-embedding-0-6b
+
+features: ""
+
+platform:
+  profile: databricks-serving
+  gateway_usage_source: none
+  embeddings: skipped
+  after_deploy: false

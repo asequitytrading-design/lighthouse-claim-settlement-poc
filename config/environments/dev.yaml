@@ -1,0 +1,39 @@
+# DEV = the client's Azure Virtual Desktop workspace (enterprise Databricks, Databricks App, no Docker).
+# These are the values that run today. Switch with: LIGHTHOUSE_ENV=dev (or `python scripts/lh_env.py use dev`).
+# Literal values only. Never put a token or secret here (the CLI profile / .env holds credentials).
+env: dev
+description: Client AVD workspace (enterprise), Databricks App
+runtime: databricks_app            # databricks_app | docker
+
+workspace:
+  host: <workspace-host>           # NOT stored in git: set DATABRICKS_HOST (https://<workspace>) when you render/deploy
+  bundle_target: dev               # `databricks bundle ... -t <target>`; the app is lighthouse-demo-<target>
+  app_name: lighthouse-demo-dev
+  catalog: unmairis_oscar          # an EXISTING catalog where the deploying identity may CREATE SCHEMA
+  warehouse_id: a82f744fcda4e8eb   # SQL Warehouses > your warehouse > Connection details
+  platform_prefix: sp_dev_         # prefix of the ai_* schemas, ends with "_" (or "" for shared)
+  prompt_schema: lighthouse_prompts          # schema the bundle creates (bundle variable `schema`)
+  app_prompt_schema: sp_dev_lighthouse_prompts   # schema the DEPLOYED app reads (`databricks bundle summary -t dev`)
+  experiment: /Workspace/Shared/poc_app_demo/lighthouse-claim-settlement-poc-dev   # MLflow experiment the app logs to
+
+lakebase:
+  project: lakehousepoc            # Lakebase project / instance name
+  branch: production               # autoscaling Lakebase only
+  database: lakehouse_poc_db
+  host: ""                         # optional PGHOST; when set, notebook 08 creates the vector extension
+  session_store: lakebase          # lakebase | sqlite
+  bind_as_app_resource: false      # false: autoscaling project (the `database` app resource type returns 404)
+
+models:                            # SERVING ENDPOINT NAMES (Serving > endpoints), no gateway (ADR-027)
+  small: databricks-claude-haiku-4-5
+  medium: databricks-claude-haiku-4-5
+  judge: databricks-claude-haiku-4-5
+  embed: <endpoint-for-embed-default>    # only with the vector_search feature (switched off)
+
+features: ""                       # extra switches on top of config/features.yaml, e.g. "+agents"
+
+platform:
+  profile: databricks-serving
+  gateway_usage_source: none       # none = empty v_gateway_usage (no USE SCHEMA on system.ai_gateway) | system_table
+  embeddings: skipped              # skipped: no EXECUTE on system.ai.gte_large_en_v1_5; notebook 08 accepts steps 5/6 failing
+  after_deploy: true               # notebook 08 AFTER_DEPLOY (run cells 11-12 after `bundle deploy`)

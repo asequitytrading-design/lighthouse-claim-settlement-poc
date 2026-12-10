@@ -8,6 +8,7 @@ else. The shipped file holds placeholders (``<name>``); the developer replaces t
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,10 @@ import yaml
 
 from ..exceptions import ConfigurationError
 
-WORKSPACE_FILE = Path(__file__).resolve().parents[3] / "config" / "workspace.yaml"
+# LIGHTHOUSE_WORKSPACE_FILE points at another file (scripts/lh_env.py writes one per docker environment,
+# so switching to `local` never rewrites the tracked config/workspace.yaml of the client environment).
+WORKSPACE_FILE = Path(os.environ.get("LIGHTHOUSE_WORKSPACE_FILE")
+                      or Path(__file__).resolve().parents[3] / "config" / "workspace.yaml")
 
 # (dotted path in the YAML file, attribute name on WorkspaceConfig)
 _SCALAR_KEYS = (

@@ -32,3 +32,7 @@ CLAUDE.local.md
 
 # setup doctor output (reports hold workspace values; never commit)
 doctor-out/
+
+# Databricks CLI bundle state, generated per environment by scripts/lh_env.py
+.databricks/
+dist-release/

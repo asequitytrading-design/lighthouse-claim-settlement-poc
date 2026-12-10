@@ -1,0 +1,15 @@
+# The Lighthouse app for the `local` environment: same entry point as the Databricks App, talking to the
+# Databricks workspace named in .env. No Kong, Ollama or MLflow container is needed (docs/environments.md).
+#   python scripts/lh_env.py --env local render        # writes .env and .lighthouse/workspace.local.yaml
+#   docker compose -f docker-compose.local.yml up --build        # http://localhost:8787
+services:
+  lighthouse-app:
+    build: .
+    env_file: .env
+    environment:
+      DATABRICKS_APP_PORT: "8000"
+    volumes:
+      - ./.lighthouse:/app/.lighthouse:ro
+    ports:
+      - "127.0.0.1:8787:8000"
+    restart: unless-stopped

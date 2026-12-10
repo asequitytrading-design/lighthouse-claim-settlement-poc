@@ -28,16 +28,18 @@ resources:
         env:
           - {name: LIGHTHOUSE_PROFILE, value: "${var.profile}"}
           - {name: LIGHTHOUSE_FEATURES, value: "${var.features}"}
-          - {name: LIGHTHOUSE_EXPERIMENT, value: "${resources.experiments.lighthouse_eval_uc.name}"}
+          # Per-environment values (config/environments/<env>.yaml -> variable-overrides.json)
+          - {name: LIGHTHOUSE_EXPERIMENT, value: "${var.app_experiment}"}
           - {name: SERVING_SMALL_ENDPOINT, value: "${var.small_serving_endpoint}"}
           - {name: SERVING_MEDIUM_ENDPOINT, value: "${var.medium_serving_endpoint}"}
           - {name: SERVING_JUDGE_ENDPOINT, value: "${var.judge_serving_endpoint}"}
           - {name: LIGHTHOUSE_CATALOG, value: "${var.catalog}"}
-          - {name: LIGHTHOUSE_SCHEMA, value: "${resources.schemas.lighthouse.name}"}
+          - {name: LIGHTHOUSE_SCHEMA, value: "${var.app_prompt_schema}"}
           - {name: LIGHTHOUSE_PLATFORM_PREFIX, value: "${var.platform_prefix}"}
           - {name: LIGHTHOUSE_ENVIRONMENT, value: "${bundle.target}"}
           - {name: LIGHTHOUSE_APP_USE_CASE, value: claims_copilot}
           - {name: LIGHTHOUSE_APP_NAME, value: "lighthouse-demo-${bundle.target}"}
+          - {name: LIGHTHOUSE_GATEWAY_USAGE_SOURCE, value: "${var.gateway_usage_source}"}
           - {name: LIGHTHOUSE_SESSION_STORE, value: "${var.session_store}"}
           - {name: LIGHTHOUSE_LAKEBASE_INSTANCE, value: "${var.lakebase_instance}"}
           - {name: LIGHTHOUSE_SQLITE_PATH, value: /tmp/lighthouse/sessions.db}
@@ -55,10 +57,8 @@ resources:
         - name: serving-judge
           serving_endpoint: {name: "${var.judge_serving_endpoint}", permission: CAN_QUERY}
         # Genie is off in the demo scope; to enable it add a genie_space resource (docs/feature-flags.md)
-        # Lakebase (sessions + pgvector cache); sets PGHOST, PGDATABASE, PGUSER, PGPORT for the app
-        - name: lakebase
-          database: {instance_name: "${var.lakebase_instance}", database_name: "${var.lakebase_database}",
-                     permission: CAN_CONNECT_AND_CREATE}
+        # Lakebase app resource (sets PGHOST, PGDATABASE, PGUSER, PGPORT): merged in from
+        # resources/generated/lakebase.yml, which scripts/lh_env.py writes per environment.
 
   jobs:
     lighthouse_prompt_eval:

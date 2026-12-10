@@ -12,6 +12,7 @@ bundle:
 
 include:
   - resources/*.yml
+  - resources/generated/*.yml     # written by scripts/lh_env.py for the active environment
   # optional resources stay out of the deploy until enabled (docs/feature-flags.md):
   #   - resources/optional/gateway_usage_sync.yml     # Unity Gateway usage copy (profile `databricks`)
 
@@ -62,6 +63,15 @@ variables:
   judge_serving_endpoint:
     description: Serving endpoint for the LLM judge claims-judge.
     default: databricks-claude-haiku-4-5
+  app_experiment:
+    description: MLflow experiment path the app logs to (config/environments/<env>.yaml workspace.experiment).
+    default: /Workspace/Shared/lighthouse-claim-settlement-poc
+  app_prompt_schema:
+    description: Schema the DEPLOYED app reads prompts from (`databricks bundle summary -t <target>`).
+    default: lighthouse
+  gateway_usage_source:
+    description: none = empty v_gateway_usage view | system_table = system.ai_gateway.usage (migrations 0001/0004).
+    default: none
   genie_space_id:
     description: Only when the `agents` feature and Genie are enabled (docs/feature-flags.md). Not used by the demo scope.
     default: ""

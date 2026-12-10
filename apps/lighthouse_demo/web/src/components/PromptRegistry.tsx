@@ -23,7 +23,8 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [filter, setFilter] = useState("");
-  useEffect(() => { api.prompts().then(setPrompts).catch((e) => { setPrompts([]); setError(e); }); }, []);
+  // A prompt the app cannot read comes back as {name, short_name, error} without version lists: default them.
+  useEffect(() => { api.prompts().then((ps) => setPrompts(ps.map((p) => ({ ...p, approved_versions: p.approved_versions ?? [], pending_versions: p.pending_versions ?? [] })))).catch((e) => { setPrompts([]); setError(e); }); }, []);
   const shown = (prompts ?? []).filter((p) => !filter || p.name.toLowerCase().includes(filter.toLowerCase()));
   const page = usePagination(shown, [filter]);
   const approved = (prompts ?? []).flatMap((p) => p.approved_versions.map((v) => ({ p, v })));
@@ -51,7 +52,7 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
             {prompts == null && <tr><td colSpan={6} className="px-4 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading registry…</td></tr>}
             {page.visible.map((p) => (
               <tr key={p.name} onClick={() => onOpen(p.name)} className="border-t border-line cursor-pointer hover:bg-sunken">
-                <td className="px-4 py-2.5"><div className="font-medium text-accent">{p.short_name}</div><div className="text-xs text-muted">{p.name}</div></td>
+                <td className="px-4 py-2.5"><div className="font-medium text-accent">{p.short_name}</div><div className="text-xs text-muted">{p.name}</div>{p.error && <div className="text-xs text-bad mt-0.5">{p.error}</div>}</td>
                 <td className="px-4 py-2.5">{p.latest_version ? `v${p.latest_version}` : "–"}</td>
                 <td className="px-4 py-2.5">{p.published_version ? <Badge tone="accent">v{p.published_version}</Badge> : <span className="text-muted text-xs">not published</span>}</td>
                 <td className="px-4 py-2.5"><div className="flex gap-1 flex-wrap">{p.approved_versions.length ? p.approved_versions.map((v) => <Badge key={v} tone="ok">v{v}</Badge>) : <span className="text-muted text-xs">none</span>}</div></td>

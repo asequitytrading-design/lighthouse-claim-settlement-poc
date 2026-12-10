@@ -595,7 +595,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             if path.startswith("api/"):
                 raise HTTPException(404)
             candidate = dist / path
-            return FileResponse(candidate if path and candidate.is_file() else dist / "index.html")
+            if path and candidate.is_file() and candidate.name != "index.html":
+                return FileResponse(candidate)
+            # index.html names the hashed bundles: revalidate it so a redeploy is picked up without a hard refresh
+            return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
     else:
         log.info("web_ui_not_built", extra={"web_dist": str(dist)})
     return app

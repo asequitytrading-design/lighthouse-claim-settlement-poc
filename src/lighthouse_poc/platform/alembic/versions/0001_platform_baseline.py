@@ -10,6 +10,37 @@ Delta Sync vector index needs it on document_chunk). Liquid clustering on the co
 dashboards filter by. Synthetic data only: no real policyholder data, no full claim narratives.
 """
 from lighthouse_poc.platform.migrations import per_dialect, run_sql
+import os
+
+# Gateway usage source of this environment (see the view below and revision 0004).
+GATEWAY_USAGE_FROM_SYSTEM_TABLE = (
+    os.environ.get("LIGHTHOUSE_GATEWAY_USAGE_SOURCE", "none").strip().lower() == "system_table")
+
+V_GATEWAY_USAGE_SYSTEM_TABLE = """CREATE OR REPLACE VIEW {obs}.v_gateway_usage
+        COMMENT 'system.ai_gateway.usage with Lighthouse request tags as columns' AS
+        SELECT request_id AS gateway_request_id, event_time, CAST(event_time AS DATE) AS event_date,
+               request_tags['lh_event_id'] AS event_id,
+               request_tags['lh_use_case'] AS use_case_id,
+               request_tags['lh_purpose'] AS purpose,
+               request_tags['lh_environment'] AS environment,
+               coalesce(service_name, destination_name) AS model_service, destination_model,
+               api_type, requester, status_code, latency_ms, time_to_first_byte_ms,
+               input_tokens, output_tokens, total_tokens
+        FROM system.ai_gateway.usage"""
+
+V_GATEWAY_USAGE_EMPTY = """CREATE OR REPLACE VIEW {obs}.v_gateway_usage
+        COMMENT 'Gateway requests: AI Gateway not used here (empty, same columns as on system.ai_gateway.usage)' AS
+        SELECT CAST(NULL AS STRING) AS gateway_request_id, CAST(NULL AS TIMESTAMP) AS event_time,
+               CAST(NULL AS DATE) AS event_date, CAST(NULL AS STRING) AS event_id,
+               CAST(NULL AS STRING) AS use_case_id, CAST(NULL AS STRING) AS purpose,
+               CAST(NULL AS STRING) AS environment, CAST(NULL AS STRING) AS model_service,
+               CAST(NULL AS STRING) AS destination_model, CAST(NULL AS STRING) AS api_type,
+               CAST(NULL AS STRING) AS requester, CAST(NULL AS INT) AS status_code,
+               CAST(NULL AS BIGINT) AS latency_ms, CAST(NULL AS BIGINT) AS time_to_first_byte_ms,
+               CAST(NULL AS BIGINT) AS input_tokens, CAST(NULL AS BIGINT) AS output_tokens,
+               CAST(NULL AS BIGINT) AS total_tokens
+        WHERE FALSE"""
+
 
 revision = "0001_platform_baseline"
 down_revision = None
@@ -147,17 +178,11 @@ def upgrade() -> None:
                embedding_dimensions, verified_on, notes, valid_from
         FROM {mkt}.model_catalog WHERE is_current""",
         per_dialect(
-            databricks="""CREATE OR REPLACE VIEW {obs}.v_gateway_usage
-        COMMENT 'system.ai_gateway.usage with Lighthouse request tags as columns' AS
-        SELECT request_id AS gateway_request_id, event_time, CAST(event_time AS DATE) AS event_date,
-               request_tags['lh_event_id'] AS event_id,
-               request_tags['lh_use_case'] AS use_case_id,
-               request_tags['lh_purpose'] AS purpose,
-               request_tags['lh_environment'] AS environment,
-               coalesce(service_name, destination_name) AS model_service, destination_model,
-               api_type, requester, status_code, latency_ms, time_to_first_byte_ms,
-               input_tokens, output_tokens, total_tokens
-        FROM system.ai_gateway.usage""",
+            # Which view this environment gets is decided by LIGHTHOUSE_GATEWAY_USAGE_SOURCE
+            # (config/environments/<env>.yaml platform.gateway_usage_source):
+            #   none (default)  = empty view, same columns (no USE SCHEMA on system.ai_gateway)
+            #   system_table    = view on system.ai_gateway.usage (Unity Gateway workspaces)
+            databricks=V_GATEWAY_USAGE_SYSTEM_TABLE if GATEWAY_USAGE_FROM_SYSTEM_TABLE else V_GATEWAY_USAGE_EMPTY,
             # no gateway system table: same columns, no rows (UsageSource fills gateway_usage, 0004)
             postgres=[V_GATEWAY_USAGE_EMPTY_PG,
                       "COMMENT ON VIEW {obs}.v_gateway_usage IS 'Gateway requests: no gateway system "

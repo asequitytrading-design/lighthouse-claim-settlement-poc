@@ -248,7 +248,13 @@ def test_app_has_no_gateway_or_genie_dependency_and_may_query_its_endpoints():
     endpoints = {n for n in APP_RESOURCES if n.startswith("serving-")}
     assert endpoints == {"serving-small", "serving-medium", "serving-judge"}
     assert all(APP_RESOURCES[n]["serving_endpoint"]["permission"] == "CAN_QUERY" for n in endpoints)
-    assert {"sql-warehouse", "lakebase"} <= set(APP_RESOURCES)
+    assert "sql-warehouse" in APP_RESOURCES
+    # the Lakebase binding is per environment: resources/generated/lakebase.yml (scripts/lh_env.py)
+    generated = yaml.safe_load((ROOT / "resources" / "generated" / "lakebase.yml").read_text())
+    bound = generated["resources"].get("apps", {}).get("lighthouse_demo", {}).get("resources", [])
+    assert generated["resources"] == {} or [r["name"] for r in bound] == ["lakebase"]
+    assert "${var.app_experiment}" in APP_ENV["LIGHTHOUSE_EXPERIMENT"]
+    assert "${var.app_prompt_schema}" in APP_ENV["LIGHTHOUSE_SCHEMA"]
 
 
 def test_gateway_usage_sync_job_is_optional_and_not_deployed_by_default():
