@@ -80,7 +80,7 @@ databricks apps logs lighthouse-demo-dev --profile <profile>
 The app must reach `RUNNING`. Open the app URL: the Lighthouse page must load (not a blank page and not 404).
 Open `<app url>/api/health`: expect JSON with `"profile":"databricks-serving"` and `"workspace_auth":"ok"`.
 Grant the app's service principal what the platform needs if the health or prompts page reports missing
-access: `python -m lighthouse_poc.cli --profile databricks-serving platform app grants --help` shows the
+access: `PYTHONPATH=src python -m lighthouse_poc.cli --profile databricks-serving platform app grants --help` shows the
 options (the notebook's last cells do this when `AFTER_DEPLOY` is true).
 
 **Step 8. Report.** Reply with: the output of `lh_env.py check`, the files `render` wrote, whether `dist/assets`
