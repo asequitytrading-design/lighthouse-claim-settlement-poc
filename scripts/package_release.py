@@ -48,6 +48,15 @@ def main() -> int:
         print("ERROR: generated files differ from the environment; run `python scripts/lh_env.py "
               f"--env {args.env} render`:\n  " + "\n  ".join(str(p.relative_to(ROOT)) for p in stale), file=sys.stderr)
         return 1
+    dist = ROOT / "apps" / "lighthouse_demo" / "web" / "dist"
+    index = dist / "index.html"
+    assets = sorted((dist / "assets").glob("*")) if (dist / "assets").is_dir() else []
+    missing = [a for a in __import__("re").findall(r'(?:src|href)="/(assets/[^"]+)"', index.read_text() if index.is_file() else "")
+               if not (dist / a).is_file()]
+    if not index.is_file() or not assets or missing:
+        print("ERROR: the UI build is missing or incomplete (apps/lighthouse_demo/web/dist). Without it the app "
+              "starts API-only. Run: cd apps/lighthouse_demo/web && npm ci && npm run build", file=sys.stderr)
+        return 1
     sha = git("rev-parse", "--short", "HEAD")
     dirty = bool(git("status", "--porcelain", "--untracked-files=no"))
     files = [f for f in git("ls-files", "-co", "--exclude-standard").splitlines()
@@ -58,13 +67,12 @@ def main() -> int:
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
         for f in files:
             zf.write(ROOT / f, f)
-        dist = ROOT / "apps" / "lighthouse_demo" / "web" / "dist"
-        for p in sorted(dist.rglob("*")) if dist.is_dir() else []:
+        for p in sorted(dist.rglob("*")):
             if p.is_file():
                 zf.write(p, p.relative_to(ROOT).as_posix())
         zf.writestr("RELEASE.txt", f"environment: {args.env}\ncommit: {sha}{' (uncommitted changes)' if dirty else ''}\n"
                                    f"built: {datetime.now(timezone.utc).isoformat(timespec='seconds')}\n")
-    print(f"{target} ({len(files)} files; UI {'included' if dist.is_dir() else 'NOT built: run npm run build in apps/lighthouse_demo/web'})")
+    print(f"{target} ({len(files)} files; UI included: {len(assets)} asset files)")
     return 0
 
 
