@@ -1,7 +1,9 @@
 # Feature flags: what is switched off, and how to switch it back on
 
-The client demo shows **prompt registry, evaluations, observability, Lakebase and scorers**. All
-other parts are switched off, **not deleted**. This guide says, for each, what it covers, how to
+`config/features.yaml` is the one place that shows or hides a tab (one line per tab, `true`/`false`, with the
+tab's name in the comment). It ships with **every tab on**; the original client-demo scope (prompt registry,
+evaluations, observability, Lakebase and scorers) is what you get with `agents`, `models`, `gateway`, `doctor`,
+`cli_guide` and `roadmap` set to `false`. A switched-off part is **not deleted**. This guide says, for each, what it covers, how to
 enable it in the UI and in the backend, what it needs, and how to test it. Decision: ADR-027.
 
 ## How switches work
@@ -41,12 +43,12 @@ Check the result: `GET /api/health` → `features` (and the left panel). An unkn
 | `scorers` | on | Scorer library (preview), judges toggle | none | judge endpoint or `databricks-managed-judge` |
 | `observability` | on | Observability: Overview, Model drill-down, Traces | `/api/dashboard`, `/api/usage`, `/api/traces` | warehouse, `ai_observability` views |
 | `lakebase` | on | Observability → Lakebase tab; Home → Platform | none (status in `/api/health`) | Lakebase instance, `vector` extension |
-| `agents` | **off** | Agents, Claims Copilot chat | `/api/chat`, `/api/sessions`, `/api/cache`, `/api/agents` | see "Agents" below |
-| `models` | **off** | Models, model upgrade | `/api/platform/models` | model catalog synced |
-| `gateway` | **off** | AI Gateway | `/api/platform/gateway` | see "AI Gateway" below |
-| `doctor` | **off** | Doctor | `/api/platform/doctor` | `config/workspace.yaml` filled |
-| `cli_guide` | **off** | Developer guide | `/api/cli` | none |
-| `roadmap` | **off** | Access & roles, Environments ("soon" previews) | none | none |
+| `agents` | on | Agents, Claims Copilot chat | `/api/chat`, `/api/sessions`, `/api/cache`, `/api/agents` | see "Agents" below |
+| `models` | on | Models, model upgrade | `/api/platform/models` | model catalog synced |
+| `gateway` | on | AI Gateway | `/api/platform/gateway` | see "AI Gateway" below |
+| `doctor` | on | Doctor | `/api/platform/doctor` | `config/workspace.yaml` filled |
+| `cli_guide` | on | Developer guide | `/api/cli` | none |
+| `roadmap` | on | Access & roles, Environments ("soon" previews) | none | none |
 
 `/api/health`, `/api/models` (Playground model list) and `/api/warmup` are always on; warm-up skips
 the copilot steps while `agents` is off.

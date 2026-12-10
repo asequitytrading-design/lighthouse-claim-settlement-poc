@@ -29,7 +29,7 @@ models:
   judge: <serving-endpoint>
   embed: <endpoint-for-embed-default>
 
-features: ""
+features: ""                       # keep EMPTY: tabs are switched in config/features.yaml
 
 platform:
   profile: databricks-serving

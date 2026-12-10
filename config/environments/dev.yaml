@@ -30,7 +30,7 @@ models:                            # SERVING ENDPOINT NAMES (Serving > endpoints
   judge: databricks-claude-haiku-4-5
   embed: <endpoint-for-embed-default>    # only with the vector_search feature (switched off)
 
-features: ""                       # extra switches on top of config/features.yaml, e.g. "+agents"
+features: ""                       # keep EMPTY: tabs are switched in config/features.yaml (a value here overrides that file)
 
 platform:
   profile: databricks-serving

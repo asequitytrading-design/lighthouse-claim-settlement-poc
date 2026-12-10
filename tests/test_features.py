@@ -18,15 +18,16 @@ from lighthouse_poc.sessions.status import lakebase_status, requested_mode
 from lighthouse_poc.sessions.store import SqliteSessionStore
 
 LOG = logging.getLogger("test")
+# the client-demo scope, stated explicitly: config/features.yaml ships with every tab on
+DEMO_SCOPE = {"LIGHTHOUSE_FEATURES": "-agents,-models,-gateway,-doctor,-cli_guide,-roadmap"}
 HOST = {"DATABRICKS_HOST": "https://h.cloud.databricks.com"}
 
 
-def test_shipped_defaults_keep_the_demo_scope_on_and_the_rest_off():
+def test_shipped_file_lists_every_feature_and_has_every_tab_on():
+    """config/features.yaml is the one place that hides a tab: it names every feature, all active by default."""
     state = load_features({}).as_dict()
-    on = {k for k, v in state.items() if v}
-    assert on == {"home", "registry", "review", "evals", "datasets", "usecases", "playground",
-                  "scorers", "observability", "lakebase"}
     assert set(state) == set(KNOWN_FEATURES)
+    assert all(state.values())
 
 
 def test_env_overrides_add_remove_and_all():
@@ -43,7 +44,7 @@ def test_unknown_feature_is_a_configuration_error():
 
 
 def test_paths_map_to_their_feature():
-    f = load_features({})
+    f = load_features(DEMO_SCOPE)
     assert f.blocks("/api/chat") == "agents" and f.blocks("/api/sessions/abc") == "agents"
     assert f.blocks("/api/platform/gateway") == "gateway" and f.blocks("/api/platform/doctor/run") == "doctor"
     assert f.blocks("/api/prompts") is None and f.blocks("/api/health") is None
@@ -61,7 +62,7 @@ def _client(features):
 
 
 def test_switched_off_routes_answer_with_a_catalogued_notice():
-    client = _client(load_features({}))
+    client = _client(load_features(DEMO_SCOPE))
     for method, path in [("get", "/api/agents"), ("get", "/api/sessions"), ("get", "/api/platform/gateway"),
                          ("get", "/api/platform/doctor"), ("get", "/api/cache")]:
         response = getattr(client, method)(path)
@@ -73,7 +74,7 @@ def test_switched_off_routes_answer_with_a_catalogued_notice():
 
 
 def test_health_reports_features_and_lakebase_status_without_failing():
-    body = _client(load_features({})).get("/api/health").json()
+    body = _client(load_features(DEMO_SCOPE)).get("/api/health").json()
     assert body["features"]["agents"] is False and body["features"]["registry"] is True
     assert body["lakebase"]["connected"] is False and body["lakebase"]["requested"] == "sqlite"
     off = _client(load_features({"LIGHTHOUSE_FEATURES": "-lakebase"})).get("/api/health").json()
@@ -81,7 +82,7 @@ def test_health_reports_features_and_lakebase_status_without_failing():
 
 
 def test_warmup_skips_the_copilot_when_agents_are_off():
-    client = _client(load_features({}))
+    client = _client(load_features(DEMO_SCOPE))
     steps = client.post("/api/warmup").json()["steps"]
     assert "copilot" not in steps and "genie" not in steps
 
