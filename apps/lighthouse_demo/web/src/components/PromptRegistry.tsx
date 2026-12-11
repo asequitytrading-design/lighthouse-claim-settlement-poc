@@ -143,7 +143,7 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
                         onOpenRun={onOpenRun} onPublishTab={() => setTab("review")} />
               <Tabs value={tab} onChange={setTab} tabs={[
                 { id: "template", label: "Template" }, { id: "compare", label: <span className="inline-flex items-center gap-1"><GitCompare size={13} /> Compare</span> },
-                { id: "evals", label: `Evaluations (${runs.length})` }, { id: "review", label: "Review & publish" }, { id: "details", label: "Details" }]} />
+                { id: "evals", label: `Evaluations (${runs.length})` }, { id: "review", label: "Review & Publish" }, { id: "details", label: "Details" }]} />
               {tab === "template" && (
                 <Card className="p-4">
                   <div className="flex flex-wrap gap-2 text-xs text-muted mb-3">

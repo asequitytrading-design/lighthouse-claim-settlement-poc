@@ -10,7 +10,7 @@
 features:
   # ---- Sidebar: Workspace -------------------------------------------------------------------
   home: true            # tab "Home"                landing page
-  agents: true          # tab "Agents"              Claims Copilot chat. Needs: Genie space, Vector Search index, embedding endpoint
+  agents: true          # tab "Agent Registry"             Claims Copilot chat. Needs: Genie space, Vector Search index, embedding endpoint
   usecases: true        # tab "Use cases"           gates, rubric and judges per use case
 
   # ---- Sidebar: Build -----------------------------------------------------------------------
@@ -18,11 +18,11 @@ features:
   playground: true      # tab "Playground"          try a prompt on a model
   datasets: true        # tab "Datasets"            golden sets / evaluation datasets
   evals: true           # tab "Evaluations"         runs, jobs, judges
-  review: true          # tab "Review & publish"    human approval before @champion moves
-  scorers: true         # tab "Scorer library"      (preview) and the judge toggle in "Run evaluation"
+  review: true          # tab "Review & Publish"    human approval before @champion moves
+  scorers: true         # tab "Prompt & Model Scorer"      (preview) and the judge toggle in "Run evaluation"
 
   # ---- Sidebar: Operate ---------------------------------------------------------------------
-  models: true          # tab "Models"              model catalog and upgrade pages. Needs: `platform models sync` done
+  models: true          # tab "Model Management"            model catalog and upgrade pages. Needs: `platform models sync` done
   gateway: true         # tab "AI Gateway"          gateway usage. Empty while platform.gateway_usage_source is `none`
   observability: true   # tab "Observability"       Overview, Model drill-down, Traces, usage
   lakebase: true        # Observability > "Lakebase" tab and Home "Platform" card. Needs: a Lakebase session store

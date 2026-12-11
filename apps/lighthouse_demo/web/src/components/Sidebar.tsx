@@ -26,19 +26,19 @@ type Item = { id: View; label: string; icon: any; soon?: boolean };
 export const GROUPS: { label: string; items: Item[] }[] = [
   { label: "Workspace", items: [
     { id: "home", label: "Home", icon: Home },
-    { id: "agents", label: "Agents", icon: Bot },
+    { id: "agents", label: "Agent Registry", icon: Bot },
     { id: "usecases", label: "Use cases", icon: Layers },
   ] },
   { label: "Build", items: [
-    { id: "registry", label: "Prompt Registry", icon: BookMarked },
     { id: "playground", label: "Playground", icon: Wand2 },
-    { id: "datasets", label: "Datasets", icon: Database },
+    { id: "registry", label: "Prompt Registry", icon: BookMarked },
+    { id: "review", label: "Review & Publish", icon: ClipboardCheck },
     { id: "evals", label: "Evaluations", icon: FlaskConical },
-    { id: "review", label: "Review & publish", icon: ClipboardCheck },
-    { id: "scorers", label: "Scorer library", icon: Library, soon: true },
+    { id: "datasets", label: "Datasets", icon: Database },
+    { id: "scorers", label: "Prompt & Model Scorer", icon: Library, soon: true },
   ] },
   { label: "Operate", items: [
-    { id: "models", label: "Models", icon: Cpu },
+    { id: "models", label: "Model Management", icon: Cpu },
     { id: "gateway", label: "AI Gateway", icon: Network },
     { id: "observability", label: "Observability", icon: BarChart3 },
   ] },
