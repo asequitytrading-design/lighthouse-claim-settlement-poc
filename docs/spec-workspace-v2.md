@@ -36,7 +36,7 @@ Three drivers:
 | Model Management | `config/model_catalog.yaml` + prices in platform tables; no page | **Add** *Models*, read-only: logical name, gateway route, provider, role, price, status. Changes stay in config through a pull request (governed), shown with the command. |
 | AI Gateway | Kong locally; Unity Gateway on Databricks; no page | **Add** *AI Gateway* (Kong): routes ↔ logical models, health, last call seen, rate limits, tunnel status in dev. Read-only; no gateway admin from the app. |
 | Observability & Traces | Dashboard | **Rename** to *Observability* with tabs *Usage & cost* (today's dashboard) and *Traces* (recent MLflow traces, link to the MLflow UI). No separate Traces page. |
-| — | Developer CLI | Moves to the panel footer as *Developer guide*. |
+| — | Developer CLI | Moves to the panel footer as *Developer guide*; since X-7 it sits in the Admin group. |
 | — | Roadmap: Use case studio, Scorer library, Agents, Access & roles, Environments | *Agents* becomes real. *Scorer library* stays under Build (marked "soon"). *Use case studio* becomes an action on *Use cases* later (R11), not a page. *Access & roles* and *Environments* go into a collapsed **Admin** group (soon). |
 
 ### Target left panel
@@ -45,7 +45,7 @@ Three drivers:
 WORKSPACE        Home · Agents (+ copilot conversations) · Use cases
 BUILD            Prompts · Playground · Datasets · Evaluations · Review & publish · Scorer library (soon)
 OPERATE          Models · AI Gateway · Observability
-footer           Developer guide · Admin (soon: Access & roles, Environments) · status · theme
+footer           Admin (Access & roles*, Environments*, Developer guide, Doctor) · status · theme   (X-7)
 ```
 
 Rules: group headers are labels, not links; the collapsed rail keeps one icon per page with a
@@ -191,13 +191,13 @@ Catalog, Vector Search) are phase 3.
 | B1 | Kong on every profile (Unity Gateway path removed); `system.ai` models as optional Kong upstreams; request tags as Kong headers; key from a secret scope | TL | M | S1 | `databricks` profile calls Kong; tests offline |
 | B2 | `scripts/tunnel.py up/down` (ngrok + traffic policy), docs | TL | S | S1 | demo route documented and repeatable |
 | B3 | UsageSource `kong_log` + `platform usage collect` / `usage push`; system table shown alongside when readable | TL | M | – | Kong calls appear in `gateway_usage` locally and after a push; idempotent |
-| C1 | `config/workspace.yaml` (D-7) incl. the active implementation per service; profiles, model catalog and bundle read from it | SDE3 | M | B1 | no workspace-specific value outside the file |
+| C1 | `config/workspace.yaml` (D-7) incl. the active implementation per service; profiles, model catalog and bundle read from it | SDE3 | M | B1 | no workspace-specific value outside the file · **done (#25); gateway base URL and model routes of the databricks profile follow B1** |
 | **Phase 2** |||||
 | A4 | Home page | Lead | M | A1 | counts link to their pages · **done (#20)** |
 | A5 | Agents catalogue; Models page; AI Gateway page (shows the active implementation per service) | Lead | M | A1, B1, C1 | read-only pages from config + gateway status · **done (#21) from today's config; the per-service active implementation follows B1/C1** |
-| A6 | Observability with Usage & cost and Traces tabs | Lead | S | A1 | traces listed from the experiment or UC · **done (A6 PR): Traces is a third tab next to Overview and Model drill-down** |
+| A6 | Observability with Usage & cost and Traces tabs | Lead | S | A1 | traces listed from the experiment or UC · **done (#22): Traces is a third tab next to Overview and Model drill-down** |
 | B7a | Vector Search index with Kong embeddings (self-managed vectors) | TL | S | B1 | copilot guidance answers with quotes, no Databricks model |
-| C2 | `platform doctor`: code scan, environment scan, report + suggested file; notebook 00 step 0a | Lead | M | C1 | a wrong host or model name is reported with file:line and the replacement |
+| C2 | `platform doctor`: code scan, environment scan, report + suggested file; notebook 00 step 0a | SDE3 | M | C1 | a wrong host or model name is reported with file:line and the replacement · **done (#25)**; also shown in the app: **Doctor** page in the Admin group (`GET /api/platform/doctor`, `POST /api/platform/doctor/run`; checks run as the account the app is signed in with) |
 | B10 | Access check for the three requests (on / SKIPPED / MISSING), notebook 00 per-service switch, app grants for both paths | SDE3 | M | C1 | a workspace with any subset of grants sets up; the report names the active path per service |
 | **Phase 3 — backups** |||||
 | B4 | Platform store on Lakebase (`dialect: postgres`, OAuth token) | SDE3 | M | S2 | migrations to head on Lakebase; app reads its tables there |

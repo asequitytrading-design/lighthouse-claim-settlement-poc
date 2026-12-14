@@ -710,3 +710,69 @@ Traces stay in the source workspace (run pages show "traces unavailable"). Lakeb
 `vector` extension remain a manual step (runbook A7). The seed pack is a first slice of the R15
 lift-and-shift tools (prompts, datasets, runs, platform rows) and follows the same rules.
 
+
+## ADR-025: One file for everything that differs per workspace (2026-12-01)
+
+**Context.** The first run of the hand-over zip on the client workspace (2026-11-30) was slow because
+the workspace host, app name, Lakebase project, experiment path, secret scope and model names had to
+be found and changed by hand in profiles, the model catalog, `databricks.yml` and CLI defaults.
+(`docs/spec-workspace-v2.md`, Track C, decision D-7.)
+
+**Decision.**
+1. `config/workspace.yaml` is the only place for per-workspace values: workspace host, app name,
+   Lakebase project/branch/database, experiment path, secret scope and key **names** (never values),
+   gateway base URL, the logical model to gateway route map, and the active implementation per
+   service. The shipped file holds `<placeholders>` only (the repository is public); values are
+   literal, with no `${VAR}` substitution, so a tool can report the exact value and line.
+2. Profiles keep what makes an environment *kind* (local or databricks, gateway kind, defaults).
+   A Databricks profile and the model catalog read the workspace file after loading
+   (`config.load_profile`, `platform.model_catalog.load_model_catalog`): a filled value wins, a
+   placeholder or a missing file leaves the profile as it was, a malformed file is a
+   `ConfigurationError`. Local profiles never read it. This refines ADR-001 ("environment-specific
+   values live in profiles"): per-**workspace** values now live in the workspace file.
+3. A bundle cannot read arbitrary YAML, so `lighthouse platform workspace bundle-vars` writes the
+   bundle's `variable-overrides.json` from the file (placeholders are omitted so the bundle keeps its
+   default).
+4. The setup doctor (`lighthouse platform doctor`, Track C) compares the file with the workspace it
+   runs in and reports what differs, with `file:line` and the replacement.
+
+**Consequences.** One file to edit per workspace instead of several. The gateway base URL is
+carried in the file but the databricks profile still builds its Unity Gateway URL from
+`DATABRICKS_HOST` until Kong becomes the only gateway (Track B, item B1). An environment variable
+that sets a model service for a single run is overridden by a filled workspace file; fill the file
+or leave it as placeholders, not both.
+
+
+## ADR-026: Agent Registry; agents are opened from the Agents page (2026-12-01)
+
+**Context.** The left panel listed the Claims Copilot (and its conversations) as an item of its own.
+With every new agent the panel would grow by an item and a conversation list; it becomes
+unmanageable once teams register their own agents. The platform also had no record of what an agent
+is made of (prompt, model, judge, tools, guardrails, owner, use case) beyond code constants.
+
+**Decision.**
+1. **Agent Registry tables** in the marketplace schema (Alembic 0009): `agent` (identity, owner team,
+   use case, risk tier, status, runtime, interface, published version, default flag),
+   `agent_version` (prompt short name + alias, model or NULL for the app setting, judge model,
+   evaluation spec, guardrails, status, the release decision that published it) and `agent_tool`
+   (tool, purpose, backend kind, the workspace feature it needs, order). Keys are logical, as for the
+   other platform tables: `agent.use_case_id` → `use_case`, `agent_version.model_key` /
+   `judge_model_key` → `model_catalog`, `agent_version.release_decision_id` → `release_decision`.
+2. **The Claims Copilot is the default entry.** The revision inserts it when missing and never
+   overwrites an edited entry; the same definition lives in `platform/agent_registry.py`, and the app
+   falls back to it (and says so) when the registry cannot be read.
+3. **The Agents page is the way into agents.** The left panel lists places, not agents. Each agent
+   opens at `#agents/<agent>` in the shared chat interface, with its own conversations in a panel next
+   to the chat. Old `#chat/<id>` links open the default agent.
+4. **Conversations belong to an agent:** `chat_session.agent_id` in both conversation stores (added
+   in place, default `claims_copilot`); `GET /api/sessions?agent=` lists one agent's conversations;
+   the chat refuses an agent that is not registered, not live or has no runtime in this app with the
+   catalogued notice `agent_unavailable` (ADR-023).
+5. An agent runs only where the app has its runtime (`RUNTIMES`); other registered agents are listed
+   but cannot be opened. Registering agents from the UI, versioned agents with their own evaluations
+   and release gate remain roadmap R6.
+
+**Consequences.** One left-panel item whatever the number of agents. Apply 0009 with or before
+deploying this code; until then the Agents page shows the built-in default entry with a note.
+Agents are seed-pack tables (export/import with the demo state). The agent's model comes from the
+app setting unless a version pins one.

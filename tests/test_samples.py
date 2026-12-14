@@ -69,6 +69,11 @@ def test_read_records_validates_shape(tmp_path):
             read_records(path)
 
 
+LOCAL_STACK = pytest.mark.skipif(not (ROOT / "docker-compose.yml").exists(),
+                                 reason="local stack files are not part of the client hand-over")
+
+
+@LOCAL_STACK
 def test_kong_bearer_mapping_runs_before_body_shims_and_keeps_key_auth():
     service = yaml.safe_load((ROOT / "kong" / "kong.yaml").read_text())["services"][0]
     plugins = {p["name"]: p["config"] for p in service["plugins"]}
@@ -78,6 +83,7 @@ def test_kong_bearer_mapping_runs_before_body_shims_and_keeps_key_auth():
     assert "response_format" in second and 'reasoning_effort = "none"' in second
 
 
+@LOCAL_STACK
 def test_mlflow_service_allows_ui_gateway_to_reach_kong():
     mlflow = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]["mlflow"]
     env = mlflow["environment"]

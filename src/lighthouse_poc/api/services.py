@@ -15,10 +15,11 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Callable, Iterator
 
 from ..config import Profile
-from ..exceptions import LighthouseError
+from ..exceptions import ConfigurationError, LighthouseError
 from ..platform.usage_recorder import FlushResult, UsageRecorder, tracked_run
 from ..sessions.store import Message, SessionStore, _now, history_for_agent
 from .settings import AppSettings
@@ -52,7 +53,8 @@ class AppServices:
                  cache: Any = None, store_factory: Callable[[str], tuple] | None = None,
                  config_ttl: float = 60.0, registry_service: Any = None,
                  evaluations: Any = None, cases: list[dict] | None = None, eval_jobs: Any = None,
-                 execute: Callable[[str], None] | None = None):
+                 execute: Callable[[str], None] | None = None,
+                 doctor_factory: Callable[[], Any] | None = None):
         self.profile, self.settings, self.store, self.logger = profile, settings, store, logger
         self.cache = cache
         self._store_factory = store_factory
@@ -69,6 +71,9 @@ class AppServices:
         self._query_fn = query
         self._engine = None
         self._lock = threading.Lock()                # one tracked turn at a time (see module doc)
+        self._doctor_factory = doctor_factory
+        self._doctor_lock = threading.Lock()
+        self._doctor_last: dict | None = None
         self._cache: dict[str, CachedQuery] = {}
         self._refreshing: set[str] = set()
         self.host = host or (profile.gateway.base_url or "").split("/ai-gateway")[0]
@@ -92,15 +97,27 @@ class AppServices:
         return self._copilot
 
     def chat(self, message: str, model: str | None = None,
-             session_id: str | None = None) -> Iterator[dict]:
-        """One copilot turn as event dicts (session, model_call, tool_call, ..., answer, usage, done)."""
+             session_id: str | None = None, agent_id: str | None = None) -> Iterator[dict]:
+        """One agent turn as event dicts (session, model_call, tool_call, ..., answer, usage, done).
+        The agent comes from the Agent Registry; this app runs the agents whose runtime it has."""
+        from ..platform.agent_registry import DEFAULT_AGENT_ID
         message = (message or "").strip()
         if not message:
             yield {"type": "error", "category": "validation", "message": "empty message"}
             return
+        agent_id = agent_id or DEFAULT_AGENT_ID
+        entry = self.agent_registry.get(agent_id)
+        if entry is None or not entry.runnable:
+            yield {"type": "error", "category": "agent_unavailable", "agent_id": agent_id,
+                   "message": f"agent {agent_id} is not registered or cannot run in this app"}
+            return
         session = self.store.get(session_id) if session_id else None
+        if session is not None and session.agent_id != agent_id:
+            yield {"type": "error", "category": "validation",
+                   "message": "this conversation belongs to another agent"}
+            return
         if session is None:
-            session = self.store.create(message[:60], model)
+            session = self.store.create(message[:60], model, agent_id=agent_id)
         history = history_for_agent(session)
         self.store.append(session.session_id, Message("user", message, _now()))
         yield {"type": "session", "session_id": session.session_id, "title": session.title}
@@ -358,7 +375,7 @@ class AppServices:
             models.insert(0, {"key": default, "model_service": self.profile.models[default].request_model() or default,
                               "status": "profile default", "default": False})
         datasets = []
-        if spec_info.get("available"):
+        if spec_info.get("available") and self.datasets_available():
             datasets = [d for d in self.datasets_service.list([spec_info["name"]]) if not d.get("golden")]
             spec_info["golden"] = self.datasets_service.golden_status(spec_info["name"])
         return {"prompt_name": name, "spec": spec_info, "models": models, "default_model": default,
@@ -371,8 +388,8 @@ class AppServices:
             from .datasets import DatasetService
             parts = (self.profile.prompt_name or "workspace.lighthouse.x").split(".")
             if len(parts) < 3:                   # datasets are named next to the UC prompts
-                from ..exceptions import ConfigurationError
-                raise ConfigurationError(
+                from ..exceptions import DatasetStoreUnavailable
+                raise DatasetStoreUnavailable(
                     f"Evaluation datasets need a Unity Catalog prompt name (catalog.schema.name); profile "
                     f"'{self.profile.name}' uses '{self.profile.prompt_name}'. Datasets on an open-source "
                     "MLflow registry are not supported yet (docs/portability.md, DatasetStore).")
@@ -386,6 +403,15 @@ class AppServices:
                 snapshots=SqlSnapshotStore(f"{self._mkt()}.eval_dataset_snapshot", query, self._execute,
                                            self.logger, dialect))
         return self._datasets_service
+
+    def datasets_available(self) -> bool:
+        """False where evaluation datasets have no store (local profiles on open-source MLflow)."""
+        from ..exceptions import DatasetStoreUnavailable
+        try:
+            self.datasets_service
+        except DatasetStoreUnavailable:
+            return False
+        return True
 
     def _experiment_id(self) -> str:
         import mlflow
@@ -409,9 +435,13 @@ class AppServices:
             err = CATALOG.classify(exc)
             self.logger.warning("datasets_listing_incomplete", extra={
                 "reference": err.reference, "error_code": err.code, "error_type": type(exc).__name__})
-            notice = {**err.body()["detail"], "title": f"{err.title}: saved datasets are not shown",
-                      "message": "Only the golden-set seed files from the code are listed below; the "
-                                 "datasets saved in Unity Catalog could not be loaded. " + err.message}
+            if err.code == "datasets_unavailable":     # expected on local profiles: nothing failed
+                notice = {**err.body()["detail"], "severity": "info",
+                          "message": "The golden-set seed files from the code are listed below. " + err.message}
+            else:
+                notice = {**err.body()["detail"], "title": f"{err.title}: saved datasets are not shown",
+                          "message": "Only the golden-set seed files from the code are listed below; the "
+                                     "datasets saved in Unity Catalog could not be loaded. " + err.message}
             uc_sets = []
         adopted = {d["use_case"] for d in uc_sets if d.get("golden") and d.get("adopted")}
         seeds = [{"name": f"golden:{u['name']}", "short_name": f"{u['name']} seed file", "use_case": u["name"],
@@ -493,8 +523,10 @@ class AppServices:
         from ..rubric import SPEC_DIR, load_spec
         registered = {p["name"]: p for p in self.registry_service.list_prompts()}
         specs = sorted(SPEC_DIR.glob("*.yaml"))
-        # one query each for every use case's golden set and latest run (not one per use case)
-        uc_sets = self.datasets_service.list([p.stem for p in specs])
+        # one query each for every use case's golden set and latest run (not one per use case);
+        # where datasets have no store (local profiles), use cases are listed without them
+        datasets_ok = self.datasets_available()
+        uc_sets = self.datasets_service.list([p.stem for p in specs]) if datasets_ok else []
         golden = {d["use_case"]: d for d in uc_sets if d.get("golden")}
         latest = self._latest_runs()
         out = []
@@ -517,7 +549,8 @@ class AppServices:
                 "source": str(path.relative_to(PROJECT_ROOT)),
                 "prompt": {"registered": bool(prompt), "versions": prompt.get("versions") if prompt else 0,
                            "published_version": prompt.get("published_version") if prompt else None},
-                "golden": {"name": self.datasets_service.golden_name(spec.name), "exists": spec.name in golden,
+                "golden": {"available": datasets_ok,
+                           "name": self.datasets_service.golden_name(spec.name) if datasets_ok else None, "exists": spec.name in golden,
                            "adopted": bool(golden.get(spec.name, {}).get("adopted")),
                            "version": golden.get(spec.name, {}).get("version"), "records": golden.get(spec.name, {}).get("records")},
                 "latest_run": latest.get(name),
@@ -683,6 +716,15 @@ class AppServices:
         return page
 
     @property
+    def agent_registry(self):
+        """Agent Registry (ADR-026): registered agents from the platform tables, cached for a minute;
+        the built-in default entry when the tables cannot be read."""
+        if getattr(self, "_agent_registry", None) is None:
+            from ..platform.agent_registry import AgentRegistry
+            self._agent_registry = AgentRegistry(lambda sql: self._query(sql, ttl=60), self.queries, self.logger)
+        return self._agent_registry
+
+    @property
     def queries(self):
         """Named platform queries (PlatformStore port) in the profile's SQL dialect."""
         if getattr(self, "_queries", None) is None:
@@ -790,6 +832,46 @@ class AppServices:
             self._copilot = None                 # rebuilt on next use with the new options
         self.logger.info("app_config_applied", extra={"config": wanted.as_dict(),
                                                       "previous": old.as_dict()})
+
+    # ------------------------------------------------------------ setup doctor (Doctor page)
+    def doctor_state(self) -> dict:
+        """The last doctor result of this process, or "not run yet". Nothing is checked here."""
+        unavailable = self._doctor_unavailable()
+        if unavailable:
+            return unavailable
+        return self._doctor_last or {"available": True, "ran": False}
+
+    def run_doctor(self) -> dict:
+        """Run the read-only setup doctor as the account this app is signed in with and keep the result."""
+        from .platform_view import doctor_unavailable, doctor_view
+        unavailable = self._doctor_unavailable()
+        if unavailable:
+            return unavailable
+        with self._doctor_lock:
+            try:
+                runner = self._doctor_factory() if self._doctor_factory else self._default_doctor()
+            except ConfigurationError as exc:                 # our own message: names what is not configured
+                return doctor_unavailable(str(exc))
+            except Exception as exc:                          # sign-in problems: never echo the SDK's text
+                self.logger.warning("doctor_unavailable", extra={"error_type": type(exc).__name__})
+                return doctor_unavailable("The app could not sign in to the workspace to run the checks. "
+                                          "Run `lighthouse platform doctor` from a terminal, or ask the administrator.")
+            result = runner.run()
+            self._doctor_last = doctor_view(result.findings, result.found, result.user,
+                                            datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
+            return self._doctor_last
+
+    def _doctor_unavailable(self) -> dict | None:
+        if self.profile.platform is None or self.profile.environment != "databricks":
+            from .platform_view import doctor_unavailable
+            return doctor_unavailable("This environment is not a Databricks workspace. The doctor checks the "
+                                      "workspace you deploy to: run the app against it, or use "
+                                      "`lighthouse platform doctor` from a terminal.")
+        return None
+
+    def _default_doctor(self):
+        from ..platform.doctor.wiring import build_doctor_runner
+        return build_doctor_runner(self.profile, self.logger)
 
     # ------------------------------------------------------------ warm-up (before a demo)
     def warmup(self) -> dict:

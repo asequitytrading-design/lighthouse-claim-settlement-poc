@@ -302,12 +302,18 @@ def test_usage_source_is_chosen_by_the_profile_and_none_is_skipped():
         usage_source_named("kafka", NAMES, LOG)
 
 
-def test_snapshot_revision_is_the_head_and_renders_offline():
+def test_agent_registry_revision_is_the_head_and_renders_offline():
     from lighthouse_poc.platform.migrations import SchemaMigrator
     migrator = SchemaMigrator(NAMES, LOG)
-    assert migrator.heads() == ["0008_eval_dataset_snapshot"]
+    assert migrator.heads() == ["0009_agent_registry"]
     sql = migrator.offline_sql()
     assert "CREATE TABLE IF NOT EXISTS workspace.dev_alex_ai_marketplace.eval_dataset_snapshot" in sql
+    for table in ("agent", "agent_version", "agent_tool"):
+        assert f"CREATE TABLE IF NOT EXISTS workspace.dev_alex_ai_marketplace.{table} (" in sql
+    seed = sql[sql.index("INSERT INTO workspace.dev_alex_ai_marketplace.agent ("):]
+    assert "'claims_copilot', 'Claims Copilot'" in seed and "current_timestamp()" in seed
+    assert "WHERE NOT EXISTS (SELECT 1 FROM workspace.dev_alex_ai_marketplace.agent WHERE agent_id = 'claims_copilot')" in seed
+    assert seed.count("INSERT INTO workspace.dev_alex_ai_marketplace.agent_tool") == 4
 
 
 # ---------------------------------------------------------------- ToolProvider

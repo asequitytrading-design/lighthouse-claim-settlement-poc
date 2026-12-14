@@ -59,6 +59,7 @@ export default function Home({ go, health }: { go: Go; health: Record<string, st
   const runs = useLoad(() => api.evalRunsPage(5, 0, {}));
   const published = useLoad<PublishedPrompt[]>(() => api.publishedPrompts());
   const usage = useLoad<any>(() => api.usage(24));
+  const agents = useLoad(() => api.agents());
   const { active } = useJobs();
 
   const pending = queue.data?.pending ?? [];
@@ -131,16 +132,21 @@ export default function Home({ go, health }: { go: Go; health: Record<string, st
           ))}
         </Section>
 
-        <Section title="Live agents" action={<button onClick={() => go("chat")} className={btn.link}>Open Claims Copilot</button>}>
+        <Section title="Live agents" action={<button onClick={() => go("agents")} className={btn.link}>All agents</button>}>
           <div className="px-4 pb-3 text-sm space-y-2">
-            <div className="flex items-start gap-2">
-              <MessageSquare size={16} className="text-accent mt-0.5 shrink-0" />
-              <div className="min-w-0">
-                <div className="font-medium">Claims Copilot</div>
-                <div className="text-xs text-muted">Case files, examiner guidance and portfolio questions; drafts handoffs for a human examiner and never decides a claim.</div>
+            <ErrorNotice error={agents.error} compact />
+            {agents.data?.agents.filter((a) => a.status === "live").slice(0, 4).map((a) => (
+              <div key={a.id} className="flex items-start gap-2">
+                <MessageSquare size={16} className="text-accent mt-0.5 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium flex items-center gap-1.5">{a.name}{a.is_default && <Badge tone="accent">default</Badge>}</div>
+                  <div className="text-xs text-muted line-clamp-2">{a.summary}</div>
+                </div>
+                {a.runnable && connected
+                  ? <button onClick={() => go("agents", [a.id])} className={btn.secondary}>Open</button>
+                  : <Badge tone={connected ? "muted" : "bad"}>{connected ? "listed only" : "not connected"}</Badge>}
               </div>
-              <Badge tone={connected ? "ok" : "bad"}>{connected ? "live" : "not connected"}</Badge>
-            </div>
+            ))}
             <ErrorNotice error={published.error} compact />
             {published.data && (published.data.length === 0
               ? <div className="text-xs text-warn">No prompt is published yet: handoffs are drafted without an approved template until a version is approved and published.</div>

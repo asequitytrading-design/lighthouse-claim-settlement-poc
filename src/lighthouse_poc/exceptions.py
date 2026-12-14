@@ -9,6 +9,12 @@ class ConfigurationError(LighthouseError):
     """Environment profile is missing, malformed or references unset variables."""
 
 
+class DatasetStoreUnavailable(ConfigurationError):
+    """This environment has no place for evaluation datasets (they need a Unity Catalog prompt
+    name, catalog.schema.name; the open-source MLflow registry has none). Pages list what they can
+    and say datasets are not available here (DatasetStore port; own dataset tables are item B6)."""
+
+
 class PromptRegistryError(LighthouseError):
     """Prompt registry failed."""
 

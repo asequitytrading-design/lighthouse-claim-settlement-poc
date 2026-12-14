@@ -3,9 +3,50 @@
 Running record of progress, environment state and open actions. Update it at the end of each
 session; newest entries first. Synthetic data only.
 
+## Work board (who has what; rules in CLAUDE.md → Team workflow)
+
+Read from `dev`: pull `dev` before branching. Items are planned here (with their owner) in a
+pull request into `dev`; each item is then one branch and one pull request, which sets its row to
+`in review #<pr>` when opened (as a draft) and `done #<pr>` before merge. Taking someone else's
+item or adding unplanned work (`X-<n>`) is a board-only pull request first. Owners are roles.
+Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`. Shared numbers
+(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-027, revision 0010.
+
+| Item | What | Owner | Status | Branch | Updated | Notes |
+|---|---|---|---|---|---|---|
+| A1-A6 | Track A: navigation, review queue, Home, Agents/Models/Gateway, Traces | Lead | done #18-#22 (on `main` #23) | – | 2026-12-01 | Local stack only; not yet run on Databricks |
+| S1 | Spike: App → ngrok → local Kong | TL | open | – | 2026-12-01 | Needs the Lead's OK to use the workspace |
+| S2 | Spike: MLflow on Databricks without UC | SDE3 | open | – | 2026-12-01 | Needs the Lead's OK to use the workspace |
+| S3 | Send the three access requests; record answers | Lead | open | – | 2026-12-01 | Sheet in the Lead's Downloads |
+| B1 | Kong on every profile; `system.ai` as Kong upstreams | TL | open | – | 2026-12-01 | After S1; C1 waits for it |
+| B2 | `scripts/tunnel.py` (ngrok) | TL | open | – | 2026-12-01 | After S1 |
+| B3 | Kong logs → `gateway_usage`; usage collect/push | TL | open | – | 2026-12-01 | |
+| C1 | `config/workspace.yaml` (D-7) | SDE3 | done #25 | – | 2026-12-01 | ADR-025 used; databricks gateway URL and routes follow B1 |
+| C2 | `platform doctor` + notebook 00 step 0a, notebook 07, Doctor page | SDE3 | done #25 | – | 2026-12-01 | Doctor page rendering not yet checked in a browser |
+| B10 | Access check for the three requests | SDE3 | open | – | 2026-12-01 | After C1 |
+| X-1 | Workflow, use cases and visuals, local data | Lead | claimed | – | 2026-12-01 | Local only; Databricks on hold |
+| X-2 | Team workflow rules (CLAUDE.md), this board, client zip clean-up rules | Lead | in review #24 | `docs/ledger-track-a-release` | 2026-12-01 | |
+| X-3 | Linters: ruff (Python) and ESLint/Prettier (TypeScript), config + CI check; one formatting pull request of its own | – (to be picked up) | open | – | 2026-12-01 | Reformats many files: merge when few branches are open; rebase others after |
+| X-4 | Models page: *Upgrade readiness* tab (model retirement / upgrade use case from the 11-24 mock), planned preview with sample data | Lead | done #27 | – | 2026-12-01 | UI only, no backend; banner "Planned · coming soon"; sample data |
+| X-5 | Agent Registry: data model (registry tables, Claims Copilot as the default entry), Agents page as the way into agents, chat per agent with its conversations in a sub-panel, Claims Copilot off the left panel, architecture ER update | Lead | done #29 | – | 2026-12-01 | ADR-026 and revision 0009 used; local Postgres at 0009; Databricks not migrated |
+| X-6 | Use cases and Datasets pages fail on local profiles (datasets need a Unity Catalog prompt name): list use cases without datasets, catalogued notice instead of raw text | Lead | done #31 | – | 2026-12-01 | Stopgap; real fix is B6 (own DatasetStore, SDE3) |
+| X-7 | Left panel Admin group: Access & roles, Environments, Developer guide (moved from the footer), Doctor (last) | Lead | done #33 | – | 2026-12-01 | Doctor page itself is C2 (SDE3); only places in the panel change |
+| X-8 | Architecture page: target architecture from the 2026-12-02 review (single AWS view, Kong with three model providers, MCP servers on AWS, metrics in Snowflake/MongoDB, evaluation traces in Unity Catalog, Still to agree table), data flow and data model split Aurora / Delta / metrics, no application data in the platform | Lead | done #35 | – | 2026-12-02 | Docs only (`docs/architecture/lighthouse-architecture.html`); code still keeps platform data in Delta: Aurora profile, prompt hand-over, metrics export are later items |
+| X-9 | Architecture page in two variants: AWS + Databricks + Kong centric (the X-8 page, renamed) and Databricks + Kong centric (new, same format: Databricks Apps, Unity Catalog for platform data and usage metrics, managed MCP, Kong in its own account) | Lead | done #37 | – | 2026-12-03 | Docs only (`docs/architecture/`); requested so both options can be presented |
+
+Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
+
 ## Resume here (last updated 2026-12-01)
 
-**Workspace v2 — Track A done on `dev` 2026-12-01** (A1 #18, A2 in A1, A3 #19, A4 #20, A5 #21, A6 PR open); Tracks B-D not started. Spec with owners: `docs/spec-workspace-v2.md`.
+**Workspace v2 — Track A done and on `main` 2026-12-01** (A1 #18, A2 in A1, A3 #19, A4 #20, A5 #21, A6 #22;
+`dev` → `main` #23, merge `ccc810d`; deploy job skipped, `DEPLOY_ON_MAIN` unset). **Track C (C1 + C2) merged into `dev`
+by the SDE3 as #25** (`49dd941`): `config/workspace.yaml` (ADR-025), `lighthouse platform doctor`, notebook
+`07_workspace_doctor`, notebook 00 step 0a, in-app **Doctor** page (Admin). Its notes say it was run
+read-only against a Databricks workspace; the Doctor page's browser rendering was not yet checked.
+Tracks B and D not started. Spec with owners: `docs/spec-workspace-v2.md`.
+**Databricks on hold (user, 2026-12-01):** launch nothing on Databricks; always ask before starting
+Lakebase or the app. The Lead is adjusting the workflow and use cases and testing the visuals on the
+local stack with local data.
 (A) left panel grouped Workspace / Build / Operate (Experiments dropped: our use case is that
 container; Datasets, Use cases and Review & publish become pages; Models, AI Gateway, Observability
 with Traces added); (B) Kong as the only gateway (ngrok tunnel to local Kong for our dev
@@ -25,11 +66,13 @@ model names across files by hand was slow → Track C.
 **Branching (from 2026-12-01):** `dev` is the default branch; feature branches from `dev`, pull
 requests into `dev` (check `test` required); `main` only through a pull request from `dev`
 (check *PR into main comes from dev*), approved by the code owner; the owner keeps the admin bypass.
-Teammates need to be added as collaborators with the **Write** role (no bypass).
+TL and SDE3 are collaborators with the **Write** role (no bypass; the SDE3's invite was pending on 2026-12-01).
+`dev` and `main` cannot be deleted or force-pushed; `dev` takes squash merges only, `main` merge commits
+only; merged branches are deleted on GitHub automatically (locally: `git pull --prune`, `git branch -D`).
+Rollback = a revert pull request into `dev` (CLAUDE.md → Team workflow).
 
-**State:** `main` has #9-#15 (#14 client setup with demo data + access check + copilot search fix,
-ADR-024; #15 hand-over zip cleaned at build time, CLAUDE.md "Client hand-over zip" rule, architecture
-page `docs/architecture/lighthouse-architecture.html`). No open branches.
+**State:** `main` = `dev` at `ccc810d` (#17-#23: Workspace v2 spec, branch rules, Track A). Earlier: #14
+client setup with demo data + access check (ADR-024), #15 zip cleaned at build time. Open branches: see the Work board.
 **Dev (Free Edition):** schemas at 0008; main `f2a1461` (#14) deployed; the user validated the
 copilot (STD checklist questions now answered with quotes) and the setup; app `lighthouse-demo-dev`
 and Lakebase **stopped** (`demo_env.py down`). Vector Search endpoint `lighthouse-vs` still runs
@@ -192,6 +235,36 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-03 (X-9 claimed)
+
+- X-9 added to the board (Lead): the architecture page in two variants (AWS + Databricks + Kong; Databricks + Kong); docs only.
+
+### 2026-12-02 (X-8 claimed)
+
+- X-8 added to the board (Lead): architecture page aligned to the 2026-12-02 architecture review; docs only.
+
+### 2026-12-01 (X-4 Models upgrade readiness; X-5 Agent Registry)
+
+- X-4 merged (#27): Models page tabs Catalog and Upgrade readiness (planned preview, sample data).
+- X-5 (#29): Agent Registry tables `agent`, `agent_version`, `agent_tool` (Alembic 0009, ADR-026) with
+  the Claims Copilot as the default entry; Agents page = the way into agents; chat per agent with its
+  conversations in a sub-panel; `chat_session.agent_id` in both conversation stores; old `#chat` links
+  redirect; architecture ER updated. Local Postgres upgraded to 0009; **Databricks not migrated**:
+  apply 0009 with or before the next deploy (the Agents page shows the built-in entry until then).
+
+### 2026-12-01 (Track A released to `main`; Databricks on hold)
+
+- #22 (A6 + Overview blank-page fix) merged into `dev`; #23 `dev` → `main` opened and merged with the
+  Lead's admin bypass (`ccc810d`, merge commit so `main` and `dev` share history). Checks `test` and
+  "PR into main comes from dev" passed; the deploy job was skipped (`DEPLOY_ON_MAIN` not set), so
+  nothing reached the workspace. Track A has not run against the Databricks profile yet.
+- Track C (setup doctor, `config/workspace.yaml`) picked up by the SDE3.
+- Until the user says otherwise: no Databricks launches; ask before starting Lakebase or the app.
+- Team workflow rules in CLAUDE.md, the Work board, client zip allow-list (nothing internal ships; the new
+  scan found a developer temp path in `seed/demo/runs.json`, rewritten in the zip, fix at the next seed
+  export), branch auto-delete, squash-only `dev`, rollback by revert pull request (#24).
+  Work continues locally (workflow, use cases, visuals) on the `local-postgres` stack.
 
 ### 2026-12-01 (Track A on `dev`: navigation, review queue, Home, Agents/Models/Gateway, Traces)
 

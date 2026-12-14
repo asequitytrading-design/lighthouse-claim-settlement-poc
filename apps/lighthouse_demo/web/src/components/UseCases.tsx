@@ -56,7 +56,9 @@ export function UseCasesView({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenR
                 <td className="px-3 py-2 whitespace-nowrap">{u.prompt.registered
                   ? <>v{u.latest_version ?? "?"} <span className="text-muted">/</span> {u.prompt.published_version ? <Badge tone="accent">v{u.prompt.published_version}</Badge> : <span className="text-xs text-muted">none published</span>}<div className="text-[11px] text-muted">{u.prompt.versions} versions</div></>
                   : <span className="text-xs text-muted">no prompt yet</span>}</td>
-                <td className="px-3 py-2 whitespace-nowrap">{u.golden?.adopted ? <>{u.golden.version} · {u.golden.records ?? "?"} cases</> : <span className="text-xs text-warn">not adopted ({u.dataset.cases} seed cases)</span>}</td>
+                <td className="px-3 py-2 whitespace-nowrap">{u.golden?.available === false
+                  ? <span className="text-xs text-muted" title="Evaluation datasets are not available in this environment">seed file · {u.dataset.cases} cases</span>
+                  : u.golden?.adopted ? <>{u.golden.version} · {u.golden.records ?? "?"} cases</> : <span className="text-xs text-warn">not adopted ({u.dataset.cases} seed cases)</span>}</td>
                 <td className="px-3 py-2 whitespace-nowrap text-xs">{u.hard_gates.length} gates · {u.rubric.length} rubric · {Object.keys(u.judges).length} judges</td>
                 <td className="px-3 py-2 whitespace-nowrap">{u.latest_run
                   ? <><Badge tone={verdictTone(u.latest_run.verdict)}>{u.latest_run.verdict}</Badge> <span className="text-xs">{fmt.pct(u.latest_run.combined_score)}</span>
@@ -170,8 +172,10 @@ function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, o
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
           <span>Verdict: <b className="text-bad">BLOCKED</b> if any gate fails · <b className="text-warn">NEEDS WORK</b> below {fmt.pct(u.scoring.pass_threshold)} · otherwise <b className="text-ok">READY FOR HUMAN REVIEW</b></span>
-          <button onClick={() => { onClose(); onOpenDataset(u.golden?.adopted ? u.golden.name : `golden:${u.name}`); }} className="text-accent hover:underline">
-            Golden set: {u.golden?.adopted ? `${u.golden.version}, ${u.golden.records ?? "?"} cases` : `not adopted (${u.dataset.cases} seed cases)`} →</button>
+          {u.golden?.available === false
+            ? <span className="text-muted">Golden set: seed file, {u.dataset.cases} cases (evaluation datasets are not available in this environment)</span>
+            : <button onClick={() => { onClose(); onOpenDataset(u.golden?.adopted && u.golden.name ? u.golden.name : `golden:${u.name}`); }} className="text-accent hover:underline">
+            Golden set: {u.golden?.adopted ? `${u.golden.version}, ${u.golden.records ?? "?"} cases` : `not adopted (${u.dataset.cases} seed cases)`} →</button>}
         </div>
       </div>
     </Modal>
