@@ -1,6 +1,7 @@
 // Review & publish (docs/spec-workspace-v2.md, A3): the queue of prompt versions waiting for a human
 // decision across every prompt, each with the evaluation run it would be decided on. Deciding and
 // publishing happen on the version's existing review page; this page only finds the work.
+import { useAccess } from "./Access";
 import { ReactNode, useEffect, useState } from "react";
 import { ClipboardCheck, ExternalLink, FlaskConical, RefreshCw } from "lucide-react";
 import { api, fmt, QueueEntry, ReviewQueue as Queue } from "../api";
@@ -86,6 +87,7 @@ function Section({ title, hint, children }: { title: string; hint: string; child
 
 function Pending({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) {
   const { visible, control } = usePagination(entries);
+  const { can } = useAccess();
   const { openDialog } = useJobs();
   const evaluate = async (e: QueueEntry) => {
     const { versions } = await api.promptVersions(e.name);
@@ -108,7 +110,7 @@ function Pending({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) {
                 {e.evidence
                   ? <button onClick={() => onOpen(e.name, e.version, e.evidence!.run_id)} className={btn.primary}><ClipboardCheck size={14} /> Review</button>
                   : <span className="inline-flex gap-2">
-                      <button onClick={() => evaluate(e)} className={btn.secondary}><FlaskConical size={14} /> Run evaluation</button>
+                      {can("eval.run") && <button onClick={() => evaluate(e)} className={btn.secondary}><FlaskConical size={14} /> Run evaluation</button>}
                       <button onClick={() => onOpen(e.name, e.version)} className={btn.link}>Open version</button>
                     </span>}
               </td>

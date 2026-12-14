@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
+import { useAccess } from "./Access";
 import { ArrowLeft, CheckCircle2, ExternalLink, FilePlus2, FlaskConical, GitCompare, Loader2, Plus, Rocket, ShieldCheck, Wand2, XCircle } from "lucide-react";
 import { api, errorText, fmt, PromptSummary, PromptVersion, UseCase } from "../api";
 import Page, { Card } from "./Page";
@@ -28,10 +29,11 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
   const shown = (prompts ?? []).filter((p) => !filter || p.name.toLowerCase().includes(filter.toLowerCase()));
   const page = usePagination(shown, [filter]);
   const approved = (prompts ?? []).flatMap((p) => p.approved_versions.map((v) => ({ p, v })));
+  const { can } = useAccess();
 
   return (
     <Page title="Prompt Registry" subtitle="Prompts in the Unity Catalog prompt registry (MLflow). A version is published only after an evidence-bound human approval; the copilot, try and the Playground load the published version (@champion)."
-          actions={<button onClick={() => setCreating(true)} className={btn.primary}><Plus size={14} /> Create prompt</button>}>
+          actions={can("prompt.create") ? <button onClick={() => setCreating(true)} className={btn.primary}><Plus size={14} /> Create prompt</button> : undefined}>
       {creating && <NewPromptDialog onClose={() => setCreating(false)} onCreated={(n, v) => { setCreating(false); onOpen(n, v); }} />}
       <ErrorNotice error={error} className="mb-4" />
       <div className="grid md:grid-cols-3 gap-4 mb-4">
@@ -74,6 +76,7 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
   onTest: (name: string, version: string) => void;
 }) {
   const [data, setData] = useState<{ versions: PromptVersion[]; eval_runs: any[] } | null>(null);
+  const { can, canOwn } = useAccess();
   const [error, setError] = useState<unknown>(null);
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]>("all");
   const [tab, setTab] = useState<Tab>(runId ? "review" : "template");
@@ -103,8 +106,8 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
           actions={<div className="flex items-center gap-2">
             <button onClick={onBack} className={`${btn.back} mr-2`}><ArrowLeft size={15} /> All prompts</button>
             {selected && <button onClick={() => onTest(name, selected.version)} className={btn.secondary} title="Try this version on a model before evaluating it"><Wand2 size={14} /> Test in Playground</button>}
-            {selected && <button onClick={() => runEval(selected.version)} className={btn.secondary}><FlaskConical size={14} /> Run evaluation</button>}
-            {selected && <button onClick={() => setEditing(selected.version)} className={btn.primary}><FilePlus2 size={14} /> New version</button>}
+            {selected && can("eval.run") && <button onClick={() => runEval(selected.version)} className={btn.secondary}><FlaskConical size={14} /> Run evaluation</button>}
+            {selected && canOwn("prompt.edit") && <button onClick={() => setEditing(selected.version)} className={btn.primary}><FilePlus2 size={14} /> New version</button>}
           </div>}>
       {editing && selected && <NewVersionDialog name={name} versions={versions} base={editing} onClose={() => setEditing(null)}
                                                 onRegistered={(v, next) => { setEditing(null); load().then(() => { select(v); setTab("template");
@@ -267,6 +270,7 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
   name: string; version: PromptVersion; runs: any[]; runId?: string; onDone: () => void; onPickRun: (id: string) => void; onOpenRun: (id: string) => void; onRunEval: () => void;
 }) {
   const [decision, setDecision] = useState<"approved" | "rejected">("approved");
+  const { canOwn } = useAccess();   // the API also refuses approving one's own version (separation of duties)
   const [check, setCheck] = useState<any>(null);
   const [checking, setChecking] = useState(false);
   const [reviewer, setReviewer] = useState(() => { try { return localStorage.getItem("lh-reviewer") ?? ""; } catch { return ""; } });
@@ -342,7 +346,7 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
             </div>
           </div>
           <div className="flex gap-2 mb-3">
-            {(["approved", "rejected"] as const).map((d) => (
+            {(["approved", "rejected"] as const).filter((d) => canOwn(d === "approved" ? "prompt.version.approve" : "prompt.version.reject")).map((d) => (
               <button key={d} onClick={() => setDecision(d)} className={`text-sm rounded-lg border px-3 py-1.5 ${decision === d ? (d === "approved" ? "border-ok bg-ok/10 text-ok" : "border-bad bg-bad/10 text-bad") : "border-line hover:bg-sunken"}`}>{d === "approved" ? "Approve" : "Reject"}</button>
             ))}
           </div>

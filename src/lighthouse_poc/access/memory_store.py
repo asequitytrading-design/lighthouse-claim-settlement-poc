@@ -115,10 +115,16 @@ class MemoryAccessStore:
             self.bindings[binding_id] = replace(self.bindings[binding_id], revoked_at=self.clock())
 
     def members(self, org_id: str, limit: int = 10, offset: int = 0):
-        rows = [{**b.__dict__, "scope_type": b.scope.type.value, "scope_id": b.scope.id,
-                 "email": self.principals[b.principal_id].email if b.principal_id in self.principals else None,
-                 "display_name": getattr(self.principals.get(b.principal_id), "display_name", None)}
-                for b in self.bindings.values() if b.scope == Scope.org(org_id) and b.revoked_at is None]
+        rows = []
+        for b in self.bindings.values():
+            if b.scope != Scope.org(org_id) or b.revoked_at is not None:
+                continue
+            p = self.principals.get(b.principal_id)
+            rows.append({"binding_id": b.binding_id, "principal_id": b.principal_id, "role": b.role,
+                         "scope_type": b.scope.type.value, "scope_id": b.scope.id, "source": b.source,
+                         "expires_at": b.expires_at, "email": p.email if p else None,
+                         "display_name": p.display_name if p else None, "kind": p.kind.value if p else None,
+                         "principal_status": ("active" if p.active else "disabled") if p else None})
         return rows[offset:offset + limit], len(rows)
 
     def org_ids_of(self, principal_id: str) -> list[str]:

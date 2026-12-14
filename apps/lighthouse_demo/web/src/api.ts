@@ -47,9 +47,17 @@ export async function apiError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, looksLikeText && response.status < 500 ? null : clientNotice(response.status), looksLikeText ? plain : `Request failed (${response.status})`);
 }
 
+/** The double-submit token (cookie lh_csrf, ADR-028) every change must echo once access control is on. */
+export function csrfHeaders(): Record<string, string> {
+  const m = document.cookie.match(/(?:^|;\s*)lh_csrf=([^;]+)/);
+  return m ? { "X-Lighthouse-CSRF": decodeURIComponent(m[1]) } : {};
+}
+
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
-  try { response = await fetch(path, { headers: { "Content-Type": "application/json" }, ...init }); }
+  const method = (init?.method ?? "GET").toUpperCase();
+  const headers = { "Content-Type": "application/json", ...(method === "GET" ? {} : csrfHeaders()), ...(init?.headers as any) };
+  try { response = await fetch(path, { ...init, headers }); }
   catch (e: any) {
     if (e?.name === "AbortError") throw e;
     throw new ApiError(0, clientNotice(0), String(e?.message ?? e));
@@ -57,6 +65,41 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) throw await apiError(response);
   return response.json() as Promise<T>;
 }
+
+// ------------------------------------------------------------ access control (ADR-028)
+export type Org = { org_id: string; slug: string; name: string; status: string };
+export type Me = { signed_in: boolean; access_mode: "off" | "audit" | "enforce";
+  principal?: { principal_id: string; display_name: string | null; email: string | null; kind: string };
+  active_org?: Org | null; orgs?: Org[]; platform_roles?: string[]; roles?: string[];
+  permissions?: { all: string[]; own: string[]; roles: string[] } };
+export type Providers = { access_mode: string; provider: string | null; available: boolean; sso: boolean;
+  personas: { key: string; name: string }[] };
+export type Member = { binding_id: string; principal_id: string; role: string; source: string; expires_at: string | null;
+  email: string | null; display_name: string | null; kind: string | null; principal_status: string | null };
+export type Mapping = { mapping_id: string; issuer: string; group: string; role: string };
+export type AuditEvent = { event_id: string; occurred_at: string; actor_principal_id: string | null; action: string;
+  org_id: string | null; target_type: string | null; target_id: string | null; outcome: string; reason: string | null };
+export type RoleInfo = { name: string; scope: "platform" | "org"; description: string };
+const page = (limit: number, offset: number) => `limit=${limit}&offset=${offset}`;
+
+export const access = {
+  me: () => json<Me>("/api/me"),
+  providers: () => json<Providers>("/auth/providers"),
+  devLogin: (persona: string) => json<Me>("/auth/dev/login", { method: "POST", body: JSON.stringify({ persona }) }),
+  logout: () => json<{ signed_in: false }>("/auth/logout", { method: "POST" }),
+  switchOrg: (org_id: string) => json<Me>("/api/me/org", { method: "POST", body: JSON.stringify({ org_id }) }),
+  roles: () => json<{ roles: RoleInfo[] }>("/api/access/roles").then((r) => r.roles),
+  orgs: (limit: number, offset: number) => json<{ orgs: Org[]; total: number }>(`/api/access/orgs?${page(limit, offset)}`),
+  createOrg: (org_id: string, name: string) => json<Org>("/api/access/orgs", { method: "POST", body: JSON.stringify({ org_id, name }) }),
+  setOrgStatus: (org_id: string, status: string) => json<Org>(`/api/access/orgs/${enc(org_id)}/status`, { method: "POST", body: JSON.stringify({ status }) }),
+  members: (org: string, limit: number, offset: number) => json<{ members: Member[]; total: number }>(`/api/access/orgs/${enc(org)}/members?${page(limit, offset)}`),
+  grant: (org: string, email: string, role: string) => json<{ binding_id: string }>(`/api/access/orgs/${enc(org)}/members`, { method: "POST", body: JSON.stringify({ email, role }) }),
+  revoke: (binding_id: string) => json<{ revoked: string }>(`/api/access/bindings/${enc(binding_id)}`, { method: "DELETE" }),
+  mappings: (org: string) => json<{ mappings: Mapping[] }>(`/api/access/orgs/${enc(org)}/mappings`).then((r) => r.mappings),
+  addMapping: (org: string, group: string, role: string) => json<Mapping>(`/api/access/orgs/${enc(org)}/mappings`, { method: "POST", body: JSON.stringify({ group, role }) }),
+  removeMapping: (org: string, id: string) => json<{ removed: string }>(`/api/access/orgs/${enc(org)}/mappings/${enc(id)}`, { method: "DELETE" }),
+  audit: (limit: number, offset: number, org?: string) => json<{ events: AuditEvent[]; total: number }>(`/api/access/audit?${page(limit, offset)}${org ? `&org_id=${enc(org)}` : ""}`),
+};
 
 export const api = {
   health: () => json<Record<string, any>>("/api/health"),
@@ -231,7 +274,7 @@ export function errorText(e: any): string {
 export async function streamChat(body: { message: string; model?: string; session_id?: string | null; agent_id?: string },
                                  onEvent: (e: AgentEvent) => void, signal?: AbortSignal) {
   const response = await fetch("/api/chat", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
+    method: "POST", headers: { "Content-Type": "application/json", ...csrfHeaders() }, body: JSON.stringify(body), signal,
   });
   if (!response.ok || !response.body) throw await apiError(response);
   const reader = response.body.getReader();

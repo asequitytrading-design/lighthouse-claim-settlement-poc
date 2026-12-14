@@ -178,6 +178,18 @@ with `enforce` an org member sees only the active org, platform roles see all or
 returns `chargeback` (calls, tokens, cost per org and month; `org_chargeback`). The org filter control in
 the UI comes with AC6.
 
+**Built in AC6:** the UI signs in. With `enforce` and nobody signed in, the app opens on *Sign in to
+Lighthouse* (`/signin`: test persons for identity `dev`, *Sign in with single sign-on* for `oidc`;
+`?error=&reference=` from the SSO callback shown as a notice). The account menu in the panel footer
+shows the person, their roles and the active organization, switches organization and signs out. Every
+change the UI sends carries the `lh_csrf` value in `X-Lighthouse-CSRF`. `useAccess().can(permission)`
+hides what a role cannot do (Create prompt, New version, Run evaluation, Approve / Reject); the API
+enforces the same rules. *Admin → Access & roles* (members with **Add member** / **Revoke**,
+identity-provider group mappings, the org's access audit) and *Admin → Organizations* (create, suspend,
+reactivate) replace the preview, backed by `/api/access/*` (`api/access_admin.py`, feature `access`),
+every list paginated. In audit mode nothing is hidden. The built UI's static files (`/assets`) are
+public, so the sign-in page loads before anyone has signed in.
+
 **Built in AC10:** agents belong to one organization (`agent.org_id`, unassigned = AgenticPlatform):
 with `enforce` the Agents page lists the active org's agents and calling another org's agent answers
 "agent unavailable". Conversations carry `principal_id` and `org_id` (both session stores; older

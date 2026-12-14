@@ -40,7 +40,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AC3 | Sign-in: providers return a principal (dev, databricks_apps, oidc_header with JWT check), sign-in service, sessions, `/api/me` | Lead | done #45 | #45 | 2026-12-14 | Coupling map 1.8.0; after AC1, AC2; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC4 | Keycloak in the local stack + native OIDC provider (code + PKCE), `local-oidc` profile | Lead | done #46 | #46 | 2026-12-14 | After AC3; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC5 | Enforcement: permission on every route, org filter on every query, coverage + cross-org isolation tests | Lead | done #47 | #47 | 2026-12-14 | After AC2, AC3; taken over from the SDE3 (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
-| AC6 | UI: sign-in page, org switcher, button gating, Access & roles and Organizations pages; demo scripts | Lead | open | – | 2026-12-14 | After AC3, AC5 |
+| AC6 | UI: sign-in page, org switcher, button gating, Access & roles and Organizations pages; demo scripts | Lead | done #51 | – | 2026-12-14 | After AC3, AC5 |
 | AC7 | Admin error details (ADR-023 View details) | Lead | open | – | 2026-12-14 | After AC5, AC6 |
 | AC8 | Separation of duties end to end (API + CLI) | Lead | done #48 | #48 | 2026-12-14 | After AC5; taken over from the SDE3 (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC9 | Org attribution: usage tags, Kong org header, per-org cost view | Lead | done #49 | #49 | 2026-12-14 | After AC2; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
@@ -249,6 +249,17 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-14 (Lead: AC6 access UI)
+
+- AC6 built locally: sign-in page (test persons; single sign-on button for `oidc`), account menu with
+  organization switcher and sign out, CSRF header on every change, buttons hidden by permission,
+  *Access & roles* (members, identity-provider groups, audit) and *Organizations* pages over
+  `/api/access/*` (feature `access`), demo scripts updated. Fixed: enforce mode refused the built UI's
+  `/assets` (undeclared static mount), so the sign-in page was blank. Tested: offline, `npm run build`,
+  enforce smoke on local Postgres (sign-in, members, grant/revoke, mappings, audit, CSRF refusal,
+  developer refused), sign-in page in headless Chrome. Not tested: signed-in pages clicked through in a
+  browser; Databricks (AC12). Local `lighthouse` database upgraded to 0010.
 
 ### 2026-12-14 (Lead: AC10 org-scoped agents and conversations)
 

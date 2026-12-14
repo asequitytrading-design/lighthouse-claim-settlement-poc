@@ -14,6 +14,8 @@ import DoctorPage from "./components/DoctorPage";
 import PageBoundary from "./components/PageBoundary";
 import { AgentsPage, GatewayPage, ModelsPage } from "./components/PlatformPages";
 import ComingSoon, { ROADMAP_VIEWS, RoadmapView } from "./components/ComingSoon";
+import { AccessProvider, SignInGate } from "./components/Access";
+import { AccessPage, OrganizationsPage } from "./components/AccessPages";
 import { JobsProvider, useJobs } from "./components/EvalJobs";
 
 function initialTheme(): "light" | "dark" {
@@ -92,6 +94,7 @@ export default function App() {
   };
 
   return (
+    <AccessProvider><SignInGate>
     <JobsProvider nav={{ openRun: (id) => go("evals", id ? [id] : []), review: (name, version, run) => go("registry", [encodeURIComponent(name), version, run]) }}>
     <div className="flex h-full">
       <SidebarWithJobs
@@ -124,11 +127,14 @@ export default function App() {
         {view === "review" && <ReviewQueue onOpen={(name, version, run) => go("registry", [encodeURIComponent(name), version, ...(run ? [run] : [])])} />}
         {view === "observability" && <Dashboard route={sub} onRoute={(p) => go("observability", p)} lakebase={features?.lakebase !== false} />}
         {view === "cli" && <CliGuide />}
+        {view === "access" && <AccessPage />}
+        {view === "organizations" && <OrganizationsPage />}
         {ROADMAP_VIEWS.includes(view as RoadmapView) && <ComingSoon view={view as RoadmapView} onView={setView} />}
         </PageBoundary>
       </main>
     </div>
     </JobsProvider>
+    </SignInGate></AccessProvider>
   );
 }
 

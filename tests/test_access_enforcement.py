@@ -60,13 +60,14 @@ class Registry:
         return None
 
 
-def _app(mode="enforce"):
+def _app(mode="enforce", web_dist=None):
     store = MemoryAccessStore(LOG)
     auth = Authorizer(RoleCatalog.load(), store, mode=mode, audit=store, logger=LOG)
     runtime = AccessRuntime(AccessMode(mode), auth.catalog, auth, DevPersonaProvider(DIRECTORY), store,
                             SignInService(store, auth), AccessAdmin(store, auth), DIRECTORY, DIRECTORY.issuer)
     registry = Registry()
-    services = AppServices(load_profile("local", env={}), AppSettings(session_store="sqlite", sqlite_path=":memory:"),
+    services = AppServices(load_profile("local", env={}), AppSettings(session_store="sqlite", sqlite_path=":memory:",
+                                                                       **({"web_dist": web_dist} if web_dist else {})),
                            SqliteSessionStore(":memory:"), LOG, query=lambda sql: [], registry_service=registry)
     services.access_runtime = runtime
     services.use_cases = lambda: [{"name": uc, "adapter": "chat_prompt", "dataset": {"input_variables": ["case"]}}
@@ -98,7 +99,7 @@ def test_every_route_declares_a_permission():
     app, _, _ = _app()
     declared = {(m, r.path) for r in app.routes if isinstance(r, APIRoute) for m in r.methods}
     missing = sorted(declared - set(ROUTES))
-    stale = sorted(set(ROUTES) - declared - {("GET", "/{path:path}")})    # the UI route exists once built
+    stale = sorted(set(ROUTES) - declared - {("GET", "/{path:path}"), ("GET", "/assets")})    # the UI routes exist once built
     assert not missing, f"add these routes to api/permissions.py ROUTES: {missing}"
     assert not stale, f"ROUTES lists routes the app no longer has: {stale}"
 
@@ -223,3 +224,15 @@ def test_access_off_changes_nothing():
     app, runtime, _ = _app("off")
     assert TestClient(app).get("/api/prompts").status_code == 200
     assert runtime.store.events == []
+
+
+def test_the_built_ui_loads_before_sign_in_when_enforced(tmp_path):
+    """The sign-in page itself is the UI: its shell and bundles are public; its API calls are not."""
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<div id=root></div>")
+    (tmp_path / "assets" / "index.js").write_text("console.log(1)")
+    app, _, _ = _app("enforce", web_dist=tmp_path)
+    client = TestClient(app)
+    assert client.get("/signin").status_code == 200
+    assert client.get("/assets/index.js").status_code == 200
+    assert client.get("/api/prompts").status_code == 401
