@@ -178,6 +178,16 @@ with `enforce` an org member sees only the active org, platform roles see all or
 returns `chargeback` (calls, tokens, cost per org and month; `org_chargeback`). The org filter control in
 the UI comes with AC6.
 
+**Built in AC10:** agents belong to one organization (`agent.org_id`, unassigned = AgenticPlatform):
+with `enforce` the Agents page lists the active org's agents and calling another org's agent answers
+"agent unavailable". Conversations carry `principal_id` and `org_id` (both session stores; older
+conversations have no owner and stay with AgenticPlatform); enforced, a person lists, opens, continues
+and deletes only their own (someone else's answers "not found"). Audit records owners and hides nothing.
+Service principals for jobs and CI: `AccessAdmin.create_service_principal` (org admin or superadmin of the
+org; one org role, never more than the creator holds; audited), used by the CLI through
+`LIGHTHOUSE_PRINCIPAL_ID`. Agent tools work on the shared synthetic claims data, so there is no per-org
+tool data to refuse yet; the tool context carries the org through usage attribution (AC9).
+
 **Sessions:** a server-side `auth_session` row (so sign-out, disabling a user and suspending an org
 take effect at once) with an opaque ID in a cookie marked `HttpOnly`, `Secure` and `SameSite=Lax`.
 Limits: 8 h absolute and 1 h idle (profile settings). The ID rotates at sign-in. Requests that change

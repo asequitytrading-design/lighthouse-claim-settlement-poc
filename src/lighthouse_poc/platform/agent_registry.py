@@ -81,6 +81,12 @@ class AgentEntry:
     interface: str               # chat
     version: AgentVersion | None = None
     tools: tuple[AgentTool, ...] = field(default_factory=tuple)
+    org_id: str | None = None    # revision 0010 (ADR-028): the organization that owns the agent; None = AgenticPlatform
+
+    def visible_in(self, org_id: str | None) -> bool:
+        """Agents belong to one organization (unassigned ones to AgenticPlatform)."""
+        from ..access.model import DEFAULT_ORG_ID
+        return org_id is None or (self.org_id or DEFAULT_ORG_ID) == org_id
 
     @property
     def runnable(self) -> bool:
@@ -156,7 +162,8 @@ def entries_from_rows(agents: list[dict], versions: list[dict], tools: list[dict
             a["agent_id"], a["display_name"], a.get("description") or "", a.get("agent_type") or "assistant",
             a.get("use_case_id"), a.get("owner_team"), a.get("risk_tier"), a.get("status") or "draft", current,
             bool(a.get("is_default")), a.get("runtime") or "", a.get("interface") or "chat", version,
-            tuple(sorted(tools_of.get((a["agent_id"], current), []), key=lambda t: t.position))))
+            tuple(sorted(tools_of.get((a["agent_id"], current), []), key=lambda t: t.position)),
+            org_id=a.get("org_id")))
     return sorted(entries, key=lambda e: (not e.is_default, e.display_name.lower()))
 
 

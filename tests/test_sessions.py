@@ -36,6 +36,37 @@ def _check_store(store):
 
 def test_sqlite_store_round_trip():
     _check_store(SqliteSessionStore(":memory:"))
+    _check_owners(SqliteSessionStore(":memory:"))
+
+
+def _check_owners(store):
+    """AC10: conversations carry principal + org; a person lists their own and their org's older ones."""
+    mine = store.create("mine", agent_id="claims_copilot", principal_id="p1", org_id="group-benefits")
+    other = store.create("other", agent_id="claims_copilot", principal_id="p2", org_id="group-benefits")
+    legacy = store.create("legacy", agent_id="claims_copilot")
+    assert store.get(mine.session_id).principal_id == "p1" and store.get(mine.session_id).org_id == "group-benefits"
+    listed = {s.session_id for s in store.list(principal_id="p1", org_id="group-benefits")}
+    assert mine.session_id in listed and other.session_id not in listed and legacy.session_id not in listed
+    ap = {s.session_id for s in store.list(principal_id="p3", org_id="agenticplatform")}
+    assert legacy.session_id in ap and mine.session_id not in ap
+    assert {mine.session_id, other.session_id, legacy.session_id} <= {s.session_id for s in store.list(limit=500)}
+    assert not store.get(other.session_id).visible_to("p1", "group-benefits")
+    for s in (mine, other, legacy):
+        store.delete(s.session_id)
+
+
+def test_sqlite_store_created_before_access_control_gains_owner_columns(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript("CREATE TABLE chat_session (session_id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT, "
+                       "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, agent_id TEXT NOT NULL DEFAULT 'claims_copilot');"
+                       "INSERT INTO chat_session VALUES ('s0', 't', NULL, 'a', 'a', 'claims_copilot');")
+    conn.commit()
+    conn.close()
+    store = SqliteSessionStore(path)
+    old = store.get("s0")
+    assert old.principal_id is None and old.visible_to("anyone", "agenticplatform")
 
 
 def test_memory_cache_hits_only_similar_questions_in_the_namespace():
@@ -65,6 +96,7 @@ def test_postgres_store_and_pgvector_cache():
     from lighthouse_poc.sessions.postgres import Connector, PgSemanticCache, PostgresSessionStore
     connector = Connector(dsn=DSN)
     _check_store(PostgresSessionStore(connector))
+    _check_owners(PostgresSessionStore(connector))
     cache = PgSemanticCache(connector)                          # 1024-d, like the app
     namespace = f"test:{uuid.uuid4().hex}"
 

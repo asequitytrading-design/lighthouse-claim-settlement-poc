@@ -9,8 +9,8 @@ from __future__ import annotations
 from datetime import datetime
 
 from .authorizer import Authorizer
-from .errors import BindingChangeRefused
-from .model import Binding, Principal, Resource, Scope, ScopeType
+from .errors import AccessError, BindingChangeRefused
+from .model import Binding, Principal, PrincipalKind, Resource, Scope, ScopeType
 from .policy import BindingRules, RbacPolicyEngine, would_leave_no_admin
 from .store import AccessStore, Organization
 
@@ -78,6 +78,21 @@ class AccessAdmin:
             raise
         self.store.revoke_binding(binding_id, actor.principal_id)
         self._audit("revoke", actor, org_id, "role_binding", binding_id, "allow", binding.role)
+
+    def create_service_principal(self, actor: Principal | None, org_id: str, name: str,
+                                 role: str = "developer") -> tuple[Principal, Binding]:
+        """A non-human principal for jobs and CI in one organization (AC10): owned by the org admin who
+        creates it, holding one org role. It signs in by ID (``LIGHTHOUSE_PRINCIPAL_ID``), never with a
+        password; disabling it ends its access at once."""
+        org = self.store.require_org(org_id)
+        self.authorizer.require(actor, "org.member.manage", org.as_resource())
+        if not (name or "").strip() or len(name) > 100:
+            raise AccessError("a service principal needs a name of 1-100 characters")
+        principal = self.store.create_principal(PrincipalKind.SERVICE, display_name=name.strip(), home_org_id=org_id,
+                                                owner_principal_id=actor.principal_id if actor else None)
+        binding = self.grant(actor, principal.principal_id, role, Scope.org(org_id))
+        self._audit("service_principal.create", actor, org_id, "principal", principal.principal_id, "allow")
+        return principal, binding
 
     def bootstrap_superadmin(self, principal_id: str) -> Binding | None:
         """First superadmin of a platform (``access.bootstrap_superadmins`` in config/workspace.yaml, at

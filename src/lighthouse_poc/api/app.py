@@ -211,28 +211,46 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return {"models": services.models()}
 
     @app.post("/api/chat")
-    def chat(request: ChatRequest):
+    def chat(request: ChatRequest, http: Request):
         services.refresh_config(background=True)
-        return StreamingResponse(_sse(services.chat(request.message, request.model, request.session_id, request.agent_id), log),
+        return StreamingResponse(_sse(services.chat(request.message, request.model, request.session_id, request.agent_id,
+                                                    owner=_owner(http), viewer=_viewer(http)), log),
                                  media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.get("/api/sessions")
-    def sessions(agent: str | None = Query(default=None, max_length=100, pattern=r"^[a-z0-9_]+$")):
-        """Conversations, newest first; ?agent=<agent_id> lists one agent's conversations."""
+    def sessions(request: Request, agent: str | None = Query(default=None, max_length=100, pattern=r"^[a-z0-9_]+$")):
+        """Conversations, newest first; ?agent=<agent_id> lists one agent's conversations. Signed in:
+        only the person's own (and their organization's from before sign-in)."""
+        principal_id, org_id = _viewer(request)
+        listed = services.store.list(agent_id=agent, principal_id=principal_id, org_id=org_id)
         return {"sessions": [{"session_id": s.session_id, "title": s.title, "updated_at": s.updated_at,
-                              "model": s.model, "agent_id": s.agent_id} for s in services.store.list(agent_id=agent)]}
+                              "model": s.model, "agent_id": s.agent_id} for s in listed]}
+
+    def _own_session(request: Request, session_id: str):
+        found = services.store.get(session_id)
+        if found is None or not found.visible_to(*_viewer(request)):
+            raise HTTPException(404, "session not found")          # someone else's: not found, never "forbidden"
+        return found
+
+    def _owner(request: Request) -> tuple[str | None, str | None]:
+        """Who a new conversation belongs to (recorded whenever someone is signed in)."""
+        ctx = getattr(request.state, "access", None)
+        return (ctx.principal.principal_id, ctx.org_id) if ctx is not None else (None, None)
+
+    def _viewer(request: Request) -> tuple[str | None, str | None]:
+        """Whose conversations and agents a request sees: only enforced (audit never filters)."""
+        return _owner(request) if scope_of(request) is not None else (None, None)
 
     @app.get("/api/sessions/{session_id}")
-    def session(session_id: str):
-        found = services.store.get(session_id)
-        if found is None:
-            raise HTTPException(404, "session not found")
+    def session(session_id: str, request: Request):
+        found = _own_session(request, session_id)
         return {"session_id": found.session_id, "title": found.title, "model": found.model,
                 "agent_id": found.agent_id, "messages": [m.__dict__ for m in found.messages]}
 
     @app.delete("/api/sessions/{session_id}")
-    def delete_session(session_id: str):
+    def delete_session(session_id: str, request: Request):
+        _own_session(request, session_id)
         services.store.delete(session_id)
         return {"deleted": session_id}
 
@@ -370,10 +388,13 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     # Agents, Models and AI Gateway pages (spec-workspace-v2 A5): configuration only, no outside calls
     @app.get("/api/agents")
-    def agents():
+    def agents(request: Request):
         from .platform_view import agents_view
         services.refresh_config(background=True)
         entries, registry = services.agent_registry.entries()
+        scope = scope_of(request)
+        if scope is not None:                                 # enforced: the active organization's agents
+            entries = [e for e in entries if e.visible_in(scope.org_id)]
         return {"agents": agents_view(services.profile, services.config, services.registry_service.champion, entries),
                 "registry": registry}
 
