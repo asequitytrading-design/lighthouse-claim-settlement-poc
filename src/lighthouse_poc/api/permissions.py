@@ -63,7 +63,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/models"): _r("registry.view"),
     ("POST", "/api/playground"): _r("playground.run"),
     ("POST", "/api/playground/run"): _r("playground.run"),
-    ("GET", "/api/playground/prompts"): _r("playground.run"),
+    ("GET", "/api/playground/prompts"): _r("registry.view"),   # the published prompts: a read (Home lists them too)
     ("GET", "/api/playground/cases"): _r("playground.run"),
     # observability
     ("GET", "/api/usage/summary"): _r("dashboard.view"),
