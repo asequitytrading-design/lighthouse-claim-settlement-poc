@@ -105,7 +105,7 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
     <Page title={name.split(".").pop() ?? name} subtitle={name}
           actions={<div className="flex items-center gap-2">
             <button onClick={onBack} className={`${btn.back} mr-2`}><ArrowLeft size={15} /> All prompts</button>
-            {selected && <button onClick={() => onTest(name, selected.version)} className={btn.secondary} title="Try this version on a model before evaluating it"><Wand2 size={14} /> Test in Playground</button>}
+            {selected && can("playground.run") && <button onClick={() => onTest(name, selected.version)} className={btn.secondary} title="Try this version on a model before evaluating it"><Wand2 size={14} /> Test in Playground</button>}
             {selected && can("eval.run") && <button onClick={() => runEval(selected.version)} className={btn.secondary}><FlaskConical size={14} /> Run evaluation</button>}
             {selected && canOwn("prompt.edit") && <button onClick={() => setEditing(selected.version)} className={btn.primary}><FilePlus2 size={14} /> New version</button>}
           </div>}>

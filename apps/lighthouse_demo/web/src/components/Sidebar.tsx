@@ -1,4 +1,4 @@
-import { UserMenu } from "./Access";
+import { useAccess, UserMenu } from "./Access";
 import { BarChart3, BookMarked, Bot, Building2, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, PanelLeftClose, PanelLeftOpen, ShieldCheck, Settings, Sparkles, Stethoscope, Sun, SquareTerminal, Wand2 } from "lucide-react";
 import { useState } from "react";
 
@@ -22,6 +22,8 @@ export const FEATURE_OF: Record<View, string> = {
 };
 export const featureOn = (features: Features | null | undefined, view: View): boolean =>
   !features || features[FEATURE_OF[view]] !== false;
+// Pages that only work with one permission (ADR-028): hidden from people whose role lacks it.
+export const PERMISSION_OF: Partial<Record<View, string>> = { playground: "playground.run" };
 
 type Item = { id: View; label: string; icon: any; soon?: boolean };
 export const GROUPS: { label: string; items: Item[] }[] = [
@@ -65,7 +67,9 @@ function loadAdminOpen(): boolean {
 
 export default function Sidebar(p: Props) {
   const features = p.health?.features as Features | undefined;
-  const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => featureOn(features, i.id)) })).filter((g) => g.items.length > 0);
+  const { can } = useAccess();
+  const allowed = (v: View) => featureOn(features, v) && (!PERMISSION_OF[v] || can(PERMISSION_OF[v]!));
+  const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => allowed(i.id)) })).filter((g) => g.items.length > 0);
   const admin = ADMIN.filter((i) => featureOn(features, i.id));
   const ok = p.health?.workspace_auth === "ok";
   const local = String(p.health?.profile ?? "").startsWith("local");   // local stack: Kong + local Postgres

@@ -186,7 +186,10 @@ def test_orgs_see_only_their_own_prompts_and_cannot_open_others():
     assert other.status_code == 403
     queue = ap.get("/api/review/queue").json()
     assert [p["name"] for p in queue["pending"]] == [LEGACY]
-    assert ap.get("/api/playground/prompts").status_code == 403                    # viewers do not run prompts
+    listed = ap.get("/api/playground/prompts")                                     # reading what is published: yes
+    assert listed.status_code == 200 and "lh.claims.dental_triage" not in [p["name"] for p in listed.json()["prompts"]]
+    assert ap.post("/api/playground/run", {"model": "x", "prompt_name": "lh.claims.claim_settlement_review",
+                                           "input": "x"}).status_code == 403    # running a prompt: no
     assert [p["name"] for p in gb.get("/api/playground/prompts").json()["prompts"]] == ["lh.claims.dental_triage"]
 
 
