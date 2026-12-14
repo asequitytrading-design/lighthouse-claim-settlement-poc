@@ -49,7 +49,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AC10 | Agents and service principals scoped to orgs | Lead | done #50 | #50 | 2026-12-14 | After AC5; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC11 | Docs and rules for access control (CLAUDE.md, metrics, runbook, architecture) | Lead | done #53 | – | 2026-12-14 | After AC6-AC10 |
 | AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead + all | open | – | 2026-12-14 | After AC1-AC11; Lead's OK; AC1-AC11 are local only |
-| AC13 | Developers approve; self-approval per organization (`allowed` by default, org admin can set `blocked`, recorded and badged when used); "Waiting for your review" first on Home + count on Review queue | Lead | in review #PR | `feat/ac13-self-approval` | 2026-12-14 | ADR-029, revision 0011 (`organization.self_approval`) used; asked by the Lead after the local check; before AC12 |
+| AC13 | Developers approve; self-approval per organization (`allowed` by default, org admin can set `blocked`, recorded and badged when used); "Waiting for your review" first on Home + count on Review queue | Lead | done #57 | – | 2026-12-14 | ADR-029, revision 0011 (`organization.self_approval`) used; asked by the Lead after the local check; before AC12 |
 
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
