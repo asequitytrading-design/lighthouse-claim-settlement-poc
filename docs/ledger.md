@@ -42,7 +42,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AC5 | Enforcement: permission on every route, org filter on every query, coverage + cross-org isolation tests | Lead | done #47 | #47 | 2026-12-14 | After AC2, AC3; taken over from the SDE3 (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC6 | UI: sign-in page, org switcher, button gating, Access & roles and Organizations pages; demo scripts | Lead | open | – | 2026-12-14 | After AC3, AC5 |
 | AC7 | Admin error details (ADR-023 View details) | Lead | open | – | 2026-12-14 | After AC5, AC6 |
-| AC8 | Separation of duties end to end (API + CLI) | Lead | claimed | – | 2026-12-14 | After AC5; taken over from the SDE3 (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
+| AC8 | Separation of duties end to end (API + CLI) | Lead | done #48 | #48 | 2026-12-14 | After AC5; taken over from the SDE3 (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC9 | Org attribution: usage tags, Kong org header, per-org cost view | Lead | claimed | – | 2026-12-14 | After AC2; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC10 | Agents and service principals scoped to orgs | Lead | claimed | – | 2026-12-14 | After AC5; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC11 | Docs and rules for access control (CLAUDE.md, metrics, runbook, architecture) | Lead | open | – | 2026-12-14 | After AC6-AC10 |
