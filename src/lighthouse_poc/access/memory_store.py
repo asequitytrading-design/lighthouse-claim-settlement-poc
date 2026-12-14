@@ -67,6 +67,10 @@ class MemoryAccessStore:
     def get_principal(self, principal_id: str) -> Principal | None:
         return self.principals.get(principal_id)
 
+    def find_by_email(self, email: str) -> list[Principal]:
+        return [p for p in self.principals.values() if (p.email or "").lower() == email.lower()
+                and p.kind is PrincipalKind.USER]
+
     def find_by_identity(self, issuer: str, subject: str) -> Principal | None:
         pid = self.identities.get((issuer, subject))
         return self.principals.get(pid) if pid else None

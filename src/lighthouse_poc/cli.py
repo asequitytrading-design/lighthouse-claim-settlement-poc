@@ -452,6 +452,10 @@ def cmd_promote(ctx: Context, args) -> int:
     checks = evidence_checks(prompt, run, current, decision)
     alias = None if args.reject else args.alias
     record = service.build_record(prompt, run, decision, args.reviewer, args.rationale, alias, checks)
+    access = _promote_access(ctx, prompt, decision, publish=alias is not None)
+    if access:
+        from dataclasses import replace as _replace
+        record = _replace(record, **access)
 
     print(f"{decision.upper()} request: {prompt.name} version {prompt.label} | run {run.info.run_id}",
           file=ctx.out)
@@ -479,6 +483,22 @@ def cmd_promote(ctx: Context, args) -> int:
               "evaluation run.", file=ctx.out)
     print("This records a prompt release decision; it is not a claim decision.", file=ctx.out)
     return 0
+
+
+def _promote_access(ctx: Context, prompt, decision: str, publish: bool) -> dict | None:
+    """Separation of duties for ``promote`` (ADR-028, AC8): the version's author never approves or
+    publishes it; returns the principal IDs for the record (None: access control off)."""
+    from .access.cli import cli_access
+    from .access.sod import require_decision, version_resource
+    from .api.org_scope import locate
+    access = cli_access(ctx.profile, ctx.logger, runtime=getattr(ctx, "access_runtime", None))
+    if access is None:
+        return None
+    org_id, owner = locate(access.runtime.store, "prompt", prompt.name)
+    resource = version_resource(prompt.name, prompt.label, prompt.tags, org_id, owner)
+    require_decision(access.runtime.authorizer, access.principal, decision, resource, publish=publish)
+    return {"org_id": org_id, "author_principal_id": next(iter(resource.author_ids), None),
+            "reviewer_principal_id": access.principal.principal_id}
 
 
 # ---------------------------------------------------------------- platform commands (ADR-012)

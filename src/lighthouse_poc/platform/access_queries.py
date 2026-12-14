@@ -70,6 +70,11 @@ class AccessQueries:
     def principal(self, principal_id: str) -> str:
         return f"SELECT {PRINCIPAL_COLUMNS} FROM {self.mkt}.principal WHERE principal_id = {self._lit(principal_id)}"
 
+    def principal_by_email(self, email: str) -> str:
+        """Active or disabled user principals with this e-mail (CLI sign-in, AC8)."""
+        return (f"SELECT {PRINCIPAL_COLUMNS} FROM {self.mkt}.principal "
+                f"WHERE LOWER(email) = LOWER({self._lit(email)}) AND kind = 'user'")
+
     def principal_by_identity(self, issuer: str, subject: str) -> str:
         cols = ", ".join(f"p.{c.strip()}" for c in PRINCIPAL_COLUMNS.split(","))
         return (f"SELECT {cols} FROM {self.mkt}.principal p JOIN {self.mkt}.principal_identity i "

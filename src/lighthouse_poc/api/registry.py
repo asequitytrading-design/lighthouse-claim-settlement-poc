@@ -245,7 +245,8 @@ class PromptRegistryService:
                                   "variables": v["variables"], "is_chat": v["is_chat"], "latest": bool(v.get("latest"))})
         return items
 
-    def create_prompt(self, short: str, template: str, change_note: str, user: str | None = None) -> dict:
+    def create_prompt(self, short: str, template: str, change_note: str, user: str | None = None,
+                      author_principal: str | None = None) -> dict:
         """First version of a new prompt for a use case (an evaluation spec without a prompt yet).
         The name is qualified like the profile's prompt (catalog.schema.<spec prompt_name>), so
         `lighthouse eval` finds its spec."""
@@ -253,7 +254,7 @@ class PromptRegistryService:
         name = qualify_prompt_name(self.profile.prompt_name, short)
         if self.prompt_exists(name):
             raise ConfigurationError(f"{name} already exists; create a new version of it instead")
-        result = self.register(name, template, change_note, None, user)
+        result = self.register(name, template, change_note, None, user, author_principal)
         self.logger.info("prompt_created_from_app", extra={"prompt_name": name, "kpi_name": "prompts_created_from_app", "kpi_value": 1})
         return result
 
@@ -264,7 +265,7 @@ class PromptRegistryService:
 
     # ------------------------------------------------------------ new versions
     def register(self, name: str, template: str, change_note: str, base_version: str | None = None,
-                 user: str | None = None) -> dict:
+                 user: str | None = None, author_principal: str | None = None) -> dict:
         """Register edited text as the next version (immutable). Refuses empty text, a missing
         change note and text identical to an existing version (that version can be evaluated
         as it is)."""
@@ -283,6 +284,8 @@ class PromptRegistryService:
             tags["lighthouse_base_version"] = str(base_version)
         if user:
             tags["lighthouse_registered_by"] = user[:200]
+        from ..access.sod import author_tags
+        tags.update(author_tags(author_principal))           # separation of duties (ADR-028, AC8)
         ref = self.registry.register(name, template, change_note.strip(), tags)
         self.invalidate()
         self.logger.info("prompt_registered_from_app", extra={
@@ -324,13 +327,22 @@ class PromptRegistryService:
                          "scorer_version": params.get("scorer_version"), "current_scorer_version": current},
             "current_champion": self.champion(name)}
 
+    def version_tags(self, name: str, version: str) -> dict:
+        """The version's own tags (author principal, registered by), {} when unknown."""
+        found = next((v for v in self.versions(name) if str(v["version"]) == str(version)), None)
+        return dict((found or {}).get("tags") or {})
+
     def decide(self, name: str, version: str, run_id: str, decision: str, reviewer: str,
-               rationale: str, publish: bool, user: Callable[[], str] | None = None) -> dict:
+               rationale: str, publish: bool, user: Callable[[], str] | None = None,
+               principals: dict | None = None) -> dict:
         if decision not in (APPROVE, REJECT):
             raise ConfigurationError(f"decision must be {APPROVE} or {REJECT}")
         service, run, prompt, checks, _ = self._evaluate(name, version, run_id, decision, user)
         alias = PUBLISHED_ALIAS if decision == APPROVE and publish else None
         record = service.build_record(prompt, run, decision, reviewer, rationale, alias, checks)
+        if principals:                       # org, author and reviewer principal IDs (ADR-028, AC8)
+            from dataclasses import replace as _replace
+            record = _replace(record, **{k: v for k, v in principals.items() if v})
         if not all(c.passed for c in checks):
             return {"recorded": False, "checks": [asdict(c) for c in checks],
                     "message": "The evidence does not support this decision. Nothing was written."}

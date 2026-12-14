@@ -70,6 +70,9 @@ class ApprovalRecord:
     evaluated_git_commit: str
     application_version: str = __version__
     checks: list[dict] = field(default_factory=list)
+    org_id: str | None = None                       # access control (ADR-028): the prompt's organization
+    author_principal_id: str | None = None          # who registered the version
+    reviewer_principal_id: str | None = None        # who decided (the signed-in principal)
 
     def summary_tags(self) -> dict[str, str]:
         return {f"{TAG}decision": self.decision, f"{TAG}reviewer": self.reviewer,
