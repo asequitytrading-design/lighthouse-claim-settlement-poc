@@ -1,0 +1,34 @@
+# Per-workspace values live ONLY in this file (spec-workspace-v2 D-7, ADR-025).
+# The shipped values are placeholders: replace each <...> with the value for your workspace.
+# `lighthouse platform doctor` compares this file with the workspace you are logged in to and
+# says what to replace (file:line, value found, replacement). Literal values only: no ${VAR}.
+# Never put a secret VALUE here, only the scope and key names. Synthetic data only.
+#
+# Client demo scope (prompt registry, evaluations, observability, Lakebase, scorers): models are
+# called straight at Databricks serving endpoints, with no Kong and no Unity Gateway (ADR-027), so
+# `secrets`, `gateway` and `services` are "not-used". The complete list of required fields, with
+# file and line, is docs/required-config.md.
+
+host: <workspace-host>                 # e.g. https://<workspace>.cloud.databricks.com
+app_name: <app-name>                   # Databricks App name (must be free or yours)
+lakebase:
+  project: <lakebase-project>          # Lakebase instance bound to the app (bundle variable lakebase_instance)
+  branch: <lakebase-branch>            # autoscaling Lakebase only; any value on a provisioned instance
+  database: <lakebase-database>        # Postgres database in the instance, usually databricks_postgres
+experiment: <experiment-path>          # MLflow experiment path you may write to
+secrets:
+  scope: not-used                      # only with a gateway that needs a key (Kong): scope that holds it
+  key: not-used                        # only with a gateway that needs a key (Kong): key inside the scope
+gateway:
+  base_url: not-used                   # only with Kong: proxy URL reachable from the workspace
+
+# Logical model name (used by code) -> serving endpoint name in this workspace (Serving > endpoints).
+# With a gateway profile (databricks, local) the value is that gateway's route or service instead.
+model_routes:
+  claims-small: <endpoint-for-claims-small>
+  claims-medium: <endpoint-for-claims-medium>
+  claims-judge: <endpoint-for-claims-judge>
+  embed-default: <endpoint-for-embed-default>   # only with the vector_search feature (switched off)
+
+# Which implementation runs each service here. Not read by the app; empty in the client demo.
+services: {}

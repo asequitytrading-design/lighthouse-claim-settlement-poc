@@ -26,7 +26,7 @@ export default function ReviewQueue({ onOpen }: { onOpen: Open }) {
   const refresh = <button onClick={() => setTick((t) => t + 1)} className={btn.secondary} title="Reload the queue"><RefreshCw size={14} /> Refresh</button>;
 
   return (
-    <Page title="Review & publish" actions={refresh}
+    <Page title="Review & Publish" actions={refresh}
           subtitle="Prompt versions waiting for a human decision, across every prompt, with the evaluation run each would be decided on. A verdict is evidence for the reviewer, never an approval; publishing is a separate step.">
       <ErrorNotice error={error} onRetry={() => setTick((t) => t + 1)} />
       {queue == null && error == null && <Card className="p-4 text-sm text-muted">Loading the review queue…</Card>}

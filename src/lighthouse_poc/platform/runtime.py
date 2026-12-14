@@ -51,16 +51,26 @@ def postgres_engine(profile: Profile, names: PlatformNames, logger: logging.Logg
     return create_engine(url, isolation_level="AUTOCOMMIT", pool_pre_ping=True)
 
 
-def catalog_route(entry, params: dict | None = None) -> ModelRoute:
-    """A gateway route for a model catalog entry (logical key -> Unity Catalog model service)."""
-    return ModelRoute(alias=entry.key, upstream_model=entry.model_service,
+def catalog_route(entry, params: dict | None = None, profile: Profile | None = None) -> ModelRoute:
+    """A route for a model catalog entry (logical key -> Unity Catalog model service).
+
+    With direct serving endpoints (gateway kind ``databricks_serving``, ADR-027) the catalog's
+    ``system.ai.*`` service name means nothing: the profile's own route for that key (the serving
+    endpoint name from config/workspace.yaml or SERVING_* variables) is used instead.
+    """
+    upstream = entry.model_service
+    if profile is not None and profile.gateway.kind == "databricks_serving":
+        own = profile.models.get(entry.key)
+        if own is not None and own.upstream_model:
+            upstream = own.upstream_model
+    return ModelRoute(alias=entry.key, upstream_model=upstream,
                       params=params or {}, task=entry.task)
 
 
 def catalog_chat_client(profile: Profile, entry, logger: logging.Logger, max_tokens: int = 1024,
                         timeout_seconds: int = 120):
     # reasoning models (qwen3.5) spend tokens before answering: leave room for that
-    route = catalog_route(entry, {"temperature": 0, "max_tokens": max_tokens})
+    route = catalog_route(entry, {"temperature": 0, "max_tokens": max_tokens}, profile)
     return GatewayChatClient(profile.base_url_for(route), route, profile.gateway.kind,
                              build_auth(profile.gateway.auth), logger,
                              timeout_seconds=timeout_seconds, max_retries=1)
@@ -68,7 +78,7 @@ def catalog_chat_client(profile: Profile, entry, logger: logging.Logger, max_tok
 
 def catalog_embedding_client(profile: Profile, entry, logger: logging.Logger,
                              timeout_seconds: int = 120):
-    route = catalog_route(entry)
+    route = catalog_route(entry, profile=profile)
     return GatewayEmbeddingClient(profile.base_url_for(route), route, profile.gateway.kind,
                                   build_auth(profile.gateway.auth), logger,
                                   timeout_seconds=timeout_seconds, max_retries=1)

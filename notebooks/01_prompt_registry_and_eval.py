@@ -24,19 +24,20 @@ from lighthouse_poc.prompts import PromptResolver
 from lighthouse_poc.logging_config import configure_logging
 from lighthouse_poc.scorers import build_scorers
 from lighthouse_poc.platform.usage_recorder import tracked_run
+from lighthouse_poc.notebook_support import notebook_profile
 
 logger=configure_logging()
-dbutils.widgets.text("prompt_name","main.default.claim_settlement_review")
+from databricks.sdk import WorkspaceClient
+os.environ.setdefault("DATABRICKS_HOST", WorkspaceClient().config.host)
+profile=load_profile(notebook_profile())   # databricks-serving: direct serving endpoints, no gateway (ADR-027)
+dbutils.widgets.text("prompt_name",profile.prompt_name)   # <catalog>.<schema>.claim_settlement_review, same as the app
 dbutils.widgets.text("model_alias","claims-medium")
 dbutils.widgets.dropdown("judge_alias","claims-judge",["claims-judge","databricks-managed-judge"])
-dbutils.widgets.text("experiment_name","/Shared/lighthouse-claim-settlement-poc")
+dbutils.widgets.text("experiment_name",profile.experiment)   # config/workspace.yaml experiment
 dbutils.widgets.text("application_version","0.1.0")
 dbutils.widgets.text("prompt_version","@champion")  # <version> | @<alias> | latest
 dbutils.widgets.text("register_new_prompt","false")
 name=dbutils.widgets.get("prompt_name").strip()
-from databricks.sdk import WorkspaceClient
-os.environ.setdefault("DATABRICKS_HOST", WorkspaceClient().config.host)
-profile=load_profile("databricks")
 model_service=dbutils.widgets.get("model_alias").strip()
 mlflow.set_experiment(dbutils.widgets.get("experiment_name").strip())
 registry=MLflowPromptRegistry(logger)

@@ -120,6 +120,9 @@ class SecretCheck(_Check):
     denied_ask = "Allow the setup user to list secret scopes (names only)"
 
     def run(self, config, probe, found):
+        if config.is_not_used(config.secret_scope) or config.is_not_used(config.secret_key):
+            return [finding(config, self.attr, self.item, OK, config.secret_scope,
+                            "not used: models are called with the workspace identity, no gateway key (ADR-027)")]
         if config.is_placeholder(config.secret_scope) or config.is_placeholder(config.secret_key):
             return [self.placeholder(config, "the scope and key that hold the gateway key")]
         scope_exists, key_exists = probe.secret_present(config.secret_scope, config.secret_key)
@@ -143,6 +146,8 @@ class GatewayCheck(_Check):
 
     def run(self, config, probe, found):
         url = config.gateway_base_url
+        if config.is_not_used(url):
+            return self._serving_endpoints(config, probe, url)
         if config.is_placeholder(url):
             return [self.placeholder(config, "the gateway URL reachable from this workspace")]
         if not probe.gateway_reachable(url):
@@ -169,6 +174,31 @@ class GatewayCheck(_Check):
         return results
 
 
+    def _serving_endpoints(self, config, probe, url):
+        """No gateway (ADR-027): each filled model route must be a serving endpoint the caller can see."""
+        results = [finding(config, self.attr, self.item, OK, url,
+                           "not used: models are called at serving endpoints, no gateway (ADR-027)")]
+        try:
+            names = probe.serving_endpoints()
+        except (ProbeError, AttributeError) as error:
+            reason = error.kind if isinstance(error, ProbeError) else "not supported by this probe"
+            return results + [finding(config, "model_routes", "serving endpoints", UNKNOWN, "",
+                                      f"could not list serving endpoints ({reason}); verified by the first call",
+                                      ask="Allow the setup user to see serving endpoints (Serving > endpoints)")]
+        for logical, route in config.model_routes.items():
+            if config.is_placeholder(route):
+                continue                                  # reported by PlaceholderCheck
+            key = f"model_routes.{logical}"
+            if route in names:
+                results.append(finding(config, key, "model route", OK, route, f"{logical}: serving endpoint exists"))
+            else:
+                results.append(finding(config, key, "model route", MISSING, route,
+                                       f"{logical}: no serving endpoint of that name", ", ".join(sorted(names)[:5]),
+                                       f"Enable the endpoint for {logical} (Serving > endpoints), or tell us its name; "
+                                       "the app's service principal gets CAN_QUERY on it through the bundle"))
+        return results
+
+
 class PlaceholderCheck(_Check):
     """Values no probe can verify but that must still be filled in; also fills the gaps when the
     workspace cannot be reached."""
@@ -185,7 +215,7 @@ class PlaceholderCheck(_Check):
                 results.append(finding(config, f"model_routes.{logical}", "model route", MISSING, route,
                                        f"{logical}: value is still the shipped placeholder", "the route for this model"))
         for service, implementation in config.services.items():
-            if config.is_placeholder(implementation):
+            if config.is_placeholder(implementation) and not config.is_not_used(implementation):
                 results.append(finding(config, f"services.{service}", f"service {service}", MISSING, implementation,
                                        "value is still the shipped placeholder", "the implementation this workspace runs"))
         return results

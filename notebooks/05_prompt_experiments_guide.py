@@ -113,6 +113,7 @@ os.environ.update({
 })
 PROMPT = f"{W['catalog']}.{W['prompt_schema']}.claim_settlement_review"
 from lighthouse_poc.config import load_profile
+from lighthouse_poc.notebook_support import notebook_profile
 from lighthouse_poc.logging_config import configure_logging
 from lighthouse_poc.tracking import activate_experiment
 
@@ -120,7 +121,7 @@ logger = configure_logging()
 mlflow.set_tracking_uri("databricks")
 mlflow.set_registry_uri("databricks-uc")
 # traces (spans, judge assessments, human labels) go to Unity Catalog tables (ADR-017)
-experiment, trace_storage = activate_experiment(load_profile("databricks"), logger, W["experiment"])
+experiment, trace_storage = activate_experiment(load_profile(notebook_profile()), logger, W["experiment"])
 print("Prompt:     ", PROMPT)
 print("Experiment: ", W["experiment"], "->", experiment_url(HOST, experiment.experiment_id))
 print("Traces:     ", trace_storage.location
@@ -350,7 +351,7 @@ from lighthouse_poc.platform.runtime import warehouse_engine
 
 names = PlatformNames(W["catalog"], W["platform_prefix"])
 OBS = f"{names.catalog}.{names.observability}"
-profile = load_profile("databricks")
+profile = load_profile(notebook_profile())
 engine = warehouse_engine(profile, names, logger)
 try:
     print("gateway usage now:", usage_source_for(profile, names, logger).sync(engine).detail)   # UsageSource port

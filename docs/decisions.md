@@ -776,3 +776,41 @@ is made of (prompt, model, judge, tools, guardrails, owner, use case) beyond cod
 deploying this code; until then the Agents page shows the built-in default entry with a note.
 Agents are seed-pack tables (export/import with the demo state). The agent's model comes from the
 app setting unless a version pins one.
+
+
+## ADR-027: Databricks App without Docker, Kong or a gateway; feature switches (2026-12-08)
+
+**Context.** The client workspace runs on a virtual desktop without Docker Desktop, so the local stack
+(Kong, its Postgres, local MLflow, Ollama) cannot run there, and the client demo does not use an AI
+gateway. The demo shows five things: prompt registry, evaluations, observability, Lakebase and
+scorers. Everything else (agents, Genie, Vector Search, model catalog, gateway page) should be hidden
+for now and come back later without rewriting code. Notebook runs on the client workspace failed on
+configuration that belongs to the switched-off parts.
+
+**Decision.**
+1. **Direct serving endpoints.** New `gateway.kind: databricks_serving` and profile
+   `databricks-serving` (extends `databricks`): the OpenAI-compatible client calls
+   `<host>/serving-endpoints` with a serving endpoint name as `model`, authenticated by databricks-sdk.
+   No Kong, no Unity Gateway. `request_tag_headers` already sends tags only to Unity Gateway, so none
+   are sent; `platform.usage_source: none` (usage rows recorded by the app still feed the views;
+   `gateway_confirmed` stays false). `gateway.py` is unchanged: the same client serves all three kinds.
+   `workspace_host(profile)` replaces the `"/ai-gateway"` string split that derived the workspace host.
+   The app's service principal gets `CAN_QUERY` through `serving_endpoint` app resources.
+2. **Feature switches** (`config/features.yaml`, override `LIGHTHOUSE_FEATURES`, `lighthouse_poc/features.py`):
+   one map reported by `/api/health`; the UI hides pages; the API answers routes of a switched-off
+   feature with the catalogued notice `feature_disabled` (ADR-023). Nothing is deleted; the
+   demo scope is on and the rest is off by default. Features that need infrastructure (Genie, Vector
+   Search, the Unity Gateway usage sync job) are also left out of the bundle (`resources/optional/`).
+3. **Lakebase stays visible** with chat off: `/api/health.lakebase` and an Observability tab show the
+   connection, schema, pgvector and table counts (names and counts only).
+4. **`workspace.yaml`**: `secrets.*`, `gateway.base_url` and `services` are optional (`not-used`); the
+   doctor skips them and instead checks that each `model_routes` value is a serving endpoint.
+   Notebooks use `notebook_profile()` (default `databricks-serving`).
+5. Direct construction of `AppSettings` (tests, embedding) keeps every feature on; only `from_env`
+   applies the shipped defaults.
+
+**Consequences.** The five demo features run in one Databricks App. Cost shows app-recorded token usage
+with the rate card; gateway-confirmed rows need Unity Gateway. Kong and Unity Gateway paths still work
+(`local*`, `databricks` profiles). Documents: `docs/databricks-app-runbook.md`, `docs/feature-flags.md`,
+`docs/required-config.md`. Not yet proven on a real client workspace.
+

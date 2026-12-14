@@ -21,7 +21,9 @@ from .exceptions import ConfigurationError
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 PROFILE_DIR = PROJECT_ROOT / "config" / "profiles"
 PROFILE_ENV_VAR = "LIGHTHOUSE_PROFILE"
-GATEWAY_KINDS = {"kong", "unity_gateway"}
+# kong: local OSS gateway; unity_gateway: Databricks Unity Gateway; databricks_serving: direct
+# OpenAI-compatible Databricks serving endpoints (<host>/serving-endpoints), no gateway (ADR-027).
+GATEWAY_KINDS = {"kong", "unity_gateway", "databricks_serving"}
 AUTH_TYPES = {"none", "api_key_header", "bearer_env", "databricks_sdk"}
 MODEL_KINDS = {"gateway", "mock", "mlflow_uri"}
 MODEL_TASKS = {"chat", "embeddings"}
@@ -191,6 +193,26 @@ class Profile:
         return {"environment": self.environment, "gateway": self.gateway.kind,
                 "model_alias": route.alias,
                 "gateway_route": route.route or str(route.upstream_model)}
+
+
+def workspace_host(profile: "Profile", env: Mapping[str, str] | None = None, required: bool = True) -> str:
+    """The Databricks workspace URL, independent of which gateway (or none) serves the models.
+
+    Managed MCP, Vector Search and Genie live on the workspace host, not on a gateway. The host is the
+    profile's gateway base URL without its known path suffix (Unity Gateway ``/ai-gateway/...``, direct
+    serving ``/serving-endpoints``); a base URL without either (Kong, empty) falls back to DATABRICKS_HOST.
+    """
+    base = str(profile.gateway.base_url or "")
+    for marker in ("/ai-gateway", "/serving-endpoints"):
+        if marker in base:
+            return base.split(marker)[0].rstrip("/")
+    env = os.environ if env is None else env
+    host = (env.get("DATABRICKS_HOST") or "").strip().rstrip("/")
+    if not host:
+        if not required:
+            return ""
+        raise ConfigurationError("The workspace host is not known: set DATABRICKS_HOST")
+    return host if host.startswith("http") else f"https://{host}"
 
 
 def _section(data: Mapping, key: str, source: Path) -> Mapping:

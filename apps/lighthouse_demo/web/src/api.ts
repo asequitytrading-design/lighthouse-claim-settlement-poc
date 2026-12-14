@@ -59,7 +59,7 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => json<Record<string, string>>("/api/health"),
+  health: () => json<Record<string, any>>("/api/health"),
   warmup: () => json<{ steps: Record<string, { status: string; ms: number; detail: any }>; ready: boolean }>("/api/warmup", { method: "POST" }),
   models: () => json<{ models: Model[] }>("/api/models").then((r) => r.models),
   sessions: (agent?: string) => json<{ sessions: SessionSummary[] }>(`/api/sessions${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`).then((r) => r.sessions),

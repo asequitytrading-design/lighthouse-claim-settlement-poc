@@ -1,7 +1,7 @@
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { api, Model } from "./api";
-import Sidebar, { ALL_ITEMS, View } from "./components/Sidebar";
+import Sidebar, { ALL_ITEMS, Features, featureOn, View } from "./components/Sidebar";
 import AgentWorkspace from "./components/AgentWorkspace";
 import Playground from "./components/Playground";
 import PromptRegistry from "./components/PromptRegistry";
@@ -43,7 +43,7 @@ const viewFromHash = (): View => VIEWS.find((v) => window.location.hash.split("/
 const subFromHash = (): string[] => window.location.hash.split("/").slice(1).filter(Boolean);
 
 export default function App() {
-  const [view, setViewState] = useState<View>(viewFromHash);
+  const [requestedView, setViewState] = useState<View>(viewFromHash);
   const [sub, setSub] = useState<string[]>(subFromHash);
   const go = (v: View, parts: string[] = []) => {
     setViewState(v); setSub(parts);
@@ -58,7 +58,10 @@ export default function App() {
   }, []);
   const [theme, setTheme] = useState<"light" | "dark">(initialTheme);
   const [models, setModels] = useState<Model[]>([]);
-  const [health, setHealth] = useState<Record<string, string> | null>(null);
+  const [health, setHealth] = useState<Record<string, any> | null>(null);
+  const features = health?.features as Features | undefined;
+  // a page whose feature is switched off (config/features.yaml) is not reachable by link or history either
+  const view: View = featureOn(features, requestedView) ? requestedView : "home";
   const [collapsed, setCollapsed] = useState<boolean>(() => { try { return localStorage.getItem("lh-sidebar") === "collapsed"; } catch { return false; } });
   const toggleSidebar = useCallback(() => setCollapsed((c) => {
     try { localStorage.setItem("lh-sidebar", c ? "open" : "collapsed"); } catch { /* ignore */ }
@@ -79,7 +82,7 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    api.models().then(setModels).catch(() => setModels([]));
+    api.models().then(setModels).catch(() => setModels([]));   // Playground model list
     api.health().then(setHealth).catch(() => setHealth({ workspace_auth: "unreachable" }));
   }, []);
   const openAgent = (agent: string, session: string | null, replace = false) => {
@@ -113,13 +116,13 @@ export default function App() {
                                               onOpenDataset={(spec) => go("datasets", [encodeURIComponent(spec)])} onOpenRun={(id) => go("evals", [id])}
                                               onOpenStudio={() => go("studio")} />}
         {view === "datasets" && <DatasetsPage spec={sub[0]} onRoute={(p) => go("datasets", p)} />}
-        {view === "home" && <Home go={go} health={health} />}
+        {view === "home" && <Home go={go} health={health} features={features} />}
         {view === "doctor" && <DoctorPage />}
         {view === "agents" && !sub[0] && <AgentsPage go={go} />}
         {view === "models" && <ModelsPage route={sub} onRoute={(p) => go("models", p)} go={go} />}
         {view === "gateway" && <GatewayPage health={health} />}
         {view === "review" && <ReviewQueue onOpen={(name, version, run) => go("registry", [encodeURIComponent(name), version, ...(run ? [run] : [])])} />}
-        {view === "observability" && <Dashboard route={sub} onRoute={(p) => go("observability", p)} />}
+        {view === "observability" && <Dashboard route={sub} onRoute={(p) => go("observability", p)} lakebase={features?.lakebase !== false} />}
         {view === "cli" && <CliGuide />}
         {ROADMAP_VIEWS.includes(view as RoadmapView) && <ComingSoon view={view as RoadmapView} onView={setView} />}
         </PageBoundary>
