@@ -35,7 +35,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-9 | Architecture page in two variants: AWS + Databricks + Kong centric (the X-8 page, renamed) and Databricks + Kong centric (new, same format: Databricks Apps, Unity Catalog for platform data and usage metrics, managed MCP, Kong in its own account) | Lead | done #37 | – | 2026-12-03 | Docs only (`docs/architecture/`); requested so both options can be presented |
 | X-10 | Fix `dev` tests broken by #38: access check `CHECKS`/`run_only` restored (notebook 07 uses them), features ship every tab on (as documented), `app.yaml` regenerated (`LIGHTHOUSE_FEATURES`), docker-environment test sets its own host | Lead | done #41 | – | 2026-12-14 | Unplanned fix, asked by the Lead; claimed in this pull request |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
-| AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | in review | `feat/AC1-access-core` | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
+| AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | in review #40 | `feat/AC1-access-core` | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | SDE3 | open | – | 2026-12-14 | Revision 0010; coupling map 1.7.0 |
 | AC3 | Sign-in: providers return a principal (dev, databricks_apps, oidc_header with JWT check), sign-in service, sessions, `/api/me` | TL | open | – | 2026-12-14 | Coupling map 1.8.0; after AC1, AC2 |
 | AC4 | Keycloak in the local stack + native OIDC provider (code + PKCE), `local-oidc` profile | TL | open | – | 2026-12-14 | After AC3 |
@@ -257,6 +257,13 @@ gemma4-e4b-32k (judge).
   catalog" wording), `config/features.yaml` ships every tab on (`docs/feature-flags.md`), `app.yaml`
   regenerated from `config/environments/dev.yaml` (host unset), docker-environment test sets a
   placeholder host. 616 passed, 8 skipped locally.
+
+### 2026-12-14 (AC1 in review #40, Lead)
+
+- AC0 merged (#39). AC1 (#40): `config/access/roles.yaml`, `lighthouse_poc/access` (catalog, RBAC
+  engine, binding rules, authorizer `off | audit | enforce`), ADR-028 (#38 took ADR-027 first, so AC
+  numbers moved: ADR-028, map 1.7.0/1.8.0). Local tests only.
+- `dev` was red after #38; fixed by X-10 (#41); #40 rebased on it.
 
 ### 2026-12-14 (AC planned: access control, Lead)
 
