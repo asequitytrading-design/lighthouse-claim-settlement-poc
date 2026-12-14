@@ -33,7 +33,7 @@ class JsonFormatter(logging.Formatter):
 def configure_logging(level=logging.INFO):
     logger = logging.getLogger("lighthouse_poc")
     logger.setLevel(level)
-    if not logger.handlers:
+    if not any(isinstance(h.formatter, JsonFormatter) for h in logger.handlers):   # other handlers (request capture) do not print
         handler = logging.StreamHandler()
         handler.setFormatter(JsonFormatter())
         logger.addHandler(handler)

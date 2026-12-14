@@ -79,6 +79,8 @@ export type Member = { binding_id: string; principal_id: string; role: string; s
 export type Mapping = { mapping_id: string; issuer: string; group: string; role: string };
 export type AuditEvent = { event_id: string; occurred_at: string; actor_principal_id: string | null; action: string;
   org_id: string | null; target_type: string | null; target_id: string | null; outcome: string; reason: string | null };
+export type ErrorDetail = { reference: string; occurred_at: string; code: string; status: number; method: string; path: string;
+  org_id: string | null; principal_id: string | null; error: string[]; traceback: string[]; log_lines: string[] };
 export type RoleInfo = { name: string; scope: "platform" | "org"; description: string };
 const page = (limit: number, offset: number) => `limit=${limit}&offset=${offset}`;
 
@@ -98,6 +100,7 @@ export const access = {
   mappings: (org: string) => json<{ mappings: Mapping[] }>(`/api/access/orgs/${enc(org)}/mappings`).then((r) => r.mappings),
   addMapping: (org: string, group: string, role: string) => json<Mapping>(`/api/access/orgs/${enc(org)}/mappings`, { method: "POST", body: JSON.stringify({ group, role }) }),
   removeMapping: (org: string, id: string) => json<{ removed: string }>(`/api/access/orgs/${enc(org)}/mappings/${enc(id)}`, { method: "DELETE" }),
+  errorDetails: (reference: string) => json<ErrorDetail>(`/api/errors/${enc(reference)}`),
   audit: (limit: number, offset: number, org?: string) => json<{ events: AuditEvent[]; total: number }>(`/api/access/audit?${page(limit, offset)}${org ? `&org_id=${enc(org)}` : ""}`),
 };
 

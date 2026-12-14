@@ -76,8 +76,8 @@ def _app(mode="enforce", web_dist=None):
 
 
 class Person:
-    def __init__(self, app, persona, org=None):
-        self.client = TestClient(app)
+    def __init__(self, app, persona, org=None, raise_server_exceptions=True):
+        self.client = TestClient(app, raise_server_exceptions=raise_server_exceptions)
         response = self.client.post("/auth/dev/login", json={"persona": persona})
         assert response.status_code == 200, response.text
         if org:

@@ -43,6 +43,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from dataclasses import replace
 from typing import Any
 
@@ -684,6 +685,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return _registry_call(lambda: services.playground_prompt(body.model, body.prompt_name, body.case_id,
                                                                  body.input, body.variables, body.version))
 
+    @app.get("/api/errors/{reference}")      # before the UI's catch-all route
+    def error_details(reference: str, request: Request):
+        return _error_details(access, app.state.error_details, reference, request)
+
     dist = settings.web_dist
     if dist.is_dir() and (dist / "index.html").exists():
         if (dist / "assets").is_dir():
@@ -700,4 +705,27 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
     else:
         log.info("web_ui_not_built", extra={"web_dist": str(dist)})
+    from .error_details import ErrorDetailsStore, install_request_log_capture
+    install_request_log_capture(app, ErrorDetailsStore())   # last: wraps every middleware (AC7)
+
     return app
+
+
+def _error_details(runtime, store, reference: str, request: Request) -> dict:
+    """The actual error and log lines behind a notice, for error.details.view in the request's org (AC7).
+
+    Checked by the policy itself, also in audit mode: details never reach anyone without the permission.
+    Unknown, expired and not-yours answer the same 404, so a reference reveals nothing."""
+    from ..access.model import Resource
+    ctx = getattr(request.state, "access", None)
+    if runtime.mode.value == "off" or ctx is None:
+        raise HTTPException(404, "error details are available to signed-in administrators only")
+    detail = store.get(reference) if re.fullmatch(r"[0-9a-f]{8}", reference) else None
+    resource = Resource.org(detail.org_id) if detail and detail.org_id else Resource.platform()
+    held = runtime.store.bindings_for(ctx.principal.principal_id)
+    decision = runtime.authorizer.engine.decide(ctx.principal, held, "error.details.view", resource,
+                                                runtime.authorizer.clock())
+    runtime.authorizer.audit.record(decision, resource, runtime.mode)
+    if detail is None or not decision.allowed:
+        raise HTTPException(404, "no error details for this reference (unknown, expired or not in your organization)")
+    return detail.as_dict()

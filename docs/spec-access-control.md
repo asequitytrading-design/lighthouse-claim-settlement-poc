@@ -190,6 +190,16 @@ reactivate) replace the preview, backed by `/api/access/*` (`api/access_admin.py
 every list paginated. In audit mode nothing is hidden. The built UI's static files (`/assets`) are
 public, so the sign-in page loads before anyone has signed in.
 
+**Built in AC7:** every catalogued failure keeps its details under the notice's reference, in memory
+only (500 entries, 24 hours, per app instance; `api/error_details.py`): the error and each cause
+(type and message), the last 40 traceback lines and up to 50 log lines of the same request, with
+tokens, passwords, connection-string secrets and e-mail addresses masked. A person holding
+`error.details.view` for the organization the request ran in (org admins; superadmins for every one)
+sees **View details** on the notice and opens them through `GET /api/errors/{reference}`. The policy
+decides even in audit mode, so details never reach anyone else; unknown, expired and other-org
+references all answer 404. With access control off nothing is served and the server log stays the
+only place. Nothing is written to a table.
+
 **Built in AC10:** agents belong to one organization (`agent.org_id`, unassigned = AgenticPlatform):
 with `enforce` the Agents page lists the active org's agents and calling another org's agent answers
 "agent unavailable". Conversations carry `principal_id` and `org_id` (both session stores; older

@@ -4,8 +4,8 @@
 // or nobody signed in while it only audits, everything is shown as before.
 import { Building2, Check, ChevronDown, Loader2, LogIn, LogOut, ShieldCheck } from "lucide-react";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { access, Me, Providers } from "../api";
-import { btn, ErrorNotice } from "./ui";
+import { access, ErrorDetail, Me, Providers } from "../api";
+import { btn, ErrorNotice, Modal } from "./ui";
 
 type AccessState = {
   me: Me | null;
@@ -164,5 +164,45 @@ export function UserMenu({ collapsed }: { collapsed: boolean }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** "View details" on a notice, for people holding error.details.view (ADR-023, item AC7): the actual
+ *  error, traceback and log lines the server kept under the notice's reference. Nobody else sees the
+ *  link, and the API refuses them too. */
+export function ErrorDetailsLink({ reference }: { reference: string }) {
+  const { me } = useAccess();
+  const [open, setOpen] = useState(false);
+  const [detail, setDetail] = useState<ErrorDetail | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  if (!me?.signed_in || !me.permissions?.all.includes("error.details.view")) return null;
+  const show = () => {
+    setOpen(true); setError(null);
+    access.errorDetails(reference).then(setDetail).catch((e) => setError(e));
+  };
+  const block = (title: string, lines: string[]) => lines.length > 0 && (
+    <div>
+      <div className="text-xs font-medium text-muted mb-1">{title}</div>
+      <pre className="text-xs font-mono whitespace-pre-wrap break-all rounded-lg bg-sunken p-3 max-h-72 overflow-y-auto scrollbar-thin">{lines.join("\n")}</pre>
+    </div>
+  );
+  return (
+    <>
+      <button onClick={show} className={btn.link}>View details</button>
+      {open && (
+        <Modal wide title="Error details" subtitle={`Reference ${reference} · visible to administrators only; kept for 24 hours`} onClose={() => setOpen(false)}>
+          {error ? <p className="text-sm text-muted">The details for this reference are no longer kept (they last 24 hours and are not shared between app instances), or they belong to another organization. The server log still has the reference.</p>
+            : !detail ? <div className="grid place-items-center p-6 text-muted"><Loader2 size={16} className="animate-spin" /></div>
+            : (
+            <div className="space-y-4 text-sm">
+              <div className="text-xs text-muted">{detail.occurred_at} · {detail.method} {detail.path} · {detail.status} {detail.code}{detail.org_id ? ` · ${detail.org_id}` : ""}</div>
+              {block("Error", detail.error)}
+              {block("Log lines of this request", detail.log_lines)}
+              {block("Traceback (last lines)", detail.traceback)}
+            </div>
+          )}
+        </Modal>
+      )}
+    </>
   );
 }
