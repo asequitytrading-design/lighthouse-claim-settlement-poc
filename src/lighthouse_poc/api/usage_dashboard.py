@@ -32,7 +32,7 @@ TABLE_ROWS = 200
 
 
 def calls_sql(view: str, days: int | None = None, start: date | None = None, end: date | None = None,
-              dialect=None) -> str:
+              dialect=None, org_clause: str | None = None) -> str:
     """The call-grain window query; time arithmetic comes from the PlatformStore dialect (R13)."""
     from ..platform.dialect import DatabricksDialect
     dialect = dialect or DatabricksDialect()
@@ -45,6 +45,8 @@ def calls_sql(view: str, days: int | None = None, start: date | None = None, end
         where = " AND ".join(clauses)
     else:
         where = dialect.since("event_time", int(days or 7), "DAYS")
+    if org_clause:                                   # access control: the organization's calls (AC9)
+        where = f"{where} AND {org_clause}"
     return (f"SELECT {', '.join(CALL_COLUMNS)} FROM {view} WHERE {where} "
             f"ORDER BY event_time DESC {dialect.page(MAX_ROWS)}")
 

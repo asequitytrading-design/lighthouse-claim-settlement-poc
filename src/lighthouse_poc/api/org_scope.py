@@ -58,6 +58,16 @@ def scope_of(request) -> OrgScope | None:
     return OrgScope(runtime.store, ctx.org_id or DEFAULT_ORG_ID)
 
 
+def usage_org(request, requested: str | None = None) -> str | None:
+    """The organization a usage or cost view shows. Enforced: an org member sees the active org only;
+    platform roles (superadmin, auditor) see every org or the one they ask for. Otherwise: as asked."""
+    runtime = getattr(request.state, "access_runtime", None)
+    ctx = getattr(request.state, "access", None)
+    if runtime is None or ctx is None or runtime.mode is not AccessMode.ENFORCE or ctx.platform_roles:
+        return requested or None
+    return ctx.org_id or DEFAULT_ORG_ID
+
+
 def claim(request, resource_type: str, name: str | None) -> None:
     """Assign a newly created prompt or dataset to the active organization, owned by its creator.
     Runs whenever someone is signed in (also in audit), so ownership is right before enforce."""

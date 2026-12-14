@@ -169,6 +169,15 @@ principal named by `LIGHTHOUSE_USER` (`access/cli.py`; the person must have sign
 Versions registered before AC8 (no author tag) have no author to refuse; the dataset-editor part of rule
 2 waits for dataset authorship on `eval_dataset_change` (later item).
 
+**Built in AC9:** every model call carries an org: `UsageContext.org_id` (default AgenticPlatform) is the
+request tag `lh_org`; a signed-in request charges its calls to the active org and records the principal
+(`usage.org_scope`, set by the access middleware); `model_invocation.org_id` / `principal_id`;
+`gateway_usage.org_id` from the tag; Kong receives `X-Lighthouse-Org`. Usage summary, recent calls and the
+dashboard take `org_id` (named query `org_events`: calls recorded without an org belong to AgenticPlatform);
+with `enforce` an org member sees only the active org, platform roles see all or choose one. The overview
+returns `chargeback` (calls, tokens, cost per org and month; `org_chargeback`). The org filter control in
+the UI comes with AC6.
+
 **Sessions:** a server-side `auth_session` row (so sign-out, disabling a user and suspending an org
 take effect at once) with an opaque ID in a cookie marked `HttpOnly`, `Secure` and `SameSite=Lax`.
 Limits: 8 h absolute and 1 h idle (profile settings). The ID rotates at sign-in. Requests that change

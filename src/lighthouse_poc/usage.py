@@ -27,7 +27,8 @@ from datetime import datetime, timezone
 from typing import Any, Iterator, Mapping
 
 TAG_NAMES = {"use_case_id": "lh_use_case", "purpose": "lh_purpose", "environment": "lh_environment",
-             "activity": "lh_activity", "prompt_version": "lh_prompt_version", "run_id": "lh_run_id"}
+             "activity": "lh_activity", "prompt_version": "lh_prompt_version", "run_id": "lh_run_id",
+             "org_id": "lh_org"}
 
 # Activities: what kind of work made the call (dashboard filter "activity").
 ACTIVITIES = {"app", "try", "eval", "demo", "explorer", "verify", "notebook", "playground"}
@@ -45,6 +46,8 @@ class UsageContext:
     case_id: str | None = None              # synthetic case ID only
     app_version: str | None = None
     git_commit: str | None = None
+    org_id: str | None = None               # organization the call is charged to (ADR-028, AC9)
+    principal_id: str | None = None         # who started it (opaque ID; never an e-mail); not a tag
 
     def merged(self, **overrides: Any) -> "UsageContext":
         """A copy with every non-empty override applied (None keeps the current value)."""
@@ -61,9 +64,10 @@ class UsageContext:
 def context_from_profile(profile: Any, **overrides: Any) -> UsageContext:
     """Profile defaults: platform.use_case / platform.environment (Databricks profile only)."""
     platform = getattr(profile, "platform", None)
+    from .access.model import DEFAULT_ORG_ID
     base = UsageContext(use_case_id=getattr(platform, "use_case", None),
                         environment=getattr(platform, "environment", None), purpose="app",
-                        activity="app")
+                        activity="app", org_id=DEFAULT_ORG_ID)
     return base.merged(**overrides)
 
 
@@ -99,6 +103,16 @@ def case_scope(**fields_: Any) -> Iterator[None]:
         yield
     finally:
         _CASE.reset(token)
+
+
+@contextmanager
+def org_scope(org_id: str | None, principal_id: str | None = None) -> Iterator[None]:
+    """Calls made while handling one signed-in request are charged to its active organization."""
+    if not org_id and not principal_id:
+        yield
+        return
+    with case_scope(org_id=org_id, principal_id=principal_id):
+        yield
 
 
 class UsageTracker:

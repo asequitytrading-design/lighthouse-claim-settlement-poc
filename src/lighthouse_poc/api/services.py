@@ -690,18 +690,22 @@ class AppServices:
         names = platform_names(self.profile)
         return f"{names.catalog}.{names.observability}"
 
-    def usage_summary(self, hours: int = 24, use_case: str | None = None) -> dict:
+    def usage_summary(self, hours: int = 24, use_case: str | None = None, org_id: str | None = None) -> dict:
         hours = max(1, min(int(hours), 24 * 90))
         use_case = _safe(use_case) if use_case else None
         q = self.queries
-        by_model = self._query(q.usage_by_model(hours, use_case))
-        by_activity = self._query(q.usage_by_activity(hours, use_case))
-        timeline = self._query(q.usage_timeline(hours, use_case))
+        by_model = self._query(q.usage_by_model(hours, use_case, org_id))
+        by_activity = self._query(q.usage_by_activity(hours, use_case, org_id))
+        timeline = self._query(q.usage_timeline(hours, use_case, org_id))
         return {"hours": hours, "by_model": by_model, "by_activity": by_activity, "timeline": timeline,
                 "dashboard_url": self.settings.dashboard_url}
 
-    def usage_recent(self, limit: int = 50) -> list[dict]:
-        return self._query(self.queries.usage_recent(limit), ttl=15)
+    def usage_recent(self, limit: int = 50, org_id: str | None = None) -> list[dict]:
+        return self._query(self.queries.usage_recent(limit, org_id), ttl=15)
+
+    def chargeback(self, days: int = 90, org_id: str | None = None) -> list[dict]:
+        """Calls, tokens and cost per organization and month (AC9)."""
+        return self._query_swr(self.queries.org_chargeback(days, org_id), ttl=300)
 
     def eval_runs(self, limit: int = 50) -> list[dict]:
         return self.evaluations.runs(limit)
@@ -750,7 +754,7 @@ class AppServices:
         return f"{names.catalog}.{names.marketplace}"
 
     def _dashboard_rows(self, days: int | None, start: str | None, end: str | None,
-                        filters: dict[str, list[str]] | None) -> tuple[list[dict], int | None]:
+                        filters: dict[str, list[str]] | None, org_id: str | None = None) -> tuple[list[dict], int | None]:
         """The window's call-grain rows (one cached 90-day window, cut in Python) and the days used."""
         from datetime import date, timedelta
 
@@ -766,29 +770,39 @@ class AppServices:
                 _safe_value(value)
         view = f"{self._obs()}.v_model_call_cost"
         dialect = self.queries.dialect
+        org_clause = self.queries.org_events(org_id) if org_id else None
         if start_d and start_d < date.today() - timedelta(days=ud.CACHED_DAYS):
-            rows = self._query(ud.calls_sql(view, None, start_d, end_d, dialect), ttl=60)   # older than the cache
+            rows = self._query(ud.calls_sql(view, None, start_d, end_d, dialect, org_clause), ttl=60)   # older than the cache
         else:   # one cached 90-day window; the time window is cut in Python (no warehouse round trip)
-            rows = ud.in_window(self._query_swr(ud.calls_sql(view, ud.CACHED_DAYS, dialect=dialect), ttl=60),
+            rows = ud.in_window(self._query_swr(ud.calls_sql(view, ud.CACHED_DAYS, dialect=dialect,
+                                                             org_clause=org_clause), ttl=60),
                                 days, start_d, end_d)
         return rows, days
 
     def dashboard_calls(self, days: int | None = 7, start: str | None = None, end: str | None = None,
-                        filters: dict[str, list[str]] | None = None, limit: int = 10, offset: int = 0) -> dict:
+                        filters: dict[str, list[str]] | None = None, limit: int = 10, offset: int = 0,
+                        org_id: str | None = None) -> dict:
         """One page of the drill-down's individual calls, filtered before paging (R14)."""
         from . import usage_dashboard as ud
-        rows, _ = self._dashboard_rows(days, start, end, filters)
+        rows, _ = self._dashboard_rows(days, start, end, filters, org_id)
         return ud.calls_page(ud.apply_filters(rows, filters or {}), limit, offset)
 
     def dashboard(self, page: str = "overview", days: int | None = 7, start: str | None = None,
-                  end: str | None = None, filters: dict[str, list[str]] | None = None) -> dict:
+                  end: str | None = None, filters: dict[str, list[str]] | None = None,
+                  org_id: str | None = None) -> dict:
         """The Lakeview dashboard's pages over v_model_call_cost (api/usage_dashboard.py)."""
         from . import usage_dashboard as ud
         if page not in ("overview", "drilldown"):
             raise ValueError("page must be overview or drilldown")
-        rows, days = self._dashboard_rows(days, start, end, filters)
+        rows, days = self._dashboard_rows(days, start, end, filters, org_id)
         body = ud.build(rows, filters or {}, page)
+        body["org_id"] = org_id
         if page == "overview":
+            try:
+                body["chargeback"] = self.chargeback(90, org_id)
+            except Exception as exc:                 # before revision 0010 (no org columns): page still loads
+                body["chargeback"] = []
+                self.logger.warning("chargeback_unavailable", extra={"error_type": type(exc).__name__})
             try:
                 body["rate_card"] = self._query_swr(self.queries.rate_card(), ttl=300)
             except Exception as exc:                 # the rate card is context, not the page

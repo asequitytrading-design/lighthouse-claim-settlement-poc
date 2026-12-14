@@ -407,3 +407,28 @@ def test_dev_sign_in_round_trip_on_stored_sessions(pg):
     assert [p.principal_id for p in store.find_by_email("GB.Developer@corp.example")] == [ctx.principal.principal_id]
     store.assign_resource("prompt", "lh.claims.dental_triage", "group-benefits", ctx.principal.principal_id)
     assert store.resource_map("prompt")["lh.claims.dental_triage"] == ("group-benefits", ctx.principal.principal_id)
+
+
+def test_usage_is_attributed_and_charged_per_org(pg):
+    """AC9: calls carry their org; usage views and chargeback filter by it (Postgres dialect)."""
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.observability import EventWriter, ModelInvocation
+    from lighthouse_poc.platform.queries import PlatformQueries
+    engine, names, _ = pg
+    now = datetime.now(timezone.utc)
+    EventWriter(names, LOG, PostgresDialect()).write(engine, invocations=[
+        ModelInvocation(event_id="org-gb-1", status="ok", purpose="app", model_key="claims-small", model_service="svc",
+                        event_time=now, input_tokens=10, output_tokens=5, org_id="group-benefits", principal_id="p-gb"),
+        ModelInvocation(event_id="org-ap-1", status="ok", purpose="app", model_key="claims-small", model_service="svc",
+                        event_time=now, input_tokens=10, output_tokens=5, org_id="agenticplatform")])
+    q = PlatformQueries(obs=f"{names.catalog}.{names.observability}", mkt=f"{names.catalog}.{names.marketplace}",
+                        dialect=PostgresDialect())
+    gb = {r["event_id"] for r in _rows(engine, f"SELECT event_id FROM {q.obs}.v_model_call_cost WHERE {q.org_events('group-benefits')}")}
+    ap = {r["event_id"] for r in _rows(engine, f"SELECT event_id FROM {q.obs}.v_model_call_cost WHERE {q.org_events('agenticplatform')}")}
+    assert "org-gb-1" in gb and "org-ap-1" not in gb
+    assert "org-ap-1" in ap and "org-gb-1" not in ap
+    charged = {r["org_id"]: r for r in _rows(engine, q.org_chargeback(30))}
+    assert charged["group-benefits"]["calls"] >= 1 and charged["agenticplatform"]["calls"] >= 1
+    assert [r["org_id"] for r in _rows(engine, q.org_chargeback(30, "group-benefits"))] == ["group-benefits"]
+    recent_gb = _rows(engine, q.usage_recent(500, "group-benefits"))
+    assert 1 <= len(recent_gb) < len(_rows(engine, q.usage_recent(500)))

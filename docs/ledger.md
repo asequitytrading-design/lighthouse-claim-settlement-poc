@@ -10,7 +10,7 @@ pull request into `dev`; each item is then one branch and one pull request, whic
 `in review #<pr>` when opened (as a draft) and `done #<pr>` before merge. Taking someone else's
 item or adding unplanned work (`X-<n>`) is a board-only pull request first. Owners are roles.
 Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`. Shared numbers
-(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-029, revision 0011, coupling map 1.9.0 (ADR-028, 0010, 1.7.0, 1.8.0 claimed by AC; #38 took ADR-027 and map 1.5.0/1.6.0 first).
+(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-029, revision 0011, coupling map 1.10.0 (ADR-028, 0010, 1.7.0, 1.8.0, 1.9.0 claimed by AC; #38 took ADR-027 and map 1.5.0/1.6.0 first).
 
 | Item | What | Owner | Status | Branch | Updated | Notes |
 |---|---|---|---|---|---|---|
@@ -43,7 +43,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AC6 | UI: sign-in page, org switcher, button gating, Access & roles and Organizations pages; demo scripts | Lead | open | – | 2026-12-14 | After AC3, AC5 |
 | AC7 | Admin error details (ADR-023 View details) | Lead | open | – | 2026-12-14 | After AC5, AC6 |
 | AC8 | Separation of duties end to end (API + CLI) | Lead | done #48 | #48 | 2026-12-14 | After AC5; taken over from the SDE3 (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
-| AC9 | Org attribution: usage tags, Kong org header, per-org cost view | Lead | claimed | – | 2026-12-14 | After AC2; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
+| AC9 | Org attribution: usage tags, Kong org header, per-org cost view | Lead | done #49 | #49 | 2026-12-14 | After AC2; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC10 | Agents and service principals scoped to orgs | Lead | claimed | – | 2026-12-14 | After AC5; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC11 | Docs and rules for access control (CLAUDE.md, metrics, runbook, architecture) | Lead | open | – | 2026-12-14 | After AC6-AC10 |
 | AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead + all | open | – | 2026-12-14 | After AC1-AC11; Lead's OK; AC1-AC11 are local only |
@@ -249,6 +249,14 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-14 (Lead: AC9 org attribution)
+
+- AC9 built locally: `lh_org` tag on every call (default AgenticPlatform), the active org and principal of
+  a signed-in request on its calls, `model_invocation` / `gateway_usage` org columns written, Kong
+  `X-Lighthouse-Org` header, per-org usage, dashboard and chargeback queries (no new revision: the org
+  predicate reads the 0010 columns). Coupling map 1.9.0. Tested offline and on local Postgres. Not
+  tested: Unity Gateway tag sync on a workspace (AC12). UI org filter in AC6.
 
 ### 2026-12-14 (Lead: AC8 separation of duties)
 
