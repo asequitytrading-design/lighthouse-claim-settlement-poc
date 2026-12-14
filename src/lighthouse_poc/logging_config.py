@@ -11,7 +11,9 @@ class JsonFormatter(logging.Formatter):
               "duration_ms", "error_type", "error_category", "kpi_name", "kpi_value",
               "environment", "gateway", "model_alias", "gateway_route", "served_model",
               "correlation_id", "prompt_tokens", "completion_tokens",
-              "judge_model_uri", "judge_base_url")
+              "judge_model_uri", "judge_base_url",
+              # access control (ADR-028): ids and labels only, never e-mail or tokens
+              "principal_id", "org_id", "permission", "access_rule", "access_mode", "access_outcome")
 
     def format(self, record):
         event = {

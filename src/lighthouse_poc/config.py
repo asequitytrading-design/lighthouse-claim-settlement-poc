@@ -144,6 +144,16 @@ class PlatformConfig:
     database_url: str | None = None                # dialect postgres: SQLAlchemy URL of the platform database
 
 
+ACCESS_MODES = {"off", "audit", "enforce"}
+
+
+@dataclass(frozen=True)
+class AccessConfig:
+    """Access control (ADR-028): rollout mode and the role catalog. ``off`` until AC5 enforces."""
+    mode: str = "off"                              # off | audit | enforce
+    roles_file: str | None = None                  # default config/access/roles.yaml
+
+
 @dataclass(frozen=True)
 class TraceStorageConfig:
     """Unity Catalog tables for the experiment's traces (Databricks only, ADR-017)."""
@@ -168,6 +178,7 @@ class Profile:
     registry_uri: str | None = None
     platform: PlatformConfig | None = None
     trace_storage: "TraceStorageConfig | None" = None
+    access: AccessConfig = field(default_factory=AccessConfig)
 
     def model(self, alias: str | None = None) -> ModelRoute:
         alias = alias or self.default_app_model
@@ -274,8 +285,15 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
             identity=str(platform.get("identity") or "databricks_apps"),
             identity_header=str(platform.get("identity_header") or "") or None,
             database_url=str(platform.get("database_url") or "") or None)
+    access = data.get("access") or {}
+    if not isinstance(access, Mapping):
+        raise ConfigurationError(f"Profile {source.name}: access must be a mapping")
+    access_mode = str(access.get("mode") or "off").lower()
+    if access_mode not in ACCESS_MODES:
+        raise ConfigurationError(f"Profile {source.name}: access.mode must be one of {sorted(ACCESS_MODES)}")
     profile = Profile(
         name=name,
+        access=AccessConfig(mode=access_mode, roles_file=str(access.get("roles_file") or "") or None),
         environment=str(data.get("environment", name)),
         tracking_uri=mlflow_cfg.get("tracking_uri"),
         registry_uri=mlflow_cfg.get("registry_uri"),

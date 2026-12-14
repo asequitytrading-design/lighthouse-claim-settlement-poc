@@ -1,0 +1,98 @@
+# Roles and permissions of the access-control layer (ADR-028, docs/spec-access-control.md).
+#
+# Changed only by pull request (like the model catalog). Who holds which role where is data
+# (role_binding, idp_group_mapping), changed in the app and audited (item AC2).
+#
+# A permission written "<name>:own" applies only to resources the principal owns or that were
+# shared with them (resource-scope binding). Without ":own" it applies to every resource in the
+# role's scope. Platform-scope roles hold their permissions in every organization.
+#
+# Not configurable (enforced in code, lighthouse_poc/access/policy.py): deny by default; the author
+# of a version never approves or publishes it; platform-scope roles never approve or publish; an org
+# keeps one org admin and the platform one superadmin; nobody changes their own bindings.
+
+permissions:
+  # platform administration
+  org.create: Create an organization
+  org.manage: Rename, suspend or reactivate an organization
+  access.grant.any: Grant or revoke any role in any organization (superadmins)
+  # organization administration
+  org.view: See the organization and its members
+  org.member.manage: Add and remove members, grant and revoke org roles, map identity-provider groups
+  org.settings.manage: Allowed model routes, budget and defaults of the organization
+  access.audit.view: Read the access audit
+  error.details.view: Open the log lines and the actual error behind a notice (ADR-023)
+  doctor.run: Run the setup doctor
+  # build
+  usecase.create: Create a use case
+  usecase.edit: Change a use case
+  prompt.create: Create a prompt
+  prompt.edit: Register a new prompt version
+  dataset.create: Create an evaluation dataset
+  dataset.record.edit: Add, change or remove dataset records (golden set)
+  scorer.edit: Change scorers of a use case
+  agent.create: Register an agent
+  agent.edit: Change an agent or register an agent version
+  # run
+  eval.run: Start or cancel an evaluation
+  playground.run: Try a prompt and model in the playground
+  agent.invoke: Chat with an agent
+  # review and publish
+  prompt.version.review: Send a version for review
+  prompt.version.approve: Approve a version (evidence-bound, ADR-009)
+  prompt.version.reject: Reject a version
+  prompt.version.publish: Move @champion to an approved version
+  # view
+  registry.view: See prompts and versions
+  usecase.view: See use cases
+  dataset.view: See datasets and records
+  eval.view: See evaluation runs and results
+  agent.view: See agents and their versions
+  dashboard.view: See usage, cost and quality dashboards
+  trace.view: See traces
+
+roles:
+  superadmin:
+    scope: platform
+    description: Platform team. Manages every organization, membership and setting; never approves.
+    permissions: [org.create, org.manage, access.grant.any, org.view, org.member.manage,
+                  org.settings.manage, access.audit.view, error.details.view, doctor.run,
+                  registry.view, usecase.view, dataset.view, eval.view, agent.view,
+                  dashboard.view, trace.view]
+  auditor:
+    scope: platform
+    description: Read-only across every organization, including the access audit.
+    permissions: [org.view, access.audit.view, registry.view, usecase.view, dataset.view,
+                  eval.view, agent.view, dashboard.view, trace.view]
+  org_admin:
+    scope: org
+    description: Runs one organization; builds, runs and approves within it (never their own work).
+    permissions: [org.view, org.member.manage, org.settings.manage, access.audit.view,
+                  error.details.view, doctor.run,
+                  usecase.create, usecase.edit, prompt.create, prompt.edit, dataset.create,
+                  dataset.record.edit, scorer.edit, agent.create, agent.edit,
+                  eval.run, playground.run, agent.invoke,
+                  prompt.version.review, prompt.version.approve, prompt.version.reject,
+                  prompt.version.publish,
+                  registry.view, usecase.view, dataset.view, eval.view, agent.view,
+                  dashboard.view, trace.view]
+  developer:
+    scope: org
+    description: Builds use cases, prompts, datasets, scorers and agents (own or shared with them).
+    permissions: [org.view, usecase.create, usecase.edit:own, prompt.create, prompt.edit:own,
+                  dataset.create, dataset.record.edit:own, scorer.edit:own, agent.create,
+                  agent.edit:own, eval.run, playground.run, agent.invoke, prompt.version.review,
+                  registry.view, usecase.view, dataset.view, eval.view, agent.view,
+                  dashboard.view, trace.view]
+  reviewer:
+    scope: org
+    description: Reviews evidence and approves, rejects or publishes versions (never their own work).
+    permissions: [org.view, eval.run, playground.run, agent.invoke,
+                  prompt.version.approve, prompt.version.reject, prompt.version.publish,
+                  registry.view, usecase.view, dataset.view, eval.view, agent.view,
+                  dashboard.view, trace.view]
+  viewer:
+    scope: org
+    description: Reads runs, dashboards and the registry.
+    permissions: [org.view, registry.view, usecase.view, dataset.view, eval.view, agent.view,
+                  dashboard.view, trace.view]

@@ -814,3 +814,41 @@ with the rate card; gateway-confirmed rows need Unity Gateway. Kong and Unity Ga
 (`local*`, `databricks` profiles). Documents: `docs/databricks-app-runbook.md`, `docs/feature-flags.md`,
 `docs/required-config.md`. Not yet proven on a real client workspace.
 
+
+## ADR-028: Access control: organizations, roles in config, one policy engine behind a port (2026-12-14)
+
+**Context.** An enterprise runs one Lighthouse platform for several business units, each with its own
+use cases, prompts, datasets, agents, budgets, admins and reviewers; a platform team runs them all.
+Until now the app knew who pressed a button (`api/identity.py`) but not what that person may do, so
+anyone who reached it could approve or publish. Sign-in has to work with the enterprise's identity
+provider (Entra ID or Okta over OIDC) on the target AWS + Databricks + Kong architecture (app on
+ECS/EKS, platform data in Aurora). Plan: `docs/spec-access-control.md` (items AC0-AC12).
+
+**Decision.**
+1. **One deployment = one enterprise with many organizations**; row-level isolation (`org_id` on
+   every org-owned record, every named query filtered by the caller's orgs). A schema or catalog per
+   org stays the enterprise option. Existing data belongs to the org **AgenticPlatform**.
+2. **Roles in config, bindings in data.** `config/access/roles.yaml` defines permissions and roles
+   (superadmin and auditor at platform scope; org admin, developer, reviewer, viewer at org scope;
+   `:own` permissions apply to owned or shared resources) and changes only by pull request. Who
+   holds which role where is data (`role_binding`, `idp_group_mapping`, item AC2), changed in the app
+   and audited. The catalog is validated on load.
+3. **Fixed rules in code**, not configurable: deny by default; the author of a version never
+   approves or publishes it (everyone, superadmins included); platform roles never approve or
+   publish (superadmins manage, org admins and reviewers approve in their org); an org keeps one org
+   admin and the platform one superadmin; nobody changes their own roles or grants what they could
+   not do themselves; disabled principals and suspended orgs are denied; expired or revoked bindings
+   do not count.
+4. **One policy engine behind a port** (`access.policy.PolicyEngine`; `RbacPolicyEngine` is pure, no
+   I/O, clock passed in). OPA or Cedar can replace it. `access.authorizer.Authorizer` is the one
+   enforcement entry for the API and the CLI; bindings come through `BindingSource` and decisions go
+   to `AuditSink` (logging now, the `access_audit` table in AC2). Denials are always audited;
+   allowed privileged actions (grants, org changes, approvals, publishing, error details) too.
+5. **Rollout by profile:** `access.mode: off | audit | enforce` (default `off`). `audit` evaluates
+   every check and logs "would deny" without blocking, so demo flows can be checked before AC5
+   switches to `enforce`.
+6. **Identity is keyed on issuer + subject** from the identity provider, never on e-mail (AC3).
+
+**Consequences.** The role matrix is a table-driven test (`tests/test_access_core.py`) that must
+agree with the spec. Logs carry principal and org IDs, never e-mail addresses or tokens. Until AC2,
+bindings are in memory and access stays `off` in every shipped profile.
