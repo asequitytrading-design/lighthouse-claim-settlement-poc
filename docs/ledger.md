@@ -37,14 +37,14 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
-| AC3 | Sign-in: providers return a principal (dev, databricks_apps, oidc_header with JWT check), sign-in service, sessions, `/api/me` | TL | open | – | 2026-12-14 | Coupling map 1.8.0; after AC1, AC2 |
-| AC4 | Keycloak in the local stack + native OIDC provider (code + PKCE), `local-oidc` profile | TL | open | – | 2026-12-14 | After AC3 |
-| AC5 | Enforcement: permission on every route, org filter on every query, coverage + cross-org isolation tests | SDE3 | open | – | 2026-12-14 | After AC2, AC3 |
+| AC3 | Sign-in: providers return a principal (dev, databricks_apps, oidc_header with JWT check), sign-in service, sessions, `/api/me` | Lead | claimed | – | 2026-12-14 | Coupling map 1.8.0; after AC1, AC2; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
+| AC4 | Keycloak in the local stack + native OIDC provider (code + PKCE), `local-oidc` profile | Lead | claimed | – | 2026-12-14 | After AC3; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
+| AC5 | Enforcement: permission on every route, org filter on every query, coverage + cross-org isolation tests | Lead | claimed | – | 2026-12-14 | After AC2, AC3; taken over from the SDE3 (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC6 | UI: sign-in page, org switcher, button gating, Access & roles and Organizations pages; demo scripts | Lead | open | – | 2026-12-14 | After AC3, AC5 |
 | AC7 | Admin error details (ADR-023 View details) | Lead | open | – | 2026-12-14 | After AC5, AC6 |
-| AC8 | Separation of duties end to end (API + CLI) | SDE3 | open | – | 2026-12-14 | After AC5 |
-| AC9 | Org attribution: usage tags, Kong org header, per-org cost view | TL | open | – | 2026-12-14 | After AC2 |
-| AC10 | Agents and service principals scoped to orgs | TL | open | – | 2026-12-14 | After AC5 |
+| AC8 | Separation of duties end to end (API + CLI) | Lead | claimed | – | 2026-12-14 | After AC5; taken over from the SDE3 (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
+| AC9 | Org attribution: usage tags, Kong org header, per-org cost view | Lead | claimed | – | 2026-12-14 | After AC2; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
+| AC10 | Agents and service principals scoped to orgs | Lead | claimed | – | 2026-12-14 | After AC5; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC11 | Docs and rules for access control (CLAUDE.md, metrics, runbook, architecture) | Lead | open | – | 2026-12-14 | After AC6-AC10 |
 | AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead + all | open | – | 2026-12-14 | After AC1-AC11; Lead's OK; AC1-AC11 are local only |
 
@@ -249,6 +249,12 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-14 (AC3-AC10 claimed by the Lead)
+
+- AC2 merged (#43). The Lead takes AC3, AC4, AC9, AC10 (TL) and AC5, AC8 (SDE3), none started, to
+  build the whole AC series today; the SDE3 reviews and picks up afterwards. AC12 (Databricks test)
+  stays for later with the Lead's OK.
 
 ### 2026-12-14 (AC2 in review #43, Lead)
 
