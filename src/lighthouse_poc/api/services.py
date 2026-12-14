@@ -671,6 +671,11 @@ class AppServices:
                 connection.execute(text(sql.replace(":", "\\:")))
         self._cache.clear()
 
+    def platform_sql(self) -> tuple:
+        """Uncached (query, execute) on the platform store: access control must never read a cached
+        session or binding (ADR-028)."""
+        return (self._query_fn or self._warehouse), self._execute
+
     def _warehouse(self, sql: str) -> list[dict]:
         from sqlalchemy import text
 

@@ -18,4 +18,9 @@ platform:
   usage_source: none                     # no gateway system table (Kong logs: a future UsageSource)
   tool_provider: mcp_servers             # agent tools from MCP servers listed here
   mcp_servers: {}
-  identity: none
+  identity: dev                          # dev personas (config/access/dev_personas.yaml); local profiles only
+
+# Access control (ADR-028): audit records what enforce would refuse, and never blocks
+access:
+  mode: ${LIGHTHOUSE_ACCESS_MODE:-audit}
+  bootstrap_superadmins: ${LIGHTHOUSE_BOOTSTRAP_SUPERADMINS:-}   # comma list, "email:<addr>"; never committed

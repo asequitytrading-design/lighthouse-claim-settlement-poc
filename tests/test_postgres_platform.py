@@ -372,3 +372,34 @@ def test_access_admin_rules_on_stored_bindings(pg):
     outcomes = {(r["action"], r["outcome"]) for r in rows}
     assert ("grant", "allow") in outcomes and ("revoke", "deny") in outcomes
     assert ("prompt.version.approve", "deny") in outcomes and ("org.manage", "allow") in outcomes
+
+
+def test_dev_sign_in_round_trip_on_stored_sessions(pg):
+    """AC3: dev persona -> principal, group roles, hashed session, org switch, sign-out (real tables)."""
+    from lighthouse_poc.access import Authorizer, RoleCatalog
+    from lighthouse_poc.access.providers import DevDirectory, DevPersonaProvider
+    from lighthouse_poc.access.runtime import AccessRuntime
+    from lighthouse_poc.access.admin import AccessAdmin
+    from lighthouse_poc.access.signin import SignInService, hash_token
+    engine, _, _ = pg
+    store = _access(pg)
+    auth = Authorizer(RoleCatalog.load(), store, mode="audit", audit=store, logger=LOG)
+    provider = DevPersonaProvider(DevDirectory.load())
+    runtime = AccessRuntime(auth.mode, auth.catalog, auth, provider, store, SignInService(store, auth), AccessAdmin(store, auth))
+    runtime.ensure_dev_directory()
+    runtime._dev_ready = False
+    runtime.ensure_dev_directory()                                      # idempotent
+    token, ctx = runtime.signin.sign_in(provider.identify("gb-developer"))
+    assert {o.org_id for o in ctx.orgs} >= {"agenticplatform", "group-benefits"}
+    stored = _rows(engine, f"SELECT session_hash FROM {store.q.mkt}.auth_session WHERE principal_id = :p",
+                   {"p": ctx.principal.principal_id})
+    assert [r["session_hash"] for r in stored] == [hash_token(token)] and token not in str(stored)
+    again = runtime.signin.resolve(token)
+    assert again.principal.principal_id == ctx.principal.principal_id
+    switched = runtime.signin.switch_org(again, "group-benefits")
+    assert runtime.signin.resolve(token).org_id == switched.org_id == "group-benefits"
+    assert "prompt.edit" in runtime.signin.me(switched, "audit")["permissions"]["own"]
+    _, second = runtime.signin.sign_in(provider.identify("gb-developer"))
+    assert second.principal.principal_id == ctx.principal.principal_id   # same issuer + subject
+    runtime.signin.sign_out(token)
+    assert runtime.signin.resolve(token) is None

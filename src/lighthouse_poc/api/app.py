@@ -178,6 +178,12 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     app = FastAPI(title="Lighthouse demo API", version="1.0")
     log = services.logger if services else logging.getLogger(__name__)
     install_error_handlers(app, log)          # every failure answers with a polite, catalogued notice
+    from ..access.runtime import AccessRuntime
+    from .auth import install_access
+    access = getattr(services, "access_runtime", None) or AccessRuntime.build(
+        services.profile, getattr(services, "platform_sql", None), log, getattr(services, "host", None))
+    services.access_runtime = access
+    install_access(app, access, log)          # sessions, CSRF, /auth and /api/me (ADR-028)
     features = settings.features
 
     @app.middleware("http")

@@ -1,0 +1,186 @@
+"""In-memory access store: the same interface as ``AccessStore`` without a database.
+
+Used by the dev sign-in on profiles without a platform store (profile ``local``) and by offline tests.
+Everything is lost on restart; never used with a real identity provider (the runtime refuses it).
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import uuid
+from dataclasses import replace
+from datetime import datetime
+from typing import Callable, Sequence
+
+from .errors import AccessError
+from .model import DEFAULT_ORG_ID, DEFAULT_ORG_NAME, AccessMode, Binding, Decision, Principal, PrincipalKind, Resource, Scope
+from .store import SLUG, DuplicateOrg, GroupMapping, Organization, OrgNotFound, SessionRecord, ORG_STATUSES
+from .model import utcnow
+
+
+class MemoryAccessStore:
+    def __init__(self, logger: logging.Logger | None = None, clock: Callable[[], datetime] = utcnow,
+                 new_id: Callable[[], str] = lambda: uuid.uuid4().hex):
+        self.logger = logger or logging.getLogger("lighthouse_poc.access")
+        self.clock, self.new_id = clock, new_id
+        self._lock = threading.RLock()
+        self.orgs = {DEFAULT_ORG_ID: Organization(DEFAULT_ORG_ID, DEFAULT_ORG_ID, DEFAULT_ORG_NAME)}
+        self.principals: dict[str, Principal] = {}
+        self.identities: dict[tuple[str, str], str] = {}
+        self.bindings: dict[str, Binding] = {}
+        self.mappings: dict[str, GroupMapping] = {}
+        self.resources: dict[tuple[str, str], tuple[str, str | None]] = {}
+        self.sessions: dict[str, SessionRecord] = {}
+        self.events: list[dict] = []
+
+    # orgs
+    def get_org(self, org_id: str) -> Organization | None:
+        return self.orgs.get(org_id)
+
+    def require_org(self, org_id: str) -> Organization:
+        org = self.get_org(org_id)
+        if org is None:
+            raise OrgNotFound(f"organization {org_id!r} does not exist")
+        return org
+
+    def list_orgs(self, limit: int = 10, offset: int = 0, org_ids: Sequence[str] | None = None):
+        orgs = sorted((o for o in self.orgs.values() if org_ids is None or o.org_id in org_ids),
+                      key=lambda o: (o.name, o.org_id))
+        return orgs[offset:offset + limit], len(orgs)
+
+    def create_org(self, slug: str, name: str, created_by: str) -> Organization:
+        slug = slug.strip().lower()
+        if not SLUG.match(slug):
+            raise AccessError("an organization slug is 2-63 lowercase letters, digits or dashes")
+        with self._lock:
+            if slug in self.orgs:
+                raise DuplicateOrg(f"organization {slug!r} exists")
+            self.orgs[slug] = Organization(slug, slug, name.strip() or slug)
+            return self.orgs[slug]
+
+    def set_org_status(self, org_id: str, status: str) -> None:
+        if status not in ORG_STATUSES:
+            raise AccessError(f"status must be one of {sorted(ORG_STATUSES)}")
+        self.orgs[org_id] = replace(self.require_org(org_id), status=status)
+
+    # principals
+    def get_principal(self, principal_id: str) -> Principal | None:
+        return self.principals.get(principal_id)
+
+    def find_by_identity(self, issuer: str, subject: str) -> Principal | None:
+        pid = self.identities.get((issuer, subject))
+        return self.principals.get(pid) if pid else None
+
+    def create_principal(self, kind: PrincipalKind = PrincipalKind.USER, email=None, display_name=None,
+                         home_org_id=None, owner_principal_id=None) -> Principal:
+        principal = Principal(self.new_id(), kind, email, display_name)
+        self.principals[principal.principal_id] = principal
+        return principal
+
+    def link_identity(self, issuer: str, subject: str, principal_id: str, provider: str) -> None:
+        self.identities[(issuer, subject)] = principal_id
+
+    def record_sign_in(self, principal: Principal, issuer: str, subject: str) -> None:
+        old = self.principals[principal.principal_id]
+        self.principals[principal.principal_id] = replace(old, email=principal.email, display_name=principal.display_name)
+
+    def set_principal_active(self, principal_id: str, active: bool) -> None:
+        self.principals[principal_id] = replace(self.principals[principal_id], active=active)
+        if not active:
+            for key, s in list(self.sessions.items()):
+                if s.principal_id == principal_id and s.revoked_at is None:
+                    self.sessions[key] = replace(s, revoked_at=self.clock())
+
+    # bindings
+    def bindings_for(self, principal_id: str):
+        return [b for b in self.bindings.values() if b.principal_id == principal_id and b.revoked_at is None]
+
+    def bindings_in_scope(self, scope: Scope):
+        return [b for b in self.bindings.values() if b.scope == scope and b.revoked_at is None]
+
+    def get_binding(self, binding_id: str) -> Binding | None:
+        return self.bindings.get(binding_id)
+
+    def add_binding(self, principal_id, role, scope, granted_by, source="manual", expires_at=None) -> Binding:
+        binding = Binding(principal_id, role, scope, binding_id=self.new_id(), source=source, expires_at=expires_at)
+        self.bindings[binding.binding_id] = binding
+        return binding
+
+    def revoke_binding(self, binding_id: str, revoked_by: str) -> None:
+        if binding_id in self.bindings and self.bindings[binding_id].revoked_at is None:
+            self.bindings[binding_id] = replace(self.bindings[binding_id], revoked_at=self.clock())
+
+    def members(self, org_id: str, limit: int = 10, offset: int = 0):
+        rows = [{**b.__dict__, "scope_type": b.scope.type.value, "scope_id": b.scope.id,
+                 "email": self.principals[b.principal_id].email if b.principal_id in self.principals else None,
+                 "display_name": getattr(self.principals.get(b.principal_id), "display_name", None)}
+                for b in self.bindings.values() if b.scope == Scope.org(org_id) and b.revoked_at is None]
+        return rows[offset:offset + limit], len(rows)
+
+    def org_ids_of(self, principal_id: str) -> list[str]:
+        return sorted({b.scope.id for b in self.bindings_for(principal_id) if b.scope.type.value == "org"})
+
+    # group mappings
+    def mappings_for_groups(self, issuer: str, groups):
+        wanted = set(groups)
+        return [m for m in self.mappings.values() if m.issuer == issuer and m.idp_group in wanted]
+
+    def mappings_for_org(self, org_id):
+        return [m for m in self.mappings.values() if m.org_id == org_id]
+
+    def add_mapping(self, issuer, idp_group, org_id, role, created_by) -> GroupMapping:
+        mapping = GroupMapping(self.new_id(), issuer, idp_group, org_id, role)
+        self.mappings[mapping.mapping_id] = mapping
+        return mapping
+
+    def remove_mapping(self, mapping_id: str) -> None:
+        self.mappings.pop(mapping_id, None)
+
+    # resources
+    def resource_org(self, resource_type: str, resource_name: str):
+        return self.resources.get((resource_type, resource_name), (DEFAULT_ORG_ID, None))
+
+    def assign_resource(self, resource_type, resource_name, org_id, owner_principal_id=None) -> None:
+        if (resource_type, resource_name) in self.resources:
+            raise AccessError(f"{resource_type} {resource_name!r} already belongs to an organization")
+        self.resources[(resource_type, resource_name)] = (org_id, owner_principal_id)
+
+    def resources_of(self, resource_type: str, org_ids) -> list[str]:
+        return sorted(n for (t, n), (o, _) in self.resources.items() if t == resource_type and o in set(org_ids))
+
+    # sessions
+    def create_session(self, session_hash, principal_id, active_org_id, provider, expires_at) -> SessionRecord:
+        now = self.clock()
+        record = SessionRecord(session_hash, principal_id, active_org_id, provider, now, now, expires_at)
+        self.sessions[session_hash] = record
+        return record
+
+    def get_session(self, session_hash: str) -> SessionRecord | None:
+        return self.sessions.get(session_hash)
+
+    def touch_session(self, session_hash: str, active_org_id: str | None = None) -> None:
+        s = self.sessions.get(session_hash)
+        if s and s.revoked_at is None:
+            self.sessions[session_hash] = replace(s, last_seen_at=self.clock(),
+                                                  active_org_id=active_org_id if active_org_id is not None else s.active_org_id)
+
+    def revoke_session(self, session_hash: str) -> None:
+        s = self.sessions.get(session_hash)
+        if s and s.revoked_at is None:
+            self.sessions[session_hash] = replace(s, revoked_at=self.clock())
+
+    # audit
+    def record(self, decision: Decision, resource: Resource, mode: AccessMode) -> None:
+        outcome = "would_deny" if not decision.enforced else ("allow" if decision.allowed else "deny")
+        self.record_event(decision.permission, decision.principal_id, decision.org_id, resource.type,
+                          resource.id, outcome, decision.rule)
+
+    def record_event(self, action, actor_principal_id, org_id, target_type, target_id, outcome, reason=None,
+                     request_id=None) -> None:
+        self.events.append({"event_id": self.new_id(), "occurred_at": self.clock(), "actor_principal_id": actor_principal_id,
+                            "action": action, "org_id": org_id, "target_type": target_type,
+                            "target_id": target_id, "outcome": outcome, "reason": reason, "request_id": request_id})
+
+    def audit(self, limit: int = 10, offset: int = 0, org_ids=None):
+        rows = [e for e in reversed(self.events) if org_ids is None or e["org_id"] in set(org_ids)]
+        return rows[offset:offset + limit], len(rows)

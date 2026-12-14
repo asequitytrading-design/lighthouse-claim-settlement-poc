@@ -1,0 +1,34 @@
+# Dev sign-in personas (identity: dev, local profiles only; ADR-028, docs/spec-access-control.md).
+#
+# Synthetic people for local work and demos. They sign in through the same path as a real identity
+# provider: the persona's groups are mapped to roles by `group_mappings` (written to idp_group_mapping
+# for the dev issuer when the app starts), so group sync, sessions and the audit are exercised too.
+# Never real names or e-mail addresses. The Keycloak realm (item AC4) carries the same personas.
+
+issuer: urn:lighthouse:dev
+
+organizations:
+  - {org_id: agenticplatform, name: AgenticPlatform}          # created by revision 0010
+  - {org_id: group-benefits, name: Group Benefits}
+
+group_mappings:
+  - {group: lh-platform-admins, role: superadmin}             # platform scope (no org)
+  - {group: lh-platform-auditors, role: auditor}
+  - {group: lh-ap-admins, org: agenticplatform, role: org_admin}
+  - {group: lh-ap-developers, org: agenticplatform, role: developer}
+  - {group: lh-ap-reviewers, org: agenticplatform, role: reviewer}
+  - {group: lh-ap-viewers, org: agenticplatform, role: viewer}
+  - {group: lh-gb-admins, org: group-benefits, role: org_admin}
+  - {group: lh-gb-developers, org: group-benefits, role: developer}
+  - {group: lh-gb-reviewers, org: group-benefits, role: reviewer}
+
+personas:
+  - {key: platform-admin, name: Platform Admin, email: platform.admin@corp.example, groups: [lh-platform-admins]}
+  - {key: auditor, name: Compliance Auditor, email: auditor@corp.example, groups: [lh-platform-auditors]}
+  - {key: ap-admin, name: AgenticPlatform Admin, email: ap.admin@corp.example, groups: [lh-ap-admins]}
+  - {key: ap-developer, name: AgenticPlatform Developer, email: ap.developer@corp.example, groups: [lh-ap-developers]}
+  - {key: ap-reviewer, name: AgenticPlatform Reviewer, email: ap.reviewer@corp.example, groups: [lh-ap-reviewers]}
+  - {key: ap-viewer, name: AgenticPlatform Viewer, email: ap.viewer@corp.example, groups: [lh-ap-viewers]}
+  - {key: gb-admin, name: Group Benefits Admin, email: gb.admin@corp.example, groups: [lh-gb-admins]}
+  - {key: gb-developer, name: Group Benefits Developer, email: gb.developer@corp.example, groups: [lh-gb-developers, lh-ap-viewers]}
+  - {key: no-access, name: Unmapped Person, email: nobody@corp.example, groups: []}

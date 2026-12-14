@@ -152,6 +152,19 @@ class AccessConfig:
     """Access control (ADR-028): rollout mode and the role catalog. ``off`` until AC5 enforces."""
     mode: str = "off"                              # off | audit | enforce
     roles_file: str | None = None                  # default config/access/roles.yaml
+    session_hours: float = 8.0                     # absolute session lifetime
+    idle_minutes: float = 60.0                     # a session unused this long ends
+    bootstrap_superadmins: tuple[str, ...] = ()    # "email:<addr>" or "<issuer>|<subject>": first superadmin
+    personas_file: str | None = None               # identity dev: default config/access/dev_personas.yaml
+    groups_claim: str = "groups"                   # identity oidc / oidc_header: claim holding the groups
+    trust_unsigned_headers: bool = False           # identity oidc_header: accept plain headers (no ALB JWT)
+    alb_region: str | None = None                  # identity oidc_header: region of the ALB signing keys
+    oidc_issuer: str | None = None                 # identity oidc (AC4)
+    oidc_client_id: str | None = None
+    oidc_client_secret_env: str | None = None      # name of the env var holding the client secret
+    oidc_redirect_uri: str | None = None
+    oidc_scopes: str = "openid email profile"
+    identity: str | None = None                    # sign-in provider when the profile has no platform section
 
 
 @dataclass(frozen=True)
@@ -293,7 +306,7 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
         raise ConfigurationError(f"Profile {source.name}: access.mode must be one of {sorted(ACCESS_MODES)}")
     profile = Profile(
         name=name,
-        access=AccessConfig(mode=access_mode, roles_file=str(access.get("roles_file") or "") or None),
+        access=_access_config(access, access_mode),
         environment=str(data.get("environment", name)),
         tracking_uri=mlflow_cfg.get("tracking_uri"),
         registry_uri=mlflow_cfg.get("registry_uri"),
@@ -396,6 +409,22 @@ def _apply_workspace(profile: Profile, workspace_file: Path | None) -> Profile:
         if alias in models and models[alias].kind == "gateway":
             models[alias] = replace(models[alias], upstream_model=service)
     return replace(profile, experiment=experiment, models=models)
+
+
+def _access_config(access: Mapping[str, Any], mode: str) -> AccessConfig:
+    text = lambda key: str(access.get(key) or "") or None
+    boot = access.get("bootstrap_superadmins") or ()
+    if isinstance(boot, str):
+        boot = [b for b in boot.split(",")]
+    return AccessConfig(
+        mode=mode, roles_file=text("roles_file"),
+        session_hours=float(access.get("session_hours") or 8), idle_minutes=float(access.get("idle_minutes") or 60),
+        bootstrap_superadmins=tuple(str(b).strip() for b in boot if str(b).strip()),
+        personas_file=text("personas_file"), groups_claim=str(access.get("groups_claim") or "groups"),
+        trust_unsigned_headers=str(access.get("trust_unsigned_headers") or "").lower() in ("1", "true", "yes"),
+        alb_region=text("alb_region"), oidc_issuer=text("oidc_issuer"), oidc_client_id=text("oidc_client_id"),
+        oidc_client_secret_env=text("oidc_client_secret_env"), oidc_redirect_uri=text("oidc_redirect_uri"),
+        oidc_scopes=str(access.get("oidc_scopes") or "openid email profile"), identity=text("identity"))
 
 
 def load_profile(name: str | None = None, env: Mapping[str, str] | None = None,
