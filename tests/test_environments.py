@@ -59,7 +59,9 @@ def test_bundle_variables_cover_the_variables_the_bundle_reads():
     assert set(variables) <= set(bundle["variables"])
 
 
-def test_docker_environment_never_touches_tracked_files():
+def test_docker_environment_never_touches_tracked_files(monkeypatch):
+    # the docker environment needs a host to render .env; only the paths matter here (CI has no host)
+    monkeypatch.setenv("DATABRICKS_HOST", "https://example.cloud.databricks.com")
     paths = {p.relative_to(ROOT).as_posix() for p, _ in lh_env.plan(lh_env.load_env("local"))}
     assert paths == {".lighthouse/workspace.local.yaml", ".env"}
 
