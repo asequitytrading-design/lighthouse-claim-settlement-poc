@@ -38,6 +38,8 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/health"): PUBLIC,
     ("GET", "/{path:path}"): PUBLIC,                         # the built UI (its API calls are checked)
     ("GET", "/assets"): PUBLIC,                              # the built UI's scripts and styles (static mount)
+    # admin error details (AC7): the endpoint checks error.details.view in the failed request's org
+    ("GET", "/api/errors/{reference}"): SIGNED_IN,
     # access administration (AC6): signed in here; AccessAdmin and the endpoint check the org rules
     ("GET", "/api/access/roles"): SIGNED_IN,
     ("GET", "/api/access/orgs"): SIGNED_IN,

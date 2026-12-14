@@ -330,16 +330,31 @@ def install_error_handlers(app, logger: logging.Logger | logging.LoggerAdapter,
     from fastapi import HTTPException, Request
     from fastapi.responses import JSONResponse
 
+    def keep_details(request: Request, exc: BaseException, err: UserFacingError, with_traceback: bool) -> None:
+        """Admin error details by reference (AC7): kept in memory, opened only with error.details.view."""
+        store = getattr(request.app.state, "error_details", None)
+        if store is None:
+            return
+        ctx = getattr(request.state, "access", None)
+        try:
+            store.record(err.reference, exc, code=err.code, status=err.status, method=request.method,
+                         path=request.url.path, org_id=getattr(ctx, "org_id", None),
+                         principal_id=ctx.principal.principal_id if ctx else None, with_traceback=with_traceback)
+        except Exception:                                   # details are a help, never a second failure
+            logger.warning("error_details_not_kept", extra={"reference": err.reference})
+
     def respond(request: Request, exc: BaseException, err: UserFacingError) -> JSONResponse:
         if err.status < 500 and type(exc).__module__.startswith("lighthouse_poc.access"):
             # an expected refusal (not signed in, role, separation of duties): no traceback, warning only
             logger.warning("api_request_refused", extra={
                 "reference": err.reference, "error_code": err.code, "error_type": type(exc).__name__,
                 "path": request.url.path})
+            keep_details(request, exc, err, with_traceback=False)
             return JSONResponse(err.body(), status_code=err.status)
         logger.error("api_request_failed", exc_info=exc, extra={
             "reference": err.reference, "error_code": err.code,
             "error_type": type(exc).__name__, "path": request.url.path})
+        keep_details(request, exc, err, with_traceback=True)
         return JSONResponse(err.body(), status_code=err.status)
 
     @app.exception_handler(HTTPException)

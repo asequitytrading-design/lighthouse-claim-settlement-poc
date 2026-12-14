@@ -2,6 +2,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Copy, Info, X } from "lucide-react";
 import { noticeOf } from "../api";
+import { ErrorDetailsLink } from "./Access";
 
 export function Tabs<T extends string>({ tabs, value, onChange }: {
   tabs: { id: T; label: ReactNode }[]; value: T; onChange: (t: T) => void;
@@ -237,6 +238,7 @@ export function ErrorNotice({ error, className = "", compact = false, onRetry }:
         {(n.reference || onRetry) && (
           <div className="flex items-center gap-3 pt-0.5 text-xs text-muted">
             {n.reference && <span>Reference: <code className="font-mono">{n.reference}</code></span>}
+            {n.reference && <ErrorDetailsLink reference={n.reference} />}
             {onRetry && n.retryable && <button onClick={onRetry} className={btn.link}>Try again</button>}
           </div>
         )}
