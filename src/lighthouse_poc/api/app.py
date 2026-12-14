@@ -52,6 +52,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from ..exceptions import ConfigurationError, DatasetStoreUnavailable, PromptRegistryError
+from .org_scope import claim, scope_of, short
 from .errors import CATALOG, chat_error_event, feature_disabled_error, install_error_handlers, new_reference
 from .services import AppServices
 from .settings import AppSettings
@@ -266,11 +267,22 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return services.traces.recent(refresh=refresh)
 
     @app.get("/api/evals/runs")
-    def eval_runs(limit: int = 20, offset: int | None = None, prompt: list[str] = Query(default=[]),
+    def eval_runs(request: Request, limit: int = 20, offset: int | None = None, prompt: list[str] = Query(default=[]),
                   version: list[str] = Query(default=[]), model: list[str] = Query(default=[]),
                   verdict: list[str] = Query(default=[])):
         """Without offset: the latest runs (legacy list). With offset: one page of the runs table,
-        filters applied before paging, plus total and filter facets (R14)."""
+        filters applied before paging, plus total and filter facets (R14). With access enforced,
+        only runs of the active organization's prompts (the org filter is applied before paging)."""
+        scope = scope_of(request)
+        if scope is not None:
+            mine = sorted({short(p["name"]) for p in scope.keep(
+                "prompt", _registry_call(services.registry_service.list_prompts))})
+            asked = [p for p in prompt if short(p) in mine] if prompt else mine
+            if not asked:
+                return {"runs": [], "total": 0, "facets": {"prompt": [], "version": [], "model": [], "verdict": []}}
+            if offset is None and not (prompt or version or model or verdict):
+                return {"runs": scope.keep("prompt", services.eval_runs(limit), key="prompt_name")}
+            prompt = asked
         if offset is None and not (prompt or version or model or verdict):
             return {"runs": services.eval_runs(limit)}
         try:
@@ -326,7 +338,11 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     def _user(request: Request):
         """Who pressed the button (Identity port, R13): the host's signed-in user (Databricks Apps
         by default; platform.identity), else None = the login name. Recorded as recorded_by next
-        to the reviewer the form names."""
+        to the reviewer the form names. With sign-in (ADR-028) the signed-in principal is the user."""
+        ctx = getattr(request.state, "access", None)
+        if ctx is not None:
+            name = ctx.principal.email or ctx.principal.display_name or ctx.principal.principal_id
+            return lambda: name
         return identity.as_callable(request.headers)
 
     def _registry_call(fn):
@@ -343,8 +359,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             raise HTTPException(400, str(exc)) from exc
 
     @app.get("/api/prompts")
-    def prompts():
-        return {"prompts": _registry_call(services.registry_service.list_prompts)}
+    def prompts(request: Request):
+        listed = _registry_call(services.registry_service.list_prompts)
+        scope = scope_of(request)
+        return {"prompts": scope.keep("prompt", listed) if scope else listed}
 
     # Agents, Models and AI Gateway pages (spec-workspace-v2 A5): configuration only, no outside calls
     @app.get("/api/agents")
@@ -377,8 +395,12 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return services.run_doctor()
 
     @app.get("/api/review/queue")
-    def review_queue():
-        return _registry_call(services.registry_service.review_queue)
+    def review_queue(request: Request):
+        queue = _registry_call(services.registry_service.review_queue)
+        scope = scope_of(request)
+        if scope and isinstance(queue, dict):
+            queue = {k: scope.keep("prompt", v) if isinstance(v, list) else v for k, v in queue.items()}
+        return queue
 
     @app.get("/api/prompts/{name}/versions")
     def prompt_versions(name: str):
@@ -477,8 +499,15 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return services.eval_jobs.cancel(job_id).as_dict(with_log=True)
 
     @app.get("/api/datasets")
-    def datasets_list():
-        return _registry_call(services.datasets_listing)
+    def datasets_list(request: Request):
+        listing = _registry_call(services.datasets_listing)
+        scope = scope_of(request)
+        if scope and isinstance(listing, dict):
+            listing = {**listing, "datasets": [
+                d for d in listing.get("datasets") or []
+                if (scope.owns("usecase", d.get("use_case")) if d.get("source") == "golden_set"
+                    else scope.owns("dataset", d.get("name")))]}
+        return listing
 
     @app.get("/api/datasets/{name}")
     def dataset_records(name: str):
@@ -493,7 +522,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             use_case = services._use_case(body.use_case)
             return services.datasets_service.create(body.use_case, body.name, parse_records(body.records),
                                                     use_case["dataset"]["input_variables"], who() if who else None)
-        return _registry_call(create)
+        created = _registry_call(create)
+        claim(request, "dataset", (created or {}).get("name") if isinstance(created, dict) else None)
+        return created
 
     @app.post("/api/datasets/{name}/records")
     def dataset_add(name: str, body: RecordsRequest, request: Request):
@@ -551,9 +582,13 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return services.cli_context()
 
     @app.get("/api/playground/prompts")
-    def playground_prompts():
-        return {"prompts": _registry_call(services.registry_service.published_prompts),
-                "development": _registry_call(services.registry_service.development_prompts)}
+    def playground_prompts(request: Request):
+        published = _registry_call(services.registry_service.published_prompts)
+        development = _registry_call(services.registry_service.development_prompts)
+        scope = scope_of(request)
+        if scope:
+            published, development = scope.keep("prompt", published), scope.keep("prompt", development)
+        return {"prompts": published, "development": development}
 
     @app.get("/api/playground/cases")
     def playground_cases(prompt_name: str | None = None):
@@ -562,8 +597,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
                            "inputs": c.get("inputs")} for c in cases]}
 
     @app.get("/api/usecases")
-    def use_cases():
-        return {"use_cases": _registry_call(services.use_cases)}
+    def use_cases(request: Request):
+        listed = _registry_call(services.use_cases)
+        scope = scope_of(request)
+        return {"use_cases": scope.keep("usecase", listed) if scope else listed}
 
     @app.get("/api/usecases/{name}/dataset")
     def use_case_dataset(name: str):
@@ -581,8 +618,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             raise HTTPException(400, f"variables {sorted(set(missing))} are not inputs of the golden set "
                                      f"({', '.join(use_case['dataset']['input_variables'])})")
         who = _user(request)
-        return _registry_call(lambda: services.registry_service.create_prompt(
+        created = _registry_call(lambda: services.registry_service.create_prompt(
             body.use_case, body.template, body.change_note, user=who() if who else None))
+        claim(request, "prompt", (created or {}).get("name") if isinstance(created, dict) else None)
+        return created
 
     @app.post("/api/playground/run")
     def playground_run(body: PromptRunRequest):

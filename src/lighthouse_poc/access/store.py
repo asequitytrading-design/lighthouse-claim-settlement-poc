@@ -252,6 +252,11 @@ class AccessStore:
                                                   "org_id": org_id, "owner_principal_id": owner_principal_id,
                                                   "created_at": self.clock()}))
 
+    def resource_map(self, resource_type: str) -> dict[str, tuple[str, str | None]]:
+        """name -> (org_id, owner) of every assigned resource of a type (unlisted: AgenticPlatform)."""
+        return {r["resource_name"]: (r["org_id"], r.get("owner_principal_id"))
+                for r in self._query(self.q.resource_orgs(resource_type))}
+
     def resources_of(self, resource_type: str, org_ids: Sequence[str]) -> list[str]:
         return [r["resource_name"] for r in self._query(self.q.org_resources(resource_type, org_ids))]
 

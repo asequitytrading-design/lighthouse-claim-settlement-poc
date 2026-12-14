@@ -145,6 +145,9 @@ class MemoryAccessStore:
             raise AccessError(f"{resource_type} {resource_name!r} already belongs to an organization")
         self.resources[(resource_type, resource_name)] = (org_id, owner_principal_id)
 
+    def resource_map(self, resource_type: str) -> dict[str, tuple[str, str | None]]:
+        return {n: v for (t, n), v in self.resources.items() if t == resource_type}
+
     def resources_of(self, resource_type: str, org_ids) -> list[str]:
         return sorted(n for (t, n), (o, _) in self.resources.items() if t == resource_type and o in set(org_ids))
 

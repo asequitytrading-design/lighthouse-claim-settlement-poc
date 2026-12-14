@@ -153,6 +153,11 @@ class AccessQueries:
                 f"FROM {self.mkt}.org_resource WHERE resource_type = {self._lit(resource_type)} "
                 f"AND resource_name = {self._lit(resource_name)}")
 
+    def resource_orgs(self, resource_type: str) -> str:
+        """Every assigned resource of a type with its organization (list filtering, AC5)."""
+        return (f"SELECT resource_name, org_id, owner_principal_id FROM {self.mkt}.org_resource "
+                f"WHERE resource_type = {self._lit(resource_type)}")
+
     def org_resources(self, resource_type: str, org_ids: Iterable[str]) -> str:
         return (f"SELECT resource_type, resource_name, org_id, owner_principal_id, created_at "
                 f"FROM {self.mkt}.org_resource WHERE resource_type = {self._lit(resource_type)} "
