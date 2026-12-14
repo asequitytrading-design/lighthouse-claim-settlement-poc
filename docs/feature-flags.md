@@ -46,10 +46,10 @@ Check the result: `GET /api/health` → `features` (and the left panel). An unkn
 | `agents` | on | Agents, Claims Copilot chat | `/api/chat`, `/api/sessions`, `/api/cache`, `/api/agents` | see "Agents" below |
 | `models` | on | Models, model upgrade | `/api/platform/models` | model catalog synced |
 | `gateway` | on | AI Gateway | `/api/platform/gateway` | see "AI Gateway" below |
-| `doctor` | on | Doctor | `/api/platform/doctor` | `config/workspace.yaml` filled |
-| `cli_guide` | on | Developer guide | `/api/cli` | none |
-| `access` | on | Access & roles, Organizations (members, group mappings, audit, organizations) | `/api/access` | access control on (`access.mode` audit or enforce); sign-in, `/api/me` and `/auth` stay available when off |
-| `roadmap` | on | Environments ("soon" preview) | none | none |
+| `doctor` | on | Doctor (not listed in the left panel since X-14; open `/#doctor`, needs `doctor.run`) | `/api/platform/doctor` | `config/workspace.yaml` filled |
+| `cli_guide` | on | Developer guide (left panel, Operate) | `/api/cli` | none |
+| `access` | on | Access & roles, Organizations (members, group mappings, settings, audit, organizations), in the *Admin* overlay menu, shown only to people with an admin permission (X-14) | `/api/access` | access control on (`access.mode` audit or enforce); sign-in, `/api/me` and `/auth` stay available when off |
+| `roadmap` | on | Environments ("soon" preview; not listed in the left panel since X-14, open `/#environments`) | none | none |
 
 `/api/health`, `/api/models` (Playground model list) and `/api/warmup` are always on; warm-up skips
 the copilot steps while `agents` is off.

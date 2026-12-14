@@ -1,7 +1,7 @@
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { api, Model } from "./api";
-import Sidebar, { ALL_ITEMS, Features, featureOn, PERMISSION_OF, TopBar, View } from "./components/Sidebar";
+import Sidebar, { ALL_ITEMS, Features, featureOn, permits, TopBar, View } from "./components/Sidebar";
 import AgentWorkspace from "./components/AgentWorkspace";
 import Playground from "./components/Playground";
 import PromptRegistry from "./components/PromptRegistry";
@@ -69,7 +69,7 @@ function Shell() {
   const [health, setHealth] = useState<Record<string, any> | null>(null);
   const features = health?.features as Features | undefined;
   // a page whose feature is switched off (config/features.yaml) is not reachable by link or history either
-  const permitted = !PERMISSION_OF[requestedView] || can(PERMISSION_OF[requestedView]!);
+  const permitted = permits(can, requestedView);
   const view: View = featureOn(features, requestedView) && permitted ? requestedView : "home";
   const [collapsed, setCollapsed] = useState<boolean>(() => { try { return localStorage.getItem("lh-sidebar") === "collapsed"; } catch { return false; } });
   const toggleSidebar = useCallback(() => setCollapsed((c) => {
