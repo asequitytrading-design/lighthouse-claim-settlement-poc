@@ -45,12 +45,16 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AC8 | Separation of duties end to end (API + CLI) | Lead | done #48 | #48 | 2026-12-14 | After AC5; taken over from the SDE3 (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC9 | Org attribution: usage tags, Kong org header, per-org cost view | Lead | done #49 | #49 | 2026-12-14 | After AC2; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC10 | Agents and service principals scoped to orgs | Lead | done #50 | #50 | 2026-12-14 | After AC5; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
-| AC11 | Docs and rules for access control (CLAUDE.md, metrics, runbook, architecture) | Lead | open | – | 2026-12-14 | After AC6-AC10 |
+| AC11 | Docs and rules for access control (CLAUDE.md, metrics, runbook, architecture) | Lead | done #53 | – | 2026-12-14 | After AC6-AC10 |
 | AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead + all | open | – | 2026-12-14 | After AC1-AC11; Lead's OK; AC1-AC11 are local only |
 
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
-## Resume here (last updated 2026-12-01)
+## Resume here (last updated 2026-12-14)
+
+**Access control (R4 → AC0-AC12):** AC1-AC11 merged on `dev` (#40-#53), local only. Next: AC12, one
+test of the whole package as a Databricks App, only with the Lead's OK. Start locally with
+`LIGHTHOUSE_ACCESS_MODE=enforce` (profile `local-postgres`, or `local-oidc` + Keycloak).
 
 **Workspace v2 — Track A done and on `main` 2026-12-01** (A1 #18, A2 in A1, A3 #19, A4 #20, A5 #21, A6 #22;
 `dev` → `main` #23, merge `ccc810d`; deploy job skipped, `DEPLOY_ON_MAIN` unset). **Track C (C1 + C2) merged into `dev`
@@ -190,7 +194,7 @@ vendor (AWS, Snowflake; MLflow unchanged) stays an adapter job. The coupling map
 | R1 | Golden sets owned by developers | Golden set = git file, synced read-only to UC | `<use case>_golden` UC dataset, adopted once from the seed file, edited/versioned in the app; evals default to it and pin its version; file sync stops after adoption | **built 2026-11-29** (adopt per use case from the UI; approvals-on-golden rule is R5) |
 | R2 | Use cases created in the app | `config/evals/*.yaml` in git | Use case = versioned UC record (adapter, variables, output fields, gates, rubric, judges, scoring); create/edit/compare in the app; runs record the use case version (successor of `scorer_version`) | open |
 | R3 | Scorer library: common + own | Scorers only inside one spec | Admin-managed **common scorers** (e.g. json_object, non_decision_boundary, safety) merged by default into every use case; owners add gates, rubric criteria and judge guidelines; preview a scorer on a dataset before saving | open |
-| R4 | Ownership and access hierarchy | No owners or roles in the app | Owner per use case / dataset / prompt / scorer; roles admin, developer, reviewer (reviewer ≠ author for approvals); mapped to UC grants; app acts on behalf of the signed-in user (OBO) instead of one service principal (also fixes the Apps write gap); admins get **View details** on error banners (modal with the log lines and actual error for the notice's reference, ADR-023), never shown to non-admins | superseded by AC0-AC11 (`docs/spec-access-control.md`, 2026-12-14): adds organizations and superadmins |
+| R4 | Ownership and access hierarchy | No owners or roles in the app | Owner per use case / dataset / prompt / scorer; roles admin, developer, reviewer (reviewer ≠ author for approvals); mapped to UC grants; app acts on behalf of the signed-in user (OBO) instead of one service principal (also fixes the Apps write gap); admins get **View details** on error banners (modal with the log lines and actual error for the notice's reference, ADR-023), never shown to non-admins | done: built as AC0-AC11 (`docs/spec-access-control.md`, 2026-12-14, adds organizations and superadmins); Databricks test AC12 pending |
 | R5 | Golden-set governance | A golden edit after an approval goes unnoticed | Flag published versions whose approval used an older golden version; one-click re-evaluation on the new version; optional rule: approvals only on the golden set | open |
 | R6 | Agents as first-class artifacts | Only prompt versions are evaluated and released | Agent registry (model, prompt refs, tools/MCP servers, guardrails) with versions, trace-based evaluation (tool-call correctness, groundedness) and the same review → publish gate; Playground runs agents | open |
 | R7 | Dataset tooling | JSONL paste/upload only | CSV/Excel import, generate cases from traces (production → golden), duplicate-content detection, dataset aliases (e.g. @golden, @regression) | open |
@@ -249,6 +253,18 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-14 (Lead: AC11 access-control docs; AC series AC1-AC11 complete locally)
+
+- AC11: CLAUDE.md access-control rule (declare every route in `api/permissions.py`, org claim and
+  scoping, separation of duties, CSRF, no e-mails/tokens in logs) and the admin-error-details rule;
+  client runbook *Sign-in and access control* (identity choice, Entra ID app registration, groups claim
+  and overage, ALB OIDC on ECS/EKS, bootstrap superadmin, audit → enforce); architecture pages: access
+  tables shown as built, "identity flow" moved from *Still to agree* to agreed; R4 → done.
+- Hand-over to SDE3: AC1-AC11 are merged on `dev` and tested locally only (offline suite, local
+  Postgres, Keycloak e2e, enforce smoke). Open: AC12 (one Databricks App test of the whole package,
+  Lead's OK needed). Known limits: error details are per app instance; Databricks Apps sign-in,
+  Lakebase session ownership and Unity Gateway `lh_org` tags untested on a workspace.
 
 ### 2026-12-14 (Lead: AC7 admin error details)
 

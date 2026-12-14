@@ -1,6 +1,6 @@
 # Spec: Access control: organizations, roles, sign-in (AC)
 
-**Status:** proposed 2026-12-14 (product lead: the Lead). Replaces roadmap item **R4** and widens it:
+**Status:** built locally AC1-AC11 (2026-12-14; AC12 Databricks test pending), proposed 2026-12-14 (product lead: the Lead). Replaces roadmap item **R4** and widens it:
 R4 assumed a single organization; this spec adds organizations, superadmins and a sign-in flow that
 works with any OIDC provider (SSO). Items, owners and order are under *Work items and owners*, and
 their rows are on the Work board in `docs/ledger.md`. Shared numbers claimed here: **ADR-028** (AC1; #38 merged ADR-027 first),
