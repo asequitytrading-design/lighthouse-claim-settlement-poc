@@ -29,5 +29,5 @@ features:
 
   # ---- Sidebar: Admin (collapsed group at the bottom) ---------------------------------------
   roadmap: true         # tabs "Access & roles" and "Environments"   ("soon" previews, no backend)
-  cli_guide: true       # tab "Developer guide"
-  doctor: true          # tab "Doctor"              setup and access checks. Needs: config/workspace.yaml (generated)
+  cli_guide: false       # tab "Developer guide"
+  doctor: false          # tab "Doctor"              setup and access checks. Needs: config/workspace.yaml (generated)
