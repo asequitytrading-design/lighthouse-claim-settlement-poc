@@ -46,7 +46,7 @@ export function AgentsPage({ go }: { go: Go }) {
   const { visible, control } = usePagination(agents, [query]);
   const open = (a: AgentInfo) => go("agents", [a.id]);
   return (
-    <Page title="Agents" subtitle="The Agent Registry: every registered agent, what its published version is made of, and a way to open it. Every agent prepares work for a human; none decides a claim.">
+    <Page title="Agent Registry" subtitle="The Agent Registry: every registered agent, what its published version is made of, and a way to open it. Every agent prepares work for a human; none decides a claim.">
       <ErrorNotice error={error} />
       {data == null && error == null && <Loading what="agents" />}
       {data?.registry.source === "built-in" && (
@@ -137,7 +137,7 @@ type ModelsTab = "catalog" | "upgrade";
 export function ModelsPage({ route = [], onRoute, go }: { route?: string[]; onRoute?: (parts: string[]) => void; go?: Go }) {
   const tab: ModelsTab = route[0] === "upgrade" ? "upgrade" : "catalog";
   return (
-    <Page title="Models" subtitle="The models this environment may use and, planned, how a retired model is replaced safely.">
+    <Page title="Model Management" subtitle="The models this environment may use and, planned, how a retired model is replaced safely.">
       <Tabs<ModelsTab> value={tab} onChange={(t) => onRoute?.(t === "catalog" ? [] : [t])}
                        tabs={[{ id: "catalog", label: "Catalog" },
                               { id: "upgrade", label: <span className="inline-flex items-center gap-1.5">Upgrade readiness <Badge tone="warn">soon</Badge></span> }]} />

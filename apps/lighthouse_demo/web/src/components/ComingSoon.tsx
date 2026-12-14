@@ -64,7 +64,7 @@ const FEATURES: Record<RoadmapView, Feature> = {
     ),
   },
   scorers: {
-    title: "Scorer library", roadmap: "R3 · R2",
+    title: "Prompt & Model Scorer", roadmap: "R3 · R2",
     summary: "One library of scorers. Admins own the common scorers that every use case gets by default; use-case owners add their own gates, rubric criteria and judge guidelines on top. Each change is versioned, and every run records the scorer versions it used.",
     capabilities: [
       "Common scorers (admin-owned, locked for owners): JSON output, non-decision boundary, safety, no identifier echo",

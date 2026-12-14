@@ -140,5 +140,10 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Manual fixes during setup | Edits needed outside `config/workspace.yaml` to set up a workspace (doctor code-scan hits plus hand edits) | count | doctor report (`doctor_completed`, code scan section) | 0 | Engineer |
 | Doctor MISSING count | Findings with status MISSING in one doctor run | count | `doctor_completed` log line (`kpi_name=doctor_missing_count`) | 0 before the first deploy | Engineer |
 | Setup time to first answer | Minutes from unzip to the copilot answering on a fresh workspace | minutes | manual stopwatch in the setup log | < 60 | Product owner |
+| Features switched on vs shipped scope | Features reported `true` in `/api/health` that are not in the demo scope (registry, review, evals, datasets, usecases, playground, scorers, observability, lakebase, home) | count | `GET /api/health` `features` | 0 for the client demo | Engineer |
+| Feature-off notices served | Requests answered with `feature_disabled` (a link or client calling a switched-off route) | count | HTTP 404 responses whose body code is `feature_disabled` (middleware in `api/app.py`) | 0 from the UI (links are hidden) | Engineer |
+| Direct model call success | Share of model calls through `databricks_serving` that end `ok` | percent | `model_invocation.status` | >= 99% | Engineer |
+| Lakebase connected | `/api/health.lakebase.connected` is true on the demo app | boolean | `GET /api/health`, Observability → Lakebase | true before every demo | Engineer |
+| Config fields unresolved before deploy | MISSING findings of the doctor for fields in `docs/required-config.md` | count | doctor report | 0 | Engineer |
 
 For each module, feature or bug fix, record KPI change, baseline, target and measurement source in its PR/commit notes. Avoid logging raw narratives, diagnoses, death details, personal identifiers or secrets.

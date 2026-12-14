@@ -52,7 +52,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from ..exceptions import ConfigurationError, DatasetStoreUnavailable, PromptRegistryError
-from .errors import CATALOG, chat_error_event, install_error_handlers
+from .errors import CATALOG, chat_error_event, feature_disabled_error, install_error_handlers, new_reference
 from .services import AppServices
 from .settings import AppSettings
 
@@ -178,6 +178,16 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     app = FastAPI(title="Lighthouse demo API", version="1.0")
     log = services.logger if services else logging.getLogger(__name__)
     install_error_handlers(app, log)          # every failure answers with a polite, catalogued notice
+    features = settings.features
+
+    @app.middleware("http")
+    async def feature_gate(request, call_next):
+        """A switched-off feature's routes answer with a catalogued notice (ADR-027)."""
+        off = features.blocks(request.url.path)
+        if off is not None:
+            from fastapi.responses import JSONResponse
+            return JSONResponse(feature_disabled_error(off, new_reference()).body(), status_code=404)
+        return await call_next(request)
 
     @app.get("/api/health")
     def health():
@@ -585,7 +595,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             if path.startswith("api/"):
                 raise HTTPException(404)
             candidate = dist / path
-            return FileResponse(candidate if path and candidate.is_file() else dist / "index.html")
+            if path and candidate.is_file() and candidate.name != "index.html":
+                return FileResponse(candidate)
+            # index.html names the hashed bundles: revalidate it so a redeploy is picked up without a hard refresh
+            return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
     else:
         log.info("web_ui_not_built", extra={"web_dist": str(dist)})
     return app

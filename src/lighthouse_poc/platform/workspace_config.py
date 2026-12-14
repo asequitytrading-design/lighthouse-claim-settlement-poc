@@ -8,6 +8,7 @@ else. The shipped file holds placeholders (``<name>``); the developer replaces t
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,10 @@ import yaml
 
 from ..exceptions import ConfigurationError
 
-WORKSPACE_FILE = Path(__file__).resolve().parents[3] / "config" / "workspace.yaml"
+# LIGHTHOUSE_WORKSPACE_FILE points at another file (scripts/lh_env.py writes one per docker environment,
+# so switching to `local` never rewrites the tracked config/workspace.yaml of the client environment).
+WORKSPACE_FILE = Path(os.environ.get("LIGHTHOUSE_WORKSPACE_FILE")
+                      or Path(__file__).resolve().parents[3] / "config" / "workspace.yaml")
 
 # (dotted path in the YAML file, attribute name on WorkspaceConfig)
 _SCALAR_KEYS = (
@@ -31,6 +35,11 @@ _SCALAR_KEYS = (
     ("gateway.base_url", "gateway_base_url"),
 )
 _MAPPING_KEYS = ("model_routes", "services")
+# Not needed when models are called straight at serving endpoints without a gateway (ADR-027): the key
+# may be left out or set to "not-used". "services" may be empty. The doctor then skips its checks.
+_OPTIONAL_SCALAR_KEYS = frozenset({"secrets.scope", "secrets.key", "gateway.base_url"})
+_OPTIONAL_MAPPING_KEYS = frozenset({"services"})
+NOT_USED = "not-used"
 
 
 @dataclass(frozen=True)
@@ -50,6 +59,11 @@ class WorkspaceConfig:
     source: str = ""
 
     @staticmethod
+    def is_not_used(value: str) -> bool:
+        """A value the workspace does not need (no gateway, no secret): left out or ``not-used``."""
+        return str(value).strip().lower() in (NOT_USED, "n/a", "none")
+
+    @staticmethod
     def is_placeholder(value: str) -> bool:
         """A shipped placeholder such as ``<workspace-host>``: the developer has not replaced it."""
         text = str(value).strip()
@@ -64,6 +78,9 @@ def filled_model_routes(config: WorkspaceConfig) -> dict[str, str]:
 # logical model -> `databricks.yml` variable that carries its route
 BUNDLE_MODEL_VARIABLES = {"claims-small": "small_model_service", "claims-medium": "medium_model_service",
                           "claims-judge": "judge_model_service"}
+# the same routes as serving endpoint names for the direct profile (databricks-serving, ADR-027)
+BUNDLE_SERVING_VARIABLES = {"claims-small": "small_serving_endpoint", "claims-medium": "medium_serving_endpoint",
+                            "claims-judge": "judge_serving_endpoint"}
 
 
 def bundle_variables(config: WorkspaceConfig, catalog: str, warehouse_id: str = "") -> dict[str, str]:
@@ -77,10 +94,13 @@ def bundle_variables(config: WorkspaceConfig, catalog: str, warehouse_id: str = 
         variables["warehouse_id"] = warehouse_id
     if not config.is_placeholder(config.lakebase_project):
         variables["lakebase_instance"] = config.lakebase_project
+    if not config.is_placeholder(config.lakebase_database):
+        variables["lakebase_database"] = config.lakebase_database
     routes = filled_model_routes(config)
-    for logical, variable in BUNDLE_MODEL_VARIABLES.items():
-        if logical in routes:
-            variables[variable] = routes[logical]
+    for mapping in (BUNDLE_MODEL_VARIABLES, BUNDLE_SERVING_VARIABLES):
+        for logical, variable in mapping.items():
+            if logical in routes:
+                variables[variable] = routes[logical]
     return variables
 
 
@@ -110,11 +130,13 @@ def load_workspace_config(path: Path | None = None) -> WorkspaceConfig:
     values: dict[str, Any] = {}
     lines: dict[str, int] = {}
     for dotted, attribute in _SCALAR_KEYS:
-        values[attribute] = _scalar(data, dotted, path)
+        values[attribute] = _scalar(data, dotted, path, optional=dotted in _OPTIONAL_SCALAR_KEYS)
         lines[attribute] = _line_of(root, dotted)
     for key in _MAPPING_KEYS:
         section = data.get(key)
-        if not isinstance(section, dict) or not section:
+        if section is None and key in _OPTIONAL_MAPPING_KEYS:
+            section = {}
+        if not isinstance(section, dict) or (not section and key not in _OPTIONAL_MAPPING_KEYS):
             raise ConfigurationError(f"Workspace config {path}: key '{key}' must be a non-empty mapping")
         values[key] = {str(k): str(v) for k, v in section.items()}
         for name in values[key]:
@@ -122,12 +144,16 @@ def load_workspace_config(path: Path | None = None) -> WorkspaceConfig:
     return WorkspaceConfig(**values, field_lines=lines, source=str(path))
 
 
-def _scalar(data: dict, dotted: str, path: Path) -> str:
+def _scalar(data: dict, dotted: str, path: Path, optional: bool = False) -> str:
     node: Any = data
     for part in dotted.split("."):
         if not isinstance(node, dict) or part not in node:
+            if optional:
+                return NOT_USED
             raise ConfigurationError(f"Workspace config {path}: missing key '{dotted}'")
         node = node[part]
+    if optional and (node is None or not str(node).strip()):
+        return NOT_USED
     if node is None or isinstance(node, (dict, list)) or not str(node).strip():
         raise ConfigurationError(f"Workspace config {path}: key '{dotted}' needs a value")
     return str(node)

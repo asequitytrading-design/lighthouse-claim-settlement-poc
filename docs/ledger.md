@@ -10,7 +10,7 @@ pull request into `dev`; each item is then one branch and one pull request, whic
 `in review #<pr>` when opened (as a draft) and `done #<pr>` before merge. Taking someone else's
 item or adding unplanned work (`X-<n>`) is a board-only pull request first. Owners are roles.
 Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`. Shared numbers
-(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-027, revision 0010.
+(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-028, revision 0011, coupling map 1.7.0 (ADR-027, 0010, 1.5.0, 1.6.0 claimed by AC).
 
 | Item | What | Owner | Status | Branch | Updated | Notes |
 |---|---|---|---|---|---|---|
@@ -33,6 +33,19 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-7 | Left panel Admin group: Access & roles, Environments, Developer guide (moved from the footer), Doctor (last) | Lead | done #33 | – | 2026-12-01 | Doctor page itself is C2 (SDE3); only places in the panel change |
 | X-8 | Architecture page: target architecture from the 2026-12-02 review (single AWS view, Kong with three model providers, MCP servers on AWS, metrics in Snowflake/MongoDB, evaluation traces in Unity Catalog, Still to agree table), data flow and data model split Aurora / Delta / metrics, no application data in the platform | Lead | done #35 | – | 2026-12-02 | Docs only (`docs/architecture/lighthouse-architecture.html`); code still keeps platform data in Delta: Aurora profile, prompt hand-over, metrics export are later items |
 | X-9 | Architecture page in two variants: AWS + Databricks + Kong centric (the X-8 page, renamed) and Databricks + Kong centric (new, same format: Databricks Apps, Unity Catalog for platform data and usage metrics, managed MCP, Kong in its own account) | Lead | done #37 | – | 2026-12-03 | Docs only (`docs/architecture/`); requested so both options can be presented |
+| AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | in review #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
+| AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | open | – | 2026-12-14 | ADR-027 |
+| AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | SDE3 | open | – | 2026-12-14 | Revision 0010; coupling map 1.5.0 |
+| AC3 | Sign-in: providers return a principal (dev, databricks_apps, oidc_header with JWT check), sign-in service, sessions, `/api/me` | TL | open | – | 2026-12-14 | Coupling map 1.6.0; after AC1, AC2 |
+| AC4 | Keycloak in the local stack + native OIDC provider (code + PKCE), `local-oidc` profile | TL | open | – | 2026-12-14 | After AC3 |
+| AC5 | Enforcement: permission on every route, org filter on every query, coverage + cross-org isolation tests | SDE3 | open | – | 2026-12-14 | After AC2, AC3 |
+| AC6 | UI: sign-in page, org switcher, button gating, Access & roles and Organizations pages; demo scripts | Lead | open | – | 2026-12-14 | After AC3, AC5 |
+| AC7 | Admin error details (ADR-023 View details) | Lead | open | – | 2026-12-14 | After AC5, AC6 |
+| AC8 | Separation of duties end to end (API + CLI) | SDE3 | open | – | 2026-12-14 | After AC5 |
+| AC9 | Org attribution: usage tags, Kong org header, per-org cost view | TL | open | – | 2026-12-14 | After AC2 |
+| AC10 | Agents and service principals scoped to orgs | TL | open | – | 2026-12-14 | After AC5 |
+| AC11 | Docs and rules for access control (CLAUDE.md, metrics, runbook, architecture) | Lead | open | – | 2026-12-14 | After AC6-AC10 |
+| AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead + all | open | – | 2026-12-14 | After AC1-AC11; Lead's OK; AC1-AC11 are local only |
 
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
@@ -176,7 +189,7 @@ vendor (AWS, Snowflake; MLflow unchanged) stays an adapter job. The coupling map
 | R1 | Golden sets owned by developers | Golden set = git file, synced read-only to UC | `<use case>_golden` UC dataset, adopted once from the seed file, edited/versioned in the app; evals default to it and pin its version; file sync stops after adoption | **built 2026-11-29** (adopt per use case from the UI; approvals-on-golden rule is R5) |
 | R2 | Use cases created in the app | `config/evals/*.yaml` in git | Use case = versioned UC record (adapter, variables, output fields, gates, rubric, judges, scoring); create/edit/compare in the app; runs record the use case version (successor of `scorer_version`) | open |
 | R3 | Scorer library: common + own | Scorers only inside one spec | Admin-managed **common scorers** (e.g. json_object, non_decision_boundary, safety) merged by default into every use case; owners add gates, rubric criteria and judge guidelines; preview a scorer on a dataset before saving | open |
-| R4 | Ownership and access hierarchy | No owners or roles in the app | Owner per use case / dataset / prompt / scorer; roles admin, developer, reviewer (reviewer ≠ author for approvals); mapped to UC grants; app acts on behalf of the signed-in user (OBO) instead of one service principal (also fixes the Apps write gap); admins get **View details** on error banners (modal with the log lines and actual error for the notice's reference, ADR-023), never shown to non-admins | open |
+| R4 | Ownership and access hierarchy | No owners or roles in the app | Owner per use case / dataset / prompt / scorer; roles admin, developer, reviewer (reviewer ≠ author for approvals); mapped to UC grants; app acts on behalf of the signed-in user (OBO) instead of one service principal (also fixes the Apps write gap); admins get **View details** on error banners (modal with the log lines and actual error for the notice's reference, ADR-023), never shown to non-admins | superseded by AC0-AC11 (`docs/spec-access-control.md`, 2026-12-14): adds organizations and superadmins |
 | R5 | Golden-set governance | A golden edit after an approval goes unnoticed | Flag published versions whose approval used an older golden version; one-click re-evaluation on the new version; optional rule: approvals only on the golden set | open |
 | R6 | Agents as first-class artifacts | Only prompt versions are evaluated and released | Agent registry (model, prompt refs, tools/MCP servers, guardrails) with versions, trace-based evaluation (tool-call correctness, groundedness) and the same review → publish gate; Playground runs agents | open |
 | R7 | Dataset tooling | JSONL paste/upload only | CSV/Excel import, generate cases from traces (production → golden), duplicate-content detection, dataset aliases (e.g. @golden, @regression) | open |
@@ -235,6 +248,17 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-14 (AC planned: access control, Lead)
+
+- Brainstorm with the Lead: one enterprise per deployment with many organizations (business units);
+  row-level `org_id` isolation; superadmins manage but never approve; org admins and reviewers approve
+  within their org, never their own work; default org **AgenticPlatform** holds everything existing;
+  dev login + Keycloak to prove OIDC locally. Target: AWS + Databricks + Kong (app on ECS/EKS,
+  Aurora for platform data, Databricks as the engine). Build and test locally only; one Databricks
+  App test of the complete package at the end (AC12). ER on both architecture pages updated. Spec `docs/spec-access-control.md`; items AC0-AC12 on
+  the board (owners proposed: Lead AC1/AC6/AC7/AC11, SDE3 AC2/AC5/AC8, TL AC3/AC4/AC9/AC10);
+  ADR-027, revision 0010 and coupling map 1.5.0/1.6.0 claimed. R4 superseded.
 
 ### 2026-12-03 (X-9 claimed)
 

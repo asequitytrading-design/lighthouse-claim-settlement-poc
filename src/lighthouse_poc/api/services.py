@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterator
 
-from ..config import Profile
+from ..config import Profile, workspace_host
 from ..exceptions import ConfigurationError, LighthouseError
 from ..platform.usage_recorder import FlushResult, UsageRecorder, tracked_run
 from ..sessions.store import Message, SessionStore, _now, history_for_agent
@@ -76,7 +76,7 @@ class AppServices:
         self._doctor_last: dict | None = None
         self._cache: dict[str, CachedQuery] = {}
         self._refreshing: set[str] = set()
-        self.host = host or (profile.gateway.base_url or "").split("/ai-gateway")[0]
+        self.host = host or workspace_host(profile, required=False)
         self._registry_service, self._evaluations, self._cases = registry_service, evaluations, cases
         self._traces = None                                   # RecentTraces, built on first use (A6)
         self._eval_jobs = eval_jobs
@@ -888,15 +888,16 @@ class AppServices:
                 steps[name] = {"status": "error", "ms": round((time.perf_counter() - started) * 1000),
                                "detail": f"{type(exc).__name__}: {str(exc)[:160]}"}
 
-        with self._lock, tracked_run(self.profile, self.logger, "app", use_case_id=self.settings.use_case):
-            step("copilot", lambda: sorted(getattr(self.copilot(), "tools", {})))
-            tools = getattr(self._copilot, "tools", {}) if self._copilot is not None else {}
-            if "get_claim_case" in tools:
-                step("claim_case", lambda: tools["get_claim_case"].run({"case_id": "CSET-STD-001"}).summary)
-            if "search_guidance" in tools:
-                step("guidance", lambda: tools["search_guidance"].run({"query": "employer statement last day worked"}).summary)
-            if "ask_portfolio" in tools:
-                step("genie", lambda: tools["ask_portfolio"].run({"question": "How many claims are there?"}).summary)
+        if self.settings.features.enabled("agents"):     # copilot, Genie and tools only when switched on
+            with self._lock, tracked_run(self.profile, self.logger, "app", use_case_id=self.settings.use_case):
+                step("copilot", lambda: sorted(getattr(self.copilot(), "tools", {})))
+                tools = getattr(self._copilot, "tools", {}) if self._copilot is not None else {}
+                if "get_claim_case" in tools:
+                    step("claim_case", lambda: tools["get_claim_case"].run({"case_id": "CSET-STD-001"}).summary)
+                if "search_guidance" in tools:
+                    step("guidance", lambda: tools["search_guidance"].run({"query": "employer statement last day worked"}).summary)
+                if "ask_portfolio" in tools:
+                    step("genie", lambda: tools["ask_portfolio"].run({"question": "How many claims are there?"}).summary)
         step("warehouse", lambda: f"{len(self.usage_recent(5))} recent calls")
         step("prompt_registry", lambda: [f"{p['short_name']}: {p.get('versions')} versions, published "
                                          f"{p.get('published_version') or 'none'}"
@@ -934,6 +935,10 @@ class AppServices:
                                     self.config.semantic_cache == "on" else "off")
         checks["live_settings"] = {**self.config.as_dict(), "app_name": self.settings.app_name,
                                    "status": self.config_status}
+        checks["features"] = self.settings.features.as_dict()      # the UI hides what is off (ADR-027)
+        if self.settings.features.enabled("lakebase"):
+            from ..sessions.status import lakebase_status
+            checks["lakebase"] = lakebase_status(self.store, self.settings.session_store, self.logger)
         return checks
 
 

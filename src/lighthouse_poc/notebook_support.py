@@ -7,12 +7,23 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import shlex
 from contextlib import redirect_stdout
 from dataclasses import dataclass
 from typing import Any, Callable
 
 from .platform.model_catalog import load_model_catalog
+
+# The profile the notebooks run with: direct serving endpoints, no gateway (ADR-027). Set
+# LIGHTHOUSE_PROFILE=databricks before running to use Unity Gateway instead.
+NOTEBOOK_PROFILE = "databricks-serving"
+
+
+def notebook_profile(env=None) -> str:
+    """Profile name for notebooks: $LIGHTHOUSE_PROFILE, else databricks-serving."""
+    return (os.environ if env is None else env).get("LIGHTHOUSE_PROFILE") or NOTEBOOK_PROFILE
+
 
 MODEL_ENV = {"claims-small": "UNITY_GATEWAY_SMALL_MODEL", "claims-medium": "UNITY_GATEWAY_MEDIUM_MODEL",
              "claims-judge": "UNITY_GATEWAY_JUDGE_MODEL"}
@@ -33,12 +44,12 @@ class CliResult:
         return json.loads(self.output[start:])
 
 
-def run_cli(args: list[str], profile: str = "databricks", echo: bool = True,
+def run_cli(args: list[str], profile: str | None = None, echo: bool = True,
             main: Callable | None = None) -> CliResult:
     """Run `lighthouse --profile <profile> <args>` and return its exit code and output."""
     if main is None:
         from .cli import main
-    argv = ["--profile", profile, *args]
+    argv = ["--profile", profile or notebook_profile(), *args]
     command = "lighthouse " + " ".join(shlex.quote(a) for a in argv)
     buffer = io.StringIO()
     try:

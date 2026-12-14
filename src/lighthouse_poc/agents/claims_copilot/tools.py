@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from ...config import Profile, require
+from ...config import Profile, require, workspace_host
 from ...exceptions import ConfigurationError
 from ..core.tools import Tool
 from ..tools.databricks_tools import ClaimCaseTool, GuidanceSearchTool, PortfolioTool
@@ -37,7 +37,7 @@ def build_tools(profile: Profile, logger: logging.Logger, auth: Any = None, embe
     if platform is None:
         raise ConfigurationError(f"Profile '{profile.name}' has no platform section (Databricks only)")
     names = platform_names(profile)
-    host = require(profile.gateway.base_url, "gateway.base_url").split("/ai-gateway")[0]
+    host = workspace_host(profile)
     auth = auth or build_auth(profile.gateway.auth)
     if embedder is None:
         from ...gateway import build_embedding_model

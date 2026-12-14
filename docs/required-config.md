@@ -1,0 +1,139 @@
+# Required configuration for the client demo (file, line, meaning)
+
+For: prompt registry, evaluations, observability, Lakebase, scorers, running as a Databricks App with
+**profile `databricks-serving`** (direct serving endpoints; no Kong, no Unity Gateway; ADR-027).
+Anything not listed here is either defaulted or belongs to a switched-off feature
+([`feature-flags.md`](feature-flags.md)).
+
+Line numbers are for the commit this file ships with. If a file changes, re-run
+`grep -n "<key>" <file>`; the tests `tests/test_databricks_bundle.py` and
+`tests/test_workspace_config.py` fail when a key listed here disappears.
+
+**How to resolve everything in advance**
+
+1. Fill section A (the only file with real per-workspace values).
+2. `lighthouse platform workspace bundle-vars --catalog <catalog> --warehouse <id>` turns section A into
+   the bundle variables (section B) so you do not type them twice.
+3. `lighthouse --profile databricks-serving platform doctor ...` (or notebook 07) checks each value
+   against the workspace and prints `file:line` for anything wrong; `platform access-check` lists missing
+   grants with the request for the admin.
+4. Notebook widgets (section D) default from the profile; override only for a personal prefix.
+
+## A. `config/workspace.yaml` (you must replace every `<...>`)
+
+| Line | Key | Example | Used by | If wrong |
+|---|---|---|---|---|
+| 12 | `host` | `https://dbc-1234.cloud.databricks.com` | doctor host check only (the app gets `DATABRICKS_HOST` from the runtime) | doctor MISSING |
+| 13 | `app_name` | `lighthouse-demo-dev` | doctor and access check; must equal the app the bundle creates (`lighthouse-demo-<target>`, `resources/lighthouse.yml:23`) | access check inspects another app |
+| 15 | `lakebase.project` | `lighthouse-demo` | bundle variable `lakebase_instance` via `bundle-vars`; doctor | deploy fails on the `lakebase` resource |
+| 16 | `lakebase.branch` | `main` | doctor placeholder check only | doctor MISSING |
+| 17 | `lakebase.database` | `databricks_postgres` | bundle variable `lakebase_database` via `bundle-vars` (database inside the instance) | app falls back to sqlite (Lakebase card says so) |
+| 18 | `experiment` | `/Workspace/Users/jane@corp.com/lighthouse-claim-settlement-poc-uc-dev` | overrides `mlflow.experiment` of the Databricks profiles (`config.py` `_apply_workspace`); evaluations and traces | not writable: traces and eval runs fail |
+| 28 | `model_routes.claims-small` | `databricks-gpt-oss-20b` | **serving endpoint name** for the small app model | model call 404 |
+| 29 | `model_routes.claims-medium` | `databricks-gpt-oss-120b` | default application model (Playground, evaluations) | model call 404 |
+| 30 | `model_routes.claims-judge` | `databricks-gpt-oss-120b` | LLM judge | LLM judges fail; use `databricks-managed-judge` |
+| 31 | `model_routes.embed-default` | any non-empty value | only with vector search; the loader needs a non-empty value | loader error |
+
+Optional, leave as shipped: 20 `secrets.scope`, 21 `secrets.key`, 23 `gateway.base_url` (`not-used`),
+34 `services: {}`. They are only meaningful with Kong. Never put a secret value in the file.
+
+## B. `databricks.yml` bundle variables (set by `bundle-vars` or `variable-overrides.json`)
+
+| Line | Variable | Default | Needed | Notes |
+|---|---|---|---|---|
+| 46-50 | `profile` | `databricks-serving` | yes (keep) | app and jobs profile; `databricks` = Unity Gateway |
+| 51-55 | `features` | `""` | optional | `+agents,-playground`; see feature flags |
+| 56-58 | `small_serving_endpoint` | `databricks-gpt-oss-20b` | **set to a real endpoint** | from `model_routes.claims-small` |
+| 59-61 | `medium_serving_endpoint` | `databricks-gpt-oss-120b` | **set** | from `model_routes.claims-medium` |
+| 62-64 | `judge_serving_endpoint` | `databricks-gpt-oss-120b` | **set** | from `model_routes.claims-judge` |
+| 68-70 | `warehouse_id` | `""` | **yes** | an empty value makes the `sql-warehouse` app resource invalid |
+| 71-73 | `session_store` | `sqlite` (dev target: `lakebase`, line 115) | yes | `lakebase` for the Lakebase demo |
+| 74-76 | `lakebase_instance` | `lighthouse-demo` | yes | must exist before deploy |
+| 77-79 | `lakebase_database` | `databricks_postgres` | yes | |
+| 80-82 | `catalog` | `workspace` | **yes** | an existing catalog where you may create schemas; name matches `^[a-z][a-z0-9_]*$` |
+| 83-85 | `schema` | `lighthouse` | yes | prompt schema (dev mode prefixes it per user) |
+| 94-99 | `platform_prefix` | `""` (dev target: `dev_<user>_`, line 110) | yes | prefix of the `ai_*` schemas, ends with `_` |
+| 65-67 | `genie_space_id` | `""` | no | only with Genie on |
+| 88-102 | `small/medium/judge_model_service` | `system.ai.*` | no | only with profile `databricks` (Unity Gateway) |
+
+## C. `resources/lighthouse.yml` (app, resources, job)
+
+| Line | Item | Needed | Notes |
+|---|---|---|---|
+| 5-6 | schema `${var.catalog}.${var.schema}` | yes | the deploying identity needs `CREATE SCHEMA` |
+| 13, 16 | experiments (`...-<target>`, `...-uc-<target>`) | yes | line 16 is the active one; the app and job use it |
+| 23 | app `name: lighthouse-demo-${bundle.target}` | yes | must match `workspace.yaml` `app_name` (line 13) |
+| 29 | env `LIGHTHOUSE_PROFILE` = `${var.profile}` | yes | |
+| 30 | env `LIGHTHOUSE_FEATURES` | yes | |
+| 31 | env `LIGHTHOUSE_EXPERIMENT` | yes | same experiment the job uses (single source) |
+| 32-34 | env `SERVING_SMALL/MEDIUM/JUDGE_ENDPOINT` | yes | resolved by `config/profiles/databricks-serving.yaml` |
+| 35-38 | env catalog, schema, platform prefix, environment | yes | |
+| 40 | env `LIGHTHOUSE_APP_NAME` | yes | row key in `<mkt>.app_config` |
+| 41-43 | env session store, Lakebase instance, sqlite path | yes | |
+| 45 | env `DATABRICKS_WAREHOUSE_ID` from `sql-warehouse` | yes | |
+| 48-49 | resource `sql-warehouse` (`CAN_USE`) | **mandatory** | platform tables are Delta on the warehouse |
+| 51-56 | resources `serving-small/medium/judge` (`CAN_QUERY`) | yes | the app's service principal queries these endpoints |
+| 59-61 | resource `lakebase` | yes (Lakebase demo) | injects `PGHOST`, `PGDATABASE`, `PGUSER`, `PGPORT` |
+| 84-90 | job parameters (`app_model` default `mock`, `judge_model` default `databricks-managed-judge`) | yes | first run needs no model access |
+| 150-154 | job `--env SERVING_*_ENDPOINT` | yes | |
+
+## D. Profiles (`config/profiles/`)
+
+| File:line | Key | Value | Why |
+|---|---|---|---|
+| `databricks-serving.yaml:8` | `extends: databricks` | | everything not overridden below comes from `databricks.yaml` |
+| `databricks-serving.yaml:11-12` | `gateway.kind`, `base_url` | `databricks_serving`, `${DATABRICKS_HOST}/serving-endpoints` | direct calls; `DATABRICKS_HOST` is set by the runtime |
+| `databricks-serving.yaml:20-24` | `models.claims-*.upstream_model` | `${SERVING_*_ENDPOINT:-...}` | endpoint names; defaults are examples to **verify** |
+| `databricks-serving.yaml:34` | `platform.usage_source` | `none` | no gateway system table |
+| `databricks.yaml:5` | `environment: databricks` | | enables `workspace.yaml` overrides |
+| `databricks.yaml:9` | `registry_uri` | `databricks-uc` | prompts in Unity Catalog |
+| `databricks.yaml:10` | `mlflow.experiment` | `${LIGHTHOUSE_EXPERIMENT:-/Shared/...}` | set by the app env (C, line 31) and `workspace.yaml` line 18 |
+| `databricks.yaml:15-16` | trace storage catalog and schema | `${LIGHTHOUSE_CATALOG}`, `${LIGHTHOUSE_SCHEMA}` | traces in Unity Catalog |
+| `databricks.yaml:21` | `registry.prompt_name` | `<catalog>.<schema>.claim_settlement_review` | the prompt the app and notebooks share |
+| `databricks.yaml:61-62` | `defaults.app_model`, `judge_model` | `claims-medium`, `claims-judge` | |
+| `databricks.yaml:72-74` | `platform.catalog`, `schema_prefix`, `warehouse_id` | env-driven | all platform tables; empty warehouse = first available |
+| `databricks.yaml:82-85` | `dialect: databricks`, `identity: databricks_apps` | | keep |
+
+## E. Notebook widgets (defaults to check)
+
+| Notebook:line | Widget | Default | Set to |
+|---|---|---|---|
+| `00_workspace_setup.py:49` | `catalog` | `workspace` | your catalog |
+| `00_workspace_setup.py:50` | `schema_prefix` | `dev_<user>_` | same as the bundle `platform_prefix` |
+| `00_workspace_setup.py:51` | `warehouse_id` | empty | the warehouse id (same as `warehouse_id` in B) |
+| `00_workspace_setup.py:52` | `app_name` | `lighthouse-demo-dev` | same as `workspace.yaml:13` |
+| `00_workspace_setup.py:53-54` | `vector_search`, `genie` | `false`, `false` | keep `false` |
+| `00_workspace_setup.py:55` | `seed_demo_data` | `true` | `true` for the demo |
+| `01_prompt_registry_and_eval.py:33-36` | `prompt_name`, `experiment_name` | from the profile | leave (they follow the profile) |
+| `02_ai_marketplace_platform_setup.py:48-54` | `catalog`, `schema_prefix`, `warehouse_id`, `vector_search`, `environment` | | same values as notebook 00; `vector_search=false` |
+| `04_observability_dashboard.py:81-83` | `catalog`, `schema_prefix`, `warehouse_id` | | same values as notebook 00 |
+| `05_prompt_experiments_guide.py:89-92` | `catalog`, `prompt_schema`, `platform_prefix`, `experiment` | `workspace`, `<prefix>lighthouse`, `<prefix>`, `/Workspace/Users/<me>/...-uc-dev` | `experiment` = `workspace.yaml:18`; `prompt_schema` = the bundle schema |
+| `06_demo_app_controls.py:58-62` | `app_name`, `lakebase_project`, `catalog`, `platform_prefix`, `session_store` | `lighthouse-demo-dev`, `lighthouse-demo`, ... `lakebase` | match B and A |
+| `06_demo_app_controls.py:67` | `genie` | `off` | keep `off` |
+
+Notebooks use profile `databricks-serving` (`NOTEBOOK_PROFILE` in `notebook_support.py`); set the
+environment variable `LIGHTHOUSE_PROFILE=databricks` before running to use Unity Gateway.
+
+## F. Things outside the repository
+
+| What | Where | Check |
+|---|---|---|
+| Lakebase instance, extension `vector` | Lakebase SQL editor | Observability → Lakebase tab |
+| `CAN_QUERY` on the three endpoints for **you** (notebooks, job) and for the **app service principal** | Serving → endpoint → Permissions; the bundle grants the app | `platform doctor` model route rows |
+| Catalog grants `USE CATALOG`, `CREATE SCHEMA`; schema grants for the app | `platform access-check`, `platform app grants --authoring` | access check all OK |
+| Alembic schema at head (0001-0009) | `platform db current` / `upgrade` | `platform verify` PASSED |
+
+## G. Required in the app process (what the platform sets or the bundle passes)
+
+`DATABRICKS_HOST` and `DATABRICKS_APP_PORT` (runtime), `LIGHTHOUSE_PROFILE`, `LIGHTHOUSE_FEATURES`,
+`LIGHTHOUSE_EXPERIMENT`, `LIGHTHOUSE_CATALOG`, `LIGHTHOUSE_SCHEMA`, `LIGHTHOUSE_PLATFORM_PREFIX`,
+`LIGHTHOUSE_ENVIRONMENT`, `LIGHTHOUSE_APP_NAME`, `LIGHTHOUSE_SESSION_STORE`, `LIGHTHOUSE_LAKEBASE_INSTANCE`,
+`LIGHTHOUSE_SQLITE_PATH`, `DATABRICKS_WAREHOUSE_ID`, `SERVING_SMALL/MEDIUM/JUDGE_ENDPOINT`, and the Lakebase
+`PGHOST`, `PGDATABASE`, `PGUSER`, `PGPORT`. All except the last two groups come from
+`resources/lighthouse.yml:29-46`; the Lakebase ones from the `lakebase` app resource.
+
+## H. Not needed for this scope (safe to ignore)
+
+`gateway.base_url`, `secrets.*`, `services.*` (workspace.yaml 20-34), `genie_space_id`,
+`LIGHTHOUSE_VS_ENDPOINT`, `UNITY_GATEWAY_*`, `small/medium/judge_model_service`, `KONG_*`,
+`docker-compose.yml`, `kong/`, `.env.example`, the optional usage-sync job.

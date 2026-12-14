@@ -254,6 +254,15 @@ def new_reference() -> str:
 CATALOG = ErrorCatalog()
 
 
+def feature_disabled_error(feature: str, reference: str = "") -> UserFacingError:
+    """The notice for an API route whose feature is switched off (ADR-027): not a failure of the system."""
+    return UserFacingError(
+        code="feature_disabled", status=404, title="This feature is turned off",
+        message=f"The '{feature}' feature is not enabled in this environment.",
+        action="Ask the administrator to enable it (docs/feature-flags.md).",
+        retryable=False, reference=reference)
+
+
 def install_error_handlers(app, logger: logging.Logger | logging.LoggerAdapter,
                            catalog: ErrorCatalog = CATALOG) -> None:
     """Every unhandled exception and every 5xx HTTPException answers with a catalogued notice.

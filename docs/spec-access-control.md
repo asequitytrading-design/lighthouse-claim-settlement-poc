@@ -1,0 +1,277 @@
+# Spec: Access control: organizations, roles, sign-in (AC)
+
+**Status:** proposed 2026-12-14 (product lead: the Lead). Replaces roadmap item **R4** and widens it:
+R4 assumed a single organization; this spec adds organizations, superadmins and a sign-in flow that
+works with any OIDC provider (SSO). Items, owners and order are under *Work items and owners*, and
+their rows are on the Work board in `docs/ledger.md`. Shared numbers claimed here: **ADR-027** (AC1),
+**Alembic revision 0010** (AC2), **coupling map 1.5.0** (AC2) and **1.6.0** (AC3).
+
+**Target deployment (Lead, 2026-12-14):** the **AWS + Databricks + Kong** architecture
+(`docs/architecture/lighthouse-architecture-aws-databricks-kong.html`). The platform UI and API run
+in containers on **AWS ECS or EKS** behind a load balancer. Platform data, including every access-control
+table, lives in **Aurora PostgreSQL** (`dialect: postgres`, already proven with `local-postgres`).
+**Databricks is the engine** (MLflow prompt registry and evaluations, golden datasets, traces, jobs),
+and **Kong** is the AI gateway. Sign-in is the app's own OIDC with the enterprise IdP (Entra ID or
+Okta), or the load balancer's OIDC. Databricks Apps sign-in stays supported for the Databricks test
+run (see *Development and testing*).
+
+## Why
+
+An enterprise (for example a Fortune 500 insurer) runs one Lighthouse platform to govern its agentic
+work across several business units: Group Benefits, Individual Disability, Dental and so on. Each
+unit needs its own use cases, prompts, datasets, agents, model budgets and reviewers, run by its own
+admins. A small platform team (superadmins) runs all of them. Today the app knows *who* pressed a
+button (`api/identity.py` returns an e-mail address used for `recorded_by`), but not *what that person may
+do* or *for which unit*. Anyone who can reach the app can approve, publish or edit anything.
+
+## Decisions (brainstorm 2026-12-14)
+
+| # | Decision | Chosen | Not chosen, and why |
+|---|---|---|---|
+| AC-D1 | Tenancy | **One deployment = one enterprise with many organizations** (business units). Superadmins are the platform team. | A multi-company SaaS tier (tenant above org) adds a level that no client needs today. Keep `organization` free of enterprise-wide assumptions so a tenant level can be added later. |
+| AC-D2 | Isolation between orgs | **Row level:** every org-owned record carries `org_id`; every named query filters by the caller's orgs. | Schemas or catalogs per org (physical separation, UC grants per org) are recorded in ADR-027 as the enterprise option. They are heavier to set up per org and not needed for the POC. |
+| AC-D3 | Superadmin powers | **Manage only, audited:** organizations, members, role bindings, group mappings and platform settings in every org. **No approvals**: approving or publishing needs the org's **reviewer or org admin** role, and separation of duties applies to everyone. | Full "god mode" would break the governance story: an approval must be traceable to an accountable person in the org. |
+| AC-D3a | Who approves within an org | **Org admins and reviewers** may approve, reject and publish within their own org (Lead, 2026-12-14), never their own work. | Reviewers only would leave small orgs without an approver when the admin is the only senior person. |
+| AC-D9 | Default organization | **AgenticPlatform** (`org_id`/`slug` `agenticplatform`): revision 0010 maps everything that exists today to it (use cases, agents, prompts, datasets, runs, decisions, usage). | A neutral `default` name would read as a placeholder in the UI. |
+| AC-D10 | Hosting | **AWS ECS or EKS** for the app (stateless containers; sessions in Aurora, not in memory), Databricks as the engine, Kong as the gateway | Databricks Apps hosting is kept only as a test target. |
+| AC-D4 | Proving sign-in locally | **Dev login + Keycloak:** a persona picker with seeded synthetic users for quick local work (local profiles only), plus Keycloak in `docker-compose.yml` to prove real OIDC end to end (Authorization Code + PKCE, groups claim). | Dev login alone would leave real OIDC untested until the client's IdP. Keycloak alone would slow every local session. |
+| AC-D5 | Where roles are defined | **Roles and their permissions in config** (`config/access/roles.yaml`, changed by pull request, like the model catalog). **Bindings in tables** (who has which role where), changed in the app and audited. | Roles in tables would let anyone with admin rights redefine what "reviewer" means, with no review. |
+| AC-D6 | Policy engine | **A small in-house engine behind a `PolicyEngine` port** (RBAC + fixed rules). | OPA, Cedar or Casbin can replace it behind the same port when the client standardizes on one. Not needed for the POC. |
+| AC-D7 | Identity key | Users are keyed on **(issuer, subject)** from the IdP. E-mail is an attribute. | E-mail changes (marriage, domain moves) and can be reused, so it is not a safe key. |
+| AC-D8 | Rollout | `access.mode: off \| audit \| enforce` in the profile. `audit` evaluates every check and logs what would be denied, without blocking. | A big-bang switch-on would break the demo flows. |
+
+## Concepts
+
+```
+Platform (one enterprise deployment)
+ ├─ superadmins, auditors                  ← platform-scope role bindings
+ └─ Organization (business unit)            ← org-scope role bindings, IdP group mappings, model budget
+     └─ Resources: use case, prompt, dataset, scorer, agent, eval run, conversation, model route
+          └─ owner (a principal)            ← optional resource-scope bindings (shared with)
+```
+
+- **Principal:** a *user* (a person signed in through the IdP) or a *service principal* (an agent,
+  job or CI pipeline with its own identity). IdP **groups** are not principals. They grant roles
+  through `idp_group_mapping`.
+- **Role:** a named bundle of permissions with a scope (`platform` or `org`). Defined in config.
+- **Permission:** `<resource>.<action>`, for example `prompt.version.approve`, `dataset.record.edit`,
+  `agent.invoke`, `org.member.manage`, `error.details.view`.
+- **Role binding:** principal (or IdP group, through a mapping) × role × scope (platform, an org,
+  or one resource) × optional expiry.
+- **Active org:** a user who belongs to several orgs picks one (org switcher). Every request runs
+  in exactly one org, except superadmin and auditor views across all orgs, which say so on the page.
+
+## Roles (initial `config/access/roles.yaml`)
+
+| Permission (group) | Superadmin | Auditor | Org admin | Developer | Reviewer | Viewer |
+|---|---|---|---|---|---|---|
+| Create, suspend and rename organizations | ✓ | – | – | – | – | – |
+| Manage org members, role bindings, IdP group mappings | ✓ (all orgs) | – | ✓ (own org) | – | – | – |
+| Org settings: model routes allowed, budget, defaults | ✓ | – | ✓ | – | – | – |
+| Create and edit use cases, prompts, datasets, scorers, agents | – | – | ✓ | ✓ (own + shared with) | – | – |
+| Edit golden set (dataset records) | – | – | ✓ | ✓ (own + shared with) | – | – |
+| Run evaluations, playground, chat with agents | – | – | ✓ | ✓ | ✓ | – |
+| Approve, reject or publish a prompt version (`@champion`) | – | – | ✓ (own org, **never own work**) | – | ✓ (**never own work**) | – |
+| View runs, traces, dashboards, registry | ✓ | ✓ (all orgs) | ✓ | ✓ | ✓ | ✓ |
+| View error details (log lines and actual error, ADR-023) | ✓ | – | ✓ | – | – | – |
+| View the access audit | ✓ | ✓ | ✓ (own org) | – | – | – |
+
+Superadmins have no build or approve rights (AC-D3). Org admins approve within their own org (AC-D3a). A platform-team member who also builds
+in an org holds an org role there as well, and each binding is audited separately.
+
+## Rules the engine enforces (not configurable)
+
+1. **Deny by default.** A route or CLI command without a declared permission fails a test (AC5).
+2. **Separation of duties:** the principal who created a prompt version, or last changed the
+   dataset version an eval run used, cannot approve or publish that version. This holds for everyone,
+   superadmins included.
+3. **Last admin:** an org always keeps at least one org admin. The platform always keeps at least one
+   superadmin.
+4. **No self-elevation:** nobody grants a role they do not hold, and nobody changes their own bindings.
+5. **Suspended org or disabled principal:** every check fails, existing sessions are revoked, and
+   records are kept.
+6. **Expiry:** a binding past `expires_at` no longer counts. Expiry exists for temporary access
+   (access requests are a later item).
+7. **Audit:** every grant, revoke, org change, superadmin action, sign-in, sign-out and denied
+   privileged action is written to `access_audit`. Audit rows never hold prompt or response text.
+
+## Sign-in flow (the groundwork for SSO)
+
+```
+Browser ──► /auth/login ──► IdentityProvider (dev | databricks_apps | oidc_header | oidc)
+                              │ verified claims: issuer, subject, email, name, groups
+                              ▼
+                       SignInService
+                         1. find or create principal by (issuer, subject)   (JIT provisioning)
+                         2. refresh e-mail, name, last_sign_in_at
+                         3. sync group-derived bindings from idp_group_mapping (source=idp_group)
+                         4. refuse if disabled / no org and not superadmin   (catalogued notice)
+                         5. pick active org (last used, else the only one, else ask)
+                         6. issue session (server-side row + signed HttpOnly cookie), audit
+                              ▼
+                       GET /api/me → principal, orgs, active org, roles, effective permissions
+```
+
+**Providers** (`platform.identity` in the profile; the `IdentityResolver` port now returns a
+`Principal`, not a string):
+
+| Provider | Where | How the user is verified | Groups from |
+|---|---|---|---|
+| `oidc` (**primary on AWS**) | the app itself on ECS/EKS (Keycloak locally; Entra ID or Okta at the client) | Authorization Code + PKCE, `state` + `nonce`, ID token validated against the issuer's JWKS | `groups_claim` (default `groups`) |
+| `oidc_header` (AWS option) | ALB OIDC authentication in front of ECS/EKS, or oauth2-proxy as an EKS sidecar | the proxy's signed JWT (`x-amzn-oidc-data`) **verified** (key by `kid`, `iss`, `exp`, `alg`); plain headers only with `identity_trust_unsigned: true` | JWT claim or `X-Auth-Request-Groups` |
+| `dev` | local profiles only (refused on any Databricks profile and when not bound to localhost) | persona picker over the seeded synthetic users | the persona's seeded bindings |
+| `databricks_apps` | Databricks Apps (test target only) | the Apps front door (workspace SSO, Entra ID); forwarded headers | workspace SCIM `Me` with the forwarded user token when *user authorization* is on; otherwise app-managed bindings only |
+| `none` | tests and scripts | – | – (access mode must be `off`) |
+
+OIDC settings live in `config/workspace.yaml` (issuer, client ID, redirect URI, groups claim). The
+client secret is a secret reference, never a value. Moving from Keycloak to Entra ID or Okta changes
+only that file. Known Entra detail: users in more than 200 groups get a groups "overage" claim instead
+of the list. Then use **app roles** or a Graph lookup (later item; noted in the runbook).
+
+**Sessions:** a server-side `auth_session` row (so sign-out, disabling a user and suspending an org
+take effect at once) with an opaque ID in a cookie marked `HttpOnly`, `Secure` and `SameSite=Lax`.
+Limits: 8 h absolute and 1 h idle (profile settings). The ID rotates at sign-in. Requests that change
+state also need the `X-Lighthouse-CSRF` header (double submit). Tokens and cookies are never logged.
+
+**CLI:** `lighthouse` resolves its principal from the profile: the dev persona or
+`LIGHTHOUSE_USER` locally, the token's current user on Databricks. It runs the same `authorize`
+checks against the platform store when `access.mode` is not `off`. `lighthouse promote --reviewer` is
+checked against the signed-in principal (AC8).
+
+## Data model (revision 0010, Databricks SQL subset, translated per dialect)
+
+New tables in `{mkt}` (Aurora PostgreSQL in the target; the same revision also runs on Delta for the
+Databricks test run):
+
+| Table | Key columns |
+|---|---|
+| `organization` | `org_id` PK, `slug` (unique), `name`, `status` (`active`/`suspended`), `created_at`, `created_by` |
+| `principal` | `principal_id` PK, `kind` (`user`/`service`), `email`, `display_name`, `status` (`active`/`disabled`), `home_org_id` (services), `owner_principal_id` (services), `created_at`, `last_sign_in_at` |
+| `principal_identity` | (`issuer`, `subject`) PK, `principal_id`, `provider`, `first_seen_at`, `last_seen_at` |
+| `role_binding` | `binding_id` PK, `principal_id`, `role`, `scope_type` (`platform`/`org`/`resource`), `scope_id`, `source` (`manual`/`idp_group`/`bootstrap`), `granted_by`, `granted_at`, `expires_at`, `revoked_at`, `revoked_by` |
+| `idp_group_mapping` | `mapping_id` PK, `issuer`, `idp_group`, `org_id` (NULL = platform scope), `role`, `created_by`, `created_at` |
+| `org_resource` | (`resource_type`, `resource_name`) PK, `org_id`, `owner_principal_id`, `created_at`: assigns resources that live outside our tables (MLflow prompts, UC datasets, scorers) to orgs |
+| `auth_session` | `session_hash` PK, `principal_id`, `active_org_id`, `provider`, `issued_at`, `last_seen_at`, `expires_at`, `revoked_at` |
+| `access_audit` | `event_id` PK, `at`, `actor_principal_id`, `action`, `org_id`, `target_type`, `target_id`, `outcome` (`allow`/`deny`), `reason`, `request_id` |
+
+New `org_id` column (and `owner_principal_id` where the record has an owner) on `use_case`,
+`agent`, `agent_version`, `eval_run`, `release_decision`, `eval_dataset_change`,
+`eval_dataset_snapshot`, `model_invocation`, `gateway_usage` and `app_config` (NULL = platform
+default). Conversations in the session store get `org_id` and `principal_id`.
+
+**Data migration in the same revision:** create org **AgenticPlatform** (`agenticplatform`). Every
+existing row and every existing prompt or dataset (as `org_resource` rows) goes to it. The current `recorded_by` values stay as text.
+Bootstrap superadmins come from `config/workspace.yaml` → `access.bootstrap_superadmins` (issuer +
+subject or e-mail, placeholders in the repository) at first sign-in, with `source=bootstrap`.
+
+**Seed pack:** new `SeedTable` entries for `organization`, `role_binding`, `idp_group_mapping` and
+`org_resource` (demo state: two orgs, synthetic personas). `principal` e-mail and names go into
+`PERSON_FIELDS`, so the hand-over zip replaces them with `lighthouse-seed`. `auth_session` and
+`access_audit` are not seeded. `scripts/build_handover.py` gets a scan case for IdP issuer hosts and
+subjects.
+
+## Architecture (where the code goes)
+
+```
+src/lighthouse_poc/access/
+  model.py        Principal, Role, Permission, Scope, Binding, Decision (frozen dataclasses)
+  catalog.py      RoleCatalog: loads and validates config/access/roles.yaml
+  policy.py       PolicyEngine port + RbacPolicyEngine (deny by default, SoD, last admin, expiry)
+  authorizer.py   Authorizer.check(principal, permission, resource) → Decision; audit-mode logging
+  store.py        AccessStore port; SQL through platform/queries.py + dialect (no inline SQL)
+  signin.py       SignInService (provisioning, group sync, sessions)
+  providers/      dev.py, databricks_apps.py, oidc_header.py (JWT verification), oidc.py (authlib)
+  audit.py        AccessAuditWriter
+  errors.py       typed exceptions: NotSignedIn, NoOrgAccess, PermissionDenied, SeparationOfDuties, …
+src/lighthouse_poc/api/
+  auth.py         /auth/login, /auth/callback, /auth/logout, /api/me, /api/me/org
+  access_api.py   /api/orgs, /api/orgs/{id}/members|bindings|group-mappings, /api/access/audit
+  deps.py         require(permission, resource=…) FastAPI dependency; current_principal; active_org
+```
+
+- `api/identity.py` becomes the provider registry (port 12). `as_callable` stays as a shim until every
+  caller takes a `Principal`.
+- **Enforcement point:** each route declares `Depends(require("prompt.version.approve", …))`. A test
+  walks the FastAPI route table and fails on any route (except `/auth/*` and health) without a
+  declared permission.
+- **Org filtering:** each named query over org-owned tables takes `:org_ids`. A test walks
+  `platform/queries.py` and fails on such a query without that parameter. Cross-org isolation tests
+  call every list endpoint as an org A user and assert that no org B rows come back.
+- **Usage tags (ADR-013/015):** the usage tracker adds `org_id` (and the principal ID, never the
+  e-mail) to request tags. Kong gets an `x-lighthouse-org` header, so a consumer group per org can carry
+  rate limits and budgets. `gateway_usage.org_id` feeds a per-org cost view (chargeback).
+- **Agents:** registry entries are org-scoped. `agent.invoke` is checked. An agent acts *for the calling
+  user*: tools receive the principal and org and refuse other orgs' data. Scheduled or CI runs use a
+  service principal of the org. On-behalf-of credentials toward Unity Catalog are a later item.
+- **UI:** a sign-in page (dev persona picker or an *SSO sign-in* button), a user menu with an org
+  switcher, and a `useAccess()` hook that hides or disables buttons from `/api/me` (the server still
+  enforces). Admin pages: *Access & roles* (members, bindings, group mappings, audit; paginated,
+  ADR-022), *Organizations* (superadmin). New catalogued notices (ADR-023): not signed in, no access to
+  this org, action not permitted (names the org admin), separation of duties ("you created this
+  version; another reviewer must approve it").
+
+## Portability (ADR-021)
+
+Port 12 *Identity* moves from "partial" to "exists": providers `dev`, `databricks_apps`,
+`oidc_header` and `oidc`. On AWS, the ALB OIDC or Cognito route uses `oidc_header`. Aurora
+holds the tables in the target. UC grants per org (AC-D2 enterprise option) stay in `platform/app_grants.py` as a
+mapping, not a dependency. The coupling map is bumped by AC2 (tables) and AC3 (identity providers).
+
+## Development and testing (Lead, 2026-12-14)
+
+- **Local only while building:** every item is developed, implemented and tested on the local stack
+  (Keycloak, `local-postgres` as the stand-in for Aurora, local MLflow, Kong, Ollama). **No Databricks
+  calls, deploys, migrations or app starts** during AC1-AC11, and no item's done-when needs Databricks.
+- **One Databricks test at the end:** once the complete package is merged (all AC items), it is tested
+  once as a Databricks App (`databricks_apps` provider, revision 0010 on the workspace) under item
+  **AC12**, with the Lead's OK, and stopped afterwards (`python scripts/demo_env.py down`). An
+  ECS/EKS deployment is a later item.
+
+## Work items and owners
+
+Owners are roles. Sizes: S ≤ 1 day, M 2-3 days, L 4-5 days.
+
+| # | Item | Owner | Size | After | Done when |
+|---|---|---|---|---|---|
+| **Phase 0** |||||
+| AC0 | This spec and the Work board rows | Lead | S | – | merged into `dev` |
+| **Phase 1: foundation** |||||
+| AC1 | `access/` core: model, `RoleCatalog` + `config/access/roles.yaml`, `PolicyEngine` port + RBAC engine (rules 1-7), `Authorizer` with `access.mode`; ADR-027 | Lead | M | AC0 | table-driven tests cover every cell of the role matrix and every rule; no I/O in the engine |
+| AC2 | Revision 0010 (tables, `org_id` columns, data migration into the AgenticPlatform org), named queries + dialect, `AccessStore`, seed pack entries + `PERSON_FIELDS`, notebook 02 row, runbook upgrade steps, coupling map 1.5.0 | SDE3 | L | AC1 (interfaces) | offline-SQL test; `tests/test_postgres_platform.py` green at 0010; seed export/import round-trips; zip scan passes |
+| AC3 | Sign-in: providers return `Principal` (`dev`, `oidc_header` with ALB JWT verification, `databricks_apps` for the test run), `SignInService` (JIT, group sync, sessions, CSRF), `/auth/*`, `/api/me`, notices; coupling map 1.6.0 | TL | L | AC1, AC2 | a persona signs in locally; a spoofed header is refused when the JWT is missing or invalid; disabling a user ends their session |
+| AC4 | Keycloak in `docker-compose.yml` (realm export: AgenticPlatform + one more org, synthetic personas, groups), native `oidc` provider (code + PKCE, JWKS; the primary provider on AWS), `local-oidc` profile | TL | M | AC3 | sign-in through Keycloak; groups become org roles; an e2e test runs under a `keycloak` marker |
+| **Phase 2: enforcement** |||||
+| AC5 | `require()` on every route + permission map, org filter on every named query, route and query coverage tests, cross-org isolation tests, audit mode → enforce | SDE3 | L | AC2, AC3 | 100 % of routes declare a permission; isolation tests pass; demo flows pass in `enforce` with the demo personas |
+| AC6 | UI: sign-in page, user menu + org switcher, `useAccess()` gating, *Access & roles* page (members, bindings, group mappings, audit) and *Organizations* page replace the ComingSoon preview; demo scripts updated | Lead | L | AC3, AC5 (API) | `npm run build`; every list paginated; no "demo/POC" wording; both demo scripts updated |
+| AC7 | Admin error details (ADR-023): *View details* on notices for `error.details.view` (log lines and actual error by reference) | Lead | S | AC5, AC6 | non-admins never receive the details (API test) |
+| AC8 | Separation of duties end to end: version author recorded at creation; review, approve and publish (reviewer or org admin of the org) in API and CLI checked against the principal; CLI principal resolution | SDE3 | M | AC5 | self-approval refused in API and CLI with the catalogued notice; an org admin can approve another person's version; release decision records author and reviewer principal IDs |
+| **Phase 3: platform reach** |||||
+| AC9 | Org attribution: tracker tags `org_id`, Kong `x-lighthouse-org`, `gateway_usage.org_id`, per-org filter on Observability, chargeback view | TL | M | AC2 | every tracked call carries an org; dashboard filters by org |
+| AC10 | Agents and service principals: org-scoped Agent Registry, `agent.invoke`, conversations carry principal + org, tools refuse other orgs, service principal for jobs and CI | TL | M | AC5 | a user of org A cannot open or call an org B agent or its conversations |
+| AC11 | Docs and rules: CLAUDE.md access rules, `docs/metrics.md` KPIs, runbook (Entra app registration, groups claim, overage; ALB OIDC on ECS/EKS), architecture "Still to agree" row closed, ledger R4 → done | Lead | S | AC6-AC10 | docs match the code |
+| **Phase 4: package test** |||||
+| AC12 | Test the complete package once as a Databricks App: revision 0010 on the workspace, sign-in through the workspace, the demo flows per persona, then stop everything | Lead + all | S | AC1-AC11 | findings recorded in the ledger and fixed; nothing left running |
+
+**Later (not planned yet):** SCIM provisioning endpoint (deprovisioning without sign-in), on-behalf-of
+credentials toward Unity Catalog, schema or catalog per org (AC-D2 option), access requests with
+approval and expiry, Entra group overage through Graph, an external PDP (OPA or Cedar) behind
+`PolicyEngine`, attribute-based rules (data classification), and a tenant level above org (AC-D1).
+
+## KPIs (added to `docs/metrics.md` by the items that build them)
+
+- **Authorization coverage:** routes and CLI commands with a declared permission ÷ total (target 100 %; AC5 test).
+- **Cross-org leaks:** isolation-test failures (target 0).
+- **Self-approvals recorded:** release decisions where reviewer = author (target 0; AC8).
+- **Audit completeness:** privileged actions with an `access_audit` row ÷ privileged actions (target 100 %).
+- **Sign-in latency:** p95 of `/auth/callback` excluding the IdP round trip (target < 500 ms).
+- **Time to onboard an org:** minutes from "create org" to its first developer signed in with the
+  right role (target < 10, no code change).
+- **Would-deny rate in audit mode:** denied checks ÷ checks before switching to `enforce` (target: explained, then 0 for demo flows).
+
+## Testing
+
+Unit tests for the engine, catalog and providers (JWT fixtures with a local key, offline). Platform
+SQL on local Postgres (`LIGHTHOUSE_TEST_PG_URL`). API tests per role with `TestClient` and dev
+personas. Keycloak e2e under a pytest marker (skipped when Keycloak is not running). Security tests:
+spoofed identity headers, a missing CSRF header, expired and revoked sessions, a disabled user, a
+suspended org, a superadmin trying to approve, and removing the last admin.

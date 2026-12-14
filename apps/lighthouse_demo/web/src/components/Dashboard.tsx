@@ -3,6 +3,7 @@ import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, DashWindow, errorText, Filters, fmt } from "../api";
 import Page, { Card } from "./Page";
+import LakebaseTab from "./LakebaseTab";
 import TracesTab from "./TracesTab";
 import { ErrorNotice, Chip, Empty, MultiSelect, Pagination, Tabs, usePageState, usePagination } from "./ui";
 
@@ -18,9 +19,9 @@ const EMPTY: Filters = { model_key: [], use_case_id: [], activity: [], purpose: 
 const tooltip = { contentStyle: { background: "rgb(var(--panel))", border: "1px solid rgb(var(--line))", fontSize: 12 } };
 const axis = { tick: { fontSize: 11 }, stroke: "rgb(var(--muted))" };
 
-type DashPage = "overview" | "drilldown" | "traces";
-export default function Dashboard({ route = [], onRoute }: { route?: string[]; onRoute?: (parts: string[]) => void }) {
-  const page: DashPage = route[0] === "drilldown" || route[0] === "traces" ? route[0] : "overview";
+type DashPage = "overview" | "drilldown" | "traces" | "lakebase";
+export default function Dashboard({ route = [], onRoute, lakebase = true }: { route?: string[]; onRoute?: (parts: string[]) => void; lakebase?: boolean }) {
+  const page: DashPage = route[0] === "drilldown" || route[0] === "traces" || (route[0] === "lakebase" && lakebase) ? route[0] : "overview";
   const setPage = (p: DashPage) => onRoute?.(p === "overview" ? [] : [p]);
   const [window, setWindow] = useState<DashWindow>({ days: 7 });
   const [custom, setCustom] = useState(false);
@@ -59,7 +60,7 @@ export default function Dashboard({ route = [], onRoute }: { route?: string[]; o
   const k = shown?.kpis ?? {};
 
   return (
-    <Page title="Observability" subtitle="Every model call through Unity Gateway: usage, latency, tokens and cost per model (v_model_call_cost, illustrative rates). Same datasets and filters as the Lakeview dashboard; click a bar or a legend entry to filter."
+    <Page title="Observability" subtitle="Every model call the app makes: usage, latency, tokens and cost per model (v_model_call_cost, illustrative rates). Same datasets and filters as the Lakeview dashboard; click a bar or a legend entry to filter."
           actions={<div className="flex items-center gap-2">
             {loading && data && <span className="text-xs text-muted">updating…</span>}
             <button onClick={load} className="p-2 rounded-lg border border-line hover:bg-sunken" title="Refresh">{loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}</button>
@@ -67,9 +68,10 @@ export default function Dashboard({ route = [], onRoute }: { route?: string[]; o
           </div>}>
       <Tabs value={page} onChange={(p) => {
         if (p === "drilldown" && filters.model_key.length !== 1 && data?.by_model?.length) setFilters({ ...filters, model_key: [data.by_model[0].model_key] });
-        setPage(p);
-      }} tabs={[{ id: "overview", label: "Overview" }, { id: "drilldown", label: "Model drill-down" }, { id: "traces", label: "Traces" }]} />
-      {page === "traces" ? <TracesTab /> : <>
+        setPage(p as DashPage);
+      }} tabs={[{ id: "overview", label: "Overview" }, { id: "drilldown", label: "Model drill-down" }, { id: "traces", label: "Traces" },
+               ...(lakebase ? [{ id: "lakebase", label: "Lakebase" }] : [])]} />
+      {page === "traces" ? <TracesTab /> : page === "lakebase" ? <LakebaseTab /> : <>
       <Card className="p-3 mb-4">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex rounded-lg border border-line overflow-hidden">
