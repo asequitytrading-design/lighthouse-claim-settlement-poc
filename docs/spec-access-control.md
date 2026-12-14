@@ -137,6 +137,15 @@ dev sign-in on a profile without a platform store uses `access/memory_store.py`)
 providers sign in only when `access.mode` is not `off`; a refused sign-in blocks `/api` only in
 `enforce` (audit never blocks). Profile `local-postgres` runs `identity: dev` with `access.mode: audit`.
 
+**Built in AC4:** `access/oidc.py` (`OidcProvider`: discovery, Authorization Code + PKCE S256, `state`
+and `nonce` in a 10-minute HMAC-signed cookie keyed by `LIGHTHOUSE_SESSION_SECRET` so any replica can
+finish a sign-in, ID token verified against the JWKS for signature, issuer, audience, expiry and nonce,
+return path limited to this app), `/auth/callback` (a failure redirects to `/signin?error=<code>&reference=`),
+Keycloak in `docker-compose.yml` with realm `keycloak/lighthouse-realm.json` generated from the personas
+file (`python -m lighthouse_poc.access.keycloak_realm`), profile `local-oidc`
+(`access.seed_group_mappings` writes the personas' group mappings for the Keycloak issuer; local only),
+and the e2e test `pytest -m keycloak` (`LIGHTHOUSE_TEST_KEYCLOAK=1`).
+
 **Sessions:** a server-side `auth_session` row (so sign-out, disabling a user and suspending an org
 take effect at once) with an opaque ID in a cookie marked `HttpOnly`, `Secure` and `SameSite=Lax`.
 Limits: 8 h absolute and 1 h idle (profile settings). The ID rotates at sign-in. Requests that change

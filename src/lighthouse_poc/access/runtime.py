@@ -15,7 +15,7 @@ from .admin import AccessAdmin
 from .authorizer import Authorizer, InMemoryBindings
 from .catalog import RoleCatalog
 from .model import AccessMode
-from .providers import DevPersonaProvider, IdentityProvider, provider_for
+from .providers import DevDirectory, DevPersonaProvider, IdentityProvider, provider_for
 from .signin import SignInService
 from .store import AccessStore
 
@@ -32,7 +32,9 @@ class AccessRuntime:
     store: "AccessStore | MemoryAccessStore | None" = None
     signin: SignInService | None = None
     admin: AccessAdmin | None = None
-    _dev_ready: bool = False
+    seed: "DevDirectory | None" = None              # orgs + group mappings to write for ``seed_issuer``
+    seed_issuer: str | None = None
+    _seeded: bool = False
 
     @property
     def available(self) -> bool:
@@ -67,19 +69,27 @@ class AccessRuntime:
             signin = SignInService(store, authorizer, access.session_hours, access.idle_minutes,
                                    access.bootstrap_superadmins)
             admin = AccessAdmin(store, authorizer)
-        return cls(mode, catalog, authorizer, provider, store, signin, admin)
+        seed = issuer = None
+        if isinstance(provider, DevPersonaProvider):
+            seed, issuer = provider.directory, provider.directory.issuer
+        elif access.seed_group_mappings and provider is not None and provider.key == "oidc":
+            if not str(profile.name).startswith("local"):
+                raise ConfigurationError("access.seed_group_mappings is for local profiles only")
+            seed, issuer = DevDirectory.load(access.personas_file), provider.settings.issuer
+        return cls(mode, catalog, authorizer, provider, store, signin, admin, seed, issuer)
 
-    def ensure_dev_directory(self) -> None:
-        """Dev provider: create the personas' orgs and group mappings once (idempotent)."""
-        if self._dev_ready or not isinstance(self.provider, DevPersonaProvider) or self.store is None:
+    def ensure_directory(self) -> None:
+        """Local sign-in: create the personas file's orgs and its group mappings for the issuer in use
+        (dev personas, or the local Keycloak) once; idempotent."""
+        if self._seeded or self.seed is None or self.store is None:
             return
-        directory = self.provider.directory
+        directory = self.seed
         for org_id, name in directory.organizations:
             if self.store.get_org(org_id) is None:
                 self.store.create_org(org_id, name, "dev-directory")
         existing = {(m.idp_group, m.org_id, m.role) for org in [None, *(o for o, _ in directory.organizations)]
-                    for m in self.store.mappings_for_org(org) if m.issuer == directory.issuer}
+                    for m in self.store.mappings_for_org(org) if m.issuer == self.seed_issuer}
         for group, org_id, role in directory.group_mappings:
             if (group, org_id, role) not in existing:
-                self.store.add_mapping(directory.issuer, group, org_id, role, "dev-directory")
-        self._dev_ready = True
+                self.store.add_mapping(self.seed_issuer, group, org_id, role, "dev-directory")
+        self._seeded = True

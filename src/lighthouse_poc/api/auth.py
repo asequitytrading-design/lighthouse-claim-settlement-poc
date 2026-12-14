@@ -3,6 +3,7 @@
   GET  /auth/providers          how to sign in here: provider, dev personas, SSO link
   POST /auth/dev/login          {persona} (identity dev, local profiles only)
   GET  /auth/login              start single sign-on (identity oidc, item AC4)
+  GET  /auth/callback           finish single sign-on: verify, sign in, back to the page
   POST /auth/logout             end the session
   GET  /api/me                  who is signed in, orgs, active org, roles, permissions
   POST /api/me/org              {org_id}: switch the active organization
@@ -138,7 +139,7 @@ def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger)
         client = request.client.host if request.client else ""
         if client not in LOOPBACK or request.headers.get("x-forwarded-for"):
             raise HTTPException(404, "dev sign-in is only available on this computer")
-        runtime.ensure_dev_directory()
+        runtime.ensure_directory()
         try:
             identity = runtime.provider.identify(body.persona)
         except IdentityRejected as exc:
@@ -157,6 +158,30 @@ def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger)
         response = RedirectResponse(url, status_code=302)
         response.set_cookie(provider.STATE_COOKIE, cookie, max_age=600, httponly=True, samesite="lax",
                             secure=_secure(request), path="/auth/")
+        return response
+
+    @app.get("/auth/callback")
+    def sso_callback(request: Request, code: str | None = None, state: str | None = None,
+                     error: str | None = None):
+        provider = runtime.provider
+        if provider is None or provider.key != "oidc" or runtime.signin is None:
+            raise HTTPException(404, "single sign-on is not configured on this profile")
+        try:
+            if error:
+                raise IdentityRejected(f"the identity provider ended the sign-in ({error[:40]})")
+            runtime.ensure_directory()
+            identity, next_path = provider.complete(code, state, request.cookies.get(provider.STATE_COOKIE))
+            token, _ = runtime.signin.sign_in(identity, request.headers.get("x-request-id"))
+        except AccessError as exc:
+            err = CATALOG.classify(exc, reference=new_reference())
+            logger.warning("sign_in_failed", extra={"reference": err.reference, "error_code": err.code,
+                                                    "error_type": type(exc).__name__})
+            response = RedirectResponse(f"/signin?error={err.code}&reference={err.reference}", status_code=302)
+            response.delete_cookie(provider.STATE_COOKIE, path="/auth/")
+            return response
+        response = RedirectResponse(next_path, status_code=302)
+        response.delete_cookie(provider.STATE_COOKIE, path="/auth/")
+        set_session_cookies(response, request, token, max_age)
         return response
 
     @app.post("/auth/logout")
