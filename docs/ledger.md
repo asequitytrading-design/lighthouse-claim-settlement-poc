@@ -10,7 +10,7 @@ pull request into `dev`; each item is then one branch and one pull request, whic
 `in review #<pr>` when opened (as a draft) and `done #<pr>` before merge. Taking someone else's
 item or adding unplanned work (`X-<n>`) is a board-only pull request first. Owners are roles.
 Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`. Shared numbers
-(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-029, revision 0011, coupling map 1.9.0 (ADR-028, 0010, 1.7.0, 1.8.0 claimed by AC; #38 took ADR-027 and map 1.5.0/1.6.0 first).
+(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-029, revision 0011, coupling map 1.10.0 (ADR-028, 0010, 1.7.0, 1.8.0, 1.9.0 claimed by AC; #38 took ADR-027 and map 1.5.0/1.6.0 first).
 
 | Item | What | Owner | Status | Branch | Updated | Notes |
 |---|---|---|---|---|---|---|
@@ -249,6 +249,14 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-14 (Lead: AC9 org attribution)
+
+- AC9 built locally: `lh_org` tag on every call (default AgenticPlatform), the active org and principal of
+  a signed-in request on its calls, `model_invocation` / `gateway_usage` org columns written, Kong
+  `X-Lighthouse-Org` header, per-org usage, dashboard and chargeback queries (no new revision: the org
+  predicate reads the 0010 columns). Coupling map 1.9.0. Tested offline and on local Postgres. Not
+  tested: Unity Gateway tag sync on a workspace (AC12). UI org filter in AC6.
 
 ### 2026-12-14 (Lead: AC8 separation of duties)
 

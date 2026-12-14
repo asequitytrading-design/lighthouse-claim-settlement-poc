@@ -172,7 +172,10 @@ def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger)
                 await run_in_threadpool(guard, request)
             except AccessError as exc:
                 return _notice(exc, logger)
-        response = await call_next(request)
+        ctx = current(request)
+        from ..usage import org_scope as usage_org_scope
+        with usage_org_scope(ctx.org_id if ctx else None, ctx.principal.principal_id if ctx else None):
+            response = await call_next(request)              # model calls are charged to the active org
         if new_token is not None:
             set_session_cookies(response, request, new_token, max_age)
         return response

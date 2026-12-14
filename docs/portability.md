@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.8.0 · 2026-12-14 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.9.0 · 2026-12-14 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -242,5 +242,6 @@ data-classification and retention checks before anything is copied.
 | 1.5.0 | 2026-12-01 | Agent Registry (ADR-026, Alembic 0009): `platform/agent_registry.py`, named queries `agents`/`agent_versions`/`agent_tools` (port 4), `chat_session.agent_id` in both session stores (port 11); no new vendor construct |
 | 1.4.0 | 2026-12-01 | Setup doctor (Track C): `platform/doctor/probe.py` (`WorkspaceProbe`, Databricks SDK, read-only), per-workspace values in `config/workspace.yaml` (ADR-025); access check asks for grants on an existing catalog |
 | 1.6.0 | 2026-12-08 | Databricks App without Docker/Kong/gateway (ADR-027): `gateway.kind: databricks_serving` + profile `databricks-serving` (port 1), `usage_source: none` there (port 3), `workspace_host()` replaces the `/ai-gateway` split, doctor `serving_endpoints` probe, Lakebase status (`sessions/status.py`), feature switches (`features.py`); the Unity Gateway usage-sync job moved to `resources/optional/` |
+| 1.9.0 | 2026-12-14 | Org attribution (ADR-028, item AC9): request tag `lh_org` on every call (Unity Gateway header, `system.ai_gateway.usage.request_tags['lh_org']` copied into `gateway_usage.org_id` by the sync MERGE), `X-Lighthouse-Org` header to Kong (logged by `file-log`, no Kong-only state), `model_invocation.org_id` / `principal_id` in our own table; per-org usage and chargeback through named queries (`org_events`, `org_chargeback`) in the SQL subset both dialects run |
 | 1.8.0 | 2026-12-14 | Sign-in (ADR-028, item AC3): identity providers return a verified identity (`access/providers.py`: `dev`, `databricks_apps`, `oidc_header` with ALB ES256 JWT verification), sign-in service with group sync, bootstrap superadmin and hashed server-side sessions (`access/signin.py`), `/auth/*` and `/api/me` (`api/auth.py`); the Databricks Apps headers are one provider among four, no vendor session state |
 | 1.7.0 | 2026-12-14 | Access control data model (ADR-028, Alembic 0010, item AC2): tables `organization`, `principal`, `principal_identity`, `role_binding`, `idp_group_mapping`, `org_resource`, `auth_session`, `access_audit` and `org_id` columns, written in the Databricks SQL subset and translated for Postgres (Aurora in the target); `platform/access_queries.py` (port 4) and `access/store.py`; no vendor-only capability (bindings, sessions and audit in our own tables) |

@@ -52,7 +52,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from ..exceptions import ConfigurationError, DatasetStoreUnavailable, PromptRegistryError
-from .org_scope import claim, locate, scope_of, short
+from .org_scope import claim, locate, scope_of, short, usage_org
 from .errors import CATALOG, chat_error_event, feature_disabled_error, install_error_handlers, new_reference
 from .services import AppServices
 from .settings import AppSettings
@@ -244,9 +244,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return {"results": services.playground(request.models, request.prompt, request.system)}
 
     @app.get("/api/usage/summary")
-    def usage_summary(hours: int = 24, use_case: str | None = None):
+    def usage_summary(request: Request, hours: int = 24, use_case: str | None = None, org_id: str | None = None):
         try:
-            return services.usage_summary(hours, use_case)
+            return services.usage_summary(hours, use_case, usage_org(request, org_id))
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
@@ -259,8 +259,11 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return services.cache_clear()
 
     @app.get("/api/usage/recent")
-    def usage_recent(limit: int = 50):
-        return {"calls": services.usage_recent(limit)}
+    def usage_recent(request: Request, limit: int = 50, org_id: str | None = None):
+        try:
+            return {"calls": services.usage_recent(limit, usage_org(request, org_id))}
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     @app.get("/api/traces/recent")
     def recent_traces(refresh: bool = False):
@@ -308,27 +311,28 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             raise HTTPException(400, str(exc)) from exc
 
     @app.get("/api/dashboard")
-    def dashboard(page: str = "overview", days: int | None = 7, start: str | None = None, end: str | None = None,
+    def dashboard(request: Request, page: str = "overview", days: int | None = 7, start: str | None = None,
+                  end: str | None = None, org_id: str | None = None,
                   model_key: list[str] = Query(default=[]), use_case_id: list[str] = Query(default=[]),
                   activity: list[str] = Query(default=[]), purpose: list[str] = Query(default=[]),
                   status: list[str] = Query(default=[])):
         filters = {"model_key": model_key, "use_case_id": use_case_id, "activity": activity,
                    "purpose": purpose, "status": status}
         try:
-            return services.dashboard(page, days, start, end, filters)
+            return services.dashboard(page, days, start, end, filters, usage_org(request, org_id))
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
     @app.get("/api/dashboard/calls")
-    def dashboard_calls(days: int | None = 7, start: str | None = None, end: str | None = None,
-                        limit: int = 10, offset: int = 0,
+    def dashboard_calls(request: Request, days: int | None = 7, start: str | None = None, end: str | None = None,
+                        limit: int = 10, offset: int = 0, org_id: str | None = None,
                         model_key: list[str] = Query(default=[]), use_case_id: list[str] = Query(default=[]),
                         activity: list[str] = Query(default=[]), purpose: list[str] = Query(default=[]),
                         status: list[str] = Query(default=[])):
         filters = {"model_key": model_key, "use_case_id": use_case_id, "activity": activity,
                    "purpose": purpose, "status": status}
         try:
-            return services.dashboard_calls(days, start, end, filters, limit, offset)
+            return services.dashboard_calls(days, start, end, filters, limit, offset, usage_org(request, org_id))
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
