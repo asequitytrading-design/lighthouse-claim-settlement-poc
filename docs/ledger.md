@@ -35,7 +35,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-9 | Architecture page in two variants: AWS + Databricks + Kong centric (the X-8 page, renamed) and Databricks + Kong centric (new, same format: Databricks Apps, Unity Catalog for platform data and usage metrics, managed MCP, Kong in its own account) | Lead | done #37 | – | 2026-12-03 | Docs only (`docs/architecture/`); requested so both options can be presented |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | in review | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | open | – | 2026-12-14 | ADR-027 |
-| AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; `default` org migration; seed pack | SDE3 | open | – | 2026-12-14 | Revision 0010; coupling map 1.5.0 |
+| AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | SDE3 | open | – | 2026-12-14 | Revision 0010; coupling map 1.5.0 |
 | AC3 | Sign-in: providers return a principal (dev, databricks_apps, oidc_header with JWT check), sign-in service, sessions, `/api/me` | TL | open | – | 2026-12-14 | Coupling map 1.6.0; after AC1, AC2 |
 | AC4 | Keycloak in the local stack + native OIDC provider (code + PKCE), `local-oidc` profile | TL | open | – | 2026-12-14 | After AC3 |
 | AC5 | Enforcement: permission on every route, org filter on every query, coverage + cross-org isolation tests | SDE3 | open | – | 2026-12-14 | After AC2, AC3 |
@@ -45,6 +45,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AC9 | Org attribution: usage tags, Kong org header, per-org cost view | TL | open | – | 2026-12-14 | After AC2 |
 | AC10 | Agents and service principals scoped to orgs | TL | open | – | 2026-12-14 | After AC5 |
 | AC11 | Docs and rules for access control (CLAUDE.md, metrics, runbook, architecture) | Lead | open | – | 2026-12-14 | After AC6-AC10 |
+| AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead + all | open | – | 2026-12-14 | After AC1-AC11; Lead's OK; AC1-AC11 are local only |
 
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
@@ -251,8 +252,11 @@ gemma4-e4b-32k (judge).
 ### 2026-12-14 (AC planned: access control, Lead)
 
 - Brainstorm with the Lead: one enterprise per deployment with many organizations (business units);
-  row-level `org_id` isolation; superadmins manage but never approve (separation of duties for all);
-  dev login + Keycloak to prove OIDC locally. Spec `docs/spec-access-control.md`; items AC0-AC11 on
+  row-level `org_id` isolation; superadmins manage but never approve; org admins and reviewers approve
+  within their org, never their own work; default org **AgenticPlatform** holds everything existing;
+  dev login + Keycloak to prove OIDC locally. Target: AWS + Databricks + Kong (app on ECS/EKS,
+  Aurora for platform data, Databricks as the engine). Build and test locally only; one Databricks
+  App test of the complete package at the end (AC12). ER on both architecture pages updated. Spec `docs/spec-access-control.md`; items AC0-AC12 on
   the board (owners proposed: Lead AC1/AC6/AC7/AC11, SDE3 AC2/AC5/AC8, TL AC3/AC4/AC9/AC10);
   ADR-027, revision 0010 and coupling map 1.5.0/1.6.0 claimed. R4 superseded.
 
