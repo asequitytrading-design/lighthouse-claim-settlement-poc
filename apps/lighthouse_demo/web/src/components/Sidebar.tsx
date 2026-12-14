@@ -1,10 +1,12 @@
 import { useAccess, UserMenu } from "./Access";
-import { BarChart3, BookMarked, Bot, Building2, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, PanelLeftClose, PanelLeftOpen, ShieldCheck, Settings, Sparkles, Stethoscope, Sun, SquareTerminal, Wand2 } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, Sparkles } from "lucide-react";
+import { BarChart3, BookMarked, Bot, Building2, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, ShieldCheck, Settings, Stethoscope, Sun, SquareTerminal, Wand2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, forMe } from "../api";
 
 // Left panel (docs/spec-workspace-v2.md, Track A): Workspace / Build / Operate, a footer with the
-// Admin group (Access & roles, Environments, Developer guide, Doctor). "soon" pages are roadmap
+// Admin group (Access & roles, Environments, Developer guide, Doctor). The logo, the sidebar toggle and
+// the signed-in person live in the fixed top header (TopBar, X-13). "soon" pages are roadmap
 // previews (ComingSoon). Agents are not listed one by one: the Agents page is the way into every
 // registered agent (ADR-026), and each agent's conversations are listed next to its chat.
 export type View =
@@ -111,7 +113,6 @@ export default function Sidebar(p: Props) {
     );
     return (
       <aside className="w-14 shrink-0 border-r border-line bg-panel flex flex-col items-center py-3 gap-1 transition-all overflow-y-auto scrollbar-thin">
-        <button onClick={p.onCollapse} title="Expand sidebar ( [ )" className="h-9 w-9 grid place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink"><PanelLeftOpen size={17} /></button>
         {groups.map((g) => (
           <div key={g.label} className="flex flex-col items-center gap-1" title={g.label}>
             <div className="h-px w-8 bg-line my-1" />
@@ -121,7 +122,6 @@ export default function Sidebar(p: Props) {
         <div className="flex-1" />
         <div className="h-px w-8 bg-line my-1" />
         {admin.map(railButton)}
-        <UserMenu collapsed />
         <span title={healthTitle} className="h-9 w-9 grid place-items-center">{dot}</span>
         <button onClick={p.onTheme} className="h-9 w-9 grid place-items-center rounded-lg text-muted hover:bg-sunken" title="Toggle theme">
           {p.theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
@@ -143,15 +143,7 @@ export default function Sidebar(p: Props) {
 
   return (
     <aside className="w-64 shrink-0 border-r border-line bg-panel flex flex-col transition-all">
-      <div className="px-4 pt-4 pb-2 flex items-center gap-2">
-        <div className="h-8 w-8 rounded-lg bg-accent/15 text-accent grid place-items-center"><Sparkles size={16} /></div>
-        <div className="flex-1 min-w-0">
-          <div className="font-semibold leading-tight">Lighthouse</div>
-          <div className="text-xs text-muted leading-tight">Agentic Platform</div>
-        </div>
-        <button onClick={p.onCollapse} title="Collapse sidebar ( [ )" className="p-1.5 rounded-md text-muted hover:bg-sunken hover:text-ink"><PanelLeftClose size={16} /></button>
-      </div>
-      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin">
+      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pt-1">
         <nav className="px-3">
           {groups.map((g) => (
             <div key={g.label} className="mt-2">
@@ -171,7 +163,6 @@ export default function Sidebar(p: Props) {
         </button>
         {adminOpen && <div className="pl-3">{admin.map(navButton)}</div>}
       </div>}
-      <div className="border-t border-line px-3 py-2"><UserMenu collapsed={false} /></div>
       <div className="border-t border-line px-4 py-3 flex items-center justify-between text-xs text-muted">
         <span className="flex items-center gap-1.5" title={healthTitle}>
           {dot}
@@ -182,5 +173,24 @@ export default function Sidebar(p: Props) {
         </button>
       </div>
     </aside>
+  );
+}
+
+/** Fixed top header (X-13): sidebar toggle, Lighthouse logo and caption on the left, the signed-in
+ *  person and organization (account menu) on the right. Pages scroll below it. */
+export function TopBar({ collapsed, onCollapse }: { collapsed: boolean; onCollapse: () => void }) {
+  return (
+    <header className="h-14 shrink-0 border-b border-line bg-panel flex items-center gap-2 px-3 z-40">
+      <button onClick={onCollapse} title={collapsed ? "Expand sidebar ( [ )" : "Collapse sidebar ( [ )"} aria-label="Toggle sidebar"
+              className="h-9 w-9 grid place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink">
+        {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+      </button>
+      <div className="h-8 w-8 rounded-lg bg-accent/15 text-accent grid place-items-center"><Sparkles size={16} /></div>
+      <div className="min-w-0">
+        <div className="font-semibold leading-tight">Lighthouse</div>
+        <div className="text-xs text-muted leading-tight">Agentic Platform</div>
+      </div>
+      <div className="ml-auto"><UserMenu collapsed={false} placement="header" /></div>
+    </header>
   );
 }

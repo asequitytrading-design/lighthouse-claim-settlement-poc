@@ -448,7 +448,7 @@ Set `LIGHTHOUSE_SESSION_SECRET` (a long random value from the secret store) for 
 use a service principal created by an org admin and set `LIGHTHOUSE_PRINCIPAL_ID`; people using the
 CLI set `LIGHTHOUSE_USER` to their sign-in address so approvals keep separation of duties.
 
-**Checks:** sign in, open the account menu (person, roles, organization); as a developer with
+**Checks:** sign in, open the account menu at the top right (person, roles, organization); as a developer with
 self-approval `blocked`, *Approve* is not offered on your own version; as an org admin, *Access & roles* lists members and the audit;
 a failure notice shows **View details** to admins only.
 

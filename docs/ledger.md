@@ -36,7 +36,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-10 | Fix `dev` tests broken by #38: access check `CHECKS`/`run_only` restored (notebook 07 uses them), features ship every tab on (as documented), `app.yaml` regenerated (`LIGHTHOUSE_FEATURES`), docker-environment test sets its own host | Lead | done #41 | – | 2026-12-14 | Unplanned fix, asked by the Lead; claimed in this pull request |
 | X-11 | Access UI gaps found in a browser click-through: no page data before sign-in; Home of a superadmin showed a refusal (published-prompt list needed `playground.run`, now `registry.view`); Playground hidden without `playground.run` | Lead | done #54 | – | 2026-12-14 | Follow-up to AC6 |
 | X-12 | Workspace identifiers out of git: catalog, SQL warehouse ID and Lakebase project committed by #38 become placeholders; real values in git-ignored `config/environments/<env>.local.yaml`; `lh_env.py clean`; release zip renders them in-zip | Lead | done #55 | – | 2026-12-14 | Asked by the Lead; values stay in git history (no rewrite) |
-| X-13 | Fixed top header: Lighthouse logo and caption top left, signed-in person (account menu) top right, off the left panel; Access & roles: roles as tables (roles, and what each role can do) | Lead | claimed | – | 2026-12-14 | Asked by the Lead after the AC13 local check; UI only |
+| X-13 | Fixed top header: Lighthouse logo and caption top left, signed-in person (account menu) top right, off the left panel; Access & roles: roles as tables (roles, and what each role can do) | Lead | done #59 | – | 2026-12-14 | Asked by the Lead after the AC13 local check; UI only (roles API also returns each role's permissions) |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -257,6 +257,16 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-14 (Lead: X-13 top header and role tables)
+
+- Fixed top header across the app: sidebar toggle, Lighthouse logo and caption top left, the account
+  menu (person, roles, organization switch, sign out) top right, opening downwards; logo and account
+  menu removed from the left panel. Access & roles: the role list became two tables, *Roles* (role,
+  applies to, who it is for) and *What each role can do* (actions × roles: ✓, "own and shared", –), drawn
+  from `GET /api/access/roles`, which now returns each role's permissions. Demo script, spec and runbook
+  wording updated. Tested: `pytest`, `npm run build`, browser screenshots (expanded and collapsed panel,
+  menu open, role tables) with no console errors. Not tested: Databricks (AC12).
 
 ### 2026-12-14 (X-13 claimed, Lead)
 

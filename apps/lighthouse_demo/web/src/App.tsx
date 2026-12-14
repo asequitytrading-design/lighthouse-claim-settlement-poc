@@ -1,7 +1,7 @@
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { api, Model } from "./api";
-import Sidebar, { ALL_ITEMS, Features, featureOn, PERMISSION_OF, View } from "./components/Sidebar";
+import Sidebar, { ALL_ITEMS, Features, featureOn, PERMISSION_OF, TopBar, View } from "./components/Sidebar";
 import AgentWorkspace from "./components/AgentWorkspace";
 import Playground from "./components/Playground";
 import PromptRegistry from "./components/PromptRegistry";
@@ -102,7 +102,9 @@ function Shell() {
 
   return (
     <JobsProvider nav={{ openRun: (id) => go("evals", id ? [id] : []), review: (name, version, run) => go("registry", [encodeURIComponent(name), version, run]) }}>
-    <div className="flex h-full">
+    <div className="flex flex-col h-full">
+    <TopBar collapsed={collapsed} onCollapse={toggleSidebar} />
+    <div className="flex flex-1 min-h-0">
       <SidebarWithJobs
         view={view} onView={setView}
         theme={theme} onTheme={() => setTheme(theme === "dark" ? "light" : "dark")} health={health}
@@ -138,6 +140,7 @@ function Shell() {
         {ROADMAP_VIEWS.includes(view as RoadmapView) && <ComingSoon view={view as RoadmapView} onView={setView} />}
         </PageBoundary>
       </main>
+    </div>
     </div>
     </JobsProvider>
   );
