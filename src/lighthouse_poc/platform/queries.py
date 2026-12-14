@@ -189,7 +189,7 @@ class PlatformQueries:
     # ------------------------------------------------------------ agent registry (revision 0009, ADR-026)
     def agents(self) -> str:
         return (f"SELECT agent_id, display_name, description, agent_type, use_case_id, owner_team, risk_tier, status, "
-                f"current_version, is_default, runtime, interface, created_by, created_at, updated_at "
+                f"current_version, is_default, runtime, interface, created_by, created_at, updated_at, org_id "
                 f"FROM {self.mkt}.agent ORDER BY agent_id")
 
     def agent_versions(self) -> str:

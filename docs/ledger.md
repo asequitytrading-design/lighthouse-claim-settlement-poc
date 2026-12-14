@@ -44,7 +44,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AC7 | Admin error details (ADR-023 View details) | Lead | open | – | 2026-12-14 | After AC5, AC6 |
 | AC8 | Separation of duties end to end (API + CLI) | Lead | done #48 | #48 | 2026-12-14 | After AC5; taken over from the SDE3 (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC9 | Org attribution: usage tags, Kong org header, per-org cost view | Lead | done #49 | #49 | 2026-12-14 | After AC2; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
-| AC10 | Agents and service principals scoped to orgs | Lead | claimed | – | 2026-12-14 | After AC5; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
+| AC10 | Agents and service principals scoped to orgs | Lead | done #50 | #50 | 2026-12-14 | After AC5; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC11 | Docs and rules for access control (CLAUDE.md, metrics, runbook, architecture) | Lead | open | – | 2026-12-14 | After AC6-AC10 |
 | AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead + all | open | – | 2026-12-14 | After AC1-AC11; Lead's OK; AC1-AC11 are local only |
 
@@ -249,6 +249,13 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-14 (Lead: AC10 org-scoped agents and conversations)
+
+- AC10 built locally: agents carry their org (list and chat refuse other orgs when enforced),
+  conversations carry principal and org in both session stores (old stores migrate in place) and are
+  private when enforced, service principals created by org admins and used by the CLI by ID. Tested:
+  offline, SQLite and Postgres session stores, platform Postgres. Not tested on Lakebase (AC12).
 
 ### 2026-12-14 (Lead: AC9 org attribution)
 

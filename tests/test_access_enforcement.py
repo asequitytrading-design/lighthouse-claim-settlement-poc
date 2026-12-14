@@ -56,6 +56,9 @@ class Registry:
     def development_prompts(self):
         return []
 
+    def champion(self, name):
+        return None
+
 
 def _app(mode="enforce"):
     store = MemoryAccessStore(LOG)

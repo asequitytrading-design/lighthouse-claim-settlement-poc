@@ -97,7 +97,9 @@ class AppServices:
         return self._copilot
 
     def chat(self, message: str, model: str | None = None,
-             session_id: str | None = None, agent_id: str | None = None) -> Iterator[dict]:
+             session_id: str | None = None, agent_id: str | None = None,
+             owner: tuple[str | None, str | None] = (None, None),
+             viewer: tuple[str | None, str | None] = (None, None)) -> Iterator[dict]:
         """One agent turn as event dicts (session, model_call, tool_call, ..., answer, usage, done).
         The agent comes from the Agent Registry; this app runs the agents whose runtime it has."""
         from ..platform.agent_registry import DEFAULT_AGENT_ID
@@ -106,18 +108,25 @@ class AppServices:
             yield {"type": "error", "category": "validation", "message": "empty message"}
             return
         agent_id = agent_id or DEFAULT_AGENT_ID
+        principal_id, org_id = owner                 # recorded on new conversations (ADR-028, AC10)
+        viewer_id, viewer_org = viewer               # enforced only: whose agents and conversations
         entry = self.agent_registry.get(agent_id)
+        if entry is not None and viewer_id and not entry.visible_in(viewer_org):
+            entry = None                             # another organization's agent: as if not registered
         if entry is None or not entry.runnable:
             yield {"type": "error", "category": "agent_unavailable", "agent_id": agent_id,
                    "message": f"agent {agent_id} is not registered or cannot run in this app"}
             return
         session = self.store.get(session_id) if session_id else None
+        if session is not None and not session.visible_to(viewer_id, viewer_org):
+            yield {"type": "error", "category": "validation", "message": "conversation not found"}
+            return
         if session is not None and session.agent_id != agent_id:
             yield {"type": "error", "category": "validation",
                    "message": "this conversation belongs to another agent"}
             return
         if session is None:
-            session = self.store.create(message[:60], model, agent_id=agent_id)
+            session = self.store.create(message[:60], model, agent_id=agent_id, principal_id=principal_id, org_id=org_id)
         history = history_for_agent(session)
         self.store.append(session.session_id, Message("user", message, _now()))
         yield {"type": "session", "session_id": session.session_id, "title": session.title}

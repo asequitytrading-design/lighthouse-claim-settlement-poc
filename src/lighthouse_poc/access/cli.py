@@ -13,10 +13,11 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from .errors import NotSignedIn
-from .model import AccessMode, Principal
+from .model import AccessMode, Principal, PrincipalKind
 from .runtime import AccessRuntime
 
 USER_ENV = "LIGHTHOUSE_USER"
+SERVICE_ENV = "LIGHTHOUSE_PRINCIPAL_ID"          # a service principal (jobs, CI; AC10)
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,12 @@ def cli_access(profile, logger: logging.Logger, env: Mapping[str, str] | None = 
             with engine.begin() as connection:
                 connection.execute(text(sql))
         runtime = AccessRuntime.build(profile, lambda: (query, execute), logger)
+    service_id = (env.get(SERVICE_ENV) or "").strip()
+    if service_id:
+        found = runtime.store.get_principal(service_id)
+        if found is None or not found.active or found.kind is not PrincipalKind.SERVICE:
+            raise NotSignedIn(f"{SERVICE_ENV} does not name an active service principal")
+        return CliAccess(runtime, found)
     email = (env.get(USER_ENV) or "").strip()
     if not email:
         raise NotSignedIn(f"access control is on: set {USER_ENV} to your e-mail (sign in to the app once first)")
