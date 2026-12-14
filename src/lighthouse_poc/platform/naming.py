@@ -107,6 +107,14 @@ TABLE_SCHEMAS = {
     "agent": lambda n: n.marketplace,
     "agent_version": lambda n: n.marketplace,
     "agent_tool": lambda n: n.marketplace,
+    "organization": lambda n: n.marketplace,                 # access control (0010, ADR-028)
+    "principal": lambda n: n.marketplace,
+    "principal_identity": lambda n: n.marketplace,
+    "role_binding": lambda n: n.marketplace,
+    "idp_group_mapping": lambda n: n.marketplace,
+    "org_resource": lambda n: n.marketplace,
+    "auth_session": lambda n: n.marketplace,
+    "access_audit": lambda n: n.marketplace,
     "claim_case": lambda n: n.claims,
     "claim_document": lambda n: n.claims,
 }
