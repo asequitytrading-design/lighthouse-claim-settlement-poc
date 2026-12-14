@@ -95,7 +95,7 @@ def test_every_route_declares_a_permission():
     app, _, _ = _app()
     declared = {(m, r.path) for r in app.routes if isinstance(r, APIRoute) for m in r.methods}
     missing = sorted(declared - set(ROUTES))
-    stale = sorted(set(ROUTES) - declared)
+    stale = sorted(set(ROUTES) - declared - {("GET", "/{path:path}")})    # the UI route exists once built
     assert not missing, f"add these routes to api/permissions.py ROUTES: {missing}"
     assert not stale, f"ROUTES lists routes the app no longer has: {stale}"
 
