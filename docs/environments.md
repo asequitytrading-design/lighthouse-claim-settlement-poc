@@ -56,9 +56,10 @@ Free Edition has a daily compute limit: when it is used up the warehouse and the
 
 ## Dev (client VM)
 
-1. On your laptop (host not needed): `python scripts/lh_env.py --env dev render` (a no-op if nothing changed), then
-   `python scripts/package_release.py` → `dist-release/lighthouse-dev-<sha>.zip` (refuses to build if the
-   generated files do not match `dev`; includes the built UI and `RELEASE.txt`).
+1. On your laptop (host not needed; `config/environments/dev.local.yaml` present, see below):
+   `python scripts/package_release.py` → `dist-release/lighthouse-dev-<sha>.zip`. The zip carries the generated
+   files rendered with the workspace's identifiers and `dev.local.yaml` itself, the built UI and `RELEASE.txt`;
+   it refuses to build if the tracked generated files are not in their committed form (`lh_env.py clean`).
 2. On the VM: delete the old folder, unzip the new one, authenticate the Databricks CLI, then
    `export DATABRICKS_HOST=https://<client-workspace>` and `python scripts/lh_env.py deploy --profile <your-profile>` (render, `bundle validate`, `bundle deploy`;
    `--run` also starts the evaluation job). The environment is `dev` unless `LIGHTHOUSE_ENV` says otherwise.
@@ -79,9 +80,19 @@ read by migrations 0001/0004 through `LIGHTHOUSE_GATEWAY_USAGE_SOURCE`), `platfo
 (notebook 08 accepts the embedding verify steps failing) and `lakebase.bind_as_app_resource: false`
 (autoscaling Lakebase projects cannot use the `database` app resource type).
 
-## Workspace host is not stored in git
+## Workspace identifiers are not stored in git
 
-`workspace.host` is a placeholder in every environment file and in the generated files. `render` and `deploy`
-fill it from the `DATABRICKS_HOST` variable of your shell (docker environments also read the gitignored
-`.env`): `export DATABRICKS_HOST=https://<workspace>` on the VM before `lh_env.py deploy`. Catalog and warehouse
-IDs are kept in the environment files. The zip builder removes `DATABRICKS_HOST` first, so a zip never carries a host.
+The repository is public, so no environment file and no tracked generated file holds a workspace's identifiers:
+
+- **Host:** `workspace.host` is a placeholder; `render` and `deploy` fill it from the `DATABRICKS_HOST` variable
+  of your shell (docker environments also read the gitignored `.env`): `export DATABRICKS_HOST=https://<workspace>`
+  on the VM before `lh_env.py deploy`. The zip builders remove `DATABRICKS_HOST` first, so a zip never carries a host.
+- **Catalog, SQL warehouse ID, Lakebase project** (`LOCAL_ONLY` in `scripts/lh_env.py`): `<placeholders>` in
+  `<env>.yaml`; the real values go in **`config/environments/<env>.local.yaml`** (git-ignored, merged over
+  `<env>.yaml`; start from `_local.example.yaml`). Without it, `render`, `deploy` and `check` say which key is
+  missing and where it goes.
+
+`render` writes the real values into the generated files, including tracked ones (`app.yaml`,
+`config/workspace.yaml`, notebook 08), because a workspace UI upload needs them. **Before committing, run
+`python scripts/lh_env.py clean`**: it writes the tracked files back with placeholders (`tests/test_environments.py`
+fails until you do). `deploy` cleans up by itself after `bundle deploy`.

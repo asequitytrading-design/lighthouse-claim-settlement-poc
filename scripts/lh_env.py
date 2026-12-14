@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Pick one environment (local, dev, stg, prod ...) and generate every config file from it.
 
-Single source of truth: ``config/environments/<env>.yaml``. Which one is active:
+Single source of truth: ``config/environments/<env>.yaml``, plus the git-ignored
+``config/environments/<env>.local.yaml`` for the workspace's own identifiers (catalog, SQL warehouse ID,
+Lakebase project: ``LOCAL_ONLY``), merged over it. The repository is public, so the committed file keeps
+``<placeholders>`` for them and so do the tracked generated files. Which environment is active:
   1. ``--env <name>`` on the command line
   2. the ``LIGHTHOUSE_ENV`` environment variable
   3. the file ``config/active_env`` (committed value: ``dev``, the client workspace)
@@ -9,10 +12,11 @@ Single source of truth: ``config/environments/<env>.yaml``. Which one is active:
 Commands (run from anywhere; stdlib + PyYAML only, so it works on the client VM):
   show                 print the active environment and its resolved values
   check                validate the environment file (missing keys, <placeholders>)
-  render               write the generated files (below); ``--dry-run`` only reports what would change
+  render               write the generated files (below) with the local values; ``--dry-run`` only reports
+  clean                write the tracked generated files back with placeholders (run before committing)
   use <env>            set config/active_env, then render
   deploy               render, then ``databricks bundle validate`` + ``deploy`` for the bundle target
-                       (``--profile`` is passed through; nothing is auto-selected)
+                       (``--profile`` is passed through; nothing is auto-selected), then clean
 
 Generated files (never edit them by hand; edit the environment file and render again):
   config/workspace.yaml                              read by the app, doctor and bundle-vars
@@ -58,6 +62,8 @@ REQUIRED = (
 )
 # may stay a placeholder / empty: features that are switched off
 OPTIONAL_PLACEHOLDER = {"models.embed"}
+# the workspace's own identifiers: never committed; they live in config/environments/<env>.local.yaml
+LOCAL_ONLY = ("workspace.catalog", "workspace.warehouse_id", "lakebase.project")
 CHOICES = {
     "runtime": {"databricks_app", "docker"},
     "lakebase.session_store": {"lakebase", "sqlite"},
@@ -115,24 +121,53 @@ def resolve_host(data: dict) -> None:
     data["workspace"]["host"] = found or HOST_PLACEHOLDER
 
 
-def load_env(name: str) -> dict:
+def local_path(name: str) -> Path:
+    return ENV_DIR / f"{name}.local.yaml"
+
+
+def shown(path: Path) -> Path:
+    return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+
+
+def merge(base: dict, overlay: dict) -> dict:
+    out = dict(base)
+    for key, value in overlay.items():
+        out[key] = merge(out[key], value) if isinstance(value, dict) and isinstance(out.get(key), dict) else value
+    return out
+
+
+def load_env(name: str, with_local: bool = True) -> dict:
+    """The environment; ``with_local=False`` keeps the LOCAL_ONLY placeholders (the committed form)."""
     path = env_path(name)
     if not path.is_file():
-        known = ", ".join(sorted(p.stem for p in ENV_DIR.glob("*.yaml") if not p.stem.startswith("_")))
+        known = ", ".join(sorted(p.stem for p in ENV_DIR.glob("*.yaml")
+                                 if not p.stem.startswith("_") and not p.stem.endswith(".local")))
         raise EnvError(f"Environment file {path.relative_to(ROOT)} not found (known: {known})")
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise EnvError(f"{path.relative_to(ROOT)} must be a YAML mapping")
-    problems = validate(data, name)
+    local = local_path(name)
+    if with_local and local.is_file():
+        overlay = yaml.safe_load(local.read_text(encoding="utf-8")) or {}
+        if not isinstance(overlay, dict):
+            raise EnvError(f"{shown(local)} must be a YAML mapping")
+        data = merge(data, overlay)
+    problems = validate(data, name, allow_local_placeholders=not with_local)
+    if with_local:
+        problems = [p + (f" (put it in {shown(local)}, git-ignored)"
+                         if any(p.startswith(f"placeholder not replaced: {k} ") for k in LOCAL_ONLY) else "")
+                    for p in problems]
     if problems:
         raise EnvError(f"{path.relative_to(ROOT)}:\n  - " + "\n  - ".join(problems))
     resolve_host(data)
     return data
 
 
-def validate(data: dict, name: str) -> list[str]:
+def validate(data: dict, name: str, allow_local_placeholders: bool = False) -> list[str]:
     problems = []
     for key in REQUIRED:
+        if allow_local_placeholders and key in LOCAL_ONLY and is_placeholder(str(get(data, key, ""))):
+            continue
         value = get(data, key)
         if value is None or (isinstance(value, str) and not value.strip() and key not in
                              ("workspace.platform_prefix",)):
@@ -153,7 +188,8 @@ def validate(data: dict, name: str) -> list[str]:
     prefix = str(get(data, "workspace.platform_prefix", ""))
     if prefix and not prefix.endswith("_"):
         problems.append("workspace.platform_prefix must end with '_' (or be empty)")
-    if not re.fullmatch(r"[a-z][a-z0-9_]*", str(get(data, "workspace.catalog", "x"))):
+    catalog = str(get(data, "workspace.catalog", "x"))
+    if not is_placeholder(catalog) and not re.fullmatch(r"[a-z][a-z0-9_]*", catalog):
         problems.append("workspace.catalog must match ^[a-z][a-z0-9_]*$")
     return problems
 
@@ -407,13 +443,22 @@ def plan(d: dict) -> list[tuple[Path, str | None]]:
     return out
 
 
-def apply(d: dict, dry_run: bool) -> int:
+def committed_form(name: str) -> dict:
+    """What the tracked generated files hold: LOCAL_ONLY values and the host as placeholders."""
+    d = load_env(name, with_local=False)
+    d["workspace"]["host"] = HOST_PLACEHOLDER
+    return d
+
+
+def apply(d: dict, dry_run: bool, tracked_only: bool = False) -> int:
     changed = 0
-    if is_placeholder(d["workspace"]["host"]):
+    if not tracked_only and is_placeholder(d["workspace"]["host"]):
         print("note: workspace.host is not set (export DATABRICKS_HOST=https://<workspace> to fill it in); "
               "the generated files keep the placeholder")
     for path, content in plan(d):
-        rel = path.relative_to(ROOT)
+        rel = shown(path)
+        if tracked_only and (".databricks" in path.parts or d["runtime"] == "docker"):
+            continue                                  # git-ignored outputs keep the real values
         current = path.read_text(encoding="utf-8") if path.is_file() else None
         if content is None:
             if current is not None:
@@ -462,7 +507,7 @@ def cmd_deploy(d: dict, profile: str | None, run: bool) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["show", "check", "render", "use", "deploy"])
+    parser.add_argument("command", choices=["show", "check", "render", "clean", "use", "deploy"])
     parser.add_argument("name", nargs="?", help="environment name (for `use`)")
     parser.add_argument("--env", help="environment name (overrides LIGHTHOUSE_ENV and config/active_env)")
     parser.add_argument("--dry-run", action="store_true", help="render: report only, write nothing")
@@ -480,6 +525,10 @@ def main(argv: list[str] | None = None) -> int:
             os.environ.pop("LIGHTHOUSE_ENV", None)
             args.command = "render"
         name = active_env_name(args.env)
+        if args.command == "clean":
+            print(f"environment: {name} (tracked files back to placeholders)")
+            apply(committed_form(name), args.dry_run, tracked_only=True)
+            return 0
         d = load_env(name)
         if args.command == "show":
             cmd_show(d, name)
@@ -488,10 +537,16 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "render":
             print(f"environment: {name}")
             apply(d, args.dry_run)
+            if not args.dry_run and d["runtime"] == "databricks_app" and local_path(name).is_file():
+                print("note: tracked files now hold this workspace's identifiers; run "
+                      "`python scripts/lh_env.py clean` before committing")
         elif args.command == "deploy":
             print(f"environment: {name}")
             apply(d, False)
-            return cmd_deploy(d, args.profile, args.run)
+            try:
+                return cmd_deploy(d, args.profile, args.run)
+            finally:
+                apply(committed_form(name), False, tracked_only=True)
     except EnvError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

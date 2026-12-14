@@ -16,7 +16,7 @@ env:
   - name: SERVING_JUDGE_ENDPOINT
     value: "databricks-claude-haiku-4-5"
   - name: LIGHTHOUSE_CATALOG
-    value: "unmairis_oscar"
+    value: "<catalog>"
   - name: LIGHTHOUSE_SCHEMA
     value: "sp_dev_lighthouse_prompts"
   - name: LIGHTHOUSE_PLATFORM_PREFIX
@@ -32,7 +32,7 @@ env:
   - name: LIGHTHOUSE_SESSION_STORE
     value: "lakebase"
   - name: LIGHTHOUSE_LAKEBASE_INSTANCE
-    value: "lakehousepoc"
+    value: "<lakebase-project>"
   - name: LIGHTHOUSE_SQLITE_PATH
     value: "/tmp/lighthouse/sessions.db"
   - name: MLFLOW_DISABLE_AGENT_HINT

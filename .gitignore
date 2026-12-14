@@ -27,6 +27,10 @@ dist/
 apps/lighthouse_demo/web/node_modules/
 apps/lighthouse_demo/web/dist/
 
+# This workspace's identifiers (catalog, SQL warehouse ID, Lakebase project): scripts/lh_env.py merges
+# config/environments/<env>.local.yaml over <env>.yaml; the repository keeps placeholders only
+config/environments/*.local.yaml
+
 # Personal assistant instructions (not shared)
 CLAUDE.local.md
 

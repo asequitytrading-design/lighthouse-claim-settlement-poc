@@ -35,6 +35,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-9 | Architecture page in two variants: AWS + Databricks + Kong centric (the X-8 page, renamed) and Databricks + Kong centric (new, same format: Databricks Apps, Unity Catalog for platform data and usage metrics, managed MCP, Kong in its own account) | Lead | done #37 | – | 2026-12-03 | Docs only (`docs/architecture/`); requested so both options can be presented |
 | X-10 | Fix `dev` tests broken by #38: access check `CHECKS`/`run_only` restored (notebook 07 uses them), features ship every tab on (as documented), `app.yaml` regenerated (`LIGHTHOUSE_FEATURES`), docker-environment test sets its own host | Lead | done #41 | – | 2026-12-14 | Unplanned fix, asked by the Lead; claimed in this pull request |
 | X-11 | Access UI gaps found in a browser click-through: no page data before sign-in; Home of a superadmin showed a refusal (published-prompt list needed `playground.run`, now `registry.view`); Playground hidden without `playground.run` | Lead | done #54 | – | 2026-12-14 | Follow-up to AC6 |
+| X-12 | Workspace identifiers out of git: catalog, SQL warehouse ID and Lakebase project committed by #38 become placeholders; real values in git-ignored `config/environments/<env>.local.yaml`; `lh_env.py clean`; release zip renders them in-zip | Lead | done #55 | – | 2026-12-14 | Asked by the Lead; values stay in git history (no rewrite) |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -254,6 +255,16 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-14 (Lead: X-12 workspace identifiers out of git)
+
+- The catalog, SQL warehouse ID and Lakebase project committed by #38 are placeholders now in
+  `config/environments/dev.yaml`, `app.yaml`, `config/workspace.yaml` and notebook 08. Real values live in
+  the git-ignored `config/environments/dev.local.yaml` (merged by `scripts/lh_env.py`; start from
+  `_local.example.yaml`). `render` fills them in, `clean` puts the placeholders back (a test fails until it
+  is run), `deploy` cleans up itself, and `package_release.py` writes the values only into the VM zip
+  (plus `dev.local.yaml`). **SDE3:** create `config/environments/dev.local.yaml` before your next render or
+  release (values from the Lead, not in git). The old values remain in git history; no history rewrite.
 
 ### 2026-12-14 (Lead: X-11 access UI click-through)
 

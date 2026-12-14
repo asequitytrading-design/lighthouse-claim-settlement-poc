@@ -2,9 +2,11 @@
 """Build the zip you carry to the client VM: ``python scripts/package_release.py [--env dev]``.
 
 Includes every tracked or new, non-ignored file plus the built UI (apps/lighthouse_demo/web/dist, when it
-exists), and a RELEASE.txt with the commit, environment and time. Refuses to build when the generated
-files do not match the chosen environment (run ``python scripts/lh_env.py --env dev render`` first), so a
-zip can never carry the values of another environment. Writes dist-release/lighthouse-<env>-<sha>.zip.
+exists), and a RELEASE.txt with the commit, environment and time. The generated files go into the zip
+rendered for the chosen environment, with this workspace's identifiers from the git-ignored
+``config/environments/<env>.local.yaml`` (included too, so ``lh_env.py deploy`` works on the VM); the
+working tree keeps the committed placeholders. Refuses to build when the tracked generated files differ
+from the committed form (run ``python scripts/lh_env.py clean``). Writes dist-release/lighthouse-<env>-<sha>.zip.
 """
 from __future__ import annotations
 
@@ -42,12 +44,17 @@ def main() -> int:
     if data["runtime"] != "databricks_app":
         print(f"ERROR: {args.env} is a {data['runtime']} environment; package a databricks_app one", file=sys.stderr)
         return 1
-    stale = [p for p, c in lh_env.plan(data) if (c is not None and (not p.is_file() or p.read_text(encoding='utf-8') != c))]
-    stale = [p for p in stale if ".databricks" not in p.parts]
+    committed = lh_env.committed_form(args.env)
+    stale = [p for p, c in lh_env.plan(committed) if ".databricks" not in p.parts
+             and c is not None and (not p.is_file() or p.read_text(encoding="utf-8") != c)]
     if stale:
-        print("ERROR: generated files differ from the environment; run `python scripts/lh_env.py "
-              f"--env {args.env} render`:\n  " + "\n  ".join(str(p.relative_to(ROOT)) for p in stale), file=sys.stderr)
+        print("ERROR: tracked generated files differ from the committed form; run `python scripts/lh_env.py "
+              f"--env {args.env} clean` (or commit the generator change):\n  "
+              + "\n  ".join(str(p.relative_to(ROOT)) for p in stale), file=sys.stderr)
         return 1
+    rendered = {p.relative_to(ROOT).as_posix(): c for p, c in lh_env.plan(data)
+                if ".databricks" not in p.parts and c is not None}
+    local = lh_env.local_path(args.env)
     dist = ROOT / "apps" / "lighthouse_demo" / "web" / "dist"
     index = dist / "index.html"
     assets = sorted((dist / "assets").glob("*")) if (dist / "assets").is_dir() else []
@@ -66,7 +73,14 @@ def main() -> int:
     target = out_dir / f"lighthouse-{args.env}-{sha}{'-dirty' if dirty else ''}.zip"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
         for f in files:
-            zf.write(ROOT / f, f)
+            if f in rendered:
+                zf.writestr(f, rendered.pop(f))            # this environment's values, not the placeholders
+            else:
+                zf.write(ROOT / f, f)
+        for f, content in rendered.items():
+            zf.writestr(f, content)
+        if local.is_file():
+            zf.write(local, local.relative_to(ROOT).as_posix())
         for p in sorted(dist.rglob("*")):
             if p.is_file():
                 zf.write(p, p.relative_to(ROOT).as_posix())
