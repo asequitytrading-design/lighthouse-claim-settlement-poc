@@ -385,10 +385,11 @@ def test_dev_sign_in_round_trip_on_stored_sessions(pg):
     store = _access(pg)
     auth = Authorizer(RoleCatalog.load(), store, mode="audit", audit=store, logger=LOG)
     provider = DevPersonaProvider(DevDirectory.load())
-    runtime = AccessRuntime(auth.mode, auth.catalog, auth, provider, store, SignInService(store, auth), AccessAdmin(store, auth))
-    runtime.ensure_dev_directory()
-    runtime._dev_ready = False
-    runtime.ensure_dev_directory()                                      # idempotent
+    runtime = AccessRuntime(auth.mode, auth.catalog, auth, provider, store, SignInService(store, auth), AccessAdmin(store, auth),
+                            provider.directory, provider.directory.issuer)
+    runtime.ensure_directory()
+    runtime._seeded = False
+    runtime.ensure_directory()                                      # idempotent
     token, ctx = runtime.signin.sign_in(provider.identify("gb-developer"))
     assert {o.org_id for o in ctx.orgs} >= {"agenticplatform", "group-benefits"}
     stored = _rows(engine, f"SELECT session_hash FROM {store.q.mkt}.auth_session WHERE principal_id = :p",

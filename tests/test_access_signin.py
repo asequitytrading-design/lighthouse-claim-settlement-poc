@@ -40,8 +40,11 @@ def _runtime(mode="enforce", provider=None, clock=None, bootstrap=()):
     catalog = RoleCatalog.load()
     auth = Authorizer(catalog, store, mode=mode, audit=store, logger=LOG, clock=store.clock)
     from lighthouse_poc.access.admin import AccessAdmin
-    return AccessRuntime(AccessMode(mode), catalog, auth, provider or DevPersonaProvider(DIRECTORY), store,
-                         SignInService(store, auth, 8, 60, bootstrap), AccessAdmin(store, auth))
+    provider = provider or DevPersonaProvider(DIRECTORY)
+    seed = DIRECTORY if isinstance(provider, DevPersonaProvider) else None
+    return AccessRuntime(AccessMode(mode), catalog, auth, provider, store,
+                         SignInService(store, auth, 8, 60, bootstrap), AccessAdmin(store, auth),
+                         seed, DIRECTORY.issuer if seed else None)
 
 
 def _client(runtime):
@@ -148,7 +151,7 @@ def test_dev_login_is_not_offered_by_other_providers():
 # ------------------------------------------------------- sign-in service
 def test_group_roles_follow_the_groups_and_manual_roles_stay():
     runtime = _runtime()
-    runtime.ensure_dev_directory()
+    runtime.ensure_directory()
     service, store = runtime.signin, runtime.store
     first = VerifiedIdentity(DIRECTORY.issuer, "dev:x", "dev", "x@corp.example", "X", ("lh-ap-reviewers",))
     _, ctx = service.sign_in(first)
@@ -163,7 +166,7 @@ def test_group_roles_follow_the_groups_and_manual_roles_stay():
 
 def test_identity_is_keyed_on_issuer_and_subject_not_email():
     runtime = _runtime()
-    runtime.ensure_dev_directory()
+    runtime.ensure_directory()
     a = VerifiedIdentity(DIRECTORY.issuer, "dev:a", "dev", "same@corp.example", "A", ("lh-ap-viewers",))
     b = VerifiedIdentity("https://other-idp", "dev:a", "oidc", "same@corp.example", "B", ())
     _, ctx = runtime.signin.sign_in(a)

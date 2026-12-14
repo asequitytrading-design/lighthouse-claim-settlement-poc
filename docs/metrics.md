@@ -152,6 +152,7 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Access audit write failures | Audit rows that could not be written | count | `access_audit_write_failed` log lines (`lighthouse_poc.access.store`) | 0 | Platform owner |
 | Sign-in refusals | Sign-ins refused (disabled account, no organization) or identities rejected (bad or expired token) | count per day, by reason | `access_audit` rows `action = 'sign_in'`, `outcome = 'deny'`; `api_request_refused` log lines with `error_code` `identity_rejected` | baseline: measure in AC12; target: rejected identities 0 outside attacks | Platform owner |
 | Active sessions | Unrevoked, unexpired `auth_session` rows | count | `auth_session` (`revoked_at IS NULL AND expires_at > now`) | baseline: measure in AC12 | Platform owner |
+| SSO callback failures | `/auth/callback` sign-ins that ended in a notice (state, nonce, token or IdP error) | count per day, by `error_code` | `sign_in_failed` log lines (`lighthouse_poc.api.auth`) | baseline: measure in AC12; target: < 1 % of sign-ins | Platform owner |
 | Sign-in latency | Time from identity to session (principal lookup, group sync, session write) | ms, p95 | `/auth/dev/login`, `/auth/callback` request duration | < 300 ms on Aurora / local Postgres | Platform owner |
 
 For each module, feature or bug fix, record KPI change, baseline, target and measurement source in its PR/commit notes. Avoid logging raw narratives, diagnoses, death details, personal identifiers or secrets.

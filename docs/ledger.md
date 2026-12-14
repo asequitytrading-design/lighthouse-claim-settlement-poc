@@ -38,7 +38,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
 | AC3 | Sign-in: providers return a principal (dev, databricks_apps, oidc_header with JWT check), sign-in service, sessions, `/api/me` | Lead | done #45 | #45 | 2026-12-14 | Coupling map 1.8.0; after AC1, AC2; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
-| AC4 | Keycloak in the local stack + native OIDC provider (code + PKCE), `local-oidc` profile | Lead | claimed | – | 2026-12-14 | After AC3; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
+| AC4 | Keycloak in the local stack + native OIDC provider (code + PKCE), `local-oidc` profile | Lead | done #46 | #46 | 2026-12-14 | After AC3; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC5 | Enforcement: permission on every route, org filter on every query, coverage + cross-org isolation tests | Lead | claimed | – | 2026-12-14 | After AC2, AC3; taken over from the SDE3 (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC6 | UI: sign-in page, org switcher, button gating, Access & roles and Organizations pages; demo scripts | Lead | open | – | 2026-12-14 | After AC3, AC5 |
 | AC7 | Admin error details (ADR-023 View details) | Lead | open | – | 2026-12-14 | After AC5, AC6 |
@@ -249,6 +249,14 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-14 (Lead: AC4 Keycloak and native OIDC)
+
+- AC4 built locally: `OidcProvider` (code + PKCE, signed state cookie, JWKS-verified ID token),
+  `/auth/callback`, Keycloak 26.4 in `docker-compose.yml` with a realm generated from the dev personas,
+  profile `local-oidc`. Tested: offline suite (fake IdP: state, nonce, audience, issuer, signature,
+  expiry, tampered cookie, open redirect) and `pytest -m keycloak` against the local Keycloak (persona
+  signs in, group becomes the org role). Not tested: Entra ID / Okta, ALB in front of ECS (AWS).
 
 ### 2026-12-14 (Lead: AC3 sign-in)
 

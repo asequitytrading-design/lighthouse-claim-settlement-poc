@@ -165,6 +165,7 @@ class AccessConfig:
     oidc_redirect_uri: str | None = None
     oidc_scopes: str = "openid email profile"
     identity: str | None = None                    # sign-in provider when the profile has no platform section
+    seed_group_mappings: bool = False              # local only: write the personas file's orgs + group mappings for the IdP issuer
 
 
 @dataclass(frozen=True)
@@ -424,7 +425,8 @@ def _access_config(access: Mapping[str, Any], mode: str) -> AccessConfig:
         trust_unsigned_headers=str(access.get("trust_unsigned_headers") or "").lower() in ("1", "true", "yes"),
         alb_region=text("alb_region"), oidc_issuer=text("oidc_issuer"), oidc_client_id=text("oidc_client_id"),
         oidc_client_secret_env=text("oidc_client_secret_env"), oidc_redirect_uri=text("oidc_redirect_uri"),
-        oidc_scopes=str(access.get("oidc_scopes") or "openid email profile"), identity=text("identity"))
+        oidc_scopes=str(access.get("oidc_scopes") or "openid email profile"), identity=text("identity"),
+        seed_group_mappings=str(access.get("seed_group_mappings") or "").lower() in ("1", "true", "yes"))
 
 
 def load_profile(name: str | None = None, env: Mapping[str, str] | None = None,
