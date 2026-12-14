@@ -397,6 +397,57 @@ The export fails if a person's e-mail or a workspace host/ID would end up in the
 built from the commit (no local `.env`, `.venv` or state) and leaves out LICENSE, the internal
 ledger, CI workflows and local-only experiments.
 
+## Sign-in and access control
+
+Access control is **off** in the shipped Databricks profiles. Turn it on in two steps, first
+`audit` (every check is recorded in `access_audit`, nothing is blocked), then `enforce` once the
+audit shows no unexpected refusals. Migrations must be at head (revision 0010 or later) first.
+
+**1. Choose how people sign in** (`platform.identity` in the profile):
+
+| Where the app runs | `identity` | What the app trusts |
+|---|---|---|
+| Databricks App | `databricks_apps` | the user headers the Apps proxy adds after the workspace sign-in |
+| AWS ECS / EKS behind an Application Load Balancer with OpenID Connect | `oidc_header` | the load balancer's signed `x-amzn-oidc-data` token (ES256, checked against the region's public keys; set `access.alb_region`) |
+| Anywhere, the app runs the sign-in itself | `oidc` | an ID token from the identity provider (Authorization Code + PKCE; `access.oidc_issuer`, `oidc_client_id`, `oidc_client_secret_env`, `oidc_redirect_uri`) |
+
+**2. Register the app in Entra ID** (for `oidc_header` or `oidc`; the client's identity admin does this):
+- App registration, platform *Web*, redirect URI `https://<app host>/auth/callback` (`oidc`) or the load
+  balancer's `https://<app host>/oauth2/idpresponse` (`oidc_header`); a client secret kept in the secret
+  store, never in the profile (the profile names the environment variable that holds it).
+- *Token configuration* → add the **groups** claim (security groups, emitted as group object IDs or,
+  with on-premises sync, as names). Keep `access.groups_claim: groups`.
+- **Group overage:** a person in more than 200 groups gets no `groups` claim. Assign the app to the
+  platform groups only (*Enterprise application* → *Properties* → assignment required, and *Groups
+  assigned to the application* in the groups claim), so the claim stays small. A person whose token has
+  no groups and no manual role signs in to nothing and is refused politely.
+- Okta and other providers work the same way: issuer URL, client, a `groups` claim.
+
+**3. Map groups to roles.** The first superadmin comes from `access.bootstrap_superadmins`
+(`email:<address>` or `<issuer>|<subject>`), applied at that person's first sign-in; remove it
+afterwards. The superadmin creates organizations (*Admin → Organizations*) and maps identity-provider
+groups to roles per organization (*Admin → Access & roles → Identity-provider groups*); org admins
+manage their own organization from then on. Roles: `superadmin`, `auditor` (platform);
+`org_admin`, `developer`, `reviewer`, `viewer` (organization). Group roles follow the groups at every
+sign-in; roles granted by hand stay until revoked.
+
+**4. Turn it on.** In the profile:
+
+```yaml
+access:
+  mode: audit                 # then enforce
+  bootstrap_superadmins: email:<first admin's address>
+  session_hours: 8
+  idle_minutes: 60
+```
+Set `LIGHTHOUSE_SESSION_SECRET` (a long random value from the secret store) for `oidc`. Jobs and CI
+use a service principal created by an org admin and set `LIGHTHOUSE_PRINCIPAL_ID`; people using the
+CLI set `LIGHTHOUSE_USER` to their sign-in address so approvals keep separation of duties.
+
+**Checks:** sign in, open the account menu (person, roles, organization); as a developer, *Approve*
+is not offered on your own version; as an org admin, *Access & roles* lists members and the audit;
+a failure notice shows **View details** to admins only.
+
 ## Check the deployment
 
 | Check | Where | Expected |
