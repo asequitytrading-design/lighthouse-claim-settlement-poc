@@ -32,6 +32,7 @@ do* or *for which unit*. Anyone who can reach the app can approve, publish or ed
 | AC-D2 | Isolation between orgs | **Row level:** every org-owned record carries `org_id`; every named query filters by the caller's orgs. | Schemas or catalogs per org (physical separation, UC grants per org) are recorded in ADR-028 as the enterprise option. They are heavier to set up per org and not needed for the POC. |
 | AC-D3 | Superadmin powers | **Manage only, audited:** organizations, members, role bindings, group mappings and platform settings in every org. **No approvals**: approving or publishing needs the org's **reviewer or org admin** role, and separation of duties applies to everyone. | Full "god mode" would break the governance story: an approval must be traceable to an accountable person in the org. |
 | AC-D3a | Who approves within an org | **Org admins and reviewers** may approve, reject and publish within their own org (Lead, 2026-12-14), never their own work. | Reviewers only would leave small orgs without an approver when the admin is the only senior person. |
+| AC-D11 | One person builds and approves (Lead, 2026-12-14, after the local check; ADR-029) | **Developers approve, reject and publish** in their org. **Self-approval is an organization setting** `self_approval: allowed \| blocked` (default `allowed`; org admins and superadmins change it, audited). When an author approves their own version it is recorded (`self_approved` on the decision, badge on Review & Publish, audit row); the evidence gate (an evaluation run) applies either way. With `blocked`, rule 2 applies as before. Reviewers keep the role for people who review without building. | A fixed two-person rule slows experiments when the developer is the only person on the use case; an implicit developer → reviewer grant in code would be a hidden rule (roles stay in `roles.yaml`, AC-D5). |
 | AC-D9 | Default organization | **AgenticPlatform** (`org_id`/`slug` `agenticplatform`): revision 0010 maps everything that exists today to it (use cases, agents, prompts, datasets, runs, decisions, usage). | A neutral `default` name would read as a placeholder in the UI. |
 | AC-D10 | Hosting | **AWS ECS or EKS** for the app (stateless containers; sessions in Aurora, not in memory), Databricks as the engine, Kong as the gateway | Databricks Apps hosting is kept only as a test target. |
 | AC-D4 | Proving sign-in locally | **Dev login + Keycloak:** a persona picker with seeded synthetic users for quick local work (local profiles only), plus Keycloak in `docker-compose.yml` to prove real OIDC end to end (Authorization Code + PKCE, groups claim). | Dev login alone would leave real OIDC untested until the client's IdP. Keycloak alone would slow every local session. |
@@ -82,9 +83,10 @@ in an org holds an org role there as well, and each binding is audited separatel
 ## Rules the engine enforces (not configurable)
 
 1. **Deny by default.** A route or CLI command without a declared permission fails a test (AC5).
-2. **Separation of duties:** the principal who created a prompt version, or last changed the
-   dataset version an eval run used, cannot approve or publish that version. This holds for everyone,
-   superadmins included.
+2. **Separation of duties:** in an organization whose `self_approval` is `blocked`, the principal who
+   created a prompt version, or last changed the dataset version an eval run used, cannot approve or
+   publish that version. This holds for everyone, superadmins included. With `allowed` (the default,
+   AC-D11) the author may, and the decision is recorded as self-approved.
 3. **Last admin:** an org always keeps at least one org admin. The platform always keeps at least one
    superadmin.
 4. **No self-elevation:** nobody grants a role they do not hold, and nobody changes their own bindings.
@@ -336,6 +338,7 @@ Owners are roles. Sizes: S ≤ 1 day, M 2-3 days, L 4-5 days.
 | AC10 | Agents and service principals: org-scoped Agent Registry, `agent.invoke`, conversations carry principal + org, tools refuse other orgs, service principal for jobs and CI | TL | M | AC5 | a user of org A cannot open or call an org B agent or its conversations |
 | AC11 | Docs and rules: CLAUDE.md access rules, `docs/metrics.md` KPIs, runbook (Entra app registration, groups claim, overage; ALB OIDC on ECS/EKS), architecture "Still to agree" row closed, ledger R4 → done | Lead | S | AC6-AC10 | docs match the code |
 | **Phase 4: package test** |||||
+| AC13 | Developers approve; `organization.self_approval` (revision 0011, ADR-029) checked by the engine in API and CLI, set on the Organizations / Access & roles pages; self-approved decisions recorded and badged; "Waiting for your review" first on Home and a count on Review queue | Lead | M | AC8 | an author approves their own version where allowed and is refused where blocked (API and CLI tests); a viewer still changes nothing |
 | AC12 | Test the complete package once as a Databricks App: revision 0010 on the workspace, sign-in through the workspace, the demo flows per persona, then stop everything | Lead + all | S | AC1-AC11 | findings recorded in the ledger and fixed; nothing left running |
 
 **Later (not planned yet):** SCIM provisioning endpoint (deprovisioning without sign-in), on-behalf-of
@@ -347,7 +350,7 @@ approval and expiry, Entra group overage through Graph, an external PDP (OPA or 
 
 - **Authorization coverage:** routes and CLI commands with a declared permission ÷ total (target 100 %; AC5 test).
 - **Cross-org leaks:** isolation-test failures (target 0).
-- **Self-approvals recorded:** release decisions where reviewer = author (target 0; AC8).
+- **Self-approvals recorded:** release decisions where reviewer = author (allowed orgs: reported, not a target; blocked orgs: target 0; AC8, AC13).
 - **Audit completeness:** privileged actions with an `access_audit` row ÷ privileged actions (target 100 %).
 - **Sign-in latency:** p95 of `/auth/callback` excluding the IdP round trip (target < 500 ms).
 - **Time to onboard an org:** minutes from "create org" to its first developer signed in with the

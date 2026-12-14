@@ -10,7 +10,7 @@ pull request into `dev`; each item is then one branch and one pull request, whic
 `in review #<pr>` when opened (as a draft) and `done #<pr>` before merge. Taking someone else's
 item or adding unplanned work (`X-<n>`) is a board-only pull request first. Owners are roles.
 Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`. Shared numbers
-(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-029, revision 0011, coupling map 1.10.0 (ADR-028, 0010, 1.7.0, 1.8.0, 1.9.0 claimed by AC; #38 took ADR-027 and map 1.5.0/1.6.0 first).
+(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-030, revision 0012, coupling map 1.10.0 (ADR-029 and 0011 claimed by AC13; ADR-028, 0010, 1.7.0, 1.8.0, 1.9.0 claimed by AC; #38 took ADR-027 and map 1.5.0/1.6.0 first).
 
 | Item | What | Owner | Status | Branch | Updated | Notes |
 |---|---|---|---|---|---|---|
@@ -49,6 +49,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AC10 | Agents and service principals scoped to orgs | Lead | done #50 | #50 | 2026-12-14 | After AC5; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC11 | Docs and rules for access control (CLAUDE.md, metrics, runbook, architecture) | Lead | done #53 | – | 2026-12-14 | After AC6-AC10 |
 | AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead + all | open | – | 2026-12-14 | After AC1-AC11; Lead's OK; AC1-AC11 are local only |
+| AC13 | Developers approve; self-approval per organization (`allowed` by default, org admin can set `blocked`, recorded and badged when used); "Waiting for your review" first on Home + count on Review queue | Lead | claimed | – | 2026-12-14 | ADR-029, revision 0011 (`organization.self_approval`); asked by the Lead after the local check; before AC12 |
 
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
@@ -255,6 +256,14 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-14 (AC13 planned, Lead)
+
+- After the local check of AC1-AC11 the Lead asked that one person can build and approve: developers
+  get approve, reject and publish; self-approval becomes an organization setting (`allowed` by default,
+  an org admin can set `blocked` for production work), recorded on the release decision and shown as a
+  badge; people who can approve see "Waiting for your review" first on Home. Viewer stays read-only.
+  Replaces fixed rule 2 of ADR-028 (ADR-029, revision 0011). Spec: AC-D11 and AC13.
 
 ### 2026-12-14 (Lead: X-12 workspace identifiers out of git)
 
