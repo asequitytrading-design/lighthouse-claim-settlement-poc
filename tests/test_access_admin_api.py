@@ -72,3 +72,13 @@ def test_audit_is_scoped_to_the_org_and_open_to_platform_auditors():
     assert Person(app, "ap-developer").get("/api/access/audit").status_code == 403
     auditor = Person(app, "auditor").get("/api/access/audit?limit=100").json()
     assert auditor["total"] >= events["total"]
+
+
+def test_roles_list_carries_each_roles_permissions_for_the_role_tables():
+    """X-13: Access & roles draws its role tables from this list, so they match what is enforced."""
+    app, _, _ = _app()
+    roles = {r["name"]: r for r in Person(app, "ap-viewer").get("/api/access/roles").json()["roles"]}
+    assert set(roles) == {"superadmin", "auditor", "org_admin", "developer", "reviewer", "viewer"}
+    assert "prompt.version.approve" in roles["developer"]["permissions"]
+    assert "prompt.edit" in roles["developer"]["own_permissions"]
+    assert all(p.endswith(".view") for p in roles["viewer"]["permissions"]) and not roles["viewer"]["own_permissions"]

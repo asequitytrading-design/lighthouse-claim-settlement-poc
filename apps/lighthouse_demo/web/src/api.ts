@@ -81,7 +81,7 @@ export type AuditEvent = { event_id: string; occurred_at: string; actor_principa
   org_id: string | null; target_type: string | null; target_id: string | null; outcome: string; reason: string | null };
 export type ErrorDetail = { reference: string; occurred_at: string; code: string; status: number; method: string; path: string;
   org_id: string | null; principal_id: string | null; error: string[]; traceback: string[]; log_lines: string[] };
-export type RoleInfo = { name: string; scope: "platform" | "org"; description: string };
+export type RoleInfo = { name: string; scope: "platform" | "org"; description: string; permissions?: string[]; own_permissions?: string[] };
 const page = (limit: number, offset: number) => `limit=${limit}&offset=${offset}`;
 
 export const access = {

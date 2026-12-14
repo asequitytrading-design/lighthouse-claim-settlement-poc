@@ -108,7 +108,8 @@ function SignInPage({ providers }: { providers: Providers | null }) {
 }
 
 /** Sidebar footer: who is signed in, the active organization (switchable) and sign out. */
-export function UserMenu({ collapsed }: { collapsed: boolean }) {
+export function UserMenu({ collapsed, placement = "sidebar" }: { collapsed: boolean; placement?: "sidebar" | "header" }) {
+  const header = placement === "header";
   const { me, switchOrg, signOut } = useAccess();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -120,7 +121,7 @@ export function UserMenu({ collapsed }: { collapsed: boolean }) {
   if (!me?.signed_in || !me.principal) {
     if (!me || me.access_mode === "off") return null;
     return collapsed ? null : (
-      <a href="/signin" className={`${btn.secondary} w-full`}><LogIn size={14} /> Sign in</a>
+      <a href="/signin" className={`${btn.secondary} ${header ? "" : "w-full"}`}><LogIn size={14} /> Sign in</a>
     );
   }
   const name = me.principal.display_name || me.principal.email || "Signed in";
@@ -129,7 +130,7 @@ export function UserMenu({ collapsed }: { collapsed: boolean }) {
   return (
     <div ref={ref} className="relative">
       <button onClick={() => setOpen((o) => !o)} title={`${name} · ${me.active_org?.name ?? ""}`} aria-label="Account and organization"
-              className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-sunken text-left">
+              className={`${header ? "max-w-xs" : "w-full"} flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-sunken text-left`}>
         <span className="h-7 w-7 shrink-0 rounded-full bg-accent/15 text-accent grid place-items-center text-xs font-semibold">{initials}</span>
         {!collapsed && (
           <span className="min-w-0 flex-1">
@@ -140,7 +141,7 @@ export function UserMenu({ collapsed }: { collapsed: boolean }) {
         {!collapsed && <ChevronDown size={14} className="text-muted shrink-0" />}
       </button>
       {open && (
-        <div className="absolute bottom-full left-0 mb-2 w-72 rounded-xl border border-line bg-panel shadow-lg p-2 z-50 space-y-1">
+        <div className={`absolute ${header ? "top-full right-0 mt-2" : "bottom-full left-0 mb-2"} w-72 rounded-xl border border-line bg-panel shadow-lg p-2 z-50 space-y-1`}>
           <div className="px-2 py-1.5">
             <div className="text-sm font-medium truncate">{name}</div>
             {me.principal.email && <div className="text-xs text-muted truncate">{me.principal.email}</div>}

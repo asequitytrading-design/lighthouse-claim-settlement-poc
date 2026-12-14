@@ -184,7 +184,7 @@ the UI comes with AC6.
 
 **Built in AC6:** the UI signs in. With `enforce` and nobody signed in, the app opens on *Sign in to
 Lighthouse* (`/signin`: test persons for identity `dev`, *Sign in with single sign-on* for `oidc`;
-`?error=&reference=` from the SSO callback shown as a notice). The account menu in the panel footer
+`?error=&reference=` from the SSO callback shown as a notice). The account menu (top right of the fixed header since X-13)
 shows the person, their roles and the active organization, switches organization and signs out. Every
 change the UI sends carries the `lh_csrf` value in `X-Lighthouse-CSRF`. `useAccess().can(permission)`
 hides what a role cannot do (Create prompt, New version, Run evaluation, Approve / Reject); the API

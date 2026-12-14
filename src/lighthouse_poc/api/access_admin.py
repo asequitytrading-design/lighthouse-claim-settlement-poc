@@ -80,7 +80,8 @@ def install_access_admin(app: FastAPI, runtime: AccessRuntime) -> None:
     @app.get("/api/access/roles")
     def roles(request: Request):
         ready(request)
-        return {"roles": [{"name": r.name, "scope": r.scope.value, "description": r.description}
+        return {"roles": [{"name": r.name, "scope": r.scope.value, "description": r.description,
+                           "permissions": sorted(r.permissions), "own_permissions": sorted(r.own_permissions)}
                           for r in runtime.catalog.roles.values()]}
 
     @app.get("/api/access/orgs")
