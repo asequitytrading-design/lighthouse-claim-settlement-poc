@@ -428,7 +428,29 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         scope = scope_of(request)
         if scope and isinstance(queue, dict):
             queue = {k: scope.keep("prompt", v) if isinstance(v, list) else v for k, v in queue.items()}
+        if isinstance(queue, dict):
+            _mark_decidable(request, queue)
         return queue
+
+    def _mark_decidable(request: Request, queue: dict) -> None:
+        """Mark what the signed-in person may act on (AC13): ``can_decide`` (approve a pending version,
+        publish an approved one) and ``yours`` (they wrote it). Without a signed-in person every item
+        stays decidable, as before access control."""
+        from ..access.sod import AUTHOR_TAG, store_version_resource
+        ctx = getattr(request.state, "access", None)
+        runtime = getattr(services, "access_runtime", None)
+        me = ctx.principal.principal_id if ctx is not None else None
+        for key, permission in (("pending", "prompt.version.approve"), ("approved", "prompt.version.publish")):
+            for entry in queue.get(key) or []:
+                author = entry.get("author_principal_id")
+                entry["yours"] = bool(me and author == me)
+                if ctx is None or runtime is None or runtime.store is None:
+                    entry["can_decide"] = True
+                    continue
+                org_id, owner = locate(runtime.store, "prompt", entry["name"])
+                resource = store_version_resource(runtime.store, entry["name"], entry["version"],
+                                                  {AUTHOR_TAG: author} if author else {}, org_id, owner)
+                entry["can_decide"] = runtime.authorizer.allows(ctx.principal, permission, resource)
 
     @app.get("/api/prompts/{name}/versions")
     def prompt_versions(name: str):
@@ -464,22 +486,22 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     def _separation_of_duties(request: Request, name: str, version: str, decision: str, publish: bool,
                               approve: bool = True) -> dict | None:
-        """The version's author never approves or publishes it (ADR-028 rule 2, AC8). Returns the
-        org, author and reviewer principal IDs for the release decision (None: nobody signed in)."""
-        from ..access.sod import require_decision, version_resource
+        """The version's author approves or publishes it only where the organization allows
+        self-approval (ADR-028 rule 2 AC8, ADR-029 AC13). Returns the org, author and reviewer principal
+        IDs and whether it is a self-approval, for the release decision (None: nobody signed in)."""
+        from ..access.sod import decision_principals, require_decision, store_version_resource
         ctx = getattr(request.state, "access", None)
         runtime = getattr(services, "access_runtime", None)
         if ctx is None or runtime is None or runtime.store is None:
             return None
         org_id, owner = locate(runtime.store, "prompt", name)
         tags = _registry_call(lambda: services.registry_service.version_tags(name, version))
-        resource = version_resource(name, version, tags, org_id, owner)
+        resource = store_version_resource(runtime.store, name, version, tags, org_id, owner)
         if approve:
             require_decision(runtime.authorizer, ctx.principal, decision, resource, publish=publish)
         else:
             runtime.authorizer.require(ctx.principal, "prompt.version.publish", resource)
-        return {"org_id": org_id, "author_principal_id": next(iter(resource.author_ids), None),
-                "reviewer_principal_id": ctx.principal.principal_id}
+        return decision_principals(resource, ctx.principal.principal_id, decision)
 
     def _author(request: Request) -> str | None:
         ctx = getattr(request.state, "access", None)

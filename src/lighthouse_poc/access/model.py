@@ -81,7 +81,8 @@ class Resource:
     """What is acted on. ``org_id`` None means a platform-level action (create an organization).
 
     ``author_ids`` are the principals whose work this is (the version's author, the last editor of
-    the dataset version an evaluation used): they never approve or publish it.
+    the dataset version an evaluation used): they approve or publish it only when ``self_approval``
+    is set, i.e. their organization allows self-approval (AC-D11, ADR-029).
     """
     type: str
     id: str | None = None
@@ -89,6 +90,11 @@ class Resource:
     owner_id: str | None = None
     author_ids: frozenset[str] = field(default_factory=frozenset)
     org_active: bool = True
+    self_approval: bool = False
+
+    def self_approved_by(self, principal_id: str | None) -> bool:
+        """True when ``principal_id`` is an author of this work (an approval would be a self-approval)."""
+        return bool(principal_id) and principal_id in self.author_ids
 
     @classmethod
     def platform(cls) -> "Resource":

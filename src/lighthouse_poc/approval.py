@@ -73,12 +73,14 @@ class ApprovalRecord:
     org_id: str | None = None                       # access control (ADR-028): the prompt's organization
     author_principal_id: str | None = None          # who registered the version
     reviewer_principal_id: str | None = None        # who decided (the signed-in principal)
+    self_approved: bool = False                     # the author approved their own version (ADR-029)
 
     def summary_tags(self) -> dict[str, str]:
         return {f"{TAG}decision": self.decision, f"{TAG}reviewer": self.reviewer,
                 f"{TAG}decided_at": self.decided_at, f"{TAG}record_id": self.record_id,
                 f"{TAG}run_id": self.run_id, f"{TAG}prompt_version": self.prompt_version,
-                f"{TAG}alias": self.alias or ""}
+                f"{TAG}alias": self.alias or "",
+                f"{TAG}self_approved": "true" if self.self_approved else "false"}
 
 
 def evidence_checks(prompt: ResolvedPrompt, run, current_scorer_version: str | None,

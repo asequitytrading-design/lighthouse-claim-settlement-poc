@@ -104,6 +104,16 @@ class Authorizer:
             raise SeparationOfDutiesViolation(decision)
         raise PermissionDenied(decision)
 
+    def allows(self, principal: Principal | None, permission: str, resource: Resource) -> bool:
+        """Would the engine allow it? Not recorded and not relaxed by audit mode: for marking what a
+        person may act on (the review queue, AC13), never for enforcement (use ``require``)."""
+        if self.mode is AccessMode.OFF:
+            return True
+        if principal is None:
+            return False
+        held = self.bindings.bindings_for(principal.principal_id)
+        return self.engine.decide(principal, held, permission, resource, self.clock()).allowed
+
     def permissions(self, principal: Principal, org_id: str | None) -> EffectivePermissions:
         """What the principal may do in ``org_id``; the UI hides buttons from it (never enforces)."""
         engine = self.engine if isinstance(self.engine, RbacPolicyEngine) else RbacPolicyEngine(self.catalog)

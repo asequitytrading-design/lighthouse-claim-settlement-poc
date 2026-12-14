@@ -55,6 +55,17 @@ def test_applied_revisions_stay_pinned():
     assert "organization" not in sql_0009 and "org_id" not in sql_0009
 
 
+def test_self_approval_revision_renders_for_both_dialects():
+    """0011 (AC13, ADR-029) adds organization.self_approval and fills it; 0010 stays as applied."""
+    full = SchemaMigrator(NAMES, LOG).offline_sql(target="0011_org_self_approval")
+    sql = full[full.index("0011_org_self_approval"):] if "0011_org_self_approval" in full else full
+    assert ".organization ADD COLUMNS (self_approval STRING" in sql
+    assert "SET self_approval = 'allowed' WHERE self_approval IS NULL" in sql
+    pg = SchemaMigrator(NAMES, LOG, dialect=PostgresDialect()).offline_sql(target="0011_org_self_approval")
+    assert "ADD COLUMN IF NOT EXISTS self_approval TEXT" in pg
+    assert "self_approval" not in SchemaMigrator(NAMES, LOG).offline_sql(target="0010_access_control")
+
+
 # ----------------------------------------------------------------- queries
 Q = AccessQueries(mkt="workspace.dev_x_ai_marketplace")
 

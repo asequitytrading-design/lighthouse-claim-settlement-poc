@@ -4,6 +4,7 @@
     GET    /api/access/orgs?limit&offset                     organizations the person may see
     POST   /api/access/orgs                                  {org_id, name}: create (superadmin)
     POST   /api/access/orgs/{org_id}/status                  {status}: suspend or reactivate (superadmin)
+    POST   /api/access/orgs/{org_id}/settings                {self_approval}: allowed | blocked (org admin, AC13)
     GET    /api/access/orgs/{org_id}/members?limit&offset    role bindings in the org
     POST   /api/access/orgs/{org_id}/members                 {email, role}: grant (the person signed in once)
     DELETE /api/access/bindings/{binding_id}                 revoke
@@ -35,6 +36,10 @@ class OrgRequest(BaseModel):
 
 class StatusRequest(BaseModel):
     status: str = Field(pattern=r"^(active|suspended)$")
+
+
+class SettingsRequest(BaseModel):
+    self_approval: str = Field(pattern=r"^(allowed|blocked)$")
 
 
 class MemberRequest(BaseModel):
@@ -95,6 +100,12 @@ def install_access_admin(app: FastAPI, runtime: AccessRuntime) -> None:
     def org_status(org_id: str, body: StatusRequest, request: Request):
         ctx = ready(request)
         runtime.admin.set_org_status(ctx.principal, org_id, body.status)
+        return runtime.store.require_org(org_id).as_dict()
+
+    @app.post("/api/access/orgs/{org_id}/settings")
+    def org_settings(org_id: str, body: SettingsRequest, request: Request):
+        ctx = ready(request)
+        runtime.admin.set_org_self_approval(ctx.principal, org_id, body.self_approval)
         return runtime.store.require_org(org_id).as_dict()
 
     @app.get("/api/access/orgs/{org_id}/members")

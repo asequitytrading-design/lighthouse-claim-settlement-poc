@@ -6,7 +6,8 @@ a table-driven test. OPA or Cedar can replace ``RbacPolicyEngine`` behind ``Poli
 
 Fixed rules (docs/spec-access-control.md, not configurable):
   1. deny by default (no granting binding → denied; unknown permission → configuration error)
-  2. separation of duties: an author never approves or publishes their own work
+  2. separation of duties: an author approves or publishes their own work only where the
+     organization allows self-approval (``organization.self_approval``, AC-D11, ADR-029)
   3. an org keeps one org admin, the platform one superadmin
   4. nobody changes their own bindings; nobody grants what they could not do themselves
   5. disabled principal or suspended org → denied (platform roles may still view and reactivate)
@@ -60,9 +61,9 @@ class RbacPolicyEngine(PolicyEngine):
         pid = principal.principal_id
         if not principal.active:
             return self._deny(permission, pid, resource, "principal_disabled", "the principal is disabled")
-        if permission in SOD_PERMISSIONS and pid in resource.author_ids:
+        if permission in SOD_PERMISSIONS and pid in resource.author_ids and not resource.self_approval:
             return self._deny(permission, pid, resource, "separation_of_duties",
-                              "the author of this work cannot approve or publish it")
+                              "the author of this work cannot approve or publish it in this organization")
         held = [b for b in bindings if b.principal_id == pid and b.effective(now)]
         for binding in held:
             role = self._role_for(binding)

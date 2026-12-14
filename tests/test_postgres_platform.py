@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0010_access_control"]
+    assert migrator.current() == ["0011_org_self_approval"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -283,6 +283,27 @@ def test_access_revision_backfills_existing_rows_into_agenticplatform(pg):
     assert _rows(engine, f"SELECT name, status FROM {mkt}.organization") == [{"name": "AgenticPlatform", "status": "active"}]
     assert _rows(engine, f"SELECT org_id FROM {mkt}.org_resource WHERE resource_type = 'prompt' "
                          "AND resource_name = 'cat.sch.p_backfill'") == [{"org_id": "agenticplatform"}]
+
+
+def test_org_self_approval_revision_and_setting(pg):
+    """0011: existing organizations get 'allowed'; the store reads and changes the setting; a re-run keeps it."""
+    from lighthouse_poc.access import DEFAULT_ORG_ID
+    engine, names, migrator = pg
+    mkt = f"{names.catalog}.{names.marketplace}"
+    migrator.downgrade("0010_access_control")
+    migrator.upgrade("head")
+    assert _rows(engine, f"SELECT self_approval FROM {mkt}.organization") == [{"self_approval": "allowed"}]
+    store = _access(pg)
+    assert store.get_org(DEFAULT_ORG_ID).allows_self_approval
+    store.set_org_self_approval(DEFAULT_ORG_ID, "blocked")
+    migrator.upgrade("head")
+    assert store.get_org(DEFAULT_ORG_ID).self_approval == "blocked"
+    assert store.create_org("claims-ops", "Claims Ops", "tester").self_approval == "allowed"
+    assert store.get_org("claims-ops").allows_self_approval
+    store.set_org_self_approval(DEFAULT_ORG_ID, "allowed")
+    from sqlalchemy import text
+    with engine.begin() as c:                                   # the module's schema is shared by later tests
+        c.execute(text(f"DELETE FROM {mkt}.organization WHERE org_id = 'claims-ops'"))
 
 
 def test_access_store_round_trip(pg):

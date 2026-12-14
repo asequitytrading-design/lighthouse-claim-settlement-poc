@@ -4,6 +4,7 @@ The role matrix below is the one in docs/spec-access-control.md; a change to con
 that changes what a role may do fails here until the spec and this table agree.
 """
 import logging
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -53,9 +54,9 @@ MATRIX = {
     ("dataset.record.edit", Resource("dataset", "d1", org_id=ORG_A)): {"org_admin"},
     ("eval.run", ORG_RES): {"org_admin", "developer", "reviewer"},
     ("agent.invoke", Resource("agent", "copilot", org_id=ORG_A)): {"org_admin", "developer", "reviewer"},
-    ("prompt.version.approve", VERSION): {"org_admin", "reviewer"},
-    ("prompt.version.publish", VERSION): {"org_admin", "reviewer"},
-    ("prompt.version.reject", VERSION): {"org_admin", "reviewer"},
+    ("prompt.version.approve", VERSION): {"org_admin", "developer", "reviewer"},   # AC13
+    ("prompt.version.publish", VERSION): {"org_admin", "developer", "reviewer"},   # AC13
+    ("prompt.version.reject", VERSION): {"org_admin", "developer", "reviewer"},   # AC13
     ("registry.view", ORG_RES): {"superadmin", "auditor", "org_admin", "developer", "reviewer", "viewer"},
     ("dashboard.view", ORG_RES): {"superadmin", "auditor", "org_admin", "developer", "reviewer", "viewer"},
     ("error.details.view", ORG_RES): {"superadmin", "org_admin"},
@@ -124,11 +125,29 @@ def test_platform_roles_reach_every_org():
     assert decide("p", [bound("p", "auditor")], "eval.view", Resource.org(ORG_B))
 
 
-@pytest.mark.parametrize("role", ["org_admin", "reviewer"])
+@pytest.mark.parametrize("role", ["org_admin", "developer", "reviewer"])
 @pytest.mark.parametrize("permission", ["prompt.version.approve", "prompt.version.publish"])
 def test_separation_of_duties(role, permission):
+    """Where the org blocks self-approval (``self_approval`` False on the resource) the author is refused."""
     d = decide("author", [bound("author", role)], permission, VERSION)
     assert not d and d.rule == "separation_of_duties"
+
+
+@pytest.mark.parametrize("role", ["org_admin", "developer", "reviewer"])
+@pytest.mark.parametrize("permission", ["prompt.version.approve", "prompt.version.publish"])
+def test_self_approval_where_the_org_allows_it(role, permission):
+    """AC-D11 (ADR-029): with self-approval allowed the author's own role decides; nobody else changes."""
+    allowed = replace(VERSION, self_approval=True)
+    assert decide("author", [bound("author", role)], permission, allowed)
+    assert allowed.self_approved_by("author") and not allowed.self_approved_by("someone")
+    assert not decide("author", [bound("author", "viewer")], permission, allowed)
+    assert decide("root", [bound("root", "superadmin")], permission, allowed).rule == "no_role"
+
+
+def test_viewer_is_read_only():
+    """The viewer role holds view permissions only: it creates, edits, runs and approves nothing."""
+    viewer = CATALOG.role("viewer")
+    assert viewer.all_permissions() and all(p.endswith(".view") for p in viewer.all_permissions())
 
 
 def test_org_admin_approves_another_persons_version():
@@ -211,7 +230,7 @@ def test_owner_shares_own_resource():
     RULES.check_grant(who("dev"), [bound("dev", "developer")], "peer", "developer",
                       Scope.resource("usecase", "mine"), NOW, resource=mine)
     with pytest.raises(BindingChangeRefused, match="not_grantable"):
-        RULES.check_grant(who("dev"), [bound("dev", "developer")], "peer", "reviewer",
+        RULES.check_grant(who("dev"), [bound("dev", "developer")], "peer", "org_admin",
                           Scope.resource("usecase", "mine"), NOW, resource=mine)
 
 

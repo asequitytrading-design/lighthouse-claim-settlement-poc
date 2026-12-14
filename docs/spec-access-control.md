@@ -1,6 +1,6 @@
 # Spec: Access control: organizations, roles, sign-in (AC)
 
-**Status:** built locally AC1-AC11 (2026-12-14; AC12 Databricks test pending), proposed 2026-12-14 (product lead: the Lead). Replaces roadmap item **R4** and widens it:
+**Status:** built locally AC1-AC11 and AC13 (2026-12-14; AC12 Databricks test pending), proposed 2026-12-14 (product lead: the Lead). Replaces roadmap item **R4** and widens it:
 R4 assumed a single organization; this spec adds organizations, superadmins and a sign-in flow that
 works with any OIDC provider (SSO). Items, owners and order are under *Work items and owners*, and
 their rows are on the Work board in `docs/ledger.md`. Shared numbers claimed here: **ADR-028** (AC1; #38 merged ADR-027 first),
@@ -72,12 +72,14 @@ Platform (one enterprise deployment)
 | Create and edit use cases, prompts, datasets, scorers, agents | – | – | ✓ | ✓ (own + shared with) | – | – |
 | Edit golden set (dataset records) | – | – | ✓ | ✓ (own + shared with) | – | – |
 | Run evaluations, playground, chat with agents | – | – | ✓ | ✓ | ✓ | – |
-| Approve, reject or publish a prompt version (`@champion`) | – | – | ✓ (own org, **never own work**) | – | ✓ (**never own work**) | – |
+| Approve, reject or publish a prompt version (`@champion`) | – | – | ✓ (own org) | ✓ (AC13) | ✓ | – |
+| Approve or publish **own** version | – | – | only where the org's `self_approval` is `allowed` (default; recorded as self-approved) | same | same | – |
+| Set the org's self-approval (`org.settings.manage`) | ✓ | – | ✓ | – | – | – |
 | View runs, traces, dashboards, registry | ✓ | ✓ (all orgs) | ✓ | ✓ | ✓ | ✓ |
 | View error details (log lines and actual error, ADR-023) | ✓ | – | ✓ | – | – | – |
 | View the access audit | ✓ | ✓ | ✓ (own org) | – | – | – |
 
-Superadmins have no build or approve rights (AC-D3). Org admins approve within their own org (AC-D3a). A platform-team member who also builds
+Superadmins have no build or approve rights (AC-D3). The viewer is read-only: view permissions only (a test checks it). Org admins approve within their own org (AC-D3a). A platform-team member who also builds
 in an org holds an org role there as well, and each binding is audited separately.
 
 ## Rules the engine enforces (not configurable)
@@ -257,6 +259,10 @@ nor are `auth_session` and `access_audit`: demo personas come from the dev login
 Keycloak realm (AC4). `issuer` and the principal-id columns are in `PERSON_FIELDS` (an Entra issuer
 carries the tenant ID), so the hand-over zip replaces them. Rows from a pack exported before 0010 are
 imported into AgenticPlatform.
+
+
+**Revision 0011 (AC13, ADR-029):** `organization.self_approval` (`allowed` | `blocked`), existing rows
+filled with `allowed`.
 
 ## Architecture (where the code goes)
 

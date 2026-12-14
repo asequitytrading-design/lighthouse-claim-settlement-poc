@@ -49,13 +49,13 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AC10 | Agents and service principals scoped to orgs | Lead | done #50 | #50 | 2026-12-14 | After AC5; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC11 | Docs and rules for access control (CLAUDE.md, metrics, runbook, architecture) | Lead | done #53 | – | 2026-12-14 | After AC6-AC10 |
 | AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead + all | open | – | 2026-12-14 | After AC1-AC11; Lead's OK; AC1-AC11 are local only |
-| AC13 | Developers approve; self-approval per organization (`allowed` by default, org admin can set `blocked`, recorded and badged when used); "Waiting for your review" first on Home + count on Review queue | Lead | claimed | – | 2026-12-14 | ADR-029, revision 0011 (`organization.self_approval`); asked by the Lead after the local check; before AC12 |
+| AC13 | Developers approve; self-approval per organization (`allowed` by default, org admin can set `blocked`, recorded and badged when used); "Waiting for your review" first on Home + count on Review queue | Lead | in review #PR | `feat/ac13-self-approval` | 2026-12-14 | ADR-029, revision 0011 (`organization.self_approval`) used; asked by the Lead after the local check; before AC12 |
 
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
 ## Resume here (last updated 2026-12-14)
 
-**Access control (R4 → AC0-AC12):** AC1-AC11 merged on `dev` (#40-#53), local only. Next: AC12, one
+**Access control (R4 → AC0-AC13):** AC1-AC11 and AC13 (developers approve, self-approval per organization) on `dev`, local only; local `lighthouse` database at 0011. Next: AC12, one
 test of the whole package as a Databricks App, only with the Lead's OK. Start locally with
 `LIGHTHOUSE_ACCESS_MODE=enforce` (profile `local-postgres`, or `local-oidc` + Keycloak).
 
@@ -256,6 +256,21 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-14 (Lead: AC13 developers approve, self-approval per organization)
+
+- Developers approve, reject and publish; `organization.self_approval` (revision 0011, ADR-029):
+  `allowed` by default (decision recorded as self-approved: approval record, version tag, badge on Review
+  & Publish), `blocked` keeps ADR-028 rule 2. The engine reads it from the resource, the API and
+  `lighthouse promote` from the store. Org admins and superadmins set it on *Access & roles → Settings*
+  (`POST /api/access/orgs/{org_id}/settings`, audited); the Organizations page shows it. The review queue
+  marks `can_decide` and `yours`; people who may approve see *Waiting for your review* first on Home and
+  a count on Review & Publish. Viewer stays read-only (test). ADR-029, CLAUDE.md, spec, runbooks,
+  notebooks 00/02, metrics, both demo scripts and the architecture ER updated.
+- Tested: `pytest` (864 passed), `tests/test_postgres_platform.py` on local Postgres (14), `npm run
+  build`, browser click-through in enforce mode (developer, reviewer, admin see their queue first and
+  the count; viewer does not; admin changes the setting; no console errors). Local `lighthouse` database
+  upgraded to 0011. Not tested: Databricks (AC12).
 
 ### 2026-12-14 (AC13 planned, Lead)
 

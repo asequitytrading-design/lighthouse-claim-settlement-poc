@@ -14,7 +14,7 @@ from typing import Callable, Sequence
 
 from .errors import AccessError
 from .model import DEFAULT_ORG_ID, DEFAULT_ORG_NAME, AccessMode, Binding, Decision, Principal, PrincipalKind, Resource, Scope
-from .store import SLUG, DuplicateOrg, GroupMapping, Organization, OrgNotFound, SessionRecord, ORG_STATUSES
+from .store import SLUG, DuplicateOrg, GroupMapping, Organization, OrgNotFound, SessionRecord, ORG_STATUSES, SELF_APPROVAL
 from .model import utcnow
 
 
@@ -62,6 +62,11 @@ class MemoryAccessStore:
         if status not in ORG_STATUSES:
             raise AccessError(f"status must be one of {sorted(ORG_STATUSES)}")
         self.orgs[org_id] = replace(self.require_org(org_id), status=status)
+
+    def set_org_self_approval(self, org_id: str, value: str) -> None:
+        if value not in SELF_APPROVAL:
+            raise AccessError(f"self_approval must be one of {sorted(SELF_APPROVAL)}")
+        self.orgs[org_id] = replace(self.require_org(org_id), self_approval=value)
 
     # principals
     def get_principal(self, principal_id: str) -> Principal | None:

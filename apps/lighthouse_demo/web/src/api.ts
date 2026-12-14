@@ -67,7 +67,7 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 // ------------------------------------------------------------ access control (ADR-028)
-export type Org = { org_id: string; slug: string; name: string; status: string };
+export type Org = { org_id: string; slug: string; name: string; status: string; self_approval?: "allowed" | "blocked" };
 export type Me = { signed_in: boolean; access_mode: "off" | "audit" | "enforce";
   principal?: { principal_id: string; display_name: string | null; email: string | null; kind: string };
   active_org?: Org | null; orgs?: Org[]; platform_roles?: string[]; roles?: string[];
@@ -93,6 +93,7 @@ export const access = {
   roles: () => json<{ roles: RoleInfo[] }>("/api/access/roles").then((r) => r.roles),
   orgs: (limit: number, offset: number) => json<{ orgs: Org[]; total: number }>(`/api/access/orgs?${page(limit, offset)}`),
   createOrg: (org_id: string, name: string) => json<Org>("/api/access/orgs", { method: "POST", body: JSON.stringify({ org_id, name }) }),
+  setSelfApproval: (org_id: string, self_approval: "allowed" | "blocked") => json<Org>(`/api/access/orgs/${enc(org_id)}/settings`, { method: "POST", body: JSON.stringify({ self_approval }) }),
   setOrgStatus: (org_id: string, status: string) => json<Org>(`/api/access/orgs/${enc(org_id)}/status`, { method: "POST", body: JSON.stringify({ status }) }),
   members: (org: string, limit: number, offset: number) => json<{ members: Member[]; total: number }>(`/api/access/orgs/${enc(org)}/members?${page(limit, offset)}`),
   grant: (org: string, email: string, role: string) => json<{ binding_id: string }>(`/api/access/orgs/${enc(org)}/members`, { method: "POST", body: JSON.stringify({ email, role }) }),
@@ -196,7 +197,10 @@ export type PromptSummary = {
 export type QueueEvidence = { run_id: string; verdict: string | null; combined_score: number | null; model_key: string | null;
   dataset_name: string | null; dataset_version: string | null; cases: number | null; finished_at: string | null };
 export type QueueEntry = { name: string; short_name: string; version: string; status: PromptVersion["status"]; created_ms: number | null;
-  commit_message: string | null; review: Record<string, string> | null; evidence?: QueueEvidence | null; runs?: number; evidence_error?: string | null };
+  commit_message: string | null; review: Record<string, string> | null; evidence?: QueueEvidence | null; runs?: number; evidence_error?: string | null;
+  author_principal_id?: string | null; yours?: boolean; can_decide?: boolean };   // AC13: what the signed-in person may decide
+/** Queue items the signed-in person may act on: approve a pending version or publish an approved one (AC13). */
+export const forMe = (entries: QueueEntry[] | undefined) => (entries ?? []).filter((e) => e.can_decide !== false);
 export type ReviewQueue = { pending: QueueEntry[]; approved: QueueEntry[]; decided: QueueEntry[]; unavailable: { name: string; short_name: string; detail: string }[] };
 export type TraceSummary = { trace_id: string; name: string | null; case_id: string | null; prompt_version: string | null; model: string | null; run_id: string | null; experiment_id: string | null;
   state: string; latency_ms: number | null; time_ms: number | null; assessments: number; assessments_failed: number; mlflow_url: string | null };

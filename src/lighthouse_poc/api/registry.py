@@ -25,6 +25,7 @@ import time
 from dataclasses import asdict
 from typing import Any, Callable
 
+from ..access.sod import AUTHOR_TAG
 from ..approval import (APPROVE, PUBLISHED_ALIAS, REJECT, TAG, ApprovalService, evidence_checks,
                         record_decision)
 from ..config import Profile
@@ -197,7 +198,8 @@ class PromptRegistryService:
             for v in versions:
                 entry = {"name": name, "short_name": short_name(name), "version": v["version"],
                          "status": v["status"], "created_ms": v["created_ms"],
-                         "commit_message": v["commit_message"], "review": v["review"]}
+                         "commit_message": v["commit_message"], "review": v["review"],
+                         "author_principal_id": (v.get("tags") or {}).get(AUTHOR_TAG)}
                 if v["status"] in (PENDING, APPROVED):
                     mine = [r for r in runs if str(r.get("prompt_version")) == v["version"]]
                     bound = (v["review"] or {}).get("run_id")
