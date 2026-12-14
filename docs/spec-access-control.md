@@ -146,6 +146,18 @@ file (`python -m lighthouse_poc.access.keycloak_realm`), profile `local-oidc`
 (`access.seed_group_mappings` writes the personas' group mappings for the Keycloak issuer; local only),
 and the e2e test `pytest -m keycloak` (`LIGHTHOUSE_TEST_KEYCLOAK=1`).
 
+**Built in AC5:** `api/permissions.py` (`ROUTES`: every (method, route) declares a permission, a
+resource kind or public; a test walks the app's routes both ways, so an undeclared route fails the
+build and is refused at run time), the guard in `api/auth.py` (matches the route, builds the resource:
+the prompt, dataset or use case named in the path with its org and owner from `org_resource`, else the
+active org; asks the authorizer), `api/org_scope.py` (with `enforce`, lists of prompts, review queue,
+playground prompts, datasets, use cases and evaluation runs show only the active org's items, the run
+filter applied before paging; creating a prompt or dataset assigns it to the active org with the creator
+as owner, also in `audit`). The signed-in principal is the recorded user. Audit mode never blocks or
+filters. Still open: SQL-level `org_id` predicates on usage and dashboard queries (AC9), conversation
+ownership (AC10), separation of duties on the version author (AC8). Local profiles stay in `audit` until
+the UI signs in (AC6).
+
 **Sessions:** a server-side `auth_session` row (so sign-out, disabling a user and suspending an org
 take effect at once) with an opaque ID in a cookie marked `HttpOnly`, `Secure` and `SameSite=Lax`.
 Limits: 8 h absolute and 1 h idle (profile settings). The ID rotates at sign-in. Requests that change

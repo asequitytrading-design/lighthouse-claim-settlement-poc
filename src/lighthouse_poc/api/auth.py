@@ -18,18 +18,21 @@ from __future__ import annotations
 
 import logging
 import secrets
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from ..access.errors import AccessError
-from ..access.model import AccessMode
+from ..access.errors import AccessError, NotSignedIn, PermissionDenied
+from ..access.model import AccessMode, Decision, Resource
 from ..access.providers import DevPersonaProvider, IdentityRejected
 from ..access.runtime import AccessRuntime
 from ..access.signin import SessionContext
 from .errors import CATALOG, new_reference
+from .org_scope import locate
+from .permissions import RouteRule, rule_for
 
 SESSION_COOKIE, CSRF_COOKIE, CSRF_HEADER = "lh_session", "lh_csrf", "x-lighthouse-csrf"
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
@@ -72,10 +75,58 @@ def current(request: Request) -> SessionContext | None:
     return getattr(request.state, "access", None)
 
 
+def match_route(app: FastAPI, scope) -> tuple[Any, dict]:
+    """The route a request will reach and its path parameters (None: no route)."""
+    from starlette.routing import Match
+    for route in app.router.routes:
+        found, child = route.matches(scope)
+        if found is Match.FULL:
+            return route, child.get("path_params", {})
+    return None, {}
+
+
+def resource_for(runtime: AccessRuntime, ctx: SessionContext, rule: RouteRule, params: dict) -> Resource:
+    """The prompt, dataset or use case named in the path (its org and owner), else the active org."""
+    store = runtime.store
+    if rule.resource and params.get("name"):
+        org_id, owner = locate(store, rule.resource, str(params["name"]))
+        org = store.get_org(org_id)
+        return Resource(rule.resource, str(params["name"]), org_id=org_id, owner_id=owner,
+                        org_active=org.active if org else True)
+    if ctx.active_org is not None:
+        return Resource.org(ctx.active_org.org_id, ctx.active_org.active)
+    return Resource.platform()
+
+
 def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger) -> None:
     max_age = int((runtime.signin.lifetime.total_seconds()) if runtime.signin else 0)
     on = runtime.mode is not AccessMode.OFF
     enforce = runtime.mode is AccessMode.ENFORCE
+
+    def guard(request: Request) -> None:
+        """Every matched route needs its declared permission (deny by default, ADR-028)."""
+        route, params = match_route(app, request.scope)
+        if route is None:
+            return                                           # no such route: FastAPI answers 404 / 405
+        rule = rule_for(request.method, route.path)
+        ctx = current(request)
+        if rule is None:
+            logger.warning("route_without_permission", extra={"path": route.path, "access_mode": runtime.mode.value})
+            if enforce:
+                raise PermissionDenied(Decision(False, "undeclared", "undeclared_route",
+                                                f"{request.method} {route.path} declares no permission",
+                                                ctx.principal.principal_id if ctx else None, ctx.org_id if ctx else None))
+            return
+        if not rule.signed_in:
+            return
+        if ctx is None:
+            if enforce:
+                raise NotSignedIn("sign in to continue")
+            return                                           # audit: nobody to attribute; nothing recorded
+        if rule.permission is None:
+            return
+        request.state.access_decision = runtime.authorizer.require(
+            ctx.principal, rule.permission, resource_for(runtime, ctx, rule, params))
 
     @app.exception_handler(AccessError)
     async def access_refused(request: Request, exc: AccessError):
@@ -116,6 +167,11 @@ def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger)
                         "message": "This change did not carry the page's security token, so nothing was changed.",
                         "action": "Please reload the page and try again.", "retryable": True,
                         "reference": new_reference()}}, status_code=403)
+        if on:
+            try:
+                await run_in_threadpool(guard, request)
+            except AccessError as exc:
+                return _notice(exc, logger)
         response = await call_next(request)
         if new_token is not None:
             set_session_cookies(response, request, new_token, max_age)
