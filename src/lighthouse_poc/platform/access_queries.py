@@ -1,0 +1,195 @@
+"""SQL of the access-control tables (revision 0010, ADR-028), one method per question or write.
+
+Same contract as :mod:`lighthouse_poc.platform.queries`: ANSI SQL with vendor differences in the
+dialect, every value rendered through ``dialect.literal`` (never formatted in), relations from the
+profile's platform names. The store (``lighthouse_poc.access.store``) is the only caller.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Iterable, Mapping
+
+from .dialect import DatabricksDialect, SqlDialect
+
+ORG_COLUMNS = "org_id, slug, name, status, created_by, created_at"
+PRINCIPAL_COLUMNS = ("principal_id, kind, email, display_name, status, home_org_id, owner_principal_id, "
+                     "created_at, last_sign_in_at")
+BINDING_COLUMNS = ("binding_id, principal_id, role, scope_type, scope_id, source, granted_by, granted_at, "
+                   "expires_at, revoked_at, revoked_by")
+MAPPING_COLUMNS = "mapping_id, issuer, idp_group, org_id, role, created_by, created_at"
+SESSION_COLUMNS = ("session_hash, principal_id, active_org_id, provider, issued_at, last_seen_at, expires_at, "
+                   "revoked_at")
+AUDIT_COLUMNS = ("event_id, occurred_at, actor_principal_id, action, org_id, target_type, target_id, outcome, "
+                 "reason, request_id")
+MAX_PAGE = 500
+
+
+@dataclass
+class AccessQueries:
+    mkt: str                                    # <catalog>.<prefix>ai_marketplace
+    dialect: SqlDialect = field(default_factory=DatabricksDialect)
+
+    # ---------------------------------------------------------------- helpers
+    def _lit(self, value: Any) -> str:
+        return self.dialect.literal(value)
+
+    def _insert(self, table: str, row: Mapping[str, Any]) -> str:
+        return (f"INSERT INTO {self.mkt}.{table} ({', '.join(row)}) "
+                f"VALUES ({', '.join(self._lit(v) for v in row.values())})")
+
+    def _page(self, limit: int, offset: int) -> str:
+        return self.dialect.page(max(1, min(int(limit), MAX_PAGE)), max(0, int(offset)))
+
+    def _in(self, column: str, values: Iterable[str]) -> str:
+        items = sorted({str(v) for v in values})
+        return f"{column} IN ({', '.join(self._lit(v) for v in items)})" if items else "1 = 0"
+
+    # ---------------------------------------------------------- organizations
+    def org(self, org_id: str) -> str:
+        return f"SELECT {ORG_COLUMNS} FROM {self.mkt}.organization WHERE org_id = {self._lit(org_id)}"
+
+    def org_by_slug(self, slug: str) -> str:
+        return f"SELECT {ORG_COLUMNS} FROM {self.mkt}.organization WHERE slug = {self._lit(slug)}"
+
+    def orgs(self, limit: int, offset: int, org_ids: Iterable[str] | None = None) -> str:
+        where = f" WHERE {self._in('org_id', org_ids)}" if org_ids is not None else ""
+        return f"SELECT {ORG_COLUMNS} FROM {self.mkt}.organization{where} ORDER BY name, org_id {self._page(limit, offset)}"
+
+    def org_count(self, org_ids: Iterable[str] | None = None) -> str:
+        where = f" WHERE {self._in('org_id', org_ids)}" if org_ids is not None else ""
+        return f"SELECT count(*) AS n FROM {self.mkt}.organization{where}"
+
+    def insert_org(self, row: Mapping[str, Any]) -> str:
+        return self._insert("organization", row)
+
+    def set_org_status(self, org_id: str, status: str) -> str:
+        return f"UPDATE {self.mkt}.organization SET status = {self._lit(status)} WHERE org_id = {self._lit(org_id)}"
+
+    # ------------------------------------------------------------- principals
+    def principal(self, principal_id: str) -> str:
+        return f"SELECT {PRINCIPAL_COLUMNS} FROM {self.mkt}.principal WHERE principal_id = {self._lit(principal_id)}"
+
+    def principal_by_identity(self, issuer: str, subject: str) -> str:
+        cols = ", ".join(f"p.{c.strip()}" for c in PRINCIPAL_COLUMNS.split(","))
+        return (f"SELECT {cols} FROM {self.mkt}.principal p JOIN {self.mkt}.principal_identity i "
+                f"ON i.principal_id = p.principal_id "
+                f"WHERE i.issuer = {self._lit(issuer)} AND i.subject = {self._lit(subject)}")
+
+    def insert_principal(self, row: Mapping[str, Any]) -> str:
+        return self._insert("principal", row)
+
+    def record_sign_in(self, principal_id: str, email: str | None, display_name: str | None, at: datetime) -> str:
+        return (f"UPDATE {self.mkt}.principal SET email = {self._lit(email)}, display_name = {self._lit(display_name)}, "
+                f"last_sign_in_at = {self._lit(at)} WHERE principal_id = {self._lit(principal_id)}")
+
+    def set_principal_status(self, principal_id: str, status: str) -> str:
+        return (f"UPDATE {self.mkt}.principal SET status = {self._lit(status)} "
+                f"WHERE principal_id = {self._lit(principal_id)}")
+
+    def insert_identity(self, row: Mapping[str, Any]) -> str:
+        return self._insert("principal_identity", row)
+
+    def touch_identity(self, issuer: str, subject: str, at: datetime) -> str:
+        return (f"UPDATE {self.mkt}.principal_identity SET last_seen_at = {self._lit(at)} "
+                f"WHERE issuer = {self._lit(issuer)} AND subject = {self._lit(subject)}")
+
+    # --------------------------------------------------------------- bindings
+    def bindings_for(self, principal_id: str) -> str:
+        """Unrevoked bindings of one principal (expiry is decided by the engine with its clock)."""
+        return (f"SELECT {BINDING_COLUMNS} FROM {self.mkt}.role_binding "
+                f"WHERE principal_id = {self._lit(principal_id)} AND revoked_at IS NULL")
+
+    def bindings_in_scope(self, scope_type: str, scope_id: str | None) -> str:
+        scope = "scope_id IS NULL" if scope_id is None else f"scope_id = {self._lit(scope_id)}"
+        return (f"SELECT {BINDING_COLUMNS} FROM {self.mkt}.role_binding "
+                f"WHERE scope_type = {self._lit(scope_type)} AND {scope} AND revoked_at IS NULL "
+                f"ORDER BY role, principal_id")
+
+    def binding(self, binding_id: str) -> str:
+        return f"SELECT {BINDING_COLUMNS} FROM {self.mkt}.role_binding WHERE binding_id = {self._lit(binding_id)}"
+
+    def insert_binding(self, row: Mapping[str, Any]) -> str:
+        return self._insert("role_binding", row)
+
+    def revoke_binding(self, binding_id: str, by: str, at: datetime) -> str:
+        return (f"UPDATE {self.mkt}.role_binding SET revoked_at = {self._lit(at)}, revoked_by = {self._lit(by)} "
+                f"WHERE binding_id = {self._lit(binding_id)} AND revoked_at IS NULL")
+
+    def members(self, org_id: str, limit: int, offset: int) -> str:
+        """People and services with any role in the org (one row per binding), newest grant first."""
+        cols = ", ".join(f"b.{c.strip()}" for c in BINDING_COLUMNS.split(","))
+        return (f"SELECT {cols}, p.email, p.display_name, p.kind, p.status AS principal_status "
+                f"FROM {self.mkt}.role_binding b JOIN {self.mkt}.principal p ON p.principal_id = b.principal_id "
+                f"WHERE b.scope_type = 'org' AND b.scope_id = {self._lit(org_id)} AND b.revoked_at IS NULL "
+                f"ORDER BY b.granted_at DESC, b.binding_id {self._page(limit, offset)}")
+
+    def member_count(self, org_id: str) -> str:
+        return (f"SELECT count(*) AS n FROM {self.mkt}.role_binding "
+                f"WHERE scope_type = 'org' AND scope_id = {self._lit(org_id)} AND revoked_at IS NULL")
+
+    def member_org_ids(self, principal_id: str) -> str:
+        return (f"SELECT DISTINCT scope_id AS org_id FROM {self.mkt}.role_binding "
+                f"WHERE principal_id = {self._lit(principal_id)} AND scope_type = 'org' AND revoked_at IS NULL")
+
+    # ---------------------------------------------------------- group mapping
+    def mappings_for_groups(self, issuer: str, groups: Iterable[str]) -> str:
+        return (f"SELECT {MAPPING_COLUMNS} FROM {self.mkt}.idp_group_mapping "
+                f"WHERE issuer = {self._lit(issuer)} AND {self._in('idp_group', groups)}")
+
+    def mappings_for_org(self, org_id: str | None) -> str:
+        scope = "org_id IS NULL" if org_id is None else f"org_id = {self._lit(org_id)}"
+        return f"SELECT {MAPPING_COLUMNS} FROM {self.mkt}.idp_group_mapping WHERE {scope} ORDER BY idp_group, role"
+
+    def insert_mapping(self, row: Mapping[str, Any]) -> str:
+        return self._insert("idp_group_mapping", row)
+
+    def delete_mapping(self, mapping_id: str) -> str:
+        return f"DELETE FROM {self.mkt}.idp_group_mapping WHERE mapping_id = {self._lit(mapping_id)}"
+
+    # -------------------------------------------------------- org resources
+    def org_resource(self, resource_type: str, resource_name: str) -> str:
+        return (f"SELECT resource_type, resource_name, org_id, owner_principal_id, created_at "
+                f"FROM {self.mkt}.org_resource WHERE resource_type = {self._lit(resource_type)} "
+                f"AND resource_name = {self._lit(resource_name)}")
+
+    def org_resources(self, resource_type: str, org_ids: Iterable[str]) -> str:
+        return (f"SELECT resource_type, resource_name, org_id, owner_principal_id, created_at "
+                f"FROM {self.mkt}.org_resource WHERE resource_type = {self._lit(resource_type)} "
+                f"AND {self._in('org_id', org_ids)} ORDER BY resource_name")
+
+    def insert_org_resource(self, row: Mapping[str, Any]) -> str:
+        return self._insert("org_resource", row)
+
+    # --------------------------------------------------------------- sessions
+    def session(self, session_hash: str) -> str:
+        return f"SELECT {SESSION_COLUMNS} FROM {self.mkt}.auth_session WHERE session_hash = {self._lit(session_hash)}"
+
+    def insert_session(self, row: Mapping[str, Any]) -> str:
+        return self._insert("auth_session", row)
+
+    def touch_session(self, session_hash: str, at: datetime, active_org_id: str | None = None) -> str:
+        org = f", active_org_id = {self._lit(active_org_id)}" if active_org_id is not None else ""
+        return (f"UPDATE {self.mkt}.auth_session SET last_seen_at = {self._lit(at)}{org} "
+                f"WHERE session_hash = {self._lit(session_hash)} AND revoked_at IS NULL")
+
+    def revoke_session(self, session_hash: str, at: datetime) -> str:
+        return (f"UPDATE {self.mkt}.auth_session SET revoked_at = {self._lit(at)} "
+                f"WHERE session_hash = {self._lit(session_hash)} AND revoked_at IS NULL")
+
+    def revoke_sessions_of(self, principal_id: str, at: datetime) -> str:
+        return (f"UPDATE {self.mkt}.auth_session SET revoked_at = {self._lit(at)} "
+                f"WHERE principal_id = {self._lit(principal_id)} AND revoked_at IS NULL")
+
+    # ------------------------------------------------------------------ audit
+    def insert_audit(self, row: Mapping[str, Any]) -> str:
+        return self._insert("access_audit", row)
+
+    def audit(self, limit: int, offset: int, org_ids: Iterable[str] | None = None) -> str:
+        where = f" WHERE {self._in('org_id', org_ids)}" if org_ids is not None else ""
+        return (f"SELECT {AUDIT_COLUMNS} FROM {self.mkt}.access_audit{where} "
+                f"ORDER BY occurred_at DESC, event_id {self._page(limit, offset)}")
+
+    def audit_count(self, org_ids: Iterable[str] | None = None) -> str:
+        where = f" WHERE {self._in('org_id', org_ids)}" if org_ids is not None else ""
+        return f"SELECT count(*) AS n FROM {self.mkt}.access_audit{where}"

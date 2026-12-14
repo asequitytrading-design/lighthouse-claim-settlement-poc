@@ -36,7 +36,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-10 | Fix `dev` tests broken by #38: access check `CHECKS`/`run_only` restored (notebook 07 uses them), features ship every tab on (as documented), `app.yaml` regenerated (`LIGHTHOUSE_FEATURES`), docker-environment test sets its own host | Lead | done #41 | – | 2026-12-14 | Unplanned fix, asked by the Lead; claimed in this pull request |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
-| AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | claimed | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
+| AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
 | AC3 | Sign-in: providers return a principal (dev, databricks_apps, oidc_header with JWT check), sign-in service, sessions, `/api/me` | TL | open | – | 2026-12-14 | Coupling map 1.8.0; after AC1, AC2 |
 | AC4 | Keycloak in the local stack + native OIDC provider (code + PKCE), `local-oidc` profile | TL | open | – | 2026-12-14 | After AC3 |
 | AC5 | Enforcement: permission on every route, org filter on every query, coverage + cross-org isolation tests | SDE3 | open | – | 2026-12-14 | After AC2, AC3 |
@@ -249,6 +249,14 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-14 (AC2 in review #43, Lead)
+
+- AC2: Alembic `0010_access_control` (8 tables; `org_id` on 8 tables; AgenticPlatform org and
+  backfill; prompts/datasets as org resources), `platform/access_queries.py`, `access/store.py`
+  (BindingSource + AuditSink), `access/admin.py` (grant/revoke/disable/orgs through the fixed rules,
+  first-superadmin bootstrap), seed pack (orgs, group mappings, resources; never people), coupling
+  map 1.7.0. Local Postgres at head 0010 (tests); Databricks not migrated (AC12).
 
 ### 2026-12-14 (AC1 merged; AC2 claimed, Lead)
 

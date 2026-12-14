@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.6.0 · 2026-12-08 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.7.0 · 2026-12-14 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -69,6 +69,8 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `platform/dataset_versions.py` | P (+O) | `SqlSnapshotStore` portable; `DeltaTimeTravel` Databricks-only, optional | 5 | snapshots written best effort (SKIPPED until 0008) |
 | `platform/usage_source.py` | P (+A) | `DatabricksSystemTableUsage` wraps `gateway_usage.py` | 3 | `none` reports SKIPPED |
 | `agents/tools/providers.py` | P (+A) | `DatabricksManagedMcp` builds Databricks MCP paths | 8 | `mcp_servers` takes any MCP URL |
+| `access/` (`model`, `catalog`, `policy`, `authorizer`, `store`, `admin`) | P | – (roles from config, decisions in code; rows through `platform/access_queries.py`) | 4, 12 | Access control (ADR-028): organizations, roles, bindings, sessions, audit; `PolicyEngine` port (OPA or Cedar can replace the RBAC engine) |
+| `platform/access_queries.py` | P | – (ANSI SQL through the dialect) | 4 | Named queries of the access-control tables (Alembic 0010) |
 | `api/identity.py` | P (+A) | `DatabricksAppsIdentity` reads the Apps forwarded headers | 12 | `oidc_header` for a proxy, `none` locally |
 | `api/errors.py` | P (+A) | recognises vendor error text (Databricks daily limit, `TABLE_OR_VIEW_NOT_FOUND`, warehouse state, Lakebase/psycopg) to word user notices; no vendor calls | – | a new vendor adds its error patterns as rules (ADR-023) |
 | `platform/model_catalog.py`, `platform/pricing.py`, `platform/app_config.py` (writers) | P | Databricks: MERGE as before; other dialects: ANSI `UPDATE ... FROM` / `NOT EXISTS`, delete + MERGE, `INSERT ... ON CONFLICT` | 4 | Postgres 16 MERGE has no `WHEN NOT MATCHED BY SOURCE` |
@@ -239,3 +241,4 @@ data-classification and retention checks before anything is copied.
 | 1.5.0 | 2026-12-01 | Agent Registry (ADR-026, Alembic 0009): `platform/agent_registry.py`, named queries `agents`/`agent_versions`/`agent_tools` (port 4), `chat_session.agent_id` in both session stores (port 11); no new vendor construct |
 | 1.4.0 | 2026-12-01 | Setup doctor (Track C): `platform/doctor/probe.py` (`WorkspaceProbe`, Databricks SDK, read-only), per-workspace values in `config/workspace.yaml` (ADR-025); access check asks for grants on an existing catalog |
 | 1.6.0 | 2026-12-08 | Databricks App without Docker/Kong/gateway (ADR-027): `gateway.kind: databricks_serving` + profile `databricks-serving` (port 1), `usage_source: none` there (port 3), `workspace_host()` replaces the `/ai-gateway` split, doctor `serving_endpoints` probe, Lakebase status (`sessions/status.py`), feature switches (`features.py`); the Unity Gateway usage-sync job moved to `resources/optional/` |
+| 1.7.0 | 2026-12-14 | Access control data model (ADR-028, Alembic 0010, item AC2): tables `organization`, `principal`, `principal_identity`, `role_binding`, `idp_group_mapping`, `org_resource`, `auth_session`, `access_audit` and `org_id` columns, written in the Databricks SQL subset and translated for Postgres (Aurora in the target); `platform/access_queries.py` (port 4) and `access/store.py`; no vendor-only capability (bindings, sessions and audit in our own tables) |

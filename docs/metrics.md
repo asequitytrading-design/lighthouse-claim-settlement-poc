@@ -148,5 +148,7 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Role matrix agreement | Cells of the spec's role matrix that the shipped role catalog decides as specified | percent | `tests/test_access_core.py::test_role_matrix` (CI) | 100% | Product owner |
 | Access would-deny rate | Checks denied in `access.mode: audit` divided by all checks, before switching to `enforce` | percent | `access_decision` log lines (`access_outcome=would_deny`) | explained, then 0 for demo flows | Engineer |
 | Self-approvals refused | Approve or publish attempts refused by separation of duties | count | `access_decision` log lines (`access_rule=separation_of_duties`) | tracked; self-approvals recorded = 0 | Product owner |
+| Rows without an organization | Rows of the org-scoped tables (use_case, agent, agent_version, release_decision, eval_dataset_change, eval_run, model_invocation, gateway_usage) with `org_id` NULL after revision 0010 | count | `SELECT count(*) ... WHERE org_id IS NULL` per table (`tests/test_postgres_platform.py` proves the backfill) | 0 after the migration; NULL only for rows written before AC5 | Engineer |
+| Access audit write failures | Audit rows that could not be written | count | `access_audit_write_failed` log lines (`lighthouse_poc.access.store`) | 0 | Platform owner |
 
 For each module, feature or bug fix, record KPI change, baseline, target and measurement source in its PR/commit notes. Avoid logging raw narratives, diagnoses, death details, personal identifiers or secrets.

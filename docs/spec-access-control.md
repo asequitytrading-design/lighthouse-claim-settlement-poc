@@ -152,23 +152,27 @@ Databricks test run):
 | `idp_group_mapping` | `mapping_id` PK, `issuer`, `idp_group`, `org_id` (NULL = platform scope), `role`, `created_by`, `created_at` |
 | `org_resource` | (`resource_type`, `resource_name`) PK, `org_id`, `owner_principal_id`, `created_at`: assigns resources that live outside our tables (MLflow prompts, UC datasets, scorers) to orgs |
 | `auth_session` | `session_hash` PK, `principal_id`, `active_org_id`, `provider`, `issued_at`, `last_seen_at`, `expires_at`, `revoked_at` |
-| `access_audit` | `event_id` PK, `at`, `actor_principal_id`, `action`, `org_id`, `target_type`, `target_id`, `outcome` (`allow`/`deny`), `reason`, `request_id` |
+| `access_audit` | `event_id` PK, `occurred_at`, `actor_principal_id`, `action`, `org_id`, `target_type`, `target_id`, `outcome` (`allow`/`deny`/`would_deny`), `reason`, `request_id` |
 
-New `org_id` column (and `owner_principal_id` where the record has an owner) on `use_case`,
-`agent`, `agent_version`, `eval_run`, `release_decision`, `eval_dataset_change`,
-`eval_dataset_snapshot`, `model_invocation`, `gateway_usage` and `app_config` (NULL = platform
-default). Conversations in the session store get `org_id` and `principal_id`.
+New `org_id` column on `use_case`, `agent`, `agent_version`, `release_decision`,
+`eval_dataset_change`, `eval_run`, `model_invocation` and `gateway_usage` (as built in AC2; NULL =
+AgenticPlatform for rows written before AC5 stamps the active org). Also `owner_principal_id` on
+`use_case` and `agent`, `author_principal_id` and `reviewer_principal_id` on `release_decision`,
+`started_by` on `eval_run` and `principal_id` on `model_invocation`. Snapshots and case results follow
+their change or run. Per-org `app_config` overrides are a later item (its key is app + setting).
+Conversations in the session store get `org_id` and `principal_id` in AC10.
 
 **Data migration in the same revision:** create org **AgenticPlatform** (`agenticplatform`). Every
 existing row and every existing prompt or dataset (as `org_resource` rows) goes to it. The current `recorded_by` values stay as text.
 Bootstrap superadmins come from `config/workspace.yaml` → `access.bootstrap_superadmins` (issuer +
 subject or e-mail, placeholders in the repository) at first sign-in, with `source=bootstrap`.
 
-**Seed pack:** new `SeedTable` entries for `organization`, `role_binding`, `idp_group_mapping` and
-`org_resource` (demo state: two orgs, synthetic personas). `principal` e-mail and names go into
-`PERSON_FIELDS`, so the hand-over zip replaces them with `lighthouse-seed`. `auth_session` and
-`access_audit` are not seeded. `scripts/build_handover.py` gets a scan case for IdP issuer hosts and
-subjects.
+**Seed pack (as built in AC2):** `SeedTable` entries for `organization`, `idp_group_mapping` and
+`org_resource`. People are **never seeded** (`principal`, `principal_identity`, `role_binding`),
+nor are `auth_session` and `access_audit`: demo personas come from the dev login (AC3) and the
+Keycloak realm (AC4). `issuer` and the principal-id columns are in `PERSON_FIELDS` (an Entra issuer
+carries the tenant ID), so the hand-over zip replaces them. Rows from a pack exported before 0010 are
+imported into AgenticPlatform.
 
 ## Architecture (where the code goes)
 

@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0009_agent_registry"]
+    assert migrator.current() == ["0010_access_control"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -242,3 +242,133 @@ def test_seed_pack_import_on_postgres(pg):
     assert decision == {"reviewer": "lighthouse-seed", "eval_run_id": mlflow.created_runs[0][1]}
     second = importer.run(pack, include_usage=True)
     assert all("0 new" in detail for step, _, detail in second.rows if step.startswith("table"))
+
+
+# ------------------------------------------------------------------ access control (0010, AC2)
+def _access(pg, clock=None):
+    from sqlalchemy import text
+
+    from lighthouse_poc.access.store import AccessStore
+    from lighthouse_poc.platform.access_queries import AccessQueries
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    engine, names, _ = pg
+
+    def execute(sql):
+        with engine.begin() as c:
+            c.execute(text(sql))
+    kwargs = {"clock": clock} if clock else {}
+    return AccessStore(lambda sql: _rows(engine, sql), execute,
+                       AccessQueries(mkt=f"{names.catalog}.{names.marketplace}", dialect=PostgresDialect()),
+                       LOG, **kwargs)
+
+
+def test_access_revision_backfills_existing_rows_into_agenticplatform(pg):
+    """Rows written before 0010 join AgenticPlatform; their prompts and datasets become its resources."""
+    engine, names, migrator = pg
+    mkt = f"{names.catalog}.{names.marketplace}"
+    migrator.downgrade("0009_agent_registry")
+    from sqlalchemy import text
+    with engine.begin() as c:
+        c.execute(text(f"INSERT INTO {mkt}.use_case (use_case_id, name, status, created_at, updated_at) "
+                       "VALUES ('uc_backfill', 'Backfill', 'active', now(), now())"))
+        c.execute(text(f"INSERT INTO {mkt}.release_decision (decision_id, use_case_id, prompt_name, prompt_version, "
+                       "decision, reviewer, decided_at) VALUES ('d_backfill', 'uc_backfill', 'cat.sch.p_backfill', '1', "
+                       "'approved', 'r', now())"))
+    migrator.upgrade("head")
+    migrator.upgrade("head")                                    # re-runnable: nothing doubles
+    assert _rows(engine, f"SELECT org_id FROM {mkt}.use_case WHERE use_case_id = 'uc_backfill'") == [
+        {"org_id": "agenticplatform"}]
+    assert _rows(engine, f"SELECT org_id FROM {mkt}.agent WHERE agent_id = 'claims_copilot'") == [
+        {"org_id": "agenticplatform"}]
+    assert _rows(engine, f"SELECT name, status FROM {mkt}.organization") == [{"name": "AgenticPlatform", "status": "active"}]
+    assert _rows(engine, f"SELECT org_id FROM {mkt}.org_resource WHERE resource_type = 'prompt' "
+                         "AND resource_name = 'cat.sch.p_backfill'") == [{"org_id": "agenticplatform"}]
+
+
+def test_access_store_round_trip(pg):
+    from datetime import timedelta
+
+    from lighthouse_poc.access import DEFAULT_ORG_ID, Scope
+    from lighthouse_poc.access.store import DuplicateOrg
+    store = _access(pg)
+    org = store.create_org("group-benefits", "Group Benefits", "tester")
+    with pytest.raises(DuplicateOrg):
+        store.create_org("group-benefits", "Again", "tester")
+    orgs, total = store.list_orgs(limit=10)
+    assert total == 2 and {o.org_id for o in orgs} == {DEFAULT_ORG_ID, "group-benefits"}
+
+    alice = store.create_principal(email="alice@example.test", display_name="Alice O'Neil")
+    store.link_identity("http://localhost:8180/realms/lighthouse", "sub-alice", alice.principal_id, "oidc")
+    found = store.find_by_identity("http://localhost:8180/realms/lighthouse", "sub-alice")
+    assert found.principal_id == alice.principal_id and found.display_name == "Alice O'Neil"
+    store.record_sign_in(found, "http://localhost:8180/realms/lighthouse", "sub-alice")
+
+    b = store.add_binding(alice.principal_id, "developer", Scope.org(org.org_id), "tester")
+    assert [x.role for x in store.bindings_for(alice.principal_id)] == ["developer"]
+    assert store.org_ids_of(alice.principal_id) == ["group-benefits"]
+    members, n = store.members("group-benefits")
+    assert n == 1 and members[0]["email"] == "alice@example.test"
+    store.revoke_binding(b.binding_id, "tester")
+    assert store.bindings_for(alice.principal_id) == []
+
+    m = store.add_mapping("http://localhost:8180/realms/lighthouse", "gb-reviewers", org.org_id, "reviewer", "tester")
+    assert [x.role for x in store.mappings_for_groups("http://localhost:8180/realms/lighthouse",
+                                                      ["gb-reviewers", "other"])] == ["reviewer"]
+    store.remove_mapping(m.mapping_id)
+    assert store.mappings_for_org(org.org_id) == []
+
+    store.assign_resource("prompt", "cat.sch.gb_prompt", org.org_id, alice.principal_id)
+    assert store.resource_org("prompt", "cat.sch.gb_prompt") == ("group-benefits", alice.principal_id)
+    assert store.resource_org("prompt", "never.assigned.prompt") == (DEFAULT_ORG_ID, None)
+
+    expires = store.clock() + timedelta(hours=8)
+    store.create_session("h" * 64, alice.principal_id, org.org_id, "oidc", expires)
+    session = store.get_session("h" * 64)
+    assert session.valid(store.clock()) and session.active_org_id == "group-benefits"
+    store.set_principal_active(alice.principal_id, False)           # disabling ends the session
+    assert not store.get_session("h" * 64).valid(store.clock())
+    assert not store.get_principal(alice.principal_id).active
+
+    store.record_event("sign_in", alice.principal_id, org.org_id, "session", None, "allow")
+    rows, count = store.audit(limit=10, org_ids=["group-benefits"])
+    assert count == 1 and rows[0]["action"] == "sign_in" and "alice@" not in str(rows[0])
+
+
+def test_access_admin_rules_on_stored_bindings(pg):
+    from lighthouse_poc.access import (Authorizer, BindingChangeRefused, PermissionDenied, Resource,
+                                       RoleCatalog, Scope, SeparationOfDutiesViolation)
+    from lighthouse_poc.access.admin import AccessAdmin
+    store = _access(pg)
+    auth = Authorizer(RoleCatalog.load(), store, mode="enforce", audit=store, logger=LOG)
+    admin = AccessAdmin(store, auth)
+    root = store.create_principal(display_name="Root")
+    assert admin.bootstrap_superadmin(root.principal_id) is not None
+    assert admin.bootstrap_superadmin(store.create_principal().principal_id) is None   # only the first
+
+    org = admin.create_org(root, "dental", "Dental")
+    lead = store.create_principal(display_name="Dental lead")
+    dev = store.create_principal(display_name="Dental developer")
+    lead_binding = admin.grant(root, lead.principal_id, "org_admin", Scope.org(org.org_id))
+    admin.grant(lead, dev.principal_id, "developer", Scope.org(org.org_id))
+    with pytest.raises(BindingChangeRefused, match="last_admin"):
+        admin.revoke(root, lead_binding.binding_id)
+    with pytest.raises(BindingChangeRefused, match="last_admin"):
+        admin.set_principal_active(root, lead.principal_id, False)
+    with pytest.raises(BindingChangeRefused, match="not_grantable"):
+        admin.grant(dev, store.create_principal().principal_id, "viewer", Scope.org(org.org_id))
+    with pytest.raises(PermissionDenied):
+        admin.create_org(lead, "not-mine", "Not mine")
+
+    version = Resource("prompt_version", "dental_prompt/2", org_id=org.org_id, author_ids=frozenset({lead.principal_id}))
+    with pytest.raises(SeparationOfDutiesViolation):
+        auth.require(lead, "prompt.version.approve", version)
+    assert auth.require(lead, "prompt.version.approve",
+                        Resource("prompt_version", "dental_prompt/3", org_id=org.org_id,
+                                 author_ids=frozenset({dev.principal_id})))
+    admin.set_org_status(root, org.org_id, "suspended")
+    with pytest.raises(PermissionDenied):
+        auth.require(dev, "registry.view", store.require_org(org.org_id).as_resource())
+    rows, _ = store.audit(limit=100, org_ids=[org.org_id])
+    outcomes = {(r["action"], r["outcome"]) for r in rows}
+    assert ("grant", "allow") in outcomes and ("revoke", "deny") in outcomes
+    assert ("prompt.version.approve", "deny") in outcomes and ("org.manage", "allow") in outcomes
