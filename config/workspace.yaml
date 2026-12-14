@@ -11,7 +11,7 @@
 host: <workspace-host>
 app_name: lighthouse-demo-dev
 lakebase:
-  project: lakehousepoc
+  project: <lakebase-project>
   branch: production
   database: lakehouse_poc_db
 experiment: /Workspace/Shared/poc_app_demo/lighthouse-claim-settlement-poc-dev

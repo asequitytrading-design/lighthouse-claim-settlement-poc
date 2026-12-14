@@ -21,7 +21,8 @@ yourself, show me the output, and stop and report at the first failure instead o
   `# GENERATED`. All per-environment values live in `config/environments/dev.yaml`; the generated files
   (`config/workspace.yaml`, `.databricks/bundle/dev/variable-overrides.json`, `resources/generated/lakebase.yml`,
   the settings block of `notebooks/08_client_setup_standalone.py`) are produced from it by
-  `scripts/lh_env.py`. If a value is wrong, fix `dev.yaml`, never the generated file.
+  `scripts/lh_env.py`, with the catalog, warehouse ID and Lakebase project from `config/environments/dev.local.yaml`
+  (on the VM it comes with the release zip). If a value is wrong, fix `dev.yaml` or `dev.local.yaml`, never the generated file.
 - Never print or store a token or secret. Use the CLI profile for authentication.
 - No Docker, no Kong, no gateway here. The app calls Databricks serving endpoints directly.
 - Do not run `databricks bundle destroy`, delete the app, or drop schemas or tables.
