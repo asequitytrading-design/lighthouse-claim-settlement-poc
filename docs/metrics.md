@@ -145,5 +145,8 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Direct model call success | Share of model calls through `databricks_serving` that end `ok` | percent | `model_invocation.status` | >= 99% | Engineer |
 | Lakebase connected | `/api/health.lakebase.connected` is true on the demo app | boolean | `GET /api/health`, Observability → Lakebase | true before every demo | Engineer |
 | Config fields unresolved before deploy | MISSING findings of the doctor for fields in `docs/required-config.md` | count | doctor report | 0 | Engineer |
+| Role matrix agreement | Cells of the spec's role matrix that the shipped role catalog decides as specified | percent | `tests/test_access_core.py::test_role_matrix` (CI) | 100% | Product owner |
+| Access would-deny rate | Checks denied in `access.mode: audit` divided by all checks, before switching to `enforce` | percent | `access_decision` log lines (`access_outcome=would_deny`) | explained, then 0 for demo flows | Engineer |
+| Self-approvals refused | Approve or publish attempts refused by separation of duties | count | `access_decision` log lines (`access_rule=separation_of_duties`) | tracked; self-approvals recorded = 0 | Product owner |
 
 For each module, feature or bug fix, record KPI change, baseline, target and measurement source in its PR/commit notes. Avoid logging raw narratives, diagnoses, death details, personal identifiers or secrets.

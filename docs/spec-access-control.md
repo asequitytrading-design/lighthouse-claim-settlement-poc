@@ -3,8 +3,8 @@
 **Status:** proposed 2026-12-14 (product lead: the Lead). Replaces roadmap item **R4** and widens it:
 R4 assumed a single organization; this spec adds organizations, superadmins and a sign-in flow that
 works with any OIDC provider (SSO). Items, owners and order are under *Work items and owners*, and
-their rows are on the Work board in `docs/ledger.md`. Shared numbers claimed here: **ADR-027** (AC1),
-**Alembic revision 0010** (AC2), **coupling map 1.5.0** (AC2) and **1.6.0** (AC3).
+their rows are on the Work board in `docs/ledger.md`. Shared numbers claimed here: **ADR-028** (AC1; #38 merged ADR-027 first),
+**Alembic revision 0010** (AC2), **coupling map 1.7.0** (AC2) and **1.8.0** (AC3).
 
 **Target deployment (Lead, 2026-12-14):** the **AWS + Databricks + Kong** architecture
 (`docs/architecture/lighthouse-architecture-aws-databricks-kong.html`). The platform UI and API run
@@ -29,7 +29,7 @@ do* or *for which unit*. Anyone who can reach the app can approve, publish or ed
 | # | Decision | Chosen | Not chosen, and why |
 |---|---|---|---|
 | AC-D1 | Tenancy | **One deployment = one enterprise with many organizations** (business units). Superadmins are the platform team. | A multi-company SaaS tier (tenant above org) adds a level that no client needs today. Keep `organization` free of enterprise-wide assumptions so a tenant level can be added later. |
-| AC-D2 | Isolation between orgs | **Row level:** every org-owned record carries `org_id`; every named query filters by the caller's orgs. | Schemas or catalogs per org (physical separation, UC grants per org) are recorded in ADR-027 as the enterprise option. They are heavier to set up per org and not needed for the POC. |
+| AC-D2 | Isolation between orgs | **Row level:** every org-owned record carries `org_id`; every named query filters by the caller's orgs. | Schemas or catalogs per org (physical separation, UC grants per org) are recorded in ADR-028 as the enterprise option. They are heavier to set up per org and not needed for the POC. |
 | AC-D3 | Superadmin powers | **Manage only, audited:** organizations, members, role bindings, group mappings and platform settings in every org. **No approvals**: approving or publishing needs the org's **reviewer or org admin** role, and separation of duties applies to everyone. | Full "god mode" would break the governance story: an approval must be traceable to an accountable person in the org. |
 | AC-D3a | Who approves within an org | **Org admins and reviewers** may approve, reject and publish within their own org (Lead, 2026-12-14), never their own work. | Reviewers only would leave small orgs without an approver when the admin is the only senior person. |
 | AC-D9 | Default organization | **AgenticPlatform** (`org_id`/`slug` `agenticplatform`): revision 0010 maps everything that exists today to it (use cases, agents, prompts, datasets, runs, decisions, usage). | A neutral `default` name would read as a placeholder in the UI. |
@@ -236,7 +236,7 @@ Owners are roles. Sizes: S ≤ 1 day, M 2-3 days, L 4-5 days.
 | **Phase 0** |||||
 | AC0 | This spec and the Work board rows | Lead | S | – | merged into `dev` |
 | **Phase 1: foundation** |||||
-| AC1 | `access/` core: model, `RoleCatalog` + `config/access/roles.yaml`, `PolicyEngine` port + RBAC engine (rules 1-7), `Authorizer` with `access.mode`; ADR-027 | Lead | M | AC0 | table-driven tests cover every cell of the role matrix and every rule; no I/O in the engine |
+| AC1 | `access/` core: model, `RoleCatalog` + `config/access/roles.yaml`, `PolicyEngine` port + RBAC engine (rules 1-7), `Authorizer` with `access.mode`; ADR-028 | Lead | M | AC0 | table-driven tests cover every cell of the role matrix and every rule; no I/O in the engine |
 | AC2 | Revision 0010 (tables, `org_id` columns, data migration into the AgenticPlatform org), named queries + dialect, `AccessStore`, seed pack entries + `PERSON_FIELDS`, notebook 02 row, runbook upgrade steps, coupling map 1.5.0 | SDE3 | L | AC1 (interfaces) | offline-SQL test; `tests/test_postgres_platform.py` green at 0010; seed export/import round-trips; zip scan passes |
 | AC3 | Sign-in: providers return `Principal` (`dev`, `oidc_header` with ALB JWT verification, `databricks_apps` for the test run), `SignInService` (JIT, group sync, sessions, CSRF), `/auth/*`, `/api/me`, notices; coupling map 1.6.0 | TL | L | AC1, AC2 | a persona signs in locally; a spoofed header is refused when the JWT is missing or invalid; disabling a user ends their session |
 | AC4 | Keycloak in `docker-compose.yml` (realm export: AgenticPlatform + one more org, synthetic personas, groups), native `oidc` provider (code + PKCE, JWKS; the primary provider on AWS), `local-oidc` profile | TL | M | AC3 | sign-in through Keycloak; groups become org roles; an e2e test runs under a `keycloak` marker |
