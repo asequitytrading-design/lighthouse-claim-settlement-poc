@@ -8,7 +8,8 @@
 # role's scope. Platform-scope roles hold their permissions in every organization.
 #
 # Not configurable (enforced in code, lighthouse_poc/access/policy.py): deny by default; the author
-# of a version never approves or publishes it; platform-scope roles never approve or publish; an org
+# of a version approves or publishes it only where the organization allows self-approval
+# (organization.self_approval, ADR-029); platform-scope roles never approve or publish; an org
 # keeps one org admin and the platform one superadmin; nobody changes their own bindings.
 
 permissions:
@@ -66,7 +67,7 @@ roles:
                   eval.view, agent.view, dashboard.view, trace.view]
   org_admin:
     scope: org
-    description: Runs one organization; builds, runs and approves within it (never their own work).
+    description: Runs one organization; builds, runs and approves within it; sets whether authors may approve their own work.
     permissions: [org.view, org.member.manage, org.settings.manage, access.audit.view,
                   error.details.view, doctor.run,
                   usecase.create, usecase.edit, prompt.create, prompt.edit, dataset.create,
@@ -78,21 +79,22 @@ roles:
                   dashboard.view, trace.view]
   developer:
     scope: org
-    description: Builds use cases, prompts, datasets, scorers and agents (own or shared with them).
+    description: Builds use cases, prompts, datasets, scorers and agents (own or shared with them); approves and publishes versions in the org (own work only where the org allows self-approval).
     permissions: [org.view, usecase.create, usecase.edit:own, prompt.create, prompt.edit:own,
                   dataset.create, dataset.record.edit:own, scorer.edit:own, agent.create,
                   agent.edit:own, eval.run, playground.run, agent.invoke, prompt.version.review,
+                  prompt.version.approve, prompt.version.reject, prompt.version.publish,
                   registry.view, usecase.view, dataset.view, eval.view, agent.view,
                   dashboard.view, trace.view]
   reviewer:
     scope: org
-    description: Reviews evidence and approves, rejects or publishes versions (never their own work).
+    description: Reviews evidence and approves, rejects or publishes versions, without building (for subject-matter and compliance reviewers).
     permissions: [org.view, eval.run, playground.run, agent.invoke,
                   prompt.version.approve, prompt.version.reject, prompt.version.publish,
                   registry.view, usecase.view, dataset.view, eval.view, agent.view,
                   dashboard.view, trace.view]
   viewer:
     scope: org
-    description: Reads runs, dashboards and the registry.
+    description: Read-only. Reads runs, dashboards and the registry; changes and runs nothing.
     permissions: [org.view, registry.view, usecase.view, dataset.view, eval.view, agent.view,
                   dashboard.view, trace.view]

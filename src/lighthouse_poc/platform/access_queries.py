@@ -12,7 +12,7 @@ from typing import Any, Iterable, Mapping
 
 from .dialect import DatabricksDialect, SqlDialect
 
-ORG_COLUMNS = "org_id, slug, name, status, created_by, created_at"
+ORG_COLUMNS = "org_id, slug, name, status, self_approval, created_by, created_at"
 PRINCIPAL_COLUMNS = ("principal_id, kind, email, display_name, status, home_org_id, owner_principal_id, "
                      "created_at, last_sign_in_at")
 BINDING_COLUMNS = ("binding_id, principal_id, role, scope_type, scope_id, source, granted_by, granted_at, "
@@ -65,6 +65,10 @@ class AccessQueries:
 
     def set_org_status(self, org_id: str, status: str) -> str:
         return f"UPDATE {self.mkt}.organization SET status = {self._lit(status)} WHERE org_id = {self._lit(org_id)}"
+
+    def set_org_self_approval(self, org_id: str, value: str) -> str:
+        return (f"UPDATE {self.mkt}.organization SET self_approval = {self._lit(value)} "
+                f"WHERE org_id = {self._lit(org_id)}")
 
     # ------------------------------------------------------------- principals
     def principal(self, principal_id: str) -> str:

@@ -852,3 +852,35 @@ ECS/EKS, platform data in Aurora). Plan: `docs/spec-access-control.md` (items AC
 **Consequences.** The role matrix is a table-driven test (`tests/test_access_core.py`) that must
 agree with the spec. Logs carry principal and org IDs, never e-mail addresses or tokens. Until AC2,
 bindings are in memory and access stays `off` in every shipped profile.
+
+## ADR-029: Developers approve; self-approval is an organization setting (2026-12-14)
+
+**Context.** ADR-028 made separation of duties a fixed rule: the author of a prompt version never
+approves or publishes it, and only reviewers and org admins approve. After checking the access-control
+package locally, the Lead found this slows experiments and application development: on most use
+cases the developer is the only person working on the prompt, and a second approver is not available
+at every step. Production work, and some clients, still need two people.
+
+**Decision.** (spec `docs/spec-access-control.md`, AC-D11, item AC13)
+1. **Developers approve, reject and publish** in their organization (`config/access/roles.yaml`). The
+   reviewer role stays for people who review without building (claims subject-matter experts,
+   compliance). Developers are not given the reviewer role in code: roles stay in configuration
+   (AC-D5).
+2. **Self-approval is an organization setting**, `organization.self_approval` (`allowed` | `blocked`,
+   revision 0011; existing organizations and new ones start `allowed`). Org admins and superadmins
+   change it on *Access & roles → Settings*; the change is audited (`org.settings.manage`).
+3. With `allowed` the author may approve and publish; the decision is **recorded as self-approved**
+   (`self_approved` on the approval record, version tag `lighthouse_approval_self_approved`, author =
+   reviewer on `release_decision`) and marked on Review & Publish. With `blocked`, ADR-028 rule 2
+   applies unchanged (refused in the API and the CLI, `separation_of_duties` notice).
+4. The **evidence gate is unchanged** either way: an approval is bound to a finished evaluation run
+   that passes every check (ADR-009). Platform roles still never approve (ADR-028).
+5. People who may approve see **"Waiting for your review"** first on Home and a count on Review &
+   Publish; the review queue marks per item whether the signed-in person may decide it (`can_decide`)
+   and whether it is theirs (`yours`). The viewer role stays read-only.
+
+**Consequences.** The engine reads the setting from the resource (`Resource.self_approval`), so it
+stays pure. The KPI "self-approvals recorded" is reported for allowed organizations and must stay 0
+in blocked ones. Organizations doing production work should switch to `blocked`; the runbook says so.
+Replaces rule 2 of ADR-028 as "fixed".
+

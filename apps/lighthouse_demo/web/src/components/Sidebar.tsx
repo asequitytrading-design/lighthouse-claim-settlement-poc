@@ -1,6 +1,7 @@
 import { useAccess, UserMenu } from "./Access";
 import { BarChart3, BookMarked, Bot, Building2, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, PanelLeftClose, PanelLeftOpen, ShieldCheck, Settings, Sparkles, Stethoscope, Sun, SquareTerminal, Wand2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { api, forMe } from "../api";
 
 // Left panel (docs/spec-workspace-v2.md, Track A): Workspace / Build / Operate, a footer with the
 // Admin group (Access & roles, Environments, Developer guide, Doctor). "soon" pages are roadmap
@@ -61,6 +62,21 @@ type Props = {
   collapsed: boolean; onCollapse: () => void; runningEvals: number;
 };
 
+// Versions the signed-in person may approve or publish (AC13); reloaded when the page changes.
+function useToDecide(view: View): number {
+  const { me, can } = useAccess();
+  const decides = !!me?.signed_in && (can("prompt.version.approve") || can("prompt.version.publish"));
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!decides) { setN(0); return; }
+    let live = true;
+    api.reviewQueue().then((q) => { if (live) setN(forMe(q.pending).length + forMe(q.approved).length); })
+                     .catch(() => { if (live) setN(0); });
+    return () => { live = false; };
+  }, [decides, view, me?.active_org?.org_id]);
+  return n;
+}
+
 function loadAdminOpen(): boolean {
   try { return localStorage.getItem("lh-admin-open") === "1"; } catch { return false; }
 }
@@ -79,6 +95,8 @@ export default function Sidebar(p: Props) {
   const toggleAdmin = () => setAdminOpen((o) => { try { localStorage.setItem("lh-admin-open", o ? "0" : "1"); } catch { /* ignore */ } return !o; });
   const open = (id: View) => p.onView(id);
   const running = (id: View) => id === "evals" && p.runningEvals > 0;
+  const toDecide = useToDecide(p.view);                                   // AC13: versions waiting for this person
+  const count = (id: View) => (id === "review" ? toDecide : 0);
   const active = (id: View) => p.view === id || (id === "usecases" && p.view === "studio");   // the studio is an action on Use cases
 
   if (p.collapsed) {
@@ -87,6 +105,7 @@ export default function Sidebar(p: Props) {
               className={`relative h-9 w-9 grid place-items-center rounded-lg transition ${active(id) ? "bg-sunken text-ink" : "text-muted hover:bg-sunken hover:text-ink"}`}>
         <Icon size={17} />
         {running(id) && <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-accent animate-pulse" />}
+        {count(id) > 0 && <span className="absolute top-0.5 right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-warn text-[9px] leading-[14px] text-white text-center">{count(id)}</span>}
         {soon && <span className="absolute bottom-1 right-1 h-1.5 w-1.5 rounded-full bg-warn" />}
       </button>
     );
@@ -117,6 +136,7 @@ export default function Sidebar(p: Props) {
               active(id) ? "bg-sunken font-medium text-ink" : "text-muted hover:bg-sunken hover:text-ink"}`}>
       <Icon size={16} className="shrink-0" /> <span className="truncate">{label}</span>
       {running(id) && <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-accent whitespace-nowrap"><Loader2 size={11} className="animate-spin" />{p.runningEvals} running</span>}
+      {count(id) > 0 && <span className="ml-auto text-[11px] leading-none px-1.5 py-1 rounded-full bg-warn/15 text-warn whitespace-nowrap" title="Waiting for your decision">{count(id)}</span>}
       {soon && <span className="ml-auto text-[10px] leading-none px-1.5 py-1 rounded bg-warn/15 text-warn">soon</span>}
     </button>
   );

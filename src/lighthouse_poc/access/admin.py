@@ -49,6 +49,13 @@ class AccessAdmin:
         self.store.set_org_status(org_id, status)
         self._audit("org.manage", actor, org_id, "org", org_id, "allow", f"status={status}")
 
+    def set_org_self_approval(self, actor: Principal | None, org_id: str, value: str) -> None:
+        """Allow or block authors approving their own work in the org (AC-D11, ADR-029)."""
+        org = self.store.require_org(org_id)
+        self.authorizer.require(actor, "org.settings.manage", org.as_resource())
+        self.store.set_org_self_approval(org_id, value)
+        self._audit("org.settings.manage", actor, org_id, "org", org_id, "allow", f"self_approval={value}")
+
     # --------------------------------------------------------------- bindings
     def grant(self, actor: Principal | None, principal_id: str, role: str, scope: Scope,
               expires_at: datetime | None = None, resource: Resource | None = None) -> Binding:

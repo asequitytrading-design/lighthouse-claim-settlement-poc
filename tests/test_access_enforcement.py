@@ -156,13 +156,15 @@ def test_developer_edits_own_prompts_and_admin_edits_any_in_the_org():
     assert Person(app, "ap-admin").post(f"/api/prompts/{LEGACY}/versions", version).status_code == 200
 
 
-def test_reviewer_cannot_author_and_developer_cannot_approve():
+def test_reviewer_cannot_author_and_viewer_cannot_approve():
+    """Reviewers review without building; developers approve too since AC13; viewers change nothing."""
     app, _, _ = _app()
-    reviewer, developer = Person(app, "ap-reviewer"), Person(app, "ap-developer")
+    reviewer, viewer = Person(app, "ap-reviewer"), Person(app, "ap-viewer")
     version = {"template": "Hello {{case}}", "change_note": "x"}
     assert reviewer.post(f"/api/prompts/{LEGACY}/versions", version).status_code == 403
+    assert viewer.post(f"/api/prompts/{LEGACY}/versions", version).status_code == 403
     decision = {"run_id": "r1", "decision": "approved", "reviewer": "x", "rationale": "ok"}
-    assert developer.post(f"/api/prompts/{LEGACY}/versions/1/decision", decision).status_code == 403
+    assert viewer.post(f"/api/prompts/{LEGACY}/versions/1/decision", decision).status_code == 403
 
 
 def test_superadmin_manages_but_never_builds_or_approves():

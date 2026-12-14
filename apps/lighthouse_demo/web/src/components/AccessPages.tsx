@@ -1,5 +1,5 @@
 // Access & roles and Organizations (ADR-028, item AC6). Members, group mappings and the audit of the
-// active organization; organizations for the platform team. Lists page on the server; every change
+// active organization, and its settings (self-approval, AC13); organizations for the platform team. Lists page on the server; every change
 // goes through the API's rules (nobody changes their own roles, every org keeps an admin).
 import { Building2, Loader2, Plus, ShieldCheck, Trash2, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -23,18 +23,20 @@ function NotSignedIn() {
 
 export function AccessPage() {
   const { me, can } = useAccess();
-  const [tab, setTab] = useState<"members" | "groups" | "audit">("members");
+  const [tab, setTab] = useState<"members" | "groups" | "settings" | "audit">("members");
   const [roles, setRoles] = useState<RoleInfo[]>([]);
   useEffect(() => { if (me?.signed_in) access.roles().then(setRoles).catch(() => setRoles([])); }, [me?.signed_in]);
   if (!me?.signed_in || !me.active_org) return <NotSignedIn />;
   const org = me.active_org;
   const orgRoles = roles.filter((r) => r.scope === "org");
   return (
-    <Page title="Access & roles" subtitle={`${org.name}: members, the roles they hold, identity-provider groups and the access audit`}>
+    <Page title="Access & roles" subtitle={`${org.name}: members, the roles they hold, identity-provider groups, settings and the access audit`}>
       <Tabs tabs={[{ id: "members", label: "Members" }, { id: "groups", label: "Identity-provider groups" },
+                   { id: "settings" as const, label: "Settings" },
                    ...(can("access.audit.view") ? [{ id: "audit" as const, label: "Audit" }] : [])]} value={tab} onChange={setTab} />
       {tab === "members" && <Members org={org} roles={orgRoles} manage={can("org.member.manage")} me={me.principal?.principal_id} />}
       {tab === "groups" && <Groups org={org} roles={orgRoles} manage={can("org.member.manage")} />}
+      {tab === "settings" && <Settings org={org} manage={can("org.settings.manage")} />}
       {tab === "audit" && <Audit org={org} />}
       <RoleGuide roles={roles} />
     </Page>
@@ -200,6 +202,44 @@ function Audit({ org }: { org: Org }) {
   );
 }
 
+// Organization settings (AC13, ADR-029): may the author of a prompt version approve and publish it?
+const SELF_APPROVAL = [
+  { value: "allowed" as const, label: "Allowed", text: "The author of a version may approve and publish it. The decision is recorded as self-approved and marked on Review & Publish. Suits experiments and small teams." },
+  { value: "blocked" as const, label: "Another person approves", text: "A developer, reviewer or org admin other than the author approves and publishes. Use it for work heading to production." },
+];
+
+function Settings({ org, manage }: { org: Org; manage: boolean }) {
+  const { refresh } = useAccess();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const current = org.self_approval ?? "allowed";
+  const choose = async (value: "allowed" | "blocked") => {
+    if (value === current) return;
+    setSaving(true); setError(null);
+    try { await access.setSelfApproval(org.org_id, value); await refresh(); } catch (e) { setError(e); } finally { setSaving(false); }
+  };
+  return (
+    <Card className="p-4 space-y-3">
+      <div>
+        <div className="text-sm font-medium">Self-approval of prompt versions</div>
+        <div className="text-xs text-muted">Whether the person who registered a version may also approve and publish it. An evaluation run is the evidence either way.{!manage && " Only an org admin changes this."}</div>
+      </div>
+      <ErrorNotice error={error} compact />
+      <div className="grid md:grid-cols-2 gap-2">
+        {SELF_APPROVAL.map((o) => (
+          <label key={o.value} className={`rounded-lg border p-3 text-sm flex gap-2 ${current === o.value ? "border-accent bg-accent/5" : "border-line"} ${manage && !saving ? "cursor-pointer hover:bg-sunken" : "opacity-80"}`}>
+            <input type="radio" name="self-approval" className="mt-1" checked={current === o.value} disabled={!manage || saving}
+                   onChange={() => choose(o.value)} />
+            <span><span className="font-medium">{o.label}</span>{current === o.value && <span className="ml-2"><Badge tone="accent">current</Badge></span>}
+              <span className="block text-xs text-muted mt-0.5">{o.text}</span></span>
+          </label>
+        ))}
+      </div>
+      {saving && <div className="text-xs text-muted"><Loader2 size={12} className="inline animate-spin mr-1" />Saving…</div>}
+    </Card>
+  );
+}
+
 function RoleGuide({ roles }: { roles: RoleInfo[] }) {
   if (!roles.length) return null;
   return (
@@ -208,7 +248,7 @@ function RoleGuide({ roles }: { roles: RoleInfo[] }) {
       <ul className="text-sm space-y-1">
         {roles.map((r) => <li key={r.name}><span className="font-medium">{r.name.replace("_", " ")}</span> <span className="text-xs text-muted">({r.scope === "platform" ? "every organization" : "one organization"})</span>: {r.description}</li>)}
       </ul>
-      <p className="text-xs text-muted mt-2">Nobody approves or publishes their own version, and every organization keeps at least one administrator.</p>
+      <p className="text-xs text-muted mt-2">Whether authors may approve their own versions is set per organization under Settings. Nobody changes their own roles, and every organization keeps at least one administrator.</p>
     </Card>
   );
 }
@@ -237,7 +277,7 @@ export function OrganizationsPage() {
         {rows === null ? <div className="p-6 grid place-items-center text-muted"><Loader2 size={16} className="animate-spin" /></div>
           : rows.length === 0 ? <Empty>No organizations.</Empty> : (
           <table className="w-full text-sm">
-            <thead className="text-xs text-muted border-b border-line"><tr><th className={th}>Organization</th><th className={th}>ID</th><th className={th}>Status</th><th className={th} /></tr></thead>
+            <thead className="text-xs text-muted border-b border-line"><tr><th className={th}>Organization</th><th className={th}>ID</th><th className={th}>Status</th><th className={th}>Self-approval</th><th className={th} /></tr></thead>
             <tbody>
               {rows.map((o) => (
                 <tr key={o.org_id} className="border-b border-line last:border-0">
@@ -245,6 +285,7 @@ export function OrganizationsPage() {
                     {o.org_id === me.active_org?.org_id && <span className="ml-2"><Badge tone="accent">active</Badge></span>}</td>
                   <td className={`${td} font-mono text-xs`}>{o.org_id}</td>
                   <td className={td}><Badge tone={o.status === "active" ? "ok" : "warn"}>{o.status}</Badge></td>
+                  <td className={td}><Badge tone={o.self_approval === "blocked" ? "muted" : "accent"}>{o.self_approval === "blocked" ? "another person approves" : "allowed"}</Badge></td>
                   <td className={`${td} text-right`}>{can("org.manage") && <button onClick={() => status(o)} className={btn.secondary}>{o.status === "active" ? "Suspend" : "Reactivate"}</button>}</td>
                 </tr>
               ))}

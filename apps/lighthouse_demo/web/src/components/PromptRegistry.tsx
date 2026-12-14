@@ -270,7 +270,11 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
   name: string; version: PromptVersion; runs: any[]; runId?: string; onDone: () => void; onPickRun: (id: string) => void; onOpenRun: (id: string) => void; onRunEval: () => void;
 }) {
   const [decision, setDecision] = useState<"approved" | "rejected">("approved");
-  const { canOwn } = useAccess();   // the API also refuses approving one's own version (separation of duties)
+  const { canOwn, me } = useAccess();   // the API enforces the same rules (separation of duties, AC8/AC13)
+  const author = version.tags?.lighthouse_author_principal;
+  const mine = !!author && author === me?.principal?.principal_id;
+  const selfBlocked = mine && me?.active_org?.self_approval === "blocked";   // the org wants another approver
+  const selfApproved = version.review?.self_approved === "true";
   const [check, setCheck] = useState<any>(null);
   const [checking, setChecking] = useState(false);
   const [reviewer, setReviewer] = useState(() => { try { return localStorage.getItem("lh-reviewer") ?? ""; } catch { return ""; } });
@@ -313,13 +317,13 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
     <div className="space-y-4">
       {version.status === "approved" && (
         <Card className="p-4 flex items-center justify-between gap-4">
-          <div className="text-sm"><div className="font-medium">Approved, not published</div>
+          <div className="text-sm"><div className="font-medium flex items-center gap-2">Approved, not published{selfApproved && <Badge tone="warn">Self-approved</Badge>}</div>
             <div className="text-muted">Approved by {version.review?.reviewer} on {version.review?.decided_at} (run {version.review?.run_id?.slice(0, 8)}). Publishing moves @champion to this version.</div></div>
-          <button onClick={doPublish} disabled={busy} className={btn.primary}><Rocket size={14} /> Publish v{version.version}</button>
+          {!selfBlocked && canOwn("prompt.version.publish") && <button onClick={doPublish} disabled={busy} className={btn.primary}><Rocket size={14} /> Publish v{version.version}</button>}
         </Card>
       )}
       {version.status === "published" && (
-        <Card className="p-4 text-sm"><span className="font-medium">Published.</span> <span className="text-muted">@champion → v{version.version}, approved by {version.review?.reviewer} on {version.review?.decided_at}. A new decision on another run is still recorded.</span></Card>
+        <Card className="p-4 text-sm"><span className="font-medium">Published.</span>{selfApproved && <> <Badge tone="warn">Self-approved</Badge></>} <span className="text-muted">@champion → v{version.version}, approved by {version.review?.reviewer} on {version.review?.decided_at}. A new decision on another run is still recorded.</span></Card>
       )}
       <Card className="p-4">
         <div className="text-sm font-medium mb-1">1. Choose the evaluation run that is the evidence</div>
@@ -346,10 +350,12 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
             </div>
           </div>
           <div className="flex gap-2 mb-3">
-            {(["approved", "rejected"] as const).filter((d) => canOwn(d === "approved" ? "prompt.version.approve" : "prompt.version.reject")).map((d) => (
+            {(["approved", "rejected"] as const).filter((d) => d === "approved" ? canOwn("prompt.version.approve") && !selfBlocked : canOwn("prompt.version.reject")).map((d) => (
               <button key={d} onClick={() => setDecision(d)} className={`text-sm rounded-lg border px-3 py-1.5 ${decision === d ? (d === "approved" ? "border-ok bg-ok/10 text-ok" : "border-bad bg-bad/10 text-bad") : "border-line hover:bg-sunken"}`}>{d === "approved" ? "Approve" : "Reject"}</button>
             ))}
           </div>
+          {selfBlocked && <div className="text-sm text-muted mb-3">You registered this version, and {me?.active_org?.name ?? "this organization"} asks for another person to approve it. A developer, reviewer or org admin of the organization can approve it; you can still reject it.</div>}
+          {mine && !selfBlocked && canOwn("prompt.version.approve") && <div className="text-sm text-muted mb-3">You registered this version. If you approve it, the decision is recorded as self-approved.</div>}
           {checking && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Checking evidence…</div>}
           {check && (
             <>

@@ -220,7 +220,8 @@ Search endpoint and index (10-20 minutes). Every check must be `PASSED` or `SKIP
 Note the Genie space ID printed by `genie ensure`.
 
 **Upgrading an existing deployment.** When a release adds migrations (for example
-`0010_access_control`, organizations, roles and the access audit, with every existing row in the org
+`0011_org_self_approval`, the organization setting that allows or blocks self-approval, every
+existing organization `allowed`; `0010_access_control`, organizations, roles and the access audit, with every existing row in the org
 AgenticPlatform; or `0009_agent_registry`, the Agent Registry with the Claims Copilot as its default entry), apply them with or before the bundle deploy; while the schema is
 behind the code the app records no usage or platform rows:
 
@@ -401,7 +402,7 @@ ledger, CI workflows and local-only experiments.
 
 Access control is **off** in the shipped Databricks profiles. Turn it on in two steps, first
 `audit` (every check is recorded in `access_audit`, nothing is blocked), then `enforce` once the
-audit shows no unexpected refusals. Migrations must be at head (revision 0010 or later) first.
+audit shows no unexpected refusals. Migrations must be at head (revision 0011 or later) first.
 
 **1. Choose how people sign in** (`platform.identity` in the profile):
 
@@ -428,7 +429,10 @@ audit shows no unexpected refusals. Migrations must be at head (revision 0010 or
 afterwards. The superadmin creates organizations (*Admin → Organizations*) and maps identity-provider
 groups to roles per organization (*Admin → Access & roles → Identity-provider groups*); org admins
 manage their own organization from then on. Roles: `superadmin`, `auditor` (platform);
-`org_admin`, `developer`, `reviewer`, `viewer` (organization). Group roles follow the groups at every
+`org_admin`, `developer`, `reviewer`, `viewer` (organization). Developers, reviewers and org admins
+approve and publish prompt versions. Whether authors may approve their own versions is an organization
+setting (*Access & roles → Settings → Self-approval*): `allowed` (the default; such decisions are
+recorded as self-approved) or `blocked` (another person must approve; use it for production work). Group roles follow the groups at every
 sign-in; roles granted by hand stay until revoked.
 
 **4. Turn it on.** In the profile:
@@ -444,8 +448,8 @@ Set `LIGHTHOUSE_SESSION_SECRET` (a long random value from the secret store) for 
 use a service principal created by an org admin and set `LIGHTHOUSE_PRINCIPAL_ID`; people using the
 CLI set `LIGHTHOUSE_USER` to their sign-in address so approvals keep separation of duties.
 
-**Checks:** sign in, open the account menu (person, roles, organization); as a developer, *Approve*
-is not offered on your own version; as an org admin, *Access & roles* lists members and the audit;
+**Checks:** sign in, open the account menu (person, roles, organization); as a developer with
+self-approval `blocked`, *Approve* is not offered on your own version; as an org admin, *Access & roles* lists members and the audit;
 a failure notice shows **View details** to admins only.
 
 ## Check the deployment

@@ -83,6 +83,7 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | 0008_eval_dataset_snapshot | own snapshots of evaluation dataset versions (R13 DatasetStore) |
 # MAGIC | 0009_agent_registry | Agent Registry: `agent`, `agent_version`, `agent_tool`; the Claims Copilot as the default entry (ADR-026) |
 # MAGIC | 0010_access_control | Access control: `organization`, `principal`, `principal_identity`, `role_binding`, `idp_group_mapping`, `org_resource`, `auth_session`, `access_audit`; `org_id` on use cases, agents, decisions, dataset changes, runs and usage; existing rows join the org AgenticPlatform (ADR-028) |
+# MAGIC | 0011_org_self_approval | `organization.self_approval` (`allowed` \| `blocked`): may authors approve their own prompt versions; existing organizations get `allowed` (ADR-029) |
 # MAGIC
 # MAGIC **Upgrading a workspace that is already set up** (new revisions in a release): run the cells
 # MAGIC down to *Apply pending migrations*, which applies only what is missing and prints the
@@ -157,9 +158,9 @@ display(spark.sql(f"SELECT migration_run_id, intent, count(*) AS tables, max(rec
 
 # MAGIC %md
 # MAGIC ## Optional: prove a migration round trip
-# MAGIC Downgrade the newest revision (`0010_access_control`: drops the access-control tables and the `org_id`
-# MAGIC columns, so organizations, role bindings and sessions created after the setup are lost), then upgrade
-# MAGIC again (recreates them; existing rows join AgenticPlatform again). Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
+# MAGIC Downgrade the newest revision (`0011_org_self_approval`: drops the `self_approval` column of
+# MAGIC `organization`, so a `blocked` setting is lost), then upgrade again (every organization is `allowed`
+# MAGIC again). Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
 # MAGIC since reference data comes back from its source, not from a migration.
 
 # COMMAND ----------

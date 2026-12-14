@@ -486,19 +486,20 @@ def cmd_promote(ctx: Context, args) -> int:
 
 
 def _promote_access(ctx: Context, prompt, decision: str, publish: bool) -> dict | None:
-    """Separation of duties for ``promote`` (ADR-028, AC8): the version's author never approves or
-    publishes it; returns the principal IDs for the record (None: access control off)."""
+    """Separation of duties for ``promote`` (ADR-028 AC8, ADR-029 AC13): the version's author approves or
+    publishes it only where the organization allows self-approval; returns the principal IDs for the
+    record and whether it is a self-approval (None: access control off)."""
     from .access.cli import cli_access
-    from .access.sod import require_decision, version_resource
+    from .access.sod import decision_principals, require_decision, store_version_resource
     from .api.org_scope import locate
     access = cli_access(ctx.profile, ctx.logger, runtime=getattr(ctx, "access_runtime", None))
     if access is None:
         return None
-    org_id, owner = locate(access.runtime.store, "prompt", prompt.name)
-    resource = version_resource(prompt.name, prompt.label, prompt.tags, org_id, owner)
+    store = access.runtime.store
+    org_id, owner = locate(store, "prompt", prompt.name)
+    resource = store_version_resource(store, prompt.name, prompt.label, prompt.tags, org_id, owner)
     require_decision(access.runtime.authorizer, access.principal, decision, resource, publish=publish)
-    return {"org_id": org_id, "author_principal_id": next(iter(resource.author_ids), None),
-            "reviewer_principal_id": access.principal.principal_id}
+    return decision_principals(resource, access.principal.principal_id, decision)
 
 
 # ---------------------------------------------------------------- platform commands (ADR-012)

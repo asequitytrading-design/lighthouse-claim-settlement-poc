@@ -28,6 +28,7 @@ from .model import (DEFAULT_ORG_ID, AccessMode, Binding, Decision, Principal, Pr
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 ORG_STATUSES = {"active", "suspended"}
+SELF_APPROVAL = {"allowed", "blocked"}         # organization.self_approval (AC-D11, ADR-029)
 
 
 class OrgNotFound(AccessError):
@@ -44,16 +45,27 @@ class Organization:
     slug: str
     name: str
     status: str = "active"
+    self_approval: str = "allowed"
 
     @property
     def active(self) -> bool:
         return self.status == "active"
 
+    @property
+    def allows_self_approval(self) -> bool:
+        return self.self_approval != "blocked"
+
     def as_resource(self) -> Resource:
         return Resource.org(self.org_id, active=self.active)
 
     def as_dict(self) -> dict:
-        return {"org_id": self.org_id, "slug": self.slug, "name": self.name, "status": self.status}
+        return {"org_id": self.org_id, "slug": self.slug, "name": self.name, "status": self.status,
+                "self_approval": self.self_approval}
+
+
+def _org(row: dict) -> "Organization":
+    return Organization(row["org_id"], row["slug"], row["name"], row["status"],
+                        row.get("self_approval") or "allowed")
 
 
 @dataclass(frozen=True)
@@ -123,7 +135,7 @@ class AccessStore:
     # ---------------------------------------------------------- organizations
     def get_org(self, org_id: str) -> Organization | None:
         row = self._one(self.q.org(org_id))
-        return Organization(row["org_id"], row["slug"], row["name"], row["status"]) if row else None
+        return _org(row) if row else None
 
     def require_org(self, org_id: str) -> Organization:
         org = self.get_org(org_id)
@@ -134,7 +146,7 @@ class AccessStore:
     def list_orgs(self, limit: int = 10, offset: int = 0,
                   org_ids: Sequence[str] | None = None) -> tuple[list[Organization], int]:
         rows = self._query(self.q.orgs(limit, offset, org_ids))
-        return ([Organization(r["org_id"], r["slug"], r["name"], r["status"]) for r in rows],
+        return ([_org(r) for r in rows],
                 self._count(self.q.org_count(org_ids)))
 
     def create_org(self, slug: str, name: str, created_by: str) -> Organization:
@@ -145,7 +157,8 @@ class AccessStore:
             raise DuplicateOrg(f"organization {slug!r} exists")
         org = Organization(slug, slug, name.strip() or slug)
         self._execute(self.q.insert_org({"org_id": org.org_id, "slug": org.slug, "name": org.name,
-                                         "status": org.status, "created_by": created_by,
+                                         "status": org.status, "self_approval": org.self_approval,
+                                         "created_by": created_by,
                                          "created_at": self.clock()}))
         return org
 
@@ -154,6 +167,12 @@ class AccessStore:
             raise AccessError(f"status must be one of {sorted(ORG_STATUSES)}")
         self.require_org(org_id)
         self._execute(self.q.set_org_status(org_id, status))
+
+    def set_org_self_approval(self, org_id: str, value: str) -> None:
+        if value not in SELF_APPROVAL:
+            raise AccessError(f"self_approval must be one of {sorted(SELF_APPROVAL)}")
+        self.require_org(org_id)
+        self._execute(self.q.set_org_self_approval(org_id, value))
 
     # ------------------------------------------------------------- principals
     def get_principal(self, principal_id: str) -> Principal | None:
