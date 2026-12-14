@@ -106,7 +106,7 @@ Browser ──► /auth/login ──► IdentityProvider (dev | databricks_apps 
                          2. refresh e-mail, name, last_sign_in_at
                          3. sync group-derived bindings from idp_group_mapping (source=idp_group)
                          4. refuse if disabled / no org and not superadmin   (catalogued notice)
-                         5. pick active org (last used, else the only one, else ask)
+                         5. pick active org (AgenticPlatform if a member, else the first; switchable)
                          6. issue session (server-side row + signed HttpOnly cookie), audit
                               ▼
                        GET /api/me → principal, orgs, active org, roles, effective permissions
@@ -118,8 +118,8 @@ Browser ──► /auth/login ──► IdentityProvider (dev | databricks_apps 
 | Provider | Where | How the user is verified | Groups from |
 |---|---|---|---|
 | `oidc` (**primary on AWS**) | the app itself on ECS/EKS (Keycloak locally; Entra ID or Okta at the client) | Authorization Code + PKCE, `state` + `nonce`, ID token validated against the issuer's JWKS | `groups_claim` (default `groups`) |
-| `oidc_header` (AWS option) | ALB OIDC authentication in front of ECS/EKS, or oauth2-proxy as an EKS sidecar | the proxy's signed JWT (`x-amzn-oidc-data`) **verified** (key by `kid`, `iss`, `exp`, `alg`); plain headers only with `identity_trust_unsigned: true` | JWT claim or `X-Auth-Request-Groups` |
-| `dev` | local profiles only (refused on any Databricks profile and when not bound to localhost) | persona picker over the seeded synthetic users | the persona's seeded bindings |
+| `oidc_header` (AWS option) | ALB OIDC authentication in front of ECS/EKS, or oauth2-proxy as an EKS sidecar | the proxy's signed JWT (`x-amzn-oidc-data`) **verified** (key by `kid`, `iss`, `exp`, `alg`); plain headers only with `access.trust_unsigned_headers: true` | JWT claim or `X-Auth-Request-Groups` |
+| `dev` | local profiles only (refused on any non-local profile and for requests not from this computer) | persona picker over `config/access/dev_personas.yaml` | the persona's groups, mapped by the file's `group_mappings` (written to `idp_group_mapping`, so group sync runs as with a real IdP) |
 | `databricks_apps` | Databricks Apps (test target only) | the Apps front door (workspace SSO, Entra ID); forwarded headers | workspace SCIM `Me` with the forwarded user token when *user authorization* is on; otherwise app-managed bindings only |
 | `none` | tests and scripts | – | – (access mode must be `off`) |
 
@@ -127,6 +127,15 @@ OIDC settings live in `config/workspace.yaml` (issuer, client ID, redirect URI, 
 client secret is a secret reference, never a value. Moving from Keycloak to Entra ID or Okta changes
 only that file. Known Entra detail: users in more than 200 groups get a groups "overage" claim instead
 of the list. Then use **app roles** or a Graph lookup (later item; noted in the runbook).
+
+**Built in AC3:** `access/providers.py` (providers return a `VerifiedIdentity`; the sign-in service makes the
+`Principal`), `access/signin.py`, `access/runtime.py` (store, authorizer, provider from the profile;
+dev sign-in on a profile without a platform store uses `access/memory_store.py`), `api/auth.py`
+(middleware, `/auth/providers`, `/auth/dev/login`, `/auth/login` (AC4), `/auth/logout`, `/api/me`,
+`/api/me/org`) and the catalogued notices `not_signed_in`, `identity_rejected`, `sign_in_refused`,
+`no_org_access`, `separation_of_duties`, `action_not_permitted`, `role_change_refused`. Header
+providers sign in only when `access.mode` is not `off`; a refused sign-in blocks `/api` only in
+`enforce` (audit never blocks). Profile `local-postgres` runs `identity: dev` with `access.mode: audit`.
 
 **Sessions:** a server-side `auth_session` row (so sign-out, disabling a user and suspending an org
 take effect at once) with an opaque ID in a cookie marked `HttpOnly`, `Secure` and `SameSite=Lax`.

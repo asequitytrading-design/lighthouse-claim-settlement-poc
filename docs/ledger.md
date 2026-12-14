@@ -37,7 +37,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
-| AC3 | Sign-in: providers return a principal (dev, databricks_apps, oidc_header with JWT check), sign-in service, sessions, `/api/me` | Lead | claimed | – | 2026-12-14 | Coupling map 1.8.0; after AC1, AC2; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
+| AC3 | Sign-in: providers return a principal (dev, databricks_apps, oidc_header with JWT check), sign-in service, sessions, `/api/me` | Lead | done #45 | #45 | 2026-12-14 | Coupling map 1.8.0; after AC1, AC2; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC4 | Keycloak in the local stack + native OIDC provider (code + PKCE), `local-oidc` profile | Lead | claimed | – | 2026-12-14 | After AC3; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC5 | Enforcement: permission on every route, org filter on every query, coverage + cross-org isolation tests | Lead | claimed | – | 2026-12-14 | After AC2, AC3; taken over from the SDE3 (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
 | AC6 | UI: sign-in page, org switcher, button gating, Access & roles and Organizations pages; demo scripts | Lead | open | – | 2026-12-14 | After AC3, AC5 |
@@ -249,6 +249,16 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-14 (Lead: AC3 sign-in)
+
+- AC3 built locally (no Databricks): identity providers (`dev` personas, `databricks_apps`,
+  `oidc_header` with ALB ES256 JWT verification), sign-in service (JIT principal on issuer + subject,
+  group sync from `idp_group_mapping`, bootstrap superadmin from `LIGHTHOUSE_BOOTSTRAP_SUPERADMINS`,
+  hashed server-side sessions with 8 h / 1 h idle limits), `/auth/*`, `/api/me`, `/api/me/org`,
+  CSRF double submit, seven catalogued notices. Profile `local-postgres` signs in with dev personas
+  in `audit` mode. Coupling map 1.8.0. Tested: offline suite, sign-in round trip on local Postgres.
+  Not tested: Databricks Apps headers on a real workspace (AC12).
 
 ### 2026-12-14 (AC3-AC10 claimed by the Lead)
 
