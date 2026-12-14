@@ -1,0 +1,168 @@
+"""Access administration over HTTP: organizations, members, group mappings, audit (ADR-028, item AC6).
+
+    GET    /api/access/roles                                 role catalogue (names, scope, description)
+    GET    /api/access/orgs?limit&offset                     organizations the person may see
+    POST   /api/access/orgs                                  {org_id, name}: create (superadmin)
+    POST   /api/access/orgs/{org_id}/status                  {status}: suspend or reactivate (superadmin)
+    GET    /api/access/orgs/{org_id}/members?limit&offset    role bindings in the org
+    POST   /api/access/orgs/{org_id}/members                 {email, role}: grant (the person signed in once)
+    DELETE /api/access/bindings/{binding_id}                 revoke
+    GET    /api/access/orgs/{org_id}/mappings                identity-provider group -> role
+    POST   /api/access/orgs/{org_id}/mappings                {group, role, issuer?}
+    DELETE /api/access/orgs/{org_id}/mappings/{mapping_id}
+    GET    /api/access/audit?limit&offset&org_id             access audit (newest first)
+
+Every change goes through ``AccessAdmin`` (its rules: nobody changes their own roles, grants only what
+they hold, every org keeps an admin) and is audited. Lists page on the server (``limit`` 10/25/50/100).
+"""
+from __future__ import annotations
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+
+from ..access.errors import AccessError, BindingChangeRefused, NotSignedIn
+from ..access.model import Resource, Scope
+from ..access.runtime import AccessRuntime
+
+ORG_ID = r"^[a-z0-9][a-z0-9-]{1,62}$"
+ROLE = r"^[a-z_]{2,40}$"
+
+
+class OrgRequest(BaseModel):
+    org_id: str = Field(pattern=ORG_ID)
+    name: str = Field(min_length=1, max_length=100)
+
+
+class StatusRequest(BaseModel):
+    status: str = Field(pattern=r"^(active|suspended)$")
+
+
+class MemberRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    role: str = Field(pattern=ROLE)
+
+
+class MappingRequest(BaseModel):
+    group: str = Field(min_length=1, max_length=256)
+    role: str = Field(pattern=ROLE)
+    issuer: str | None = Field(default=None, max_length=512)
+
+
+def _page(limit: int, offset: int) -> tuple[int, int]:
+    return max(1, min(int(limit), 100)), max(0, int(offset))
+
+
+def install_access_admin(app: FastAPI, runtime: AccessRuntime) -> None:
+    def ready(request: Request):
+        if runtime.store is None or runtime.admin is None:
+            raise HTTPException(404, "access control is not available on this profile")
+        ctx = getattr(request.state, "access", None)
+        if ctx is None:
+            raise NotSignedIn("sign in to manage access")
+        return ctx
+
+    def org_resource(org_id: str) -> Resource:
+        return runtime.store.require_org(org_id).as_resource()
+
+    def issuer_default() -> str:
+        provider = runtime.provider
+        if provider is not None and getattr(provider, "key", "") == "oidc":
+            return provider.settings.issuer
+        if runtime.seed_issuer:
+            return runtime.seed_issuer
+        raise AccessError("name the identity provider (issuer) the group comes from")
+
+    @app.get("/api/access/roles")
+    def roles(request: Request):
+        ready(request)
+        return {"roles": [{"name": r.name, "scope": r.scope.value, "description": r.description}
+                          for r in runtime.catalog.roles.values()]}
+
+    @app.get("/api/access/orgs")
+    def orgs(request: Request, limit: int = 10, offset: int = 0):
+        ctx = ready(request)
+        limit, offset = _page(limit, offset)
+        visible = None if ctx.platform_roles else [o.org_id for o in ctx.orgs]
+        found, total = runtime.store.list_orgs(limit, offset, visible)
+        return {"orgs": [o.as_dict() for o in found], "total": total}
+
+    @app.post("/api/access/orgs")
+    def create_org(body: OrgRequest, request: Request):
+        ctx = ready(request)
+        return runtime.admin.create_org(ctx.principal, body.org_id, body.name).as_dict()
+
+    @app.post("/api/access/orgs/{org_id}/status")
+    def org_status(org_id: str, body: StatusRequest, request: Request):
+        ctx = ready(request)
+        runtime.admin.set_org_status(ctx.principal, org_id, body.status)
+        return runtime.store.require_org(org_id).as_dict()
+
+    @app.get("/api/access/orgs/{org_id}/members")
+    def members(org_id: str, request: Request, limit: int = 10, offset: int = 0):
+        ctx = ready(request)
+        runtime.authorizer.require(ctx.principal, "org.view", org_resource(org_id))
+        limit, offset = _page(limit, offset)
+        rows, total = runtime.store.members(org_id, limit, offset)
+        return {"members": [_member(r) for r in rows], "total": total}
+
+    @app.post("/api/access/orgs/{org_id}/members")
+    def grant(org_id: str, body: MemberRequest, request: Request):
+        ctx = ready(request)
+        runtime.authorizer.require(ctx.principal, "org.member.manage", org_resource(org_id))
+        people = [p for p in runtime.store.find_by_email(body.email.strip()) if p.active]
+        if len(people) != 1:
+            raise BindingChangeRefused("unknown_person", "this person has not signed in yet (or is disabled); "
+                                                         "they appear here after their first sign-in")
+        binding = runtime.admin.grant(ctx.principal, people[0].principal_id, body.role, Scope.org(org_id))
+        return {"binding_id": binding.binding_id, "principal_id": binding.principal_id, "role": binding.role}
+
+    @app.delete("/api/access/bindings/{binding_id}")
+    def revoke(binding_id: str, request: Request):
+        ctx = ready(request)
+        runtime.admin.revoke(ctx.principal, binding_id)
+        return {"revoked": binding_id}
+
+    @app.get("/api/access/orgs/{org_id}/mappings")
+    def mappings(org_id: str, request: Request):
+        ctx = ready(request)
+        runtime.authorizer.require(ctx.principal, "org.view", org_resource(org_id))
+        return {"mappings": [{"mapping_id": m.mapping_id, "issuer": m.issuer, "group": m.idp_group, "role": m.role}
+                             for m in runtime.store.mappings_for_org(org_id)]}
+
+    @app.post("/api/access/orgs/{org_id}/mappings")
+    def add_mapping(org_id: str, body: MappingRequest, request: Request):
+        ctx = ready(request)
+        mapping = runtime.admin.add_mapping(ctx.principal, body.issuer or issuer_default(), body.group, org_id, body.role)
+        return {"mapping_id": mapping.mapping_id, "group": mapping.idp_group, "role": mapping.role}
+
+    @app.delete("/api/access/orgs/{org_id}/mappings/{mapping_id}")
+    def remove_mapping(org_id: str, mapping_id: str, request: Request):
+        ctx = ready(request)
+        runtime.admin.remove_mapping(ctx.principal, mapping_id, org_id)
+        return {"removed": mapping_id}
+
+    @app.get("/api/access/audit")
+    def audit(request: Request, limit: int = 10, offset: int = 0, org_id: str | None = Query(default=None, pattern=ORG_ID)):
+        ctx = ready(request)
+        limit, offset = _page(limit, offset)
+        if ctx.platform_roles:
+            runtime.authorizer.require(ctx.principal, "access.audit.view", Resource.platform())
+            scope = [org_id] if org_id else None
+        else:
+            target = org_id or ctx.org_id
+            runtime.authorizer.require(ctx.principal, "access.audit.view", org_resource(target))
+            scope = [target]
+        rows, total = runtime.store.audit(limit, offset, scope)
+        return {"events": [_event(r) for r in rows], "total": total}
+
+
+def _member(row: dict) -> dict:
+    keep = ("binding_id", "principal_id", "role", "source", "expires_at", "email", "display_name", "kind",
+            "principal_status")
+    return {k: (str(row[k]) if k == "expires_at" and row.get(k) is not None else row.get(k)) for k in keep}
+
+
+def _event(row: dict) -> dict:
+    keep = ("event_id", "occurred_at", "actor_principal_id", "action", "org_id", "target_type", "target_id",
+            "outcome", "reason")
+    return {k: (str(row[k]) if k == "occurred_at" and row.get(k) is not None else row.get(k)) for k in keep}

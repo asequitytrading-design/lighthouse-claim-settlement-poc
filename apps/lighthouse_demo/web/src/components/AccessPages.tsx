@@ -1,0 +1,282 @@
+// Access & roles and Organizations (ADR-028, item AC6). Members, group mappings and the audit of the
+// active organization; organizations for the platform team. Lists page on the server; every change
+// goes through the API's rules (nobody changes their own roles, every org keeps an admin).
+import { Building2, Loader2, Plus, ShieldCheck, Trash2, UserPlus } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { access, AuditEvent, Mapping, Member, Org, RoleInfo } from "../api";
+import { useAccess } from "./Access";
+import Page, { Card } from "./Page";
+import { Badge, btn, Empty, ErrorNotice, Modal, Pagination, Tabs, usePageState } from "./ui";
+
+const th = "text-left font-medium px-3 py-2";
+const td = "px-3 py-2 align-top";
+
+function NotSignedIn() {
+  return (
+    <Page title="Access & roles" subtitle="Who can do what in each organization">
+      <Card className="p-6 text-sm text-muted">
+        Access control is not active for this session. <a className={btn.link} href="/signin">Sign in</a> to see your organization's members and roles.
+      </Card>
+    </Page>
+  );
+}
+
+export function AccessPage() {
+  const { me, can } = useAccess();
+  const [tab, setTab] = useState<"members" | "groups" | "audit">("members");
+  const [roles, setRoles] = useState<RoleInfo[]>([]);
+  useEffect(() => { if (me?.signed_in) access.roles().then(setRoles).catch(() => setRoles([])); }, [me?.signed_in]);
+  if (!me?.signed_in || !me.active_org) return <NotSignedIn />;
+  const org = me.active_org;
+  const orgRoles = roles.filter((r) => r.scope === "org");
+  return (
+    <Page title="Access & roles" subtitle={`${org.name}: members, the roles they hold, identity-provider groups and the access audit`}>
+      <Tabs tabs={[{ id: "members", label: "Members" }, { id: "groups", label: "Identity-provider groups" },
+                   ...(can("access.audit.view") ? [{ id: "audit" as const, label: "Audit" }] : [])]} value={tab} onChange={setTab} />
+      {tab === "members" && <Members org={org} roles={orgRoles} manage={can("org.member.manage")} me={me.principal?.principal_id} />}
+      {tab === "groups" && <Groups org={org} roles={orgRoles} manage={can("org.member.manage")} />}
+      {tab === "audit" && <Audit org={org} />}
+      <RoleGuide roles={roles} />
+    </Page>
+  );
+}
+
+function Members({ org, roles, manage, me }: { org: Org; roles: RoleInfo[]; manage: boolean; me?: string }) {
+  const pager = usePageState([org.org_id]);
+  const [rows, setRows] = useState<Member[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [error, setError] = useState<unknown>(null);
+  const [adding, setAdding] = useState(false);
+  const load = useCallback(() => {
+    setError(null);
+    access.members(org.org_id, pager.size, pager.offset).then((r) => { setRows(r.members); setTotal(r.total); }).catch((e) => { setError(e); setRows([]); });
+  }, [org.org_id, pager.size, pager.offset]);
+  useEffect(load, [load]);
+  const revoke = async (m: Member) => {
+    setError(null);
+    try { await access.revoke(m.binding_id); load(); } catch (e) { setError(e); }
+  };
+  return (
+    <Card>
+      <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-line">
+        <div className="text-sm text-muted">People and services with a role in {org.name}. Roles from identity-provider groups follow the groups at each sign-in.</div>
+        {manage && <button onClick={() => setAdding(true)} className={btn.primary}><UserPlus size={14} /> Add member</button>}
+      </div>
+      <ErrorNotice error={error} className="m-3" compact />
+      {rows === null ? <div className="p-6 grid place-items-center text-muted"><Loader2 size={16} className="animate-spin" /></div>
+        : rows.length === 0 ? <Empty>No members yet.</Empty> : (
+        <table className="w-full text-sm">
+          <thead className="text-xs text-muted border-b border-line"><tr><th className={th}>Name</th><th className={th}>Role</th><th className={th}>From</th><th className={th}>Status</th><th className={th} /></tr></thead>
+          <tbody>
+            {rows.map((m) => (
+              <tr key={m.binding_id} className="border-b border-line last:border-0">
+                <td className={td}><div>{m.display_name || m.email || m.principal_id}</div>{m.email && m.display_name && <div className="text-xs text-muted">{m.email}</div>}
+                  {m.kind === "service" && <Badge>service</Badge>}</td>
+                <td className={td}><Badge tone="accent">{m.role.replace("_", " ")}</Badge></td>
+                <td className={td}>{m.source === "idp_group" ? "Identity-provider group" : m.source === "bootstrap" ? "First administrator" : "Granted"}</td>
+                <td className={td}>{m.principal_status === "active" ? <Badge tone="ok">active</Badge> : <Badge tone="warn">{m.principal_status ?? "unknown"}</Badge>}</td>
+                <td className={`${td} text-right`}>
+                  {manage && m.source !== "idp_group" && m.principal_id !== me &&
+                    <button onClick={() => revoke(m)} className={btn.secondary} title="Revoke this role"><Trash2 size={14} /> Revoke</button>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <Pagination total={total} page={pager.page} size={pager.size} onPage={pager.setPage} onSize={pager.setSize} />
+      {adding && <AddMember org={org} roles={roles} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
+    </Card>
+  );
+}
+
+function AddMember({ org, roles, onClose, onDone }: { org: Org; roles: RoleInfo[]; onClose: () => void; onDone: () => void }) {
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("viewer");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const save = async () => {
+    setBusy(true); setError(null);
+    try { await access.grant(org.org_id, email.trim(), role); onDone(); } catch (e) { setError(e); setBusy(false); }
+  };
+  return (
+    <Modal title="Add member" subtitle={`Give a person a role in ${org.name}. They appear here after their first sign-in.`} onClose={onClose}
+           footer={<><button onClick={onClose} className={btn.secondary}>Cancel</button>
+                     <button onClick={save} disabled={busy || !email.includes("@")} className={btn.primary}>{busy ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />} Add member</button></>}>
+      <div className="space-y-3 text-sm">
+        <label className="block">E-mail<input value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5" placeholder="name@company.example" /></label>
+        <label className="block">Role<select value={role} onChange={(e) => setRole(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5">
+          {roles.map((r) => <option key={r.name} value={r.name}>{r.name.replace("_", " ")}: {r.description}</option>)}
+        </select></label>
+        <ErrorNotice error={error} compact />
+      </div>
+    </Modal>
+  );
+}
+
+function Groups({ org, roles, manage }: { org: Org; roles: RoleInfo[]; manage: boolean }) {
+  const [rows, setRows] = useState<Mapping[] | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [group, setGroup] = useState("");
+  const [role, setRole] = useState("viewer");
+  const load = useCallback(() => { access.mappings(org.org_id).then(setRows).catch((e) => { setError(e); setRows([]); }); }, [org.org_id]);
+  useEffect(load, [load]);
+  const pager = usePageState([org.org_id, rows?.length]);
+  const visible = (rows ?? []).slice(pager.offset, pager.offset + pager.size);
+  const add = async () => {
+    setError(null);
+    try { await access.addMapping(org.org_id, group.trim(), role); setGroup(""); load(); } catch (e) { setError(e); }
+  };
+  const remove = async (m: Mapping) => {
+    setError(null);
+    try { await access.removeMapping(org.org_id, m.mapping_id); load(); } catch (e) { setError(e); }
+  };
+  return (
+    <Card>
+      <div className="px-3 py-2 border-b border-line text-sm text-muted">Members of these identity-provider groups get the role in {org.name} when they sign in, and lose it when they leave the group.</div>
+      <ErrorNotice error={error} className="m-3" compact />
+      {manage && (
+        <div className="flex flex-wrap items-end gap-2 px-3 py-3 border-b border-line text-sm">
+          <label className="flex-1 min-w-[200px]">Group<input value={group} onChange={(e) => setGroup(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5" placeholder="Group name in the identity provider" /></label>
+          <label>Role<select value={role} onChange={(e) => setRole(e.target.value)} className="mt-1 block rounded-lg border border-line bg-bg px-3 py-1.5">
+            {roles.map((r) => <option key={r.name} value={r.name}>{r.name.replace("_", " ")}</option>)}
+          </select></label>
+          <button onClick={add} disabled={!group.trim()} className={btn.primary}><Plus size={14} /> Map group</button>
+        </div>
+      )}
+      {rows === null ? <div className="p-6 grid place-items-center text-muted"><Loader2 size={16} className="animate-spin" /></div>
+        : rows.length === 0 ? <Empty>No groups are mapped to {org.name} yet.</Empty> : (
+        <table className="w-full text-sm">
+          <thead className="text-xs text-muted border-b border-line"><tr><th className={th}>Group</th><th className={th}>Role</th><th className={th}>Identity provider</th><th className={th} /></tr></thead>
+          <tbody>
+            {visible.map((m) => (
+              <tr key={m.mapping_id} className="border-b border-line last:border-0">
+                <td className={`${td} font-mono text-xs`}>{m.group}</td>
+                <td className={td}><Badge tone="accent">{m.role.replace("_", " ")}</Badge></td>
+                <td className={`${td} text-xs text-muted`}>{m.issuer}</td>
+                <td className={`${td} text-right`}>{manage && <button onClick={() => remove(m)} className={btn.secondary}><Trash2 size={14} /> Remove</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <Pagination total={rows?.length ?? 0} page={pager.page} size={pager.size} onPage={pager.setPage} onSize={pager.setSize} />
+    </Card>
+  );
+}
+
+function Audit({ org }: { org: Org }) {
+  const pager = usePageState([org.org_id]);
+  const [rows, setRows] = useState<AuditEvent[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => {
+    access.audit(pager.size, pager.offset, org.org_id).then((r) => { setRows(r.events); setTotal(r.total); }).catch((e) => { setError(e); setRows([]); });
+  }, [org.org_id, pager.size, pager.offset]);
+  const tone = (o: string) => (o === "allow" ? "ok" : o === "would_deny" ? "warn" : "bad");
+  return (
+    <Card>
+      <div className="px-3 py-2 border-b border-line text-sm text-muted">Sign-ins, role changes and refused actions in {org.name}, newest first. No prompt or response text is kept here.</div>
+      <ErrorNotice error={error} className="m-3" compact />
+      {rows === null ? <div className="p-6 grid place-items-center text-muted"><Loader2 size={16} className="animate-spin" /></div>
+        : rows.length === 0 ? <Empty>No access events yet.</Empty> : (
+        <table className="w-full text-sm">
+          <thead className="text-xs text-muted border-b border-line"><tr><th className={th}>When</th><th className={th}>Action</th><th className={th}>Outcome</th><th className={th}>Reason</th><th className={th}>Target</th></tr></thead>
+          <tbody>
+            {rows.map((e) => (
+              <tr key={e.event_id} className="border-b border-line last:border-0">
+                <td className={`${td} text-xs text-muted whitespace-nowrap`}>{e.occurred_at?.replace("T", " ").slice(0, 19)}</td>
+                <td className={`${td} font-mono text-xs`}>{e.action}</td>
+                <td className={td}><Badge tone={tone(e.outcome)}>{e.outcome.replace("_", " ")}</Badge></td>
+                <td className={`${td} text-xs`}>{e.reason ?? ""}</td>
+                <td className={`${td} text-xs text-muted`}>{e.target_type ? `${e.target_type}${e.target_id ? ` ${e.target_id}` : ""}` : ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <Pagination total={total} page={pager.page} size={pager.size} onPage={pager.setPage} onSize={pager.setSize} />
+    </Card>
+  );
+}
+
+function RoleGuide({ roles }: { roles: RoleInfo[] }) {
+  if (!roles.length) return null;
+  return (
+    <Card className="mt-6 p-4">
+      <div className="flex items-center gap-2 text-sm font-medium mb-2"><ShieldCheck size={14} className="text-accent" /> Roles</div>
+      <ul className="text-sm space-y-1">
+        {roles.map((r) => <li key={r.name}><span className="font-medium">{r.name.replace("_", " ")}</span> <span className="text-xs text-muted">({r.scope === "platform" ? "every organization" : "one organization"})</span>: {r.description}</li>)}
+      </ul>
+      <p className="text-xs text-muted mt-2">Nobody approves or publishes their own version, and every organization keeps at least one administrator.</p>
+    </Card>
+  );
+}
+
+export function OrganizationsPage() {
+  const { me, can } = useAccess();
+  const pager = usePageState([]);
+  const [rows, setRows] = useState<Org[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [error, setError] = useState<unknown>(null);
+  const [creating, setCreating] = useState(false);
+  const load = useCallback(() => {
+    access.orgs(pager.size, pager.offset).then((r) => { setRows(r.orgs); setTotal(r.total); }).catch((e) => { setError(e); setRows([]); });
+  }, [pager.size, pager.offset]);
+  useEffect(() => { if (me?.signed_in) load(); }, [load, me?.signed_in]);
+  if (!me?.signed_in) return <NotSignedIn />;
+  const status = async (o: Org) => {
+    setError(null);
+    try { await access.setOrgStatus(o.org_id, o.status === "active" ? "suspended" : "active"); load(); } catch (e) { setError(e); }
+  };
+  return (
+    <Page title="Organizations" subtitle="Each organization has its own members, prompts, datasets, agents, conversations and costs"
+          actions={can("org.create") ? <button onClick={() => setCreating(true)} className={btn.primary}><Plus size={14} /> Create organization</button> : undefined}>
+      <Card>
+        <ErrorNotice error={error} className="m-3" compact />
+        {rows === null ? <div className="p-6 grid place-items-center text-muted"><Loader2 size={16} className="animate-spin" /></div>
+          : rows.length === 0 ? <Empty>No organizations.</Empty> : (
+          <table className="w-full text-sm">
+            <thead className="text-xs text-muted border-b border-line"><tr><th className={th}>Organization</th><th className={th}>ID</th><th className={th}>Status</th><th className={th} /></tr></thead>
+            <tbody>
+              {rows.map((o) => (
+                <tr key={o.org_id} className="border-b border-line last:border-0">
+                  <td className={td}><span className="inline-flex items-center gap-2"><Building2 size={14} className="text-muted" />{o.name}</span>
+                    {o.org_id === me.active_org?.org_id && <span className="ml-2"><Badge tone="accent">active</Badge></span>}</td>
+                  <td className={`${td} font-mono text-xs`}>{o.org_id}</td>
+                  <td className={td}><Badge tone={o.status === "active" ? "ok" : "warn"}>{o.status}</Badge></td>
+                  <td className={`${td} text-right`}>{can("org.manage") && <button onClick={() => status(o)} className={btn.secondary}>{o.status === "active" ? "Suspend" : "Reactivate"}</button>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <Pagination total={total} page={pager.page} size={pager.size} onPage={pager.setPage} onSize={pager.setSize} />
+      </Card>
+      {creating && <CreateOrg onClose={() => setCreating(false)} onDone={() => { setCreating(false); load(); }} />}
+    </Page>
+  );
+}
+
+function CreateOrg({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const [name, setName] = useState("");
+  const [id, setId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const slug = id || name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 63);
+  const save = async () => {
+    setBusy(true); setError(null);
+    try { await access.createOrg(slug, name.trim()); onDone(); } catch (e) { setError(e); setBusy(false); }
+  };
+  return (
+    <Modal title="Create organization" subtitle="Then add its first administrator on Access & roles, or map an identity-provider group." onClose={onClose}
+           footer={<><button onClick={onClose} className={btn.secondary}>Cancel</button>
+                     <button onClick={save} disabled={busy || !name.trim() || slug.length < 2} className={btn.primary}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Create organization</button></>}>
+      <div className="space-y-3 text-sm">
+        <label className="block">Name<input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5" placeholder="Group Benefits" /></label>
+        <label className="block">ID<input value={slug} onChange={(e) => setId(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5 font-mono" /></label>
+        <ErrorNotice error={error} compact />
+      </div>
+    </Modal>
+  );
+}

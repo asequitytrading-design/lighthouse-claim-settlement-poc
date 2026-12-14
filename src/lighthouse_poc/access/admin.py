@@ -94,6 +94,31 @@ class AccessAdmin:
         self._audit("service_principal.create", actor, org_id, "principal", principal.principal_id, "allow")
         return principal, binding
 
+    def add_mapping(self, actor: Principal | None, issuer: str, group: str, org_id: str | None, role: str):
+        """Map an identity-provider group to a role (org scope; platform scope for superadmins only)."""
+        definition = self.authorizer.catalog.role(role)
+        if definition is None or definition.scope.value != ("org" if org_id else "platform"):
+            raise AccessError(f"{role!r} is not an {'organization' if org_id else 'platform'} role")
+        if org_id:
+            self.authorizer.require(actor, "org.member.manage", self.store.require_org(org_id).as_resource())
+        else:
+            self.authorizer.require(actor, "access.grant.any", Resource.platform())
+        if not (group or "").strip() or not (issuer or "").strip():
+            raise AccessError("a group mapping needs the identity provider and the group name")
+        mapping = self.store.add_mapping(issuer.strip(), group.strip(), org_id, role, actor.principal_id if actor else "system")
+        self._audit("mapping.add", actor, org_id, "idp_group_mapping", mapping.mapping_id, "allow", role)
+        return mapping
+
+    def remove_mapping(self, actor: Principal | None, mapping_id: str, org_id: str | None) -> None:
+        if org_id:
+            self.authorizer.require(actor, "org.member.manage", self.store.require_org(org_id).as_resource())
+        else:
+            self.authorizer.require(actor, "access.grant.any", Resource.platform())
+        if not any(m.mapping_id == mapping_id for m in self.store.mappings_for_org(org_id)):
+            raise BindingChangeRefused("not_found", "this group mapping does not exist in the organization")
+        self.store.remove_mapping(mapping_id)
+        self._audit("mapping.remove", actor, org_id, "idp_group_mapping", mapping_id, "allow")
+
     def bootstrap_superadmin(self, principal_id: str) -> Binding | None:
         """First superadmin of a platform (``access.bootstrap_superadmins`` in config/workspace.yaml, at
         first sign-in, item AC3). Does nothing once any superadmin exists: later ones are granted."""

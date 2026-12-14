@@ -37,6 +37,19 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/me/org"): SIGNED_IN,                      # membership checked by the sign-in service
     ("GET", "/api/health"): PUBLIC,
     ("GET", "/{path:path}"): PUBLIC,                         # the built UI (its API calls are checked)
+    ("GET", "/assets"): PUBLIC,                              # the built UI's scripts and styles (static mount)
+    # access administration (AC6): signed in here; AccessAdmin and the endpoint check the org rules
+    ("GET", "/api/access/roles"): SIGNED_IN,
+    ("GET", "/api/access/orgs"): SIGNED_IN,
+    ("POST", "/api/access/orgs"): SIGNED_IN,
+    ("POST", "/api/access/orgs/{org_id}/status"): SIGNED_IN,
+    ("GET", "/api/access/orgs/{org_id}/members"): SIGNED_IN,
+    ("POST", "/api/access/orgs/{org_id}/members"): SIGNED_IN,
+    ("DELETE", "/api/access/bindings/{binding_id}"): SIGNED_IN,
+    ("GET", "/api/access/orgs/{org_id}/mappings"): SIGNED_IN,
+    ("POST", "/api/access/orgs/{org_id}/mappings"): SIGNED_IN,
+    ("DELETE", "/api/access/orgs/{org_id}/mappings/{mapping_id}"): SIGNED_IN,
+    ("GET", "/api/access/audit"): SIGNED_IN,
     # agents and conversations (conversation ownership: AC10)
     ("POST", "/api/warmup"): _r("agent.invoke"),
     ("POST", "/api/chat"): _r("agent.invoke"),

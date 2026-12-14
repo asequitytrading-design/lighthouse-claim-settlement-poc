@@ -185,6 +185,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         services.profile, getattr(services, "platform_sql", None), log, getattr(services, "host", None))
     services.access_runtime = access
     install_access(app, access, log)          # sessions, CSRF, /auth and /api/me (ADR-028)
+    from .access_admin import install_access_admin
+    install_access_admin(app, access)         # organizations, members, group mappings, audit (AC6)
     features = settings.features
 
     @app.middleware("http")

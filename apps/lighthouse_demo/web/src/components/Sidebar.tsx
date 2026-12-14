@@ -1,4 +1,5 @@
-import { BarChart3, BookMarked, Bot, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, PanelLeftClose, PanelLeftOpen, ShieldCheck, Settings, Sparkles, Stethoscope, Sun, SquareTerminal, Wand2 } from "lucide-react";
+import { UserMenu } from "./Access";
+import { BarChart3, BookMarked, Bot, Building2, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, PanelLeftClose, PanelLeftOpen, ShieldCheck, Settings, Sparkles, Stethoscope, Sun, SquareTerminal, Wand2 } from "lucide-react";
 import { useState } from "react";
 
 // Left panel (docs/spec-workspace-v2.md, Track A): Workspace / Build / Operate, a footer with the
@@ -9,7 +10,7 @@ export type View =
   | "home" | "doctor" | "agents" | "usecases"
   | "registry" | "playground" | "datasets" | "evals" | "review" | "scorers"
   | "models" | "gateway" | "observability"
-  | "cli" | "access" | "environments" | "studio";
+  | "cli" | "access" | "organizations" | "environments" | "studio";
 
 // Feature switches (config/features.yaml, ADR-027): the API reports them in /api/health and the
 // UI hides what is off. Unknown (health not loaded or unreachable) means everything is shown.
@@ -17,7 +18,7 @@ export type Features = Record<string, boolean>;
 export const FEATURE_OF: Record<View, string> = {
   home: "home", agents: "agents", usecases: "usecases", studio: "usecases", registry: "registry", playground: "playground",
   datasets: "datasets", evals: "evals", review: "review", scorers: "scorers", models: "models", gateway: "gateway",
-  observability: "observability", cli: "cli_guide", doctor: "doctor", access: "roadmap", environments: "roadmap",
+  observability: "observability", cli: "cli_guide", doctor: "doctor", access: "access", organizations: "access", environments: "roadmap",
 };
 export const featureOn = (features: Features | null | undefined, view: View): boolean =>
   !features || features[FEATURE_OF[view]] !== false;
@@ -44,7 +45,8 @@ export const GROUPS: { label: string; items: Item[] }[] = [
   ] },
 ];
 const ADMIN: Item[] = [
-  { id: "access", label: "Access & roles", icon: ShieldCheck, soon: true },
+  { id: "access", label: "Access & roles", icon: ShieldCheck },
+  { id: "organizations", label: "Organizations", icon: Building2 },
   { id: "environments", label: "Environments", icon: GitBranch, soon: true },
   { id: "cli", label: "Developer guide", icon: SquareTerminal },
   { id: "doctor", label: "Doctor", icon: Stethoscope },   // setup and access checks
@@ -96,6 +98,7 @@ export default function Sidebar(p: Props) {
         <div className="flex-1" />
         <div className="h-px w-8 bg-line my-1" />
         {admin.map(railButton)}
+        <UserMenu collapsed />
         <span title={healthTitle} className="h-9 w-9 grid place-items-center">{dot}</span>
         <button onClick={p.onTheme} className="h-9 w-9 grid place-items-center rounded-lg text-muted hover:bg-sunken" title="Toggle theme">
           {p.theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
@@ -144,6 +147,7 @@ export default function Sidebar(p: Props) {
         </button>
         {adminOpen && <div className="pl-3">{admin.map(navButton)}</div>}
       </div>}
+      <div className="border-t border-line px-3 py-2"><UserMenu collapsed={false} /></div>
       <div className="border-t border-line px-4 py-3 flex items-center justify-between text-xs text-muted">
         <span className="flex items-center gap-1.5" title={healthTitle}>
           {dot}

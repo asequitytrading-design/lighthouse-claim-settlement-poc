@@ -1,4 +1,5 @@
 import type React from "react";
+import { useAccess } from "./Access";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Check, Sparkles, ChevronDown, ChevronRight, ExternalLink, FlaskConical, GitCompare, Loader2, X } from "lucide-react";
 import { api, errorText, fmt } from "../api";
@@ -47,6 +48,7 @@ export function DatasetsPage({ spec, onRoute }: { spec?: string; onRoute: (p: st
 }
 
 function RunsList({ onOpen, onCompare }: { onOpen: (id: string) => void; onCompare: (ids: string[]) => void }) {
+  const { can } = useAccess();
   const [runs, setRuns] = useState<any[] | null>(null);
   const [total, setTotal] = useState(0);
   const [facets, setFacets] = useState<Record<string, string[]>>({ prompt: [], version: [], model: [], verdict: [] });
@@ -82,7 +84,7 @@ function RunsList({ onOpen, onCompare }: { onOpen: (id: string) => void; onCompa
         <MultiSelect label="Model" options={facets.model} value={filters.model} onChange={(v) => setFilters({ ...filters, model: v })} />
         <MultiSelect label="Verdict" options={facets.verdict} value={filters.verdict} onChange={(v) => setFilters({ ...filters, verdict: v })} />
         <div className="flex-1" />
-        <button onClick={runEval} className={btn.primary}><FlaskConical size={14} /> Run evaluation</button>
+        {can("eval.run") && <button onClick={runEval} className={btn.primary}><FlaskConical size={14} /> Run evaluation</button>}
         <button onClick={() => onCompare(picked)} disabled={picked.length < 2}
                 className={btn.secondary}>
           <GitCompare size={14} /> Compare {picked.length >= 2 ? picked.length : ""} runs
