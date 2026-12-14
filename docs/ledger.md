@@ -37,7 +37,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-11 | Access UI gaps found in a browser click-through: no page data before sign-in; Home of a superadmin showed a refusal (published-prompt list needed `playground.run`, now `registry.view`); Playground hidden without `playground.run` | Lead | done #54 | – | 2026-12-14 | Follow-up to AC6 |
 | X-12 | Workspace identifiers out of git: catalog, SQL warehouse ID and Lakebase project committed by #38 become placeholders; real values in git-ignored `config/environments/<env>.local.yaml`; `lh_env.py clean`; release zip renders them in-zip | Lead | done #55 | – | 2026-12-14 | Asked by the Lead; values stay in git history (no rewrite) |
 | X-13 | Fixed top header: Lighthouse logo and caption top left, signed-in person (account menu) top right, off the left panel; Access & roles: roles as tables (roles, and what each role can do) | Lead | done #59 | – | 2026-12-14 | Asked by the Lead after the AC13 local check; UI only (roles API also returns each role's permissions) |
-| X-14 | Left panel: Admin shown only to people with an admin permission; Admin opens as an overlay menu (no expand/collapse); Doctor and Environments hidden from the panel; Developer guide moved to Operate below Observability | Lead | claimed | – | 2026-12-14 | Asked by the Lead after X-13; UI only |
+| X-14 | Left panel: Admin shown only to people with an admin permission; Admin opens as an overlay menu (no expand/collapse); Doctor and Environments hidden from the panel; Developer guide moved to Operate below Observability | Lead | done #61 | – | 2026-12-14 | Asked by the Lead after X-13; UI only |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -258,6 +258,18 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-14 (Lead: X-14 admin menu and panel clean-up)
+
+- *Admin* is one entry in the panel footer that opens an overlay menu (closes on a choice, a click
+  outside or Escape; also in the collapsed rail). It is shown only to people holding an admin
+  permission: Access & roles for `org.member.manage`, `org.settings.manage` or `access.audit.view` (org
+  admins, auditors, superadmins), Organizations for `org.manage`/`org.create` (superadmins). The same
+  rules apply when a page is opened by URL (`permits()` in `Sidebar.tsx`; falls back to Home). Doctor
+  and Environments are no longer listed (`/#doctor`, `/#environments` still open them); Developer guide
+  moved to Operate below Observability. Tested: `npm run build`, browser check for six personas
+  (developer, reviewer, viewer: no Admin; auditor and org admin: Access & roles; platform admin: both),
+  no console errors. Not tested: Databricks (AC12).
 
 ### 2026-12-14 (X-14 claimed, Lead)
 
