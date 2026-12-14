@@ -404,5 +404,6 @@ def test_dev_sign_in_round_trip_on_stored_sessions(pg):
     assert second.principal.principal_id == ctx.principal.principal_id   # same issuer + subject
     runtime.signin.sign_out(token)
     assert runtime.signin.resolve(token) is None
+    assert [p.principal_id for p in store.find_by_email("GB.Developer@corp.example")] == [ctx.principal.principal_id]
     store.assign_resource("prompt", "lh.claims.dental_triage", "group-benefits", ctx.principal.principal_id)
     assert store.resource_map("prompt")["lh.claims.dental_triage"] == ("group-benefits", ctx.principal.principal_id)

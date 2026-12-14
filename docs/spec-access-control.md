@@ -158,6 +158,17 @@ filters. Still open: SQL-level `org_id` predicates on usage and dashboard querie
 ownership (AC10), separation of duties on the version author (AC8). Local profiles stay in `audit` until
 the UI signs in (AC6).
 
+**Built in AC8:** `access/sod.py`. A version's author is the registry tag `lighthouse_author_principal`
+(set from the signed-in principal when the app registers or creates a version); the decision and publish
+routes check `prompt.version.approve` / `.reject` / `.publish` on a `prompt_version` resource carrying
+that author, so the author is refused (`separation_of_duties` notice) and an org admin or reviewer of
+the prompt's org approves anyone else's version; rejecting one's own version is allowed. The release
+decision records `org_id`, `author_principal_id` and `reviewer_principal_id` (`ApprovalRecord`,
+`ReleaseDecisionRow`). `lighthouse promote` runs the same check when `access.mode` is not `off`, as the
+principal named by `LIGHTHOUSE_USER` (`access/cli.py`; the person must have signed in to the app once).
+Versions registered before AC8 (no author tag) have no author to refuse; the dataset-editor part of rule
+2 waits for dataset authorship on `eval_dataset_change` (later item).
+
 **Sessions:** a server-side `auth_session` row (so sign-out, disabling a user and suspending an org
 take effect at once) with an opaque ID in a cookie marked `HttpOnly`, `Secure` and `SameSite=Lax`.
 Limits: 8 h absolute and 1 h idle (profile settings). The ID rotates at sign-in. Requests that change

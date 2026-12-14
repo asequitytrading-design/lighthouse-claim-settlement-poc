@@ -52,7 +52,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from ..exceptions import ConfigurationError, DatasetStoreUnavailable, PromptRegistryError
-from .org_scope import claim, scope_of, short
+from .org_scope import claim, locate, scope_of, short
 from .errors import CATALOG, chat_error_event, feature_disabled_error, install_error_handlers, new_reference
 from .services import AppServices
 from .settings import AppSettings
@@ -417,9 +417,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     @app.post("/api/prompts/{name}/versions/{version}/decision")
     def prompt_decision(name: str, version: str, body: DecisionRequest, request: Request):
+        principals = _separation_of_duties(request, name, version, body.decision, body.publish)
         result = _registry_call(lambda: services.registry_service.decide(
             name, version, body.run_id, body.decision, body.reviewer, body.rationale, body.publish,
-            user=_user(request)))
+            user=_user(request), principals=principals))
         if not result.get("recorded"):
             raise HTTPException(409, result)
         if result.get("published"):
@@ -428,9 +429,33 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     @app.post("/api/prompts/{name}/versions/{version}/publish")
     def prompt_publish(name: str, version: str, request: Request):
+        _separation_of_duties(request, name, version, "approved", publish=True, approve=False)
         result = _registry_call(lambda: services.registry_service.publish(name, version, user=_user(request)))
         services.prompt_published()
         return result
+
+    def _separation_of_duties(request: Request, name: str, version: str, decision: str, publish: bool,
+                              approve: bool = True) -> dict | None:
+        """The version's author never approves or publishes it (ADR-028 rule 2, AC8). Returns the
+        org, author and reviewer principal IDs for the release decision (None: nobody signed in)."""
+        from ..access.sod import require_decision, version_resource
+        ctx = getattr(request.state, "access", None)
+        runtime = getattr(services, "access_runtime", None)
+        if ctx is None or runtime is None or runtime.store is None:
+            return None
+        org_id, owner = locate(runtime.store, "prompt", name)
+        tags = _registry_call(lambda: services.registry_service.version_tags(name, version))
+        resource = version_resource(name, version, tags, org_id, owner)
+        if approve:
+            require_decision(runtime.authorizer, ctx.principal, decision, resource, publish=publish)
+        else:
+            runtime.authorizer.require(ctx.principal, "prompt.version.publish", resource)
+        return {"org_id": org_id, "author_principal_id": next(iter(resource.author_ids), None),
+                "reviewer_principal_id": ctx.principal.principal_id}
+
+    def _author(request: Request) -> str | None:
+        ctx = getattr(request.state, "access", None)
+        return ctx.principal.principal_id if ctx is not None else None
 
     def _check_template_variables(use_case_name: str, template: str) -> None:
         use_case = next((u for u in services.use_cases() if u["name"] == use_case_name and not u.get("error")), None)
@@ -447,7 +472,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         _check_template_variables(name.rsplit(".", 1)[-1], body.template)
         who = _user(request)
         return _registry_call(lambda: services.registry_service.register(
-            name, body.template, body.change_note, body.base_version, user=who() if who else None))
+            name, body.template, body.change_note, body.base_version, user=who() if who else None,
+            author_principal=_author(request)))
 
     @app.get("/api/evals/options")
     def eval_options(prompt_name: str | None = None):
@@ -619,7 +645,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
                                      f"({', '.join(use_case['dataset']['input_variables'])})")
         who = _user(request)
         created = _registry_call(lambda: services.registry_service.create_prompt(
-            body.use_case, body.template, body.change_note, user=who() if who else None))
+            body.use_case, body.template, body.change_note, user=who() if who else None,
+            author_principal=_author(request)))
         claim(request, "prompt", (created or {}).get("name") if isinstance(created, dict) else None)
         return created
 

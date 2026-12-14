@@ -35,12 +35,12 @@ class Registry:
     def list_prompts(self):
         return [{"name": n, "short_name": n.split(".")[-1]} for n in self.names]
 
-    def create_prompt(self, use_case, template, note, user=None):
+    def create_prompt(self, use_case, template, note, user=None, author_principal=None):
         name = f"lh.claims.{use_case}"
         self.names.append(name)
         return {"name": name, "version": "1"}
 
-    def register(self, name, template, note, base, user=None):
+    def register(self, name, template, note, base, user=None, author_principal=None):
         self.registered.append((name, user))
         return {"name": name, "version": "2"}
 

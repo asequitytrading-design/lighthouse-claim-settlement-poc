@@ -160,6 +160,9 @@ class AccessStore:
         row = self._one(self.q.principal(principal_id))
         return _principal(row) if row else None
 
+    def find_by_email(self, email: str) -> list[Principal]:
+        return [_principal(r) for r in self._query(self.q.principal_by_email(email))]
+
     def find_by_identity(self, issuer: str, subject: str) -> Principal | None:
         row = self._one(self.q.principal_by_identity(issuer, subject))
         return _principal(row) if row else None
