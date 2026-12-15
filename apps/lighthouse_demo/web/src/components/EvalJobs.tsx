@@ -6,7 +6,7 @@ import { CheckCircle2, ChevronDown, ChevronRight, Loader2, Play, Square, X, XCir
 import { api, errorText, EvalJob, EvalOptions, fmt } from "../api";
 import { ErrorNotice, Badge, btn, CodeBlock, Modal, verdictTone } from "./ui";
 
-type Nav = { openRun: (runId: string) => void; review: (promptName: string, version: string, runId: string) => void };
+type Nav = { openRun: (runId: string) => void; review: (promptName: string, version: string, runId: string) => void; configurations: (useCase: string) => void };
 type Ctx = {
   jobs: EvalJob[]; active: EvalJob[]; refresh: () => void; start: (b: StartBody) => Promise<EvalJob>;
   cancel: (id: string) => Promise<void>; openDialog: (preset: DialogPreset) => void; nav: Nav;
@@ -127,6 +127,16 @@ function RunEvalDialog({ preset, onClose }: { preset: DialogPreset; onClose: () 
     finally { setBusy(false); }
   }
 
+  if (spec?.configurations) return (
+    <Modal title="Run evaluation" subtitle={short(promptName)} onClose={onClose}
+           footer={<>
+             <button onClick={onClose} className={btn.secondary}>Cancel</button>
+             <button onClick={() => { onClose(); nav.configurations(spec.configurations!); }} className={btn.primary}>Open configurations</button>
+           </>}>
+      {preset.note && <div className="text-sm rounded-lg bg-ok/10 text-ok px-3 py-2 mb-3">{preset.note}</div>}
+      <div className="text-sm">This use case is evaluated with a saved configuration: it fixes the dataset version, the approved scorers, the prompt versions and the models. Open its configurations to run one or create the first.</div>
+    </Modal>
+  );
   return (
     <Modal title="Run evaluation" subtitle={`${promptName ? short(promptName) : "Choose a use case"} · the same evaluation as lighthouse eval; the run becomes evidence for review`}
            onClose={onClose}

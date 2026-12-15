@@ -246,7 +246,8 @@ class UseCaseExperiments:
 
     def _refuse_with_scorers(self, use_case_id: str) -> None:
         queries = self._queries()
-        if self._query(queries.scorers_of_use_case(use_case_id)) or self._query(queries.datasets_of_use_case(use_case_id)):
+        left_behind = (queries.scorers_of_use_case, queries.datasets_of_use_case, queries.prompts_of_use_case)
+        if any(self._query(query(use_case_id)) for query in left_behind):
             raise UseCaseHasScorers(use_case_id)
 
     def _external(self, experiment_id: str) -> UseCaseExperiment:

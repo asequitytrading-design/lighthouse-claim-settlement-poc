@@ -603,33 +603,28 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         ctx = getattr(request.state, "access", None)
         return ctx.principal.principal_id if ctx is not None else None
 
-    def _check_template_variables(use_case_name: str, template: str) -> None:
-        use_case = next((u for u in services.use_cases() if u["name"] == use_case_name and not u.get("error")), None)
-        if use_case is None or use_case["adapter"] != "chat_prompt":
-            return
-        used = set(__import__("re").findall(r"{{\s*(\w+)\s*}}", template))
-        unknown = sorted(used - set(use_case["dataset"]["input_variables"]))
-        if unknown:
-            raise HTTPException(400, f"variables {unknown} are not inputs of {use_case_name}'s golden set "
-                                     f"({', '.join(use_case['dataset']['input_variables'])})")
+    def _own_prompt(name: str | None, request: Request) -> None:
+        """A prompt named in a query or body: one of another organization does not exist."""
+        scope = scope_of(request)
+        if name and scope and not scope.owns("prompt", name):
+            raise HTTPException(404, "prompt not found")
 
     @app.post("/api/prompts/{name}/versions")
     def prompt_register(name: str, body: RegisterRequest, request: Request):
-        _check_template_variables(name.rsplit(".", 1)[-1], body.template)
+        _registry_call(lambda: services.check_template(name.rsplit(".", 1)[-1], body.template))
         who = _user(request)
         return _registry_call(lambda: services.registry_service.register(
             name, body.template, body.change_note, body.base_version, user=who() if who else None,
             author_principal=_author(request)))
 
     @app.get("/api/evals/options")
-    def eval_options(prompt_name: str | None = None):
+    def eval_options(request: Request, prompt_name: str | None = None):
+        _own_prompt(prompt_name, request)
         return services.eval_options(prompt_name)
 
     @app.post("/api/evals/jobs")
     def eval_job_start(body: EvalJobRequest, request: Request):
-        scope = scope_of(request)
-        if scope and not scope.owns("prompt", body.prompt_name):
-            raise HTTPException(404, "prompt not found")
+        _own_prompt(body.prompt_name, request)
         if body.model and body.model not in services.profile.models:
             raise HTTPException(400, f"unknown model: {body.model}")
         if not services.eval_options(body.prompt_name)["spec"]["available"]:
@@ -653,7 +648,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return job.as_dict(with_log=True)
 
     @app.get("/api/evals/check")
-    def eval_check(prompt_name: str, version: str | None = None, dataset: str | None = None):
+    def eval_check(request: Request, prompt_name: str, version: str | None = None, dataset: str | None = None):
+        _own_prompt(prompt_name, request)
         return _registry_call(lambda: services.eval_check(prompt_name, version, dataset))
 
     @app.get("/api/evals/jobs")
@@ -697,7 +693,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return {"prompts": published, "development": development}
 
     @app.get("/api/playground/cases")
-    def playground_cases(prompt_name: str | None = None):
+    def playground_cases(request: Request, prompt_name: str | None = None):
+        _own_prompt(prompt_name, request)
         cases = _registry_call(lambda: services.cases(prompt_name))
         return {"cases": [{"case_id": c["case_id"], "label": c.get("label") or (c.get("product_segment") or "").replace("_", " "),
                            "inputs": c.get("inputs")} for c in cases]}
@@ -713,17 +710,19 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     def use_case_dataset(name: str):
         return _registry_call(lambda: services.dataset(name))
 
+    @app.get("/api/prompts/usecases")
+    def prompt_use_cases(request: Request):
+        """What a prompt of each use case must use and contain, and whether it has one (X-16)."""
+        scope = scope_of(request)
+        found, notice = _registry_call(lambda: services.prompt_use_cases(scope.owns if scope else None))
+        return {"use_cases": found, "notice": notice}
+
     @app.post("/api/prompts")
     def prompt_create(body: NewPromptRequest, request: Request):
-        names = {u["name"]: u for u in services.use_cases() if not u.get("error")}
-        if body.use_case not in names:
-            raise HTTPException(400, f"unknown use case {body.use_case}; use cases come from config/evals")
-        use_case = names[body.use_case]
-        missing = [v for v in __import__("re").findall(r"{{\s*(\w+)\s*}}", body.template)
-                   if v not in use_case["dataset"]["input_variables"]]
-        if use_case["adapter"] == "chat_prompt" and missing:
-            raise HTTPException(400, f"variables {sorted(set(missing))} are not inputs of the golden set "
-                                     f"({', '.join(use_case['dataset']['input_variables'])})")
+        scope = scope_of(request)
+        if (scope and not scope.owns("usecase", body.use_case)) or \
+                not _registry_call(lambda: services.check_template(body.use_case, body.template)):
+            raise HTTPException(400, f"unknown use case {body.use_case}")
         who = _user(request)
         created = _registry_call(lambda: services.registry_service.create_prompt(
             body.use_case, body.template, body.change_note, user=who() if who else None,
@@ -732,7 +731,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return created
 
     @app.post("/api/playground/run")
-    def playground_run(body: PromptRunRequest):
+    def playground_run(body: PromptRunRequest, request: Request):
+        _own_prompt(body.prompt_name, request)
         if body.model not in services.profile.models:
             raise HTTPException(400, f"unknown model: {body.model}")
         return _registry_call(lambda: services.playground_prompt(body.model, body.prompt_name, body.case_id,

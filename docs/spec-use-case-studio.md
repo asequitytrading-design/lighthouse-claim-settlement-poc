@@ -193,9 +193,10 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
   `unity_catalog` (Databricks profiles, unchanged). No new migration.
 - **Golden set:** a use case of `config/evals` adopts its seed file as v1; one made in the app saves its first
   upload as `golden`. `lighthouse eval` uses the saved golden set once there is one, locally too.
-- **A use case with datasets or scorers cannot move** to another organization.
-- **Still open:** *Create prompt* offers only use cases of `config/evals`. A use case made in the app is evaluated
-  with another prompt of its organization that has the same variables.
+- **A use case with datasets, scorers or its own prompt cannot move** to another organization.
+- **Create prompt (X-16):** offers use cases made in the app too, from the list and from the use case itself. The
+  prompt has the use case's name; its variables are checked against the declared inputs. The Playground uses
+  the saved records as cases and shows the built-in gates. *Run evaluation* leads to the configurations.
 
 ## Permissions (into `config/access/roles.yaml`; exact names in US2 and US4)
 

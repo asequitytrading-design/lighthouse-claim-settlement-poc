@@ -296,6 +296,12 @@ class PlatformQueries:
     def datasets_of_use_case(self, use_case_id: str) -> str:
         return f"SELECT dataset_name FROM {self.mkt}.eval_dataset_change WHERE use_case_id = {self.dialect.literal(use_case_id)}"
 
+    def prompts_of_use_case(self, use_case_id: str) -> str:
+        """The use case's own prompt (same short name), when an organization owns it."""
+        return (f"SELECT resource_name FROM {self.mkt}.org_resource WHERE resource_type = 'prompt' "
+                f"AND (resource_name = {self.dialect.string(use_case_id)} "
+                f"OR resource_name LIKE {self.dialect.string('%.' + use_case_id)})")
+
     def dataset_version_for_digest(self, dataset: str, digest: str) -> str:
         return (f"SELECT dataset_version FROM {self.mkt}.eval_dataset_change "
                 f"WHERE dataset_name = {self.dialect.string(dataset)} AND content_digest = {self.dialect.string(digest)} "

@@ -181,7 +181,8 @@ def test_superadmin_manages_but_never_builds_or_approves():
 
 # ---------------------------------------------------------------- isolation
 def test_orgs_see_only_their_own_prompts_and_cannot_open_others():
-    app, _, _ = _app()
+    app, runtime, _ = _app()
+    runtime.store.assign_resource("usecase", "dental_triage", "group-benefits")
     gb = Person(app, "gb-admin", org="group-benefits")
     assert gb.post("/api/prompts", {"use_case": "dental_triage", "template": "x {{case}}",
                                     "change_note": "n"}).status_code == 200
@@ -200,7 +201,8 @@ def test_orgs_see_only_their_own_prompts_and_cannot_open_others():
 
 
 def test_member_of_two_orgs_sees_the_active_one():
-    app, _, _ = _app()
+    app, runtime, _ = _app()
+    runtime.store.assign_resource("usecase", "dental_triage", "group-benefits")
     Person(app, "gb-admin", org="group-benefits").post(
         "/api/prompts", {"use_case": "dental_triage", "template": "x {{case}}", "change_note": "n"})
     both = Person(app, "gb-developer")                                            # gb developer + ap viewer

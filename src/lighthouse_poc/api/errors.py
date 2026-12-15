@@ -281,7 +281,7 @@ RULES: tuple[ErrorRule, ...] = (
         types=("EvalConfigNotFound",)),
     ErrorRule(
         "use_case_has_scorers", 409, "This use case cannot be moved",
-        "It has scorers or datasets, which belong to the organization that made them and would be left behind. "
+        "It has scorers, datasets or a prompt, which belong to the organization that made them and would be left behind. "
         "Nothing was changed.",
         "Please keep the use case in its organization, or create it again in the other one.",
         types=("UseCaseHasScorers",)),

@@ -90,6 +90,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     # prompt registry and review (separation of duties on the version: AC8)
     ("GET", "/api/prompts"): _r("registry.view"),
     ("POST", "/api/prompts"): _r("prompt.create"),
+    ("GET", "/api/prompts/usecases"): _r("registry.view"),
     ("GET", "/api/review/queue"): _r("registry.view"),
     ("GET", "/api/prompts/{name}/versions"): _r("registry.view", "prompt"),
     ("POST", "/api/prompts/{name}/versions"): _r("prompt.edit", "prompt"),

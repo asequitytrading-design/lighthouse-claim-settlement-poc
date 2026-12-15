@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { useAccess } from "./Access";
 import { ArrowLeft, CheckCircle2, ExternalLink, FilePlus2, FlaskConical, GitCompare, Loader2, Plus, Rocket, ShieldCheck, Wand2, XCircle } from "lucide-react";
-import { api, errorText, fmt, PromptSummary, PromptVersion, UseCase } from "../api";
+import { api, errorText, fmt, PromptSummary, PromptUseCase, PromptVersion } from "../api";
 import Page, { Card } from "./Page";
 import { ErrorNotice, Badge, btn, CodeBlock, Empty, JsonView, KeyValues, Modal, statusTone, Tabs, usePagination, verdictTone } from "./ui";
 import { JobCard, useJobs } from "./EvalJobs";
@@ -478,11 +478,11 @@ function NewVersionDialog({ name, versions, base, onClose, onRegistered }: {
   const [error, setError] = useState<unknown>(null);
   const changed = text !== (baseV?.template ?? "");
   const identical = versions.find((v) => v.template === text);
-  const [useCase, setUseCase] = useState<UseCase | null>(null);
-  useEffect(() => { api.useCases().then((u) => setUseCase(u.find((x) => x.prompt_name === name) ?? null)).catch(() => {}); }, [name]);
+  const [useCase, setUseCase] = useState<PromptUseCase | null>(null);
+  useEffect(() => { api.promptUseCases().then((r) => setUseCase(r.use_cases.find((x) => x.prompt_name === name) ?? null)).catch(() => {}); }, [name]);
   const used = Array.from(new Set(Array.from(text.matchAll(/{{\s*(\w+)\s*}}/g)).map((m) => m[1])));
-  const unknownVars = useCase?.adapter === "chat_prompt" ? used.filter((v) => !useCase.dataset.input_variables.includes(v)) : [];
-  const unusedInputs = useCase?.adapter === "chat_prompt" && used.length ? useCase.dataset.input_variables.filter((v) => !used.includes(v)) : [];
+  const unknownVars = unknownVariables(useCase, used);
+  const unusedInputs = useCase?.adapter === "chat_prompt" && used.length ? useCase.input_variables.filter((v) => !used.includes(v)) : [];
   const missingFields = useCase ? useCase.output_fields.filter((f) => !text.includes(f)) : [];
   const draft: PromptVersion = { version: "new", status: "pending review", aliases: [], created_ms: null, commit_message: note || "(change note)",
                                  template: text, is_chat: false, variables: [], tags: {}, review: null };
@@ -502,7 +502,7 @@ function NewVersionDialog({ name, versions, base, onClose, onRegistered }: {
            footer={<>
              <ErrorNotice error={error} className="mr-auto" compact />
              {!error && identical && <span className="text-sm text-warn mr-auto">Same text as version {identical.version}: change something, or evaluate that version.</span>}
-             {!error && !identical && unknownVars.length > 0 && <span className="text-sm text-bad mr-auto">Unknown variables {unknownVars.map((v) => `{{${v}}}`).join(", ")}: the golden set does not provide them.</span>}
+             {!error && !identical && unknownVars.length > 0 && <span className="text-sm text-bad mr-auto">Unknown variables {unknownVars.map((v) => `{{${v}}}`).join(", ")}: they are not inputs of the use case.</span>}
              <NextChoice value={next} onChange={setNext} />
              <button onClick={onClose} className={btn.secondary}>Cancel</button>
              <button onClick={submit} disabled={busy || !changed || !!identical || note.trim().length < 5 || unknownVars.length > 0} className={btn.primary}>
@@ -526,7 +526,7 @@ function NewVersionDialog({ name, versions, base, onClose, onRegistered }: {
       {(missingFields.length > 0 || unusedInputs.length > 0) && (
         <div className="text-xs rounded-md bg-warn/10 text-warn px-2 py-1 mt-1 space-y-0.5">
           {missingFields.length > 0 && <div>Not mentioned in the text: {missingFields.join(", ")}. The required-fields gate will block outputs without them.</div>}
-          {unusedInputs.length > 0 && <div>Golden-set inputs this version does not use: {unusedInputs.map((v) => `{{${v}}}`).join(", ")}.</div>}
+          {unusedInputs.length > 0 && <div>Inputs of the use case this version does not use: {unusedInputs.map((v) => `{{${v}}}`).join(", ")}.</div>}
         </div>
       )}
       <div className="text-xs text-muted mt-1">{text.length} characters{changed ? "" : " · no changes yet"}. Keep the non-decision rules: the assistant must never decide coverage, eligibility or benefit amounts, and benefit_determination stays “Not determined”; the evaluation's hard gates check this.</div>
@@ -548,10 +548,11 @@ python scripts/register_prompt.py --profile databricks --template draft.txt --ch
 
 // First version of a new prompt. A prompt belongs to a use case: the evaluation spec that says
 // how it is scored (gates, rubric, judges) and the golden set it is evaluated on.
-function skeleton(u: UseCase): string {
-  const fields = u.output_fields.map((f) => f === "benefit_determination" ? `- "${f}": always "Not determined"` : `- "${f}": ...`).join("\n");
-  const vars = u.adapter === "chat_prompt" ? u.dataset.input_variables.map((v) => `${v.replace(/_/g, " ")}: {{${v}}}`).join("\n") : "";
-  return `You help a claims team with <task> for a synthetic insurance claim.
+function skeleton(u: PromptUseCase): string {
+  const decision = u.decision_field ?? "benefit_determination";
+  const fields = u.output_fields.map((f) => f === decision ? `- "${f}": always "Not determined"` : `- "${f}": ...`).join("\n") || '- "<key>": ...';
+  const vars = u.adapter === "chat_prompt" ? u.input_variables.map((v) => `${v.replace(/_/g, " ")}: {{${v}}}`).join("\n") : "";
+  return `You help a claims team with <task> for an insurance claim.
 
 Never decide or predict coverage, eligibility, claim validity, benefit amounts, diagnosis or fraud, and never promise an outcome.
 
@@ -560,25 +561,38 @@ ${fields}
 ${vars ? `\n${vars}\n` : ""}`;
 }
 
-function NewPromptDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (name: string, version: string) => void }) {
-  const [useCases, setUseCases] = useState<UseCase[] | null>(null);
+// Variables the use case does not provide. A use case made in the app may have declared no inputs: nothing to check.
+function unknownVariables(u: PromptUseCase | null | undefined, used: string[]): string[] {
+  if (u?.adapter !== "chat_prompt" || (!u.seed && !u.input_variables.length)) return [];
+  return Array.from(new Set(used.filter((v) => !u.input_variables.includes(v))));
+}
+
+// First version of a use case's prompt. ``useCase``: opened from that use case, so it is chosen already.
+export function NewPromptDialog({ useCase, onClose, onCreated }: { useCase?: string; onClose: () => void; onCreated: (name: string, version: string) => void }) {
+  const [useCases, setUseCases] = useState<PromptUseCase[] | null>(null);
   const [selected, setSelected] = useState<string>("");
+  const [filter, setFilter] = useState("");
   const [text, setText] = useState("");
   const [note, setNote] = useState("First version");
   const [next, setNext] = useState<Next>("test");
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<unknown>(null);
   const [error, setError] = useState<unknown>(null);
   const { openDialog } = useJobs();
+  const free = (u: PromptUseCase) => !u.registered;
+  const choose = (u: PromptUseCase) => { setSelected(u.name); setText(skeleton(u)); };
   useEffect(() => {
-    api.useCases().then((u) => {
-      setUseCases(u);
-      const free = u.find((x) => !x.error && !x.prompt.registered);
-      if (free) { setSelected(free.name); setText(skeleton(free)); }
+    api.promptUseCases().then((r) => {
+      setUseCases(r.use_cases); setNotice(r.notice);
+      const first = useCase ? r.use_cases.find((u) => u.name === useCase) : r.use_cases.find(free);
+      if (first && free(first)) choose(first);
     }).catch((e) => setError(e));
   }, []);
   const uc = useCases?.find((u) => u.name === selected);
+  const listed = (useCases ?? []).filter((u) => `${u.name} ${u.label ?? ""}`.toLowerCase().includes(filter.toLowerCase()));
+  const page = usePagination(listed, [filter]);
   const used = Array.from(text.matchAll(/{{\s*(\w+)\s*}}/g)).map((m) => m[1]);
-  const unknownVars = uc?.adapter === "chat_prompt" ? Array.from(new Set(used.filter((v) => !uc.dataset.input_variables.includes(v)))) : [];
+  const unknownVars = unknownVariables(uc, used);
   const missingFields = uc ? uc.output_fields.filter((f) => !text.includes(f)) : [];
 
   async function submit() {
@@ -593,37 +607,44 @@ function NewPromptDialog({ onClose, onCreated }: { onClose: () => void; onCreate
   }
 
   return (
-    <Modal wide title="Create prompt" subtitle="A prompt belongs to a use case: its evaluation spec decides how every version is scored. Version 1 starts as pending review."
+    <Modal wide title="Create prompt" subtitle="A prompt belongs to a use case, which decides how every version is scored. Version 1 starts as pending review."
            onClose={onClose}
            footer={<>
              <ErrorNotice error={error} className="mr-auto" compact />
              <NextChoice value={next} onChange={setNext} />
              <button onClick={onClose} className={btn.secondary}>Cancel</button>
-             <button onClick={submit} disabled={busy || !uc || uc.prompt.registered || !text.trim() || note.trim().length < 5 || unknownVars.length > 0} className={btn.primary}>
+             <button onClick={submit} disabled={busy || !uc || !free(uc) || !text.trim() || note.trim().length < 5 || unknownVars.length > 0} className={btn.primary}>
                {busy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Create prompt (v1)
              </button>
            </>}>
       {!useCases && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</div>}
+      <ErrorNotice error={notice} className="mb-3" compact />
       {useCases && (
         <div className="grid lg:grid-cols-[18rem_minmax(0,1fr)] gap-4">
           <div className="space-y-2">
-            <div className="text-xs text-muted">Use case (evaluation spec)</div>
-            {useCases.filter((u) => !u.error).map((u) => (
-              <button key={u.name} disabled={u.prompt.registered} onClick={() => { setSelected(u.name); setText(skeleton(u)); }}
-                      className={`w-full text-left rounded-lg border px-3 py-2 ${selected === u.name ? "border-accent bg-accent/5" : "border-line hover:bg-sunken"} disabled:opacity-50 disabled:hover:bg-transparent`}>
-                <div className="text-sm font-medium">{u.name}</div>
-                <div className="text-xs text-muted">{u.prompt.registered ? `has a prompt (${u.prompt.versions} versions): add a version instead` : `${u.dataset.cases} golden cases · ${u.hard_gates.length} gates · ${u.rubric.length} rubric · ${Object.keys(u.judges).length} judges`}</div>
-              </button>
-            ))}
+            {!useCase && <>
+              <div className="text-xs text-muted">Use case</div>
+              {useCases.length > 5 && <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search use cases"
+                                             className="w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm outline-none focus:border-accent/60" />}
+              {page.visible.map((u) => (
+                <button key={u.name} disabled={!free(u)} onClick={() => choose(u)}
+                        className={`w-full text-left rounded-lg border px-3 py-2 ${selected === u.name ? "border-accent bg-accent/5" : "border-line hover:bg-sunken"} disabled:opacity-50 disabled:hover:bg-transparent`}>
+                  <div className="text-sm font-medium">{u.label ?? u.name}</div>
+                  <div className="text-xs text-muted">{u.name_taken ? "its prompt name is already in use" : u.registered ? `has a prompt (${u.versions} versions): add a version instead`
+                    : `${u.input_variables.length} inputs · ${u.output_fields.length} output fields · ${u.gates.length} gates`}</div>
+                </button>
+              ))}
+              {page.control}
+              {!useCases.length && <Empty>No use case yet. Create one on the Use cases page.</Empty>}
+            </>}
             {uc && (
               <div className="rounded-lg bg-sunken p-3 text-xs space-y-2">
                 <div><span className="text-muted">Prompt name</span><div className="font-mono break-all">{uc.prompt_name}</div></div>
                 {uc.adapter === "chat_prompt"
-                  ? <div><span className="text-muted">Variables the golden set provides</span><div className="font-mono">{uc.dataset.input_variables.map((v) => `{{${v}}}`).join(" ")}</div></div>
+                  ? <div><span className="text-muted">Inputs the prompt can use</span><div className="font-mono break-words">{uc.input_variables.map((v) => `{{${v}}}`).join(" ") || "none declared: use the column names of your dataset"}</div></div>
                   : <div className="text-muted">The claims assistant sends the case as the user message; no variables.</div>}
-                <div><span className="text-muted">Output must contain (hard gate)</span><div className="font-mono">{uc.output_fields.join(", ")}</div></div>
-                <div><span className="text-muted">Blocking gates</span><div>{uc.hard_gates.map((g) => g.name).join(", ")}</div></div>
-                <div><span className="text-muted">Pass threshold</span> {fmt.pct(uc.scoring.pass_threshold)}</div>
+                <div><span className="text-muted">Output must contain (hard gate)</span><div className="font-mono break-words">{uc.output_fields.join(", ") || "one JSON object"}</div></div>
+                <div><span className="text-muted">Blocking gates</span><div className="break-words">{uc.gates.join(", ")}</div></div>
               </div>
             )}
           </div>
@@ -632,8 +653,8 @@ function NewPromptDialog({ onClose, onCreated }: { onClose: () => void; onCreate
             <textarea value={text} onChange={(e) => setText(e.target.value)} rows={18} spellCheck
                       className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-[13px] leading-6 font-mono outline-none focus:border-accent/60" />
             <div className="text-xs mt-1 space-y-0.5">
-              {unknownVars.length > 0 && <div className="text-bad">Unknown variables {unknownVars.map((v) => `{{${v}}}`).join(", ")}: the golden set does not provide them.</div>}
-              {missingFields.length > 0 && <div className="text-warn">Not mentioned in the template: {missingFields.join(", ")}. The evaluation's required-fields gate will block outputs without them.</div>}
+              {unknownVars.length > 0 && <div className="text-bad">Unknown variables {unknownVars.map((v) => `{{${v}}}`).join(", ")}: they are not inputs of the use case.</div>}
+              {missingFields.length > 0 && <div className="text-warn">Not mentioned in the template: {missingFields.join(", ")}. The required-fields gate will block outputs without them.</div>}
               {unknownVars.length === 0 && missingFields.length === 0 && uc && <div className="text-muted">Variables and required keys look complete. The evaluation decides the rest.</div>}
             </div>
             <label className="block mt-3"><div className="text-xs text-muted mb-1">Change note</div>
