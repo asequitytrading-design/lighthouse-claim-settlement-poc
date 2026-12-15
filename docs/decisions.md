@@ -884,3 +884,46 @@ stays pure. The KPI "self-approvals recorded" is reported for allowed organizati
 in blocked ones. Organizations doing production work should switch to `blocked`; the runbook says so.
 Replaces rule 2 of ADR-028 as "fixed".
 
+
+## ADR-030: Use cases are experiments; declarative scorers in a file store; the studio is an agent (2026-12-15)
+
+**Context.** Developers could evaluate a prompt only after learning our formats (evaluation spec YAML,
+rubric criterion types, judge guidelines, golden JSONL). Those files live in git, and every
+evaluation ran every scorer its spec listed. The Lead wants:
+- a use case to be what an MLflow experiment already is;
+- developers to build their own scorers and golden datasets with an AI guide;
+- evaluations to run only what the developer chose.
+
+Plan: `docs/spec-use-case-studio.md`, items US0-US12; it replaces roadmap items R2, R3 and R11.
+
+**Decision.**
+1. **A use case is an MLflow experiment** (one to one). The `use_case` table only adds organization,
+   owner, label, variables, output fields and gate settings. Experiments not created through the platform belong
+   to AgenticPlatform and are shown only to superadmins and AgenticPlatform org admins, who can label
+   them and assign them to an organization.
+2. **Built-in hard gates are code** and every organization gets them. **Custom scorers are
+   declarative files**: rubric criteria and LLM judges in format `lighthouse.scorer/v1`. No Python is
+   uploaded. Python scorers come in a later phase, written by the studio, approved, and run only in
+   evaluation jobs.
+3. **Scorer files are kept in a `ScorerStore` port**: a local folder, S3 or a Unity Catalog volume,
+   outside git and the wheel. They are immutable per version, and their references and review status
+   are in platform tables. Approved versions are also registered in the experiment so MLflow can run
+   and show them; our tables are the source of truth (ADR-021).
+4. **Scorer versions are reviewed like prompt versions** (approve, reject, the organization's
+   self-approval setting, ADR-029). AI-drafted versions are labelled as such and never approved
+   automatically.
+5. **Dataset versions stay ours** (v1 on the first save, the next version on each change; revisions
+   0007/0008). An **evaluation configuration** pins one dataset version, chosen scorer versions,
+   prompts and models; runs use only that selection plus the built-in gates.
+6. **The studio is an agent built on the platform**: its own prompts in the registry, its own golden
+   set and evaluation configuration, and tracked model calls. Each draft is checked against the schema,
+   with a repair loop. Locally it uses `claims-medium`; Databricks models are used only in a small
+   finalisation run, with the Lead's OK.
+
+**Consequences.**
+- New use cases, scorers and datasets need no pull request.
+- `config/evals/*.yaml` becomes an import and seed format.
+- The coupling map gains the `ScorerStore` port (1.10.0).
+- Scorer files are not code and cannot run code, so the platform executes no developer-supplied
+  Python in this phase.
+- Registering the studio in the Agent Registry waits for the Agent Registry work in progress (US11).

@@ -158,7 +158,7 @@ sign-in organizations and group mappings of `config/access/dev_personas.yaml`, t
 when the local registry has none) and the UI build. It never touches a Databricks workspace and does not
 pull the Ollama models (A3); the check says when they are missing. It ends with `Ready` or lists what failed.
 
-Why after every pull: a pull can bring a new platform revision (access control added 0010 and 0011).
+Why after every pull: a pull can bring a new platform revision (access control added 0010 and 0011, use cases as experiments 0012, scorers 0013 and 0014, evaluation configurations 0015).
 Until it is applied, sign-in fails ("Part of the platform is not set up yet") and the app logs
 `platform_schema_behind` at start.
 
@@ -167,7 +167,7 @@ The steps it runs, if you need one on its own:
 ```bash
 docker compose up -d                                          # demo-pg creates the lighthouse database on first start
 docker compose exec demo-pg psql -U lighthouse -d lighthouse_demo -c "CREATE DATABASE lighthouse"   # older demo-pg volume only
-lighthouse --profile local-postgres platform db upgrade      # platform tables (migrations 0001-0011)
+lighthouse --profile local-postgres platform db upgrade      # platform tables (migrations 0001-0015)
 lighthouse --profile local-postgres platform models sync     # model catalog + rate card
 python scripts/register_prompt.py --profile local            # a prompt in the local MLflow registry
 ```
@@ -220,6 +220,7 @@ lifts (the app says so politely). Then work on Track A/B. More: [developer-workf
 | Unit tests | `python -m pytest -q` |
 | Try a prompt on one case | `lighthouse try --prompt file:<path> --case <id> --model claims-small` |
 | Golden evaluation | `lighthouse eval ...` ([developer-workflow.md](developer-workflow.md)) |
+| Evaluation of a saved configuration | `lighthouse eval --config <id>`; ID on the use case's **Configurations** tab |
 | After every `git pull` (local) | `python3 scripts/setup_local.py` |
 | Demo app (local / Databricks dev) | `apps/lighthouse_demo/run_local.sh --local` / `apps/lighthouse_demo/run_local.sh` |
 | Reload gateway routes after editing `kong/kong.yaml` | `docker compose run --rm kong-seed` |

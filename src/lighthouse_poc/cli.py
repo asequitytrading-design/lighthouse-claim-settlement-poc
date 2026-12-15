@@ -13,6 +13,7 @@ The same commands work locally (Ollama via Kong, local MLflow) and against Datab
   lighthouse --profile databricks try --prompt latest --case CSET-STD-001 --model claims-medium
   lighthouse eval --prompt file:prompts/draft.txt --baseline @champion --model claims-medium
   lighthouse eval --spec claim_intake_triage --prompt @candidate --model claims-small
+  lighthouse eval --config 3f9a1c20b7de                            # a saved configuration: all its runs
   lighthouse promote --prompt 2 --run <eval run id> --reviewer "Name, role" --rationale "..."
 """
 from __future__ import annotations
@@ -346,7 +347,78 @@ def render_review(review, out: TextIO, run_id: str, label: str) -> None:
     print(f"verdict: {review.verdict}", file=out)
 
 
+def _eval_configs(ctx: Context):
+    """The saved configurations of the profile's platform store; None without one."""
+    if ctx.profile.platform is None:
+        return None
+    from .platform.eval_configs import build_eval_configs
+    from .platform.runtime import platform_sql
+    return build_eval_configs(ctx.profile, ctx.logger, *platform_sql(ctx.profile, ctx.logger))
+
+
+_FIXED_BY_CONFIG = ("spec", "baseline", "judge_model", "dataset", "limit", "no_judges")
+
+
+def cmd_eval_config(ctx: Context, args) -> int:
+    """Run a saved configuration: every prompt version x model in it, or the one named with --prompt and
+    --model. Nothing else can be changed for the run."""
+    from .eval_config import EvalConfigInvalid
+    from .prompt_eval import EvalRequest, run_eval
+    from .review import BLOCKED
+    from .tracking import activate_use_case_experiment
+
+    mixed = [f"--{o.replace('_', '-')}" for o in _FIXED_BY_CONFIG if getattr(args, o)]
+    if args.scorer_mode == "deterministic":
+        mixed.append("--scorer-mode")
+    if mixed:
+        raise ConfigurationError(f"--config already fixes this; leave out {', '.join(mixed)}")
+    configs = _eval_configs(ctx)
+    if configs is None:
+        raise ConfigurationError(f"Profile '{ctx.profile.name}' has no platform store, so no saved configurations")
+    ready = configs.prepare(configs.by_id(args.config))
+    config = ready.config
+    resolver = PromptResolver(ctx.registry, config.prompt_name)
+    prompts = {p.label: p for p in (resolver.resolve(ref) for ref in config.prompts)}
+    if args.prompt:
+        wanted = resolver.resolve(args.prompt)
+        if wanted.is_draft or (wanted.label not in prompts and not config.floating):
+            raise EvalConfigInvalid([f"prompt: {args.prompt} is not part of this configuration"])
+        prompts = {wanted.label: wanted}
+    if args.model and args.model not in config.models:
+        raise EvalConfigInvalid([f"model: {args.model} is not part of this configuration"])
+    models = (args.model,) if args.model else config.models
+    activate_use_case_experiment(ctx.profile, ctx.logger, config.use_case_id, args.experiment or configs.experiment_name(config))
+    print(f"configuration {config.name} ({config.config_id}): {len(prompts) * len(models)} run(s)", file=sys.stderr)
+    runs, reviews = [], []
+    for prompt in prompts.values():
+        for model in models:
+            print(f"evaluating {prompt.name} {prompt.label} on {len(ready.records)} cases with {model} + judges ...", file=sys.stderr)
+            with contextlib.redirect_stdout(sys.stderr):
+                review, run_id = run_eval(ctx.profile, ctx.registry, ctx.logger, EvalRequest(
+                    spec=ready.spec, prompt=prompt, model_alias=model, records=ready.records,
+                    dataset_label=ready.dataset_label, judge_alias=config.judge_model, config=config,
+                    review_session=args.review_session, reviewers=args.review_user or []))
+            runs.append({"run_id": run_id, "prompt_version": prompt.label, "model": model, **review.to_dict()})
+            reviews.append((review, run_id, f"{prompt.label} with {model}"))
+    if args.json:
+        result = {"config": config.config_id, "runs": runs}
+        if len(runs) == 1:
+            result["candidate"] = runs[0]
+        print(json.dumps(result, indent=2, default=str), file=ctx.out)
+    else:
+        for review, run_id, label in reviews:
+            render_review(review, ctx.out, run_id, label)
+            render_recording(review.recording, ctx.out)
+            print("", file=ctx.out)
+        print("Scores are review evidence for a human reviewer, not an approval.", file=ctx.out)
+    return 1 if any(r.verdict == BLOCKED for r, _, _ in reviews) else 0
+
+
 def cmd_eval(ctx: Context, args) -> int:
+    if args.config:
+        return cmd_eval_config(ctx, args)
+    if not args.prompt:
+        raise ConfigurationError("lighthouse eval needs --prompt, or --config with a saved configuration")
     import mlflow
 
     from .prompt_eval import EvalRequest, load_records, run_eval
@@ -373,8 +445,8 @@ def cmd_eval(ctx: Context, args) -> int:
             baseline = None
     if args.scorer_mode == "deterministic":
         args.no_judges = True
-    from .tracking import activate_experiment
-    activate_experiment(ctx.profile, ctx.logger, args.experiment)
+    from .tracking import activate_use_case_experiment
+    activate_use_case_experiment(ctx.profile, ctx.logger, spec.name, args.experiment)
     from .experiment_assets import dataset_name_for
     golden = (dataset_name_for(name, spec.name)
               if str(ctx.profile.tracking_uri or "").startswith("databricks") and name.count(".") == 2 else None)
@@ -437,18 +509,14 @@ def _record_decision(ctx: Context, record, run) -> dict:
 # ---------------------------------------------------------------- promote (review gate)
 def cmd_promote(ctx: Context, args) -> int:
     from .approval import APPROVE, REJECT, ApprovalService, evidence_checks
-    from .exceptions import ConfigurationError as _ConfigurationError
-    from .rubric import load_spec
+    from .platform.eval_configs import current_scorer_version
 
     decision = REJECT if args.reject else APPROVE
     service = ApprovalService(ctx.logger, ctx.registry, ctx.tracking_client)
     run = service.get_run(args.run)
     name = args.prompt_name or run.data.params.get("prompt_name") or ctx.prompt_name
     prompt = PromptResolver(ctx.registry, name).resolve(args.prompt)
-    try:
-        current = load_spec(run.data.params.get("eval_spec", "")).scorer_version
-    except _ConfigurationError:
-        current = None
+    current = current_scorer_version(run.data.params, lambda: _eval_configs(ctx))
     checks = evidence_checks(prompt, run, current, decision)
     alias = None if args.reject else args.alias
     record = service.build_record(prompt, run, decision, args.reviewer, args.rationale, alias, checks)
@@ -833,7 +901,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     evaluation = commands.add_parser(
         "eval", help="Golden evaluation: hard gates + weighted rubric + LLM judges -> review score")
-    evaluation.add_argument("--prompt", required=True, help=REF_HELP)
+    evaluation.add_argument("--config", help="ID of a saved configuration (Use cases → Configurations): runs exactly its "
+                                             "dataset version, scorers, prompts and models; --prompt and --model pick one run of it")
+    evaluation.add_argument("--prompt", help=f"{REF_HELP}; required without --config")
     evaluation.add_argument("--baseline", help=f"Also evaluate this {REF_HELP} and compare")
     evaluation.add_argument("--spec", help="Evaluation spec name in config/evals or a YAML path "
                                            "(default: the profile prompt's spec)")

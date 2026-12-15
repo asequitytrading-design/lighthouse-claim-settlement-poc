@@ -54,11 +54,26 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead + all | open | – | 2026-12-14 | After AC1-AC11; Lead's OK; AC1-AC11 are local only |
 | AC13 | Developers approve; self-approval per organization (`allowed` by default, org admin can set `blocked`, recorded and badged when used); "Waiting for your review" first on Home + count on Review queue | Lead | done #57 | – | 2026-12-14 | ADR-029, revision 0011 (`organization.self_approval`) used; asked by the Lead after the local check; before AC12 |
 
+| US0 | Plan: use cases as experiments, declarative scorers in a file store, golden datasets, Use case studio as an agent (`docs/spec-use-case-studio.md`); replaces R2, R3, R11 | Lead | done #66 | `docs/plan-use-case-studio` | 2026-12-15 | ADR-030; planning only |
+| US1 | Spike: MLflow 3.18 scorer registration and versions, `genai.evaluate` with registered scorers, evaluation datasets on the open-source server; Databricks from documentation only | Lead | done #67 | – | 2026-12-15 | Local only |
+| US2 | Use case = experiment: experiments index and Use cases page; unmanaged experiments for superadmins and AgenticPlatform org admins (label, assign to an org) | Lead | done #68 | `feat/us2-use-case-experiments` | 2026-12-15 | Revision 0012; after US1 |
+| US3 | `ScorerStore` port (local folder, S3, Unity Catalog volume); `scorer`, `scorer_version` tables | Lead | done #69 | `feat/us3-scorer-store` | 2026-12-15 | Revision 0013, coupling map 1.10.0; after US1 |
+| US4 | Scorer format v1 + compiler, built-in gate library, MLflow registration, scorer review, Scorers tab | Lead | done #70 | `feat/us4-scorer-format` | 2026-12-15 | Revision 0014; after US2, US3 |
+| US5 | Evaluation configurations: pinned dataset and scorer versions, prompts, models; `lighthouse eval --config`; UI | Lead | done #71 | `feat/us5-eval-configurations` | 2026-12-15 | Revision 0015; after US4 |
+| US6 | Dataset upload (JSONL, CSV), review and pick, v1 then next versions | Lead | open | – | 2026-12-15 | After US2 |
+| US7 | Studio agent core: prompts, tracked calls, schema check and repair, starter rubric and judge, guided scorer drafting, own golden set | Lead | open | – | 2026-12-15 | `claims-medium` locally; after US4 |
+| US8 | Studio golden-data drafting from an uploaded sample, edge cases, review and pick | Lead | open | – | 2026-12-15 | After US6, US7 |
+| US9 | Studio UI: chat with live draft preview; accept, edit, reject; demo scripts | Lead | open | – | 2026-12-15 | After US7, US8 |
+| US10 | Finalisation run with Databricks models (Lead's personal Free Edition account), compared with local drafts | Lead | open | – | 2026-12-15 | Lead's OK for each run; after US1-US9 |
+| US11 | Register the studio in the Agent Registry as a demo agent | Lead | blocked: waits for the Agent Registry work in progress | – | 2026-12-15 | After US9 |
+| US12 | Next phase: Python scorers written by the studio from the user's description, approved, run only in evaluation jobs | – | open | – | 2026-12-15 | Not this cycle |
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
 ## Resume here (last updated 2026-12-15)
 
-**Access control (R4 → AC0-AC13):** AC1-AC11 and AC13 (developers approve, self-approval per organization) on `dev` and on `main` (#62, `a409b83`, 2026-12-15), local only; local `lighthouse` database at 0011. Next: AC12, one
+**Use case studio (US0-US12, `docs/spec-use-case-studio.md`):** planned 2026-12-15; US1 (MLflow spike), US2 (use case = experiment) US3 (scorer files and versions), US4 (scorer format, check, review, Scorers tab) and US5 (evaluation configurations) done; next US6, local only. Local `lighthouse` database at 0015.
+
+**Access control (R4 → AC0-AC13):** AC1-AC11 and AC13 (developers approve, self-approval per organization) on `dev` and on `main` (#62, `a409b83`, 2026-12-15), local only; Next: AC12, one
 test of the whole package as a Databricks App, only with the Lead's OK. Start locally with
 `LIGHTHOUSE_ACCESS_MODE=enforce` (profile `local-postgres`, or `local-oidc` + Keycloak). After every pull: `python3 scripts/setup_local.py` (X-15).
 
@@ -198,8 +213,8 @@ vendor (AWS, Snowflake; MLflow unchanged) stays an adapter job. The coupling map
 |---|---|---|---|---|
 | **R13** | **Portability ports (do first)** | Platform layer written against Databricks: Delta SQL dialect, `system.ai_gateway.usage`, Delta time travel for dataset versions, managed MCP tools, Lakebase/SDK auth (~1/3 of the code; map in `docs/portability.md` v1.0.0) | 15 ports (ModelGateway, UsageTagging, UsageSource, PlatformStore, DatasetStore, PromptRegistry, TraceStore, ToolProvider, VectorIndex, TextToSQL, SessionStore, Identity, Hosting, Dashboards, HumanReview) with Databricks as one implementation chosen by profile; order: DatasetStore (own snapshots) → UsageSource → PlatformStore queries → ToolProvider registry → Identity → dialect-aware migrations | **done 2026-11-30**: steps 1-5 merged (#10); step 6 (dialect-aware migrations + writers, Postgres as second target, `local-postgres` profile) on branch `feat/r13-step6-dialect-migrations`; AWS services map + lift-and-shift plan in `docs/portability.md` |
 | R1 | Golden sets owned by developers | Golden set = git file, synced read-only to UC | `<use case>_golden` UC dataset, adopted once from the seed file, edited/versioned in the app; evals default to it and pin its version; file sync stops after adoption | **built 2026-11-29** (adopt per use case from the UI; approvals-on-golden rule is R5) |
-| R2 | Use cases created in the app | `config/evals/*.yaml` in git | Use case = versioned UC record (adapter, variables, output fields, gates, rubric, judges, scoring); create/edit/compare in the app; runs record the use case version (successor of `scorer_version`) | open |
-| R3 | Scorer library: common + own | Scorers only inside one spec | Admin-managed **common scorers** (e.g. json_object, non_decision_boundary, safety) merged by default into every use case; owners add gates, rubric criteria and judge guidelines; preview a scorer on a dataset before saving | open |
+| R2 | Use cases created in the app | `config/evals/*.yaml` in git | Use case = versioned UC record (adapter, variables, output fields, gates, rubric, judges, scoring); create/edit/compare in the app; runs record the use case version (successor of `scorer_version`) | planned as US0-US12 (`docs/spec-use-case-studio.md`, 2026-12-15) |
+| R3 | Scorer library: common + own | Scorers only inside one spec | Admin-managed **common scorers** (e.g. json_object, non_decision_boundary, safety) merged by default into every use case; owners add gates, rubric criteria and judge guidelines; preview a scorer on a dataset before saving | planned as US0-US12 (`docs/spec-use-case-studio.md`, 2026-12-15) |
 | R4 | Ownership and access hierarchy | No owners or roles in the app | Owner per use case / dataset / prompt / scorer; roles admin, developer, reviewer (reviewer ≠ author for approvals); mapped to UC grants; app acts on behalf of the signed-in user (OBO) instead of one service principal (also fixes the Apps write gap); admins get **View details** on error banners (modal with the log lines and actual error for the notice's reference, ADR-023), never shown to non-admins | done: built as AC0-AC11 (`docs/spec-access-control.md`, 2026-12-14, adds organizations and superadmins); Databricks test AC12 pending |
 | R5 | Golden-set governance | A golden edit after an approval goes unnoticed | Flag published versions whose approval used an older golden version; one-click re-evaluation on the new version; optional rule: approvals only on the golden set | open |
 | R6 | Agents as first-class artifacts | Only prompt versions are evaluated and released | Agent registry (model, prompt refs, tools/MCP servers, guardrails) with versions, trace-based evaluation (tool-call correctness, groundedness) and the same review → publish gate; Playground runs agents | open |
@@ -211,7 +226,7 @@ vendor (AWS, Snowflake; MLflow unchanged) stays an adapter job. The coupling map
 | R1a | Auto-adopt on first evaluation | A run before adoption reads the seed file and leaves an un-adopted golden table (legacy-style history) | The first evaluation of a use case adopts its golden set as v1 first, so a new workspace's history starts clean at v1 by construction | open |
 | R1b | Seed-run equivalence | Runs made before adoption point at the seed file | Adoption records the seed file + version; runs on that seed show "equivalent to golden v1" | open (only matters for workspaces that ran before adoption) |
 | R10 | Environment seeding policy | One deployment path ships the synthetic samples everywhere | **dev:** optional synthetic starter bundle (one use case with spec, scorers, prompt v1, golden set) to learn the flow. **UAT / prod:** structures only (migrations, scorer library of common scorers), no synthetic data; the client's own artifacts arrive by promotion from dev (R9: export/import of use case + scorers + dataset + approved prompt, with versions and approvals) or are created there. Controlled by the profile (e.g. `platform.seed_samples: true` on dev only); deployment runbook updated per environment | open |
-| R11 | AI-assisted authoring studio | Admins/developers must know our formats (spec YAML, golden JSONL, judge guidelines) to set up a use case | A guided chat (through Unity Gateway, tracked, synthetic data only) where a user describes the task and brainstorms with an LLM; it drafts every artifact **in the platform's formats** and validates them before anything is saved: use case (variables, output fields, adapter), scorers (common ones pre-selected from the library + suggested gates, rubric criteria, judge guidelines), prompt v1, golden records (inputs + expected fields + per-case guidelines) including edge cases (decision requests, prompt injection, out of scope, identifiers, unclear input). The user reviews and edits each draft, previews prompt × dataset in the Playground, then creates them as owned artifacts (pending review: never auto-approved or published). Also: "explain this failing run / suggest a fix" on evaluation results, and "generate more cases like these" on a dataset. Guardrails: PII detection on uploads and generated data, no real customer data, every generated artifact labelled as AI-drafted until a human edits or accepts it | open |
+| R11 | AI-assisted authoring studio | Admins/developers must know our formats (spec YAML, golden JSONL, judge guidelines) to set up a use case | A guided chat (through Unity Gateway, tracked, synthetic data only) where a user describes the task and brainstorms with an LLM; it drafts every artifact **in the platform's formats** and validates them before anything is saved: use case (variables, output fields, adapter), scorers (common ones pre-selected from the library + suggested gates, rubric criteria, judge guidelines), prompt v1, golden records (inputs + expected fields + per-case guidelines) including edge cases (decision requests, prompt injection, out of scope, identifiers, unclear input). The user reviews and edits each draft, previews prompt × dataset in the Playground, then creates them as owned artifacts (pending review: never auto-approved or published). Also: "explain this failing run / suggest a fix" on evaluation results, and "generate more cases like these" on a dataset. Guardrails: PII detection on uploads and generated data, no real customer data, every generated artifact labelled as AI-drafted until a human edits or accepts it | planned as US0-US12 (`docs/spec-use-case-studio.md`, 2026-12-15) |
 | R12 | Formats and templates | Formats are implicit in code and samples | Published JSON schemas + downloadable templates (JSONL/CSV) for dataset records, use cases and scorers; the app validates against them (shared by R11, imports and the API); a "Formats" page in the Developer guide | open |
 
 ## Open action items
@@ -259,6 +274,75 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-15 (Lead: US5 evaluation configurations)
+
+- A configuration fixes dataset version, scorers, prompt versions and models; runs use exactly that plus the
+  mandatory gates and the safety judge, from the Configurations tab or `lighthouse eval --config`.
+- Revision 0015 (`eval_config`; `eval_run.config_id`, `scorers`).
+- A run of a configuration is approval evidence only while its scorers are approved and nothing it fixes
+  about the rules has changed.
+- Fixed: evaluation jobs, run details and traces of another organization could be opened (access enforced).
+- Checked on the local stack: 11 cases of `claim_intake_triage` with a custom judge, `claims-small` and
+  `claims-judge` through Kong. Not run on Databricks. A use case made in the app needs US6 to have a dataset
+  locally.
+
+### 2026-12-15 (Lead: US4 scorer format, check, review)
+
+- Scorer format v1 with examples in the file; built-in gates in code; a scorer is approved only after it got
+  its own examples right. Scorers tab on each use case; *Create use case* makes one with its experiment.
+- Revision 0014 (check result and note); US5 takes 0015. New permissions `scorer.create`,
+  `scorer.version.approve`, `scorer.version.reject`.
+- A use case that has scorers cannot be moved to another organization.
+- Checked on the local stack: one use case and one judge from creation to approval in Chrome, the judge on
+  `claims-judge` through Kong, its MLflow copy without the gateway key. Not run on Databricks.
+- Evaluations do not use custom scorers before US5.
+
+### 2026-12-15 (Lead: US3 scorer files and versions)
+
+- `ScorerStore` port (coupling map 1.10.0): local folder, S3, Unity Catalog volume, chosen in the profile.
+  Files are written once, outside git and the package; tables `scorer` and `scorer_version` (revision
+  0013) hold the key, SHA-256, author and status.
+- Local folder and local Postgres tested for real; S3 and the volume with fakes only. Databricks profiles
+  start at `scorer_store: none` until US10.
+- Groundwork only: nothing in the app uses it before US4 (format, review, Scorers tab).
+
+### 2026-12-15 (Lead: US2 use case = experiment)
+
+- Each use case of `config/evals` logs its evaluations to its own MLflow experiment; on by default locally,
+  off on Databricks until tested there. Earlier runs stay in the shared experiment.
+- Use cases page: experiment link per use case; assigned experiments list as use cases of their
+  organization. New tab *All experiments* for superadmins and AgenticPlatform org admins (search, label,
+  assign, unassign; audited). Permission `usecase.experiment.assign`, checked in AgenticPlatform.
+- Revision 0012 (columns on `use_case`, no data step); linked experiments never enter a seed pack.
+- Creating a use case in the app moved to US4 (it needs scorers to be evaluated).
+- Checked on the local stack (Postgres, MLflow, Kong + Ollama, Chrome as four roles); not run on Databricks.
+  After the pull: `python3 scripts/setup_local.py` (applies 0012, rebuilds the UI).
+
+### 2026-12-15 (Lead: US1 MLflow spike)
+
+- MLflow 3.18, local only (findings table in `docs/spec-use-case-studio.md`). Judges and built-in
+  deterministic scorers register per experiment with versions. Code scorers (our rubric engine) are
+  refused outside Databricks, so rubric criteria run in process. A registered judge stores its
+  `extra_headers` in plain text, so definitions are registered without credentials and the gateway is
+  bound at run time; this was proven end to end on the local server with `claims-judge`. Open-source
+  datasets keep records but no versions (Databricks only), so our version store stays. The local judge
+  passed a reply that promises an amount: US4 adds a judge check before approval.
+- Spec decisions US-D6 and US-D8 and item US4 updated; `tests/test_mlflow_scorer_capabilities.py` (5
+  tests, offline) pins the behaviours. Nothing run on Databricks.
+
+### 2026-12-15 (US planned: use cases, scorers, datasets, Use case studio; Lead)
+
+- Brainstormed with the Lead. A use case is an MLflow experiment. Experiments not created through the
+  platform are shown only to superadmins and AgenticPlatform org admins, who can label and assign them.
+  Custom scorers are declarative (rubric + LLM judge); no Python upload; Python scorers written by the
+  studio come in the next phase. Scorer files sit in a file store (local, S3, Unity Catalog volume) with
+  references in platform tables, and are reviewed like prompts. Golden datasets are v1 then next versions.
+  Evaluations run only a saved selection. The studio is an agent on the platform (`claims-medium`
+  locally; a small finalisation run on Databricks models with the Lead's OK). Agent Registry
+  integration waits for the Agent Registry work in progress.
+- Spec `docs/spec-use-case-studio.md`, ADR-030, board rows US0-US12. Numbers claimed: revisions
+  0012-0014, coupling map 1.10.0.
 
 ### 2026-12-15 (Lead: X-15 one-command local setup)
 

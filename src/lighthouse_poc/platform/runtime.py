@@ -32,6 +32,26 @@ def warehouse_engine(profile: Profile, names: PlatformNames, logger: logging.Log
     return factory.engine(names.catalog, warehouse_id or configured)
 
 
+def platform_sql(profile: Profile, logger: logging.Logger):
+    """(query, execute) on the platform store, for commands outside the app; one engine, opened on first use."""
+    from sqlalchemy import text
+    engine: list = []
+
+    def connect():
+        if not engine:
+            engine.append(warehouse_engine(profile, platform_names(profile), logger))
+        return engine[0].connect()
+
+    def query(sql: str) -> list[dict]:
+        with connect() as connection:
+            return [dict(r._mapping) for r in connection.execute(text(sql.replace(":", "\\:")))]
+
+    def execute(sql: str) -> None:
+        with connect() as connection:
+            connection.execute(text(sql.replace(":", "\\:")))
+    return query, execute
+
+
 def postgres_engine(profile: Profile, names: PlatformNames, logger: logging.Logger):
     """Postgres platform database. The catalog is the database: queries name tables as
     catalog.schema.table, which Postgres resolves in the connected database only, so the URL's

@@ -1,0 +1,263 @@
+"""Use cases are MLflow experiments (ADR-030, US2; docs/spec-use-case-studio.md).
+
+Three kinds of experiment:
+  spec      a use case of config/evals, found by name (``tracking.use_case_experiment``); no table row
+  system    the shared experiment and those MLflow makes for its own gateway: listed, never assigned
+  external  made outside the platform. Belongs to AgenticPlatform until an administrator assigns it to
+            an organization; from then on it is a managed use case of that organization
+
+``use_case`` (revision 0012) holds what MLflow does not: label, organization, managed or not. Which
+organization may see a use case is enforced from ``org_resource``, like prompts and datasets; the two are
+written together, ``org_resource`` first, so a failure in between never widens access.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
+from typing import Any, Callable, Iterable, Protocol
+
+from ..access.model import DEFAULT_ORG_ID
+from ..exceptions import LighthouseError
+
+CREATED_TAG = "lighthouse.use_case"   # on experiments made by the app: lets a failed creation be repeated
+MAX_EXPERIMENTS = 5000           # read from MLflow at most; the page says when the list was cut
+
+
+class ExperimentNotFound(LighthouseError):
+    """No such experiment, or the person may not see it (the answer is the same)."""
+
+
+class ExperimentNotAssignable(LighthouseError):
+    """A system experiment, or the experiment of a use case from config/evals."""
+
+
+class UseCaseNotFound(LighthouseError):
+    """No use case with this name."""
+
+
+class UseCaseNameTaken(LighthouseError):
+    """Another use case or experiment has this name."""
+
+
+class UseCaseHasScorers(LighthouseError):
+    """Scorers belong to the organization that wrote them: the use case stays with them."""
+
+
+@dataclass(frozen=True)
+class Experiment:
+    experiment_id: str
+    name: str
+    tags: dict[str, str]
+    updated_ms: int | None = None
+
+
+class ExperimentSource(Protocol):
+    def list(self, limit: int) -> list[Experiment]:
+        ...
+
+    def create(self, name: str, tags: dict[str, str]) -> str:
+        ...
+
+
+class MlflowExperiments:
+    """Active experiments of the tracking server, newest first."""
+
+    def list(self, limit: int) -> list[Experiment]:
+        import mlflow
+        found = mlflow.search_experiments(max_results=limit, order_by=["last_update_time DESC"])
+        return [Experiment(str(e.experiment_id), e.name, dict(e.tags or {}), e.last_update_time) for e in found]
+
+    def create(self, name: str, tags: dict[str, str]) -> str:
+        import mlflow
+        return str(mlflow.MlflowClient().create_experiment(name, tags=tags))
+
+
+@dataclass(frozen=True)
+class UseCaseExperiment:
+    experiment_id: str
+    name: str                                # the experiment's name in MLflow
+    kind: str                                # spec | system | external
+    updated_ms: int | None = None
+    use_case_id: str | None = None           # set once labelled or assigned (or the spec's name)
+    label: str | None = None
+    managed: bool = False
+    org_id: str = DEFAULT_ORG_ID
+
+    @property
+    def assignable(self) -> bool:
+        return self.kind == "external"
+
+    def as_dict(self) -> dict[str, Any]:
+        return {**self.__dict__, "assignable": self.assignable}
+
+
+def slug_for(name: str, experiment_id: str, taken: Iterable[str]) -> str:
+    """A stable identifier from the experiment's last path segment: safe in a URL and as a usage tag."""
+    leaf = name.rstrip("/").rsplit("/", 1)[-1]
+    slug = re.sub(r"[^a-z0-9]+", "_", leaf.lower()).strip("_")[:60] or "experiment"
+    return slug if slug not in set(taken) else f"{slug}_{experiment_id}"
+
+
+def build_use_case_experiments(profile, logger: logging.Logger, query, execute, queries) -> "UseCaseExperiments":
+    from ..rubric import SPEC_DIR
+    from ..tracking import use_case_experiment
+    return UseCaseExperiments(
+        MlflowExperiments(), query, execute, queries, profile.experiment,
+        lambda: {p.stem: use_case_experiment(profile, p.stem) for p in SPEC_DIR.glob("*.yaml")}, logger)
+
+
+class UseCaseExperiments:
+    def __init__(self, source: ExperimentSource, query: Callable[[str], list[dict]], execute: Callable[[str], Any],
+                 queries: Callable[[], Any], shared: str, spec_experiments: Callable[[], dict[str, str]],
+                 logger: logging.Logger, ttl: float = 30.0):
+        self._source, self._query, self._execute = source, query, execute
+        self._queries, self._shared, self._specs, self.logger = queries, shared, spec_experiments, logger
+        self._ttl, self._cached = ttl, None
+
+    def _experiments(self) -> list[Experiment]:
+        if self._cached is None or time.monotonic() - self._cached[0] > self._ttl:
+            self._cached = (time.monotonic(), self._source.list(MAX_EXPERIMENTS))
+        return self._cached[1]
+
+    @property
+    def truncated(self) -> bool:
+        return len(self._experiments()) >= MAX_EXPERIMENTS
+
+    def all(self) -> list[UseCaseExperiment]:
+        """Every experiment with what the platform knows about it."""
+        rows = {str(r["experiment_id"]): r for r in self._query(self._queries().linked_use_cases())}
+        specs = {experiment: use_case for use_case, experiment in self._specs().items() if experiment != self._shared}
+        out = []
+        for e in self._experiments():
+            if e.name in specs:
+                out.append(UseCaseExperiment(e.experiment_id, e.name, "spec", e.updated_ms, specs[e.name], managed=True))
+            elif e.name == self._shared or e.tags.get("mlflow.experiment.isGateway") == "true":
+                out.append(UseCaseExperiment(e.experiment_id, e.name, "system", e.updated_ms))
+            else:
+                row = rows.get(e.experiment_id) or {}
+                out.append(UseCaseExperiment(
+                    e.experiment_id, e.name, "external", e.updated_ms, row.get("use_case_id"), row.get("label"),
+                    bool(row.get("managed")), (row.get("org_id") or DEFAULT_ORG_ID) if row.get("managed") else DEFAULT_ORG_ID))
+        return out
+
+    def managed(self) -> list[UseCaseExperiment]:
+        """External experiments that are use cases of an organization."""
+        return [e for e in self.all() if e.kind == "external" and e.managed]
+
+    def spec_ids(self) -> dict[str, str]:
+        """use case of config/evals -> experiment ID, where the experiment exists already."""
+        by_name = {e.name: e.experiment_id for e in self._experiments()}
+        return {use_case: by_name[name] for use_case, name in self._specs().items() if name in by_name}
+
+    def get(self, experiment_id: str) -> UseCaseExperiment:
+        found = next((e for e in self.all() if e.experiment_id == str(experiment_id)), None)
+        if found is None:
+            raise ExperimentNotFound(f"experiment {experiment_id}")
+        return found
+
+    # --------------------------------------------------------------- use cases
+    def _row(self, use_case_id: str) -> dict | None:
+        return next((r for r in self._query(self._queries().linked_use_cases())
+                     if r["use_case_id"] == use_case_id and r.get("managed")), None)
+
+    def names(self) -> set[str]:
+        """Every use case: of config/evals and made or assigned in the app."""
+        return set(self._specs()) | {r["use_case_id"] for r in self._query(self._queries().linked_use_cases()) if r.get("managed")}
+
+    def require_use_case(self, use_case_id: str) -> None:
+        if use_case_id not in self._specs() and self._row(use_case_id) is None:
+            raise UseCaseNotFound(use_case_id)
+
+    def use_case_row(self, use_case_id: str) -> dict | None:
+        """Settings of a use case kept in the table; None for one of config/evals (its spec holds them)."""
+        if use_case_id in self._specs():
+            return None
+        row = self._row(use_case_id) or {}
+        load = lambda column, empty: json.loads(row[column]) if row.get(column) else empty
+        return {"variables": load("variables", []), "output_fields": load("output_fields", []),
+                "decision_field": load("gate_settings", {}).get("decision_field")}
+
+    def experiment_id_of(self, use_case_id: str) -> str | None:
+        row = None if use_case_id in self._specs() else self._row(use_case_id)
+        return str(row["experiment_id"]) if row else self.spec_ids().get(use_case_id)
+
+    @staticmethod
+    def _setting_columns(settings: dict[str, Any]) -> dict[str, Any]:
+        return {"variables": json.dumps(settings["variables"]), "output_fields": json.dumps(settings["output_fields"]),
+                "gate_settings": json.dumps({"decision_field": settings["decision_field"]})}
+
+    def set_settings(self, use_case_id: str, settings: dict[str, Any]) -> dict:
+        if self._row(use_case_id) is None or use_case_id in self._specs():
+            raise UseCaseNotFound(use_case_id)              # a spec's settings change in its file
+        self._execute(self._queries().update_use_case(
+            use_case_id, {**self._setting_columns(settings), "updated_at": datetime.now(timezone.utc)}))
+        return self.use_case_row(use_case_id)
+
+    def create(self, name: str, label: str, org_id: str, claim: Callable[[str], None],
+               settings: dict[str, Any]) -> UseCaseExperiment:
+        """A new use case and its experiment. ``claim(use_case_id)`` gives it to the organization; it runs
+        before the row is written. After a failure the same name can be used again."""
+        experiment = f"{self._shared.rstrip('/')}-{name}"
+        self._cached = None                                  # names are checked against the live list
+        taken = {r["use_case_id"] for r in self._query(self._queries().use_case_ids())} | set(self._specs())
+        existing = next((e for e in self._experiments() if e.name == experiment), None)
+        if name in taken or (existing is not None and existing.tags.get(CREATED_TAG) != name):
+            raise UseCaseNameTaken(name)
+        experiment_id = existing.experiment_id if existing else self._source.create(experiment, {CREATED_TAG: name})
+        self._cached = None
+        claim(name)
+        return self._save(UseCaseExperiment(experiment_id, experiment, "external", use_case_id=name),
+                          label=label.strip() or None, managed=True, org_id=org_id, extra=self._setting_columns(settings))
+
+    # ----------------------------------------------------------------- changes
+    def set_label(self, experiment_id: str, label: str | None) -> UseCaseExperiment:
+        found = self._external(experiment_id)
+        return self._save(found, label=(label or "").strip() or None)
+
+    def assign(self, experiment_id: str, org_id: str, move: Callable[[str, str], None]) -> UseCaseExperiment:
+        """Make the experiment a managed use case of ``org_id``. ``move(use_case_id, org_id)`` records
+        the organization where access is enforced."""
+        found = self._external(experiment_id)
+        use_case_id = found.use_case_id or self._new_id(found)
+        if found.managed and found.org_id != org_id:
+            self._refuse_with_scorers(use_case_id)
+        move(use_case_id, org_id)
+        return self._save(replace(found, use_case_id=use_case_id), managed=True, org_id=org_id)
+
+    def unassign(self, experiment_id: str, move: Callable[[str, str], None]) -> UseCaseExperiment:
+        """Back to an unmanaged experiment (AgenticPlatform, administrators only); the label stays."""
+        found = self._external(experiment_id)
+        if found.use_case_id is None:
+            return found
+        self._refuse_with_scorers(found.use_case_id)
+        move(found.use_case_id, DEFAULT_ORG_ID)
+        return self._save(found, managed=False, org_id=DEFAULT_ORG_ID)
+
+    def _refuse_with_scorers(self, use_case_id: str) -> None:
+        if self._query(self._queries().scorers_of_use_case(use_case_id)):
+            raise UseCaseHasScorers(use_case_id)
+
+    def _external(self, experiment_id: str) -> UseCaseExperiment:
+        found = self.get(experiment_id)
+        if not found.assignable:
+            raise ExperimentNotAssignable(f"experiment {experiment_id} is a {found.kind} experiment")
+        return found
+
+    def _new_id(self, found: UseCaseExperiment) -> str:
+        taken = {r["use_case_id"] for r in self._query(self._queries().use_case_ids())} | set(self._specs())
+        return slug_for(found.name, found.experiment_id, taken)
+
+    def _save(self, found: UseCaseExperiment, extra: dict[str, Any] | None = None, **changes: Any) -> UseCaseExperiment:
+        now = datetime.now(timezone.utc)
+        if any(str(r["experiment_id"]) == found.experiment_id for r in self._query(self._queries().linked_use_cases())):
+            self._execute(self._queries().update_use_case(found.use_case_id, {**changes, "updated_at": now}))
+            return replace(found, **changes)
+        new = replace(found, use_case_id=found.use_case_id or self._new_id(found), **changes)
+        self._execute(self._queries().insert_row("use_case", {
+            "use_case_id": new.use_case_id, "name": new.use_case_id, "label": new.label, "experiment_id": new.experiment_id,
+            "managed": new.managed, "org_id": new.org_id, "status": "active", "created_at": now, "updated_at": now, **(extra or {})}))
+        return new

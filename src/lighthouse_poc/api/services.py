@@ -308,7 +308,8 @@ class AppServices:
         if self._registry_service is None:
             from .registry import PromptRegistryService
             self._registry_service = PromptRegistryService(
-                self.profile, self.logger, eval_runs=lambda name, version: self.evaluations.runs_for_version(name, version))
+                self.profile, self.logger, eval_runs=lambda name, version: self.evaluations.runs_for_version(name, version),
+                eval_configs=lambda: self.eval_configs)
         return self._registry_service
 
     @property
@@ -521,6 +522,45 @@ class AppServices:
         if prompt is not None and use_case["adapter"] == "chat_prompt" and not prompt.variables:
             result["warnings"].append("this prompt version has no {{variables}}: each record's inputs are sent as JSON in the user message")
         return {**result, "dataset": dataset or f"golden:{use_case['name']}", "version": version}
+
+    @property
+    def experiments(self):
+        """Use cases as MLflow experiments (ADR-030); None on a profile without platform tables."""
+        if getattr(self, "_experiments", None) is None:
+            if self.profile.platform is None:
+                return None
+            from ..platform.use_cases import build_use_case_experiments
+            self._experiments = build_use_case_experiments(self.profile, self.logger, *self.platform_sql(), lambda: self.queries)
+        return self._experiments
+
+    @property
+    def eval_configs(self):
+        """Saved evaluation configurations (US5); None without platform tables."""
+        if getattr(self, "_eval_configs", None) is None:
+            if self.experiments is None or self.scorer_review is None:
+                return None
+            from ..platform.eval_configs import build_eval_configs
+            self._eval_configs = build_eval_configs(self.profile, self.logger, *self.platform_sql(),
+                                                    experiments=self.experiments, scorers=self.scorer_review.repository)
+        return self._eval_configs
+
+    @property
+    def scorer_review(self):
+        """Custom scorers: files, versions, check and decision (US4); None without platform tables."""
+        if getattr(self, "_scorer_review", None) is None:
+            if self.profile.platform is None:
+                return None
+            from ..platform.scorer_repository import ScorerRepository
+            from ..platform.scorer_review import JudgeMirror, ScorerReview
+            from ..platform.scorer_store import build_scorer_store
+            from ..scorer_check import ScorerChecker
+            from ..scorers import build_judge_binding
+            query, execute = self.platform_sql()
+            self._scorer_review = ScorerReview(
+                ScorerRepository(build_scorer_store(self.profile.platform), query, execute, lambda: self.queries, self.logger),
+                ScorerChecker(self.profile, self.logger),
+                JudgeMirror(lambda: build_judge_binding(self.profile).model_uri, self.logger))
+        return self._scorer_review
 
     def use_cases(self) -> list[dict]:
         """Evaluation specs (config/evals/*.yaml) as use cases: how each is scored and its golden

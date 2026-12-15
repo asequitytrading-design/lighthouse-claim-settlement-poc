@@ -114,6 +114,16 @@ RULES: tuple[ErrorRule, ...] = (
         f"Please ask another administrator of the organization or the platform team to make the change.",
         types=("BindingChangeRefused",)),
     ErrorRule(
+        "experiment_not_found", 404, "Experiment not found",
+        "No experiment with this ID is visible to you, so nothing was changed.",
+        "Please reload the list and choose the experiment again.",
+        types=("ExperimentNotFound",)),
+    ErrorRule(
+        "experiment_not_assignable", 409, "This experiment cannot be changed here",
+        "It belongs to the platform itself or to a use case defined in the evaluation specs. Nothing was changed.",
+        "Please choose an experiment marked as made outside the platform.",
+        types=("ExperimentNotAssignable",)),
+    ErrorRule(
         "org_not_found", 404, "Organization not found",
         "No organization with this name exists, so nothing was changed.",
         "Please check the name, or choose an organization from the list.",
@@ -201,6 +211,69 @@ RULES: tuple[ErrorRule, ...] = (
         "To work with evaluation datasets, use a Databricks environment. If you need them here, "
         f"please ask {ADMIN} about the planned dataset store for this environment.",
         types=("DatasetStoreUnavailable",)),
+    ErrorRule(
+        "scorer_store_unavailable", 503, "Scorer storage is not available",
+        "The storage that keeps scorer files is not set up here or did not answer. Nothing was saved, and "
+        "existing scorers are unchanged.",
+        f"Please try again in a few minutes. If it keeps happening, please ask {ADMIN} to check the scorer storage.",
+        types=("ScorerStoreUnavailable",)),
+    ErrorRule(
+        "scorer_file_damaged", 409, "This scorer version cannot be used",
+        "Its file is missing from the storage or differs from what was saved, so it was not used. Other "
+        "versions are not affected.",
+        f"Please choose another version or save a new one, and tell {ADMIN} so the file can be restored.",
+        types=("ScorerFileChanged", "ScorerFileMissing")),
+    ErrorRule(
+        "scorer_not_found", 404, "Scorer version not found",
+        "This use case has no scorer with this name and version.",
+        "Please reload the list and choose the scorer again.",
+        types=("ScorerNotFound",)),
+    ErrorRule(
+        "scorer_format_invalid", 422, "This scorer file needs a correction",
+        "The file does not follow the scorer format, so nothing was saved.",
+        "Please correct the points listed and save again.",
+        types=("ScorerFormatError",)),
+    ErrorRule(
+        "scorer_check_needed", 409, "Check this scorer first",
+        "A scorer can be approved only after it judged all of its own examples correctly. Nothing was changed.",
+        "Please run the check. If an example is judged wrongly, save a corrected version and check that one.",
+        types=("ScorerCheckNeeded",)),
+    ErrorRule(
+        "scorer_already_decided", 409, "This version was already decided",
+        "Someone approved, rejected or retired this scorer version before, so nothing was changed.",
+        "Please reload the scorer. To change it, save a new version.",
+        types=("ScorerAlreadyDecided",)),
+    ErrorRule(
+        "use_case_not_found", 404, "Use case not found",
+        "No use case with this name can be changed here. Nothing was changed.",
+        "Please reload the list and choose the use case again.",
+        types=("UseCaseNotFound",)),
+    ErrorRule(
+        "use_case_name_taken", 409, "This name is already used",
+        "Another use case or experiment has this name, so nothing was created.",
+        "Please choose another name.",
+        types=("UseCaseNameTaken",)),
+    ErrorRule(
+        "eval_config_invalid", 422, "This configuration needs a correction",
+        "The selection cannot be evaluated as it is, so nothing was saved or started.",
+        "Please correct the points listed and try again.",
+        types=("EvalConfigInvalid",)),
+    ErrorRule(
+        "eval_config_outdated", 409, "This configuration can no longer be run",
+        "Something it fixes has changed since it was saved, so a run would measure something else. Nothing was started.",
+        "Please save a new configuration with the current versions.",
+        types=("EvalConfigOutdated",)),
+    ErrorRule(
+        "eval_config_not_found", 404, "Configuration not found",
+        "This use case has no such evaluation configuration.",
+        "Please reload the list and choose it again.",
+        types=("EvalConfigNotFound",)),
+    ErrorRule(
+        "use_case_has_scorers", 409, "This use case cannot be moved",
+        "It has scorers, which belong to the organization that wrote them and would be left behind. "
+        "Nothing was changed.",
+        "Please keep the use case in its organization, or create it again in the other one.",
+        types=("UseCaseHasScorers",)),
     ErrorRule(
         "agent_unavailable", 404, "This agent cannot be opened here",
         "The agent is not in the Agent Registry of this environment, or it is registered but not "

@@ -56,3 +56,27 @@ def activate_experiment(profile: Profile, logger: logging.Logger,
         return mlflow.set_experiment(name), TraceStorage("mlflow experiment", False, detail)
     logger.info("trace_storage_unity_catalog", extra={"experiment": name, "target": target})
     return experiment, TraceStorage(target, True)
+
+
+def use_case_experiment(profile: Profile, use_case: str) -> str:
+    """The experiment of a use case defined in config/evals (ADR-030: a use case is an experiment):
+    ``<profile experiment>-<use case>``, or the shared experiment where the profile keeps one."""
+    from .config import require
+    base = require(profile.experiment, "mlflow.experiment")
+    return f"{base.rstrip('/')}-{use_case}" if profile.experiment_per_use_case else base
+
+
+def activate_use_case_experiment(profile: Profile, logger: logging.Logger, use_case: str,
+                                 name: str | None = None) -> tuple[Any, TraceStorage]:
+    """Activate ``name`` when given, else the use case's experiment. Where it cannot be created (no
+    permission in the folder) the run goes to the shared experiment, with a warning."""
+    wanted = name or use_case_experiment(profile, use_case)
+    if name or wanted == profile.experiment:
+        return activate_experiment(profile, logger, wanted)
+    from mlflow.exceptions import MlflowException
+    try:
+        return activate_experiment(profile, logger, wanted)
+    except MlflowException as exc:
+        logger.warning("use_case_experiment_fallback", extra={
+            "error_type": type(exc).__name__, "reason": f"{wanted} is not usable; using the shared experiment"})
+        return activate_experiment(profile, logger)

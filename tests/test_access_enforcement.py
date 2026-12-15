@@ -60,7 +60,7 @@ class Registry:
         return None
 
 
-def _app(mode="enforce", web_dist=None):
+def _app(mode="enforce", web_dist=None, experiments=None, scorer_review=None):
     store = MemoryAccessStore(LOG)
     auth = Authorizer(RoleCatalog.load(), store, mode=mode, audit=store, logger=LOG)
     runtime = AccessRuntime(AccessMode(mode), auth.catalog, auth, DevPersonaProvider(DIRECTORY), store,
@@ -70,9 +70,12 @@ def _app(mode="enforce", web_dist=None):
                                                                        **({"web_dist": web_dist} if web_dist else {})),
                            SqliteSessionStore(":memory:"), LOG, query=lambda sql: [], registry_service=registry)
     services.access_runtime = runtime
+    services._experiments, services._scorer_review = experiments, scorer_review
     services.use_cases = lambda: [{"name": uc, "adapter": "chat_prompt", "dataset": {"input_variables": ["case"]}}
                                   for uc in ("intake_triage", "dental_triage", "claim_settlement_review")]
-    return create_app(services), runtime, registry
+    app = create_app(services)
+    app.state.services = services
+    return app, runtime, registry
 
 
 class Person:

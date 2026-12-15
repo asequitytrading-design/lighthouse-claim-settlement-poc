@@ -46,6 +46,7 @@ export default function CliGuide() {
         { cmd: `${L} eval --prompt 4 --model claims-alt-qwen-next`, what: "Same golden set, another governed model (model switching / decommissioning checks).", ui: "Run evaluation → Model under test" },
         { cmd: `${L} eval --prompt file:draft.txt --no-judges`, what: "Fast deterministic check of a draft while iterating (no judges; draft runs cannot be approved).", ui: "Run evaluation → Quick check (registered versions)" },
         { cmd: `${L} eval --prompt 4 --baseline @champion --baseline-optional`, what: "Evaluate a candidate and the published version and print per-case deltas.", ui: "Evaluations → Compare" },
+        { cmd: `${L} eval --config <config_id>`, what: "Run a saved configuration: exactly its dataset version, scorers, prompt versions and models.", ui: "Use cases → Configurations → Run evaluation" },
         { cmd: `${L} eval --prompt 4 --limit 2 --json`, what: "First 2 cases only, machine-readable output (CI, scripts)." },
       ],
     },

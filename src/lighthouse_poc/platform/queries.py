@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Iterable
+from typing import Any, Iterable, Mapping
 
 from .dialect import DatabricksDialect, SqlDialect
 
@@ -203,6 +203,77 @@ class PlatformQueries:
         return (f"SELECT t.agent_id, t.version, t.tool_name, t.label, t.purpose, t.backend_kind, t.required_feature, "
                 f"t.position FROM {self.mkt}.agent_tool t JOIN {self.mkt}.agent a "
                 f"ON a.agent_id = t.agent_id AND a.current_version = t.version ORDER BY t.agent_id, t.position")
+
+    # ------------------------------------------------------------ use cases = experiments (revision 0012, ADR-030)
+    def linked_use_cases(self) -> str:
+        """Experiments that carry a label or belong to an organization as a managed use case."""
+        return (f"SELECT use_case_id, name, label, experiment_id, managed, org_id, updated_at, "
+                f"variables, output_fields, gate_settings "
+                f"FROM {self.mkt}.use_case WHERE experiment_id IS NOT NULL ORDER BY use_case_id")
+
+    def use_case_ids(self) -> str:
+        return f"SELECT use_case_id FROM {self.mkt}.use_case"
+
+    def insert_row(self, table: str, row: Mapping[str, Any]) -> str:
+        """One row into a marketplace table (``table`` and the columns come from code, never from input)."""
+        return (f"INSERT INTO {self.mkt}.{table} ({', '.join(row)}) "
+                f"VALUES ({', '.join(self.dialect.literal(v) for v in row.values())})")
+
+    def update_use_case(self, use_case_id: str, changes: Mapping[str, Any]) -> str:
+        sets = ", ".join(f"{column} = {self.dialect.literal(value)}" for column, value in changes.items())
+        return f"UPDATE {self.mkt}.use_case SET {sets} WHERE use_case_id = {self.dialect.literal(use_case_id)}"
+
+    # ------------------------------------------------------------ scorers (revision 0013, ADR-030)
+    def scorers(self, org_id: str, use_case_id: str) -> str:
+        """Scorers of a use case with their newest version."""
+        lit = self.dialect.literal
+        latest = self.dialect.latest_per("scorer_id, version, status, ai_drafted", f"{self.mkt}.scorer_version",
+                                         "scorer_id", "version DESC", f"org_id = {lit(org_id)}")
+        approved = (f"SELECT scorer_id, MAX(version) AS version FROM {self.mkt}.scorer_version "
+                    f"WHERE org_id = {lit(org_id)} AND status = 'approved' GROUP BY scorer_id")
+        return (f"SELECT s.scorer_id, s.name, s.kind, s.owner_principal_id, s.created_at, "
+                f"v.version AS latest_version, v.status AS latest_status, v.ai_drafted, a.version AS approved_version "
+                f"FROM {self.mkt}.scorer s JOIN ({latest}) v ON v.scorer_id = s.scorer_id "
+                f"LEFT JOIN ({approved}) a ON a.scorer_id = s.scorer_id "
+                f"WHERE s.org_id = {lit(org_id)} AND s.use_case_id = {lit(use_case_id)} ORDER BY s.name")
+
+    def scorer(self, scorer_id: str) -> str:
+        return f"SELECT scorer_id, kind FROM {self.mkt}.scorer WHERE scorer_id = {self.dialect.literal(scorer_id)}"
+
+    def scorers_of_use_case(self, use_case_id: str) -> str:
+        return f"SELECT scorer_id FROM {self.mkt}.scorer WHERE use_case_id = {self.dialect.literal(use_case_id)}"
+
+    def update_scorer_version(self, scorer_id: str, version: int, status: str, changes: Mapping[str, Any]) -> str:
+        lit = self.dialect.literal
+        sets = ", ".join(f"{column} = {lit(value)}" for column, value in changes.items())
+        return (f"UPDATE {self.mkt}.scorer_version SET {sets} WHERE scorer_id = {lit(scorer_id)} "
+                f"AND version = {int(version)} AND status = {lit(status)}")
+
+    def scorer_versions(self, scorer_id: str) -> str:
+        return (f"SELECT scorer_id, version, status, storage_key, sha256, format_version, author_principal_id, "
+                f"ai_drafted, change_note, created_at, check_status, check_summary, check_model, checked_at, decided_by, "
+                f"decided_at, self_approved, decision_note, mlflow_scorer_name, mlflow_scorer_version "
+                f"FROM {self.mkt}.scorer_version "
+                f"WHERE scorer_id = {self.dialect.literal(scorer_id)} ORDER BY version DESC")
+
+    # ------------------------------------------------------------ evaluation configurations (revision 0015)
+    def eval_config(self, config_id: str) -> str:
+        return f"SELECT * FROM {self.mkt}.eval_config WHERE config_id = {self.dialect.literal(config_id)}"
+
+    def eval_configs(self, org_id: str, use_case_id: str) -> str:
+        lit = self.dialect.literal
+        return (f"SELECT * FROM {self.mkt}.eval_config WHERE org_id = {lit(org_id)} AND use_case_id = {lit(use_case_id)} "
+                f"AND archived_at IS NULL ORDER BY created_at DESC, config_id")
+
+    def archive_eval_config(self, config_id: str, archived_by: str | None, at: Any) -> str:
+        lit = self.dialect.literal
+        return (f"UPDATE {self.mkt}.eval_config SET archived_at = {lit(at)}, archived_by = {lit(archived_by)} "
+                f"WHERE config_id = {lit(config_id)} AND archived_at IS NULL")
+
+    def runs_of_configs(self, config_ids: Iterable[str]) -> str:
+        return (f"SELECT config_id, run_id, prompt_version, model_key, cases, combined_score, verdict, finished_at "
+                f"FROM {self.obs}.eval_run WHERE {self._in('config_id', list(config_ids))} "
+                f"ORDER BY finished_at DESC, run_id {self.dialect.page(MAX_PAGE)}")
 
     # ------------------------------------------------------------ datasets (change log)
     def dataset_version_for_digest(self, dataset: str, digest: str) -> str:

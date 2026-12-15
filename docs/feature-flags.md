@@ -38,7 +38,7 @@ Check the result: `GET /api/health` → `features` (and the left panel). An unkn
 | `review` | on | Review & publish | `/api/review` | as `registry` |
 | `evals` | on | Evaluations | `/api/evals` | warehouse, eval job, model endpoints |
 | `datasets` | on | Datasets | `/api/datasets` | `<prefix>ai_marketplace` tables |
-| `usecases` | on | Use cases | `/api/usecases` | as `datasets` |
+| `usecases` | on | Use cases (with *All experiments* for administrators) | `/api/usecases`, `/api/experiments`, `/api/scorers` | as `datasets` |
 | `playground` | on | Playground | `/api/playground` | serving endpoints (`CAN_QUERY`) |
 | `scorers` | on | Scorer library (preview), judges toggle | none | judge endpoint or `databricks-managed-judge` |
 | `observability` | on | Observability: Overview, Model drill-down, Traces | `/api/dashboard`, `/api/usage`, `/api/traces` | warehouse, `ai_observability` views |

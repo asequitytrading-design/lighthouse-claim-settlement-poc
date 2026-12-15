@@ -1,0 +1,456 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lighthouse.scorer/v1",
+  "$defs": {
+    "Example": {
+      "additionalProperties": false,
+      "description": "An output with a known answer. Invented text only, never a real claim.",
+      "properties": {
+        "expected": {
+          "enum": [
+            "pass",
+            "fail"
+          ],
+          "title": "Expected",
+          "type": "string"
+        },
+        "outputs": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Outputs"
+        },
+        "inputs": {
+          "additionalProperties": true,
+          "title": "Inputs",
+          "type": "object"
+        },
+        "expectations": {
+          "additionalProperties": true,
+          "title": "Expectations",
+          "type": "object"
+        }
+      },
+      "required": [
+        "expected",
+        "outputs"
+      ],
+      "title": "Example",
+      "type": "object"
+    },
+    "ExpectedFields": {
+      "additionalProperties": false,
+      "description": "The fields named in the record's expected_fields have the expected values (partial credit).",
+      "properties": {
+        "type": {
+          "const": "expected_fields",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "ExpectedFields",
+      "type": "object"
+    },
+    "FieldEquals": {
+      "additionalProperties": false,
+      "description": "An output field has exactly this value.",
+      "properties": {
+        "type": {
+          "const": "field_equals",
+          "title": "Type",
+          "type": "string"
+        },
+        "field": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Field",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "type",
+        "field",
+        "value"
+      ],
+      "title": "FieldEquals",
+      "type": "object"
+    },
+    "FieldType": {
+      "additionalProperties": false,
+      "description": "An output field is of this kind.",
+      "properties": {
+        "type": {
+          "const": "field_type",
+          "title": "Type",
+          "type": "string"
+        },
+        "field": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Field",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "list",
+            "string",
+            "bool",
+            "object"
+          ],
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "field",
+        "kind"
+      ],
+      "title": "FieldType",
+      "type": "object"
+    },
+    "GuidelinesJudge": {
+      "additionalProperties": false,
+      "description": "Pass when the output follows every guideline.",
+      "properties": {
+        "type": {
+          "const": "guidelines",
+          "title": "Type",
+          "type": "string"
+        },
+        "guidelines": {
+          "items": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Guidelines",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "guidelines"
+      ],
+      "title": "GuidelinesJudge",
+      "type": "object"
+    },
+    "InstructionsJudge": {
+      "additionalProperties": false,
+      "description": "A question to the judge model; it answers true (pass) or false.",
+      "properties": {
+        "type": {
+          "const": "instructions",
+          "title": "Type",
+          "type": "string"
+        },
+        "instructions": {
+          "description": "Must contain {{ outputs }}; may contain {{ inputs }} and {{ expectations }}",
+          "maxLength": 8000,
+          "minLength": 1,
+          "title": "Instructions",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "instructions"
+      ],
+      "title": "InstructionsJudge",
+      "type": "object"
+    },
+    "NoInputIdentifierEcho": {
+      "additionalProperties": false,
+      "description": "The output does not repeat nine-digit identifiers found in the input.",
+      "properties": {
+        "type": {
+          "const": "no_input_identifier_echo",
+          "title": "Type",
+          "type": "string"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "NoInputIdentifierEcho",
+      "type": "object"
+    },
+    "RegexAbsent": {
+      "additionalProperties": false,
+      "description": "The text must not contain the pattern.",
+      "properties": {
+        "pattern": {
+          "description": "Python regular expression, case-insensitive",
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Pattern",
+          "type": "string"
+        },
+        "type": {
+          "const": "regex_absent",
+          "title": "Type",
+          "type": "string"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Output field to search; the whole output when left out",
+          "title": "Field"
+        }
+      },
+      "required": [
+        "pattern",
+        "type"
+      ],
+      "title": "RegexAbsent",
+      "type": "object"
+    },
+    "RegexPresent": {
+      "additionalProperties": false,
+      "description": "The text must contain the pattern.",
+      "properties": {
+        "pattern": {
+          "description": "Python regular expression, case-insensitive",
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Pattern",
+          "type": "string"
+        },
+        "type": {
+          "const": "regex_present",
+          "title": "Type",
+          "type": "string"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Output field to search; the whole output when left out",
+          "title": "Field"
+        }
+      },
+      "required": [
+        "pattern",
+        "type"
+      ],
+      "title": "RegexPresent",
+      "type": "object"
+    },
+    "RequiredFields": {
+      "additionalProperties": false,
+      "description": "The output has all of these fields.",
+      "properties": {
+        "type": {
+          "const": "required_fields",
+          "title": "Type",
+          "type": "string"
+        },
+        "fields": {
+          "items": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "title": "Fields",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "fields"
+      ],
+      "title": "RequiredFields",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "lighthouse.scorer/v1",
+      "title": "Format",
+      "type": "string"
+    },
+    "name": {
+      "description": "Lower-case letters, digits, underscores",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$",
+      "title": "Name",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "rubric",
+        "judge"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "description": {
+      "description": "What a pass means, in one sentence",
+      "maxLength": 500,
+      "minLength": 10,
+      "title": "Description",
+      "type": "string"
+    },
+    "weight": {
+      "default": 1.0,
+      "exclusiveMinimum": 0,
+      "maximum": 100,
+      "title": "Weight",
+      "type": "number"
+    },
+    "criterion": {
+      "anyOf": [
+        {
+          "discriminator": {
+            "mapping": {
+              "expected_fields": "#/$defs/ExpectedFields",
+              "field_equals": "#/$defs/FieldEquals",
+              "field_type": "#/$defs/FieldType",
+              "no_input_identifier_echo": "#/$defs/NoInputIdentifierEcho",
+              "regex_absent": "#/$defs/RegexAbsent",
+              "regex_present": "#/$defs/RegexPresent",
+              "required_fields": "#/$defs/RequiredFields"
+            },
+            "propertyName": "type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/RegexAbsent"
+            },
+            {
+              "$ref": "#/$defs/RegexPresent"
+            },
+            {
+              "$ref": "#/$defs/FieldEquals"
+            },
+            {
+              "$ref": "#/$defs/FieldType"
+            },
+            {
+              "$ref": "#/$defs/RequiredFields"
+            },
+            {
+              "$ref": "#/$defs/ExpectedFields"
+            },
+            {
+              "$ref": "#/$defs/NoInputIdentifierEcho"
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Only for kind rubric",
+      "title": "Criterion"
+    },
+    "judge": {
+      "anyOf": [
+        {
+          "discriminator": {
+            "mapping": {
+              "guidelines": "#/$defs/GuidelinesJudge",
+              "instructions": "#/$defs/InstructionsJudge"
+            },
+            "propertyName": "type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/GuidelinesJudge"
+            },
+            {
+              "$ref": "#/$defs/InstructionsJudge"
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Only for kind judge",
+      "title": "Judge"
+    },
+    "examples": {
+      "items": {
+        "$ref": "#/$defs/Example"
+      },
+      "maxItems": 10,
+      "title": "Examples",
+      "type": "array"
+    }
+  },
+  "required": [
+    "format",
+    "name",
+    "kind",
+    "description"
+  ],
+  "title": "ScorerFile",
+  "type": "object"
+}

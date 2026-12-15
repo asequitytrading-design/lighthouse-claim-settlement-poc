@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0011_org_self_approval"]
+    assert migrator.current() == ["0015_eval_config"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -304,6 +304,118 @@ def test_org_self_approval_revision_and_setting(pg):
     from sqlalchemy import text
     with engine.begin() as c:                                   # the module's schema is shared by later tests
         c.execute(text(f"DELETE FROM {mkt}.organization WHERE org_id = 'claims-ops'"))
+
+
+def test_use_case_experiments_on_postgres(pg):
+    """0012 (US2): label, assign and unassign write real rows; a label with quotes and colons survives."""
+    from types import SimpleNamespace
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.queries import PlatformQueries
+    from lighthouse_poc.platform.use_cases import Experiment, UseCaseExperiments
+    from sqlalchemy import text
+    engine, names, migrator = pg
+    mkt = f"{names.catalog}.{names.marketplace}"
+    migrator.downgrade("0011_org_self_approval")
+    migrator.upgrade("head")
+    store = _access(pg)
+
+    def execute(sql):
+        with engine.begin() as c:
+            c.execute(text(sql.replace(":", "\\:")))
+    index = UseCaseExperiments(
+        SimpleNamespace(list=lambda limit: [Experiment("4", "/Users/x/Dental Pilot", {})]), lambda sql: _rows(engine, sql.replace(":", "\\:")),
+        execute, lambda: PlatformQueries("unused", mkt, PostgresDialect()), "/shared", dict, LOG)
+    move = lambda use_case, org: store.move_resource("usecase", use_case, org)
+    made = {}
+    index._source.create = lambda name, tags: made.setdefault(name, "77")
+    index.create("new_case", "New: it's one", "agenticplatform", lambda _: None,
+                 {"variables": ["message"], "output_fields": ["reply", "decision"], "decision_field": "decision"})
+    assert made == {"/shared-new_case": "77"}
+    assert index.use_case_row("new_case") == {"variables": ["message"], "output_fields": ["reply", "decision"], "decision_field": "decision"}
+    execute(f"DELETE FROM {mkt}.use_case WHERE use_case_id = 'new_case'")
+    index.set_label("4", "Dental: the team's pilot")
+    assert index.get("4").label == "Dental: the team's pilot" and index.managed() == []
+    index.assign("4", "agenticplatform", move)
+    index.assign("4", "other-org", move)                        # moved, not duplicated
+    assert [(e.use_case_id, e.org_id) for e in index.managed()] == [("dental_pilot", "other-org")]
+    assert store.resource_org("usecase", "dental_pilot") == ("other-org", None)
+    index.unassign("4", move)
+    assert index.managed() == [] and store.resource_org("usecase", "dental_pilot")[0] == "agenticplatform"
+    execute(f"DELETE FROM {mkt}.use_case WHERE use_case_id = 'dental_pilot'")      # the schema is shared by later tests
+    execute(f"DELETE FROM {mkt}.org_resource WHERE resource_name = 'dental_pilot'")
+
+
+def test_scorer_versions_on_postgres(pg, tmp_path):
+    """0013 (US3): files in a folder, references in real tables; organizations do not see each other's."""
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.queries import PlatformQueries
+    from lighthouse_poc.platform.scorer_repository import ScorerRepository
+    from lighthouse_poc.platform.scorer_store import LocalScorerStore
+    from sqlalchemy import text
+    engine, names, migrator = pg
+    migrator.downgrade("0012_use_case_experiment")
+    migrator.upgrade("head")
+
+    def execute(sql):
+        with engine.begin() as c:
+            c.execute(text(sql.replace(":", "\\:")))
+    queries = PlatformQueries("unused", f"{names.catalog}.{names.marketplace}", PostgresDialect())
+    repo = ScorerRepository(LocalScorerStore(tmp_path), lambda sql: _rows(engine, sql.replace(":", "\\:")), execute,
+                            lambda: queries, LOG)
+    repo.save("agenticplatform", "intake", "polite", "judge", "name: polite\n", change_note="it's new: v1")
+    second = repo.save("agenticplatform", "intake", "polite", "judge", "name: polite # 2\n", ai_drafted=True)
+    assert second.version == 2 and repo.load("agenticplatform", "intake", "polite", 1) == "name: polite\n"
+    newest, oldest = repo.versions("agenticplatform", "intake", "polite")
+    assert (newest.ai_drafted, oldest.ai_drafted, oldest.change_note) == (True, False, "it's new: v1")
+    listed = repo.list("agenticplatform", "intake")
+    assert [(r["name"], r["latest_version"], r["latest_status"]) for r in listed] == [("polite", 2, "draft")]
+    assert repo.list("group-benefits", "intake") == []
+    # 0014 (US4): check and decision; a decision counts only from the expected state
+    from datetime import datetime, timezone
+    key = ("agenticplatform", "intake", "polite", 2)
+    repo.update(*key, "draft", {"check_status": "passed", "check_summary": "2 of 2: it's fine"})
+    repo.update(*key, "draft", {"status": "approved", "decided_by": "p1", "self_approved": True, "decided_at": datetime.now(timezone.utc)})
+    repo.update(*key, "draft", {"status": "rejected", "decided_by": "p2"})
+    latest = repo.versions("agenticplatform", "intake", "polite")[0]
+    assert (latest.status, latest.decided_by, latest.self_approved, latest.check_summary) == ("approved", "p1", True, "2 of 2: it's fine")
+    repo.save("agenticplatform", "intake", "polite", "judge", "v3")
+    row = repo.list("agenticplatform", "intake")[0]
+    assert (row["latest_version"], row["latest_status"], row["approved_version"]) == (3, "draft", 2)
+
+
+def test_eval_configs_on_postgres(pg):
+    """0015 (US5): a configuration reads back with the same digest; runs are found by it."""
+    from datetime import datetime, timezone
+
+    from lighthouse_poc.eval_config import EvalConfig, ScorerPin
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.queries import PlatformQueries
+    from lighthouse_poc.rubric import Scoring
+    from sqlalchemy import text
+    engine, names, migrator = pg
+    migrator.downgrade("0014_scorer_review")
+    migrator.upgrade("head")
+    mkt, obs = f"{names.catalog}.{names.marketplace}", f"{names.catalog}.{names.observability}"
+    q = PlatformQueries(obs, mkt, PostgresDialect())
+
+    def execute(sql):
+        with engine.begin() as c:
+            c.execute(text(sql.replace(":", "\\:")))
+    read = lambda sql: _rows(engine, sql.replace(":", "\\:"))
+    now = datetime.now(timezone.utc)
+    config = EvalConfig("0123456789ab", "agenticplatform", "intake", "Lead's first", "lh.p", ("2", "@champion"), ("claims-small",),
+                        "claims-judge", "golden:intake", "1.0", "d" * 64, (ScorerPin("custom", "judge", "polite", 2, "a" * 64),),
+                        "spec:intake:1", Scoring(0.6, 0.4, 0.8), None, now)
+    execute(q.insert_row("eval_config", config.row()))
+    found = EvalConfig.from_row(read(q.eval_config(config.config_id))[0])
+    assert found == config and found.digest == config.digest
+    assert len(read(q.eval_configs("agenticplatform", "intake"))) == 1 and read(q.eval_configs("group-benefits", "intake")) == []
+    execute(f"INSERT INTO {obs}.eval_run (run_id, config_id, prompt_version, verdict) VALUES ('cfg-run', '{config.config_id}', '2', 'BLOCKED')")
+    assert [r["run_id"] for r in read(q.runs_of_configs([config.config_id]))] == ["cfg-run"]
+    execute(f"DELETE FROM {obs}.eval_run WHERE run_id = 'cfg-run'")
+    execute(q.archive_eval_config(config.config_id, "p1", now))
+    assert read(q.eval_configs("agenticplatform", "intake")) == []
 
 
 def test_access_store_round_trip(pg):

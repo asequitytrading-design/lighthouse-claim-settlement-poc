@@ -59,10 +59,11 @@ class SeedTable:
     name: str
     keys: tuple[str, ...]
     skip: tuple[str, ...] = ()            # generated columns: never inserted
+    local_when: str | None = None         # rows with a value here belong to this workspace only: never exported
 
 
 CORE_TABLES = (
-    SeedTable("use_case", ("use_case_id",)),
+    SeedTable("use_case", ("use_case_id",), local_when="experiment_id"),   # linked experiments stay here (0012)
     SeedTable("app_config", ("app_name", "config_key")),
     SeedTable("release_decision", ("decision_id",)),
     SeedTable("eval_run", ("run_id",)),
@@ -366,6 +367,8 @@ class SeedExporter:
             except Exception as exc:
                 report.add(f"table {table.name}", "SKIP", f"not readable ({type(exc).__name__})")
                 continue
+            if table.local_when:
+                rows = [r for r in rows if r.get(table.local_when) is None]
             pack.tables[table.name] = [{k: encode(v) for k, v in r.items() if k not in table.skip} for r in rows]
             report.add(f"table {table.name}", "OK", f"{len(rows)} rows")
         self._add_missing_snapshots(pack, report)

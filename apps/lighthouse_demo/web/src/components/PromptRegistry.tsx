@@ -367,7 +367,8 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
                   </li>
                 ))}
               </ul>
-              <div className="mt-3 text-xs text-muted">Evidence: model {check.evidence.model_service} · judge {check.evidence.judge_model} · dataset {check.evidence.dataset} {check.evidence.dataset_version} · combined {fmt.pct(check.evidence.combined_score)} · hard gates {fmt.pct(check.evidence.hard_gate_pass_rate)} · @champion now {check.current_champion ? `v${check.current_champion}` : "unset"}</div>
+              <div className="mt-3 text-xs text-muted">Evidence: model {check.evidence.model_service} · judge {check.evidence.judge_model} · dataset {check.evidence.dataset} {check.evidence.dataset_version} · combined {fmt.pct(check.evidence.combined_score)} · hard gates {fmt.pct(check.evidence.hard_gate_pass_rate)} · @champion now {check.current_champion ? `v${check.current_champion}` : "unset"}
+                {check.evidence.eval_config && <div>Configuration {check.evidence.eval_config}: the always-on rules and {check.evidence.scorers} · pass from {fmt.pct(Number(check.evidence.pass_threshold))}</div>}</div>
               {!check.allowed && <div className="mt-3 text-sm rounded-lg bg-bad/10 text-bad px-3 py-2">The evidence does not support {decision === "approved" ? "an approval" : "this decision"}. Nothing can be recorded on this run.</div>}
             </>
           )}

@@ -23,10 +23,11 @@ from typing import Callable
 from . import __version__
 from .agent import ClaimSettlementAssistant, extract_json_object
 from .config import PROJECT_ROOT, Profile, scoped_environment
+from .eval_config import EvalConfig
 from .exceptions import ConfigurationError, LighthouseError, OutputValidationError
 from .prompts import ResolvedPrompt
 from .review import RunReview, review_case, summarize
-from .rubric import EvalSpec, criterion_scorers, judge_scorers
+from .rubric import EvalSpec, criterion_scorers, custom_judge_scorers, judge_scorers
 from .experiment_assets import ExperimentAssets, dataset_name_for, registrable_judge_model
 from .platform.observability import utc_now
 from .scorers import ERROR_KEY
@@ -191,6 +192,7 @@ class EvalRequest:
     all_records: list[dict] | None = None   # the whole golden set (records may be a --limit subset)
     review_session: bool = False            # create a Review App labeling session for the run
     reviewers: list[str] | None = None
+    config: EvalConfig | None = None        # the saved configuration this run follows (US5)
 
 
 def git_commit() -> str:
@@ -210,7 +212,8 @@ def run_eval(profile: Profile, registry, logger: logging.Logger, request: EvalRe
     from .platform.usage_recorder import tracked_run
 
     # Every model call of the run (app and judges) is tagged; app calls are recorded (ADR-013).
-    with tracked_run(profile, logger, "eval", prompt_name=request.prompt.name,
+    owner = {"org_id": request.config.org_id, "use_case_id": request.config.use_case_id} if request.config else {}
+    with tracked_run(profile, logger, "eval", **owner, prompt_name=request.prompt.name,
                      prompt_version=request.prompt.label, app_version=__version__,
                      git_commit=git_commit()) as tracker:
         return _run_eval(profile, registry, logger, request, model_factory, tracker)
@@ -233,7 +236,7 @@ def _run_eval(profile: Profile, registry, logger: logging.Logger, request: EvalR
 
     binding = None
     scorers = criterion_scorers(spec)
-    if request.use_judges and spec.judge_kinds():
+    if request.use_judges and spec.judge_names():
         binding = build_judge_binding(profile, request.judge_alias)
 
     @mlflow.trace(name="evaluate_case")
@@ -262,8 +265,9 @@ def _run_eval(profile: Profile, registry, logger: logging.Logger, request: EvalR
         "rubric_weight": str(spec.scoring.rubric_weight),
         "judge_weight": str(spec.scoring.judge_weight),
         "pass_threshold": str(spec.scoring.pass_threshold),
+        **(request.config.run_params() if request.config else {}),
     }
-    run_name = request.run_name or f"{spec.name}-{prompt.label}-{route.alias}"
+    run_name = request.run_name or f"{request.config.name if request.config else spec.name}-{prompt.label}-{route.alias}"
     assets = ExperimentAssets(logger)
     recording: dict[str, dict] = {}
     started_at = utc_now()
@@ -275,7 +279,8 @@ def _run_eval(profile: Profile, registry, logger: logging.Logger, request: EvalR
         tracker.update(run_id=run.info.run_id)
         experiment_id = run.info.experiment_id
         if binding:   # built once the run exists, so judge calls carry its run ID as a tag
-            scorers += judge_scorers(spec, binding.scorer_options(tracker.judge_tags(binding.alias)))
+            options = binding.scorer_options(tracker.judge_tags(binding.alias))
+            scorers += judge_scorers(spec, options) + custom_judge_scorers(spec, options)
             judge_model = registrable_judge_model(binding.model_uri,
                                                   profile.model(binding.alias).request_model())
             recording["judge_registration"] = assets.register_judges(
@@ -302,7 +307,7 @@ def _run_eval(profile: Profile, registry, logger: logging.Logger, request: EvalR
                          "lighthouse.eval_dataset": dataset_name,
                          "lighthouse.eval_dataset_linked": str(data is dataset).lower()})
         result = MLflowEvaluationService(logger).run(data, predict_fn, scorers, manifest)
-        judges_run = spec.judge_kinds() if binding else []
+        judges_run = spec.judge_names() if binding else []
         review = summarize(_case_reviews(result.result_df, spec, judges_run), spec)
         mlflow.log_metrics(review.metrics())
         mlflow.log_dict(review.to_dict(), "lighthouse_review.json")
@@ -316,7 +321,7 @@ def _run_eval(profile: Profile, registry, logger: logging.Logger, request: EvalR
                 f"{prompt.name.rsplit('.', 1)[-1]}-v{prompt.label}-{run.info.run_id[:8]}",
                 trace_ids, request.reviewers or []).as_dict()
     recording["platform_records"] = _record_platform(
-        profile, logger, review, run.info.run_id, experiment_id, manifest, route, started_at)
+        profile, logger, review, run.info.run_id, experiment_id, manifest, route, started_at, request.config)
     review.recording = recording
     logger.info("prompt_eval_completed", extra={
         "prompt_name": prompt.name, "prompt_version": prompt.label, "model_alias": route.alias,
@@ -336,7 +341,8 @@ def _covers(dataset, records: list[dict]) -> bool:
 
 
 def _record_platform(profile: Profile, logger: logging.Logger, review: RunReview, run_id: str,
-                     experiment_id: str, manifest: dict, route, started_at) -> dict:
+                     experiment_id: str, manifest: dict, route, started_at,
+                     config: EvalConfig | None = None) -> dict:
     """eval_run + eval_case_result rows in Unity Catalog (Databricks profile only)."""
     from .platform.eval_records import eval_rows
     from .platform.usage_recorder import PlatformWriter, should_record
@@ -344,7 +350,8 @@ def _record_platform(profile: Profile, logger: logging.Logger, review: RunReview
         return {"name": "platform_records", "status": "skipped",
                 "detail": "not a Databricks platform profile (or LIGHTHOUSE_RECORD_USAGE=false)"}
     rows = eval_rows(review, run_id=run_id, experiment_id=experiment_id,
-                     use_case_id=profile.platform.use_case, manifest=manifest,
+                     use_case_id=config.use_case_id if config else profile.platform.use_case, manifest=manifest,
+                     config=config,
                      model_service=route.request_model() or None, started_at=started_at,
                      finished_at=utc_now())
     result = PlatformWriter(profile, logger).write(rows, "evaluation rows")

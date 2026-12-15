@@ -234,6 +234,7 @@ export function ErrorNotice({ error, className = "", compact = false, onRetry }:
       <div className="min-w-0 space-y-1">
         <div className={`font-medium ${ink}`}>{n.title}</div>
         <div>{n.message}</div>
+        {n.errors && n.errors.length > 0 && <ul className="list-disc ml-5">{n.errors.map((p) => <li key={p}>{p}</li>)}</ul>}
         <div className="text-muted">{n.action}</div>
         {(n.reference || onRetry) && (
           <div className="flex items-center gap-3 pt-0.5 text-xs text-muted">

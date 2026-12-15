@@ -56,8 +56,9 @@ class PromptRegistryService:
                  approvals: Callable[[Callable[[], str]], ApprovalService] | None = None,
                  eval_runs: Callable[[str, str | None], list[dict]] | None = None,
                  recorder: Callable[..., dict] | None = None, ttl: float = 300.0,
-                 background: bool = True):
+                 background: bool = True, eval_configs: Callable[[], Any] = lambda: None):
         self.profile, self.logger = profile, logger
+        self._eval_configs = eval_configs        # for evidence from a run of a configuration (US5)
         if registry is None:
             from ..prompt_registry import MLflowPromptRegistry
             registry = MLflowPromptRegistry(logger)
@@ -303,14 +304,11 @@ class PromptRegistryService:
 
     # ------------------------------------------------------------ review gate
     def _evaluate(self, name: str, version: str, run_id: str, decision: str, user=None):
-        from ..rubric import load_spec
+        from ..platform.eval_configs import current_scorer_version
         service = self.approval_service(user)
         run = service.get_run(run_id)
         prompt = PromptResolver(self.registry, name).resolve(str(version))
-        try:
-            current = load_spec(run.data.params.get("eval_spec", "")).scorer_version
-        except ConfigurationError:
-            current = None
+        current = current_scorer_version(run.data.params, self._eval_configs)
         return service, run, prompt, evidence_checks(prompt, run, current, decision), current
 
     def review(self, name: str, version: str, run_id: str, decision: str = APPROVE) -> dict:
@@ -326,6 +324,8 @@ class PromptRegistryService:
                          "model_service": params.get("model_service"),
                          "judge_model": params.get("judge_model"),
                          "dataset": params.get("dataset"), "dataset_version": params.get("dataset_version"),
+                         "eval_config": params.get("eval_config_name"), "scorers": params.get("scorers"),
+                         "pass_threshold": params.get("pass_threshold"),
                          "scorer_version": params.get("scorer_version"), "current_scorer_version": current},
             "current_champion": self.champion(name)}
 
