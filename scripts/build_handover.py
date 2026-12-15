@@ -47,7 +47,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / "src"))
 NAME = "lighthouse-claim-settlement-poc"
 SHIP = ("src/", "config/", "notebooks/", "resources/", "data/", "samples/", "seed/", "prompts/", "tests/",
-        "apps/lighthouse_demo/", "scripts/", "databricks.yml", "pyproject.toml", "requirements.txt",
+        "apps/lighthouse_demo/", "scripts/", "databricks.yml", "app.yaml", "pyproject.toml", "requirements.txt",
         "docs/deployment-runbook.md")
 EXCLUDE = ("apps/lighthouse_demo/fallback/", "apps/lighthouse_demo/run_local.sh", "apps/lighthouse_demo/README.md",
            "scripts/build_handover.py", "scripts/demo_env.py", "scripts/seed_ui_demo.py", "scripts/setup_local.py",
@@ -118,6 +118,18 @@ def _without_people(name: str, data: bytes) -> bytes:
                  for line in data.decode("utf-8").splitlines() if line.strip()]
         return ("".join(line + "\n" for line in lines)).encode("utf-8")
     return (json.dumps(without_people(json.loads(data)), indent=1, sort_keys=True, ensure_ascii=False) + "\n").encode()
+
+
+def cleaned(name: str, data: bytes) -> bytes:
+    """A repository file as the client gets it."""
+    if name.startswith("seed/") and name.endswith((".json", ".jsonl")):
+        data = _without_people(name, data)
+    if name.endswith(TEXT) or "." not in name.rsplit("/", 1)[-1]:
+        try:
+            data = rewrite(data.decode("utf-8")).encode("utf-8")
+        except UnicodeDecodeError:
+            pass
+    return data
 
 
 def release_notes(version: str, commit: str, counts: dict) -> str:
@@ -212,14 +224,7 @@ def build(out: Path, ref: str = "HEAD", build_ui: bool = True, version: str = "v
         for info in source.infolist():
             if info.is_dir():
                 continue
-            data = source.read(info.filename)
-            if info.filename.startswith("seed/") and info.filename.endswith((".json", ".jsonl")):
-                data = _without_people(info.filename, data)
-            if info.filename.endswith(TEXT) or "." not in info.filename.rsplit("/", 1)[-1]:
-                try:
-                    data = rewrite(data.decode("utf-8")).encode("utf-8")
-                except UnicodeDecodeError:
-                    pass
+            data = cleaned(info.filename, source.read(info.filename))
             entry = zipfile.ZipInfo(f"{NAME}/{info.filename}", info.date_time)
             entry.external_attr, entry.compress_type = info.external_attr, zipfile.ZIP_DEFLATED
             target.writestr(entry, data)

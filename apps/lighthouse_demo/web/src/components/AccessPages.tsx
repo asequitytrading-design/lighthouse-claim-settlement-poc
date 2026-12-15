@@ -106,7 +106,7 @@ function AddMember({ org, roles, onClose, onDone }: { org: Org; roles: RoleInfo[
            footer={<><button onClick={onClose} className={btn.secondary}>Cancel</button>
                      <button onClick={save} disabled={busy || !email.includes("@")} className={btn.primary}>{busy ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />} Add member</button></>}>
       <div className="space-y-3 text-sm">
-        <label className="block">E-mail<input value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5" placeholder="name@company.example" /></label>
+        <label className="block">E-mail<input value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5" placeholder="name@example.com" /></label>
         <label className="block">Role<select value={role} onChange={(e) => setRole(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5">
           {roles.map((r) => <option key={r.name} value={r.name}>{r.name.replace("_", " ")}: {r.description}</option>)}
         </select></label>

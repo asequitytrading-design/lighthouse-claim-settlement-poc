@@ -168,6 +168,7 @@ def test_oidc_config_needs_issuer_client_and_redirect():
         OidcProvider.from_config(SimpleNamespace(oidc_issuer=None, oidc_client_id="c", oidc_redirect_uri="r"))
 
 
+@pytest.mark.skipif((PROJECT_ROOT / "RELEASE_NOTES.md").exists(), reason="repository only: the client package has no local sign-in server")
 def test_committed_keycloak_realm_matches_the_personas():
     committed = (PROJECT_ROOT / "keycloak" / "lighthouse-realm.json").read_text(encoding="utf-8")
     assert committed == render(), "regenerate: python -m lighthouse_poc.access.keycloak_realm > keycloak/lighthouse-realm.json"
