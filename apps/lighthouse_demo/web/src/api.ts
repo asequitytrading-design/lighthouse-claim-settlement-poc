@@ -201,9 +201,14 @@ export const api = {
   labelExperiment: (id: string, label: string) => json<Experiment>(`/api/experiments/${enc(id)}/label`, { method: "POST", body: JSON.stringify({ label }) }),
   assignExperiment: (id: string, org_id: string) => json<Experiment>(`/api/experiments/${enc(id)}/assign`, { method: "POST", body: JSON.stringify({ org_id }) }),
   scorerFormat: () => json<{ starters: Record<string, string>; schema: any; builtin: Record<string, string> }>("/api/scorers/format"),
-  validateScorer: (content: string) => json<{ valid: boolean; errors: string[]; name?: string }>("/api/scorers/validate", { method: "POST", body: JSON.stringify({ content }) }),
+  validateScorer: (content: string) => json<{ valid: boolean; errors: string[]; name?: string; content?: string; fields?: ScorerFields }>("/api/scorers/validate", { method: "POST", body: JSON.stringify({ content }) }),
   scorers: (useCase: string) => json<ScorerListing>(`/api/usecases/${enc(useCase)}/scorers`),
-  saveScorer: (useCase: string, content: string, change_note: string) => json<ScorerVersion & { name: string }>(`/api/usecases/${enc(useCase)}/scorers`, { method: "POST", body: JSON.stringify({ content, change_note }) }),
+  saveScorer: (useCase: string, content: string, change_note: string, ai_drafted = false) => json<ScorerVersion & { name: string }>(`/api/usecases/${enc(useCase)}/scorers`, { method: "POST", body: JSON.stringify({ content, change_note, ai_drafted }) }),
+  studio: (useCase: string) => json<StudioInfo>(`/api/usecases/${enc(useCase)}/studio`),
+  studioScorer: (useCase: string, body: { request: string; kind: string; current: string }) =>
+    json<{ status: "draft" | "cannot" | "invalid"; explanation: string; errors: string[]; content: string | null }>(`/api/usecases/${enc(useCase)}/studio/scorers`, { method: "POST", body: JSON.stringify(body) }),
+  studioRecords: (useCase: string, body: { scenario: string; count: number; records: DatasetRecord[]; dataset?: string; drafted: DatasetRecord[]; request: string }) =>
+    json<{ status: "draft" | "cannot" | "invalid"; explanation: string; errors: string[]; asked: number; records: ReviewedRecord[] }>(`/api/usecases/${enc(useCase)}/studio/records`, { method: "POST", body: JSON.stringify(body) }),
   scorerVersions: (useCase: string, name: string) => json<{ kind: string; versions: ScorerVersion[] }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}`),
   scorerContent: (useCase: string, name: string, v: number) => json<{ content: string }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}`),
   checkScorer: (useCase: string, name: string, v: number) => json<{ results: ScorerCheckResult[] }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}/check`, { method: "POST" }),
@@ -314,8 +319,16 @@ export type DatasetRecord = { dataset_record_id?: string; inputs: Record<string,
 // What a prompt of this use case must use and contain. name_taken: another organization has a prompt of this name.
 export type PromptUseCase = UseCaseShape & { adapter: string; prompt_name: string; registered: boolean; name_taken: boolean;
   versions: number; gates: string[]; decision_field: string | null };
+export type ReviewedRecord = { record: DatasetRecord; errors: string[]; warnings: string[]; picked: boolean; reason?: string };
+export type ScorerFields = {
+  format: string; name: string; kind: "rubric" | "judge"; description?: string; weight?: number; criterion?: Record<string, any> & { type: string };
+  judge?: { type: string; guidelines?: string[]; instructions?: string }; examples: { expected: "pass" | "fail"; inputs?: any; outputs: any }[];
+};
+type StudioReady = { can_draft: boolean; notice: Notice | null; prompt_version: string | null };
+export type StudioInfo = StudioReady & { model: string; starters: { kind: "rubric" | "judge"; content: string; explanation: string }[];
+  records: StudioReady & { max_count: number; scenarios: { name: string; label: string; explanation: string }[] } };
 export type SampleReview = { columns: string[]; roles: Record<string, string> | null;
-  records: { record: DatasetRecord; errors: string[]; warnings: string[]; picked: boolean }[] };
+  records: ReviewedRecord[] };
 export type DatasetInfo = { name: string; short_name: string; use_case: string; source: "golden_set" | "unity_catalog" | "platform"; records?: number; version?: string; path?: string; updated?: string; owner?: string; golden?: boolean; adopted?: boolean; changed_by?: string };
 export type EvalOptions = {
   prompt_name: string; profile: string; default_model: string; judge_model: string; models: Model[]; datasets: DatasetInfo[];

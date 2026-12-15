@@ -4,7 +4,7 @@
 // A use case is an MLflow experiment (ADR-030): experiments assigned to the organization list here too,
 // and administrators get a second tab with every experiment (label, assign to an organization).
 import { Fragment, ReactNode, useEffect, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronRight, Copy, Database, ExternalLink, FlaskConical, GitCompare, History, Loader2, Pencil, Plus, RotateCcw, Search, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, Copy, Database, ExternalLink, FlaskConical, GitCompare, History, Loader2, Pencil, Plus, RotateCcw, Search, Sparkles, Trash2, Upload } from "lucide-react";
 import { api, DatasetInfo, DatasetRecord, DatasetVersion, errorText, Experiment, ExperimentList, fmt, PromptUseCase, UseCase, UseCaseList, UseCaseShape } from "../api";
 import { useJobs } from "./EvalJobs";
 import { useAccess } from "./Access";
@@ -403,7 +403,7 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
   const [error, setError] = useState<unknown>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [q, setQ] = useState("");
-  const [dialog, setDialog] = useState<null | { dataset?: DatasetInfo; records?: DatasetRecord[]; useCase?: string; name?: string }>(null)
+  const [dialog, setDialog] = useState<null | { dataset?: DatasetInfo; records?: DatasetRecord[]; useCase?: string; name?: string; studio?: boolean }>(null)
   const [shapes, setShapes] = useState<UseCaseShape[]>([]);
   const { can, canOwn } = useAccess();
   const [tab, setTab] = useState<"records" | "versions">("records");
@@ -454,7 +454,7 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
   }
 
   const dialogEl = dialog && <DatasetUpload useCases={shapes} useCase={dialog.useCase ?? dialog.dataset?.use_case} dataset={dialog.dataset} baseVersion={dialog.dataset && data?.version}
-                                            records={dialog.records} defaultName={dialog.name} existing={datasets ?? []} onClose={() => setDialog(null)}
+                                            records={dialog.records} studio={dialog.studio} defaultName={dialog.name} existing={datasets ?? []} onClose={() => setDialog(null)}
                                             onDone={(name) => { setDialog(null); load(); if (name === current?.name) reload(); else onPick(name); }} />;
   if (!current) return <>
     <DatasetList datasets={datasets} shapes={shapes} error={error} onOpen={onPick} onNew={can("dataset.create") ? () => setDialog({}) : undefined} />
@@ -482,6 +482,7 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
               {current.source === "golden_set" && can("dataset.create") && <button onClick={copyGolden} disabled={!data} className={btn.secondary}><Copy size={14} /> Copy to a new dataset</button>}
               {editable && !editing && <button onClick={() => { setEditing(true); setTab("records"); }} className={btn.secondary}><Pencil size={14} /> Edit records</button>}
               {editable && <button onClick={() => setDialog({ dataset: current })} className={btn.secondary}><Upload size={14} /> Upload more records</button>}
+              {editable && canOwn("studio.use") && <button onClick={() => setDialog({ dataset: current, studio: true })} className={btn.secondary}><Sparkles size={14} /> Draft records with the studio</button>}
               {uc?.prompt.registered && <button onClick={() => onRunEval(uc.prompt_name, saved && !current.golden ? current.name : "")} className={btn.secondary}><FlaskConical size={14} /> Evaluate on this dataset</button>}
             </div>
           </Card>

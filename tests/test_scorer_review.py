@@ -71,6 +71,21 @@ def test_a_runaway_pattern_is_refused_and_our_own_patterns_are_not():
                 probe_pattern(SimpleNamespace(criterion=SimpleNamespace(pattern=c.options["pattern"]), examples=[]))
 
 
+def test_the_studio_page_edits_a_scorer_as_fields():
+    """A file comes back as fields; fields sent back as JSON come back as a readable file."""
+    import json
+
+    import yaml
+
+    from lighthouse_poc.api.scorers import as_parts
+    from lighthouse_poc.scorer_format import STARTERS, parse
+    kept = as_parts(STARTERS["judge"])
+    assert kept["content"] == STARTERS["judge"] and kept["fields"]["kind"] == "judge"         # comments stay
+    changed = as_parts(json.dumps({**kept["fields"], "weight": 3}))
+    assert changed["content"].startswith("format: lighthouse.scorer/v1\nname: ") and parse(changed["content"]).weight == 3
+    assert yaml.safe_load(changed["content"]) == changed["fields"]
+
+
 def test_the_published_schema_is_the_code():
     """Rewrite it with: python -m lighthouse_poc.scorer_format"""
     shape = lambda s: {name: sorted(d.get("properties", {})) for name, d in {**s["$defs"], "root": s}.items()}

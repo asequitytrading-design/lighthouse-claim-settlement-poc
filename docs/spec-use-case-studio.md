@@ -242,6 +242,21 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
 - **API for US9:** `POST /api/usecases/{name}/studio/records`; `GET …/studio` lists the scenarios.
 - **Limit:** the prompt was improved on these 12 requests, so its score is not proof for other samples.
 
+### Built in US9 (2026-12-15)
+
+- **Scorers** (`ScorerStudio.tsx`; *Scorers → Draft with the studio*, or *Change with the studio* on a scorer): a chat
+  beside the draft. The chat opens with the two explained examples. Every part of the draft (name, meaning, rule or
+  guideline, example) can be edited or removed, or the whole file edited as text; each change is checked at once and a
+  wrong one is not applied. *Use this draft* goes back to an earlier draft.
+- **AI-drafted** stays on a saved version only when it is exactly what the studio wrote.
+- **Records** (`RecordStudio.tsx`): part of the sample review, and *Draft records with the studio* on a saved dataset.
+  The developer chooses scenarios, how many of each, and a wish. Scenarios run one after the other and can be stopped;
+  what is done stays. Proposals are marked, carry their reason and are **never picked for the developer**.
+- **Saving** is the normal save of scorers and datasets; the check and a person's approval follow as before.
+- **Not published prompts:** the page says why and who can help; the examples and the upload still work.
+- **Not kept:** closing the dialog drops the chat and unsaved drafts.
+- *Draft a use case with AI* stays a preview: the studio does not create the use case or its prompt.
+
 ## Permissions (into `config/access/roles.yaml`; exact names in US2 and US4)
 
 - `usecase.experiment.assign`: label and assign unmanaged experiments. Superadmin, and org admin of
