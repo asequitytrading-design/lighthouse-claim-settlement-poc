@@ -178,6 +178,8 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Scorer check pass rate | Checks where the scorer judged all of its own examples correctly (US4) | %, per kind | `scorer_version.check_status`; `scorer_checked` log lines | baseline after two weeks of use | Product owner |
 | Scorer time to approval | Hours from saving a version to its approval or rejection | hours (median) | `scorer_version.created_at` → `decided_at` | baseline after two weeks of use | Org admins |
 | Self-approved scorers | Approved versions whose author approved them | % per org | `scorer_version.self_approved` | reported, no target | Org admins |
+| Runs from a configuration | Evaluation runs that followed a saved configuration (US5) | % of runs per use case | `eval_run.config_id` not NULL | baseline after two weeks of use | Product owner |
+| Configurations stopped as outdated | Runs refused because something pinned had changed | count per month | notices `eval_config_outdated` in the server log | reported, no target | Org admins |
 | Use cases created in the app | Use cases with their own experiment made from *Create use case* | count per org per month | `use_case` rows (`managed`, `gate_settings` not NULL) | baseline after US5 | Product owner |
 
 For each module, feature or bug fix, record KPI change, baseline, target and measurement source in its PR/commit notes. Avoid logging raw narratives, diagnoses, death details, personal identifiers or secrets.

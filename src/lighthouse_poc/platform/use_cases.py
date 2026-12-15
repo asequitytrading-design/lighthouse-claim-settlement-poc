@@ -102,6 +102,14 @@ def slug_for(name: str, experiment_id: str, taken: Iterable[str]) -> str:
     return slug if slug not in set(taken) else f"{slug}_{experiment_id}"
 
 
+def build_use_case_experiments(profile, logger: logging.Logger, query, execute, queries) -> "UseCaseExperiments":
+    from ..rubric import SPEC_DIR
+    from ..tracking import use_case_experiment
+    return UseCaseExperiments(
+        MlflowExperiments(), query, execute, queries, profile.experiment,
+        lambda: {p.stem: use_case_experiment(profile, p.stem) for p in SPEC_DIR.glob("*.yaml")}, logger)
+
+
 class UseCaseExperiments:
     def __init__(self, source: ExperimentSource, query: Callable[[str], list[dict]], execute: Callable[[str], Any],
                  queries: Callable[[], Any], shared: str, spec_experiments: Callable[[], dict[str, str]],
@@ -155,6 +163,10 @@ class UseCaseExperiments:
     def _row(self, use_case_id: str) -> dict | None:
         return next((r for r in self._query(self._queries().linked_use_cases())
                      if r["use_case_id"] == use_case_id and r.get("managed")), None)
+
+    def names(self) -> set[str]:
+        """Every use case: of config/evals and made or assigned in the app."""
+        return set(self._specs()) | {r["use_case_id"] for r in self._query(self._queries().linked_use_cases()) if r.get("managed")}
 
     def require_use_case(self, use_case_id: str) -> None:
         if use_case_id not in self._specs() and self._row(use_case_id) is None:

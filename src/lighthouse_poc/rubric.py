@@ -190,13 +190,23 @@ class EvalSpec:
     scoring: Scoring
     digest: str
     source: str
+    custom_judges: tuple = ()                    # scorer_format.ScorerFile of kind judge (evaluation configurations)
+    pinned_by: str | None = None                 # "config:<id>:<digest>" when a configuration chose the scorers
 
     @property
     def scorer_version(self) -> str:
-        return f"spec:{self.name}:{self.digest}"
+        return self.pinned_by or f"spec:{self.name}:{self.digest}"
 
     def judge_kinds(self) -> list[str]:
+        """The MLflow built-in judges."""
         return [k for k in JUDGE_KINDS if self.judges.get(k)]
+
+    def judge_names(self) -> list[str]:
+        """Every judge of the spec: built-in, then custom."""
+        return self.judge_kinds() + [j.name for j in self.custom_judges]
+
+    def judge_weight(self, name: str) -> float:
+        return next((j.weight for j in self.custom_judges if j.name == name), 1.0)
 
 
 def _criterion(raw: dict, where: str) -> Criterion:
@@ -308,3 +318,10 @@ def judge_scorers(spec: EvalSpec, options: dict) -> list:
         else:
             built.append(Correctness(name=name, **options))
     return built
+
+
+def custom_judge_scorers(spec: EvalSpec, options: dict) -> list:
+    """The configuration's own judges, named ``judge_<name>``. Registered in MLflow when they were approved
+    (scorer_review.py), not again by every run."""
+    from .scorer_check import judge_scorer
+    return [judge_scorer(j, options) for j in spec.custom_judges]

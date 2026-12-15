@@ -73,7 +73,9 @@ def _app(mode="enforce", web_dist=None, experiments=None, scorer_review=None):
     services._experiments, services._scorer_review = experiments, scorer_review
     services.use_cases = lambda: [{"name": uc, "adapter": "chat_prompt", "dataset": {"input_variables": ["case"]}}
                                   for uc in ("intake_triage", "dental_triage", "claim_settlement_review")]
-    return create_app(services), runtime, registry
+    app = create_app(services)
+    app.state.services = services
+    return app, runtime, registry
 
 
 class Person:

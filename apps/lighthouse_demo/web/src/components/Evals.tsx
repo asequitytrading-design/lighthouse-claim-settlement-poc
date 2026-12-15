@@ -164,7 +164,7 @@ function RunView({ runId, onBack, onReview }: { runId: string; onBack: () => voi
               <Card className="p-4 space-y-4">
                 <div><div className="text-sm font-medium mb-2">Run</div>
                   <KeyValues rows={[["Run ID", <span className="font-mono text-xs">{run.run_id}</span>], ["Experiment", run.experiment_id], ["Dataset", `${run.dataset_name ?? "–"} · ${run.dataset_version_label ? `${run.dataset_version_label} (${run.dataset_version})` : run.dataset_version ?? ""}`],
-                    ["Eval spec", `${run.eval_spec ?? "–"} (${run.scorer_version ?? "–"})`], ["Judge", run.judge_model_key], ["Git commit", run.git_commit],
+                    ["Eval spec", `${run.eval_spec ?? "–"} (${run.scorer_version ?? "–"})`], ["Scorers chosen", run.scorers ? JSON.parse(run.scorers).map((s: any) => (s.version ? `${s.name} v${s.version}` : s.name)).join(", ") : "all of the spec"], ["Judge", run.judge_model_key], ["Git commit", run.git_commit],
                     ["Started / finished", `${fmt.when(run.started_at)} → ${fmt.when(run.finished_at)}`]]} /></div>
                 {data.mlflow?.status === "ok" ? (
                   <>

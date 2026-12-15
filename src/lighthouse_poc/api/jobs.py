@@ -43,6 +43,8 @@ class EvalJob:
     limit: int | None
     requested_by: str | None
     dataset: str | None = None          # None = the use case's golden set; else a UC dataset name
+    config_id: str | None = None        # a run of this saved configuration (US5)
+    config_name: str | None = None
     status: str = QUEUED
     created_at: float = field(default_factory=time.time)
     started_at: float | None = None
@@ -62,7 +64,8 @@ class EvalJob:
         now = time.time()
         elapsed = ((self.finished_at or now) - self.started_at) if self.started_at else None
         body = {k: getattr(self, k) for k in (
-            "job_id", "prompt_name", "version", "model", "judges", "limit", "requested_by", "dataset", "status",
+            "job_id", "prompt_name", "version", "model", "judges", "limit", "requested_by", "dataset", "config_id",
+            "config_name", "status",
             "created_at", "started_at", "finished_at", "phase", "run_id", "verdict", "combined_score",
             "hard_gate_pass_rate", "cases", "error")}
         body["elapsed_s"] = round(elapsed, 1) if elapsed is not None else None
@@ -102,6 +105,8 @@ class EvalJobRunner:
     def default_command(self, job: EvalJob) -> list[str]:
         argv = [sys.executable, "-m", "lighthouse_poc.cli", "eval", "--profile", self.profile_name,
                 "--prompt-name", job.prompt_name, "--prompt", job.version, "--json"]
+        if job.config_id:                  # everything else is fixed by the configuration
+            return argv + ["--config", job.config_id, "--model", job.model]
         if job.model:
             argv += ["--model", job.model]
         if not job.judges:
@@ -114,15 +119,17 @@ class EvalJobRunner:
 
     # ------------------------------------------------------------ public
     def submit(self, prompt_name: str, version: str, model: str | None, judges: bool,
-               limit: int | None, requested_by: str | None = None, dataset: str | None = None) -> EvalJob:
+               limit: int | None, requested_by: str | None = None, dataset: str | None = None,
+               config_id: str | None = None, config_name: str | None = None) -> EvalJob:
         if not str(version).isdigit():
             raise ValueError("only registered versions can be evaluated from the app; register the draft first")
         duplicate = next((j for j in self.jobs.values() if j.status not in DONE and j.prompt_name == prompt_name
                           and j.version == str(version) and j.model == model and j.judges == judges
-                          and j.limit == limit and j.dataset == dataset), None)
+                          and j.limit == limit and j.dataset == dataset and j.config_id == config_id), None)
         if duplicate:
             return duplicate                       # double click: same job, not a second run
-        job = EvalJob(uuid.uuid4().hex[:12], prompt_name, str(version), model, judges, limit, requested_by, dataset)
+        job = EvalJob(uuid.uuid4().hex[:12], prompt_name, str(version), model, judges, limit, requested_by, dataset,
+                      config_id, config_name)
         with self._cv:
             self.jobs[job.job_id] = job
             self._queue.append(job.job_id)
@@ -148,7 +155,7 @@ class EvalJobRunner:
             job.status = CANCELLED                  # the worker keeps this status when the process exits
         return job
 
-    def list(self, limit: int = 20) -> list[dict]:
+    def list(self, limit: int | None = 20) -> list[dict]:
         jobs = sorted(self.jobs.values(), key=lambda j: j.created_at, reverse=True)[:limit]
         return [j.as_dict() for j in jobs]
 

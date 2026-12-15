@@ -254,6 +254,21 @@ RULES: tuple[ErrorRule, ...] = (
         "Please choose another name.",
         types=("UseCaseNameTaken",)),
     ErrorRule(
+        "eval_config_invalid", 422, "This configuration needs a correction",
+        "The selection cannot be evaluated as it is, so nothing was saved or started.",
+        "Please correct the points listed and try again.",
+        types=("EvalConfigInvalid",)),
+    ErrorRule(
+        "eval_config_outdated", 409, "This configuration can no longer be run",
+        "Something it fixes has changed since it was saved, so a run would measure something else. Nothing was started.",
+        "Please save a new configuration with the current versions.",
+        types=("EvalConfigOutdated",)),
+    ErrorRule(
+        "eval_config_not_found", 404, "Configuration not found",
+        "This use case has no such evaluation configuration.",
+        "Please reload the list and choose it again.",
+        types=("EvalConfigNotFound",)),
+    ErrorRule(
         "use_case_has_scorers", 409, "This use case cannot be moved",
         "It has scorers, which belong to the organization that wrote them and would be left behind. "
         "Nothing was changed.",

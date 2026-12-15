@@ -9,7 +9,8 @@ export type Model = {
 /** A failed request as people should see it: the server's catalogued notice (api/errors.py), or a
  *  client-side one when the server could not be reached or answered without one. */
 export type Notice = { code: string; title: string; message: string; action: string; retryable: boolean; reference?: string; status?: number;
-  severity?: "info" };   // info: an expected limit of this environment, nothing failed
+  severity?: "info";     // info: an expected limit of this environment, nothing failed
+  errors?: string[] };   // the points to correct, or what changed
 
 export class ApiError extends Error {
   constructor(public status: number, public notice: Notice | null, public detail: string) {
@@ -196,6 +197,11 @@ export const api = {
     json<{ version: ScorerVersion; mlflow: { status: string; detail: string; name?: string } | null }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}/decision`, { method: "POST", body: JSON.stringify({ decision, note }) }),
   createUseCase: (body: { name: string; label: string; variables: string[]; output_fields: string[]; decision_field: string | null }) => json<Experiment>("/api/usecases", { method: "POST", body: JSON.stringify(body) }),
   useCaseSettings: (name: string, body: { variables: string[]; output_fields: string[]; decision_field: string | null }) => json<any>(`/api/usecases/${enc(name)}/settings`, { method: "POST", body: JSON.stringify(body) }),
+  configurations: (useCase: string) => json<{ configurations: EvalConfiguration[] }>(`/api/usecases/${enc(useCase)}/configurations`),
+  configurationOptions: (useCase: string) => json<ConfigurationOptions>(`/api/usecases/${enc(useCase)}/configurations/options`),
+  saveConfiguration: (useCase: string, body: NewConfiguration) => json<EvalConfiguration>(`/api/usecases/${enc(useCase)}/configurations`, { method: "POST", body: JSON.stringify(body) }),
+  runConfiguration: (useCase: string, id: string) => json<{ jobs: EvalJob[] }>(`/api/usecases/${enc(useCase)}/configurations/${enc(id)}/run`, { method: "POST" }),
+  archiveConfiguration: (useCase: string, id: string) => json<any>(`/api/usecases/${enc(useCase)}/configurations/${enc(id)}/archive`, { method: "POST" }),
   unassignExperiment: (id: string) => json<Experiment>(`/api/experiments/${enc(id)}/unassign`, { method: "POST" }),
   dataset: (name: string) => json<{ spec: string; label: string; version: string; records: { case_id: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> }[] }>(`/api/usecases/${enc(name)}/dataset`),
   createPrompt: (body: { use_case: string; template: string; change_note: string }) =>
@@ -254,7 +260,7 @@ export type PromptVersion = {
 };
 export type EvalJob = {
   job_id: string; prompt_name: string; version: string; model: string | null; judges: boolean; limit: number | null;
-  dataset?: string | null; status: "queued" | "running" | "finished" | "blocked" | "failed" | "cancelled"; phase: string; done: boolean;
+  dataset?: string | null; config_id?: string | null; config_name?: string | null; status: "queued" | "running" | "finished" | "blocked" | "failed" | "cancelled"; phase: string; done: boolean;
   progress: [number, number] | null; elapsed_s: number | null; created_at: number; run_id: string | null; verdict: string | null;
   combined_score: number | null; hard_gate_pass_rate: number | null; cases: number | null; error: string | null; log?: string[];
 };
@@ -295,6 +301,23 @@ export type ScorerVersion = {
   decided_at: string | null; self_approved: boolean | null; decision_note: string | null; can_approve: boolean; can_reject: boolean; own: boolean;
 };
 export type ScorerCheckResult = { example: number; expected: string; actual: string; correct: boolean; rationale: string };
+// A saved selection; a run uses exactly this (ADR-030). prompts: version numbers, "latest" or "@champion"
+type Scoring = { rubric_weight: number; judge_weight: number; pass_threshold: number };
+type ScorerChoice = { source: "spec" | "custom"; kind: "rubric" | "judge"; name: string };
+export type EvalConfiguration = {
+  config_id: string; name: string; prompt_name: string; prompts: string[]; models: string[]; judge_model: string;
+  dataset_name: string; dataset_version: string; scorers: (ScorerChoice & { version: number | null })[]; scoring: Scoring;
+  created_at: string; can_archive: boolean;
+  runs: { run_id: string; prompt_version: string; model_key: string; cases: number; combined_score: number; verdict: string; finished_at: string }[];
+};
+export type NewConfiguration = { name: string; prompt_name: string; prompts: string[]; models: string[]; dataset_name: string;
+  dataset_version: string; scorers: ScorerChoice[] } & Scoring;
+export type ConfigurationOptions = {
+  prompts: { name: string; versions: string[]; published_version: string | null }[];
+  datasets: { name: string; label: string; versions: { version: string; records: number | null }[] }[];
+  scorers: (ScorerChoice & { version?: number; weight?: number })[]; always: string[]; models: string[]; judge_model: string;
+  scoring: Scoring; min_threshold: number; max_runs: number;
+};
 export type ExperimentList = { experiments: Experiment[]; total: number; truncated: boolean; orgs: { org_id: string; name: string }[] };
 export type UseCaseList = {
   use_cases: UseCase[]; managed: Experiment[]; spec_experiments: Record<string, { experiment_id: string; url: string | null }>;

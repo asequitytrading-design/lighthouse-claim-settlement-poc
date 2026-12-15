@@ -9,6 +9,7 @@ import { api, DatasetInfo, DatasetVersion, errorText, Experiment, ExperimentList
 import { useJobs } from "./EvalJobs";
 import { useAccess } from "./Access";
 import { Card } from "./Page";
+import { ConfigurationsPanel } from "./Configurations";
 import { CreateUseCase, ScorersPanel } from "./Scorers";
 import { ErrorNotice, Badge, btn, CodeBlock, Empty, JsonView, Modal, MultiSelect, Pagination, statusTone, Tabs, usePageState, usePagination, verdictTone } from "./ui";
 
@@ -199,12 +200,20 @@ function UseCasesTable({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun, li
         </table>
         {page.control}
       </Card>
-      <div className="text-xs text-muted">Use cases come from the evaluation specs and from experiments assigned to your organization. Open one to see or create its scorers.</div>
-      {managed && <Modal wide title={managed.label ?? managed.use_case_id} subtitle={managed.name} onClose={() => setManaged(null)}><ScorersPanel useCase={managed.use_case_id!} /></Modal>}
+      <div className="text-xs text-muted">Use cases come from the evaluation specs and from experiments assigned to your organization. Open one to see or create its scorers and evaluation configurations.</div>
+      {managed && <Modal wide title={managed.label ?? managed.use_case_id} subtitle={managed.name} onClose={() => setManaged(null)}><ManagedUseCase useCase={managed.use_case_id!} onOpenRun={onOpenRun && ((id) => { setManaged(null); onOpenRun(id); })} /></Modal>}
       {creating && <CreateUseCase onClose={() => setCreating(false)} onDone={(made) => { setCreating(false); setManaged(made); onChanged(); }} />}
       {open && <UseCaseDetail u={open} onClose={() => setOpen(null)} onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onNewPrompt={onNewPrompt} onOpenRun={onOpenRun} />}
     </div>
   );
+}
+
+function ManagedUseCase({ useCase, onOpenRun }: { useCase: string; onOpenRun?: (runId: string) => void }) {
+  const [tab, setTab] = useState<"scorers" | "configurations">("scorers");
+  return <>
+    <Tabs tabs={[{ id: "scorers", label: "Scorers" }, { id: "configurations", label: "Configurations" }]} value={tab} onChange={setTab} />
+    {tab === "scorers" ? <ScorersPanel useCase={useCase} /> : <ConfigurationsPanel useCase={useCase} onOpenRun={onOpenRun} />}
+  </>;
 }
 
 function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun }: {
@@ -215,7 +224,7 @@ function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, o
   const [run, setRun] = useState<any>(null);
   const [loadingRun, setLoadingRun] = useState(false);
   const { openDialog } = useJobs();
-  const [tab, setTab] = useState<"overview" | "scorers">("overview");
+  const [tab, setTab] = useState<"overview" | "scorers" | "configurations">("overview");
   useEffect(() => {
     if (!u.prompt.registered) return;
     api.promptVersions(u.prompt_name).then((d) => { setData(d); setVersion(d.versions[0]?.version ?? ""); }).catch(() => setData({ versions: [], eval_runs: [] }));
@@ -232,8 +241,8 @@ function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, o
 
   return (
     <Modal wide title={u.name} subtitle={`${u.source} · ${u.scorer_version}`} onClose={onClose}>
-      <Tabs tabs={[{ id: "overview", label: "Overview" }, { id: "scorers", label: "Scorers" }]} value={tab} onChange={setTab} />
-      {tab === "scorers" ? <ScorersPanel useCase={u.name} /> : <div className="space-y-4">
+      <Tabs tabs={[{ id: "overview", label: "Overview" }, { id: "scorers", label: "Scorers" }, { id: "configurations", label: "Configurations" }]} value={tab} onChange={setTab} />
+      {tab === "scorers" ? <ScorersPanel useCase={u.name} /> : tab === "configurations" ? <ConfigurationsPanel useCase={u.name} onOpenRun={onOpenRun && ((id) => { onClose(); onOpenRun(id); })} /> : <div className="space-y-4">
         {u.prompt.registered ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm text-muted">Version</span>

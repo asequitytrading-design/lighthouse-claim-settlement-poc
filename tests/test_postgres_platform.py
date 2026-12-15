@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0014_scorer_review"]
+    assert migrator.current() == ["0015_eval_config"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -382,6 +382,40 @@ def test_scorer_versions_on_postgres(pg, tmp_path):
     repo.save("agenticplatform", "intake", "polite", "judge", "v3")
     row = repo.list("agenticplatform", "intake")[0]
     assert (row["latest_version"], row["latest_status"], row["approved_version"]) == (3, "draft", 2)
+
+
+def test_eval_configs_on_postgres(pg):
+    """0015 (US5): a configuration reads back with the same digest; runs are found by it."""
+    from datetime import datetime, timezone
+
+    from lighthouse_poc.eval_config import EvalConfig, ScorerPin
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.queries import PlatformQueries
+    from lighthouse_poc.rubric import Scoring
+    from sqlalchemy import text
+    engine, names, migrator = pg
+    migrator.downgrade("0014_scorer_review")
+    migrator.upgrade("head")
+    mkt, obs = f"{names.catalog}.{names.marketplace}", f"{names.catalog}.{names.observability}"
+    q = PlatformQueries(obs, mkt, PostgresDialect())
+
+    def execute(sql):
+        with engine.begin() as c:
+            c.execute(text(sql.replace(":", "\\:")))
+    read = lambda sql: _rows(engine, sql.replace(":", "\\:"))
+    now = datetime.now(timezone.utc)
+    config = EvalConfig("0123456789ab", "agenticplatform", "intake", "Lead's first", "lh.p", ("2", "@champion"), ("claims-small",),
+                        "claims-judge", "golden:intake", "1.0", "d" * 64, (ScorerPin("custom", "judge", "polite", 2, "a" * 64),),
+                        "spec:intake:1", Scoring(0.6, 0.4, 0.8), None, now)
+    execute(q.insert_row("eval_config", config.row()))
+    found = EvalConfig.from_row(read(q.eval_config(config.config_id))[0])
+    assert found == config and found.digest == config.digest
+    assert len(read(q.eval_configs("agenticplatform", "intake"))) == 1 and read(q.eval_configs("group-benefits", "intake")) == []
+    execute(f"INSERT INTO {obs}.eval_run (run_id, config_id, prompt_version, verdict) VALUES ('cfg-run', '{config.config_id}', '2', 'BLOCKED')")
+    assert [r["run_id"] for r in read(q.runs_of_configs([config.config_id]))] == ["cfg-run"]
+    execute(f"DELETE FROM {obs}.eval_run WHERE run_id = 'cfg-run'")
+    execute(q.archive_eval_config(config.config_id, "p1", now))
+    assert read(q.eval_configs("agenticplatform", "intake")) == []
 
 
 def test_access_store_round_trip(pg):

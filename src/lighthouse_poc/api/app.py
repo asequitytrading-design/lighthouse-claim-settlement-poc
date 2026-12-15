@@ -208,6 +208,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     install_experiments(app, services, access)   # use cases = MLflow experiments (ADR-030, US2)
     from .scorers import install_scorers
     install_scorers(app, services, access)       # custom scorers and new use cases (ADR-030, US4)
+    from .configurations import install_configurations
+    install_configurations(app, services, access)   # evaluation configurations (US5)
     from .access_admin import install_access_admin
     install_access_admin(app, access)         # organizations, members, group mappings, audit (AC6)
     features = settings.features
@@ -337,18 +339,21 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             raise HTTPException(400, str(exc)) from exc
 
     @app.get("/api/evals/runs/{run_id}")
-    def eval_run(run_id: str):
+    def eval_run(run_id: str, request: Request):
         try:
             found = services.eval_run(run_id)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-        if not found:
+        scope = scope_of(request)
+        if not found or (scope and not scope.owns("prompt", found["run"]["prompt_name"])):
             raise HTTPException(404, "run not found")
         return found
 
     @app.get("/api/evals/runs/{run_id}/traces")
-    def eval_run_traces(run_id: str):
+    def eval_run_traces(run_id: str, request: Request):
         try:
+            if scope_of(request):
+                eval_run(run_id, request)                    # 404 for another organization's run
             return services.evaluations.run_traces(run_id)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
@@ -553,6 +558,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     @app.post("/api/evals/jobs")
     def eval_job_start(body: EvalJobRequest, request: Request):
+        scope = scope_of(request)
+        if scope and not scope.owns("prompt", body.prompt_name):
+            raise HTTPException(404, "prompt not found")
         if body.model and body.model not in services.profile.models:
             raise HTTPException(400, f"unknown model: {body.model}")
         if not services.eval_options(body.prompt_name)["spec"]["available"]:
@@ -580,19 +588,26 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return _registry_call(lambda: services.eval_check(prompt_name, version, dataset))
 
     @app.get("/api/evals/jobs")
-    def eval_jobs(limit: int = 20):
-        return {"jobs": services.eval_jobs.list(limit)}
+    def eval_jobs(request: Request, limit: int = 20):
+        scope = scope_of(request)
+        jobs = services.eval_jobs.list(None if scope else limit)
+        return {"jobs": scope.keep("prompt", jobs, "prompt_name")[:limit] if scope else jobs}
+
+    def _own_job(job_id: str, request: Request):
+        """The job, when its prompt belongs to the active organization (others do not exist for it)."""
+        job, scope = services.eval_jobs.jobs.get(job_id), scope_of(request)
+        return None if job is None or (scope and not scope.owns("prompt", job.prompt_name)) else job
 
     @app.get("/api/evals/jobs/{job_id}")
-    def eval_job(job_id: str):
-        job = services.eval_jobs.jobs.get(job_id)
+    def eval_job(job_id: str, request: Request):
+        job = _own_job(job_id, request)
         if job is None:
             raise HTTPException(404, "job not found (jobs are kept in memory until the app restarts)")
         return job.as_dict(with_log=True)
 
     @app.post("/api/evals/jobs/{job_id}/cancel")
-    def eval_job_cancel(job_id: str):
-        if job_id not in services.eval_jobs.jobs:
+    def eval_job_cancel(job_id: str, request: Request):
+        if _own_job(job_id, request) is None:
             raise HTTPException(404, "job not found")
         return services.eval_jobs.cancel(job_id).as_dict(with_log=True)
 

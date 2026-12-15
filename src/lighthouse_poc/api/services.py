@@ -308,7 +308,8 @@ class AppServices:
         if self._registry_service is None:
             from .registry import PromptRegistryService
             self._registry_service = PromptRegistryService(
-                self.profile, self.logger, eval_runs=lambda name, version: self.evaluations.runs_for_version(name, version))
+                self.profile, self.logger, eval_runs=lambda name, version: self.evaluations.runs_for_version(name, version),
+                eval_configs=lambda: self.eval_configs)
         return self._registry_service
 
     @property
@@ -528,15 +529,20 @@ class AppServices:
         if getattr(self, "_experiments", None) is None:
             if self.profile.platform is None:
                 return None
-            from ..platform.use_cases import MlflowExperiments, UseCaseExperiments
-            from ..rubric import SPEC_DIR
-            from ..tracking import use_case_experiment
-            query, execute = self.platform_sql()
-            self._experiments = UseCaseExperiments(
-                MlflowExperiments(), query, execute, lambda: self.queries, self.profile.experiment,
-                lambda: {p.stem: use_case_experiment(self.profile, p.stem) for p in SPEC_DIR.glob("*.yaml")},
-                self.logger)
+            from ..platform.use_cases import build_use_case_experiments
+            self._experiments = build_use_case_experiments(self.profile, self.logger, *self.platform_sql(), lambda: self.queries)
         return self._experiments
+
+    @property
+    def eval_configs(self):
+        """Saved evaluation configurations (US5); None without platform tables."""
+        if getattr(self, "_eval_configs", None) is None:
+            if self.experiments is None or self.scorer_review is None:
+                return None
+            from ..platform.eval_configs import build_eval_configs
+            self._eval_configs = build_eval_configs(self.profile, self.logger, *self.platform_sql(),
+                                                    experiments=self.experiments, scorers=self.scorer_review.repository)
+        return self._eval_configs
 
     @property
     def scorer_review(self):

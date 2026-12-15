@@ -9,10 +9,12 @@ scores, verdicts, versions and IDs only.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from ..eval_config import EvalConfig
 from ..review import RunReview
 
 
@@ -36,6 +38,9 @@ class EvalRunRow:
     git_commit: str
     started_at: datetime
     finished_at: datetime
+    org_id: str | None = None                     # set for runs of a configuration (revision 0015, US5)
+    config_id: str | None = None
+    scorers: str | None = None                    # JSON: the scorers the configuration chose, with versions
 
 
 @dataclass
@@ -74,7 +79,7 @@ class ReleaseDecisionRow:
 
 def eval_rows(review: RunReview, *, run_id: str, experiment_id: str | None, use_case_id: str | None,
               manifest: dict[str, str], model_service: str | None, started_at: datetime,
-              finished_at: datetime) -> dict[str, list]:
+              finished_at: datetime, config: EvalConfig | None = None) -> dict[str, list]:
     """Rows for eval_run and eval_case_result from a finished review."""
     judge = manifest.get("judge_model")
     run = EvalRunRow(
@@ -88,7 +93,9 @@ def eval_rows(review: RunReview, *, run_id: str, experiment_id: str | None, use_
         scorer_version=manifest.get("scorer_version", "unknown"), cases=len(review.cases),
         combined_score=round(review.combined_mean, 4), verdict=review.verdict,
         git_commit=manifest.get("git_commit", "unknown"), started_at=started_at,
-        finished_at=finished_at)
+        finished_at=finished_at, org_id=config.org_id if config else None,
+        config_id=config.config_id if config else None,
+        scorers=json.dumps([s.as_dict() for s in config.scorers]) if config else None)
     cases: list[EvalCaseRow] = []
     for case in review.cases:
         def row(criterion: str, kind: str, score: float | None, passed: bool | None,

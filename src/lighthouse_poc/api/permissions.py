@@ -125,6 +125,13 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/usecases/{name}/scorers/{scorer}/versions/{version}"): _r("usecase.view", "usecase"),
     ("POST", "/api/usecases/{name}/scorers/{scorer}/versions/{version}/check"): _r("eval.run", "usecase"),
     ("POST", "/api/usecases/{name}/scorers/{scorer}/versions/{version}/decision"): _r("scorer.version.reject", "usecase"),
+    # evaluation configurations: saving one chooses what counts as a test, like starting an evaluation (US5);
+    # the endpoint lets only its author or someone with usecase.edit archive it
+    ("GET", "/api/usecases/{name}/configurations"): _r("usecase.view", "usecase"),
+    ("GET", "/api/usecases/{name}/configurations/options"): _r("eval.run", "usecase"),
+    ("POST", "/api/usecases/{name}/configurations"): _r("eval.run", "usecase"),
+    ("POST", "/api/usecases/{name}/configurations/{config_id}/run"): _r("eval.run", "usecase"),
+    ("POST", "/api/usecases/{name}/configurations/{config_id}/archive"): _r("eval.run", "usecase"),
     ("GET", "/api/usecases/{name}/dataset"): _r("usecase.view", "usecase"),
     ("POST", "/api/usecases/{name}/golden/adopt"): _r("usecase.edit", "usecase"),
 }
