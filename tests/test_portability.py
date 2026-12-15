@@ -313,9 +313,9 @@ def test_agent_registry_revision_is_the_head_and_renders_offline():
     seed = sql[sql.index("INSERT INTO workspace.dev_alex_ai_marketplace.agent ("):]
     assert "'claims_copilot', 'Claims Copilot'" in seed and "current_timestamp()" in seed
     assert "WHERE NOT EXISTS (SELECT 1 FROM workspace.dev_alex_ai_marketplace.agent WHERE agent_id = 'claims_copilot')" in seed
-    assert seed.count("INSERT INTO workspace.dev_alex_ai_marketplace.agent_tool") == 4 + 4   # 0009 + 0016
+    assert seed.count("INSERT INTO workspace.dev_alex_ai_marketplace.agent_tool") == 4 + 6   # 0009 + 0016
     market = sql[sql.index("0016_agent_marketplace"):]                      # marketplace agents, insert when missing
-    for agent_id in ("claim_intake_triage", "claim_evidence_request"):
+    for agent_id in ("claim_intake_triage", "claim_evidence_request", "studio_scorers", "studio_records"):
         assert (f"WHERE NOT EXISTS (SELECT 1 FROM workspace.dev_alex_ai_marketplace.agent WHERE agent_id = '{agent_id}')"
                 in market)
 

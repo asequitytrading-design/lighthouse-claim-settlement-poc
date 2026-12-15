@@ -66,13 +66,13 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | US8 | Studio golden-data drafting from an uploaded sample, edge cases, review and pick | Lead | done #78 | `feat/us8-studio-golden-drafting` | 2026-12-15 | After US6, US7 |
 | US9 | Studio UI: chat with live draft preview; accept, edit, reject; demo scripts | Lead | done #79 | `feat/us9-studio-page` | 2026-12-15 | After US7, US8 |
 | US10 | Finalisation run with Databricks models (Lead's personal Free Edition account), compared with local drafts | Lead | done #80 | `docs/us10-databricks-drafts` | 2026-12-15 | Scorer set only: no gain, stay with the local model; record drafting not measured on Databricks |
-| US11 | Register the studio in the Agent Registry as a demo agent | Lead | claimed | `feat/us11-studio-agents` | 2026-12-15 | Agent Registry work merged (#73); no revision, no ADR number |
+| US11 | Register the studio in the Agent Registry as a demo agent | Lead | in review #PR | `feat/us11-studio-agents` | 2026-12-15 | Agent Registry work merged (#73); no revision, no ADR number |
 | US12 | Next phase: Python scorers written by the studio from the user's description, approved, run only in evaluation jobs | – | open | – | 2026-12-15 | Not this cycle |
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
 ## Resume here (last updated 2026-12-15)
 
-**Use case studio (US0-US12, `docs/spec-use-case-studio.md`):** planned 2026-12-15; US1 (MLflow spike), US2 (use case = experiment) US3 (scorer files and versions), US4 (scorer format, check, review, Scorers tab) US5 (evaluation configurations), US6 (dataset upload, review and versions), X-16 (prompts for use cases made in the app) US7 (studio drafts scorers) and US8 (studio drafts golden records), US9 (the studio page) done; US10 (Databricks models) showed no gain, so drafting stays local. Next: US11 (studio in the Agent Registry), then X-3 (linters). The studio drafts only after a person approved `studio_scorer_draft` v1 and `studio_dataset_draft` v1 in the Prompt Registry. Approval is per environment: each local registry needs its own. Local `lighthouse` database at 0016.
+**Use case studio (US0-US12, `docs/spec-use-case-studio.md`):** planned 2026-12-15; US1 (MLflow spike), US2 (use case = experiment) US3 (scorer files and versions), US4 (scorer format, check, review, Scorers tab) US5 (evaluation configurations), US6 (dataset upload, review and versions), X-16 (prompts for use cases made in the app) US7 (studio drafts scorers) and US8 (studio drafts golden records), US9 (the studio page) done; US10 (Databricks models) showed no gain, so drafting stays local. US11 (studio in the Agent Registry) done; next X-3 (linters). The studio drafts only after a person approved `studio_scorer_draft` v1 and `studio_dataset_draft` v1 in the Prompt Registry. Approval is per environment: each local registry needs its own. Local `lighthouse` database at 0016.
 
 **Access control (R4 → AC0-AC13):** AC1-AC11 and AC13 (developers approve, self-approval per organization) on `dev` and on `main` (#62, `a409b83`, 2026-12-15), local only; Next: AC12, one
 test of the whole package as a Databricks App, only with the Lead's OK. Start locally with
@@ -275,6 +275,13 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-15 (Lead: US11 studio in the Agent Registry)
+
+- Two entries, because an agent runs one prompt: **Scorer Studio** and **Golden Record Studio**. They open on the Use
+  cases page. No revision; after a pull, `python3 scripts/setup_local.py` registers them.
+- New: `lighthouse platform agents sync --new-only`, which leaves registered agents as they are.
+- On a workspace already at 0016, run that command once. Not run on Databricks.
 
 ### 2026-12-15 (Lead: US10 studio drafts with a Databricks model)
 

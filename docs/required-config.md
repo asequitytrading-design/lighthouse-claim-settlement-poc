@@ -138,11 +138,11 @@ refuses a broken file with the file and key named.
 | File:line | Key | Shipped | If wrong |
 |---|---|---|---|
 | `config/agent_options.yaml:9` | `types` (code, label, description) | assistant, workflow, extractor, knowledge, reviewer | an `agent:` block or form with another type is refused; codes `[a-z0-9_]`, unique |
-| `config/agent_options.yaml:26` | `statuses` | draft, live, paused, retired | the codes and their order are fixed (`agent_registry.py:166`; a live agent with the app's runtime opens in the app); only labels and descriptions may change |
+| `config/agent_options.yaml:26` | `statuses` | draft, live, paused, retired | the codes and their order are fixed (`agent_registry.py:174`; a live agent with the app's runtime opens in the app); only labels and descriptions may change |
 | `config/agent_options.yaml:32-56` | `risk_tiers` (`how_to_choose`, `factors`, `tiers`) | low, medium, high and four factors | shown behind the **i** next to *Risk tier*; every tier needs code, label and description |
-| `config/agent_options.yaml:58` | `app_interfaces` | `[chat]` | the interface an agent needs to open in this app |
-| `src/lighthouse_poc/platform/agent_registry.py:41` | `RUNTIMES` | `lighthouse_poc.agents.claims_copilot` | the runtimes this app can run (code: a runtime is a module of the app) |
-| `config/evals/<use case>.yaml` `agent:` | an agent configured as a file | `claim_intake_triage`, `claim_evidence_request` | written by revision 0016 and `lighthouse platform agents sync`; the sync sets the agent fields back to the file |
+| `config/agent_options.yaml:58` | `app_interfaces` | `[chat, use_case]` | where an agent of this app opens: the chat, or the Use cases page (the studio) |
+| `src/lighthouse_poc/platform/agent_registry.py:41` | `RUNTIMES` | `lighthouse_poc.agents.claims_copilot` (chat), `lighthouse_poc.agents.use_case_studio` (use_case) | the runtimes this app can run and where each opens (code: a runtime is a module of the app) |
+| `config/evals/<use case>.yaml` `agent:` | an agent configured as a file | `claim_intake_triage`, `claim_evidence_request`, `studio_scorer_draft`, `studio_dataset_draft` | written by revision 0016 and `lighthouse platform agents sync`; the sync sets the agent fields back to the file, `--new-only` adds only agents that are not registered yet |
 | `config/features.yaml:15` | `agent_marketplace` | `true` | the tab and its routes (`/api/agents/marketplace`) are off |
 | `config/features.yaml:14` | `agents_old` | `true` | only the earlier read-only list (`#agentsold`, `/api/agents`) is off; safe to switch off |
 | environment | `LIGHTHOUSE_PROMPT_LOOKUP_TIMEOUT` | 8 seconds (`api/settings.py:54`) | how long the page waits for the Prompt Registry per agent; more than 0 and at most 300 |

@@ -689,7 +689,10 @@ def cmd_platform_agents(ctx: Context, args) -> int:
     engine = _engine(ctx, args, names)
     try:
         schema = names.table("agent").rsplit(".", 1)[0]          # same qualification as the model catalog sync
-        counts = AgentRegistrySync(schema, ctx.logger, dialect_for(ctx.profile)).sync(engine, entries)
+        registry = AgentRegistrySync(schema, ctx.logger, dialect_for(ctx.profile))
+        if args.new_only:
+            entries = registry.missing(engine, entries)
+        counts = registry.sync(engine, entries) if entries else {}
     finally:
         engine.dispose()
     print(f"Synced {len(entries)} agents into {names.marketplace}: {counts.get('agent_inserted', 0)} new, "
@@ -1066,6 +1069,8 @@ def build_parser() -> argparse.ArgumentParser:
     for sub in agent_actions:
         sub.add_argument("--spec-dir", help="Evaluation specs folder (default: config/evals)")
         sub.set_defaults(handler=cmd_platform_agents)
+    agent_actions[1].add_argument("--new-only", action="store_true",
+                                  help="Only agents that are not registered yet; registered ones stay as they are")
     seed = platform_commands.add_parser("seed", help="Demo state of one environment -> files -> another environment")
     seed_commands = seed.add_subparsers(dest="seed_command", required=True, metavar="action")
     seed_actions = [seed_commands.add_parser("export", help="Read prompts, datasets, evaluations, decisions and "

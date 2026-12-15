@@ -189,7 +189,7 @@ export function AgentEditor({ agent, onClose, onSaved }: {
             </Field>
             <Field label="Runtime" error={errors.runtime} hint={form.runs_in_app === "yes" ? "This app's agent runtimes." : "Where the agent runs, e.g. a service or module name."}>
               {form.runs_in_app === "yes"
-                ? <Select value={form.runtime} onChange={(v) => set("runtime", v)} items={options.runtimes.map((r) => [r, r])} />
+                ? <Select value={form.runtime} onChange={(v) => { set("runtime", v); if (options.runtime_interfaces[v]) set("interface", options.runtime_interfaces[v]); }} items={options.runtimes.map((r) => [r, r])} />
                 : <input value={form.runtime} onChange={(e) => set("runtime", e.target.value)} maxLength={200} disabled={!form.runs_in_app} className={`${input} font-mono`} placeholder="e.g. claims-intake-service" />}
             </Field>
             <Field label="Interface" error={errors.interface} hint={form.runs_in_app === "yes" ? "How it opens in this app." : "How people or systems reach it, e.g. chat or api."}>

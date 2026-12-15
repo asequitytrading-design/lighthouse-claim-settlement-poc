@@ -35,7 +35,7 @@ def test_shipped_options_have_five_types_three_tiers_and_the_fixed_statuses():
     o = agent_options()
     assert o.type_codes == ("assistant", "workflow", "extractor", "knowledge", "reviewer")
     assert o.tier_codes == ("low", "medium", "high") and len(o.factors) == 4 and o.how_to_choose
-    assert [s.code for s in o.statuses] == ["draft", "live", "paused", "retired"] and o.app_interfaces == ("chat",)
+    assert [s.code for s in o.statuses] == ["draft", "live", "paused", "retired"] and o.app_interfaces == ("chat", "use_case")
 
 
 def test_every_configured_agent_uses_a_configured_type_and_tier():
@@ -122,6 +122,8 @@ def test_every_missing_field_is_reported_at_once_except_tools():
     ({"use_case_id": "Has Spaces"}, "use_case_id", "lowercase"),
     ({"runs_in_app": "yes"}, "runs_in_app", "yes or no"),
     ({"runs_in_app": True}, "runtime", "this app's runtimes"),
+    ({"runs_in_app": True, "runtime": "lighthouse_poc.agents.claims_copilot", "interface": "use_case"}, "interface",
+     "this runtime opens in chat"),
     ({"runs_in_app": True, "runtime": "lighthouse_poc.agents.claims_copilot", "interface": "api"}, "interface", "opens in chat"),
     ({"runtime": "lighthouse_poc.agents.claims_copilot"}, "runtime", "Runs in this app: yes"),
     ({"interface": "Bad Interface"}, "interface", "lowercase"),
