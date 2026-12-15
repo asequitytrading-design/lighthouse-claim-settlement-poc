@@ -161,7 +161,7 @@ def test_use_cases_still_list_when_mlflow_is_down():
 # ------------------------------------------------------------------ routing
 def test_evaluations_go_to_the_use_cases_experiment(monkeypatch):
     used = []
-    monkeypatch.setattr(tracking, "activate_experiment", lambda p, l, name=None: used.append(name or p.experiment))
+    monkeypatch.setattr(tracking, "activate_experiment", lambda p, logger, name=None: used.append(name or p.experiment))
     local = load_profile("local", env={})
     tracking.activate_use_case_experiment(local, LOG, "claim_intake_triage")
     tracking.activate_use_case_experiment(local, LOG, "claim_intake_triage", "/mine")

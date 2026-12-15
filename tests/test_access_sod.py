@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from lighthouse_poc import cli
-from lighthouse_poc.access import RoleCatalog, Scope
+from lighthouse_poc.access import RoleCatalog
 from lighthouse_poc.access.admin import AccessAdmin
 from lighthouse_poc.access.authorizer import Authorizer
 from lighthouse_poc.access.cli import cli_access

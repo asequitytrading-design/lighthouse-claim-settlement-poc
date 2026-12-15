@@ -518,7 +518,7 @@ class AppServices:
         """False where evaluation datasets have no store (local profiles on open-source MLflow)."""
         from ..exceptions import DatasetStoreUnavailable
         try:
-            self.datasets_service
+            _ = self.datasets_service
         except DatasetStoreUnavailable:
             return False
         return True

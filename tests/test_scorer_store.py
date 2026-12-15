@@ -102,9 +102,9 @@ def test_a_vendor_failure_is_one_typed_error(tmp_path):
     blocked.write_text("not a folder")
     for broken in (S3ScorerStore("s3://bucket", s3), VolumeScorerStore("/Volumes/c/s/v", files),
                    LocalScorerStore(blocked), NoScorerStore()):
-        for call in (lambda: broken.create(KEY, b"x"), lambda: broken.read(KEY)):
+        for method, args in ((broken.create, (KEY, b"x")), (broken.read, (KEY,))):
             with pytest.raises(ScorerStoreUnavailable):
-                call()
+                method(*args)
 
 
 def test_local_store_leaves_no_temporary_files(tmp_path):

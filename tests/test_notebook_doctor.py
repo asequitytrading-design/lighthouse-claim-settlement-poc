@@ -1,5 +1,4 @@
 """Notebook 07 (workspace doctor) runs end to end against a fake workspace and covers every check."""
-import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace

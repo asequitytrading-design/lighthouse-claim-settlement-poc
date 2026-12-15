@@ -1,7 +1,6 @@
 """Enforcement (AC5, ADR-028): every route declares a permission; orgs see only their own work."""
 import logging
 
-import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 

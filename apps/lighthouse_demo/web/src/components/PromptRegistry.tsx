@@ -416,7 +416,7 @@ function NextStep({ version, runs, jobs, onRunEval, onNewVersion, onReview, onOp
   if (running.length) return <div className="mb-4 space-y-2">{running.map((j) => <JobCard key={j.job_id} job={j} compact />)}</div>;
   const ready = runs.filter((r) => String(r.verdict).startsWith("READY") && !r.review);
   const latest = runs[0];
-  let tone = "accent", text: ReactNode = null, actions: ReactNode = null;
+  let tone = "accent", text: ReactNode, actions: ReactNode;
   if (version.status === "published") {
     tone = "accent"; text = <>Published: the copilot and the Playground use this version. To change it, create a new version from it; it goes through evaluation and review before it can replace this one.</>;
     actions = <button onClick={onNewVersion} className={btn.secondary}><FilePlus2 size={14} /> New version from v{version.version}</button>;

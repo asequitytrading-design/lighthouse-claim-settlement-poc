@@ -221,7 +221,7 @@ def tally(assessments, versions: dict[str, int], votes: int) -> dict[str, dict]:
             entry["errors"] += 1
         else:
             entry["votes"].append(_is_pass(a.feedback.value))
-    for name, entry in out.items():
+    for entry in out.values():
         entry["votes"] = entry["votes"][-votes:]
         cast = entry["votes"]
         entry["verdict"] = (sum(cast) * 2 > len(cast)) if cast else None

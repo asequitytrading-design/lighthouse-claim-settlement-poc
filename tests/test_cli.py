@@ -242,7 +242,6 @@ def test_bundle_vars_cli_without_catalog_is_a_configuration_error(tmp_path):
 
 
 # ---------------------------------------------------------------- platform doctor
-from pathlib import Path                                                           # noqa: E402
 
 from fakes_doctor import FakeWorkspaceProbe, write_workspace                       # noqa: E402
 

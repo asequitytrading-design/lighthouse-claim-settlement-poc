@@ -5,7 +5,6 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
 
 from lighthouse_poc.access import Scope
 from lighthouse_poc.access.cli import cli_access

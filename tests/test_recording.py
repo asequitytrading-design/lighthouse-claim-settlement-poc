@@ -1,12 +1,9 @@
 """Where evaluations and review decisions are recorded (ADR-016): MLflow assets, Unity Catalog."""
-import io
 import logging
 from datetime import datetime
 from types import SimpleNamespace
 
-import pytest
 
-from lighthouse_poc import cli
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.experiment_assets import (DONE, SKIPPED, ExperimentAssets, dataset_name_for,
                                               registrable_judge_model)
