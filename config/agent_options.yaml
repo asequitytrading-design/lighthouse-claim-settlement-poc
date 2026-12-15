@@ -4,7 +4,7 @@
 #   statuses    agent.status values; the codes are fixed by the registry (a "live" agent with the app's
 #               runtime and interface "chat" opens in this app), only the wording may change here
 #   risk_tiers  agent.risk_tier values with how to choose one (shown behind the "i" next to the field)
-#   app_interfaces  the interface an agent needs to open in this app (Agents page)
+#   app_interfaces  where an agent of this app opens: chat, or use_case (the Use cases page, for the studio)
 
 types:
   - code: assistant
@@ -55,4 +55,4 @@ risk_tiers:
     - {code: medium, label: Medium, description: At least one factor is medium and none is high. Evaluation run and a reviewer's approval before going live.}
     - {code: high, label: High, description: At least one factor is high. Evaluation with hard gates, approval by a reviewer who did not build it, and periodic re-evaluation.}
 
-app_interfaces: [chat]
+app_interfaces: [chat, use_case]

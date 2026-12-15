@@ -204,6 +204,8 @@ def agent_from_form(raw: object, agent_id: str, owner_team: str, ctx: FormContex
             errors["runtime"] = "an agent that runs in this app needs one of this app's runtimes"
         if interface not in ctx.options.app_interfaces:
             errors["interface"] = f"an agent that runs in this app opens in {', '.join(ctx.options.app_interfaces)}"
+        elif runtime in RUNTIMES and RUNTIMES[runtime] != interface:
+            errors["interface"] = f"this runtime opens in {RUNTIMES[runtime]}"
     elif runs_here is False:
         if runtime in RUNTIMES:
             errors["runtime"] = "this is one of this app's runtimes: choose 'Runs in this app: yes'"

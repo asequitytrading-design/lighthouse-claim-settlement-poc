@@ -7,7 +7,7 @@
 // #marketplace/<agent> opens one agent's details.
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { BookMarked, Bot, Check, Copy, FileSearch, FileText, LayoutGrid, Library, List, ListChecks, Loader2, MessageSquare, Pencil, Plus,
-         Search, ShieldCheck, Store, Trash2, Workflow, Wrench } from "lucide-react";
+         Layers, Search, ShieldCheck, Store, Trash2, Workflow, Wrench } from "lucide-react";
 import { AgentPrompt, api, MarketplaceAgent } from "../api";
 import { useAccess } from "./Access";
 import { AgentEditor, DeleteAgent } from "./AgentEditor";
@@ -93,7 +93,7 @@ export default function AgentMarketplace({ route, onRoute, go, features }: {
     pending: Object.values(prompts).some((p) => p.loading),
   };
   const shared = Object.entries(data?.shared_prompts ?? {});
-  const links = { agents: featureOn(features, "agents"), registry: featureOn(features, "registry") };
+  const links = { agents: featureOn(features, "agents"), registry: featureOn(features, "registry"), usecases: featureOn(features, "usecases") };
 
   return (
     <Page title="Agent Registry"
@@ -296,7 +296,7 @@ function AgentTile({ agent: a, prompt, onOpen, onEdit, onDelete, deleteNote }: {
 }
 
 function AgentDetail({ agent: a, prompt, go, links, onClose, onEdit, onDelete, deleteNote }: {
-  agent: MarketplaceAgent; prompt: PromptState | undefined; go: Go; links: { agents: boolean; registry: boolean }; onClose: () => void;
+  agent: MarketplaceAgent; prompt: PromptState | undefined; go: Go; links: { agents: boolean; registry: boolean; usecases: boolean }; onClose: () => void;
   onEdit?: () => void; onDelete?: () => void; deleteNote?: string;
 }) {
   const ref = a.prompt;
@@ -312,9 +312,13 @@ function AgentDetail({ agent: a, prompt, go, links, onClose, onEdit, onDelete, d
              {ref && <button onClick={openPrompt} disabled={!links.registry}
                              title={links.registry ? "Open this prompt in the Prompt Registry" : "The Prompt Registry tab is switched off"}
                              className={btn.secondary}><BookMarked size={14} /> Open in Prompt Registry</button>}
-             <button onClick={() => go("agents", [a.id])} disabled={!a.runnable || !links.agents}
+             {a.opens_in === "use_case"
+               ? <button onClick={() => go("usecases")} disabled={!links.usecases}
+                         title={links.usecases ? "Open a use case, then Draft with the studio" : "The Use cases tab is switched off"}
+                         className={btn.primary}><Layers size={14} /> Open use cases</button>
+               : <button onClick={() => go("agents", [a.id])} disabled={!a.runnable || !links.agents}
                      title={!links.agents ? "Agent chat is switched off (feature agents)" : a.runnable ? `Open ${a.name}` : "No runtime for this agent in this app"}
-                     className={btn.primary}><MessageSquare size={14} /> Open agent</button>
+                     className={btn.primary}><MessageSquare size={14} /> Open agent</button>}
            </>}>
       <div className="text-sm text-muted mb-4">{a.summary || "No description."}</div>
       <div className="grid lg:grid-cols-2 gap-5">
@@ -335,7 +339,7 @@ function AgentDetail({ agent: a, prompt, go, links, onClose, onEdit, onDelete, d
               {!a.default_model_routed && <span className="text-xs text-warn"> · not routed in this environment</span>}</>],
             ["Judge model", a.judge_model ?? "–"],
             ["Evaluation spec", a.eval_spec ?? "–"],
-            ["Runs in this app", a.runnable ? "yes" : "no (listed only)"],
+            ["Runs in this app", a.opens_in === "use_case" ? "yes, on the Use cases page" : a.runnable ? "yes" : "no (listed only)"],
             ...(a.version_notes ? [["Notes", a.version_notes] as [string, ReactNode]] : []),
           ]} />
         </section>

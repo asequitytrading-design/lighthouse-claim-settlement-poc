@@ -27,3 +27,31 @@ scoring:
   rubric_weight: 0.6
   judge_weight: 0.4
   pass_threshold: 0.8
+
+# The studio in the Agent Registry (US11). An agent runs one prompt, so each of the studio's two prompts is one
+# agent. `lighthouse platform agents sync` writes it (revision 0016 does on a new database).
+agent:
+  agent_id: studio_scorers
+  display_name: Scorer Studio
+  description: >-
+    Writes a scorer (a fixed rule or an LLM judge) from a developer's own words and changes it on request.
+    The developer edits it, checks it and saves it as a draft; a person approves it.
+  agent_type: assistant
+  use_case_id: studio_scorer_draft
+  owner_team: AgenticPlatform              # a team, never a person
+  risk_tier: medium                        # low | medium | high: a person checks and uses the output
+  status: live                             # draft | live | paused | retired
+  runtime: lighthouse_poc.agents.use_case_studio
+  interface: use_case                      # opens on the Use cases page, not in the chat
+  version: 1
+  prompt_alias: champion                   # alias loaded at run time; nothing is drafted until one is published
+  model_key:                               # leave empty: the studio runs the environment's default model
+  judge_model_key: claims-judge
+  guardrails:
+    - "Only drafts: never saves, approves or publishes a scorer"
+    - "Writes rules and judges in the published format; never code"
+    - "Refuses a scorer that would decide a claim, coverage, eligibility or a benefit amount"
+    - "Every draft is checked against the format and its own examples before it is shown"
+  tools:
+    - {tool_name: check_scorer, label: Scorer check, backend_kind: builtin, required_feature: none,
+       purpose: "Checks a draft against the scorer format and runs a rule on its own examples."}

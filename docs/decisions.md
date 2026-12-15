@@ -966,4 +966,6 @@ agent, which prompt it runs, how risky it is, and what each version was made of.
   sync` sets a configured agent's fields back to its file, and registers a deleted one again.
 - Deleting loses an agent's version history; retiring keeps it. The confirmation says so.
 - Revision 0016 is data only. The coupling map moves to 1.11.0 (no new vendor construct).
-- The Use case studio can be registered as an agent from the app once this lands (US11).
+- The Use case studio is registered as two agents, one for each of its prompts (US11, 2026-12-15), from `agent:`
+  blocks in its evaluation specs. A runtime names the interface it opens in: `chat`, or `use_case` for the studio,
+  which opens on the Use cases page. Only `chat` agents are accepted by the chat API.

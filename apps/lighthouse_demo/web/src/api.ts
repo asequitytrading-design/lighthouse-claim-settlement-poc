@@ -252,7 +252,7 @@ export type SessionSummary = { session_id: string; title: string; updated_at: st
 export type AgentTool = { name: string; label: string; purpose: string; backend: string; backend_kind: string; requires: string;
   enabled: boolean; note: string | null };
 export type AgentInfo = { id: string; name: string; status: string; summary: string; agent_type: string; use_case_id: string | null;
-  owner_team: string | null; risk_tier: string | null; is_default: boolean; runnable: boolean; interface: string; version: number | null;
+  owner_team: string | null; risk_tier: string | null; is_default: boolean; runnable: boolean; opens_in: string | null; interface: string; version: number | null;
   default_model: string; model_source: string; default_model_routed: boolean; judge_model: string | null; eval_spec: string | null;
   prompt_name: string | null; prompt_alias: string | null; published_version: string | null; prompt_error: string | null;
   tool_provider: string; tools: AgentTool[]; guardrails: string[]; settings: Record<string, string> };
@@ -275,7 +275,7 @@ export type MarketplaceOptions = {
   types: OptionChoice[]; statuses: OptionChoice[];
   risk_tiers: { tiers: OptionChoice[]; how_to_choose: string; factors: { name: string; low: string; medium: string; high: string }[] };
   app_interfaces: string[]; suggested_agent_id: string; owner_team: string | null; owner_team_from: string | null;
-  runtimes: string[]; use_cases: string[]; models: CatalogChoice[]; judge_models: CatalogChoice[];
+  runtimes: string[]; runtime_interfaces: Record<string, string>; use_cases: string[]; models: CatalogChoice[]; judge_models: CatalogChoice[];
   eval_specs: { name: string; prompt_name: string | null; guardrails: string[] }[];
   prompts: { name: string; short_name: string; alias: string; published_version: string | null; latest_version: string | null;
     used_by: string | null }[];

@@ -235,6 +235,7 @@ def ensure_database(env: dict) -> None:
     say("ok", "schema at head: " + lighthouse("platform", "db", "current", env=env).split(":", 1)[1].strip())
     lighthouse("platform", "models", "sync", env=env)
     say("ok", "model catalog and rate card synced")
+    say("ok", lighthouse("platform", "agents", "sync", "--new-only", env=env))   # edits made in the app stay
 
 
 def access_store(env: dict):

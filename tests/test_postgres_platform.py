@@ -73,9 +73,11 @@ def test_agent_registry_default_entry_and_reader(pg):
     registry = AgentRegistry(lambda sql: _rows(engine, sql), queries, LOG)
     entries, status = registry.entries()
     assert status["source"] == "registry" and [e.agent_id for e in entries] == [
-        "claims_copilot", "claim_intake_triage", "claim_evidence_request"]            # 0009 default + 0011 marketplace
+        "claims_copilot", "claim_intake_triage", "claim_evidence_request", "studio_records",      # by name, after 0009's
+        "studio_scorers"]                                                                        # default: 0016
     assert {e.agent_id: e.version.prompt_name for e in entries[1:]} == {
-        "claim_intake_triage": "claim_intake_triage", "claim_evidence_request": "claim_evidence_request"}
+        "claim_intake_triage": "claim_intake_triage", "claim_evidence_request": "claim_evidence_request",
+        "studio_records": "studio_dataset_draft", "studio_scorers": "studio_scorer_draft"}
     copilot = entries[0]
     assert copilot.is_default and copilot.runnable and copilot.version.prompt_name == "claim_settlement_review"
     assert [t.tool_name for t in copilot.tools] == ["get_claim_case", "search_guidance", "ask_portfolio", "draft_handoff"]
@@ -616,6 +618,8 @@ def test_marketplace_agents_sync_and_downgrade(pg):
     sync = AgentRegistrySync(mkt, LOG, PostgresDialect())
     assert sync.sync(engine, (triage,)) == {"updated": 0, "agent_inserted": 0, "agent_version_inserted": 0,
                                             "agent_tool_inserted": 0}                     # already as configured
+    assert sync.missing(engine, marketplace_agents()) == ()                               # `sync --new-only`
+    assert [e.agent_id for e in sync.missing(engine, (triage, replace(triage, agent_id="new_one")))] == ["new_one"]
     v2 = replace(triage, display_name="Claim Intake Triage: v2", current_version=2,
                  version=replace(triage.version, version=2, model_key="claims-medium"))
     counts = sync.sync(engine, (v2,))

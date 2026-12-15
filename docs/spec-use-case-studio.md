@@ -40,7 +40,7 @@ The Lead wants three things:
 | US-D10 | The studio | **The studio is an agent built on the platform:** its own prompts in the prompt registry (reviewed and published like any prompt), its own golden set and evaluation configuration, model calls through the gateway with usage tags. Every draft is checked against the format schema before it can be saved; on a failed check the errors go back to the model for a fix, and the simple starter examples are the fallback. | A hard-coded wizard could not be evaluated and improved like the use cases it serves. |
 | US-D11 | How the studio starts | **With one simple rubric criterion and one simple LLM judge**, each explained, so the developer knows what is being set up. Then the developer guides the studio: the studio proposes, and the developer can change or reject every part. | Starting from a blank chat leaves the developer guessing what a scorer is. |
 | US-D12 | Studio model | **Locally `claims-medium` (Qwen 3.5 9B through Kong)** during development (Lead). When every component is built, a **limited finalisation run** uses Databricks models from the Lead's personal Free Edition account for better drafts (US10). Each such run needs the Lead's OK and is kept small. | Hosted models during development would spend the Free Edition allowance and break the "develop locally" rule. |
-| US-D13 | Agent Registry | **Later.** The Agent Registry work in progress belongs to another developer; when it is complete, the studio is registered as a demo agent that uses this platform's capabilities (US11). | Building it now would overlap that work. |
+| US-D13 | Agent Registry | The studio is registered as two agents that use this platform's capabilities (US11), after another developer's Agent Registry work (#73). | Building it now would overlap that work. |
 
 ## Concepts
 
@@ -257,6 +257,17 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
 - **Not kept:** closing the dialog drops the chat and unsaved drafts.
 - *Draft a use case with AI* stays a preview: the studio does not create the use case or its prompt.
 
+### Built in US11 (2026-12-15)
+
+- The studio is in the Agent Registry as **Scorer Studio** (`studio_scorers`) and **Golden Record Studio**
+  (`studio_records`): an agent runs one prompt (ADR-031) and the studio has two. The entries are the `agent:` blocks of
+  `config/evals/studio_scorer_draft.yaml` and `studio_dataset_draft.yaml`.
+- **View → Open use cases** leads to the page where the studio works; it has no chat of its own.
+- The entry describes the studio. It does not change how it runs: the published prompts, the environment's default app
+  model (`defaults.app_model`, shown on the entry), the permission `studio.use`. Pausing the entry does not switch the studio off; a model pinned on it is not used.
+- A database already at 0016 gets the entries with `lighthouse platform agents sync --new-only`;
+  `scripts/setup_local.py` runs it. Agents edited in the app stay as they are.
+
 ### US10 findings (2026-12-15, Databricks models, Lead's OK)
 
 **Decision (Lead): the studio stays with the local `claims-medium` for drafting.** The Databricks model tried showed no
@@ -310,7 +321,7 @@ Edition call) need the Lead's OK.
 | US8 | Studio golden-data drafting: proposes golden records and edge cases from the uploaded sample (decision requests, prompt injection, out of scope, identifiers, unclear input); the developer reviews and picks them | US6, US7 | Lead | |
 | US9 | Studio UI: chat beside a live preview of the draft; accept, edit or reject each part; demo scripts updated | US7, US8 | Lead | `npm run build`, browser check |
 | US10 | Finalisation run: studio drafts with Databricks models from the Lead's personal Free Edition account, compared with the local drafts; kept small | US1-US9 | Lead | **Lead's OK for each run**; nothing else started there |
-| US11 | Register the studio in the Agent Registry as a demo agent | US9 and the Agent Registry work in progress | Lead | blocked until that work is complete |
+| US11 | Register the studio in the Agent Registry as a demo agent | US9 and the Agent Registry work in progress | Lead | done |
 | US12 | Next phase: Python code scorers written by the studio from the user's description (never uploaded), approved before use, run only inside evaluation jobs | US10 | – | Not this cycle |
 
 ## US1 findings (2026-12-15, MLflow 3.18.0, local only)

@@ -158,6 +158,7 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
                 </div>
                 {a.runnable && connected
                   ? <button onClick={() => go("agents", [a.id])} className={btn.secondary}>Open</button>
+                  : a.opens_in === "use_case" && on("usecases") ? <button onClick={() => go("usecases")} className={btn.secondary}>Open</button>
                   : <Badge tone={connected ? "muted" : "bad"}>{connected ? "listed only" : "not connected"}</Badge>}
               </div>
             ))}
