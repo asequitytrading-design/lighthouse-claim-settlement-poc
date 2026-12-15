@@ -114,6 +114,17 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/datasets/{name}/versions"): _r("dataset.view", "dataset"),
     ("GET", "/api/datasets/{name}/diff"): _r("dataset.view", "dataset"),
     ("GET", "/api/usecases"): _r("usecase.view"),
+    ("POST", "/api/usecases"): _r("usecase.create"),
+    ("POST", "/api/usecases/{name}/settings"): _r("usecase.edit", "usecase"),
+    # scorers: the endpoints also check scorer.edit on an existing scorer, and who may approve (US4)
+    ("GET", "/api/scorers/format"): _r("usecase.view"),
+    ("POST", "/api/scorers/validate"): _r("scorer.create"),
+    ("GET", "/api/usecases/{name}/scorers"): _r("usecase.view", "usecase"),
+    ("POST", "/api/usecases/{name}/scorers"): _r("scorer.create", "usecase"),
+    ("GET", "/api/usecases/{name}/scorers/{scorer}"): _r("usecase.view", "usecase"),
+    ("GET", "/api/usecases/{name}/scorers/{scorer}/versions/{version}"): _r("usecase.view", "usecase"),
+    ("POST", "/api/usecases/{name}/scorers/{scorer}/versions/{version}/check"): _r("eval.run", "usecase"),
+    ("POST", "/api/usecases/{name}/scorers/{scorer}/versions/{version}/decision"): _r("scorer.version.reject", "usecase"),
     ("GET", "/api/usecases/{name}/dataset"): _r("usecase.view", "usecase"),
     ("POST", "/api/usecases/{name}/golden/adopt"): _r("usecase.edit", "usecase"),
 }

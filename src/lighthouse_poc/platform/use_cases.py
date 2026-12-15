@@ -12,6 +12,7 @@ written together, ``org_resource`` first, so a failure in between never widens a
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
@@ -22,6 +23,7 @@ from typing import Any, Callable, Iterable, Protocol
 from ..access.model import DEFAULT_ORG_ID
 from ..exceptions import LighthouseError
 
+CREATED_TAG = "lighthouse.use_case"   # on experiments made by the app: lets a failed creation be repeated
 MAX_EXPERIMENTS = 5000           # read from MLflow at most; the page says when the list was cut
 
 
@@ -31,6 +33,18 @@ class ExperimentNotFound(LighthouseError):
 
 class ExperimentNotAssignable(LighthouseError):
     """A system experiment, or the experiment of a use case from config/evals."""
+
+
+class UseCaseNotFound(LighthouseError):
+    """No use case with this name."""
+
+
+class UseCaseNameTaken(LighthouseError):
+    """Another use case or experiment has this name."""
+
+
+class UseCaseHasScorers(LighthouseError):
+    """Scorers belong to the organization that wrote them: the use case stays with them."""
 
 
 @dataclass(frozen=True)
@@ -45,6 +59,9 @@ class ExperimentSource(Protocol):
     def list(self, limit: int) -> list[Experiment]:
         ...
 
+    def create(self, name: str, tags: dict[str, str]) -> str:
+        ...
+
 
 class MlflowExperiments:
     """Active experiments of the tracking server, newest first."""
@@ -53,6 +70,10 @@ class MlflowExperiments:
         import mlflow
         found = mlflow.search_experiments(max_results=limit, order_by=["last_update_time DESC"])
         return [Experiment(str(e.experiment_id), e.name, dict(e.tags or {}), e.last_update_time) for e in found]
+
+    def create(self, name: str, tags: dict[str, str]) -> str:
+        import mlflow
+        return str(mlflow.MlflowClient().create_experiment(name, tags=tags))
 
 
 @dataclass(frozen=True)
@@ -130,6 +151,56 @@ class UseCaseExperiments:
             raise ExperimentNotFound(f"experiment {experiment_id}")
         return found
 
+    # --------------------------------------------------------------- use cases
+    def _row(self, use_case_id: str) -> dict | None:
+        return next((r for r in self._query(self._queries().linked_use_cases())
+                     if r["use_case_id"] == use_case_id and r.get("managed")), None)
+
+    def require_use_case(self, use_case_id: str) -> None:
+        if use_case_id not in self._specs() and self._row(use_case_id) is None:
+            raise UseCaseNotFound(use_case_id)
+
+    def use_case_row(self, use_case_id: str) -> dict | None:
+        """Settings of a use case kept in the table; None for one of config/evals (its spec holds them)."""
+        if use_case_id in self._specs():
+            return None
+        row = self._row(use_case_id) or {}
+        load = lambda column, empty: json.loads(row[column]) if row.get(column) else empty
+        return {"variables": load("variables", []), "output_fields": load("output_fields", []),
+                "decision_field": load("gate_settings", {}).get("decision_field")}
+
+    def experiment_id_of(self, use_case_id: str) -> str | None:
+        row = None if use_case_id in self._specs() else self._row(use_case_id)
+        return str(row["experiment_id"]) if row else self.spec_ids().get(use_case_id)
+
+    @staticmethod
+    def _setting_columns(settings: dict[str, Any]) -> dict[str, Any]:
+        return {"variables": json.dumps(settings["variables"]), "output_fields": json.dumps(settings["output_fields"]),
+                "gate_settings": json.dumps({"decision_field": settings["decision_field"]})}
+
+    def set_settings(self, use_case_id: str, settings: dict[str, Any]) -> dict:
+        if self._row(use_case_id) is None or use_case_id in self._specs():
+            raise UseCaseNotFound(use_case_id)              # a spec's settings change in its file
+        self._execute(self._queries().update_use_case(
+            use_case_id, {**self._setting_columns(settings), "updated_at": datetime.now(timezone.utc)}))
+        return self.use_case_row(use_case_id)
+
+    def create(self, name: str, label: str, org_id: str, claim: Callable[[str], None],
+               settings: dict[str, Any]) -> UseCaseExperiment:
+        """A new use case and its experiment. ``claim(use_case_id)`` gives it to the organization; it runs
+        before the row is written. After a failure the same name can be used again."""
+        experiment = f"{self._shared.rstrip('/')}-{name}"
+        self._cached = None                                  # names are checked against the live list
+        taken = {r["use_case_id"] for r in self._query(self._queries().use_case_ids())} | set(self._specs())
+        existing = next((e for e in self._experiments() if e.name == experiment), None)
+        if name in taken or (existing is not None and existing.tags.get(CREATED_TAG) != name):
+            raise UseCaseNameTaken(name)
+        experiment_id = existing.experiment_id if existing else self._source.create(experiment, {CREATED_TAG: name})
+        self._cached = None
+        claim(name)
+        return self._save(UseCaseExperiment(experiment_id, experiment, "external", use_case_id=name),
+                          label=label.strip() or None, managed=True, org_id=org_id, extra=self._setting_columns(settings))
+
     # ----------------------------------------------------------------- changes
     def set_label(self, experiment_id: str, label: str | None) -> UseCaseExperiment:
         found = self._external(experiment_id)
@@ -140,6 +211,8 @@ class UseCaseExperiments:
         the organization where access is enforced."""
         found = self._external(experiment_id)
         use_case_id = found.use_case_id or self._new_id(found)
+        if found.managed and found.org_id != org_id:
+            self._refuse_with_scorers(use_case_id)
         move(use_case_id, org_id)
         return self._save(replace(found, use_case_id=use_case_id), managed=True, org_id=org_id)
 
@@ -148,8 +221,13 @@ class UseCaseExperiments:
         found = self._external(experiment_id)
         if found.use_case_id is None:
             return found
+        self._refuse_with_scorers(found.use_case_id)
         move(found.use_case_id, DEFAULT_ORG_ID)
         return self._save(found, managed=False, org_id=DEFAULT_ORG_ID)
+
+    def _refuse_with_scorers(self, use_case_id: str) -> None:
+        if self._query(self._queries().scorers_of_use_case(use_case_id)):
+            raise UseCaseHasScorers(use_case_id)
 
     def _external(self, experiment_id: str) -> UseCaseExperiment:
         found = self.get(experiment_id)
@@ -161,7 +239,7 @@ class UseCaseExperiments:
         taken = {r["use_case_id"] for r in self._query(self._queries().use_case_ids())} | set(self._specs())
         return slug_for(found.name, found.experiment_id, taken)
 
-    def _save(self, found: UseCaseExperiment, **changes: Any) -> UseCaseExperiment:
+    def _save(self, found: UseCaseExperiment, extra: dict[str, Any] | None = None, **changes: Any) -> UseCaseExperiment:
         now = datetime.now(timezone.utc)
         if any(str(r["experiment_id"]) == found.experiment_id for r in self._query(self._queries().linked_use_cases())):
             self._execute(self._queries().update_use_case(found.use_case_id, {**changes, "updated_at": now}))
@@ -169,5 +247,5 @@ class UseCaseExperiments:
         new = replace(found, use_case_id=found.use_case_id or self._new_id(found), **changes)
         self._execute(self._queries().insert_row("use_case", {
             "use_case_id": new.use_case_id, "name": new.use_case_id, "label": new.label, "experiment_id": new.experiment_id,
-            "managed": new.managed, "org_id": new.org_id, "status": "active", "created_at": now, "updated_at": now}))
+            "managed": new.managed, "org_id": new.org_id, "status": "active", "created_at": now, "updated_at": now, **(extra or {})}))
         return new

@@ -1,5 +1,5 @@
 """Scorers and their versions: rows in ``scorer`` / ``scorer_version`` (revision 0013), files in the
-ScorerStore (US3, ADR-030). What a file may say (format, compiler) and its review come with US4.
+ScorerStore (US3, ADR-030). What a file may say is ``scorer_format.py``; check and review ``scorer_review.py``.
 
 Saving writes the file first, then the row. The file is created only when its number is free, which also
 settles two people saving at once: the second one gets the next number. If the row cannot be written,
@@ -10,14 +10,14 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import datetime, timezone
 from typing import Any, Callable
 
 from ..exceptions import LighthouseError
+from ..scorer_format import FORMAT_V1
 from .scorer_store import ScorerFileExists, ScorerStore, scorer_key
 
-FORMAT_V1 = "lighthouse.scorer/v1"
 KINDS = ("rubric", "judge")
 DRAFT = "draft"                   # then approved | rejected | retired (US4)
 MAX_BYTES = 64 * 1024
@@ -44,6 +44,16 @@ class ScorerVersion:
     ai_drafted: bool = False
     change_note: str | None = None
     created_at: Any = None
+    check_status: str | None = None              # passed | failed | None: not checked (0014)
+    check_summary: str | None = None
+    check_model: str | None = None
+    checked_at: Any = None
+    decided_by: str | None = None
+    decided_at: Any = None
+    self_approved: bool | None = None
+    decision_note: str | None = None
+    mlflow_scorer_name: str | None = None
+    mlflow_scorer_version: int | None = None
 
 
 class ScorerRepository:
@@ -66,9 +76,12 @@ class ScorerRepository:
     def versions(self, org_id: str, use_case_id: str, name: str) -> list[ScorerVersion]:
         """Newest first; empty when there is no such scorer."""
         rows = self._query(self._queries().scorer_versions(self.scorer_id(org_id, use_case_id, name)))
-        return [ScorerVersion(
-            r["scorer_id"], int(r["version"]), r["status"], r["storage_key"], r["sha256"], r["format_version"],
-            r.get("author_principal_id"), bool(r.get("ai_drafted")), r.get("change_note"), r.get("created_at")) for r in rows]
+        return [ScorerVersion(**{f.name: r.get(f.name) for f in fields(ScorerVersion)}) for r in rows]
+
+    def update(self, org_id: str, use_case_id: str, name: str, version: int, status: str, changes: dict[str, Any]) -> None:
+        """Change a version that still has ``status`` (check result, decision, MLflow copy); never its file."""
+        self._execute(self._queries().update_scorer_version(
+            self.scorer_id(org_id, use_case_id, name), int(version), status, changes))
 
     def save(self, org_id: str, use_case_id: str, name: str, kind: str, content: str, *,
              author_principal_id: str | None = None, ai_drafted: bool = False, change_note: str | None = None,
@@ -92,7 +105,8 @@ class ScorerRepository:
                 self._execute(self._queries().insert_row("scorer", {
                     "scorer_id": scorer_id, "org_id": org_id, "use_case_id": use_case_id, "name": name,
                     "kind": kind, "owner_principal_id": author_principal_id, "created_at": now}))
-            self._execute(self._queries().insert_row("scorer_version", {**saved.__dict__, "org_id": org_id}))
+            self._execute(self._queries().insert_row("scorer_version", {
+                **{k: v for k, v in saved.__dict__.items() if v is not None}, "org_id": org_id}))
         except Exception as exc:
             self._logger.error("scorer_version_not_recorded", extra={
                 "error_type": type(exc).__name__, "reason": f"unused file {key}"})

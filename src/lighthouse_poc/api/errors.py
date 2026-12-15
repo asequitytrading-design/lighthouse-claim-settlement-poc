@@ -229,6 +229,37 @@ RULES: tuple[ErrorRule, ...] = (
         "Please reload the list and choose the scorer again.",
         types=("ScorerNotFound",)),
     ErrorRule(
+        "scorer_format_invalid", 422, "This scorer file needs a correction",
+        "The file does not follow the scorer format, so nothing was saved.",
+        "Please correct the points listed and save again.",
+        types=("ScorerFormatError",)),
+    ErrorRule(
+        "scorer_check_needed", 409, "Check this scorer first",
+        "A scorer can be approved only after it judged all of its own examples correctly. Nothing was changed.",
+        "Please run the check. If an example is judged wrongly, save a corrected version and check that one.",
+        types=("ScorerCheckNeeded",)),
+    ErrorRule(
+        "scorer_already_decided", 409, "This version was already decided",
+        "Someone approved, rejected or retired this scorer version before, so nothing was changed.",
+        "Please reload the scorer. To change it, save a new version.",
+        types=("ScorerAlreadyDecided",)),
+    ErrorRule(
+        "use_case_not_found", 404, "Use case not found",
+        "No use case with this name can be changed here. Nothing was changed.",
+        "Please reload the list and choose the use case again.",
+        types=("UseCaseNotFound",)),
+    ErrorRule(
+        "use_case_name_taken", 409, "This name is already used",
+        "Another use case or experiment has this name, so nothing was created.",
+        "Please choose another name.",
+        types=("UseCaseNameTaken",)),
+    ErrorRule(
+        "use_case_has_scorers", 409, "This use case cannot be moved",
+        "It has scorers, which belong to the organization that wrote them and would be left behind. "
+        "Nothing was changed.",
+        "Please keep the use case in its organization, or create it again in the other one.",
+        types=("UseCaseHasScorers",)),
+    ErrorRule(
         "agent_unavailable", 404, "This agent cannot be opened here",
         "The agent is not in the Agent Registry of this environment, or it is registered but not "
         "live or not runnable in this app. Nothing was sent to it.",

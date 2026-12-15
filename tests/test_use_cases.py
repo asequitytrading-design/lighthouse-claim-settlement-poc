@@ -24,9 +24,10 @@ class Table:
     """The use_case table and its named queries."""
 
     def __init__(self):
-        self.rows = []
+        self.rows, self.scorers = [], []
 
     def linked_use_cases(self): return lambda: [dict(r) for r in self.rows if r.get("experiment_id")]
+    def scorers_of_use_case(self, use_case_id): return lambda: self.scorers
     def use_case_ids(self): return lambda: [{"use_case_id": r["use_case_id"]} for r in self.rows]
     def insert_row(self, table, row): return lambda: self.rows.append(dict(row))
 

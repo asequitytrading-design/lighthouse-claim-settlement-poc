@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from ..access.model import DEFAULT_ORG_ID, AccessMode, Resource
 from ..access.runtime import AccessRuntime
-from ..platform.use_cases import ExperimentNotAssignable, ExperimentNotFound
+from ..platform.use_cases import ExperimentNotAssignable, ExperimentNotFound, UseCaseHasScorers
 from .auth import _notice
 from .errors import CATALOG
 from .org_scope import locate
@@ -76,6 +76,7 @@ def experiments_of_use_cases(services, runtime: AccessRuntime, request: Request,
 def install_experiments(app: FastAPI, services, runtime: AccessRuntime) -> None:
     @app.exception_handler(ExperimentNotFound)
     @app.exception_handler(ExperimentNotAssignable)
+    @app.exception_handler(UseCaseHasScorers)
     async def refused(request: Request, exc: Exception):
         return _notice(exc, services.logger)         # an expected answer, not a failure of the app
 

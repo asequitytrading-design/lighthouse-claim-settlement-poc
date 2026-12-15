@@ -24,7 +24,7 @@ from .policy import EffectivePermissions, PolicyEngine, RbacPolicyEngine
 PRIVILEGED = frozenset({
     "org.create", "org.manage", "access.grant.any", "org.member.manage", "org.settings.manage",
     "prompt.version.approve", "prompt.version.reject", "prompt.version.publish", "error.details.view",
-    "usecase.experiment.assign"})
+    "usecase.experiment.assign", "scorer.version.approve", "scorer.version.reject"})
 
 
 class BindingSource(Protocol):

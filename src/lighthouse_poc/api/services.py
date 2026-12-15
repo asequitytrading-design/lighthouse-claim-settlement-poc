@@ -538,6 +538,24 @@ class AppServices:
                 self.logger)
         return self._experiments
 
+    @property
+    def scorer_review(self):
+        """Custom scorers: files, versions, check and decision (US4); None without platform tables."""
+        if getattr(self, "_scorer_review", None) is None:
+            if self.profile.platform is None:
+                return None
+            from ..platform.scorer_repository import ScorerRepository
+            from ..platform.scorer_review import JudgeMirror, ScorerReview
+            from ..platform.scorer_store import build_scorer_store
+            from ..scorer_check import ScorerChecker
+            from ..scorers import build_judge_binding
+            query, execute = self.platform_sql()
+            self._scorer_review = ScorerReview(
+                ScorerRepository(build_scorer_store(self.profile.platform), query, execute, lambda: self.queries, self.logger),
+                ScorerChecker(self.profile, self.logger),
+                JudgeMirror(lambda: build_judge_binding(self.profile).model_uri, self.logger))
+        return self._scorer_review
+
     def use_cases(self) -> list[dict]:
         """Evaluation specs (config/evals/*.yaml) as use cases: how each is scored and its golden
         set, plus whether a prompt is registered for it. Specs are reviewed config, read-only here."""

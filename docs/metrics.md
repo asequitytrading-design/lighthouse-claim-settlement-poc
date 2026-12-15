@@ -175,5 +175,9 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Scorer versions saved | Versions saved per use case, and the share drafted by the studio (US3) | count per month, % | `scorer_version` (`created_at`, `ai_drafted`); `scorer_version_saved` log lines | baseline after US4 | Product owner |
 | Scorer files damaged or missing | Reads refused because the file is gone or its SHA-256 differs | count | `scorer_file_damaged` notices (`api_request_refused`, `error_code`), from US4 on | 0 | Platform owner |
 | Unused scorer files | Files written whose row could not be recorded | count | `scorer_version_not_recorded` log lines | 0 | Platform owner |
+| Scorer check pass rate | Checks where the scorer judged all of its own examples correctly (US4) | %, per kind | `scorer_version.check_status`; `scorer_checked` log lines | baseline after two weeks of use | Product owner |
+| Scorer time to approval | Hours from saving a version to its approval or rejection | hours (median) | `scorer_version.created_at` → `decided_at` | baseline after two weeks of use | Org admins |
+| Self-approved scorers | Approved versions whose author approved them | % per org | `scorer_version.self_approved` | reported, no target | Org admins |
+| Use cases created in the app | Use cases with their own experiment made from *Create use case* | count per org per month | `use_case` rows (`managed`, `gate_settings` not NULL) | baseline after US5 | Product owner |
 
 For each module, feature or bug fix, record KPI change, baseline, target and measurement source in its PR/commit notes. Avoid logging raw narratives, diagnoses, death details, personal identifiers or secrets.

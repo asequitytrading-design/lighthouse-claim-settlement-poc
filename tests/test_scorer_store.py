@@ -144,6 +144,24 @@ class Rows:
         return lambda: sorted((r for r in self.tables["scorer_version"] if r["scorer_id"] == scorer_id),
                               key=lambda r: -r["version"])
 
+    def scorers(self, org_id, use_case_id):
+        def run():
+            out = []
+            for s in self.tables["scorer"]:
+                if (s["org_id"], s["use_case_id"]) == (org_id, use_case_id):
+                    versions = self.scorer_versions(s["scorer_id"])()
+                    out.append({**s, "latest_version": versions[0]["version"], "latest_status": versions[0]["status"],
+                                "approved_version": max((v["version"] for v in versions if v["status"] == "approved"), default=None)})
+            return out
+        return run
+
+    def update_scorer_version(self, scorer_id, version, status, changes):
+        def run():
+            for r in self.tables["scorer_version"]:
+                if (r["scorer_id"], r["version"], r["status"]) == (scorer_id, version, status):
+                    r.update(changes)
+        return run
+
     def insert_row(self, table, row):
         def run():
             if self.broken:

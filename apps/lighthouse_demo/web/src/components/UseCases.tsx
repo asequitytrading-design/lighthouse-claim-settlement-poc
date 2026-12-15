@@ -7,7 +7,9 @@ import { Fragment, ReactNode, useEffect, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, Copy, Database, ExternalLink, FlaskConical, GitCompare, History, Loader2, Pencil, Plus, RotateCcw, Search, Trash2, Upload } from "lucide-react";
 import { api, DatasetInfo, DatasetVersion, errorText, Experiment, ExperimentList, fmt, UseCase, UseCaseList } from "../api";
 import { useJobs } from "./EvalJobs";
+import { useAccess } from "./Access";
 import { Card } from "./Page";
+import { CreateUseCase, ScorersPanel } from "./Scorers";
 import { ErrorNotice, Badge, btn, CodeBlock, Empty, JsonView, Modal, MultiSelect, Pagination, statusTone, Tabs, usePageState, usePagination, verdictTone } from "./ui";
 
 const describe = (c: Record<string, any>) => {
@@ -37,7 +39,7 @@ export function UseCasesView(props: ViewProps) {
   return (
     <div>
       {list?.can_assign && <Tabs tabs={[{ id: "usecases", label: "Use cases" }, { id: "experiments", label: "All experiments" }]} value={tab} onChange={setTab} />}
-      {tab === "experiments" ? <ExperimentsTable onChanged={load} /> : <UseCasesTable {...props} list={list} loadError={error} />}
+      {tab === "experiments" ? <ExperimentsTable onChanged={load} /> : <UseCasesTable {...props} list={list} loadError={error} onChanged={load} />}
     </div>
   );
 }
@@ -77,14 +79,14 @@ function ExperimentsTable({ onChanged }: { onChanged: () => void }) {
       <ErrorNotice error={error} />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Experiment", "Made by", "Organization", "Last change", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Experiment", "Type", "Organization", "Last change", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
           <tbody>
             {data == null && !error && <tr><td colSpan={5} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading experiments…</td></tr>}
             {data?.experiments.map((e) => (
               <tr key={e.experiment_id} className="border-t border-line">
                 <td className="px-3 py-2"><div className="font-medium">{e.label ?? e.name}</div>
                   <div className="text-[11px] text-muted"><ExperimentLink url={e.url}>{e.label ? e.name : `ID ${e.experiment_id}`}</ExperimentLink></div></td>
-                <td className="px-3 py-2"><Badge tone={e.kind === "spec" ? "accent" : "muted"}>{KIND[e.kind]}</Badge></td>
+                <td className="px-3 py-2"><Badge tone={e.kind === "spec" || e.managed ? "accent" : "muted"}>{e.managed ? "use case" : KIND[e.kind]}</Badge></td>
                 <td className="px-3 py-2 whitespace-nowrap">{e.managed ? orgName(e.org_id) : <span className="text-xs text-muted">{e.kind === "external" ? "not assigned" : "–"}</span>}</td>
                 <td className="px-3 py-2 whitespace-nowrap text-xs text-muted">{e.updated_ms ? fmt.when(new Date(e.updated_ms).toISOString()) : "–"}</td>
                 <td className="px-3 py-2 text-right">{e.assignable && <button onClick={() => setEditing(e)} className={btn.secondary}><Pencil size={14} /> Label or assign</button>}</td>
@@ -136,10 +138,13 @@ function AssignExperiment({ experiment: e, orgs, onClose, onDone }: { experiment
   );
 }
 
-function UseCasesTable({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun, list, loadError }: ViewProps & { list: UseCaseList | null; loadError: unknown }) {
+function UseCasesTable({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun, list, loadError, onChanged }: ViewProps & { list: UseCaseList | null; loadError: unknown; onChanged: () => void }) {
   const items = list?.use_cases ?? null;
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<UseCase | null>(null);
+  const [managed, setManaged] = useState<Experiment | null>(null);
+  const [creating, setCreating] = useState(false);
+  const { can } = useAccess();
   const needle = q.toLowerCase();
   const rows: (UseCase | Experiment)[] = [
     ...(items ?? []).filter((u) => u.name.toLowerCase().includes(needle)),
@@ -152,6 +157,7 @@ function UseCasesTable({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun, li
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search use cases" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
         <div className="text-xs text-muted flex-1">Each use case: its prompt, golden set, scoring rules and latest result. Open one to pick a version.</div>
         <button onClick={onNewPrompt} className={btn.secondary}><Plus size={14} /> Create prompt</button>
+        {can("usecase.create") && <button onClick={() => setCreating(true)} className={btn.primary}><Plus size={14} /> Create use case</button>}
       </div>
       <ErrorNotice error={loadError ?? list?.notice} />
       <Card className="overflow-x-auto">
@@ -160,10 +166,11 @@ function UseCasesTable({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun, li
           <tbody>
             {items == null && !loadError && <tr><td colSpan={7} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</td></tr>}
             {page.visible.map((u) => "experiment_id" in u ? (
-              <tr key={u.experiment_id} className="border-t border-line">
-                <td className="px-3 py-2"><div className="font-medium">{u.label ?? u.use_case_id}</div><div className="text-[11px] text-muted">assigned experiment</div></td>
+              <tr key={u.experiment_id} onClick={() => setManaged(u)} className="border-t border-line hover:bg-sunken cursor-pointer">
+                <td className="px-3 py-2"><div className="font-medium">{u.label ?? u.use_case_id}</div><div className="text-[11px] text-muted font-mono">{u.use_case_id}</div></td>
                 <td className="px-3 py-2 text-xs"><ExperimentLink url={u.url}>{u.name}</ExperimentLink></td>
-                <td colSpan={5} className="px-3 py-2 text-xs text-muted">Its runs are in MLflow; it has no prompt or golden set here.</td>
+                <td colSpan={4} className="px-3 py-2 text-xs text-muted">Has scorers and rules; no prompt or golden set here yet.</td>
+                <td className="px-3 py-2 text-xs text-accent whitespace-nowrap">View →</td>
               </tr>
             ) : u.error ? (
               <tr key={u.name} className="border-t border-line"><td className="px-3 py-2 font-medium">{u.name}</td><td colSpan={6} className="px-3 py-2 text-bad text-xs">{u.error}</td></tr>
@@ -192,7 +199,9 @@ function UseCasesTable({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun, li
         </table>
         {page.control}
       </Card>
-      <div className="text-xs text-muted">Use cases come from the evaluation specs and from experiments assigned to your organization. Creating use cases and scorers in the app comes with the Use case studio.</div>
+      <div className="text-xs text-muted">Use cases come from the evaluation specs and from experiments assigned to your organization. Open one to see or create its scorers.</div>
+      {managed && <Modal wide title={managed.label ?? managed.use_case_id} subtitle={managed.name} onClose={() => setManaged(null)}><ScorersPanel useCase={managed.use_case_id!} /></Modal>}
+      {creating && <CreateUseCase onClose={() => setCreating(false)} onDone={(made) => { setCreating(false); setManaged(made); onChanged(); }} />}
       {open && <UseCaseDetail u={open} onClose={() => setOpen(null)} onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onNewPrompt={onNewPrompt} onOpenRun={onOpenRun} />}
     </div>
   );
@@ -206,6 +215,7 @@ function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, o
   const [run, setRun] = useState<any>(null);
   const [loadingRun, setLoadingRun] = useState(false);
   const { openDialog } = useJobs();
+  const [tab, setTab] = useState<"overview" | "scorers">("overview");
   useEffect(() => {
     if (!u.prompt.registered) return;
     api.promptVersions(u.prompt_name).then((d) => { setData(d); setVersion(d.versions[0]?.version ?? ""); }).catch(() => setData({ versions: [], eval_runs: [] }));
@@ -222,7 +232,8 @@ function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, o
 
   return (
     <Modal wide title={u.name} subtitle={`${u.source} · ${u.scorer_version}`} onClose={onClose}>
-      <div className="space-y-4">
+      <Tabs tabs={[{ id: "overview", label: "Overview" }, { id: "scorers", label: "Scorers" }]} value={tab} onChange={setTab} />
+      {tab === "scorers" ? <ScorersPanel useCase={u.name} /> : <div className="space-y-4">
         {u.prompt.registered ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm text-muted">Version</span>
@@ -297,7 +308,7 @@ function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, o
             : <button onClick={() => { onClose(); onOpenDataset(u.golden?.adopted && u.golden.name ? u.golden.name : `golden:${u.name}`); }} className="text-accent hover:underline">
             Golden set: {u.golden?.adopted ? `${u.golden.version}, ${u.golden.records ?? "?"} cases` : `not adopted (${u.dataset.cases} seed cases)`} →</button>}
         </div>
-      </div>
+      </div>}
     </Modal>
   );
 }

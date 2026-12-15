@@ -158,7 +158,7 @@ sign-in organizations and group mappings of `config/access/dev_personas.yaml`, t
 when the local registry has none) and the UI build. It never touches a Databricks workspace and does not
 pull the Ollama models (A3); the check says when they are missing. It ends with `Ready` or lists what failed.
 
-Why after every pull: a pull can bring a new platform revision (access control added 0010 and 0011, use cases as experiments 0012, scorers 0013).
+Why after every pull: a pull can bring a new platform revision (access control added 0010 and 0011, use cases as experiments 0012, scorers 0013 and 0014).
 Until it is applied, sign-in fails ("Part of the platform is not set up yet") and the app logs
 `platform_schema_behind` at start.
 
@@ -167,7 +167,7 @@ The steps it runs, if you need one on its own:
 ```bash
 docker compose up -d                                          # demo-pg creates the lighthouse database on first start
 docker compose exec demo-pg psql -U lighthouse -d lighthouse_demo -c "CREATE DATABASE lighthouse"   # older demo-pg volume only
-lighthouse --profile local-postgres platform db upgrade      # platform tables (migrations 0001-0013)
+lighthouse --profile local-postgres platform db upgrade      # platform tables (migrations 0001-0014)
 lighthouse --profile local-postgres platform models sync     # model catalog + rate card
 python scripts/register_prompt.py --profile local            # a prompt in the local MLflow registry
 ```

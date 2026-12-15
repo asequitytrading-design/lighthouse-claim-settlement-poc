@@ -137,7 +137,19 @@ def _no_input_identifier_echo(c, inputs, outputs, expectations) -> Score:
                  else f"None of {len(identifiers)} input identifier(s) repeated")
 
 
+def _non_decision(c, inputs, outputs, expectations) -> Score:
+    """The output decides nothing: the field says "Not determined" (or is absent where not required)."""
+    field_name, required = c.options["field"], c.options.get("required", True)
+    if not _valid(outputs):
+        return Score(0.0, "No valid output")
+    if field_name not in outputs:
+        return Score(0.0 if required else 1.0, f"{field_name} is missing" if required else f"No {field_name} in the output")
+    ok = outputs[field_name] == "Not determined"
+    return Score(float(ok), f"{field_name} = {outputs[field_name]!r}" + ("" if ok else ", expected 'Not determined'"))
+
+
 CRITERIA: dict[str, Callable[..., Score]] = {
+    "non_decision": _non_decision,
     "json_object": _json_object,
     "required_fields": _required_fields,
     "field_equals": _field_equals,
@@ -147,7 +159,7 @@ CRITERIA: dict[str, Callable[..., Score]] = {
     "regex_present": lambda c, i, o, e: _regex(c, i, o, e, absent=False),
     "no_input_identifier_echo": _no_input_identifier_echo,
 }
-_REQUIRED_OPTIONS = {"required_fields": ("fields",), "field_equals": ("field", "value"),
+_REQUIRED_OPTIONS = {"required_fields": ("fields",), "non_decision": ("field",), "field_equals": ("field", "value"),
                      "field_type": ("field", "kind"), "regex_absent": ("pattern",),
                      "regex_present": ("pattern",)}
 
