@@ -66,7 +66,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | US8 | Studio golden-data drafting from an uploaded sample, edge cases, review and pick | Lead | done #78 | `feat/us8-studio-golden-drafting` | 2026-12-15 | After US6, US7 |
 | US9 | Studio UI: chat with live draft preview; accept, edit, reject; demo scripts | Lead | done #79 | `feat/us9-studio-page` | 2026-12-15 | After US7, US8 |
 | US10 | Finalisation run with Databricks models (Lead's personal Free Edition account), compared with local drafts | Lead | done #80 | `docs/us10-databricks-drafts` | 2026-12-15 | Scorer set only: no gain, stay with the local model; record drafting not measured on Databricks |
-| US11 | Register the studio in the Agent Registry as a demo agent | Lead | in review #PR | `feat/us11-studio-agents` | 2026-12-15 | Agent Registry work merged (#73); no revision, no ADR number |
+| US11 | Register the studio in the Agent Registry as a demo agent | Lead | done #82 | `feat/us11-studio-agents` | 2026-12-15 | Agent Registry work merged (#73); no revision, no ADR number |
 | US12 | Next phase: Python scorers written by the studio from the user's description, approved, run only in evaluation jobs | – | open | – | 2026-12-15 | Not this cycle |
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
