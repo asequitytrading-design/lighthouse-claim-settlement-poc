@@ -138,7 +138,8 @@ def test_the_workspace_identifiers_are_placeholders_in_every_committed_file(monk
     dev = lh_env.committed_form("dev")
     for key in lh_env.LOCAL_ONLY:
         assert lh_env.is_placeholder(str(lh_env.get(dev, key))), f"{key} must be a <placeholder> in dev.yaml"
-    assert "config/environments/*.local.yaml" in (ROOT / ".gitignore").read_text()
+    if not (ROOT / "RELEASE_NOTES.md").exists():          # the client package has no .gitignore
+        assert "config/environments/*.local.yaml" in (ROOT / ".gitignore").read_text()
 
 
 def test_the_local_file_is_merged_over_the_environment(no_local_files):

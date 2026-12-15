@@ -12,7 +12,7 @@ handover = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(handover)
 
 
-@pytest.mark.parametrize("path", ["src/lighthouse_poc/config.py", "notebooks/00_workspace_setup.py", "databricks.yml",
+@pytest.mark.parametrize("path", ["src/lighthouse_poc/config.py", "notebooks/00_workspace_setup.py", "databricks.yml", "app.yaml",
                                   "seed/demo/manifest.json", "docs/deployment-runbook.md", "scripts/lighthouse.py",
                                   "apps/lighthouse_demo/serve.py", "apps/lighthouse_demo/web/public/icon.svg"])
 def test_client_files_are_shipped(path):

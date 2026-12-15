@@ -47,7 +47,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / "src"))
 NAME = "lighthouse-claim-settlement-poc"
 SHIP = ("src/", "config/", "notebooks/", "resources/", "data/", "samples/", "seed/", "prompts/", "tests/",
-        "apps/lighthouse_demo/", "scripts/", "databricks.yml", "pyproject.toml", "requirements.txt",
+        "apps/lighthouse_demo/", "scripts/", "databricks.yml", "app.yaml", "pyproject.toml", "requirements.txt",
         "docs/deployment-runbook.md")
 EXCLUDE = ("apps/lighthouse_demo/fallback/", "apps/lighthouse_demo/run_local.sh", "apps/lighthouse_demo/README.md",
            "scripts/build_handover.py", "scripts/demo_env.py", "scripts/seed_ui_demo.py", "scripts/setup_local.py",

@@ -127,6 +127,7 @@ def test_the_profile_chooses_the_store():
             build_scorer_store(PlatformConfig(catalog="c", scorer_store=kind, scorer_root=root))
 
 
+@pytest.mark.skipif((PROJECT_ROOT / "RELEASE_NOTES.md").exists(), reason="repository only: the client package has no .gitignore")
 def test_scorer_files_stay_out_of_git():
     assert ".lighthouse/" in (PROJECT_ROOT / ".gitignore").read_text().split()
 
