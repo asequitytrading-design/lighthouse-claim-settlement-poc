@@ -212,6 +212,23 @@ RULES: tuple[ErrorRule, ...] = (
         f"please ask {ADMIN} about the planned dataset store for this environment.",
         types=("DatasetStoreUnavailable",)),
     ErrorRule(
+        "scorer_store_unavailable", 503, "Scorer storage is not available",
+        "The storage that keeps scorer files is not set up here or did not answer. Nothing was saved, and "
+        "existing scorers are unchanged.",
+        f"Please try again in a few minutes. If it keeps happening, please ask {ADMIN} to check the scorer storage.",
+        types=("ScorerStoreUnavailable",)),
+    ErrorRule(
+        "scorer_file_damaged", 409, "This scorer version cannot be used",
+        "Its file is missing from the storage or differs from what was saved, so it was not used. Other "
+        "versions are not affected.",
+        f"Please choose another version or save a new one, and tell {ADMIN} so the file can be restored.",
+        types=("ScorerFileChanged", "ScorerFileMissing")),
+    ErrorRule(
+        "scorer_not_found", 404, "Scorer version not found",
+        "This use case has no scorer with this name and version.",
+        "Please reload the list and choose the scorer again.",
+        types=("ScorerNotFound",)),
+    ErrorRule(
         "agent_unavailable", 404, "This agent cannot be opened here",
         "The agent is not in the Agent Registry of this environment, or it is registered but not "
         "live or not runnable in this app. Nothing was sent to it.",

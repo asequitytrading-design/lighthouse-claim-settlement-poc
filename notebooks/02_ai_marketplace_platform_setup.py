@@ -85,6 +85,7 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | 0010_access_control | Access control: `organization`, `principal`, `principal_identity`, `role_binding`, `idp_group_mapping`, `org_resource`, `auth_session`, `access_audit`; `org_id` on use cases, agents, decisions, dataset changes, runs and usage; existing rows join the org AgenticPlatform (ADR-028) |
 # MAGIC | 0011_org_self_approval | `organization.self_approval` (`allowed` \| `blocked`): may authors approve their own prompt versions; existing organizations get `allowed` (ADR-029) |
 # MAGIC | 0012_use_case_experiment | `use_case.experiment_id`, `managed`, `label`, `variables`, `output_fields`, `gate_settings`: a use case is an MLflow experiment; existing rows unchanged (ADR-030) |
+# MAGIC | 0013_scorer_versions | `scorer`, `scorer_version`: references to scorer files (key, SHA-256, status, author, decision); the files are in the scorer store of the profile (ADR-030) |
 # MAGIC
 # MAGIC **Upgrading a workspace that is already set up** (new revisions in a release): run the cells
 # MAGIC down to *Apply pending migrations*, which applies only what is missing and prints the
@@ -159,9 +160,9 @@ display(spark.sql(f"SELECT migration_run_id, intent, count(*) AS tables, max(rec
 
 # MAGIC %md
 # MAGIC ## Optional: prove a migration round trip
-# MAGIC Downgrade the newest revision (`0012_use_case_experiment`: drops the experiment, label and
-# MAGIC settings columns of `use_case`, so labels and assignments of experiments are lost), then upgrade again
-# MAGIC (the columns come back empty). Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
+# MAGIC Downgrade the newest revision (`0013_scorer_versions`: drops `scorer` and `scorer_version`, so
+# MAGIC saved scorers are no longer listed; their files stay in the scorer store), then upgrade again (the
+# MAGIC tables come back empty). Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
 # MAGIC since reference data comes back from its source, not from a migration.
 
 # COMMAND ----------

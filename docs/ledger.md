@@ -57,7 +57,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | US0 | Plan: use cases as experiments, declarative scorers in a file store, golden datasets, Use case studio as an agent (`docs/spec-use-case-studio.md`); replaces R2, R3, R11 | Lead | done #66 --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1 | `docs/plan-use-case-studio` | 2026-12-15 | ADR-030; planning only |
 | US1 | Spike: MLflow 3.18 scorer registration and versions, `genai.evaluate` with registered scorers, evaluation datasets on the open-source server; Databricks from documentation only | Lead | done #67 --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1 | – | 2026-12-15 | Local only |
 | US2 | Use case = experiment: experiments index and Use cases page; unmanaged experiments for superadmins and AgenticPlatform org admins (label, assign to an org) | Lead | done #68 | `feat/us2-use-case-experiments` | 2026-12-15 | Revision 0012; after US1 |
-| US3 | `ScorerStore` port (local folder, S3, Unity Catalog volume); `scorer`, `scorer_version` tables | Lead | open | – | 2026-12-15 | Revision 0013, coupling map 1.10.0; after US1 |
+| US3 | `ScorerStore` port (local folder, S3, Unity Catalog volume); `scorer`, `scorer_version` tables | Lead | done #69 | `feat/us3-scorer-store` | 2026-12-15 | Revision 0013, coupling map 1.10.0; after US1 |
 | US4 | Scorer format v1 + compiler, built-in gate library, MLflow registration, scorer review, Scorers tab | Lead | open | – | 2026-12-15 | After US2, US3 |
 | US5 | Evaluation configurations: pinned dataset and scorer versions, prompts, models; `lighthouse eval --config`; UI | Lead | open | – | 2026-12-15 | Revision 0014; after US4 |
 | US6 | Dataset upload (JSONL, CSV), review and pick, v1 then next versions | Lead | open | – | 2026-12-15 | After US2 |
@@ -71,7 +71,7 @@ Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add
 
 ## Resume here (last updated 2026-12-15)
 
-**Use case studio (US0-US12, `docs/spec-use-case-studio.md`):** planned 2026-12-15; US1 (MLflow spike) and US2 (use case = experiment) done; next US3, local only. Local `lighthouse` database at 0012.
+**Use case studio (US0-US12, `docs/spec-use-case-studio.md`):** planned 2026-12-15; US1 (MLflow spike), US2 (use case = experiment) and US3 (scorer files and versions) done; next US4, local only. Local `lighthouse` database at 0013.
 
 **Access control (R4 → AC0-AC13):** AC1-AC11 and AC13 (developers approve, self-approval per organization) on `dev` and on `main` (#62, `a409b83`, 2026-12-15), local only; Next: AC12, one
 test of the whole package as a Databricks App, only with the Lead's OK. Start locally with
@@ -274,6 +274,15 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-15 (Lead: US3 scorer files and versions)
+
+- `ScorerStore` port (coupling map 1.10.0): local folder, S3, Unity Catalog volume, chosen in the profile.
+  Files are written once, outside git and the package; tables `scorer` and `scorer_version` (revision
+  0013) hold the key, SHA-256, author and status.
+- Local folder and local Postgres tested for real; S3 and the volume with fakes only. Databricks profiles
+  start at `scorer_store: none` until US10.
+- Groundwork only: nothing in the app uses it before US4 (format, review, Scorers tab).
 
 ### 2026-12-15 (Lead: US2 use case = experiment)
 

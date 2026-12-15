@@ -213,13 +213,33 @@ class PlatformQueries:
     def use_case_ids(self) -> str:
         return f"SELECT use_case_id FROM {self.mkt}.use_case"
 
-    def insert_use_case(self, row: Mapping[str, Any]) -> str:
-        return (f"INSERT INTO {self.mkt}.use_case ({', '.join(row)}) "
+    def insert_row(self, table: str, row: Mapping[str, Any]) -> str:
+        """One row into a marketplace table (``table`` and the columns come from code, never from input)."""
+        return (f"INSERT INTO {self.mkt}.{table} ({', '.join(row)}) "
                 f"VALUES ({', '.join(self.dialect.literal(v) for v in row.values())})")
 
     def update_use_case(self, use_case_id: str, changes: Mapping[str, Any]) -> str:
         sets = ", ".join(f"{column} = {self.dialect.literal(value)}" for column, value in changes.items())
         return f"UPDATE {self.mkt}.use_case SET {sets} WHERE use_case_id = {self.dialect.literal(use_case_id)}"
+
+    # ------------------------------------------------------------ scorers (revision 0013, ADR-030)
+    def scorers(self, org_id: str, use_case_id: str) -> str:
+        """Scorers of a use case with their newest version."""
+        lit = self.dialect.literal
+        latest = self.dialect.latest_per("scorer_id, version, status", f"{self.mkt}.scorer_version", "scorer_id",
+                                         "version DESC", f"org_id = {lit(org_id)}")
+        return (f"SELECT s.scorer_id, s.name, s.kind, s.owner_principal_id, s.created_at, "
+                f"v.version AS latest_version, v.status AS latest_status "
+                f"FROM {self.mkt}.scorer s JOIN ({latest}) v ON v.scorer_id = s.scorer_id "
+                f"WHERE s.org_id = {lit(org_id)} AND s.use_case_id = {lit(use_case_id)} ORDER BY s.name")
+
+    def scorer(self, scorer_id: str) -> str:
+        return f"SELECT scorer_id, kind FROM {self.mkt}.scorer WHERE scorer_id = {self.dialect.literal(scorer_id)}"
+
+    def scorer_versions(self, scorer_id: str) -> str:
+        return (f"SELECT scorer_id, version, status, storage_key, sha256, format_version, author_principal_id, "
+                f"ai_drafted, change_note, created_at FROM {self.mkt}.scorer_version "
+                f"WHERE scorer_id = {self.dialect.literal(scorer_id)} ORDER BY version DESC")
 
     # ------------------------------------------------------------ datasets (change log)
     def dataset_version_for_digest(self, dataset: str, digest: str) -> str:

@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0012_use_case_experiment"]
+    assert migrator.current() == ["0013_scorer_versions"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -337,6 +337,33 @@ def test_use_case_experiments_on_postgres(pg):
     assert index.managed() == [] and store.resource_org("usecase", "dental_pilot")[0] == "agenticplatform"
     execute(f"DELETE FROM {mkt}.use_case WHERE use_case_id = 'dental_pilot'")      # the schema is shared by later tests
     execute(f"DELETE FROM {mkt}.org_resource WHERE resource_name = 'dental_pilot'")
+
+
+def test_scorer_versions_on_postgres(pg, tmp_path):
+    """0013 (US3): files in a folder, references in real tables; organizations do not see each other's."""
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.queries import PlatformQueries
+    from lighthouse_poc.platform.scorer_repository import ScorerRepository
+    from lighthouse_poc.platform.scorer_store import LocalScorerStore
+    from sqlalchemy import text
+    engine, names, migrator = pg
+    migrator.downgrade("0012_use_case_experiment")
+    migrator.upgrade("head")
+
+    def execute(sql):
+        with engine.begin() as c:
+            c.execute(text(sql.replace(":", "\\:")))
+    queries = PlatformQueries("unused", f"{names.catalog}.{names.marketplace}", PostgresDialect())
+    repo = ScorerRepository(LocalScorerStore(tmp_path), lambda sql: _rows(engine, sql.replace(":", "\\:")), execute,
+                            lambda: queries, LOG)
+    repo.save("agenticplatform", "intake", "polite", "judge", "name: polite\n", change_note="it's new: v1")
+    second = repo.save("agenticplatform", "intake", "polite", "judge", "name: polite # 2\n", ai_drafted=True)
+    assert second.version == 2 and repo.load("agenticplatform", "intake", "polite", 1) == "name: polite\n"
+    newest, oldest = repo.versions("agenticplatform", "intake", "polite")
+    assert (newest.ai_drafted, oldest.ai_drafted, oldest.change_note) == (True, False, "it's new: v1")
+    listed = repo.list("agenticplatform", "intake")
+    assert [(r["name"], r["latest_version"], r["latest_status"]) for r in listed] == [("polite", 2, "draft")]
+    assert repo.list("group-benefits", "intake") == []
 
 
 def test_access_store_round_trip(pg):
