@@ -6,13 +6,13 @@
 // and "Edit" / "Delete" on an agent (AgentEditor.tsx; the API checks agent.create / agent.edit).
 // #marketplace/<agent> opens one agent's details.
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
-import { BookMarked, Bot, Check, Copy, FileSearch, FileText, Library, ListChecks, Loader2, MessageSquare, Pencil, Plus, Search,
-         ShieldCheck, Store, Trash2, Workflow, Wrench } from "lucide-react";
+import { BookMarked, Bot, Check, Copy, FileSearch, FileText, LayoutGrid, Library, List, ListChecks, Loader2, MessageSquare, Pencil, Plus,
+         Search, ShieldCheck, Store, Trash2, Workflow, Wrench } from "lucide-react";
 import { AgentPrompt, api, MarketplaceAgent } from "../api";
 import { useAccess } from "./Access";
 import { AgentEditor, DeleteAgent } from "./AgentEditor";
 import Page, { Card } from "./Page";
-import { Badge, btn, Empty, ErrorNotice, KeyValues, Modal } from "./ui";
+import { Badge, btn, Empty, ErrorNotice, KeyValues, Modal, usePagination } from "./ui";
 import { featureOn, type Features, type View } from "./Sidebar";
 
 type Go = (view: View, parts?: string[]) => void;
@@ -22,6 +22,9 @@ const statusTone = (s: string) => (s === "live" ? "ok" : s === "paused" ? "warn"
 const riskTone = (r: string | null) => (r === "high" ? "bad" : r === "medium" ? "warn" : r === "low" ? "ok" : "muted");
 const th = "text-left font-medium px-3 py-2 whitespace-nowrap";
 const td = "px-3 py-2 align-top";
+type Layout = "list" | "tiles";
+const LAYOUT_KEY = "lighthouse.marketplace.layout";                 // the person's last choice; list by default
+const savedLayout = (): Layout => { try { return localStorage.getItem(LAYOUT_KEY) === "tiles" ? "tiles" : "list"; } catch { return "list"; } };
 const TYPE_ICONS: Record<string, typeof Bot> = { assistant: Bot, workflow: Workflow, extractor: FileSearch, knowledge: Library, reviewer: ListChecks };
 
 /** Each agent's prompt from the Prompt Registry, loaded once per agent (failures are kept per agent). */
@@ -50,6 +53,8 @@ export default function AgentMarketplace({ route, onRoute, go, features }: {
   const [error, setError] = useState<unknown>(null);
   const [query, setQuery] = useState("");
   const [type, setType] = useState("all");
+  const [layout, setLayoutState] = useState<Layout>(savedLayout);
+  const setLayout = (l: Layout) => { setLayoutState(l); try { localStorage.setItem(LAYOUT_KEY, l); } catch { /* private mode */ } };
   const [editor, setEditor] = useState<{ agent: MarketplaceAgent | null } | null>(null);   // agent null: new
   const [deleting, setDeleting] = useState<MarketplaceAgent | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -77,6 +82,7 @@ export default function AgentMarketplace({ route, onRoute, go, features }: {
     const text = `${a.id} ${a.name} ${a.summary} ${a.use_case_id ?? ""} ${a.owner_team ?? ""} ${a.prompt?.short_name ?? ""}`.toLowerCase();
     return (type === "all" || a.agent_type === type) && (!q || text.includes(q));
   }), [data, query, type]);
+  const paged = usePagination(agents, [query, type]);          // ADR-022: 10 per page by default; search and type reset to page 1
   const selected = data?.agents.find((a) => a.id === route[0]) ?? null;
   const isPublished = (a: MarketplaceAgent) => { const st = prompts[a.id]; return !!(st && !st.loading && !st.error && st.prompt?.published_version); };
   const stats = {
@@ -90,7 +96,7 @@ export default function AgentMarketplace({ route, onRoute, go, features }: {
   const links = { agents: featureOn(features, "agents"), registry: featureOn(features, "registry") };
 
   return (
-    <Page title="Agent Registry Marketplace"
+    <Page title="Agent Registry"
           subtitle="Every registered agent with what it is made of and the one prompt it runs. Agents prepare work for a human; none decides a claim."
           actions={canCreate && data?.registry.source === "registry" ? <button onClick={() => setEditor({ agent: null })} className={btn.primary}><Plus size={14} /> New agent</button> : undefined}>
       <ErrorNotice error={error} />
@@ -130,14 +136,41 @@ export default function AgentMarketplace({ route, onRoute, go, features }: {
               ))}
             </div>
             <span className="text-sm text-muted">{agents.length} of {data.agents.length} agents</span>
+            <div className="ml-auto flex gap-1 rounded-lg border border-line p-0.5 text-sm" role="group" aria-label="View">
+              {([["list", List, "List"], ["tiles", LayoutGrid, "Tiles"]] as const).map(([l, Icon, label]) => (
+                <button key={l} onClick={() => setLayout(l)} aria-pressed={layout === l} title={`${label} view`}
+                        className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1.5 ${layout === l ? "bg-sunken font-medium text-ink" : "text-muted hover:text-ink"}`}>
+                  <Icon size={14} /> {label}</button>
+              ))}
+            </div>
           </div>
         </>
       )}
 
-      <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {agents.map((a) => <AgentTile key={a.id} agent={a} prompt={prompts[a.id]} onOpen={() => onRoute([a.id])}
-                                      onEdit={canEdit(a) && writable ? () => setEditor({ agent: a }) : undefined} {...deleteOf(a)} />)}
-      </div>
+      {layout === "tiles" ? (
+        <>
+          <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {paged.visible.map((a) => <AgentTile key={a.id} agent={a} prompt={prompts[a.id]} onOpen={() => onRoute([a.id])}
+                                          onEdit={canEdit(a) && writable ? () => setEditor({ agent: a }) : undefined} {...deleteOf(a)} />)}
+          </div>
+          {agents.length > 0 && <Card className="mt-4">{paged.control}</Card>}
+        </>
+      ) : agents.length > 0 && (
+        <Card className="overflow-hidden">
+          <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
+            <thead className="text-xs text-muted bg-sunken/60"><tr>
+              <th className={th}>Agent</th><th className={th}>Type</th><th className={th}>Status</th><th className={th}>Version</th>
+              <th className={th}>Risk</th><th className={th}>Use case</th><th className={th}>Owner team</th><th className={th}>Prompt</th>
+              <th className={th}>Tools</th><th className={`${th} text-right`}>Actions</th>
+            </tr></thead>
+            <tbody>{paged.visible.map((a) => (
+              <AgentRow key={a.id} agent={a} prompt={prompts[a.id]} onOpen={() => onRoute([a.id])}
+                        onEdit={canEdit(a) && writable ? () => setEditor({ agent: a }) : undefined} {...deleteOf(a)} />
+            ))}</tbody>
+          </table></div>
+          {paged.control}
+        </Card>
+      )}
       {data && data.agents.length > 0 && agents.length === 0 && <Empty>No agent matches the search.</Empty>}
       {data && data.agents.length === 0 && <Empty>No agent is registered yet.</Empty>}
       <div className="text-xs text-muted mt-4">
@@ -175,6 +208,43 @@ function PromptBadge({ state }: { state: PromptState | undefined }) {
 function DeleteButton({ onDelete, note, className = "" }: { onDelete?: () => void; note?: string; className?: string }) {
   if (!onDelete && !note) return null;
   return <button onClick={onDelete} disabled={!onDelete} title={note ?? "Delete this agent"} className={`${btn.secondary} text-bad ${className}`}><Trash2 size={14} /> Delete</button>;
+}
+
+function AgentRow({ agent: a, prompt, onOpen, onEdit, onDelete, deleteNote }: { agent: MarketplaceAgent; prompt: PromptState | undefined;
+  onOpen: () => void; onEdit?: () => void; onDelete?: () => void; deleteNote?: string }) {
+  const Icon = TYPE_ICONS[a.agent_type] ?? Bot;
+  return (
+    <tr className="border-t border-line hover:bg-sunken/40">
+      <td className={td}>
+        <button onClick={onOpen} className="flex items-start gap-2 text-left min-w-[12rem]">
+          <span className="h-7 w-7 rounded-md bg-accent/15 text-accent grid place-items-center shrink-0 mt-0.5"><Icon size={14} /></span>
+          <span className="min-w-0"><span className="font-medium hover:underline block">{a.name}</span>
+            <code className="text-[11px] text-muted break-all">{a.id}</code></span>
+        </button>
+      </td>
+      <td className={`${td} whitespace-nowrap`}>{a.agent_type}</td>
+      <td className={td}><span className="flex flex-wrap gap-1"><Badge tone={statusTone(a.status)}>{a.status}</Badge>{a.is_default && <Badge tone="accent">default</Badge>}</span></td>
+      <td className={`${td} whitespace-nowrap`}>{ver(a.current_version)}</td>
+      <td className={td}>{a.risk_tier ? <Badge tone={riskTone(a.risk_tier)}>{a.risk_tier}</Badge> : "–"}</td>
+      <td className={`${td} whitespace-nowrap`}>{a.use_case_id ?? "–"}</td>
+      <td className={`${td} whitespace-nowrap`}>{a.owner_team ?? "–"}</td>
+      <td className={td}>
+        {a.prompt ? (
+          <div className="min-w-[10rem]"><span className="font-medium" title={a.prompt.name}>{a.prompt.short_name}</span>
+            <span className="text-xs text-muted"> @{a.prompt.alias}</span>
+            <div className="mt-0.5"><PromptBadge state={prompt} /></div></div>
+        ) : <span className="text-warn">none</span>}
+      </td>
+      <td className={`${td} tabular-nums`}>{a.tools.length}</td>
+      <td className={td}>
+        <div className="flex justify-end gap-1.5">
+          <button onClick={onOpen} className={btn.secondary}>View</button>
+          {onEdit && <button onClick={onEdit} className={btn.secondary}><Pencil size={14} /> Edit</button>}
+          <DeleteButton onDelete={onDelete} note={deleteNote} />
+        </div>
+      </td>
+    </tr>
+  );
 }
 
 function AgentTile({ agent: a, prompt, onOpen, onEdit, onDelete, deleteNote }: { agent: MarketplaceAgent; prompt: PromptState | undefined;
@@ -243,7 +313,7 @@ function AgentDetail({ agent: a, prompt, go, links, onClose, onEdit, onDelete, d
                              title={links.registry ? "Open this prompt in the Prompt Registry" : "The Prompt Registry tab is switched off"}
                              className={btn.secondary}><BookMarked size={14} /> Open in Prompt Registry</button>}
              <button onClick={() => go("agents", [a.id])} disabled={!a.runnable || !links.agents}
-                     title={!links.agents ? "The Agent Registry tab is switched off" : a.runnable ? `Open ${a.name}` : "No runtime for this agent in this app"}
+                     title={!links.agents ? "Agent chat is switched off (feature agents)" : a.runnable ? `Open ${a.name}` : "No runtime for this agent in this app"}
                      className={btn.primary}><MessageSquare size={14} /> Open agent</button>
            </>}>
       <div className="text-sm text-muted mb-4">{a.summary || "No description."}</div>

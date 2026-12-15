@@ -33,8 +33,9 @@ API_PREFIXES: Mapping[str, tuple[str, ...]] = {
     "scorers": (),
     "observability": ("/api/dashboard", "/api/usage", "/api/traces"),
     "lakebase": (),
-    "agents": ("/api/chat", "/api/sessions", "/api/cache", "/api/agents"),
-    "agent_marketplace": ("/api/agents/marketplace",),   # more specific than "agents": longest prefix wins
+    "agents": ("/api/chat", "/api/sessions", "/api/cache"),   # agent chat: conversations and the answer cache
+    "agents_old": ("/api/agents",),                     # the earlier Agents page ("Agent Registry Old") and its list
+    "agent_marketplace": ("/api/agents/marketplace",),   # the Agent Registry: more specific than "agents_old"
     "models": ("/api/platform/models",),
     "gateway": ("/api/platform/gateway",),
     "doctor": ("/api/platform/doctor",),
@@ -60,7 +61,7 @@ class Features:
 
     def feature_for_path(self, path: str) -> str | None:
         """The feature that owns an API path (the longest matching prefix: /api/agents/marketplace belongs to
-        agent_marketplace, /api/agents to agents), or None when the path belongs to no switchable feature."""
+        agent_marketplace, /api/agents to agents_old), or None when the path belongs to no switchable feature."""
         owner, longest = None, -1
         for feature, prefixes in API_PREFIXES.items():
             for p in prefixes:

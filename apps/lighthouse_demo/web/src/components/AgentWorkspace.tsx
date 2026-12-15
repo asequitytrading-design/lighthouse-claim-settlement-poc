@@ -23,12 +23,13 @@ export default function AgentWorkspace({ agentId, sessionId, models, onRoute, on
 
   useEffect(() => {
     let live = true;
-    api.agents().then((r) => {
+    // the Agent Registry's list (feature agent_marketplace); the earlier list only where that is switched off
+    api.marketplace().catch(() => api.agents()).then((r: { agents: Pick<AgentInfo, "id" | "name" | "status" | "summary" | "runnable">[] }) => {
       if (!live) return;
-      const found = r.agents.find((a) => a.id === agentId) ?? null;
+      const found = (r.agents.find((a) => a.id === agentId) as AgentInfo | undefined) ?? null;
       setAgent(found);
       setAgentError(found ? null : { title: "This agent cannot be opened here",
-        message: "It is not in the Agent Registry of this environment.", action: "Open the Agents page and choose a live agent." });
+        message: "It is not in the Agent Registry of this environment.", action: "Open the Agent Registry and choose a live agent (View, then Open agent)." });
     }).catch((e) => { if (live) setAgentError(e); });
     return () => { live = false; };
   }, [agentId]);

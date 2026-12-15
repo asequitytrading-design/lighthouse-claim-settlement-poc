@@ -142,7 +142,8 @@ refuses a broken file with the file and key named.
 | `config/agent_options.yaml:58` | `app_interfaces` | `[chat]` | the interface an agent needs to open in this app |
 | `src/lighthouse_poc/platform/agent_registry.py:41` | `RUNTIMES` | `lighthouse_poc.agents.claims_copilot` | the runtimes this app can run (code: a runtime is a module of the app) |
 | `config/evals/<use case>.yaml` `agent:` | an agent configured as a file | `claim_intake_triage`, `claim_evidence_request` | written by revision 0016 and `lighthouse platform agents sync`; the sync sets the agent fields back to the file |
-| `config/features.yaml:14` | `agent_marketplace` | `true` | the tab and its routes (`/api/agents/marketplace`) are off |
+| `config/features.yaml:15` | `agent_marketplace` | `true` | the tab and its routes (`/api/agents/marketplace`) are off |
+| `config/features.yaml:14` | `agents_old` | `true` | only the earlier read-only list (`#agentsold`, `/api/agents`) is off; safe to switch off |
 | environment | `LIGHTHOUSE_PROMPT_LOOKUP_TIMEOUT` | 8 seconds (`api/settings.py:54`) | how long the page waits for the Prompt Registry per agent; more than 0 and at most 300 |
 
 Models and judge models in the form come from `config/model_catalog.yaml` (roles `app` and `judge`, not

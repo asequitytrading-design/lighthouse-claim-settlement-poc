@@ -184,7 +184,7 @@ export function AgentEditor({ agent, onClose, onSaved }: {
 
           <Section title="Where it runs">
             <Field label="Runs in this app" error={errors.runs_in_app}
-                   hint={form.runs_in_app === "yes" ? "Opens on the Agents page when its status is live." : form.runs_in_app === "no" ? "Listed here; it runs elsewhere (for example another service)." : undefined}>
+                   hint={form.runs_in_app === "yes" ? "Opens with Open agent when its status is live." : form.runs_in_app === "no" ? "Listed here; it runs elsewhere (for example another service)." : undefined}>
               <Select value={form.runs_in_app} onChange={(v) => chooseRunsHere(v as State["runs_in_app"])} items={[["yes", "Yes, it runs in this app"], ["no", "No, listed only (runs elsewhere)"]]} />
             </Field>
             <Field label="Runtime" error={errors.runtime} hint={form.runs_in_app === "yes" ? "This app's agent runtimes." : "Where the agent runs, e.g. a service or module name."}>

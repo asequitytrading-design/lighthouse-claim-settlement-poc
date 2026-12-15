@@ -19,7 +19,7 @@ from lighthouse_poc.sessions.store import SqliteSessionStore
 
 LOG = logging.getLogger("test")
 # the client-demo scope, stated explicitly: config/features.yaml ships with every tab on
-DEMO_SCOPE = {"LIGHTHOUSE_FEATURES": "-agents,-models,-gateway,-doctor,-cli_guide,-access,-roadmap"}
+DEMO_SCOPE = {"LIGHTHOUSE_FEATURES": "-agents,-agents_old,-models,-gateway,-doctor,-cli_guide,-access,-roadmap"}
 HOST = {"DATABRICKS_HOST": "https://h.cloud.databricks.com"}
 
 

@@ -181,13 +181,38 @@ def test_marketplace_routes_belong_to_their_own_feature():
     on = Features({n: True for n in KNOWN_FEATURES})
     assert on.feature_for_path("/api/agents/marketplace") == "agent_marketplace"
     assert on.feature_for_path("/api/agents/marketplace/x/prompt") == "agent_marketplace"
-    assert on.feature_for_path("/api/agents") == "agents"
-    assert on.feature_for_path("/api/agents/marketplacex") == "agents"            # a prefix match, not a substring
+    assert on.feature_for_path("/api/agents") == "agents_old"
+    assert on.feature_for_path("/api/agents/marketplacex") == "agents_old"        # a prefix match, not a substring
+    assert on.feature_for_path("/api/chat") == "agents" and on.feature_for_path("/api/sessions/s1") == "agents"
     only_market_off = Features({**on.state, "agent_marketplace": False})
     assert only_market_off.blocks("/api/agents/marketplace") == "agent_marketplace"
     assert only_market_off.blocks("/api/agents") is None
-    only_agents_off = Features({**on.state, "agents": False})
-    assert only_agents_off.blocks("/api/agents/marketplace") is None and only_agents_off.blocks("/api/agents") == "agents"
+    only_old_off = Features({**on.state, "agents_old": False})
+    assert only_old_off.blocks("/api/agents") == "agents_old"
+    assert all(only_old_off.blocks(p) is None for p in ("/api/agents/marketplace", "/api/agents/marketplace/options",
+                                                         "/api/chat", "/api/sessions", "/api/cache"))
+    chat_off = Features({**on.state, "agents": False})
+    assert chat_off.blocks("/api/chat") == "agents" and chat_off.blocks("/api/agents/marketplace") is None
+
+
+def test_switching_off_the_old_page_breaks_nothing_else():
+    """agents_old off: the earlier list answers "turned off"; the Agent Registry, its form and chat stay."""
+    from dataclasses import replace
+
+    from fastapi.testclient import TestClient
+
+    from lighthouse_poc.api.app import create_app
+    from lighthouse_poc.features import KNOWN_FEATURES, Features
+    client, _ = _client([DEFAULT_AGENT])
+    services = client.services
+    object.__setattr__(services, "settings", replace(services.settings, features=Features(
+        {**{n: True for n in KNOWN_FEATURES}, "agents_old": False})))
+    off = TestClient(create_app(services))
+    assert off.get("/api/agents").status_code == 404
+    assert off.get("/api/agents/marketplace").status_code == 200
+    assert off.get("/api/agents/marketplace/options").status_code == 200
+    assert off.get("/api/sessions").status_code == 200
+    assert off.get("/api/health").json()["features"]["agents_old"] is False
 
 
 @pytest.mark.parametrize("raw, expected", [(None, 8.0), ("", 8.0), ("  ", 8.0), ("2.5", 2.5), ("300", 300.0)])

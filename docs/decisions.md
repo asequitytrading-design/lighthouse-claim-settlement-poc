@@ -936,8 +936,11 @@ want to register and maintain their agents from the app, with the same governanc
 agent, which prompt it runs, how risky it is, and what each version was made of.
 
 **Decision.**
-1. **A new tab, Agent Registry Marketplace**, lists every agent with the one prompt it runs (the existing
-   Agents page is unchanged). The list reads only the registry tables; each agent's prompt is read from the
+1. **A new tab, Agent Registry** (feature `agent_marketplace`), lists every agent with the one prompt it
+   runs, in a list view (default) or as tiles. The earlier Agents page is renamed *Agent Registry Old*, hidden from the
+   left panel and given its own switch (`agents_old`): nothing depends on it. The Agent Registry is the way
+   into every agent: **View → Open agent** opens the chat (feature `agents`), and Home's *Live agents* and the
+   chat read the Agent Registry's list. The list reads only the registry tables; each agent's prompt is read from the
    Prompt Registry on its own call with a time limit (`LIGHTHOUSE_PROMPT_LOOKUP_TIMEOUT`), so a slow MLflow
    never blocks the page.
 2. **Agents are created, edited and deleted on that tab** (`agent.create`, `agent.edit` on the agent itself:
