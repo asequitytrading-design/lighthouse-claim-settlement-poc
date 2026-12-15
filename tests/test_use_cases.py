@@ -91,7 +91,7 @@ def test_system_and_spec_experiments_cannot_be_changed(experiment_id):
 
 
 def test_slugs_are_safe_and_unique():
-    assert slug_for("/Users/a.b/My Pilot (v2)", "7", []) == "my_pilot_v2"
+    assert slug_for("/Users/a.b@example.com/My Pilot (v2)", "7", []) == "my_pilot_v2"
     assert slug_for("/x/intake triage", "7", ["intake_triage"]) == "intake_triage_7"
     assert slug_for("/x/---", "7", []) == "experiment"
 

@@ -281,7 +281,7 @@ gemma4-e4b-32k (judge).
 
 ### 2026-12-15 (Lead: X-19 client zip)
 
-- The client zip builds again: four made-up examples in the access page and tests now use `example.com`. The scan rules
+- The client zip builds again: five made-up examples in the access page and tests now use `example.com`. The scan rules
   did not change.
 - A test runs the scan on the repository, so CI refuses a new example the zip would refuse. Use `example.com`.
 - No client release was made. The next one still needs a current seed pack (`platform seed export`).
