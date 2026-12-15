@@ -55,7 +55,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AC13 | Developers approve; self-approval per organization (`allowed` by default, org admin can set `blocked`, recorded and badged when used); "Waiting for your review" first on Home + count on Review queue | Lead | done #57 | – | 2026-12-14 | ADR-029, revision 0011 (`organization.self_approval`) used; asked by the Lead after the local check; before AC12 |
 
 | US0 | Plan: use cases as experiments, declarative scorers in a file store, golden datasets, Use case studio as an agent (`docs/spec-use-case-studio.md`); replaces R2, R3, R11 | Lead | done #66 --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1 | `docs/plan-use-case-studio` | 2026-12-15 | ADR-030; planning only |
-| US1 | Spike: MLflow 3.18 scorer registration and versions, `genai.evaluate` with registered scorers, evaluation datasets on the open-source server; Databricks from documentation only | Lead | open | – | 2026-12-15 | Local only |
+| US1 | Spike: MLflow 3.18 scorer registration and versions, `genai.evaluate` with registered scorers, evaluation datasets on the open-source server; Databricks from documentation only | Lead | done #67 --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1 | – | 2026-12-15 | Local only |
 | US2 | Use case = experiment: experiments index and Use cases page; unmanaged experiments for superadmins and AgenticPlatform org admins (label, assign to an org) | Lead | open | – | 2026-12-15 | Revision 0012; after US1 |
 | US3 | `ScorerStore` port (local folder, S3, Unity Catalog volume); `scorer`, `scorer_version` tables | Lead | open | – | 2026-12-15 | Revision 0013, coupling map 1.10.0; after US1 |
 | US4 | Scorer format v1 + compiler, built-in gate library, MLflow registration, scorer review, Scorers tab | Lead | open | – | 2026-12-15 | After US2, US3 |
@@ -71,7 +71,7 @@ Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add
 
 ## Resume here (last updated 2026-12-15)
 
-**Use case studio (US0-US12, `docs/spec-use-case-studio.md`):** planned 2026-12-15; next US1 (MLflow spike), local only.
+**Use case studio (US0-US12, `docs/spec-use-case-studio.md`):** planned 2026-12-15; US1 (MLflow spike) done; next US2 and US3, local only.
 
 **Access control (R4 → AC0-AC13):** AC1-AC11 and AC13 (developers approve, self-approval per organization) on `dev` and on `main` (#62, `a409b83`, 2026-12-15), local only; local `lighthouse` database at 0011. Next: AC12, one
 test of the whole package as a Databricks App, only with the Lead's OK. Start locally with
@@ -274,6 +274,18 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-15 (Lead: US1 MLflow spike)
+
+- MLflow 3.18, local only (findings table in `docs/spec-use-case-studio.md`). Judges and built-in
+  deterministic scorers register per experiment with versions. Code scorers (our rubric engine) are
+  refused outside Databricks, so rubric criteria run in process. A registered judge stores its
+  `extra_headers` in plain text, so definitions are registered without credentials and the gateway is
+  bound at run time; this was proven end to end on the local server with `claims-judge`. Open-source
+  datasets keep records but no versions (Databricks only), so our version store stays. The local judge
+  passed a reply that promises an amount: US4 adds a judge check before approval.
+- Spec decisions US-D6 and US-D8 and item US4 updated; `tests/test_mlflow_scorer_capabilities.py` (5
+  tests, offline) pins the behaviours. Nothing run on Databricks.
 
 ### 2026-12-15 (US planned: use cases, scorers, datasets, Use case studio; Lead)
 
