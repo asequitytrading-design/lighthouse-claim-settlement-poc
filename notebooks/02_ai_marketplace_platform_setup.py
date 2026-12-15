@@ -86,6 +86,7 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | 0011_org_self_approval | `organization.self_approval` (`allowed` \| `blocked`): may authors approve their own prompt versions; existing organizations get `allowed` (ADR-029) |
 # MAGIC | 0012_use_case_experiment | `use_case.experiment_id`, `managed`, `label`, `variables`, `output_fields`, `gate_settings`: a use case is an MLflow experiment; existing rows unchanged (ADR-030) |
 # MAGIC | 0013_scorer_versions | `scorer`, `scorer_version`: references to scorer files (key, SHA-256, status, author, decision); the files are in the scorer store of the profile (ADR-030) |
+# MAGIC | 0014_scorer_review | `scorer_version.check_status`, `check_summary`, `check_model`, `checked_at`, `decision_note`: the check a scorer passed before approval; no existing row changed (ADR-030) |
 # MAGIC
 # MAGIC **Upgrading a workspace that is already set up** (new revisions in a release): run the cells
 # MAGIC down to *Apply pending migrations*, which applies only what is missing and prints the
@@ -160,9 +161,9 @@ display(spark.sql(f"SELECT migration_run_id, intent, count(*) AS tables, max(rec
 
 # MAGIC %md
 # MAGIC ## Optional: prove a migration round trip
-# MAGIC Downgrade the newest revision (`0013_scorer_versions`: drops `scorer` and `scorer_version`, so
-# MAGIC saved scorers are no longer listed; their files stay in the scorer store), then upgrade again (the
-# MAGIC tables come back empty). Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
+# MAGIC Downgrade the newest revision (`0014_scorer_review`: drops the check and note columns of
+# MAGIC `scorer_version`, so drafts need a new check before approval), then upgrade again (the columns come
+# MAGIC back empty). Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
 # MAGIC since reference data comes back from its source, not from a migration.
 
 # COMMAND ----------

@@ -185,7 +185,10 @@ def _sentence(error: dict) -> str:
             continue
         path.append(f"example {part + 1}" if i and parts[i - 1] == "examples" and isinstance(part, int) else str(part))
     where = " → ".join(path)
-    text = _WORDING.get(error["type"]) or error["msg"].removeprefix("Value error, ")
+    if error["type"] == "union_tag_invalid":
+        text = f"unknown type; use one of {error['ctx']['expected_tags']}"
+    else:
+        text = _WORDING.get(error["type"]) or error["msg"].removeprefix("Value error, ").replace("Input should", "should")
     return f"{where}: {text}" if where else text
 
 

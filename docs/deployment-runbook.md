@@ -220,6 +220,7 @@ Search endpoint and index (10-20 minutes). Every check must be `PASSED` or `SKIP
 Note the Genie space ID printed by `genie ensure`.
 
 **Upgrading an existing deployment.** When a release adds migrations (for example
+`0014_scorer_review`, columns for a scorer version's check result and the reviewer's note;
 `0013_scorer_versions`, two new empty tables for scorer files;
 `0012_use_case_experiment`, the experiment, label and settings of a use case, no existing row changed;
 `0011_org_self_approval`, the organization setting that allows or blocks self-approval, every
@@ -404,7 +405,7 @@ ledger, CI workflows and local-only experiments.
 
 Access control is **off** in the shipped Databricks profiles. Turn it on in two steps, first
 `audit` (every check is recorded in `access_audit`, nothing is blocked), then `enforce` once the
-audit shows no unexpected refusals. Migrations must be at head (revision 0013 or later) first.
+audit shows no unexpected refusals. Migrations must be at head (revision 0014 or later) first.
 
 **1. Choose how people sign in** (`platform.identity` in the profile):
 

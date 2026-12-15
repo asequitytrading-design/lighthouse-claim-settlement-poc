@@ -50,7 +50,7 @@ export function ScorersPanel({ useCase }: { useCase: string }) {
                   <td className="px-3 py-2">{s.approved_version ? `v${s.approved_version}` : <span className="text-xs text-muted">none</span>}</td>
                   <td className="px-3 py-2 text-xs text-accent whitespace-nowrap">View →</td>
                 </tr>))}
-              {data.custom.length === 0 && <tr><td colSpan={5}><Empty>No custom scorers yet. The create buttons start from a simple example.</Empty></td></tr>}
+              {data.custom.length === 0 && <tr><td colSpan={5}><Empty>No custom scorers yet.{canOwn("scorer.create") ? " The create buttons start from a simple example." : ""}</Empty></td></tr>}
             </tbody>
           </table>
           {page.control}
