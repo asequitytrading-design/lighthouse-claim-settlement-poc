@@ -185,6 +185,17 @@ export const api = {
     json<ExperimentList>(`/api/experiments?${new URLSearchParams({ q, limit: String(limit), offset: String(offset) })}`),
   labelExperiment: (id: string, label: string) => json<Experiment>(`/api/experiments/${enc(id)}/label`, { method: "POST", body: JSON.stringify({ label }) }),
   assignExperiment: (id: string, org_id: string) => json<Experiment>(`/api/experiments/${enc(id)}/assign`, { method: "POST", body: JSON.stringify({ org_id }) }),
+  scorerFormat: () => json<{ starters: Record<string, string>; schema: any; builtin: Record<string, string> }>("/api/scorers/format"),
+  validateScorer: (content: string) => json<{ valid: boolean; errors: string[]; name?: string }>("/api/scorers/validate", { method: "POST", body: JSON.stringify({ content }) }),
+  scorers: (useCase: string) => json<ScorerListing>(`/api/usecases/${enc(useCase)}/scorers`),
+  saveScorer: (useCase: string, content: string, change_note: string) => json<ScorerVersion & { name: string }>(`/api/usecases/${enc(useCase)}/scorers`, { method: "POST", body: JSON.stringify({ content, change_note }) }),
+  scorerVersions: (useCase: string, name: string) => json<{ kind: string; versions: ScorerVersion[] }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}`),
+  scorerContent: (useCase: string, name: string, v: number) => json<{ content: string }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}`),
+  checkScorer: (useCase: string, name: string, v: number) => json<{ results: ScorerCheckResult[] }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}/check`, { method: "POST" }),
+  decideScorer: (useCase: string, name: string, v: number, decision: string, note: string) =>
+    json<{ version: ScorerVersion; mlflow: { status: string; detail: string; name?: string } | null }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}/decision`, { method: "POST", body: JSON.stringify({ decision, note }) }),
+  createUseCase: (body: { name: string; label: string; variables: string[]; output_fields: string[]; decision_field: string | null }) => json<Experiment>("/api/usecases", { method: "POST", body: JSON.stringify(body) }),
+  useCaseSettings: (name: string, body: { variables: string[]; output_fields: string[]; decision_field: string | null }) => json<any>(`/api/usecases/${enc(name)}/settings`, { method: "POST", body: JSON.stringify(body) }),
   unassignExperiment: (id: string) => json<Experiment>(`/api/experiments/${enc(id)}/unassign`, { method: "POST" }),
   dataset: (name: string) => json<{ spec: string; label: string; version: string; records: { case_id: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> }[] }>(`/api/usecases/${enc(name)}/dataset`),
   createPrompt: (body: { use_case: string; template: string; change_note: string }) =>
@@ -273,6 +284,17 @@ export type Experiment = {
   experiment_id: string; name: string; kind: "spec" | "system" | "external"; updated_ms: number | null; use_case_id: string | null;
   label: string | null; managed: boolean; org_id: string; assignable: boolean; url?: string | null;
 };
+export type ScorerListing = {
+  custom: { name: string; kind: string; latest_version: number; latest_status: string; approved_version: number | null; can_edit: boolean }[];
+  builtin: { name: string; description: string; fields?: string[] }[];
+  settings: { variables: string[]; output_fields: string[]; decision_field: string | null } | null;   // null: the evaluation spec holds them
+};
+export type ScorerVersion = {
+  version: number; status: "draft" | "approved" | "rejected" | "retired"; ai_drafted: boolean; change_note: string | null; created_at: string;
+  check_status: "passed" | "failed" | null; check_summary: string | null; check_model: string | null; checked_at: string | null;
+  decided_at: string | null; self_approved: boolean | null; decision_note: string | null; can_approve: boolean; can_reject: boolean; own: boolean;
+};
+export type ScorerCheckResult = { example: number; expected: string; actual: string; correct: boolean; rationale: string };
 export type ExperimentList = { experiments: Experiment[]; total: number; truncated: boolean; orgs: { org_id: string; name: string }[] };
 export type UseCaseList = {
   use_cases: UseCase[]; managed: Experiment[]; spec_experiments: Record<string, { experiment_id: string; url: string | null }>;
