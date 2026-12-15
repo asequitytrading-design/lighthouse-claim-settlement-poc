@@ -5,12 +5,13 @@
 // and administrators get a second tab with every experiment (label, assign to an organization).
 import { Fragment, ReactNode, useEffect, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, Copy, Database, ExternalLink, FlaskConical, GitCompare, History, Loader2, Pencil, Plus, RotateCcw, Search, Trash2, Upload } from "lucide-react";
-import { api, DatasetInfo, DatasetRecord, DatasetVersion, errorText, Experiment, ExperimentList, fmt, UseCase, UseCaseList, UseCaseShape } from "../api";
+import { api, DatasetInfo, DatasetRecord, DatasetVersion, errorText, Experiment, ExperimentList, fmt, PromptUseCase, UseCase, UseCaseList, UseCaseShape } from "../api";
 import { useJobs } from "./EvalJobs";
 import { useAccess } from "./Access";
 import { Card } from "./Page";
 import { ConfigurationsPanel } from "./Configurations";
 import { DatasetUpload, RecordEditor } from "./DatasetUpload";
+import { NewPromptDialog } from "./PromptRegistry";
 import { CreateUseCase, ScorersPanel } from "./Scorers";
 import { ErrorNotice, Badge, btn, CodeBlock, Empty, JsonView, Modal, MultiSelect, Pagination, statusTone, Tabs, usePageState, usePagination, verdictTone } from "./ui";
 
@@ -30,7 +31,8 @@ const describe = (c: Record<string, any>) => {
 // Use cases as a table (one row each: prompt, golden set, scorers, latest result); a row opens a
 // detail modal with a version selector (default: the latest version): its latest result and runs
 // next to the scoring rules. Two queries for the whole list, so it stays fast as use cases grow.
-type ViewProps = { onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onNewPrompt: () => void; onOpenRun?: (runId: string) => void };
+// route: #usecases/<use case>/configurations opens that use case made in the app on its configurations
+type ViewProps = { route: string[]; onRoute: (parts: string[]) => void; onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onOpenRun?: (runId: string) => void };
 
 export function UseCasesView(props: ViewProps) {
   const [list, setList] = useState<UseCaseList | null>(null);
@@ -140,13 +142,20 @@ function AssignExperiment({ experiment: e, orgs, onClose, onDone }: { experiment
   );
 }
 
-function UseCasesTable({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun, list, loadError, onChanged }: ViewProps & { list: UseCaseList | null; loadError: unknown; onChanged: () => void }) {
+function UseCasesTable({ route, onRoute, onOpenPrompt, onOpenDataset, onOpenRun, list, loadError, onChanged }: ViewProps & { list: UseCaseList | null; loadError: unknown; onChanged: () => void }) {
   const items = list?.use_cases ?? null;
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<UseCase | null>(null);
   const [managed, setManaged] = useState<Experiment | null>(null);
   const [creating, setCreating] = useState(false);
+  const [prompting, setPrompting] = useState<{ useCase?: string } | null>(null);   // the Create prompt dialog
   const { can } = useAccess();
+  const linked = route[0] ? decodeURIComponent(route[0]) : null;
+  useEffect(() => {
+    const found = linked && list?.managed.find((e) => e.use_case_id === linked);
+    if (found) setManaged(found);
+  }, [linked, list]);
+  const closeManaged = () => { setManaged(null); if (route.length) onRoute([]); };
   const needle = q.toLowerCase();
   const rows: (UseCase | Experiment)[] = [
     ...(items ?? []).filter((u) => u.name.toLowerCase().includes(needle)),
@@ -158,7 +167,7 @@ function UseCasesTable({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun, li
         <div className="relative"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search use cases" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
         <div className="text-xs text-muted flex-1">Each use case: its prompt, golden set, scoring rules and latest result. Open one to pick a version.</div>
-        <button onClick={onNewPrompt} className={btn.secondary}><Plus size={14} /> Create prompt</button>
+        {can("prompt.create") && <button onClick={() => setPrompting({})} className={btn.secondary}><Plus size={14} /> Create prompt</button>}
         {can("usecase.create") && <button onClick={() => setCreating(true)} className={btn.primary}><Plus size={14} /> Create use case</button>}
       </div>
       <ErrorNotice error={loadError ?? list?.notice} />
@@ -171,7 +180,7 @@ function UseCasesTable({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun, li
               <tr key={u.experiment_id} onClick={() => setManaged(u)} className="border-t border-line hover:bg-sunken cursor-pointer">
                 <td className="px-3 py-2"><div className="font-medium">{u.label ?? u.use_case_id}</div><div className="text-[11px] text-muted font-mono">{u.use_case_id}</div></td>
                 <td className="px-3 py-2 text-xs"><ExperimentLink url={u.url}>{u.name}</ExperimentLink></td>
-                <td colSpan={4} className="px-3 py-2 text-xs text-muted">Open it for its scorers, datasets and configurations.</td>
+                <td colSpan={4} className="px-3 py-2 text-xs text-muted">Open it for its prompt, scorers, datasets and configurations.</td>
                 <td className="px-3 py-2 text-xs text-accent whitespace-nowrap">View →</td>
               </tr>
             ) : u.error ? (
@@ -202,16 +211,37 @@ function UseCasesTable({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun, li
         {page.control}
       </Card>
       <div className="text-xs text-muted">Use cases come from the evaluation specs and from experiments assigned to your organization. Open one to see or create its scorers, datasets and evaluation configurations.</div>
-      {managed && <Modal wide title={managed.label ?? managed.use_case_id} subtitle={managed.name} onClose={() => setManaged(null)}><ManagedUseCase useCase={managed.use_case_id!} onOpenDataset={(d) => { setManaged(null); onOpenDataset(d); }} onOpenRun={onOpenRun && ((id) => { setManaged(null); onOpenRun(id); })} /></Modal>}
+      {managed && <Modal wide title={managed.label ?? managed.use_case_id} subtitle={managed.name} onClose={closeManaged}>
+        <ManagedUseCase useCase={managed.use_case_id!} start={linked === managed.use_case_id && route[1] === "configurations" ? "configurations" : "scorers"}
+                        onOpenPrompt={onOpenPrompt} onNewPrompt={() => { closeManaged(); setPrompting({ useCase: managed.use_case_id! }); }}
+                        onOpenDataset={(d) => { setManaged(null); onOpenDataset(d); }} onOpenRun={onOpenRun && ((id) => { setManaged(null); onOpenRun(id); })} />
+      </Modal>}
       {creating && <CreateUseCase onClose={() => setCreating(false)} onDone={(made) => { setCreating(false); setManaged(made); onChanged(); }} />}
-      {open && <UseCaseDetail u={open} onClose={() => setOpen(null)} onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onNewPrompt={onNewPrompt} onOpenRun={onOpenRun} />}
+      {open && <UseCaseDetail u={open} onClose={() => setOpen(null)} onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onNewPrompt={() => setPrompting({ useCase: open.name })} onOpenRun={onOpenRun} />}
+      {prompting && <NewPromptDialog useCase={prompting.useCase} onClose={() => setPrompting(null)} onCreated={(n) => { setPrompting(null); onOpenPrompt(n); }} />}
     </div>
   );
 }
 
-function ManagedUseCase({ useCase, onOpenRun, onOpenDataset }: { useCase: string; onOpenRun?: (runId: string) => void; onOpenDataset: (name: string) => void }) {
-  const [tab, setTab] = useState<"scorers" | "datasets" | "configurations">("scorers");
+function ManagedUseCase({ useCase, start, onOpenPrompt, onNewPrompt, onOpenRun, onOpenDataset }: {
+  useCase: string; start: "scorers" | "configurations"; onOpenPrompt: (name: string) => void; onNewPrompt: () => void;
+  onOpenRun?: (runId: string) => void; onOpenDataset: (name: string) => void;
+}) {
+  const [tab, setTab] = useState<"scorers" | "datasets" | "configurations">(start);
+  const { can } = useAccess();
+  const [prompt, setPrompt] = useState<PromptUseCase | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => { api.promptUseCases().then((r) => setPrompt(r.use_cases.find((u) => u.name === useCase) ?? null)).catch(setError); }, [useCase]);
   return <>
+    <ErrorNotice error={error} className="mb-3" compact />
+    {prompt && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-sunken px-3 py-2 mb-3 text-sm">
+      <span className="text-muted">Prompt</span>
+      {prompt.name_taken ? <span>The name {prompt.name} is already in use by another prompt. Choose a prompt of your organization in the configuration.</span>
+        : prompt.registered ? <><span className="font-medium">{prompt.name}</span><span className="text-xs text-muted">{prompt.versions} version{prompt.versions === 1 ? "" : "s"}</span></> : <span>none yet</span>}
+      <div className="flex-1" />
+      {prompt.registered && !prompt.name_taken && <button onClick={() => onOpenPrompt(prompt.prompt_name)} className={btn.secondary}>Open prompt</button>}
+      {!prompt.registered && can("prompt.create") && <button onClick={onNewPrompt} className={btn.primary}><Plus size={14} /> Create prompt</button>}
+    </div>}
     <Tabs tabs={[{ id: "scorers", label: "Scorers" }, { id: "datasets", label: "Datasets" }, { id: "configurations", label: "Configurations" }]} value={tab} onChange={setTab} />
     {tab === "scorers" ? <ScorersPanel useCase={useCase} /> : tab === "datasets" ? <DatasetsPanel useCase={useCase} onOpen={onOpenDataset} />
       : <ConfigurationsPanel useCase={useCase} onOpenRun={onOpenRun} />}
@@ -262,6 +292,7 @@ function DatasetsPanel({ useCase, onOpen }: { useCase: string; onOpen: (name: st
 function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun }: {
   u: UseCase; onClose: () => void; onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onNewPrompt: () => void; onOpenRun?: (runId: string) => void;
 }) {
+  const { can } = useAccess();
   const [data, setData] = useState<{ versions: any[]; eval_runs: any[] } | null>(null);
   const [version, setVersion] = useState<string>("");
   const [run, setRun] = useState<any>(null);
@@ -298,7 +329,7 @@ function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, o
             {version && <button onClick={() => { onClose(); openDialog({ promptName: u.prompt_name, version, versions: (data?.versions ?? []).map((x: any) => x.version) }); }} className={btn.primary}><FlaskConical size={14} /> Run evaluation</button>}
           </div>
         ) : (
-          <div className="rounded-lg bg-sunken px-3 py-2 text-sm">No prompt yet for this use case. <button onClick={() => { onClose(); onNewPrompt(); }} className="text-accent underline">Create one</button>.</div>
+          <div className="rounded-lg bg-sunken px-3 py-2 text-sm">No prompt yet for this use case.{can("prompt.create") && <> <button onClick={() => { onClose(); onNewPrompt(); }} className="text-accent underline">Create one</button>.</>}</div>
         )}
         {u.prompt.registered && (
           <Card className="p-4">

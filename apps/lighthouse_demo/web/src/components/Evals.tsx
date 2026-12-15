@@ -23,13 +23,13 @@ export default function Evals({ route, onRoute, onReview }: {
 
 // Use cases and Datasets are their own pages in the left panel (Track A); old #evals/usecases and
 // #evals/datasets links are redirected by App.
-export function UseCasesPage({ onOpenPrompt, onOpenDataset, onOpenRun, onOpenStudio }: {
-  onOpenPrompt: (name?: string) => void; onOpenDataset: (spec: string) => void; onOpenRun: (id: string) => void; onOpenStudio: () => void;
+export function UseCasesPage({ route, onRoute, onOpenPrompt, onOpenDataset, onOpenRun, onOpenStudio }: {
+  route: string[]; onRoute: (parts: string[]) => void; onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onOpenRun: (id: string) => void; onOpenStudio: () => void;
 }) {
   return (
     <Page title="Use cases" subtitle="What each use case is evaluated on: its inputs and outputs, hard gates, rubric and judges, and the golden set it is held to."
           actions={<button onClick={onOpenStudio} className={btn.secondary} title="Use case studio (coming soon)"><Sparkles size={14} /> Draft a use case with AI</button>}>
-      <UseCasesView onOpenPrompt={(n) => onOpenPrompt(n)} onOpenDataset={onOpenDataset} onNewPrompt={() => onOpenPrompt()} onOpenRun={onOpenRun} />
+      <UseCasesView route={route} onRoute={onRoute} onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onOpenRun={onOpenRun} />
     </Page>
   );
 }

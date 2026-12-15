@@ -39,7 +39,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-13 | Fixed top header: Lighthouse logo and caption top left, signed-in person (account menu) top right, off the left panel; Access & roles: roles as tables (roles, and what each role can do) | Lead | done #59 | – | 2026-12-14 | Asked by the Lead after the AC13 local check; UI only (roles API also returns each role's permissions) |
 | X-14 | Left panel: Admin shown only to people with an admin permission; Admin opens as an overlay menu (no expand/collapse); Doctor and Environments hidden from the panel; Developer guide moved to Operate below Observability | Lead | done #61 | – | 2026-12-14 | Asked by the Lead after X-13; UI only |
 | X-15 | One-command local setup after a pull (`scripts/setup_local.py`: `.env` with generated local secrets, compose stack up, Kong seeded, `lighthouse` database created, platform migrations to head, model catalog synced, sign-in organizations and group mappings written, UI rebuilt, then a readiness check); demo-pg creates the `lighthouse` database on first start; Postgres "table does not exist" shown as "Part of the platform is not set up yet" (was "Conversation storage is not available"); app logs a schema-behind-head warning at start; onboarding doc to revision 0011 | Lead | done #64 | – | 2026-12-15 | Asked by the Lead: developers who pulled `dev` could not sign in (their schema was behind head, 0009). No revision, ADR or coupling-map number needed |
-| X-16 | *Create prompt* for use cases made in the app: offered in the dialog and from the use case, variables checked against the use case's inputs, use case must belong to the active organization | Lead | claimed | `feat/x16-prompt-for-app-use-cases` | 2026-12-15 | Asked by the Lead; follow-up to US6, before US7 |
+| X-16 | *Create prompt* for use cases made in the app: offered in the dialog and from the use case, variables checked against the use case's inputs, use case must belong to the active organization | Lead | done #75 | `feat/x16-prompt-for-app-use-cases` | 2026-12-15 | Asked by the Lead; follow-up to US6, before US7 |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -275,6 +275,15 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-15 (Lead: X-16 prompts for use cases made in the app)
+
+- *Create prompt* offers every use case of the organization, also from the use case itself; the Playground and
+  *New version* know its inputs, gates and saved cases; *Run evaluation* leads to its configurations.
+- With access enforced: a prompt can only be created for a use case of the active organization, and a prompt
+  of another organization can no longer be run, checked or read by name in the Playground and evaluation options.
+- Checked on the local stack in the browser from a new use case to a run accepted as approval evidence
+  (2 cases, `claims-small`). Not run on Databricks.
 
 ### 2026-12-15 (Lead: US6 dataset upload, review and versions)
 

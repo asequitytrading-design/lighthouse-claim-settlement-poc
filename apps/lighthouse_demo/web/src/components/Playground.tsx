@@ -165,7 +165,7 @@ export default function Playground({ models, route, onRoute, onOpenRegistry }: {
                   <textarea value={vars[v] ?? ""} onChange={(e) => { setVars({ ...vars, [v]: e.target.value }); if (mode === "case") setMode("text"); }} rows={v.includes("narrative") || v.includes("message") ? 3 : 1}
                             className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent/60" /></label>
               ))}
-              <div className="text-xs text-muted">Pick a golden case to fill the variables, then edit them freely.</div>
+              <div className="text-xs text-muted">{cases.length ? "Pick a golden case to fill the variables, then edit them freely." : "No saved cases for this use case yet: fill in the values yourself."}</div>
             </div>
           ) : (general || mode === "text") && (
             <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder={general ? "Ask anything…" : "User message sent after the prompt…"}

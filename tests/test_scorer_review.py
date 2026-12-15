@@ -333,8 +333,8 @@ def test_a_creation_that_failed_half_way_can_be_repeated():
         index.create("dental_letters", "", ORG, lambda _: None, settings)
 
 
-@pytest.mark.parametrize("kept", ["scorers", "datasets"])
-def test_a_use_case_with_scorers_or_datasets_stays_in_its_organization(kept):
+@pytest.mark.parametrize("kept", ["scorers", "datasets", "prompts"])
+def test_a_use_case_with_its_own_work_stays_in_its_organization(kept):
     index, table = _index()
     index.assign("4", "group-benefits", lambda *_: None)
     setattr(table, kept, [{"id": "dental_pilot/one"}])

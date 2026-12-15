@@ -218,6 +218,7 @@ export const api = {
   archiveConfiguration: (useCase: string, id: string) => json<any>(`/api/usecases/${enc(useCase)}/configurations/${enc(id)}/archive`, { method: "POST" }),
   unassignExperiment: (id: string) => json<Experiment>(`/api/experiments/${enc(id)}/unassign`, { method: "POST" }),
   dataset: (name: string) => json<{ spec: string; label: string; version: string; records: { case_id: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> }[] }>(`/api/usecases/${enc(name)}/dataset`),
+  promptUseCases: () => json<{ use_cases: PromptUseCase[]; notice: Notice | null }>("/api/prompts/usecases"),
   createPrompt: (body: { use_case: string; template: string; change_note: string }) =>
     json<{ name: string; version: string }>("/api/prompts", { method: "POST", body: JSON.stringify(body) }),
   runPrompt: (body: { model: string; prompt_name: string; version?: string | null; case_id?: string | null; input?: string | null; variables?: Record<string, string> | null }) =>
@@ -310,12 +311,15 @@ export type DatasetVersion = { version: number | null; delta_version: number | n
 // what a record of a use case must fit; seed: it has a reviewed seed file to adopt as its golden set
 export type UseCaseShape = { name: string; label: string | null; input_variables: string[]; output_fields: string[]; seed: boolean };
 export type DatasetRecord = { dataset_record_id?: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> };
+// What a prompt of this use case must use and contain. name_taken: another organization has a prompt of this name.
+export type PromptUseCase = UseCaseShape & { adapter: string; prompt_name: string; registered: boolean; name_taken: boolean;
+  versions: number; gates: string[]; decision_field: string | null };
 export type SampleReview = { columns: string[]; roles: Record<string, string> | null;
   records: { record: DatasetRecord; errors: string[]; warnings: string[]; picked: boolean }[] };
 export type DatasetInfo = { name: string; short_name: string; use_case: string; source: "golden_set" | "unity_catalog" | "platform"; records?: number; version?: string; path?: string; updated?: string; owner?: string; golden?: boolean; adopted?: boolean; changed_by?: string };
 export type EvalOptions = {
   prompt_name: string; profile: string; default_model: string; judge_model: string; models: Model[]; datasets: DatasetInfo[];
-  spec: { name: string; available: boolean; reason?: string; dataset?: string; dataset_version?: string; cases?: number | null;
+  spec: { name: string; available: boolean; reason?: string; configurations?: string; dataset?: string; dataset_version?: string; cases?: number | null;
           hard_gates?: string[]; rubric?: string[]; judges?: string[]; pass_threshold?: number; scorer_version?: string;
           golden?: { available?: boolean; name: string | null; exists: boolean; adopted: boolean; version?: string | null; records?: number | null } };
 };

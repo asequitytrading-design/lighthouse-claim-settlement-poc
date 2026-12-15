@@ -12,6 +12,7 @@ for a single-user demo. A multi-user deployment passes a tracker per request ins
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -26,6 +27,7 @@ from .settings import AppSettings
 
 APP_ROLES = {"app"}
 LISTED_STATUSES = {"approved", "candidate"}
+PLAYGROUND_CASES = 200                    # saved records offered as test cases
 
 
 class BackgroundRecorder(UsageRecorder):
@@ -247,11 +249,19 @@ class AppServices:
         return result
 
     def _spec_for(self, prompt_name: str):
+        """The rules of the prompt's use case: its evaluation spec, or for a use case made in the app its
+        gates (scorers belong to its configurations). None: the prompt belongs to no use case."""
         from ..exceptions import ConfigurationError
+        from ..platform.use_cases import UseCaseNotFound
         from ..rubric import load_spec
+        name = prompt_name.rsplit(".", 1)[-1]
         try:
-            return load_spec(prompt_name.rsplit(".", 1)[-1])
+            return load_spec(name)
         except ConfigurationError:
+            pass
+        try:
+            return self.eval_configs.base(name, prompt_name)[0] if self.eval_configs is not None else None
+        except (UseCaseNotFound, ConfigurationError):
             return None
 
     def _gate_check(self, spec, case: dict | None, output: dict) -> dict:
@@ -287,11 +297,18 @@ class AppServices:
         spec = self._spec_for(prompt_name) if prompt_name else None
         if spec is not None and spec.adapter != "claim_settlement":
             from ..prompt_eval import case_id as record_case_id, load_records
-            records, _ = load_records(spec)
+            records = self._saved_cases(spec.name) if spec.source == "platform" else load_records(spec)[0]
             return [{"case_id": record_case_id(r, i), "inputs": r["inputs"], "expectations": r.get("expectations") or {},
                      "label": next((str(v)[:70] for v in r["inputs"].values() if isinstance(v, str)), "")}
                     for i, r in enumerate(records)]
         return self._claim_cases()
+
+    def _saved_cases(self, use_case: str) -> list[dict]:
+        """Records of the golden set of a use case made in the app, else of its first dataset."""
+        if not self.datasets_available():
+            return []
+        saved = sorted(self.datasets_service.list([use_case]), key=lambda d: not d.get("golden"))
+        return self.datasets_service.records(saved[0]["name"])[:PLAYGROUND_CASES] if saved else []
 
     def _claim_cases(self) -> list[dict]:
         """Synthetic claim cases (data/synthetic_claim_cases.jsonl) for the Playground."""
@@ -379,6 +396,8 @@ class AppServices:
                          "judges": spec.judge_kinds(), "pass_threshold": spec.scoring.pass_threshold}
         except ConfigurationError as exc:
             spec_info["reason"] = f"no evaluation spec config/evals/{short}.yaml ({exc})"
+            if self._app_use_case(short) is not None:        # evaluated with what its configuration fixes
+                spec_info["configurations"] = short
         models = self.models()
         default = self.profile.default_app_model
         if default in self.profile.models and default not in {m["key"] for m in models}:
@@ -429,12 +448,62 @@ class AppServices:
 
     def use_case_shapes(self) -> list[dict]:
         """Every use case with what a dataset record must fit: its input variables and output fields."""
-        shapes = [{"name": u["name"], "label": None, "input_variables": u["dataset"]["input_variables"],
-                   "output_fields": u.get("output_fields") or [], "seed": True}
-                  for u in self.use_cases() if not u.get("error")]
-        in_app = self.experiments.in_app() if self.experiments is not None else []
-        return shapes + [{"name": u["name"], "label": u["label"], "input_variables": u["variables"],
-                          "output_fields": u["output_fields"], "seed": False} for u in in_app]
+        return [self._spec_shape(u) for u in self.use_cases() if not u.get("error")] + self._app_shapes()
+
+    @staticmethod
+    def _spec_shape(u: dict) -> dict:
+        return {"name": u["name"], "label": None, "input_variables": u["dataset"]["input_variables"],
+                "output_fields": u.get("output_fields") or [], "seed": True}
+
+    def _app_shapes(self) -> list[dict]:
+        return [{"name": u["name"], "label": u["label"], "input_variables": u["variables"],
+                 "output_fields": u["output_fields"], "seed": False, "decision_field": u["decision_field"]}
+                for u in (self.experiments.in_app() if self.experiments is not None else [])]
+
+    def _app_use_case(self, name: str) -> dict | None:
+        return next((u for u in self._app_shapes() if u["name"] == name), None)
+
+    def prompt_use_cases(self, owns: Callable[[str, str], bool] | None = None) -> tuple[list[dict], dict | None]:
+        """(use cases a prompt can belong to, notice): what its text must use and contain, and whether
+        the use case has its prompt. ``owns(resource_type, name)``: only the organization's. The notice says
+        that the use cases made in the app could not be read."""
+        from ..builtin_gates import GateSettings, builtin_gates
+        from ..cli import qualify_prompt_name
+        from .errors import CATALOG
+        mine = owns or (lambda kind, name: True)
+        found = [{**self._spec_shape(u), "adapter": u["adapter"], "prompt_name": u["prompt_name"], "versions": u["prompt"]["versions"],
+                  "registered": u["prompt"]["registered"], "gates": [g["name"] for g in u["hard_gates"]], "decision_field": None}
+                 for u in self.use_cases() if not u.get("error") and mine("usecase", u["name"])]
+        try:
+            in_app, notice = [u for u in self._app_shapes() if mine("usecase", u["name"])], None
+        except Exception as exc:                 # the platform tables: the specs still list, and the page says so
+            err = CATALOG.classify(exc)
+            self.logger.warning("prompt_use_cases_incomplete", extra={"reference": err.reference, "error_type": type(exc).__name__})
+            in_app, notice = [], err.body()["detail"]
+        registered = {p["name"]: p for p in self.registry_service.list_prompts()} if in_app else {}
+        for u in in_app:
+            name = qualify_prompt_name(self.profile.prompt_name, u["name"])
+            gates = builtin_gates(GateSettings(tuple(u["output_fields"]), u["decision_field"]))
+            found.append({**u, "adapter": "chat_prompt", "prompt_name": name, "registered": name in registered,
+                          "versions": registered.get(name, {}).get("versions") or 0, "gates": [g.name for g in gates]})
+        for u in found:                          # a prompt of this name that another organization owns
+            u["name_taken"] = u["registered"] and not mine("prompt", u["prompt_name"])
+        return found, notice
+
+    def check_template(self, use_case: str, template: str) -> bool:
+        """False: no such use case. ValueError when the template needs a variable the use case does not
+        provide; a use case made in the app without declared inputs is not checked."""
+        spec = next((u for u in self.use_cases() if u["name"] == use_case and not u.get("error")), None)
+        if spec is not None and spec["adapter"] != "chat_prompt":
+            return True
+        shape = self._spec_shape(spec) if spec else self._app_use_case(use_case)
+        if shape is None:
+            return False
+        provided = shape["input_variables"]
+        unknown = sorted(set(re.findall(r"{{\s*(\w+)\s*}}", template)) - set(provided))
+        if unknown and (provided or shape["seed"]):
+            raise ValueError(f"variables {unknown} are not inputs of {use_case} ({', '.join(provided)})")
+        return True
 
     def dataset_use_case(self, name: str) -> dict | None:
         """The use case a saved dataset belongs to."""
