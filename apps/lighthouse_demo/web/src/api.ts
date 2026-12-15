@@ -167,13 +167,16 @@ export const api = {
   cancelEval: (id: string) => json<EvalJob>(`/api/evals/jobs/${id}/cancel`, { method: "POST" }),
   datasets: () => json<{ datasets: DatasetInfo[] }>("/api/datasets").then((r) => r.datasets),
   /** datasets plus a notice when the Unity Catalog part could not be read (seed files still listed). */
-  datasetsListing: () => json<{ datasets: DatasetInfo[]; notice: Notice | null }>("/api/datasets"),
+  datasetsListing: () => json<{ datasets: DatasetInfo[]; use_cases: UseCaseShape[]; notice: Notice | null }>("/api/datasets"),
+  /** A sample (or edited records) as records with what is wrong or worth a look; nothing is stored. */
+  previewDataset: (body: { use_case: string; text?: string; records?: DatasetRecord[]; roles?: Record<string, string>; dataset?: string }) =>
+    json<SampleReview>("/api/datasets/preview", { method: "POST", body: JSON.stringify(body) }),
   datasetRecords: (name: string) => json<{ label: string; version: string; records: { case_id: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> }[] }>(`/api/datasets/${enc(name)}`),
-  createDataset: (body: { use_case: string; name: string; records: string }) => json<{ name: string; records: number }>("/api/datasets", { method: "POST", body: JSON.stringify(body) }),
-  addRecords: (name: string, records: string, note?: string) => json<{ name: string; added: number; version?: number }>(`/api/datasets/${enc(name)}/records`, { method: "POST", body: JSON.stringify({ records, note }) }),
+  createDataset: (body: { use_case: string; name: string; records: DatasetRecord[]; note?: string }) => json<{ name: string; records: number }>("/api/datasets", { method: "POST", body: JSON.stringify(body) }),
+  addRecords: (name: string, records: DatasetRecord[], note?: string, base_version?: string) => json<{ name: string; added: number; version?: number }>(`/api/datasets/${enc(name)}/records`, { method: "POST", body: JSON.stringify({ records, note, base_version }) }),
   datasetVersions: (name: string) => json<{ versions: DatasetVersion[] }>(`/api/datasets/${enc(name)}/versions`).then((r) => r.versions),
   datasetDiff: (name: string, from: string, to: string) => json<any>(`/api/datasets/${enc(name)}/diff?from=${enc(from)}&to=${enc(to)}`),
-  datasetChange: (name: string, body: { note: string; add: any[]; update: any[]; delete: string[] }) =>
+  datasetChange: (name: string, body: { note: string; add: any[]; update: any[]; delete: string[]; base_version?: string }) =>
     json<{ version: number; added: number; updated: number; removed: number }>(`/api/datasets/${enc(name)}/changes`, { method: "POST", body: JSON.stringify(body) }),
   adoptGolden: (useCase: string) => json<{ name: string; version: number; records: number }>(`/api/usecases/${enc(useCase)}/golden/adopt`, { method: "POST" }),
   cliContext: () => json<Record<string, string | null>>("/api/cli/context"),
@@ -266,7 +269,12 @@ export type EvalJob = {
 };
 // ref: where the version's records are read from (v<n> own snapshot, d<n> Delta time travel; null: not readable)
 export type DatasetVersion = { version: number | null; delta_version: number | null; ref: string | null; snapshot?: boolean; note: string; by?: string; at?: string; added?: number; updated?: number; removed?: number; records?: number; digest?: string; source: "app" | "delta" };
-export type DatasetInfo = { name: string; short_name: string; use_case: string; source: "golden_set" | "unity_catalog"; records?: number; version?: string; path?: string; updated?: string; owner?: string; golden?: boolean; adopted?: boolean; changed_by?: string };
+// what a record of a use case must fit; seed: it has a reviewed seed file to adopt as its golden set
+export type UseCaseShape = { name: string; label: string | null; input_variables: string[]; output_fields: string[]; seed: boolean };
+export type DatasetRecord = { dataset_record_id?: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> };
+export type SampleReview = { columns: string[]; roles: Record<string, string> | null;
+  records: { record: DatasetRecord; errors: string[]; warnings: string[]; picked: boolean }[] };
+export type DatasetInfo = { name: string; short_name: string; use_case: string; source: "golden_set" | "unity_catalog" | "platform"; records?: number; version?: string; path?: string; updated?: string; owner?: string; golden?: boolean; adopted?: boolean; changed_by?: string };
 export type EvalOptions = {
   prompt_name: string; profile: string; default_model: string; judge_model: string; models: Model[]; datasets: DatasetInfo[];
   spec: { name: string; available: boolean; reason?: string; dataset?: string; dataset_version?: string; cases?: number | null;

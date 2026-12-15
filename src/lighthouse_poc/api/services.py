@@ -395,7 +395,14 @@ class AppServices:
     @property
     def datasets_service(self):
         if getattr(self, "_datasets_service", None) is None:
+            from ..platform.saved_datasets import MlflowCopy, build_saved_datasets, keeps_datasets
             from .datasets import DatasetService
+            if keeps_datasets(self.profile):     # our own tables; MLflow only gets a copy (US6)
+                self._datasets_service = build_saved_datasets(
+                    self.profile, self.logger, *self.platform_sql(),
+                    copy=MlflowCopy(lambda use_case: self.experiments.experiment_id_of(use_case), self.logger),
+                    org_of=self._org_of_use_case)
+                return self._datasets_service
             parts = (self.profile.prompt_name or "workspace.lighthouse.x").split(".")
             if len(parts) < 3:                   # datasets are named next to the UC prompts
                 from ..exceptions import DatasetStoreUnavailable
@@ -413,6 +420,26 @@ class AppServices:
                 snapshots=SqlSnapshotStore(f"{self._mkt()}.eval_dataset_snapshot", query, self._execute,
                                            self.logger, dialect))
         return self._datasets_service
+
+    def _org_of_use_case(self, use_case: str) -> str:
+        from ..access.model import DEFAULT_ORG_ID
+        from .org_scope import locate
+        store = getattr(getattr(self, "access_runtime", None), "store", None)
+        return locate(store, "usecase", use_case)[0] if store is not None else DEFAULT_ORG_ID
+
+    def use_case_shapes(self) -> list[dict]:
+        """Every use case with what a dataset record must fit: its input variables and output fields."""
+        shapes = [{"name": u["name"], "label": None, "input_variables": u["dataset"]["input_variables"],
+                   "output_fields": u.get("output_fields") or [], "seed": True}
+                  for u in self.use_cases() if not u.get("error")]
+        in_app = self.experiments.in_app() if self.experiments is not None else []
+        return shapes + [{"name": u["name"], "label": u["label"], "input_variables": u["variables"],
+                          "output_fields": u["output_fields"], "seed": False} for u in in_app]
+
+    def dataset_use_case(self, name: str) -> dict | None:
+        """The use case a saved dataset belongs to."""
+        shapes = {s["name"]: s for s in self.use_case_shapes()}
+        return shapes.get(self.datasets_service.use_case_of(name, list(shapes)) or "")
 
     def datasets_available(self) -> bool:
         """False where evaluation datasets have no store (local profiles on open-source MLflow)."""
@@ -434,13 +461,14 @@ class AppServices:
         return self.datasets_listing()["datasets"]
 
     def datasets_listing(self) -> dict:
-        """datasets() plus a user-facing ``notice`` when the Unity Catalog part could not be read:
-        the seed files are still listed, and the page says the rest is missing (never silently)."""
+        """datasets() plus the use cases a dataset can be made for, and a user-facing ``notice`` when the
+        saved ones could not be read: the seed files are still listed, and the page says the rest is missing."""
         from .errors import CATALOG
         cases = [u for u in self.use_cases() if not u.get("error")]
-        notice = None
+        notice, shapes = None, []
         try:
-            uc_sets = self.datasets_service.list([u["name"] for u in cases], strict=True)
+            shapes = self.use_case_shapes()
+            uc_sets = self.datasets_service.list([s["name"] for s in shapes], strict=True)
         except Exception as exc:
             err = CATALOG.classify(exc)
             self.logger.warning("datasets_listing_incomplete", extra={
@@ -451,13 +479,13 @@ class AppServices:
             else:
                 notice = {**err.body()["detail"], "title": f"{err.title}: saved datasets are not shown",
                           "message": "Only the golden-set seed files from the code are listed below; the "
-                                     "datasets saved in Unity Catalog could not be loaded. " + err.message}
+                                     "saved datasets could not be loaded. " + err.message}
             uc_sets = []
         adopted = {d["use_case"] for d in uc_sets if d.get("golden") and d.get("adopted")}
         seeds = [{"name": f"golden:{u['name']}", "short_name": f"{u['name']} seed file", "use_case": u["name"],
                   "source": "golden_set", "records": u["dataset"]["cases"], "version": u["dataset"]["version"],
                   "path": u["dataset"]["source"]} for u in cases if u["name"] not in adopted]
-        return {"datasets": seeds + uc_sets, "notice": notice}
+        return {"datasets": seeds + uc_sets, "use_cases": shapes, "notice": notice}
 
     def adopt_golden(self, use_case_name: str, user: str | None = None) -> dict:
         use_case = self._use_case(use_case_name)

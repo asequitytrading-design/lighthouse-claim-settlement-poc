@@ -356,6 +356,15 @@ def _eval_configs(ctx: Context):
     return build_eval_configs(ctx.profile, ctx.logger, *platform_sql(ctx.profile, ctx.logger))
 
 
+def _saved_datasets(ctx: Context):
+    """Datasets kept in the platform's own tables; None where the profile keeps them in Unity Catalog."""
+    from .platform.saved_datasets import build_saved_datasets, keeps_datasets
+    if not keeps_datasets(ctx.profile):
+        return None
+    from .platform.runtime import platform_sql
+    return build_saved_datasets(ctx.profile, ctx.logger, *platform_sql(ctx.profile, ctx.logger))
+
+
 _FIXED_BY_CONFIG = ("spec", "baseline", "judge_model", "dataset", "limit", "no_judges")
 
 
@@ -448,9 +457,11 @@ def cmd_eval(ctx: Context, args) -> int:
     from .tracking import activate_use_case_experiment
     activate_use_case_experiment(ctx.profile, ctx.logger, spec.name, args.experiment)
     from .experiment_assets import dataset_name_for
-    golden = (dataset_name_for(name, spec.name)
+    saved = _saved_datasets(ctx)
+    golden = saved.golden_name(spec.name) if saved is not None else (
+              dataset_name_for(name, spec.name)
               if str(ctx.profile.tracking_uri or "").startswith("databricks") and name.count(".") == 2 else None)
-    all_records, dataset_label = load_records(spec, args.dataset, golden=golden)
+    all_records, dataset_label = load_records(spec, args.dataset, golden=golden, saved=saved)
     records = all_records[: args.limit] if args.limit and args.limit > 0 else all_records
 
     def evaluate(prompt: ResolvedPrompt):

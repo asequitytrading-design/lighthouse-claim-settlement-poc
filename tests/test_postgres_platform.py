@@ -209,6 +209,38 @@ def test_dataset_snapshots_on_postgres(pg):
     assert len(loaded) == 1 and loaded[0]["inputs"]["claimant_message"] == "it's \\fine"
 
 
+def test_saved_datasets_on_postgres(pg):
+    """US6: versions, change check and the interrupted-save rule with the real tables."""
+    from lighthouse_poc.platform.dataset_versions import SqlSnapshotStore
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.queries import PlatformQueries
+    from lighthouse_poc.platform.saved_datasets import DatasetChanged, SavedDatasets
+    from sqlalchemy import text
+    engine, names, _ = pg
+    queries = PlatformQueries(f"{names.catalog}.{names.observability}", f"{names.catalog}.{names.marketplace}", PostgresDialect())
+
+    def execute(sql):
+        with engine.connect() as c:
+            c.execute(text(sql.replace(":", "\\:")))
+    read = lambda sql: _rows(engine, sql.replace(":", "\\:"))
+    snapshots = SqlSnapshotStore(names.table("eval_dataset_snapshot"), read, execute, LOG, PostgresDialect(), batch_size=2000)
+    store = SavedDatasets(read, execute, lambda: queries, snapshots, LOG)
+    case = lambda name, value: {"inputs": {"letter": value}, "expectations": {"expected_fields": {"ok": True}}, "tags": {"case_id": name}}
+    store.create("letters", "golden", [case(f"L{i}", f"it's: {i} \\ %s") for i in range(450)], ["letter"], "dev")
+    assert len(store.records("letters_golden")) == 450 and store.records("letters_golden")[0]["inputs"]["letter"].startswith("it's: ")
+    assert store.add("letters_golden", [case("NEW", "new")], ["letter"], base="v1")["version"] == 2
+    execute(f"DELETE FROM {names.table('eval_dataset_snapshot')} WHERE dataset_name = 'letters_golden' AND dataset_version = 2 AND record_key = 'L7'")
+    assert [v["version"] for v in store.versions("letters_golden")] == [1]           # v2 is not whole any more
+    assert store.add("letters_golden", [case("NEW", "new")], ["letter"])["version"] == 3
+    assert store.golden_status("letters")["version"] == "v3" and store.list(["other"]) == []
+    stale, reads = read(queries.dataset_saves("dataset_name", ["letters_golden"])), []
+    store._query = lambda sql: stale if not reads.append(1) and len(reads) <= 2 else read(sql)
+    execute(queries.insert_row("eval_dataset_change", {**{k: v for k, v in stale[0].items() if k != "saved"}, "dataset_version": 4,
+                                                       "change_id": __import__("hashlib").sha256(b"letters_golden|4").hexdigest()[:32]}))
+    with pytest.raises(DatasetChanged):                                             # the primary key decides who was first
+        store.add("letters_golden", [case("X", "x")], ["letter"])
+
+
 def test_seed_pack_import_on_postgres(pg):
     """The seed import's INSERTs (typed literals, generated columns left out) run on a real database,
     and a second import adds nothing."""

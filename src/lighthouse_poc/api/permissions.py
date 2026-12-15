@@ -108,6 +108,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     # datasets and use cases
     ("GET", "/api/datasets"): _r("dataset.view"),
     ("POST", "/api/datasets"): _r("dataset.create"),
+    ("POST", "/api/datasets/preview"): _r("dataset.create"),       # use case and dataset of the body: checked in the route
     ("GET", "/api/datasets/{name}"): _r("dataset.view", "dataset"),
     ("POST", "/api/datasets/{name}/records"): _r("dataset.record.edit", "dataset"),
     ("POST", "/api/datasets/{name}/changes"): _r("dataset.record.edit", "dataset"),
