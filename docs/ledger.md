@@ -60,7 +60,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | US3 | `ScorerStore` port (local folder, S3, Unity Catalog volume); `scorer`, `scorer_version` tables | Lead | done #69 | `feat/us3-scorer-store` | 2026-12-15 | Revision 0013, coupling map 1.10.0; after US1 |
 | US4 | Scorer format v1 + compiler, built-in gate library, MLflow registration, scorer review, Scorers tab | Lead | done #70 | `feat/us4-scorer-format` | 2026-12-15 | Revision 0014; after US2, US3 |
 | US5 | Evaluation configurations: pinned dataset and scorer versions, prompts, models; `lighthouse eval --config`; UI | Lead | done #71 | `feat/us5-eval-configurations` | 2026-12-15 | Revision 0015; after US4 |
-| US6 | Dataset upload (JSONL, CSV), review and pick, v1 then next versions | Lead | open | – | 2026-12-15 | After US2 |
+| US6 | Dataset upload (JSONL, CSV), review and pick, v1 then next versions | Lead | done #72 | `feat/us6-golden-datasets` | 2026-12-15 | No revision; coupling map 1.12.0; after US2 |
 | US7 | Studio agent core: prompts, tracked calls, schema check and repair, starter rubric and judge, guided scorer drafting, own golden set | Lead | open | – | 2026-12-15 | `claims-medium` locally; after US4 |
 | US8 | Studio golden-data drafting from an uploaded sample, edge cases, review and pick | Lead | open | – | 2026-12-15 | After US6, US7 |
 | US9 | Studio UI: chat with live draft preview; accept, edit, reject; demo scripts | Lead | open | – | 2026-12-15 | After US7, US8 |
@@ -71,7 +71,7 @@ Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add
 
 ## Resume here (last updated 2026-12-15)
 
-**Use case studio (US0-US12, `docs/spec-use-case-studio.md`):** planned 2026-12-15; US1 (MLflow spike), US2 (use case = experiment) US3 (scorer files and versions), US4 (scorer format, check, review, Scorers tab) and US5 (evaluation configurations) done; next US6, local only. Local `lighthouse` database at 0015.
+**Use case studio (US0-US12, `docs/spec-use-case-studio.md`):** planned 2026-12-15; US1 (MLflow spike), US2 (use case = experiment) US3 (scorer files and versions), US4 (scorer format, check, review, Scorers tab) US5 (evaluation configurations) and US6 (dataset upload, review and versions) done; next US7, local only. Local `lighthouse` database at 0015.
 
 **Access control (R4 → AC0-AC13):** AC1-AC11 and AC13 (developers approve, self-approval per organization) on `dev` and on `main` (#62, `a409b83`, 2026-12-15), local only; Next: AC12, one
 test of the whole package as a Databricks App, only with the Lead's OK. Start locally with
@@ -274,6 +274,17 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-15 (Lead: US6 dataset upload, review and versions)
+
+- Upload a CSV or JSONL sample, say what each column is, pick the records, save v1; later changes are new
+  versions. Local profiles now keep datasets in our own tables (`platform.dataset_store: platform`), so a use
+  case made in the app can be evaluated locally. No migration.
+- Two people changing one version: the second is refused and asked to reload.
+- Use cases with datasets stay in their organization.
+- Checked on the local stack in the browser: use case, scorer, CSV upload, v1, v2, compare, a configuration run
+  (3 cases, `claims-small` through Kong); golden set adopted and used by `lighthouse eval`. Not run on Databricks.
+- Follow-up to plan: *Create prompt* for use cases made in the app.
 
 ### 2026-12-15 (Lead: US5 evaluation configurations)
 

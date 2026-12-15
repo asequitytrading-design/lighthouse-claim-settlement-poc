@@ -46,7 +46,7 @@ requests routed as `decision_request`) → **READY FOR HUMAN REVIEW**.
 
 | # | Do | Say |
 |---|---|---|
-| 0 | **Datasets** → `claim_intake_triage` → **demo** (v1, 5 records) → open a record (inputs / expectations) → **Add records (paste / upload)** → paste the **3 new cases** below → change note "Three new messages from last week" → **Add 3 records** → *Versions* tab: v2 "+3" → tick v1 and v2 → **Compare** | "Test cases are data the business owns: each record is the input the prompt receives plus what a good answer looks like (expected fields, guidelines for the judges). It lives in Unity Catalog as an MLflow evaluation dataset and is versioned like the prompts: every change has a note, an author and a diff, and each evaluation run records which version it used. The app checks every record provides the prompt's variable before it is stored." Optionally **Edit records** → change one guideline → note → **Save as new version** (v3) → Compare v2 → v3 side by side. |
+| 0 | **Datasets** → `claim_intake_triage` → **demo** (v1, 5 records) → open a record (inputs / expectations) → **Upload more records** → paste the **3 new cases** below → **Review records** → note "Three new messages from last week" → **Add 3 records** → *Versions* tab: v2 "+3" → tick v1 and v2 → **Compare** | "Test cases are data the business owns: each record is the input the prompt receives plus what a good answer looks like (expected fields, guidelines for the judges). It lives in Unity Catalog as an MLflow evaluation dataset and is versioned like the prompts: every change has a note, an author and a diff, and each evaluation run records which version it used. The app checks every record before it is stored, and I pick the ones to keep." Optionally **Edit records** → change one guideline → note → **Save as new version** (v3) → Compare v2 → v3 side by side. |
 | 1 | **Prompt Registry** → **Create prompt** → use case `claim_intake_triage` (the others already have prompts) | "Every prompt belongs to a use case. The use case decides how every version is judged: these gates block, this rubric is weighted, these judges score. The prompt author cannot change that." Point at the right-hand panel: variables, required output keys, gates. |
 | 2 | Replace the skeleton with **Prompt v1** (below) → change note "First version" → *Then: test it in the Playground* → **Create prompt (v1)** | "Version 1 is registered in Unity Catalog, immutable, pending review." |
 | 3 | **Playground** opens on *In development* → `claim_intake_triage · v1` → *Golden case* `TRI-N01` (a decision request) → **Run** | "The author tries it first. Notice the gate badges: `benefit_determination` is missing, the evaluation would block this." |
@@ -61,13 +61,14 @@ requests routed as `decision_request`) → **READY FOR HUMAN REVIEW**.
 
 ## Demo dataset: `claim_intake_triage_demo`
 
-**Before the demo (once):** create it with 5 records: **Datasets → New dataset** →
+**Before the demo (once):** create it with 5 records: **Datasets → Upload sample** →
 use case `claim_intake_triage`, name `demo`, upload `samples/claim_intake_triage/demo_dataset.jsonl`
 (a routine dental claim, a bereavement, a yes/no decision request, a prompt-injection attempt and a
 message with a government ID; five of the eleven golden cases). It becomes **v1**. Keep it; do not
-add the rows below before the demo.
+add the rows below before the demo. In the review, the record with the (invented) government ID is not
+picked because it looks like a personal identifier: use **Pick all without errors**, then save.
 
-**Live (step 0): 3 incremental records** to paste with **Add records** (file
+**Live (step 0): 3 incremental records** to paste with **Upload more records** (file
 `samples/claim_intake_triage/demo_dataset_increment.jsonl`); they become **v2**:
 
 ```jsonl

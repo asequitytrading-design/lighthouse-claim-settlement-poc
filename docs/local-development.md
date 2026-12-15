@@ -85,8 +85,8 @@ LIGHTHOUSE_TEST_PG_URL=postgresql+psycopg://lighthouse:lighthouse-local-only@127
   pytest tests/test_postgres_platform.py
 ```
 
-The database name must equal `platform.catalog` (`lighthouse`). Knowledge search, Genie and the
-dataset pages of the demo app stay Databricks features for now (see the portability map).
+The database name must equal `platform.catalog` (`lighthouse`). Knowledge search and Genie stay
+Databricks features for now (see the portability map).
 
 ## MLflow artifact storage
 

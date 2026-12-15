@@ -186,5 +186,9 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Runs from a configuration | Evaluation runs that followed a saved configuration (US5) | % of runs per use case | `eval_run.config_id` not NULL | baseline after two weeks of use | Product owner |
 | Configurations stopped as outdated | Runs refused because something pinned had changed | count per month | notices `eval_config_outdated` in the server log | reported, no target | Org admins |
 | Use cases created in the app | Use cases with their own experiment made from *Create use case* | count per org per month | `use_case` rows (`managed`, `gate_settings` not NULL) | baseline after US5 | Product owner |
+| Dataset versions saved | Versions saved from the app per use case (US6) | count per month | `eval_dataset_change`; `eval_dataset_saved` log lines | baseline after two weeks of use | Product owner |
+| Uploaded records kept | Records picked of those uploaded, from the default note "x of y uploaded records picked" | % per upload | `eval_dataset_change.change_note` (v1 and uploads without an own note) | reported, no target | Product owner |
+| Dataset copies missing in MLflow | Saves whose MLflow copy was skipped | % of saves | `eval_dataset_saved` log lines, `status` not `written` | 0 % where the use case has an experiment | Platform owner |
+| Interrupted dataset saves | Versions whose records are not all stored | count | `eval_dataset_change.record_count` against `eval_dataset_snapshot` rows | 0 | Platform owner |
 
 For each module, feature or bug fix, record KPI change, baseline, target and measurement source in its PR/commit notes. Avoid logging raw narratives, diagnoses, death details, personal identifiers or secrets.

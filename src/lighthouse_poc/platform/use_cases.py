@@ -44,7 +44,7 @@ class UseCaseNameTaken(LighthouseError):
 
 
 class UseCaseHasScorers(LighthouseError):
-    """Scorers belong to the organization that wrote them: the use case stays with them."""
+    """Scorers and datasets belong to the organization that made them: the use case stays with them."""
 
 
 @dataclass(frozen=True)
@@ -172,11 +172,18 @@ class UseCaseExperiments:
         if use_case_id not in self._specs() and self._row(use_case_id) is None:
             raise UseCaseNotFound(use_case_id)
 
+    def in_app(self) -> list[dict]:
+        """Use cases made or assigned in the app, with their settings."""
+        specs = self._specs()
+        return [{"name": r["use_case_id"], "label": r.get("label"), **self._settings_of(r)}
+                for r in self._query(self._queries().linked_use_cases()) if r.get("managed") and r["use_case_id"] not in specs]
+
     def use_case_row(self, use_case_id: str) -> dict | None:
         """Settings of a use case kept in the table; None for one of config/evals (its spec holds them)."""
-        if use_case_id in self._specs():
-            return None
-        row = self._row(use_case_id) or {}
+        return None if use_case_id in self._specs() else self._settings_of(self._row(use_case_id) or {})
+
+    @staticmethod
+    def _settings_of(row: dict) -> dict:
         load = lambda column, empty: json.loads(row[column]) if row.get(column) else empty
         return {"variables": load("variables", []), "output_fields": load("output_fields", []),
                 "decision_field": load("gate_settings", {}).get("decision_field")}
@@ -238,7 +245,8 @@ class UseCaseExperiments:
         return self._save(found, managed=False, org_id=DEFAULT_ORG_ID)
 
     def _refuse_with_scorers(self, use_case_id: str) -> None:
-        if self._query(self._queries().scorers_of_use_case(use_case_id)):
+        queries = self._queries()
+        if self._query(queries.scorers_of_use_case(use_case_id)) or self._query(queries.datasets_of_use_case(use_case_id)):
             raise UseCaseHasScorers(use_case_id)
 
     def _external(self, experiment_id: str) -> UseCaseExperiment:

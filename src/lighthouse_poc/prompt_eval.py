@@ -35,13 +35,22 @@ from .scorers import ERROR_KEY
 
 # ---------------------------------------------------------------- dataset
 def load_records(spec: EvalSpec, override: str | None = None,
-                 golden: str | None = None) -> tuple[list[dict], str]:
+                 golden: str | None = None, saved=None) -> tuple[list[dict], str]:
     """Records and a dataset label. ``override``: a JSONL path or ``mlflow:<dataset name>``.
 
     ``golden``: the use case's golden set in Unity Catalog (``<catalog>.<schema>.<use case>_golden``,
     owned and edited in the app, ADR-020). Without an override it is the default; the spec's seed
     file is used only while that dataset does not exist yet (the first run creates it).
+
+    ``saved``: datasets kept in the platform's own tables (``platform/saved_datasets.py``); asked before
+    MLflow, which then only has a copy.
     """
+    if saved is not None and (golden or (override or "").startswith("mlflow:")):
+        name = override[len("mlflow:"):] if override else golden
+        found = saved.current(name) if override else saved.current(name, spec.name)
+        if found is not None:
+            return found[0], f"mlflow:{name}#{found[1]}"
+        golden = None
     if not override and golden:
         try:
             _mlflow_dataset(golden)

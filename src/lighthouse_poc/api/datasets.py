@@ -27,47 +27,15 @@ import re
 import time
 from typing import Any, Callable
 
+from ..dataset_import import check_inputs, parse_records  # noqa: F401  (parse_records: used by the routes)
 from ..exceptions import ConfigurationError
 from ..platform.dataset_versions import (DatasetVersionStore, DeltaTimeTravel, NoSnapshots, VersionRef,
                                          diff_records)
 from ..platform.dialect import DatabricksDialect, SqlDialect
+from ..platform.saved_datasets import DatasetChanged
 
 _SUFFIX = re.compile(r"^[a-z0-9][a-z0-9_]{0,40}$")
 RECORD_TTL = 600.0
-MAX_RECORDS = 500
-
-
-def parse_records(text: str) -> list[dict]:
-    """JSONL (one record per line) or a JSON array -> records; clear errors with line numbers."""
-    text = (text or "").strip()
-    if not text:
-        raise ConfigurationError("No records: paste JSONL (one JSON object per line) or a JSON array")
-    if text.startswith("["):
-        try:
-            raw = json.loads(text)
-        except ValueError as exc:
-            raise ConfigurationError(f"Not valid JSON: {exc}") from exc
-        items = list(enumerate(raw, start=1))
-    else:
-        items = []
-        for number, line in enumerate(text.splitlines(), start=1):
-            if not line.strip():
-                continue
-            try:
-                items.append((number, json.loads(line)))
-            except ValueError as exc:
-                raise ConfigurationError(f"Line {number} is not valid JSON: {exc.msg}") from exc
-    if len(items) > MAX_RECORDS:
-        raise ConfigurationError(f"At most {MAX_RECORDS} records per upload")
-    records = []
-    for number, item in items:
-        if not isinstance(item, dict) or not isinstance(item.get("inputs"), dict):
-            raise ConfigurationError(f"Record {number}: needs an \"inputs\" object")
-        if "expectations" in item and not isinstance(item["expectations"], dict):
-            raise ConfigurationError(f"Record {number}: \"expectations\" must be an object")
-        records.append({"inputs": item["inputs"], "expectations": item.get("expectations") or {},
-                        "tags": {str(k): str(v) for k, v in (item.get("tags") or {}).items()}})
-    return records
 
 
 def compatibility(variables: list[str], records: list[dict], output_fields: list[str] | None = None) -> dict:
@@ -96,15 +64,6 @@ def compatibility(variables: list[str], records: list[dict], output_fields: list
                             "(the expected_fields rubric will count them as misses)")
     return {"ok": not errors, "errors": errors, "warnings": warnings, "prompt_variables": variables,
             "dataset_inputs": inputs, "cases": len(records)}
-
-
-def check_inputs(records: list[dict], variables: list[str]) -> None:
-    """Every record must provide the variables the use case's prompts use."""
-    for number, record in enumerate(records, start=1):
-        missing = [v for v in variables if v not in record["inputs"]]
-        if missing:
-            raise ConfigurationError(f"Record {number} ({record['tags'].get('case_id', 'no case_id')}): "
-                                     f"missing inputs {missing}; the use case's prompts need {variables}")
 
 
 class DatasetService:
@@ -139,6 +98,11 @@ class DatasetService:
         if not _SUFFIX.match(suffix or ""):
             raise ConfigurationError("Dataset name: lowercase letters, digits and _ (e.g. demo or march_review)")
         return f"{self.catalog}.{self.schema}.{use_case}_{suffix}"
+
+    @staticmethod
+    def use_case_of(name: str, use_cases: list[str]) -> str | None:
+        """By the naming rule; "intake_triage_x" belongs to intake_triage, not to intake."""
+        return max((u for u in use_cases if name.rsplit(".", 1)[-1].startswith(f"{u}_")), key=len, default=None)
 
     def list(self, use_cases: list[str], strict: bool = False) -> list[dict]:
         """UC evaluation datasets of these use cases (by the naming rule). ``strict`` re-raises a
@@ -240,7 +204,7 @@ class DatasetService:
         return records
 
     def create(self, use_case: str, suffix: str, records: list[dict], variables: list[str],
-               user: str | None = None) -> dict:
+               user: str | None = None, note: str | None = None) -> dict:
         name = self.full_name(use_case, suffix)
         check_inputs(records, variables)
         if self.exists(name, use_case):
@@ -250,20 +214,20 @@ class DatasetService:
         dataset = self.api.create_dataset(name=name, experiment_id=self._experiment_id())
         dataset.merge_records([_payload(r) for r in records])
         self._records.pop(name, None)
-        self._log_change(name, use_case, "Created", len(records), 0, 0, user)
+        self._log_change(name, use_case, (note or "").strip() or "Created", len(records), 0, 0, user)
         self.logger.info("eval_dataset_created_from_app", extra={
             "dataset": name, "records": len(records), "use_case_id": use_case, "requested_by": user,
             "kpi_name": "eval_datasets_created_from_app", "kpi_value": 1})
         return {"name": name, "records": len(records), "use_case": use_case}
 
     def add(self, name: str, records: list[dict], variables: list[str], user: str | None = None,
-            note: str | None = None) -> dict:
-        result = self.edit(name, records, [], [], note or f"Added {len(records)} records", variables, user)
+            note: str | None = None, base: str | None = None) -> dict:
+        result = self.edit(name, records, [], [], note or f"Added {len(records)} records", variables, user, base)
         return {"name": name, "added": len(records), "version": result["version"]}
 
     # ------------------------------------------------------------ edits and versions
     def edit(self, name: str, add: list[dict], update: list[dict], delete: list[str], note: str,
-             variables: list[str], user: str | None = None) -> dict:
+             variables: list[str], user: str | None = None, base: str | None = None) -> dict:
         """One saved change: delete records, replace updated ones (delete + insert, so removed
         expectation keys really go), add new ones; then log the version with its note."""
         note = (note or "").strip()
@@ -276,6 +240,9 @@ class DatasetService:
         if missing_ids:
             raise ConfigurationError("Updated records need their dataset_record_id")
         self._require_change_log()
+        latest = max((int(r["dataset_version"]) for r in self.change_log(name)), default=0) if base else 0
+        if base and latest and base != f"v{latest}":
+            raise DatasetChanged(f"{name} is at v{latest}, not {base}")
         dataset = self.api.get_dataset(name=name)
         removed = list(dict.fromkeys(list(delete) + [u["dataset_record_id"] for u in update]))
         if removed:

@@ -333,10 +333,11 @@ def test_a_creation_that_failed_half_way_can_be_repeated():
         index.create("dental_letters", "", ORG, lambda _: None, settings)
 
 
-def test_a_use_case_with_scorers_stays_in_its_organization():
+@pytest.mark.parametrize("kept", ["scorers", "datasets"])
+def test_a_use_case_with_scorers_or_datasets_stays_in_its_organization(kept):
     index, table = _index()
     index.assign("4", "group-benefits", lambda *_: None)
-    table.scorers = [{"scorer_id": "group-benefits/dental_pilot/polite"}]
+    setattr(table, kept, [{"id": "dental_pilot/one"}])
     for move in (lambda: index.assign("4", ORG, lambda *_: None), lambda: index.unassign("4", lambda *_: None)):
         with pytest.raises(UseCaseHasScorers):
             move()

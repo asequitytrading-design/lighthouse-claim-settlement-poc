@@ -177,7 +177,7 @@ function RunEvalDialog({ preset, onClose }: { preset: DialogPreset; onClose: () 
           <label className="block"><div className="text-xs text-muted mb-1">Dataset</div>
             <select value={dataset} onChange={(e) => setDataset(e.target.value)} className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm">
               <option value="">{spec?.golden?.adopted ? `Golden set (owned, ${spec.golden.version}, ${spec.golden.records ?? "?"} cases)` : `Golden set seed file: ${spec?.dataset} · ${spec?.cases ?? "?"} cases (not adopted yet)`}</option>
-              {options.datasets.map((d) => <option key={d.name} value={d.name}>{d.short_name} (Unity Catalog dataset)</option>)}
+              {options.datasets.map((d) => <option key={d.name} value={d.name}>{d.short_name} ({d.version ?? "no version"}, {d.records ?? "?"} cases)</option>)}
             </select></label>
           {dataset && <div className="text-xs text-warn -mt-2">Not the golden set: the run records this dataset and its version, and reviewers see it. Approvals normally rest on the golden set.</div>}
           {check && (check.loading

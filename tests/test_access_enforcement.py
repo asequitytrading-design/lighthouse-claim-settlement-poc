@@ -71,7 +71,8 @@ def _app(mode="enforce", web_dist=None, experiments=None, scorer_review=None):
                            SqliteSessionStore(":memory:"), LOG, query=lambda sql: [], registry_service=registry)
     services.access_runtime = runtime
     services._experiments, services._scorer_review = experiments, scorer_review
-    services.use_cases = lambda: [{"name": uc, "adapter": "chat_prompt", "dataset": {"input_variables": ["case"]}}
+    services.use_cases = lambda: [{"name": uc, "adapter": "chat_prompt", "dataset": {
+                                      "input_variables": ["case"], "cases": 1, "version": "1", "source": "seed.jsonl"}}
                                   for uc in ("intake_triage", "dental_triage", "claim_settlement_review")]
     app = create_app(services)
     app.state.services = services

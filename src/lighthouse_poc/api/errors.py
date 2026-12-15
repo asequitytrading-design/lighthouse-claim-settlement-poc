@@ -212,6 +212,17 @@ RULES: tuple[ErrorRule, ...] = (
         f"please ask {ADMIN} about the planned dataset store for this environment.",
         types=("DatasetStoreUnavailable",)),
     ErrorRule(
+        "dataset_changed", 409, "This dataset was changed in the meantime",
+        "Someone saved another version since you opened it. Your change was not saved, so nothing of theirs is lost.",
+        "Please reload the dataset and make your change again.",
+        types=("DatasetChanged",)),
+    ErrorRule(
+        "dataset_not_saved", 503, "The dataset could not be saved or read",
+        "The records did not reach the storage, or could not be read back. Earlier versions are unchanged.",
+        f"Please try again in a moment. If it continues, please let {ADMIN} know and mention the reference below.",
+        retryable=True,
+        types=("DatasetNotSaved",)),
+    ErrorRule(
         "scorer_store_unavailable", 503, "Scorer storage is not available",
         "The storage that keeps scorer files is not set up here or did not answer. Nothing was saved, and "
         "existing scorers are unchanged.",
@@ -270,7 +281,7 @@ RULES: tuple[ErrorRule, ...] = (
         types=("EvalConfigNotFound",)),
     ErrorRule(
         "use_case_has_scorers", 409, "This use case cannot be moved",
-        "It has scorers, which belong to the organization that wrote them and would be left behind. "
+        "It has scorers or datasets, which belong to the organization that made them and would be left behind. "
         "Nothing was changed.",
         "Please keep the use case in its organization, or create it again in the other one.",
         types=("UseCaseHasScorers",)),

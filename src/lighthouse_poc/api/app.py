@@ -31,7 +31,7 @@ Routes (all JSON under /api; chat streams Server-Sent Events):
   GET  /api/evals/check?prompt_name=&version=&dataset=   does the dataset fit the prompt version (errors, warnings)
   POST /api/evals/jobs | GET /api/evals/jobs[/{id}] | POST /api/evals/jobs/{id}/cancel
                                         run `lighthouse eval` for a version in a child process
-  GET  /api/datasets[/{name}] | POST /api/datasets | POST /api/datasets/{name}/records
+  GET  /api/datasets[/{name}] | POST /api/datasets[/preview] | POST /api/datasets/{name}/records
   POST /api/datasets/{name}/changes     add / update / delete records with a note -> a new dataset version
   GET  /api/datasets/{name}/versions | /api/datasets/{name}/diff?from=&to=   versions and compare
                                         golden sets + Unity Catalog evaluation datasets (create, extend)
@@ -126,24 +126,6 @@ class NewPromptRequest(BaseModel):
     use_case: str = Field(min_length=1, max_length=100)
     template: str = Field(min_length=1, max_length=50000)
     change_note: str = Field(min_length=1, max_length=1000)
-
-
-class DatasetRequest(BaseModel):
-    use_case: str = Field(min_length=1, max_length=100)
-    name: str = Field(min_length=1, max_length=41)       # suffix: <use_case>_<name>
-    records: str = Field(min_length=1, max_length=2_000_000)
-
-
-class RecordsRequest(BaseModel):
-    records: str = Field(min_length=1, max_length=2_000_000)
-    note: str | None = Field(default=None, max_length=1000)
-
-
-class DatasetChangeRequest(BaseModel):
-    note: str = Field(min_length=1, max_length=1000)
-    add: list[dict] = Field(default_factory=list, max_length=500)
-    update: list[dict] = Field(default_factory=list, max_length=500)
-    delete: list[str] = Field(default_factory=list, max_length=500)
 
 
 class RegisterRequest(BaseModel):
@@ -655,10 +637,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         if not body.dataset:     # default: the owned golden set (pinned by digest on the run)
             body.dataset = services.default_dataset(body.prompt_name.rsplit(".", 1)[-1])
         if body.dataset:
-            catalog_schema = ".".join(body.prompt_name.split(".")[:2])
-            use_case = body.prompt_name.rsplit(".", 1)[-1]
-            if not body.dataset.startswith(f"{catalog_schema}.{use_case}_"):
-                raise HTTPException(400, f"dataset must be one of {use_case}'s datasets ({catalog_schema}.{use_case}_<name>)")
+            use_case = short(body.prompt_name)
+            found = _registry_call(lambda: services.dataset_use_case(body.dataset))
+            if found is None or found["name"] != use_case:
+                raise HTTPException(400, f"dataset must be one of {use_case}'s datasets")
         check = _registry_call(lambda: services.eval_check(body.prompt_name, body.version, body.dataset))
         if not check["ok"]:
             raise HTTPException(400, "The dataset does not fit this prompt version: " + "; ".join(check["errors"]))
@@ -698,84 +680,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             raise HTTPException(404, "job not found")
         return services.eval_jobs.cancel(job_id).as_dict(with_log=True)
 
-    @app.get("/api/datasets")
-    def datasets_list(request: Request):
-        listing = _registry_call(services.datasets_listing)
-        scope = scope_of(request)
-        if scope and isinstance(listing, dict):
-            listing = {**listing, "datasets": [
-                d for d in listing.get("datasets") or []
-                if (scope.owns("usecase", d.get("use_case")) if d.get("source") == "golden_set"
-                    else scope.owns("dataset", d.get("name")))]}
-        return listing
-
-    @app.get("/api/datasets/{name}")
-    def dataset_records(name: str):
-        return _registry_call(lambda: services.dataset_records(name))
-
-    @app.post("/api/datasets")
-    def dataset_create(body: DatasetRequest, request: Request):
-        from .datasets import parse_records
-        who = _user(request)
-
-        def create():
-            use_case = services._use_case(body.use_case)
-            return services.datasets_service.create(body.use_case, body.name, parse_records(body.records),
-                                                    use_case["dataset"]["input_variables"], who() if who else None)
-        created = _registry_call(create)
-        claim(request, "dataset", (created or {}).get("name") if isinstance(created, dict) else None)
-        return created
-
-    @app.post("/api/datasets/{name}/records")
-    def dataset_add(name: str, body: RecordsRequest, request: Request):
-        from .datasets import parse_records
-        who = _user(request)
-
-        def add():
-            use_case = next((u for u in services.use_cases() if name.rsplit(".", 1)[-1].startswith(f"{u['name']}_")), None)
-            if use_case is None:
-                raise ValueError("records can only be added to a use case's Unity Catalog dataset")
-            return services.datasets_service.add(name, parse_records(body.records),
-                                                 use_case["dataset"]["input_variables"], who() if who else None, body.note)
-        return _registry_call(add)
-
-    def _dataset_use_case(name: str) -> dict:
-        found = next((u for u in services.use_cases() if not u.get("error") and name.rsplit(".", 1)[-1].startswith(f"{u['name']}_")), None)
-        if found is None:
-            raise ValueError("only a use case's Unity Catalog datasets can be edited")
-        if name.rsplit(".", 1)[-1] == f"{found['name']}_golden" and not services.datasets_service.golden_status(found["name"])["adopted"]:
-            raise ValueError("adopt the golden set first (it becomes v1 and owned in the app), then edit it")
-        return found
-
-    @app.post("/api/datasets/{name}/changes")
-    def dataset_change(name: str, body: DatasetChangeRequest, request: Request):
-        from .datasets import parse_records
-        who = _user(request)
-
-        def change():
-            use_case = _dataset_use_case(name)
-            add = parse_records(json.dumps(body.add)) if body.add else []
-            update = []
-            for item in body.update:
-                [parsed] = parse_records(json.dumps([item]))
-                update.append({**parsed, "dataset_record_id": item.get("dataset_record_id")})
-            return services.datasets_service.edit(name, add, update, body.delete, body.note,
-                                                  use_case["dataset"]["input_variables"], who() if who else None)
-        return _registry_call(change)
-
-    @app.get("/api/datasets/{name}/versions")
-    def dataset_versions(name: str):
-        return {"versions": _registry_call(lambda: services.datasets_service.versions(name))}
-
-    @app.get("/api/datasets/{name}/diff")
-    def dataset_diff(name: str, from_version: str = Query(alias="from"), to_version: str = Query(alias="to")):
-        """from/to: version refs from /versions (v<n> own snapshot, d<n> or a bare integer = Delta version)."""
-        return _registry_call(lambda: services.datasets_service.diff(name, from_version, to_version))
-
-    @app.post("/api/usecases/{name}/golden/adopt")
-    def golden_adopt(name: str, request: Request):
-        who = _user(request)
-        return _registry_call(lambda: services.adopt_golden(name, who() if who else None))
+    from .dataset_routes import install_datasets
+    install_datasets(app, services, _registry_call, _user)   # versioned evaluation datasets (US6)
 
     @app.get("/api/cli/context")
     def cli_context():

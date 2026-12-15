@@ -176,8 +176,26 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
   change the selection are refused.
 - **Closed on the way:** with access enforced, evaluation jobs, run details and traces of another
   organization's prompts could be opened by ID or seen in the jobs list. They are now "not found".
-- **Until US6:** local profiles have only the seed file as a dataset, so a use case made in the app cannot be
-  evaluated there yet.
+
+### Built in US6 (2026-12-15)
+
+- **Upload sample** (`dataset_import.py`, `api/dataset_routes.py`; *Use cases → Datasets* and the Datasets page):
+  CSV, JSONL or JSON, up to 500 records. For a table the person confirms what each column is: an input, an
+  expected output field, guidelines, expected facts, the case ID, or not used.
+- **Review and pick:** the server checks the sample and stores nothing. Records with an error (missing input,
+  same case ID or inputs as another) cannot be picked. Records that may hold a personal identifier (e-mail,
+  phone, social security, government ID or card number) are not picked unless the person does so. It is a help for the
+  reviewer, not a guarantee: names and addresses are not detected.
+- **Versions:** the first save is v1, each later change the next one. Two people changing the same version:
+  the second is asked to reload. An interrupted save is never used and its number is skipped.
+- **Where datasets live:** profile setting `platform.dataset_store`. `platform` (local-postgres): our tables
+  0007/0008 are the source of truth and MLflow gets a copy of the current version for its own pages.
+  `unity_catalog` (Databricks profiles, unchanged). No new migration.
+- **Golden set:** a use case of `config/evals` adopts its seed file as v1; one made in the app saves its first
+  upload as `golden`. `lighthouse eval` uses the saved golden set once there is one, locally too.
+- **A use case with datasets or scorers cannot move** to another organization.
+- **Still open:** *Create prompt* offers only use cases of `config/evals`. A use case made in the app is evaluated
+  with another prompt of its organization that has the same variables.
 
 ## Permissions (into `config/access/roles.yaml`; exact names in US2 and US4)
 
