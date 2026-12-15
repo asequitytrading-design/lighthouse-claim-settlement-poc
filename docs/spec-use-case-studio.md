@@ -263,8 +263,8 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
   (`studio_records`): an agent runs one prompt (ADR-031) and the studio has two. The entries are the `agent:` blocks of
   `config/evals/studio_scorer_draft.yaml` and `studio_dataset_draft.yaml`.
 - **View → Open use cases** leads to the page where the studio works; it has no chat of its own.
-- The entry describes the studio. It does not change how it runs: the published prompts, the app's default model, the
-  permission `studio.use`. Pausing the entry does not switch the studio off; a model pinned on it is not used.
+- The entry describes the studio. It does not change how it runs: the published prompts, the environment's default app
+  model (`defaults.app_model`, shown on the entry), the permission `studio.use`. Pausing the entry does not switch the studio off; a model pinned on it is not used.
 - A database already at 0016 gets the entries with `lighthouse platform agents sync --new-only`;
   `scripts/setup_local.py` runs it. Agents edited in the app stay as they are.
 

@@ -45,7 +45,7 @@ agent:
   interface: use_case                      # opens on the Use cases page, not in the chat
   version: 1
   prompt_alias: champion                   # alias loaded at run time; nothing is drafted until one is published
-  model_key:                               # empty: the app setting default_model
+  model_key:                               # leave empty: the studio runs the environment's default model
   judge_model_key: claims-judge
   guardrails:
     - "Only drafts: never saves, approves or publishes a scorer"

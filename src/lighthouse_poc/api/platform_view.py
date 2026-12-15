@@ -132,12 +132,15 @@ def agents_view(profile: Profile, config: AppConfig, published: Callable[[str], 
             except LighthouseError as exc:
                 prompt_error = type(exc).__name__
         model = (v.model_key if v and v.model_key else None) or config.default_model
+        source = "pinned in the agent version" if v and v.model_key else "app setting"
+        if entry.interface == "use_case":         # the studio runs the profile's model, not the chat's setting
+            model, source = profile.default_app_model, "environment default"
         listed.append({
             "id": entry.agent_id, "name": entry.display_name, "status": entry.status, "summary": entry.description,
             "agent_type": entry.agent_type, "use_case_id": entry.use_case_id, "owner_team": entry.owner_team,
             "risk_tier": entry.risk_tier, "is_default": entry.is_default, "runnable": entry.runnable,
             "opens_in": entry.opens_in, "interface": entry.interface, "version": entry.current_version,
-            "default_model": model, "model_source": "pinned in the agent version" if v and v.model_key else "app setting",
+            "default_model": model, "model_source": source,
             "default_model_routed": model in profile.models,
             "judge_model": v.judge_model_key if v else None, "eval_spec": v.eval_spec if v else None,
             "prompt_name": prompt_name, "prompt_alias": v.prompt_alias if v else None,

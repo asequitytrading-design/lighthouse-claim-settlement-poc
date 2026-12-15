@@ -269,6 +269,10 @@ def test_list_never_calls_the_prompt_registry():
     body = client.get("/api/agents/marketplace").json()
     assert [a["id"] for a in body["agents"]] == ["claims_copilot", "claim_evidence_request", "claim_intake_triage",
                                                 "studio_records", "studio_scorers"]
+    studio = body["agents"][4]                                             # shows the model the studio really runs
+    assert (studio["default_model"], studio["model_source"]) == (
+        client.services.profile.default_app_model, "environment default")
+    assert studio["default_model_routed"] and studio["opens_in"] == "use_case"
     triage = body["agents"][2]
     assert triage["prompt"] == {"name": triage["prompt_name"], "short_name": "claim_intake_triage", "alias": "champion",
                                 "shared_with": []}
