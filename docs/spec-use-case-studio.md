@@ -1,6 +1,6 @@
 # Spec: Use cases as experiments, declarative scorers, golden datasets and the Use case studio (US)
 
-**Status:** proposed 2026-12-15 (product lead: the Lead). Brainstormed with the Lead on 2026-12-15.
+**Status:** proposed 2026-12-15 (product lead: the Lead); US1 findings recorded 2026-12-15. Brainstormed with the Lead on 2026-12-15.
 Narrows and replaces roadmap items **R2** (use cases created in the app), **R3** (scorer library) and
 **R11** (AI-assisted authoring studio). It takes the dataset parts of **R7** (upload) and **R12**
 (published formats) that the studio needs.
@@ -33,9 +33,9 @@ The Lead wants three things:
 | US-D3 | Scorer tiers | **Built-in hard gates are code** in the repository (valid JSON object, required fields, the non-decision boundary, safety). Every organization gets them, and a use case can set their settings (for example the required field list) but cannot remove a mandatory gate. **Everything else is a custom scorer**: a declarative file. | Gates as files would let a use-case owner delete the rules that keep the assistant non-decisional. |
 | US-D4 | What a custom scorer may contain | **Declarative only in this phase** (Lead): rubric criteria from our criterion types, and LLM judges (guidelines or an instruction template). **Nobody uploads Python.** | Python code scorers come in the **next phase**, written by the studio agent from the user's description, never uploaded. They will run only after review approval and only inside evaluation jobs (US12). |
 | US-D5 | Where scorer files live | **A file store behind a new port** (`ScorerStore`), chosen by the profile: a local folder, S3, or a Unity Catalog volume. Files are outside git and outside the wheel or bundle, and immutable once written. Their references (path, version, sha256, owner, org, review status) are in platform tables (`scorer`, `scorer_version`). | Git would make every scorer change a pull request. Storing scorers only in MLflow would base a data feature on a vendor-only capability (ADR-021). |
-| US-D6 | How MLflow sees scorers | Every approved scorer version is **also registered in its use case's experiment** (`Scorer.register`, versioned by MLflow), so the MLflow engine and UI can run and show it. Our tables stay the source of truth; the MLflow registration is a mirror and can be rebuilt from them. | MLflow as the source of truth: see US-D5. |
+| US-D6 | How MLflow sees scorers | Every approved **judge** version is **also registered in its use case's experiment** (`Scorer.register`, versioned by MLflow), so the MLflow engine and UI can show and run it. Rubric criteria that map onto an MLflow built-in deterministic scorer (`RegexMatch`, `ResponseLength`, `PIIDetection`) are registered as that scorer; the other rubric criteria are not registered (MLflow refuses code scorers outside Databricks) and run in process from our rubric engine. **Registered definitions never carry credentials**: the gateway binding is attached in memory at run time. Our tables stay the source of truth; the MLflow registration is a mirror and can be rebuilt from them (US1 findings). | MLflow as the source of truth: see US-D5. |
 | US-D7 | Scorer review | **A scorer version needs approval before an evaluation may use it**, the same way a prompt version does (Lead). The organization's `self_approval` setting applies (ADR-029). AI-drafted versions stay labelled as AI-drafted until a person edits or accepts them, and are never approved automatically. | Unreviewed scorers would make an evaluation verdict evidence of nothing. |
-| US-D8 | Dataset versions | **The first save is v1; every later change makes the next version**, by hand or through the studio. This uses the version store of revisions 0007/0008 (change log and snapshots). MLflow holds the current records for its UI. | As far as we know, MLflow evaluation datasets can be edited but carry no version numbers, so we keep the versions. US1 confirms this. |
+| US-D8 | Dataset versions | **The first save is v1; every later change makes the next version**, by hand or through the studio. This uses the version store of revisions 0007/0008 (change log and snapshots). MLflow holds the current records for its UI (open-source MLflow keeps datasets on its SQL store). On Databricks, a run may also record the MLflow dataset version it read. | MLflow's own dataset versions exist only for Databricks datasets; open-source MLflow has records without versions (US1 findings). Our versions work on both. |
 | US-D9 | What an evaluation runs | **A saved evaluation configuration per use case:** one dataset version, chosen scorer versions, prompts and models. The built-in gates are always added. A run uses only that selection and records every version it used. Today's `config/evals/*.yaml` stays as an import and seed format. | Running every scorer and dataset in the workspace (Lead: not wanted). |
 | US-D10 | The studio | **The studio is an agent built on the platform:** its own prompts in the prompt registry (reviewed and published like any prompt), its own golden set and evaluation configuration, model calls through the gateway with usage tags. Every draft is checked against the format schema before it can be saved; on a failed check the errors go back to the model for a fix, and the simple starter examples are the fallback. | A hard-coded wizard could not be evaluated and improved like the use cases it serves. |
 | US-D11 | How the studio starts | **With one simple rubric criterion and one simple LLM judge**, each explained, so the developer knows what is being set up. Then the developer guides the studio: the studio proposes, and the developer can change or reject every part. | Starting from a blank chat leaves the developer guessing what a scorer is. |
@@ -120,10 +120,10 @@ Edition call) need the Lead's OK.
 | Item | What | Depends on | Owner | Notes |
 |---|---|---|---|---|
 | US0 | This plan: spec, ADR-030, board rows | – | Lead | ADR-030 |
-| US1 | Spike: on local MLflow 3.18, register a rubric and a judge scorer, list their versions, run them from `mlflow.genai.evaluate`; check evaluation datasets on the open-source server (versions, records). From the documentation only (no workspace calls): the same on Databricks. Findings recorded in this spec. | US0 | Lead | No code kept except tests that pin the findings |
+| US1 | Spike: on local MLflow 3.18, register a rubric and a judge scorer, list their versions, run them from `mlflow.genai.evaluate`; check evaluation datasets on the open-source server (versions, records). From the documentation only (no workspace calls): the same on Databricks. Findings recorded in this spec. | US0 | Lead | **Done**: see *US1 findings*; `tests/test_mlflow_scorer_capabilities.py` pins them |
 | US2 | Use case = experiment: experiments index, Use cases page lists experiments; unmanaged ones for superadmins and AgenticPlatform org admins with label and assign; `use_case` columns | US1 | Lead | Revision 0012 |
 | US3 | `ScorerStore` port (local folder, S3, Unity Catalog volume), `scorer` and `scorer_version` tables, profile setting, `docs/required-config.md` | US1 | Lead | Revision 0013, coupling map 1.10.0 |
-| US4 | Scorer format v1 (JSON Schema, compiler to MLflow scorers), built-in gate library, register approved versions in the experiment, scorer review (approve, reject, self-approval, AI-drafted label), Scorers tab on the use case, permissions | US2, US3 | Lead | |
+| US4 | Scorer format v1 (JSON Schema, compiler to MLflow scorers), built-in gate library, register approved judge versions in the experiment without credentials, scorer review (approve, reject, self-approval, AI-drafted label), **a judge check before approval** (the judge is run on a few known passing and failing examples and must tell them apart), Scorers tab on the use case, permissions | US2, US3 | Lead | |
 | US5 | Evaluation configurations: saved selection, `lighthouse eval --config`, UI to create one and run it, runs pin every version | US4 | Lead | Revision 0014 |
 | US6 | Datasets: upload a sample (JSONL, CSV), review and pick records, save v1, later changes make v2 and onward (reuse 0007/0008) | US2 | Lead | |
 | US7 | Studio agent core: `agents/use_case_studio/`, its prompts registered and reviewed, tracked model calls, schema check and repair loop, starter rubric and judge with explanations, scorer drafting guided by the developer, its own golden set and evaluation configuration | US4 | Lead | `claims-medium` locally |
@@ -132,6 +132,29 @@ Edition call) need the Lead's OK.
 | US10 | Finalisation run: studio drafts with Databricks models from the Lead's personal Free Edition account, compared with the local drafts; kept small | US1-US9 | Lead | **Lead's OK for each run**; nothing else started there |
 | US11 | Register the studio in the Agent Registry as a demo agent | US9 and the Agent Registry work in progress | Lead | blocked until that work is complete |
 | US12 | Next phase: Python code scorers written by the studio from the user's description (never uploaded), approved before use, run only inside evaluation jobs | US10 | – | Not this cycle |
+
+## US1 findings (2026-12-15, MLflow 3.18.0, local only)
+
+Tried on a throwaway SQLite store and on the local MLflow server (throwaway experiment, deleted
+afterwards). The Databricks rows come from the MLflow 3.18 client source and its messages; nothing
+was run on a workspace. `tests/test_mlflow_scorer_capabilities.py` pins the local behaviours.
+
+| What | Open-source MLflow (local) | Databricks (from the client source, not run) | Consequence for the design |
+|---|---|---|---|
+| LLM judges (`make_judge`, `Guidelines`) | Register per experiment with versions 1, 2, …; an old version loads back by number | Supported | Judges are mirrored to MLflow (US-D6) |
+| Built-in deterministic scorers (`RegexMatch`, `ResponseLength`, `PIIDetection`) | Register with versions; run from `mlflow.genai.evaluate` after loading | Supported | Rubric criteria of these kinds map onto them |
+| Code scorers (`@scorer`, which is how our rubric engine runs) | **Refused** unless the server sets `MLFLOW_SERVER_ENABLE_CUSTOM_SCORERS=true` (it runs the stored source code) | Allowed | Rubric criteria are not registered; they run in process from our engine. Our local compose stack sets that variable for the MLflow Judges page; the platform never relies on it. |
+| Credentials on a registered scorer | **`extra_headers` (where our Kong key travels) is stored in plain text** in `scorer_versions` | Same serialization | Register definitions without credentials; bind the gateway in memory at run time (tested end to end below) |
+| Evaluation datasets | Kept on the SQL store with records; `version` is empty and `list_versions()` raises "only supported for Databricks datasets" | Immutable versions (`list_versions`, `get_dataset(version=)`) | Versions stay in our tables (US-D8) |
+| Third-party scorers (RAGAS, DeepEval, …) | Registrable | Not registrable (pass them to `evaluate` directly) | Not used in this cycle |
+
+End to end on the local server: a judge was registered without credentials (v1), loaded back,
+rebuilt with the Kong binding (`claims-judge`) in memory, and run with `mlflow.genai.evaluate` on two
+rows. The run completed and was logged.
+
+The judge then passed both rows, including a reply that promises a payment amount. A judge can be
+well-formed and still not tell good from bad, so US4 adds a judge check before approval, and the
+studio (US7) proposes those examples with every judge it drafts.
 
 ## Out of scope (this cycle)
 
@@ -145,5 +168,4 @@ Edition call) need the Lead's OK.
 - Which built-in gates are mandatory for every use case, and which only when the use case declares a
   decision field (US4). Proposal: valid JSON object and safety always; required fields and the
   non-decision boundary from the use case's output fields.
-- Whether open-source MLflow 3.18 keeps evaluation datasets on the local server (US1). If it does not,
-  the local profile keeps datasets only in our tables.
+- ~~Whether open-source MLflow 3.18 keeps evaluation datasets on the local server~~: it keeps records, without versions (US1).
