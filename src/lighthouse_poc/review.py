@@ -3,10 +3,12 @@
 Per case:
   hard_pass  = every gate passed
   rubric     = weighted mean of rubric criteria (0..1)
-  judges     = mean of judge verdicts (yes = 1, no = 0); judge errors are excluded and flagged
+  judges     = weighted mean of judge verdicts (yes = 1, no = 0; built-in judges weigh 1); judge
+               errors are excluded and flagged
   combined   = 0 when a hard gate failed, otherwise
                (rubric_weight * rubric + judge_weight * judges) / (rubric_weight + judge_weight)
-               (rubric only when no judge produced a verdict)
+               (rubric only when no judge produced a verdict; judges only when no rubric criterion was
+               chosen; 0 when judges were chosen, none answered and there is no rubric)
 
 Per run the verdict is review evidence, never an approval:
   BLOCKED                 a hard gate failed in at least one case
@@ -100,7 +102,7 @@ def review_case(row, spec: EvalSpec, case_id: str,
 
     ``judge_kinds``: the judges that actually ran (default: all judges in the spec).
     """
-    judge_kinds = spec.judge_kinds() if judge_kinds is None else judge_kinds
+    judge_kinds = spec.judge_names() if judge_kinds is None else judge_kinds
     case = CaseReview(case_id=case_id, trace_id=row.get("trace_id"), gates={}, rubric={}, judges={})
     for criterion in spec.hard_gates:
         column = f"{GATE_PREFIX}{criterion.name}"
@@ -119,8 +121,8 @@ def review_case(row, spec: EvalSpec, case_id: str,
     total_weight = sum(c.weight for c in spec.rubric)
     case.rubric_score = (sum(c.weight * case.rubric[c.name] for c in spec.rubric) / total_weight
                          if total_weight else 1.0)
-    verdicts = [v for v in case.judges.values() if v is not None]
-    case.judge_score = sum(verdicts) / len(verdicts) if verdicts else None
+    verdicts = [(spec.judge_weight(n), v) for n, v in case.judges.items() if v is not None]
+    case.judge_score = sum(w * v for w, v in verdicts) / sum(w for w, _ in verdicts) if verdicts else None
 
     failed_gates = [n for n, ok in case.gates.items() if not ok]
     if failed_gates:
@@ -138,7 +140,9 @@ def review_case(row, spec: EvalSpec, case_id: str,
     if not case.hard_pass:
         case.combined = 0.0
     elif case.judge_score is None:
-        case.combined = case.rubric_score
+        case.combined = case.rubric_score if spec.rubric or not judge_kinds else 0.0    # no evidence is not a pass
+    elif not spec.rubric:
+        case.combined = case.judge_score
     else:
         weights = spec.scoring.rubric_weight + spec.scoring.judge_weight
         case.combined = (spec.scoring.rubric_weight * case.rubric_score

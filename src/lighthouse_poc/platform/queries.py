@@ -256,6 +256,25 @@ class PlatformQueries:
                 f"FROM {self.mkt}.scorer_version "
                 f"WHERE scorer_id = {self.dialect.literal(scorer_id)} ORDER BY version DESC")
 
+    # ------------------------------------------------------------ evaluation configurations (revision 0015)
+    def eval_config(self, config_id: str) -> str:
+        return f"SELECT * FROM {self.mkt}.eval_config WHERE config_id = {self.dialect.literal(config_id)}"
+
+    def eval_configs(self, org_id: str, use_case_id: str) -> str:
+        lit = self.dialect.literal
+        return (f"SELECT * FROM {self.mkt}.eval_config WHERE org_id = {lit(org_id)} AND use_case_id = {lit(use_case_id)} "
+                f"AND archived_at IS NULL ORDER BY created_at DESC, config_id")
+
+    def archive_eval_config(self, config_id: str, archived_by: str | None, at: Any) -> str:
+        lit = self.dialect.literal
+        return (f"UPDATE {self.mkt}.eval_config SET archived_at = {lit(at)}, archived_by = {lit(archived_by)} "
+                f"WHERE config_id = {lit(config_id)} AND archived_at IS NULL")
+
+    def runs_of_configs(self, config_ids: Iterable[str]) -> str:
+        return (f"SELECT config_id, run_id, prompt_version, model_key, cases, combined_score, verdict, finished_at "
+                f"FROM {self.obs}.eval_run WHERE {self._in('config_id', list(config_ids))} "
+                f"ORDER BY finished_at DESC, run_id {self.dialect.page(MAX_PAGE)}")
+
     # ------------------------------------------------------------ datasets (change log)
     def dataset_version_for_digest(self, dataset: str, digest: str) -> str:
         return (f"SELECT dataset_version FROM {self.mkt}.eval_dataset_change "
