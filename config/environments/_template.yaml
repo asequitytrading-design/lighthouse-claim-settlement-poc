@@ -1,0 +1,38 @@
+# Copy to stg.yaml / prod.yaml (or any new name) and replace every <...>.
+# Then: LIGHTHOUSE_ENV=<name> python scripts/lh_env.py check
+env: <name>
+description: <what this workspace is>
+runtime: databricks_app            # databricks_app | docker
+
+workspace:
+  host: <https://workspace-host>
+  bundle_target: <dev|ci|add a target in databricks.yml>
+  app_name: <app-name>
+  catalog: <existing-catalog>
+  warehouse_id: <sql-warehouse-id>
+  platform_prefix: <prefix_ or "">
+  prompt_schema: <schema>
+  app_prompt_schema: <schema the deployed app reads>
+  experiment: </Workspace/Shared/...>
+
+lakebase:
+  project: <lakebase-project>
+  branch: production
+  database: databricks_postgres
+  host: ""
+  session_store: lakebase          # lakebase | sqlite
+  bind_as_app_resource: false
+
+models:
+  small: <serving-endpoint>
+  medium: <serving-endpoint>
+  judge: <serving-endpoint>
+  embed: <endpoint-for-embed-default>
+
+features: ""
+
+platform:
+  profile: databricks-serving
+  gateway_usage_source: none
+  embeddings: skipped
+  after_deploy: true

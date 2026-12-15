@@ -34,7 +34,7 @@ from typing import Callable, TextIO
 
 from . import __version__
 from .config import Profile, apply_env_overrides, load_dotenv, require
-from .exceptions import LighthouseError
+from .exceptions import ConfigurationError, LighthouseError
 from .approval import TAG
 from .prompts import REF_HELP, PromptResolver, ResolvedPrompt
 
@@ -452,6 +452,10 @@ def cmd_promote(ctx: Context, args) -> int:
     checks = evidence_checks(prompt, run, current, decision)
     alias = None if args.reject else args.alias
     record = service.build_record(prompt, run, decision, args.reviewer, args.rationale, alias, checks)
+    access = _promote_access(ctx, prompt, decision, publish=alias is not None)
+    if access:
+        from dataclasses import replace as _replace
+        record = _replace(record, **access)
 
     print(f"{decision.upper()} request: {prompt.name} version {prompt.label} | run {run.info.run_id}",
           file=ctx.out)
@@ -479,6 +483,23 @@ def cmd_promote(ctx: Context, args) -> int:
               "evaluation run.", file=ctx.out)
     print("This records a prompt release decision; it is not a claim decision.", file=ctx.out)
     return 0
+
+
+def _promote_access(ctx: Context, prompt, decision: str, publish: bool) -> dict | None:
+    """Separation of duties for ``promote`` (ADR-028 AC8, ADR-029 AC13): the version's author approves or
+    publishes it only where the organization allows self-approval; returns the principal IDs for the
+    record and whether it is a self-approval (None: access control off)."""
+    from .access.cli import cli_access
+    from .access.sod import decision_principals, require_decision, store_version_resource
+    from .api.org_scope import locate
+    access = cli_access(ctx.profile, ctx.logger, runtime=getattr(ctx, "access_runtime", None))
+    if access is None:
+        return None
+    store = access.runtime.store
+    org_id, owner = locate(store, "prompt", prompt.name)
+    resource = store_version_resource(store, prompt.name, prompt.label, prompt.tags, org_id, owner)
+    require_decision(access.runtime.authorizer, access.principal, decision, resource, publish=publish)
+    return decision_principals(resource, access.principal.principal_id, decision)
 
 
 # ---------------------------------------------------------------- platform commands (ADR-012)
@@ -682,6 +703,42 @@ def cmd_platform_access_check(ctx: Context, args) -> int:
     return 0 if ok else 1
 
 
+def _build_doctor_runner(ctx: Context, args):
+    """Wire the doctor to the real workspace (shared with the app's Doctor page). Tests replace this."""
+    from .platform.doctor.wiring import build_doctor_runner
+    return build_doctor_runner(ctx.profile, ctx.logger, catalog=args.catalog, prefix=args.prefix,
+                               warehouse=args.warehouse, app_name=args.app_name, prompt_schema=args.prompt_schema,
+                               workspace_file=args.workspace_file, databricks_profile=args.databricks_profile)
+
+
+def cmd_platform_doctor(ctx: Context, args) -> int:
+    """Read-only report: access you have and lack, differences from config/workspace.yaml, what to ask for."""
+    from .platform.doctor.report import DoctorReport
+    result = _build_doctor_runner(ctx, args).run()
+    report = DoctorReport(result.findings, user_hint=result.user)
+    ok = report.render(lambda line: print(line, file=ctx.out))
+    out_dir = Path(args.out_dir)
+    markdown = report.write_markdown(out_dir)
+    suggested = report.write_suggested(out_dir, result.found)
+    print(f"\nReport: {markdown}\nSuggested values: {suggested}", file=ctx.out)
+    return 0 if ok else 1
+
+
+def cmd_platform_workspace(ctx: Context, args) -> int:
+    """``platform workspace bundle-vars``: config/workspace.yaml -> the bundle's variable overrides."""
+    from .platform.workspace_config import bundle_variables, load_workspace_config
+    catalog = args.catalog or (ctx.profile.platform.catalog if ctx.profile.platform else None)
+    if not catalog:
+        raise ConfigurationError("bundle-vars needs --catalog (an existing catalog) or a profile with platform.catalog")
+    warehouse = args.warehouse or (ctx.profile.platform.warehouse_id if ctx.profile.platform else None) or ""
+    variables = bundle_variables(load_workspace_config(args.workspace_file), catalog, warehouse)
+    target = Path(args.out)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(variables, indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {target} ({', '.join(sorted(variables))})", file=ctx.out)
+    return 0
+
+
 def cmd_platform_seed(ctx: Context, args) -> int:
     from .platform.dialect import dialect_for
     from .platform.seed_pack import MlflowWorkspace, SeedExporter, SeedImporter, SeedPack
@@ -876,6 +933,25 @@ def build_parser() -> argparse.ArgumentParser:
     access.add_argument("--app-name", default="lighthouse-demo-dev", help="Databricks App name")
     access.add_argument("--prompt-schema", help="Prompt registry schema (default: <prefix>lighthouse)")
     access.set_defaults(handler=cmd_platform_access_check)
+    doctor = platform_commands.add_parser(
+        "doctor", help="Check access and config/workspace.yaml against the workspace; report what to ask for (read-only)")
+    doctor.add_argument("--app-name", help="Databricks App name (default: config/workspace.yaml, else lighthouse-demo-dev)")
+    doctor.add_argument("--prompt-schema", help="Prompt registry schema (default: <prefix>lighthouse)")
+    doctor.add_argument("--workspace-file", help="Workspace file (default: config/workspace.yaml)")
+    doctor.add_argument("--databricks-profile", help="Databricks CLI profile (default: standard SDK sign-in; "
+                                                     "never picked automatically)")
+    doctor.add_argument("--out-dir", default="doctor-out",
+                        help="Where the report and suggested values are written (default: doctor-out, not committed)")
+    doctor.set_defaults(handler=cmd_platform_doctor)
+    workspace = platform_commands.add_parser(
+        "workspace", help="Per-workspace values (config/workspace.yaml, ADR-025)")
+    workspace_commands = workspace.add_subparsers(dest="workspace_command", required=True, metavar="action")
+    bundle_vars = workspace_commands.add_parser(
+        "bundle-vars", help="Write the bundle's variable-overrides.json from config/workspace.yaml")
+    bundle_vars.add_argument("--workspace-file", help="Workspace file (default: config/workspace.yaml)")
+    bundle_vars.add_argument("--out", default=str(Path(".databricks") / "bundle" / "dev" / "variable-overrides.json"),
+                             help="Output file (default: .databricks/bundle/dev/variable-overrides.json)")
+    bundle_vars.set_defaults(handler=cmd_platform_workspace)
     seed = platform_commands.add_parser("seed", help="Demo state of one environment -> files -> another environment")
     seed_commands = seed.add_subparsers(dest="seed_command", required=True, metavar="action")
     seed_actions = [seed_commands.add_parser("export", help="Read prompts, datasets, evaluations, decisions and "
@@ -891,7 +967,7 @@ def build_parser() -> argparse.ArgumentParser:
         sub.set_defaults(handler=cmd_platform_seed)
     seed_actions[1].add_argument("--experiment", help="MLflow experiment for datasets and runs (default: profile)")
     for sub in (*db_actions.values(), *model_actions, usage_sync, verify, genie_ensure, app_grants, access,
-                *seed_actions):
+                doctor, bundle_vars, *seed_actions):
         _common(sub, suppress=True)
         sub.add_argument("--catalog", help="Override platform.catalog")
         sub.add_argument("--prefix", help="Override platform.schema_prefix (e.g. dev_<user>_)")

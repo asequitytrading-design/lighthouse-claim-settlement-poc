@@ -16,7 +16,7 @@ from .naming import PlatformNames
 COLUMNS = ("gateway_request_id, event_time, event_id, use_case_id, purpose, environment, activity, "
            "prompt_version, run_id, model_key, model_service, destination_model, api_type, "
            "requester, status_code, latency_ms, time_to_first_byte_ms, input_tokens, "
-           "output_tokens, total_tokens")
+           "output_tokens, total_tokens, org_id")
 
 
 class GatewayUsageSync:
@@ -39,7 +39,7 @@ USING (
          requester, CAST(status_code AS INT) AS status_code, CAST(latency_ms AS BIGINT) AS latency_ms,
          CAST(time_to_first_byte_ms AS BIGINT) AS time_to_first_byte_ms,
          CAST(input_tokens AS BIGINT) AS input_tokens, CAST(output_tokens AS BIGINT) AS output_tokens,
-         CAST(total_tokens AS BIGINT) AS total_tokens
+         CAST(total_tokens AS BIGINT) AS total_tokens, {tag('lh_org')} AS org_id
   FROM system.ai_gateway.usage
   WHERE event_time >= coalesce((SELECT max(event_time) FROM {self._table}),
                                TIMESTAMP '1970-01-01 00:00:00') - INTERVAL {self._lookback} HOURS

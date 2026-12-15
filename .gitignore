@@ -26,3 +26,17 @@ dist/
 # demo UI
 apps/lighthouse_demo/web/node_modules/
 apps/lighthouse_demo/web/dist/
+
+# This workspace's identifiers (catalog, SQL warehouse ID, Lakebase project): scripts/lh_env.py merges
+# config/environments/<env>.local.yaml over <env>.yaml; the repository keeps placeholders only
+config/environments/*.local.yaml
+
+# Personal assistant instructions (not shared)
+CLAUDE.local.md
+
+# setup doctor output (reports hold workspace values; never commit)
+doctor-out/
+
+# Databricks CLI bundle state, generated per environment by scripts/lh_env.py
+.databricks/
+dist-release/

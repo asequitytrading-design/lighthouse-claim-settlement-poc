@@ -1,0 +1,120 @@
+"""Every route declares what it needs (ADR-028, item AC5).
+
+``ROUTES`` maps (method, route path) to a :class:`RouteRule`. The guard in ``api/auth.py`` matches
+the request to its route, builds the resource (the active organization, or the prompt, dataset or
+use case named in the path, with its organization and owner from ``org_resource``) and asks the
+authorizer. A route missing from the map is refused (deny by default) and a test walks every route
+of the app, so a new route cannot ship without a permission.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class RouteRule:
+    permission: str | None              # None: no permission (public, or any signed-in person)
+    resource: str | None = None         # prompt | dataset | usecase: named by the path parameter ``name``
+    signed_in: bool = True              # False: public (sign-in pages, health, the single-page app)
+
+
+PUBLIC = RouteRule(None, signed_in=False)
+SIGNED_IN = RouteRule(None)
+
+
+def _r(permission: str, resource: str | None = None) -> RouteRule:
+    return RouteRule(permission, resource)
+
+
+ROUTES: dict[tuple[str, str], RouteRule] = {
+    # sign-in and the app shell
+    ("GET", "/auth/providers"): PUBLIC,
+    ("POST", "/auth/dev/login"): PUBLIC,
+    ("GET", "/auth/login"): PUBLIC,
+    ("GET", "/auth/callback"): PUBLIC,
+    ("POST", "/auth/logout"): PUBLIC,
+    ("GET", "/api/me"): PUBLIC,                              # answers "not signed in" itself
+    ("POST", "/api/me/org"): SIGNED_IN,                      # membership checked by the sign-in service
+    ("GET", "/api/health"): PUBLIC,
+    ("GET", "/{path:path}"): PUBLIC,                         # the built UI (its API calls are checked)
+    ("GET", "/assets"): PUBLIC,                              # the built UI's scripts and styles (static mount)
+    # admin error details (AC7): the endpoint checks error.details.view in the failed request's org
+    ("GET", "/api/errors/{reference}"): SIGNED_IN,
+    # access administration (AC6): signed in here; AccessAdmin and the endpoint check the org rules
+    ("GET", "/api/access/roles"): SIGNED_IN,
+    ("GET", "/api/access/orgs"): SIGNED_IN,
+    ("POST", "/api/access/orgs"): SIGNED_IN,
+    ("POST", "/api/access/orgs/{org_id}/status"): SIGNED_IN,
+    ("POST", "/api/access/orgs/{org_id}/settings"): SIGNED_IN,
+    ("GET", "/api/access/orgs/{org_id}/members"): SIGNED_IN,
+    ("POST", "/api/access/orgs/{org_id}/members"): SIGNED_IN,
+    ("DELETE", "/api/access/bindings/{binding_id}"): SIGNED_IN,
+    ("GET", "/api/access/orgs/{org_id}/mappings"): SIGNED_IN,
+    ("POST", "/api/access/orgs/{org_id}/mappings"): SIGNED_IN,
+    ("DELETE", "/api/access/orgs/{org_id}/mappings/{mapping_id}"): SIGNED_IN,
+    ("GET", "/api/access/audit"): SIGNED_IN,
+    # agents and conversations (conversation ownership: AC10)
+    ("POST", "/api/warmup"): _r("agent.invoke"),
+    ("POST", "/api/chat"): _r("agent.invoke"),
+    ("GET", "/api/sessions"): _r("agent.invoke"),
+    ("GET", "/api/sessions/{session_id}"): _r("agent.invoke"),
+    ("DELETE", "/api/sessions/{session_id}"): _r("agent.invoke"),
+    ("GET", "/api/agents"): _r("agent.view"),
+    # models, playground
+    ("GET", "/api/models"): _r("registry.view"),
+    ("POST", "/api/playground"): _r("playground.run"),
+    ("POST", "/api/playground/run"): _r("playground.run"),
+    ("GET", "/api/playground/prompts"): _r("registry.view"),   # the published prompts: a read (Home lists them too)
+    ("GET", "/api/playground/cases"): _r("playground.run"),
+    # observability
+    ("GET", "/api/usage/summary"): _r("dashboard.view"),
+    ("GET", "/api/usage/recent"): _r("dashboard.view"),
+    ("GET", "/api/cache"): _r("dashboard.view"),
+    ("DELETE", "/api/cache"): _r("org.settings.manage"),
+    ("GET", "/api/traces/recent"): _r("trace.view"),
+    ("GET", "/api/dashboard"): _r("dashboard.view"),
+    ("GET", "/api/dashboard/calls"): _r("dashboard.view"),
+    # platform pages
+    ("GET", "/api/platform/models"): _r("registry.view"),
+    ("GET", "/api/platform/gateway"): _r("dashboard.view"),
+    ("GET", "/api/platform/doctor"): _r("doctor.run"),
+    ("POST", "/api/platform/doctor/run"): _r("doctor.run"),
+    ("GET", "/api/cli/context"): _r("registry.view"),
+    # prompt registry and review (separation of duties on the version: AC8)
+    ("GET", "/api/prompts"): _r("registry.view"),
+    ("POST", "/api/prompts"): _r("prompt.create"),
+    ("GET", "/api/review/queue"): _r("registry.view"),
+    ("GET", "/api/prompts/{name}/versions"): _r("registry.view", "prompt"),
+    ("POST", "/api/prompts/{name}/versions"): _r("prompt.edit", "prompt"),
+    ("GET", "/api/prompts/{name}/versions/{version}"): _r("registry.view", "prompt"),
+    ("POST", "/api/prompts/{name}/versions/{version}/review"): _r("prompt.version.review", "prompt"),
+    ("POST", "/api/prompts/{name}/versions/{version}/decision"): _r("prompt.version.approve", "prompt"),
+    ("POST", "/api/prompts/{name}/versions/{version}/publish"): _r("prompt.version.publish", "prompt"),
+    # evaluations
+    ("GET", "/api/evals/runs"): _r("eval.view"),
+    ("GET", "/api/evals/runs/{run_id}"): _r("eval.view"),
+    ("GET", "/api/evals/runs/{run_id}/traces"): _r("eval.view"),
+    ("GET", "/api/evals/options"): _r("eval.view"),
+    ("GET", "/api/evals/check"): _r("eval.run"),
+    ("POST", "/api/evals/jobs"): _r("eval.run"),
+    ("GET", "/api/evals/jobs"): _r("eval.view"),
+    ("GET", "/api/evals/jobs/{job_id}"): _r("eval.view"),
+    ("POST", "/api/evals/jobs/{job_id}/cancel"): _r("eval.run"),
+    # datasets and use cases
+    ("GET", "/api/datasets"): _r("dataset.view"),
+    ("POST", "/api/datasets"): _r("dataset.create"),
+    ("GET", "/api/datasets/{name}"): _r("dataset.view", "dataset"),
+    ("POST", "/api/datasets/{name}/records"): _r("dataset.record.edit", "dataset"),
+    ("POST", "/api/datasets/{name}/changes"): _r("dataset.record.edit", "dataset"),
+    ("GET", "/api/datasets/{name}/versions"): _r("dataset.view", "dataset"),
+    ("GET", "/api/datasets/{name}/diff"): _r("dataset.view", "dataset"),
+    ("GET", "/api/usecases"): _r("usecase.view"),
+    ("GET", "/api/usecases/{name}/dataset"): _r("usecase.view", "usecase"),
+    ("POST", "/api/usecases/{name}/golden/adopt"): _r("usecase.edit", "usecase"),
+}
+
+
+def rule_for(method: str, path: str) -> RouteRule | None:
+    if method == "HEAD":
+        method = "GET"
+    return ROUTES.get((method, path))

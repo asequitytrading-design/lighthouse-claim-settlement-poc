@@ -13,7 +13,7 @@ dev = ["pytest>=8"]
 # AI Marketplace data platform on Unity Catalog (ADR-012/013): schema migrations, Vector Search.
 platform = ["alembic>=1.13,<2", "databricks-sqlalchemy>=2.0.8,<3", "databricks-vectorsearch>=0.57"]
 # Demo app: API layer and server (docs/demo-thin-ui.md); psycopg for Postgres/Lakebase sessions.
-app = ["fastapi>=0.110", "uvicorn>=0.29", "psycopg[binary]>=3.2,<4"]
+app = ["fastapi>=0.110", "uvicorn>=0.29", "psycopg[binary]>=3.2,<4", "pyjwt[crypto]>=2.8", "httpx>=0.27"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -24,4 +24,5 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["keycloak: end-to-end sign-in against the local Keycloak (docker compose up -d keycloak; LIGHTHOUSE_TEST_KEYCLOAK=1)"]
 pythonpath = ["src"]

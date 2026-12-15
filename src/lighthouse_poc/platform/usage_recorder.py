@@ -42,7 +42,7 @@ def to_invocation(record: CallRecord) -> ModelInvocation:
         error_category=record.error_category, latency_ms=record.latency_ms,
         input_tokens=record.input_tokens, output_tokens=record.output_tokens,
         input_count=record.input_count, embedding_dimensions=record.embedding_dimensions,
-        served_model=record.served_model, activity=c.activity)
+        served_model=record.served_model, activity=c.activity, org_id=c.org_id, principal_id=c.principal_id)
 
 
 @dataclass(frozen=True)

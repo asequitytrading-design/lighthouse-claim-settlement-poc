@@ -52,12 +52,14 @@ class ModelInvocation:
     embedding_dimensions: int | None = None
     served_model: str | None = None
     activity: str | None = None         # app | try | eval | demo | explorer | verify | notebook
+    org_id: str | None = None           # revision 0010 (ADR-028): the organization charged
+    principal_id: str | None = None     # who started the call (opaque ID)
 
     def request_tags(self) -> dict[str, str]:
         """Tags for the Databricks-Ai-Gateway-Request-Tags header (non-secret identifiers)."""
         tags = {"lh_event_id": self.event_id, "lh_purpose": self.purpose,
                 "lh_use_case": self.use_case_id, "lh_environment": self.environment,
-                "lh_prompt_version": self.prompt_version, "lh_activity": self.activity,
+                "lh_prompt_version": self.prompt_version, "lh_activity": self.activity, "lh_org": self.org_id,
                 "lh_model_key": self.model_key, "lh_run_id": self.run_id}
         return {k: v for k, v in tags.items() if v}
 

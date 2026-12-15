@@ -9,6 +9,7 @@
   LIGHTHOUSE_WEB_DIST       built UI to serve at / (default apps/lighthouse_demo/web/dist)
   LIGHTHOUSE_DASHBOARD_URL  optional link to the Lakeview observability dashboard
   LIGHTHOUSE_APP_NAME       row key in <mkt>.app_config for live settings (notebook 06)
+  LIGHTHOUSE_FEATURES       feature switches on top of config/features.yaml, e.g. "+agents,-playground"
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..config import PROJECT_ROOT
+from ..features import KNOWN_FEATURES, Features, load_features
 
 
 @dataclass(frozen=True)
@@ -29,6 +31,8 @@ class AppSettings:
     web_dist: Path = PROJECT_ROOT / "apps" / "lighthouse_demo" / "web" / "dist"
     dashboard_url: str | None = None
     app_name: str = "lighthouse-demo-local"
+    # direct construction (tests, embedding) keeps every feature on; from_env applies config/features.yaml
+    features: Features = Features({name: True for name in KNOWN_FEATURES})
 
     @classmethod
     def from_env(cls, env: dict | None = None) -> "AppSettings":
@@ -41,4 +45,5 @@ class AppSettings:
             pg_dsn=env.get("LIGHTHOUSE_PG_DSN") or None,
             web_dist=Path(env.get("LIGHTHOUSE_WEB_DIST") or cls.web_dist),
             dashboard_url=env.get("LIGHTHOUSE_DASHBOARD_URL") or None,
-            app_name=env.get("LIGHTHOUSE_APP_NAME") or "lighthouse-demo-local")
+            app_name=env.get("LIGHTHOUSE_APP_NAME") or "lighthouse-demo-local",
+            features=load_features(env))

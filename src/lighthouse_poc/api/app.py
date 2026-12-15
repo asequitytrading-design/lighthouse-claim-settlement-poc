@@ -5,7 +5,7 @@ Routes (all JSON under /api; chat streams Server-Sent Events):
   POST /api/warmup                      load the copilot and touch every backend (before a demo)
   GET  /api/models                      approved/candidate app models from the governed catalog
   POST /api/chat                        {message, model?, session_id?} -> SSE AgentEvents
-  GET  /api/sessions | /api/sessions/{id}   conversations and history; DELETE to remove
+  GET  /api/sessions[?agent=] | /api/sessions/{id}   conversations (per agent) and history; DELETE to remove
   POST /api/playground                  {models[], prompt, system?} -> one result per model
   GET  /api/usage/summary?hours=&use_case=  per model, per activity, hourly timeline (UC views)
   GET  /api/usage/recent?limit=         latest calls (no prompt or response text)
@@ -43,6 +43,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from dataclasses import replace
 from typing import Any
 
@@ -51,8 +52,9 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from ..exceptions import ConfigurationError, PromptRegistryError
-from .errors import CATALOG, chat_error_event, install_error_handlers
+from ..exceptions import ConfigurationError, DatasetStoreUnavailable, PromptRegistryError
+from .org_scope import claim, locate, scope_of, short, usage_org
+from .errors import CATALOG, chat_error_event, feature_disabled_error, install_error_handlers, new_reference
 from .services import AppServices
 from .settings import AppSettings
 
@@ -61,6 +63,7 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     model: str | None = None
     session_id: str | None = None
+    agent_id: str | None = Field(default=None, max_length=100, pattern=r"^[a-z0-9_]+$")   # None = the default agent
 
 
 class PromptRunRequest(BaseModel):
@@ -177,6 +180,24 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     app = FastAPI(title="Lighthouse demo API", version="1.0")
     log = services.logger if services else logging.getLogger(__name__)
     install_error_handlers(app, log)          # every failure answers with a polite, catalogued notice
+    from ..access.runtime import AccessRuntime
+    from .auth import install_access
+    access = getattr(services, "access_runtime", None) or AccessRuntime.build(
+        services.profile, getattr(services, "platform_sql", None), log, getattr(services, "host", None))
+    services.access_runtime = access
+    install_access(app, access, log)          # sessions, CSRF, /auth and /api/me (ADR-028)
+    from .access_admin import install_access_admin
+    install_access_admin(app, access)         # organizations, members, group mappings, audit (AC6)
+    features = settings.features
+
+    @app.middleware("http")
+    async def feature_gate(request, call_next):
+        """A switched-off feature's routes answer with a catalogued notice (ADR-027)."""
+        off = features.blocks(request.url.path)
+        if off is not None:
+            from fastapi.responses import JSONResponse
+            return JSONResponse(feature_disabled_error(off, new_reference()).body(), status_code=404)
+        return await call_next(request)
 
     @app.get("/api/health")
     def health():
@@ -193,27 +214,46 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return {"models": services.models()}
 
     @app.post("/api/chat")
-    def chat(request: ChatRequest):
+    def chat(request: ChatRequest, http: Request):
         services.refresh_config(background=True)
-        return StreamingResponse(_sse(services.chat(request.message, request.model, request.session_id), log),
+        return StreamingResponse(_sse(services.chat(request.message, request.model, request.session_id, request.agent_id,
+                                                    owner=_owner(http), viewer=_viewer(http)), log),
                                  media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.get("/api/sessions")
-    def sessions():
+    def sessions(request: Request, agent: str | None = Query(default=None, max_length=100, pattern=r"^[a-z0-9_]+$")):
+        """Conversations, newest first; ?agent=<agent_id> lists one agent's conversations. Signed in:
+        only the person's own (and their organization's from before sign-in)."""
+        principal_id, org_id = _viewer(request)
+        listed = services.store.list(agent_id=agent, principal_id=principal_id, org_id=org_id)
         return {"sessions": [{"session_id": s.session_id, "title": s.title, "updated_at": s.updated_at,
-                              "model": s.model} for s in services.store.list()]}
+                              "model": s.model, "agent_id": s.agent_id} for s in listed]}
+
+    def _own_session(request: Request, session_id: str):
+        found = services.store.get(session_id)
+        if found is None or not found.visible_to(*_viewer(request)):
+            raise HTTPException(404, "session not found")          # someone else's: not found, never "forbidden"
+        return found
+
+    def _owner(request: Request) -> tuple[str | None, str | None]:
+        """Who a new conversation belongs to (recorded whenever someone is signed in)."""
+        ctx = getattr(request.state, "access", None)
+        return (ctx.principal.principal_id, ctx.org_id) if ctx is not None else (None, None)
+
+    def _viewer(request: Request) -> tuple[str | None, str | None]:
+        """Whose conversations and agents a request sees: only enforced (audit never filters)."""
+        return _owner(request) if scope_of(request) is not None else (None, None)
 
     @app.get("/api/sessions/{session_id}")
-    def session(session_id: str):
-        found = services.store.get(session_id)
-        if found is None:
-            raise HTTPException(404, "session not found")
+    def session(session_id: str, request: Request):
+        found = _own_session(request, session_id)
         return {"session_id": found.session_id, "title": found.title, "model": found.model,
-                "messages": [m.__dict__ for m in found.messages]}
+                "agent_id": found.agent_id, "messages": [m.__dict__ for m in found.messages]}
 
     @app.delete("/api/sessions/{session_id}")
-    def delete_session(session_id: str):
+    def delete_session(session_id: str, request: Request):
+        _own_session(request, session_id)
         services.store.delete(session_id)
         return {"deleted": session_id}
 
@@ -225,9 +265,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return {"results": services.playground(request.models, request.prompt, request.system)}
 
     @app.get("/api/usage/summary")
-    def usage_summary(hours: int = 24, use_case: str | None = None):
+    def usage_summary(request: Request, hours: int = 24, use_case: str | None = None, org_id: str | None = None):
         try:
-            return services.usage_summary(hours, use_case)
+            return services.usage_summary(hours, use_case, usage_org(request, org_id))
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
@@ -240,19 +280,33 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return services.cache_clear()
 
     @app.get("/api/usage/recent")
-    def usage_recent(limit: int = 50):
-        return {"calls": services.usage_recent(limit)}
+    def usage_recent(request: Request, limit: int = 50, org_id: str | None = None):
+        try:
+            return {"calls": services.usage_recent(limit, usage_org(request, org_id))}
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     @app.get("/api/traces/recent")
     def recent_traces(refresh: bool = False):
         return services.traces.recent(refresh=refresh)
 
     @app.get("/api/evals/runs")
-    def eval_runs(limit: int = 20, offset: int | None = None, prompt: list[str] = Query(default=[]),
+    def eval_runs(request: Request, limit: int = 20, offset: int | None = None, prompt: list[str] = Query(default=[]),
                   version: list[str] = Query(default=[]), model: list[str] = Query(default=[]),
                   verdict: list[str] = Query(default=[])):
         """Without offset: the latest runs (legacy list). With offset: one page of the runs table,
-        filters applied before paging, plus total and filter facets (R14)."""
+        filters applied before paging, plus total and filter facets (R14). With access enforced,
+        only runs of the active organization's prompts (the org filter is applied before paging)."""
+        scope = scope_of(request)
+        if scope is not None:
+            mine = sorted({short(p["name"]) for p in scope.keep(
+                "prompt", _registry_call(services.registry_service.list_prompts))})
+            asked = [p for p in prompt if short(p) in mine] if prompt else mine
+            if not asked:
+                return {"runs": [], "total": 0, "facets": {"prompt": [], "version": [], "model": [], "verdict": []}}
+            if offset is None and not (prompt or version or model or verdict):
+                return {"runs": scope.keep("prompt", services.eval_runs(limit), key="prompt_name")}
+            prompt = asked
         if offset is None and not (prompt or version or model or verdict):
             return {"runs": services.eval_runs(limit)}
         try:
@@ -278,27 +332,28 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             raise HTTPException(400, str(exc)) from exc
 
     @app.get("/api/dashboard")
-    def dashboard(page: str = "overview", days: int | None = 7, start: str | None = None, end: str | None = None,
+    def dashboard(request: Request, page: str = "overview", days: int | None = 7, start: str | None = None,
+                  end: str | None = None, org_id: str | None = None,
                   model_key: list[str] = Query(default=[]), use_case_id: list[str] = Query(default=[]),
                   activity: list[str] = Query(default=[]), purpose: list[str] = Query(default=[]),
                   status: list[str] = Query(default=[])):
         filters = {"model_key": model_key, "use_case_id": use_case_id, "activity": activity,
                    "purpose": purpose, "status": status}
         try:
-            return services.dashboard(page, days, start, end, filters)
+            return services.dashboard(page, days, start, end, filters, usage_org(request, org_id))
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
     @app.get("/api/dashboard/calls")
-    def dashboard_calls(days: int | None = 7, start: str | None = None, end: str | None = None,
-                        limit: int = 10, offset: int = 0,
+    def dashboard_calls(request: Request, days: int | None = 7, start: str | None = None, end: str | None = None,
+                        limit: int = 10, offset: int = 0, org_id: str | None = None,
                         model_key: list[str] = Query(default=[]), use_case_id: list[str] = Query(default=[]),
                         activity: list[str] = Query(default=[]), purpose: list[str] = Query(default=[]),
                         status: list[str] = Query(default=[])):
         filters = {"model_key": model_key, "use_case_id": use_case_id, "activity": activity,
                    "purpose": purpose, "status": status}
         try:
-            return services.dashboard_calls(days, start, end, filters, limit, offset)
+            return services.dashboard_calls(days, start, end, filters, limit, offset, usage_org(request, org_id))
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
@@ -308,12 +363,18 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     def _user(request: Request):
         """Who pressed the button (Identity port, R13): the host's signed-in user (Databricks Apps
         by default; platform.identity), else None = the login name. Recorded as recorded_by next
-        to the reviewer the form names."""
+        to the reviewer the form names. With sign-in (ADR-028) the signed-in principal is the user."""
+        ctx = getattr(request.state, "access", None)
+        if ctx is not None:
+            name = ctx.principal.email or ctx.principal.display_name or ctx.principal.principal_id
+            return lambda: name
         return identity.as_callable(request.headers)
 
     def _registry_call(fn):
         try:
             return fn()
+        except DatasetStoreUnavailable:
+            raise                                  # catalogued notice (datasets_unavailable), not raw text
         except ConfigurationError as exc:
             raise HTTPException(400, str(exc)) from exc
         except PromptRegistryError as exc:
@@ -323,15 +384,22 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             raise HTTPException(400, str(exc)) from exc
 
     @app.get("/api/prompts")
-    def prompts():
-        return {"prompts": _registry_call(services.registry_service.list_prompts)}
+    def prompts(request: Request):
+        listed = _registry_call(services.registry_service.list_prompts)
+        scope = scope_of(request)
+        return {"prompts": scope.keep("prompt", listed) if scope else listed}
 
     # Agents, Models and AI Gateway pages (spec-workspace-v2 A5): configuration only, no outside calls
     @app.get("/api/agents")
-    def agents():
+    def agents(request: Request):
         from .platform_view import agents_view
         services.refresh_config(background=True)
-        return {"agents": agents_view(services.profile, services.config, services.registry_service.champion)}
+        entries, registry = services.agent_registry.entries()
+        scope = scope_of(request)
+        if scope is not None:                                 # enforced: the active organization's agents
+            entries = [e for e in entries if e.visible_in(scope.org_id)]
+        return {"agents": agents_view(services.profile, services.config, services.registry_service.champion, entries),
+                "registry": registry}
 
     @app.get("/api/platform/models")
     def platform_models():
@@ -344,9 +412,45 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         from .platform_view import gateway_view
         return gateway_view(services.profile)
 
+    # Doctor page: access you have and lack, differences from config/workspace.yaml, what to ask for.
+    # Read-only on the workspace; the checks run as the account this app is signed in with.
+    @app.get("/api/platform/doctor")
+    def platform_doctor():
+        return services.doctor_state()
+
+    @app.post("/api/platform/doctor/run")
+    def platform_doctor_run():
+        return services.run_doctor()
+
     @app.get("/api/review/queue")
-    def review_queue():
-        return _registry_call(services.registry_service.review_queue)
+    def review_queue(request: Request):
+        queue = _registry_call(services.registry_service.review_queue)
+        scope = scope_of(request)
+        if scope and isinstance(queue, dict):
+            queue = {k: scope.keep("prompt", v) if isinstance(v, list) else v for k, v in queue.items()}
+        if isinstance(queue, dict):
+            _mark_decidable(request, queue)
+        return queue
+
+    def _mark_decidable(request: Request, queue: dict) -> None:
+        """Mark what the signed-in person may act on (AC13): ``can_decide`` (approve a pending version,
+        publish an approved one) and ``yours`` (they wrote it). Without a signed-in person every item
+        stays decidable, as before access control."""
+        from ..access.sod import AUTHOR_TAG, store_version_resource
+        ctx = getattr(request.state, "access", None)
+        runtime = getattr(services, "access_runtime", None)
+        me = ctx.principal.principal_id if ctx is not None else None
+        for key, permission in (("pending", "prompt.version.approve"), ("approved", "prompt.version.publish")):
+            for entry in queue.get(key) or []:
+                author = entry.get("author_principal_id")
+                entry["yours"] = bool(me and author == me)
+                if ctx is None or runtime is None or runtime.store is None:
+                    entry["can_decide"] = True
+                    continue
+                org_id, owner = locate(runtime.store, "prompt", entry["name"])
+                resource = store_version_resource(runtime.store, entry["name"], entry["version"],
+                                                  {AUTHOR_TAG: author} if author else {}, org_id, owner)
+                entry["can_decide"] = runtime.authorizer.allows(ctx.principal, permission, resource)
 
     @app.get("/api/prompts/{name}/versions")
     def prompt_versions(name: str):
@@ -363,9 +467,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     @app.post("/api/prompts/{name}/versions/{version}/decision")
     def prompt_decision(name: str, version: str, body: DecisionRequest, request: Request):
+        principals = _separation_of_duties(request, name, version, body.decision, body.publish)
         result = _registry_call(lambda: services.registry_service.decide(
             name, version, body.run_id, body.decision, body.reviewer, body.rationale, body.publish,
-            user=_user(request)))
+            user=_user(request), principals=principals))
         if not result.get("recorded"):
             raise HTTPException(409, result)
         if result.get("published"):
@@ -374,9 +479,33 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     @app.post("/api/prompts/{name}/versions/{version}/publish")
     def prompt_publish(name: str, version: str, request: Request):
+        _separation_of_duties(request, name, version, "approved", publish=True, approve=False)
         result = _registry_call(lambda: services.registry_service.publish(name, version, user=_user(request)))
         services.prompt_published()
         return result
+
+    def _separation_of_duties(request: Request, name: str, version: str, decision: str, publish: bool,
+                              approve: bool = True) -> dict | None:
+        """The version's author approves or publishes it only where the organization allows
+        self-approval (ADR-028 rule 2 AC8, ADR-029 AC13). Returns the org, author and reviewer principal
+        IDs and whether it is a self-approval, for the release decision (None: nobody signed in)."""
+        from ..access.sod import decision_principals, require_decision, store_version_resource
+        ctx = getattr(request.state, "access", None)
+        runtime = getattr(services, "access_runtime", None)
+        if ctx is None or runtime is None or runtime.store is None:
+            return None
+        org_id, owner = locate(runtime.store, "prompt", name)
+        tags = _registry_call(lambda: services.registry_service.version_tags(name, version))
+        resource = store_version_resource(runtime.store, name, version, tags, org_id, owner)
+        if approve:
+            require_decision(runtime.authorizer, ctx.principal, decision, resource, publish=publish)
+        else:
+            runtime.authorizer.require(ctx.principal, "prompt.version.publish", resource)
+        return decision_principals(resource, ctx.principal.principal_id, decision)
+
+    def _author(request: Request) -> str | None:
+        ctx = getattr(request.state, "access", None)
+        return ctx.principal.principal_id if ctx is not None else None
 
     def _check_template_variables(use_case_name: str, template: str) -> None:
         use_case = next((u for u in services.use_cases() if u["name"] == use_case_name and not u.get("error")), None)
@@ -393,7 +522,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         _check_template_variables(name.rsplit(".", 1)[-1], body.template)
         who = _user(request)
         return _registry_call(lambda: services.registry_service.register(
-            name, body.template, body.change_note, body.base_version, user=who() if who else None))
+            name, body.template, body.change_note, body.base_version, user=who() if who else None,
+            author_principal=_author(request)))
 
     @app.get("/api/evals/options")
     def eval_options(prompt_name: str | None = None):
@@ -445,8 +575,15 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return services.eval_jobs.cancel(job_id).as_dict(with_log=True)
 
     @app.get("/api/datasets")
-    def datasets_list():
-        return _registry_call(services.datasets_listing)
+    def datasets_list(request: Request):
+        listing = _registry_call(services.datasets_listing)
+        scope = scope_of(request)
+        if scope and isinstance(listing, dict):
+            listing = {**listing, "datasets": [
+                d for d in listing.get("datasets") or []
+                if (scope.owns("usecase", d.get("use_case")) if d.get("source") == "golden_set"
+                    else scope.owns("dataset", d.get("name")))]}
+        return listing
 
     @app.get("/api/datasets/{name}")
     def dataset_records(name: str):
@@ -461,7 +598,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             use_case = services._use_case(body.use_case)
             return services.datasets_service.create(body.use_case, body.name, parse_records(body.records),
                                                     use_case["dataset"]["input_variables"], who() if who else None)
-        return _registry_call(create)
+        created = _registry_call(create)
+        claim(request, "dataset", (created or {}).get("name") if isinstance(created, dict) else None)
+        return created
 
     @app.post("/api/datasets/{name}/records")
     def dataset_add(name: str, body: RecordsRequest, request: Request):
@@ -519,9 +658,13 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return services.cli_context()
 
     @app.get("/api/playground/prompts")
-    def playground_prompts():
-        return {"prompts": _registry_call(services.registry_service.published_prompts),
-                "development": _registry_call(services.registry_service.development_prompts)}
+    def playground_prompts(request: Request):
+        published = _registry_call(services.registry_service.published_prompts)
+        development = _registry_call(services.registry_service.development_prompts)
+        scope = scope_of(request)
+        if scope:
+            published, development = scope.keep("prompt", published), scope.keep("prompt", development)
+        return {"prompts": published, "development": development}
 
     @app.get("/api/playground/cases")
     def playground_cases(prompt_name: str | None = None):
@@ -530,8 +673,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
                            "inputs": c.get("inputs")} for c in cases]}
 
     @app.get("/api/usecases")
-    def use_cases():
-        return {"use_cases": _registry_call(services.use_cases)}
+    def use_cases(request: Request):
+        listed = _registry_call(services.use_cases)
+        scope = scope_of(request)
+        return {"use_cases": scope.keep("usecase", listed) if scope else listed}
 
     @app.get("/api/usecases/{name}/dataset")
     def use_case_dataset(name: str):
@@ -549,8 +694,11 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             raise HTTPException(400, f"variables {sorted(set(missing))} are not inputs of the golden set "
                                      f"({', '.join(use_case['dataset']['input_variables'])})")
         who = _user(request)
-        return _registry_call(lambda: services.registry_service.create_prompt(
-            body.use_case, body.template, body.change_note, user=who() if who else None))
+        created = _registry_call(lambda: services.registry_service.create_prompt(
+            body.use_case, body.template, body.change_note, user=who() if who else None,
+            author_principal=_author(request)))
+        claim(request, "prompt", (created or {}).get("name") if isinstance(created, dict) else None)
+        return created
 
     @app.post("/api/playground/run")
     def playground_run(body: PromptRunRequest):
@@ -558,6 +706,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             raise HTTPException(400, f"unknown model: {body.model}")
         return _registry_call(lambda: services.playground_prompt(body.model, body.prompt_name, body.case_id,
                                                                  body.input, body.variables, body.version))
+
+    @app.get("/api/errors/{reference}")      # before the UI's catch-all route
+    def error_details(reference: str, request: Request):
+        return _error_details(access, app.state.error_details, reference, request)
 
     dist = settings.web_dist
     if dist.is_dir() and (dist / "index.html").exists():
@@ -569,7 +721,33 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             if path.startswith("api/"):
                 raise HTTPException(404)
             candidate = dist / path
-            return FileResponse(candidate if path and candidate.is_file() else dist / "index.html")
+            if path and candidate.is_file() and candidate.name != "index.html":
+                return FileResponse(candidate)
+            # index.html names the hashed bundles: revalidate it so a redeploy is picked up without a hard refresh
+            return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
     else:
         log.info("web_ui_not_built", extra={"web_dist": str(dist)})
+    from .error_details import ErrorDetailsStore, install_request_log_capture
+    install_request_log_capture(app, ErrorDetailsStore())   # last: wraps every middleware (AC7)
+
     return app
+
+
+def _error_details(runtime, store, reference: str, request: Request) -> dict:
+    """The actual error and log lines behind a notice, for error.details.view in the request's org (AC7).
+
+    Checked by the policy itself, also in audit mode: details never reach anyone without the permission.
+    Unknown, expired and not-yours answer the same 404, so a reference reveals nothing."""
+    from ..access.model import Resource
+    ctx = getattr(request.state, "access", None)
+    if runtime.mode.value == "off" or ctx is None:
+        raise HTTPException(404, "error details are available to signed-in administrators only")
+    detail = store.get(reference) if re.fullmatch(r"[0-9a-f]{8}", reference) else None
+    resource = Resource.org(detail.org_id) if detail and detail.org_id else Resource.platform()
+    held = runtime.store.bindings_for(ctx.principal.principal_id)
+    decision = runtime.authorizer.engine.decide(ctx.principal, held, "error.details.view", resource,
+                                                runtime.authorizer.clock())
+    runtime.authorizer.audit.record(decision, resource, runtime.mode)
+    if detail is None or not decision.allowed:
+        raise HTTPException(404, "no error details for this reference (unknown, expired or not in your organization)")
+    return detail.as_dict()

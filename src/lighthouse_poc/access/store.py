@@ -1,0 +1,333 @@
+"""Access store: the access-control tables (revision 0010) behind the AC1 ports (ADR-028).
+
+Implements ``BindingSource`` (bindings of a principal) and ``AuditSink`` (decisions into
+``access_audit``) and keeps organizations, principals, identities, group mappings, resource owners
+and sessions. SQL comes from :class:`~lighthouse_poc.platform.access_queries.AccessQueries`; this
+module maps rows to the value types of :mod:`lighthouse_poc.access.model`.
+
+Logical keys (the warehouse does not enforce them):
+  principal_identity.principal_id, role_binding.principal_id, auth_session.principal_id -> principal
+  role_binding.scope_id (scope org) and idp_group_mapping.org_id, org_resource.org_id -> organization
+  role_binding.scope_id (scope resource) = "<resource_type>:<resource_id>"
+  org_id on use_case, agent, agent_version, release_decision, eval_dataset_change, eval_run,
+  model_invocation, gateway_usage -> organization (NULL = AgenticPlatform: rows written before AC5)
+"""
+from __future__ import annotations
+
+import logging
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Callable, Sequence
+
+from ..platform.access_queries import AccessQueries
+from .errors import AccessError
+from .model import (DEFAULT_ORG_ID, AccessMode, Binding, Decision, Principal, PrincipalKind, Resource,
+                    Scope, ScopeType, utcnow)
+
+SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
+ORG_STATUSES = {"active", "suspended"}
+SELF_APPROVAL = {"allowed", "blocked"}         # organization.self_approval (AC-D11, ADR-029)
+
+
+class OrgNotFound(AccessError):
+    """No organization with this id."""
+
+
+class DuplicateOrg(AccessError):
+    """An organization with this slug exists."""
+
+
+@dataclass(frozen=True)
+class Organization:
+    org_id: str
+    slug: str
+    name: str
+    status: str = "active"
+    self_approval: str = "allowed"
+
+    @property
+    def active(self) -> bool:
+        return self.status == "active"
+
+    @property
+    def allows_self_approval(self) -> bool:
+        return self.self_approval != "blocked"
+
+    def as_resource(self) -> Resource:
+        return Resource.org(self.org_id, active=self.active)
+
+    def as_dict(self) -> dict:
+        return {"org_id": self.org_id, "slug": self.slug, "name": self.name, "status": self.status,
+                "self_approval": self.self_approval}
+
+
+def _org(row: dict) -> "Organization":
+    return Organization(row["org_id"], row["slug"], row["name"], row["status"],
+                        row.get("self_approval") or "allowed")
+
+
+@dataclass(frozen=True)
+class GroupMapping:
+    mapping_id: str
+    issuer: str
+    idp_group: str
+    org_id: str | None
+    role: str
+
+    def scope(self) -> Scope:
+        return Scope.org(self.org_id) if self.org_id else Scope.platform()
+
+
+@dataclass(frozen=True)
+class SessionRecord:
+    session_hash: str
+    principal_id: str
+    active_org_id: str | None
+    provider: str
+    issued_at: datetime
+    last_seen_at: datetime
+    expires_at: datetime
+    revoked_at: datetime | None = None
+
+    def valid(self, now: datetime, idle_limit=None) -> bool:
+        if self.revoked_at is not None or self.expires_at <= now:
+            return False
+        return idle_limit is None or self.last_seen_at + idle_limit > now
+
+
+def _ts(value: Any) -> datetime | None:
+    if value is None or isinstance(value, datetime):
+        return value
+    return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
+def _binding(row: dict) -> Binding:
+    return Binding(principal_id=row["principal_id"], role=row["role"],
+                   scope=Scope(ScopeType(row["scope_type"]), row.get("scope_id")),
+                   binding_id=row["binding_id"], source=row.get("source") or "manual",
+                   expires_at=_ts(row.get("expires_at")), revoked_at=_ts(row.get("revoked_at")))
+
+
+def _principal(row: dict) -> Principal:
+    return Principal(principal_id=row["principal_id"], kind=PrincipalKind(row.get("kind") or "user"),
+                     email=row.get("email"), display_name=row.get("display_name"),
+                     active=(row.get("status") or "active") == "active")
+
+
+class AccessStore:
+    def __init__(self, query: Callable[[str], list[dict]], execute: Callable[[str], Any],
+                 queries: AccessQueries, logger: logging.Logger | None = None,
+                 clock: Callable[[], datetime] = utcnow, new_id: Callable[[], str] = lambda: uuid.uuid4().hex):
+        self._query, self._execute, self.q = query, execute, queries
+        self.logger = logger or logging.getLogger("lighthouse_poc.access")
+        self.clock, self.new_id = clock, new_id
+
+    def _one(self, sql: str) -> dict | None:
+        rows = self._query(sql)
+        return rows[0] if rows else None
+
+    def _count(self, sql: str) -> int:
+        row = self._one(sql)
+        return int(row["n"]) if row else 0
+
+    # ---------------------------------------------------------- organizations
+    def get_org(self, org_id: str) -> Organization | None:
+        row = self._one(self.q.org(org_id))
+        return _org(row) if row else None
+
+    def require_org(self, org_id: str) -> Organization:
+        org = self.get_org(org_id)
+        if org is None:
+            raise OrgNotFound(f"organization {org_id!r} does not exist")
+        return org
+
+    def list_orgs(self, limit: int = 10, offset: int = 0,
+                  org_ids: Sequence[str] | None = None) -> tuple[list[Organization], int]:
+        rows = self._query(self.q.orgs(limit, offset, org_ids))
+        return ([_org(r) for r in rows],
+                self._count(self.q.org_count(org_ids)))
+
+    def create_org(self, slug: str, name: str, created_by: str) -> Organization:
+        slug = slug.strip().lower()
+        if not SLUG.match(slug):
+            raise AccessError("an organization slug is 2-63 lowercase letters, digits or dashes")
+        if self._one(self.q.org_by_slug(slug)) or self.get_org(slug):
+            raise DuplicateOrg(f"organization {slug!r} exists")
+        org = Organization(slug, slug, name.strip() or slug)
+        self._execute(self.q.insert_org({"org_id": org.org_id, "slug": org.slug, "name": org.name,
+                                         "status": org.status, "self_approval": org.self_approval,
+                                         "created_by": created_by,
+                                         "created_at": self.clock()}))
+        return org
+
+    def set_org_status(self, org_id: str, status: str) -> None:
+        if status not in ORG_STATUSES:
+            raise AccessError(f"status must be one of {sorted(ORG_STATUSES)}")
+        self.require_org(org_id)
+        self._execute(self.q.set_org_status(org_id, status))
+
+    def set_org_self_approval(self, org_id: str, value: str) -> None:
+        if value not in SELF_APPROVAL:
+            raise AccessError(f"self_approval must be one of {sorted(SELF_APPROVAL)}")
+        self.require_org(org_id)
+        self._execute(self.q.set_org_self_approval(org_id, value))
+
+    # ------------------------------------------------------------- principals
+    def get_principal(self, principal_id: str) -> Principal | None:
+        row = self._one(self.q.principal(principal_id))
+        return _principal(row) if row else None
+
+    def find_by_email(self, email: str) -> list[Principal]:
+        return [_principal(r) for r in self._query(self.q.principal_by_email(email))]
+
+    def find_by_identity(self, issuer: str, subject: str) -> Principal | None:
+        row = self._one(self.q.principal_by_identity(issuer, subject))
+        return _principal(row) if row else None
+
+    def create_principal(self, kind: PrincipalKind = PrincipalKind.USER, email: str | None = None,
+                         display_name: str | None = None, home_org_id: str | None = None,
+                         owner_principal_id: str | None = None) -> Principal:
+        principal = Principal(self.new_id(), kind, email, display_name)
+        self._execute(self.q.insert_principal({
+            "principal_id": principal.principal_id, "kind": kind.value, "email": email,
+            "display_name": display_name, "status": "active", "home_org_id": home_org_id,
+            "owner_principal_id": owner_principal_id, "created_at": self.clock(), "last_sign_in_at": None}))
+        return principal
+
+    def link_identity(self, issuer: str, subject: str, principal_id: str, provider: str) -> None:
+        now = self.clock()
+        self._execute(self.q.insert_identity({"issuer": issuer, "subject": subject, "principal_id": principal_id,
+                                              "provider": provider, "first_seen_at": now, "last_seen_at": now}))
+
+    def record_sign_in(self, principal: Principal, issuer: str, subject: str) -> None:
+        now = self.clock()
+        self._execute(self.q.record_sign_in(principal.principal_id, principal.email, principal.display_name, now))
+        self._execute(self.q.touch_identity(issuer, subject, now))
+
+    def set_principal_active(self, principal_id: str, active: bool) -> None:
+        self._execute(self.q.set_principal_status(principal_id, "active" if active else "disabled"))
+        if not active:
+            self._execute(self.q.revoke_sessions_of(principal_id, self.clock()))
+
+    # --------------------------------------------------------------- bindings
+    def bindings_for(self, principal_id: str) -> Sequence[Binding]:
+        """``BindingSource``: unrevoked bindings (the engine applies expiry with its clock)."""
+        return [_binding(r) for r in self._query(self.q.bindings_for(principal_id))]
+
+    def bindings_in_scope(self, scope: Scope) -> list[Binding]:
+        return [_binding(r) for r in self._query(self.q.bindings_in_scope(scope.type.value, scope.id))]
+
+    def get_binding(self, binding_id: str) -> Binding | None:
+        row = self._one(self.q.binding(binding_id))
+        return _binding(row) if row else None
+
+    def add_binding(self, principal_id: str, role: str, scope: Scope, granted_by: str,
+                    source: str = "manual", expires_at: datetime | None = None) -> Binding:
+        binding = Binding(principal_id, role, scope, binding_id=self.new_id(), source=source, expires_at=expires_at)
+        self._execute(self.q.insert_binding({
+            "binding_id": binding.binding_id, "principal_id": principal_id, "role": role,
+            "scope_type": scope.type.value, "scope_id": scope.id, "source": source, "granted_by": granted_by,
+            "granted_at": self.clock(), "expires_at": expires_at, "revoked_at": None, "revoked_by": None}))
+        return binding
+
+    def revoke_binding(self, binding_id: str, revoked_by: str) -> None:
+        self._execute(self.q.revoke_binding(binding_id, revoked_by, self.clock()))
+
+    def members(self, org_id: str, limit: int = 10, offset: int = 0) -> tuple[list[dict], int]:
+        return self._query(self.q.members(org_id, limit, offset)), self._count(self.q.member_count(org_id))
+
+    def org_ids_of(self, principal_id: str) -> list[str]:
+        return sorted(r["org_id"] for r in self._query(self.q.member_org_ids(principal_id)) if r.get("org_id"))
+
+    # ---------------------------------------------------------- group mapping
+    def mappings_for_groups(self, issuer: str, groups: Sequence[str]) -> list[GroupMapping]:
+        return [GroupMapping(r["mapping_id"], r["issuer"], r["idp_group"], r.get("org_id"), r["role"])
+                for r in self._query(self.q.mappings_for_groups(issuer, groups))]
+
+    def mappings_for_org(self, org_id: str | None) -> list[GroupMapping]:
+        return [GroupMapping(r["mapping_id"], r["issuer"], r["idp_group"], r.get("org_id"), r["role"])
+                for r in self._query(self.q.mappings_for_org(org_id))]
+
+    def add_mapping(self, issuer: str, idp_group: str, org_id: str | None, role: str, created_by: str) -> GroupMapping:
+        mapping = GroupMapping(self.new_id(), issuer, idp_group, org_id, role)
+        self._execute(self.q.insert_mapping({"mapping_id": mapping.mapping_id, "issuer": issuer,
+                                             "idp_group": idp_group, "org_id": org_id, "role": role,
+                                             "created_by": created_by, "created_at": self.clock()}))
+        return mapping
+
+    def remove_mapping(self, mapping_id: str) -> None:
+        self._execute(self.q.delete_mapping(mapping_id))
+
+    # ------------------------------------------------------- org resources
+    def resource_org(self, resource_type: str, resource_name: str) -> tuple[str, str | None]:
+        """(org_id, owner) of a prompt, dataset or scorer; unassigned ones belong to AgenticPlatform."""
+        row = self._one(self.q.org_resource(resource_type, resource_name))
+        return (row["org_id"], row.get("owner_principal_id")) if row else (DEFAULT_ORG_ID, None)
+
+    def assign_resource(self, resource_type: str, resource_name: str, org_id: str,
+                        owner_principal_id: str | None = None) -> None:
+        if self._one(self.q.org_resource(resource_type, resource_name)):
+            raise AccessError(f"{resource_type} {resource_name!r} already belongs to an organization")
+        self._execute(self.q.insert_org_resource({"resource_type": resource_type, "resource_name": resource_name,
+                                                  "org_id": org_id, "owner_principal_id": owner_principal_id,
+                                                  "created_at": self.clock()}))
+
+    def resource_map(self, resource_type: str) -> dict[str, tuple[str, str | None]]:
+        """name -> (org_id, owner) of every assigned resource of a type (unlisted: AgenticPlatform)."""
+        return {r["resource_name"]: (r["org_id"], r.get("owner_principal_id"))
+                for r in self._query(self.q.resource_orgs(resource_type))}
+
+    def resources_of(self, resource_type: str, org_ids: Sequence[str]) -> list[str]:
+        return [r["resource_name"] for r in self._query(self.q.org_resources(resource_type, org_ids))]
+
+    # --------------------------------------------------------------- sessions
+    def create_session(self, session_hash: str, principal_id: str, active_org_id: str | None,
+                       provider: str, expires_at: datetime) -> SessionRecord:
+        now = self.clock()
+        record = SessionRecord(session_hash, principal_id, active_org_id, provider, now, now, expires_at)
+        self._execute(self.q.insert_session({"session_hash": session_hash, "principal_id": principal_id,
+                                             "active_org_id": active_org_id, "provider": provider,
+                                             "issued_at": now, "last_seen_at": now, "expires_at": expires_at,
+                                             "revoked_at": None}))
+        return record
+
+    def get_session(self, session_hash: str) -> SessionRecord | None:
+        row = self._one(self.q.session(session_hash))
+        if not row:
+            return None
+        return SessionRecord(row["session_hash"], row["principal_id"], row.get("active_org_id"), row["provider"],
+                             _ts(row["issued_at"]), _ts(row["last_seen_at"]), _ts(row["expires_at"]),
+                             _ts(row.get("revoked_at")))
+
+    def touch_session(self, session_hash: str, active_org_id: str | None = None) -> None:
+        self._execute(self.q.touch_session(session_hash, self.clock(), active_org_id))
+
+    def revoke_session(self, session_hash: str) -> None:
+        self._execute(self.q.revoke_session(session_hash, self.clock()))
+
+    # ------------------------------------------------------------------ audit
+    def record(self, decision: Decision, resource: Resource, mode: AccessMode) -> None:
+        """``AuditSink``: one decision. A failing audit write is logged, never hides the decision."""
+        outcome = "would_deny" if not decision.enforced else ("allow" if decision.allowed else "deny")
+        self.record_event(decision.permission, decision.principal_id, decision.org_id, resource.type,
+                          resource.id, outcome, decision.rule)
+
+    def record_event(self, action: str, actor_principal_id: str | None, org_id: str | None,
+                     target_type: str | None, target_id: str | None, outcome: str, reason: str | None = None,
+                     request_id: str | None = None) -> None:
+        try:
+            self._execute(self.q.insert_audit({
+                "event_id": self.new_id(), "occurred_at": self.clock(), "actor_principal_id": actor_principal_id,
+                "action": action, "org_id": org_id, "target_type": target_type,
+                "target_id": None if target_id is None else str(target_id)[:200], "outcome": outcome,
+                "reason": reason, "request_id": request_id}))
+        except Exception as exc:
+            self.logger.error("access_audit_write_failed", exc_info=True, extra={
+                "permission": action, "principal_id": actor_principal_id, "org_id": org_id,
+                "access_outcome": outcome, "error_type": type(exc).__name__})
+
+    def audit(self, limit: int = 10, offset: int = 0,
+              org_ids: Sequence[str] | None = None) -> tuple[list[dict], int]:
+        return self._query(self.q.audit(limit, offset, org_ids)), self._count(self.q.audit_count(org_ids))

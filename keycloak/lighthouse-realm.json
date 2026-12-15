@@ -1,0 +1,255 @@
+{
+  "realm": "lighthouse",
+  "enabled": true,
+  "displayName": "Lighthouse (local)",
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 3600,
+  "ssoSessionMaxLifespan": 28800,
+  "groups": [
+    {
+      "name": "lh-ap-admins",
+      "path": "/lh-ap-admins"
+    },
+    {
+      "name": "lh-ap-developers",
+      "path": "/lh-ap-developers"
+    },
+    {
+      "name": "lh-ap-reviewers",
+      "path": "/lh-ap-reviewers"
+    },
+    {
+      "name": "lh-ap-viewers",
+      "path": "/lh-ap-viewers"
+    },
+    {
+      "name": "lh-gb-admins",
+      "path": "/lh-gb-admins"
+    },
+    {
+      "name": "lh-gb-developers",
+      "path": "/lh-gb-developers"
+    },
+    {
+      "name": "lh-gb-reviewers",
+      "path": "/lh-gb-reviewers"
+    },
+    {
+      "name": "lh-platform-admins",
+      "path": "/lh-platform-admins"
+    },
+    {
+      "name": "lh-platform-auditors",
+      "path": "/lh-platform-auditors"
+    }
+  ],
+  "users": [
+    {
+      "username": "platform-admin",
+      "email": "platform.admin@corp.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Platform",
+      "lastName": "Admin",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "lighthouse-local-only",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/lh-platform-admins"
+      ]
+    },
+    {
+      "username": "auditor",
+      "email": "auditor@corp.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Compliance",
+      "lastName": "Auditor",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "lighthouse-local-only",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/lh-platform-auditors"
+      ]
+    },
+    {
+      "username": "ap-admin",
+      "email": "ap.admin@corp.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "AgenticPlatform",
+      "lastName": "Admin",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "lighthouse-local-only",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/lh-ap-admins"
+      ]
+    },
+    {
+      "username": "ap-developer",
+      "email": "ap.developer@corp.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "AgenticPlatform",
+      "lastName": "Developer",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "lighthouse-local-only",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/lh-ap-developers"
+      ]
+    },
+    {
+      "username": "ap-reviewer",
+      "email": "ap.reviewer@corp.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "AgenticPlatform",
+      "lastName": "Reviewer",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "lighthouse-local-only",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/lh-ap-reviewers"
+      ]
+    },
+    {
+      "username": "ap-viewer",
+      "email": "ap.viewer@corp.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "AgenticPlatform",
+      "lastName": "Viewer",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "lighthouse-local-only",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/lh-ap-viewers"
+      ]
+    },
+    {
+      "username": "gb-admin",
+      "email": "gb.admin@corp.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Group",
+      "lastName": "Benefits Admin",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "lighthouse-local-only",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/lh-gb-admins"
+      ]
+    },
+    {
+      "username": "gb-developer",
+      "email": "gb.developer@corp.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Group",
+      "lastName": "Benefits Developer",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "lighthouse-local-only",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/lh-gb-developers",
+        "/lh-ap-viewers"
+      ]
+    },
+    {
+      "username": "no-access",
+      "email": "nobody@corp.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Unmapped",
+      "lastName": "Person",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "lighthouse-local-only",
+          "temporary": false
+        }
+      ],
+      "groups": []
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "lighthouse-app",
+      "name": "Lighthouse app",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "lighthouse-local-only",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:8787/auth/callback",
+        "http://127.0.0.1:8787/auth/callback",
+        "http://localhost:5173/auth/callback"
+      ],
+      "webOrigins": [
+        "http://localhost:8787",
+        "http://localhost:5173"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "full.path": "false",
+            "claim.name": "groups",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

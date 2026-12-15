@@ -3,7 +3,8 @@
 // source shows its notice without hiding the rest (ADR-023: a partial result says what is missing).
 import { ReactNode, useEffect, useState } from "react";
 import { ArrowRight, BarChart3, ClipboardCheck, FlaskConical, Loader2, MessageSquare } from "lucide-react";
-import { api, fmt, PublishedPrompt, ReviewQueue } from "../api";
+import { api, fmt, forMe, PublishedPrompt, QueueEntry, ReviewQueue } from "../api";
+import { useAccess } from "./Access";
 import Page, { Card } from "./Page";
 import { Badge, btn, Empty, ErrorNotice, verdictTone } from "./ui";
 import { useJobs } from "./EvalJobs";
@@ -54,48 +55,38 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 
 const dash = <Loader2 size={18} className="animate-spin text-muted" />;
 
-export default function Home({ go, health }: { go: Go; health: Record<string, string> | null }) {
+export default function Home({ go, health, features }: { go: Go; health: Record<string, any> | null; features?: Record<string, boolean> }) {
+  const on = (f: string) => !features || features[f] !== false;   // switched off in config/features.yaml
   const queue = useLoad<ReviewQueue>(() => api.reviewQueue());
   const runs = useLoad(() => api.evalRunsPage(5, 0, {}));
   const published = useLoad<PublishedPrompt[]>(() => api.publishedPrompts());
   const usage = useLoad<any>(() => api.usage(24));
+  const agents = useLoad(() => (on("agents") ? api.agents() : Promise.resolve({ agents: [] as any[] })));
   const { active } = useJobs();
 
-  const pending = queue.data?.pending ?? [];
-  const oldest = pending.length ? daysSince(pending[0].created_ms) : null;
+  const { can } = useAccess();
+  const decides = can("prompt.version.approve") || can("prompt.version.publish");   // AC13: approvers see their queue first
+  const yours: QueueEntry[] = decides ? [...forMe(queue.data?.pending), ...forMe(queue.data?.approved)] : [];
+  const pending = decides ? yours : queue.data?.pending ?? [];
+  const oldest = pending.length ? daysSince(Math.min(...pending.map((e) => e.created_ms ?? Date.now()))) : null;
   const calls = (usage.data?.by_model ?? []) as { calls: number; errors: number; cost_usd: number }[];
   const callCount = calls.reduce((n, m) => n + (m.calls ?? 0), 0);
   const errorCount = calls.reduce((n, m) => n + (m.errors ?? 0), 0);
   const cost = calls.reduce((n, m) => n + (m.cost_usd ?? 0), 0);
   const connected = health?.workspace_auth === "ok";
 
-  return (
-    <Page title="Home" subtitle="What needs attention across the workspace. Every number opens the page that acts on it.">
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
-        <Tile icon={ClipboardCheck} label="Waiting for review" onClick={() => go("review")}
-              value={queue.error ? "–" : queue.data ? pending.length : dash} tone={pending.length ? "warn" : undefined}
-              note={queue.error ? "unavailable" : oldest != null ? `oldest ${oldest === 0 ? "today" : `${oldest} day${oldest === 1 ? "" : "s"} ago`}` : queue.data ? "nothing waiting" : ""} />
-        <Tile icon={FlaskConical} label="Evaluations running" onClick={() => go("evals")}
-              value={active.length} tone={active.length ? "accent" : undefined}
-              note={active.length ? active.map((j) => `${j.prompt_name.split(".").pop()} ${ver(j.version)}`).slice(0, 2).join(", ") : "none running"} />
-        <Tile icon={MessageSquare} label="Published prompts" onClick={() => go("registry")}
-              value={published.error ? "–" : published.data ? published.data.length : dash}
-              note={published.error ? "unavailable" : published.data?.length ? "serving the copilot and Playground" : published.data ? "none published yet" : ""} />
-        <Tile icon={BarChart3} label="Model calls, last 24 h" onClick={() => go("observability")}
-              value={usage.error ? "–" : usage.data ? fmt.int(callCount) : dash} tone={errorCount ? "bad" : undefined}
-              note={usage.error ? "unavailable" : usage.data ? `${errorCount} error${errorCount === 1 ? "" : "s"} · ${fmt.usd(cost)}` : ""} />
-      </div>
-
-      <div className="grid xl:grid-cols-2 gap-4">
-        <Section title="Waiting for review" action={<button onClick={() => go("review")} className={btn.link}>Open the queue</button>}>
+  const reviewSection = (
+        <Section title={decides ? "Waiting for your review" : "Waiting for review"} action={<button onClick={() => go("review")} className={btn.link}>Open the queue</button>}>
           <ErrorNotice error={queue.error} compact className="mx-4 mb-3" />
-          {queue.data && (pending.length === 0 ? <Empty>Nothing is waiting for review.</Empty> : (
+          {queue.data && (pending.length === 0 ? <Empty>{decides ? "Nothing is waiting for your decision." : "Nothing is waiting for review."}</Empty> : (
             <ul className="divide-y divide-line border-t border-line text-sm">
               {pending.slice(0, 5).map((e) => (
                 <li key={`${e.name}:${e.version}`}>
-                  <button onClick={() => go("registry", [encodeURIComponent(e.name), e.version, ...(e.evidence ? [e.evidence.run_id] : [])])}
+                  <button onClick={() => go("registry", [encodeURIComponent(e.name), e.version, ...((e.review?.run_id ?? e.evidence?.run_id) ? [(e.review?.run_id ?? e.evidence?.run_id)!] : [])])}
                           className="w-full text-left px-4 py-2 hover:bg-sunken flex items-center gap-2">
                     <span className="font-medium truncate" title={e.name}>{e.short_name}</span><span className="text-muted">{ver(e.version)}</span>
+                    {decides && <Badge tone={e.status === "approved" ? "accent" : "warn"}>{e.status === "approved" ? "to publish" : "to approve"}</Badge>}
+                    {e.yours && <Badge tone="muted">yours</Badge>}
                     <span className="ml-auto flex items-center gap-2 shrink-0">
                       {e.evidence ? <Badge tone={verdictTone(e.evidence.verdict)}>{e.evidence.verdict ?? "no verdict"}</Badge>
                                   : <span className="text-xs text-muted">no evaluation yet</span>}
@@ -108,6 +99,28 @@ export default function Home({ go, health }: { go: Go; health: Record<string, st
             </ul>
           ))}
         </Section>
+  );
+
+  return (
+    <Page title="Home" subtitle="What needs attention across the workspace. Every number opens the page that acts on it.">
+      {decides && <div className="mb-4">{reviewSection}</div>}
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
+        <Tile icon={ClipboardCheck} label={decides ? "Waiting for your review" : "Waiting for review"} onClick={() => go("review")}
+              value={queue.error ? "–" : queue.data ? pending.length : dash} tone={pending.length ? "warn" : undefined}
+              note={queue.error ? "unavailable" : oldest != null ? `oldest ${oldest === 0 ? "today" : `${oldest} day${oldest === 1 ? "" : "s"} ago`}` : queue.data ? "nothing waiting" : ""} />
+        <Tile icon={FlaskConical} label="Evaluations running" onClick={() => go("evals")}
+              value={active.length} tone={active.length ? "accent" : undefined}
+              note={active.length ? active.map((j) => `${j.prompt_name.split(".").pop()} ${ver(j.version)}`).slice(0, 2).join(", ") : "none running"} />
+        <Tile icon={MessageSquare} label="Published prompts" onClick={() => go("registry")}
+              value={published.error ? "–" : published.data ? published.data.length : dash}
+              note={published.error ? "unavailable" : published.data?.length ? "approved and published" : published.data ? "none published yet" : ""} />
+        <Tile icon={BarChart3} label="Model calls, last 24 h" onClick={() => go("observability")}
+              value={usage.error ? "–" : usage.data ? fmt.int(callCount) : dash} tone={errorCount ? "bad" : undefined}
+              note={usage.error ? "unavailable" : usage.data ? `${errorCount} error${errorCount === 1 ? "" : "s"} · ${fmt.usd(cost)}` : ""} />
+      </div>
+
+      <div className="grid xl:grid-cols-2 gap-4">
+        {!decides && reviewSection}
 
         <Section title="Latest evaluations" action={<button onClick={() => go("evals")} className={btn.link}>All runs</button>}>
           <ErrorNotice error={runs.error} compact className="mx-4 mb-3" />
@@ -131,16 +144,21 @@ export default function Home({ go, health }: { go: Go; health: Record<string, st
           ))}
         </Section>
 
-        <Section title="Live agents" action={<button onClick={() => go("chat")} className={btn.link}>Open Claims Copilot</button>}>
+        <Section title={on("agents") ? "Live agents" : "Published prompts"} action={on("agents") ? <button onClick={() => go("agents")} className={btn.link}>All agents</button> : undefined}>
           <div className="px-4 pb-3 text-sm space-y-2">
-            <div className="flex items-start gap-2">
-              <MessageSquare size={16} className="text-accent mt-0.5 shrink-0" />
-              <div className="min-w-0">
-                <div className="font-medium">Claims Copilot</div>
-                <div className="text-xs text-muted">Case files, examiner guidance and portfolio questions; drafts handoffs for a human examiner and never decides a claim.</div>
+            {on("agents") && <ErrorNotice error={agents.error} compact />}
+            {agents.data?.agents.filter((a) => a.status === "live").slice(0, 4).map((a) => (
+              <div key={a.id} className="flex items-start gap-2">
+                <MessageSquare size={16} className="text-accent mt-0.5 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium flex items-center gap-1.5">{a.name}{a.is_default && <Badge tone="accent">default</Badge>}</div>
+                  <div className="text-xs text-muted line-clamp-2">{a.summary}</div>
+                </div>
+                {a.runnable && connected
+                  ? <button onClick={() => go("agents", [a.id])} className={btn.secondary}>Open</button>
+                  : <Badge tone={connected ? "muted" : "bad"}>{connected ? "listed only" : "not connected"}</Badge>}
               </div>
-              <Badge tone={connected ? "ok" : "bad"}>{connected ? "live" : "not connected"}</Badge>
-            </div>
+            ))}
             <ErrorNotice error={published.error} compact />
             {published.data && (published.data.length === 0
               ? <div className="text-xs text-warn">No prompt is published yet: handoffs are drafted without an approved template until a version is approved and published.</div>
@@ -153,8 +171,14 @@ export default function Home({ go, health }: { go: Go; health: Record<string, st
             <span className="text-muted">Connection</span>
             <span>{health == null ? "checking…" : connected ? <Badge tone="ok">connected</Badge> : <Badge tone="bad">{health.workspace_auth}</Badge>}</span>
             <span className="text-muted">Environment profile</span><span>{health?.profile ?? "–"}</span>
-            <span className="text-muted">Conversation store</span><span className="truncate" title={health?.session_store}>{health?.session_store ?? "–"}</span>
-            <span className="text-muted">Answer cache</span><span>{health?.semantic_cache ?? "–"}</span>
+            {on("lakebase") && <>
+              <span className="text-muted">Lakebase</span>
+              <span>{health == null ? "checking…" : health.lakebase?.connected ? <Badge tone="ok">connected</Badge> : <Badge tone="bad">{health.lakebase?.fallback ? "fell back to sqlite" : "not connected"}</Badge>}</span>
+            </>}
+            {on("agents") && <>
+              <span className="text-muted">Conversation store</span><span className="truncate" title={health?.session_store}>{health?.session_store ?? "–"}</span>
+              <span className="text-muted">Answer cache</span><span>{health?.semantic_cache ?? "–"}</span>
+            </>}
           </div>
         </Section>
       </div>

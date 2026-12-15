@@ -118,39 +118,91 @@ class PlatformQueries:
             f"{self.obs}.eval_run", "prompt_name", "finished_at DESC")
 
     # ------------------------------------------------------------ usage (v_model_call_cost)
-    def usage_by_model(self, hours: int, use_case: str | None = None) -> str:
+    # ------------------------------------------------------------ org attribution (ADR-028, AC9)
+    def org_events(self, org_id: str) -> str:
+        """Predicate on ``event_id``: the call belongs to ``org_id``. A call's org is recorded on
+        model_invocation (app calls) and gateway_usage (request tag lh_org); calls recorded with no
+        org (before revision 0010) belong to AgenticPlatform."""
+        from ..access.model import DEFAULT_ORG_ID
+        org = self.dialect.string(_checked(org_id))
+        tagged = (f"SELECT event_id FROM {self.obs}.model_invocation WHERE event_id IS NOT NULL AND {{cond}} "
+                  f"UNION SELECT event_id FROM {self.obs}.gateway_usage WHERE event_id IS NOT NULL AND {{cond}}")
+        if org_id == DEFAULT_ORG_ID:
+            other = tagged.format(cond=f"org_id IS NOT NULL AND org_id <> {org}")
+            return f"(event_id IS NULL OR event_id NOT IN ({other}))"
+        return f"event_id IN ({tagged.format(cond=f'org_id = {org}')})"
+
+    def org_chargeback(self, days: int, org_id: str | None = None) -> str:
+        """Calls, tokens and cost per organization and month (chargeback, AC9)."""
+        from ..access.model import DEFAULT_ORG_ID
+        d = self.dialect
+        orgs = (f"SELECT event_id, max(org_id) AS org_id FROM (SELECT event_id, org_id FROM {self.obs}.model_invocation "
+                f"WHERE org_id IS NOT NULL UNION ALL SELECT event_id, org_id FROM {self.obs}.gateway_usage "
+                f"WHERE org_id IS NOT NULL) t GROUP BY event_id")
+        where = d.since("c.event_time", max(1, min(int(days), 400)), "DAYS")
+        if org_id:
+            where += f" AND coalesce(o.org_id, {d.string(DEFAULT_ORG_ID)}) = {d.string(_checked(org_id))}"
+        return (f"SELECT coalesce(o.org_id, {d.string(DEFAULT_ORG_ID)}) AS org_id, "
+                f"date_trunc('MONTH', c.event_time) AS month, count(*) AS calls, "
+                f"sum(c.total_tokens) AS total_tokens, {d.round('sum(c.total_cost_usd)', 6)} AS cost_usd, "
+                f"sum(CASE WHEN c.price_source IS NULL THEN 1 ELSE 0 END) AS unpriced_calls "
+                f"FROM {self.obs}.v_model_call_cost c LEFT JOIN ({orgs}) o ON o.event_id = c.event_id "
+                f"WHERE {where} GROUP BY 1, 2 ORDER BY 2 DESC, 1")
+
+    def usage_by_model(self, hours: int, use_case: str | None = None, org_id: str | None = None) -> str:
         d = self.dialect
         return (f"SELECT model_key, count(*) AS calls, sum(is_error) AS errors, "
                 f"{d.percentile('latency_ms', 0.5)} AS p50_ms, {d.percentile('latency_ms', 0.95)} AS p95_ms, "
                 f"sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens, "
                 f"{self.dialect.round('sum(total_cost_usd)', 6)} AS cost_usd FROM {self.obs}.v_model_call_cost "
-                f"WHERE {self._usage_where(hours, use_case)} GROUP BY model_key ORDER BY calls DESC")
+                f"WHERE {self._usage_where(hours, use_case, org_id)} GROUP BY model_key ORDER BY calls DESC")
 
-    def usage_by_activity(self, hours: int, use_case: str | None = None) -> str:
+    def usage_by_activity(self, hours: int, use_case: str | None = None, org_id: str | None = None) -> str:
         return (f"SELECT activity, purpose, count(*) AS calls, {self.dialect.round('sum(total_cost_usd)', 6)} AS cost_usd "
-                f"FROM {self.obs}.v_model_call_cost WHERE {self._usage_where(hours, use_case)} "
+                f"FROM {self.obs}.v_model_call_cost WHERE {self._usage_where(hours, use_case, org_id)} "
                 f"GROUP BY activity, purpose ORDER BY calls DESC")
 
-    def usage_timeline(self, hours: int, use_case: str | None = None) -> str:
+    def usage_timeline(self, hours: int, use_case: str | None = None, org_id: str | None = None) -> str:
         return (f"SELECT date_trunc('HOUR', event_time) AS hour, model_key, count(*) AS calls, "
                 f"{self.dialect.round('sum(total_cost_usd)', 6)} AS cost_usd FROM {self.obs}.v_model_call_cost "
-                f"WHERE {self._usage_where(hours, use_case)} GROUP BY 1, 2 ORDER BY 1")
+                f"WHERE {self._usage_where(hours, use_case, org_id)} GROUP BY 1, 2 ORDER BY 1")
 
-    def _usage_where(self, hours: int, use_case: str | None) -> str:
+    def _usage_where(self, hours: int, use_case: str | None, org_id: str | None = None) -> str:
         where = self.dialect.since("event_time", int(hours), "HOURS")
         if use_case:
             where += f" AND use_case_id = {self.dialect.string(_checked(use_case))}"
+        if org_id:
+            where += f" AND {self.org_events(org_id)}"
         return where
 
-    def usage_recent(self, limit: int) -> str:
+    def usage_recent(self, limit: int, org_id: str | None = None) -> str:
         limit = max(1, min(int(limit), MAX_PAGE))
+        where = f"WHERE {self.org_events(org_id)} " if org_id else ""
         return (f"SELECT event_time, activity, purpose, model_key, status, latency_ms, input_tokens, output_tokens, "
                 f"{self.dialect.round('total_cost_usd', 6)} AS cost_usd, run_id, case_id FROM {self.obs}.v_model_call_cost "
-                f"ORDER BY event_time DESC {self.dialect.page(limit)}")
+                f"{where}ORDER BY event_time DESC {self.dialect.page(limit)}")
 
     def rate_card(self) -> str:
         return (f"SELECT model_key, effective_from, effective_to, currency, input_usd_per_1m_tokens, "
                 f"output_usd_per_1m_tokens, price_source FROM {self.mkt}.v_model_price ORDER BY model_key, effective_from")
+
+    # ------------------------------------------------------------ agent registry (revision 0009, ADR-026)
+    def agents(self) -> str:
+        return (f"SELECT agent_id, display_name, description, agent_type, use_case_id, owner_team, risk_tier, status, "
+                f"current_version, is_default, runtime, interface, created_by, created_at, updated_at, org_id "
+                f"FROM {self.mkt}.agent ORDER BY agent_id")
+
+    def agent_versions(self) -> str:
+        """The current version of every agent (older versions stay in the table as history)."""
+        return (f"SELECT v.agent_id, v.version, v.prompt_name, v.prompt_alias, v.model_key, v.judge_model_key, "
+                f"v.eval_spec, v.guardrails_json, v.status, v.release_decision_id, v.notes "
+                f"FROM {self.mkt}.agent_version v JOIN {self.mkt}.agent a "
+                f"ON a.agent_id = v.agent_id AND a.current_version = v.version")
+
+    def agent_tools(self) -> str:
+        return (f"SELECT t.agent_id, t.version, t.tool_name, t.label, t.purpose, t.backend_kind, t.required_feature, "
+                f"t.position FROM {self.mkt}.agent_tool t JOIN {self.mkt}.agent a "
+                f"ON a.agent_id = t.agent_id AND a.current_version = t.version ORDER BY t.agent_id, t.position")
 
     # ------------------------------------------------------------ datasets (change log)
     def dataset_version_for_digest(self, dataset: str, digest: str) -> str:

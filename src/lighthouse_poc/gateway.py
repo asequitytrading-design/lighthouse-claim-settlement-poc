@@ -61,6 +61,7 @@ class ChatModel(Protocol):
 
 _PLACEHOLDER_API_KEY = "unused-auth-in-default-headers"
 REQUEST_TAGS_HEADER = "Databricks-Ai-Gateway-Request-Tags"
+ORG_HEADER = "X-Lighthouse-Org"            # Kong: logged by file-log, the organization charged (AC9)
 
 
 def request_tag_headers(gateway_kind: str, tags: Mapping[str, Any] | None) -> dict[str, str]:
@@ -69,6 +70,8 @@ def request_tag_headers(gateway_kind: str, tags: Mapping[str, Any] | None) -> di
     Only non-secret, non-personal identifiers (use case, prompt version, synthetic case ID,
     event ID). Other gateways ignore the header, so it is sent only to Unity Gateway.
     """
+    if gateway_kind == "kong" and tags and tags.get("lh_org"):
+        return {ORG_HEADER: str(tags["lh_org"])}
     if gateway_kind != "unity_gateway" or not tags:
         return {}
     clean = {str(k): str(v) for k, v in tags.items() if v is not None and str(v) != ""}

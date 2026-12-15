@@ -300,7 +300,7 @@ def test_eval_run_has_overview_criteria_and_traces_with_rationales():
 def test_dashboard_filters_cross_filter_and_drill_down():
     client, _, seen, _ = _client()
     overview = client.get("/api/dashboard?days=30").json()
-    calls_sql = [q for q in seen if "v_model_call_cost" in q]
+    calls_sql = [q for q in seen if "v_model_call_cost" in q and "org_id" not in q]
     assert len(calls_sql) == 1 and "INTERVAL 90 DAYS" in calls_sql[0]     # one cached 90-day window
     assert overview["kpis"]["calls"] == 3 and overview["kpis"]["errors"] == 1
     assert overview["facets"]["model_key"] == ["claims-medium", "claims-small"]
@@ -311,7 +311,7 @@ def test_dashboard_filters_cross_filter_and_drill_down():
     assert drill["calls_total"] == 2 and {r["status_code"] for r in drill["calls_by_status_code"]} == {"200", "429"}
     assert drill["latency_hourly"][0]["claims-small"] == 100
     last_day = client.get("/api/dashboard?days=1").json()          # cut from the cache, no new query
-    assert last_day["kpis"]["calls"] == 1 and len([q for q in seen if "v_model_call_cost" in q]) == 1
+    assert last_day["kpis"]["calls"] == 1 and len([q for q in seen if "v_model_call_cost" in q and "org_id" not in q]) == 1
     ranged = client.get(f"/api/dashboard?start={D2.date()}&end={D2.date()}").json()
     assert ranged["window"]["days"] is None and ranged["kpis"]["calls"] == 1
     old = (NOW - timedelta(days=200)).date()

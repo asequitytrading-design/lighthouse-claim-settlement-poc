@@ -7,7 +7,7 @@ import Page, { Card } from "./Page";
 import { Badge } from "./ui";
 import type { View } from "./Sidebar";
 
-export type RoadmapView = "studio" | "scorers" | "access" | "environments";
+export type RoadmapView = "studio" | "scorers" | "environments";
 type Link = { label: string; view: View };
 type Feature = { title: string; roadmap: string; summary: string; capabilities: string[]; today: Link[]; preview?: ReactNode };
 
@@ -64,7 +64,7 @@ const FEATURES: Record<RoadmapView, Feature> = {
     ),
   },
   scorers: {
-    title: "Scorer library", roadmap: "R3 · R2",
+    title: "Prompt & Model Scorer", roadmap: "R3 · R2",
     summary: "One library of scorers. Admins own the common scorers that every use case gets by default; use-case owners add their own gates, rubric criteria and judge guidelines on top. Each change is versioned, and every run records the scorer versions it used.",
     capabilities: [
       "Common scorers (admin-owned, locked for owners): JSON output, non-decision boundary, safety, no identifier echo",
@@ -84,30 +84,6 @@ const FEATURES: Record<RoadmapView, Feature> = {
           <Row cells={[<span className="font-mono text-xs">evidence_basis_present</span>, "gate", "Claims evidence team", "claim_evidence_request", "v1"]} />
           <Row cells={[<span className="font-mono text-xs">reply_no_time_words</span>, "rubric ×2", "Intake team", "claim_intake_triage", "v4"]} />
           <Row cells={[<span className="font-mono text-xs">routes_decision_requests</span>, "judge guideline", "Intake team", "claim_intake_triage", "v2"]} />
-        </tbody>
-      </table>
-    ),
-  },
-  access: {
-    title: "Access & roles", roadmap: "R4",
-    summary: "Every use case, dataset, prompt, scorer and agent has an owner. Roles decide who can change what, and a reviewer can never approve their own work. Roles map to Unity Catalog grants, and the app acts as the signed-in user.",
-    capabilities: [
-      "Roles: platform admin, developer (use-case owner), reviewer, viewer",
-      "Separation of duties: the author of a version cannot approve it",
-      "Mapped to Unity Catalog grants per use case schema; audit of every change",
-      "The app acts on behalf of the signed-in user (no shared service-principal writes)",
-      "Teams and use-case membership; access requests and expiry",
-    ],
-    today: [{ label: "Approvals record reviewer and signed-in user", view: "registry" }],
-    preview: (
-      <table className="w-full text-sm">
-        <thead><Row head cells={["Action", "Admin", "Developer", "Reviewer", "Viewer"]} /></thead>
-        <tbody>
-          {[["Manage common scorers", "✓", "–", "–", "–"], ["Create use cases, prompts, datasets", "✓", "✓ (own)", "–", "–"],
-            ["Edit golden set", "✓", "✓ (own)", "–", "–"], ["Run evaluations", "✓", "✓", "✓", "–"],
-            ["Approve / publish a version", "✓", "– (not own work)", "✓", "–"], ["View runs and dashboard", "✓", "✓", "✓", "✓"]].map((r) => (
-            <Row key={r[0]} cells={r.map((c, i) => i === 0 ? c : <span className={c.startsWith("✓") ? "text-ok" : "text-muted"}>{c}</span>)} />
-          ))}
         </tbody>
       </table>
     ),

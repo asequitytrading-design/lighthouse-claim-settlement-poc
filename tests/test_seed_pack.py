@@ -197,7 +197,9 @@ def test_import_registers_prompts_creates_datasets_and_runs_and_remaps_ids():
     assert "model_invocation" not in inserts                                            # usage stays out by default
     assert any(step == "usage history" and status == "SKIP" for step, status, _ in report.rows)
     change = next(s for s in sql.statements if "eval_dataset_change" in s and s.startswith("INSERT"))
-    assert change.endswith(", 1, NULL)")                            # no source Delta versions
+    assert change.endswith(", 1, NULL, 'agenticplatform')")         # no source Delta versions; pre-0010 pack
+    assert "(change_id, change_note, changed_at, changed_by" in change and change.split("(")[1].rstrip().endswith(
+        "delta_version, org_id) VALUES")                                # rows without org_id join AgenticPlatform
 
 
 def test_import_is_idempotent():

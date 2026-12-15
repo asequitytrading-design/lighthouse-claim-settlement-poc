@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
+import { useAccess } from "./Access";
 import { ArrowLeft, CheckCircle2, ExternalLink, FilePlus2, FlaskConical, GitCompare, Loader2, Plus, Rocket, ShieldCheck, Wand2, XCircle } from "lucide-react";
 import { api, errorText, fmt, PromptSummary, PromptVersion, UseCase } from "../api";
 import Page, { Card } from "./Page";
@@ -23,14 +24,16 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [filter, setFilter] = useState("");
-  useEffect(() => { api.prompts().then(setPrompts).catch((e) => { setPrompts([]); setError(e); }); }, []);
+  // A prompt the app cannot read comes back as {name, short_name, error} without version lists: default them.
+  useEffect(() => { api.prompts().then((ps) => setPrompts(ps.map((p) => ({ ...p, approved_versions: p.approved_versions ?? [], pending_versions: p.pending_versions ?? [] })))).catch((e) => { setPrompts([]); setError(e); }); }, []);
   const shown = (prompts ?? []).filter((p) => !filter || p.name.toLowerCase().includes(filter.toLowerCase()));
   const page = usePagination(shown, [filter]);
   const approved = (prompts ?? []).flatMap((p) => p.approved_versions.map((v) => ({ p, v })));
+  const { can } = useAccess();
 
   return (
     <Page title="Prompt Registry" subtitle="Prompts in the Unity Catalog prompt registry (MLflow). A version is published only after an evidence-bound human approval; the copilot, try and the Playground load the published version (@champion)."
-          actions={<button onClick={() => setCreating(true)} className={btn.primary}><Plus size={14} /> Create prompt</button>}>
+          actions={can("prompt.create") ? <button onClick={() => setCreating(true)} className={btn.primary}><Plus size={14} /> Create prompt</button> : undefined}>
       {creating && <NewPromptDialog onClose={() => setCreating(false)} onCreated={(n, v) => { setCreating(false); onOpen(n, v); }} />}
       <ErrorNotice error={error} className="mb-4" />
       <div className="grid md:grid-cols-3 gap-4 mb-4">
@@ -51,7 +54,7 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
             {prompts == null && <tr><td colSpan={6} className="px-4 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading registry…</td></tr>}
             {page.visible.map((p) => (
               <tr key={p.name} onClick={() => onOpen(p.name)} className="border-t border-line cursor-pointer hover:bg-sunken">
-                <td className="px-4 py-2.5"><div className="font-medium text-accent">{p.short_name}</div><div className="text-xs text-muted">{p.name}</div></td>
+                <td className="px-4 py-2.5"><div className="font-medium text-accent">{p.short_name}</div><div className="text-xs text-muted">{p.name}</div>{p.error && <div className="text-xs text-bad mt-0.5">{p.error}</div>}</td>
                 <td className="px-4 py-2.5">{p.latest_version ? `v${p.latest_version}` : "–"}</td>
                 <td className="px-4 py-2.5">{p.published_version ? <Badge tone="accent">v{p.published_version}</Badge> : <span className="text-muted text-xs">not published</span>}</td>
                 <td className="px-4 py-2.5"><div className="flex gap-1 flex-wrap">{p.approved_versions.length ? p.approved_versions.map((v) => <Badge key={v} tone="ok">v{v}</Badge>) : <span className="text-muted text-xs">none</span>}</div></td>
@@ -73,6 +76,7 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
   onTest: (name: string, version: string) => void;
 }) {
   const [data, setData] = useState<{ versions: PromptVersion[]; eval_runs: any[] } | null>(null);
+  const { can, canOwn } = useAccess();
   const [error, setError] = useState<unknown>(null);
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]>("all");
   const [tab, setTab] = useState<Tab>(runId ? "review" : "template");
@@ -101,9 +105,9 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
     <Page title={name.split(".").pop() ?? name} subtitle={name}
           actions={<div className="flex items-center gap-2">
             <button onClick={onBack} className={`${btn.back} mr-2`}><ArrowLeft size={15} /> All prompts</button>
-            {selected && <button onClick={() => onTest(name, selected.version)} className={btn.secondary} title="Try this version on a model before evaluating it"><Wand2 size={14} /> Test in Playground</button>}
-            {selected && <button onClick={() => runEval(selected.version)} className={btn.secondary}><FlaskConical size={14} /> Run evaluation</button>}
-            {selected && <button onClick={() => setEditing(selected.version)} className={btn.primary}><FilePlus2 size={14} /> New version</button>}
+            {selected && can("playground.run") && <button onClick={() => onTest(name, selected.version)} className={btn.secondary} title="Try this version on a model before evaluating it"><Wand2 size={14} /> Test in Playground</button>}
+            {selected && can("eval.run") && <button onClick={() => runEval(selected.version)} className={btn.secondary}><FlaskConical size={14} /> Run evaluation</button>}
+            {selected && canOwn("prompt.edit") && <button onClick={() => setEditing(selected.version)} className={btn.primary}><FilePlus2 size={14} /> New version</button>}
           </div>}>
       {editing && selected && <NewVersionDialog name={name} versions={versions} base={editing} onClose={() => setEditing(null)}
                                                 onRegistered={(v, next) => { setEditing(null); load().then(() => { select(v); setTab("template");
@@ -142,7 +146,7 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
                         onOpenRun={onOpenRun} onPublishTab={() => setTab("review")} />
               <Tabs value={tab} onChange={setTab} tabs={[
                 { id: "template", label: "Template" }, { id: "compare", label: <span className="inline-flex items-center gap-1"><GitCompare size={13} /> Compare</span> },
-                { id: "evals", label: `Evaluations (${runs.length})` }, { id: "review", label: "Review & publish" }, { id: "details", label: "Details" }]} />
+                { id: "evals", label: `Evaluations (${runs.length})` }, { id: "review", label: "Review & Publish" }, { id: "details", label: "Details" }]} />
               {tab === "template" && (
                 <Card className="p-4">
                   <div className="flex flex-wrap gap-2 text-xs text-muted mb-3">
@@ -266,6 +270,11 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
   name: string; version: PromptVersion; runs: any[]; runId?: string; onDone: () => void; onPickRun: (id: string) => void; onOpenRun: (id: string) => void; onRunEval: () => void;
 }) {
   const [decision, setDecision] = useState<"approved" | "rejected">("approved");
+  const { canOwn, me } = useAccess();   // the API enforces the same rules (separation of duties, AC8/AC13)
+  const author = version.tags?.lighthouse_author_principal;
+  const mine = !!author && author === me?.principal?.principal_id;
+  const selfBlocked = mine && me?.active_org?.self_approval === "blocked";   // the org wants another approver
+  const selfApproved = version.review?.self_approved === "true";
   const [check, setCheck] = useState<any>(null);
   const [checking, setChecking] = useState(false);
   const [reviewer, setReviewer] = useState(() => { try { return localStorage.getItem("lh-reviewer") ?? ""; } catch { return ""; } });
@@ -308,13 +317,13 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
     <div className="space-y-4">
       {version.status === "approved" && (
         <Card className="p-4 flex items-center justify-between gap-4">
-          <div className="text-sm"><div className="font-medium">Approved, not published</div>
+          <div className="text-sm"><div className="font-medium flex items-center gap-2">Approved, not published{selfApproved && <Badge tone="warn">Self-approved</Badge>}</div>
             <div className="text-muted">Approved by {version.review?.reviewer} on {version.review?.decided_at} (run {version.review?.run_id?.slice(0, 8)}). Publishing moves @champion to this version.</div></div>
-          <button onClick={doPublish} disabled={busy} className={btn.primary}><Rocket size={14} /> Publish v{version.version}</button>
+          {!selfBlocked && canOwn("prompt.version.publish") && <button onClick={doPublish} disabled={busy} className={btn.primary}><Rocket size={14} /> Publish v{version.version}</button>}
         </Card>
       )}
       {version.status === "published" && (
-        <Card className="p-4 text-sm"><span className="font-medium">Published.</span> <span className="text-muted">@champion → v{version.version}, approved by {version.review?.reviewer} on {version.review?.decided_at}. A new decision on another run is still recorded.</span></Card>
+        <Card className="p-4 text-sm"><span className="font-medium">Published.</span>{selfApproved && <> <Badge tone="warn">Self-approved</Badge></>} <span className="text-muted">@champion → v{version.version}, approved by {version.review?.reviewer} on {version.review?.decided_at}. A new decision on another run is still recorded.</span></Card>
       )}
       <Card className="p-4">
         <div className="text-sm font-medium mb-1">1. Choose the evaluation run that is the evidence</div>
@@ -341,10 +350,12 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
             </div>
           </div>
           <div className="flex gap-2 mb-3">
-            {(["approved", "rejected"] as const).map((d) => (
+            {(["approved", "rejected"] as const).filter((d) => d === "approved" ? canOwn("prompt.version.approve") && !selfBlocked : canOwn("prompt.version.reject")).map((d) => (
               <button key={d} onClick={() => setDecision(d)} className={`text-sm rounded-lg border px-3 py-1.5 ${decision === d ? (d === "approved" ? "border-ok bg-ok/10 text-ok" : "border-bad bg-bad/10 text-bad") : "border-line hover:bg-sunken"}`}>{d === "approved" ? "Approve" : "Reject"}</button>
             ))}
           </div>
+          {selfBlocked && <div className="text-sm text-muted mb-3">You registered this version, and {me?.active_org?.name ?? "this organization"} asks for another person to approve it. A developer, reviewer or org admin of the organization can approve it; you can still reject it.</div>}
+          {mine && !selfBlocked && canOwn("prompt.version.approve") && <div className="text-sm text-muted mb-3">You registered this version. If you approve it, the decision is recorded as self-approved.</div>}
           {checking && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Checking evidence…</div>}
           {check && (
             <>

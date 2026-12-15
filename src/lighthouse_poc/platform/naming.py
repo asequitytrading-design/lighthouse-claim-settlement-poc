@@ -21,7 +21,7 @@ _PREFIX = re.compile(r"^([a-z][a-z0-9_]*_)?$")
 
 
 def dev_prefix(user_name: str) -> str:
-    """Personal schema prefix from a user name or e-mail: 'a.b-c@x.com' -> 'dev_a_b_c_'."""
+    """Personal schema prefix from a user name or e-mail: 'a.b-c@example.com' -> 'dev_a_b_c_'."""
     local = user_name.split("@", 1)[0].lower()
     slug = re.sub(r"[^a-z0-9]+", "_", local).strip("_") or "user"
     return f"dev_{slug}_"
@@ -104,6 +104,17 @@ TABLE_SCHEMAS = {
     "app_config": lambda n: n.marketplace,
     "eval_dataset_change": lambda n: n.marketplace,
     "eval_dataset_snapshot": lambda n: n.marketplace,
+    "agent": lambda n: n.marketplace,
+    "agent_version": lambda n: n.marketplace,
+    "agent_tool": lambda n: n.marketplace,
+    "organization": lambda n: n.marketplace,                 # access control (0010, ADR-028)
+    "principal": lambda n: n.marketplace,
+    "principal_identity": lambda n: n.marketplace,
+    "role_binding": lambda n: n.marketplace,
+    "idp_group_mapping": lambda n: n.marketplace,
+    "org_resource": lambda n: n.marketplace,
+    "auth_session": lambda n: n.marketplace,
+    "access_audit": lambda n: n.marketplace,
     "claim_case": lambda n: n.claims,
     "claim_document": lambda n: n.claims,
 }

@@ -53,12 +53,45 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0008_eval_dataset_snapshot"]
+    assert migrator.current() == ["0011_org_self_approval"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
     assert set(TABLE_SCHEMAS) | set(VIEWS) <= present          # every Databricks table and view exists
     assert migrator.restore_statements("any") == []           # no table versions: SKIPPED, not faked
+
+
+def test_agent_registry_default_entry_and_reader(pg):
+    """0009 seeds the Claims Copilot; the registry reads it through the named queries; a re-run of the
+    seed never overwrites an edited entry."""
+    from lighthouse_poc.platform.agent_registry import AgentRegistry
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.queries import PlatformQueries
+    engine, names, migrator = pg
+    queries = PlatformQueries(obs=f"{names.catalog}.{names.observability}", mkt=f"{names.catalog}.{names.marketplace}",
+                              dialect=PostgresDialect())
+    registry = AgentRegistry(lambda sql: _rows(engine, sql), queries, LOG)
+    entries, status = registry.entries()
+    assert status["source"] == "registry" and [e.agent_id for e in entries] == ["claims_copilot"]
+    copilot = entries[0]
+    assert copilot.is_default and copilot.runnable and copilot.version.prompt_name == "claim_settlement_review"
+    assert [t.tool_name for t in copilot.tools] == ["get_claim_case", "search_guidance", "ask_portfolio", "draft_handoff"]
+    from sqlalchemy import text
+    with engine.begin() as c:
+        c.execute(text(f"UPDATE {names.marketplace}.agent SET owner_team = 'Edited team' WHERE agent_id = 'claims_copilot'"))
+    migrator.downgrade("0008_eval_dataset_snapshot")
+    migrator.upgrade("head")                                   # tables dropped and re-created: seed again
+    assert registry.get("claims_copilot").owner_team == "Claims AI team"
+    with engine.begin() as c:
+        c.execute(text(f"UPDATE {names.marketplace}.agent SET owner_team = 'Edited team' WHERE agent_id = 'claims_copilot'"))
+    from lighthouse_poc.platform.migrations import statements_for
+    import importlib
+    revision = importlib.import_module("lighthouse_poc.platform.alembic.versions.0009_agent_registry")
+    seed = revision._seed("agent")[0]
+    with engine.begin() as c:                                  # re-running the seed keeps the edit
+        for sql in statements_for(seed, names, PostgresDialect()):
+            c.execute(text(sql))
+    assert registry.get("claims_copilot").owner_team == "Edited team"
 
 
 def test_claims_data_and_the_copilot_tool_function(pg):
@@ -209,3 +242,214 @@ def test_seed_pack_import_on_postgres(pg):
     assert decision == {"reviewer": "lighthouse-seed", "eval_run_id": mlflow.created_runs[0][1]}
     second = importer.run(pack, include_usage=True)
     assert all("0 new" in detail for step, _, detail in second.rows if step.startswith("table"))
+
+
+# ------------------------------------------------------------------ access control (0010, AC2)
+def _access(pg, clock=None):
+    from sqlalchemy import text
+
+    from lighthouse_poc.access.store import AccessStore
+    from lighthouse_poc.platform.access_queries import AccessQueries
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    engine, names, _ = pg
+
+    def execute(sql):
+        with engine.begin() as c:
+            c.execute(text(sql))
+    kwargs = {"clock": clock} if clock else {}
+    return AccessStore(lambda sql: _rows(engine, sql), execute,
+                       AccessQueries(mkt=f"{names.catalog}.{names.marketplace}", dialect=PostgresDialect()),
+                       LOG, **kwargs)
+
+
+def test_access_revision_backfills_existing_rows_into_agenticplatform(pg):
+    """Rows written before 0010 join AgenticPlatform; their prompts and datasets become its resources."""
+    engine, names, migrator = pg
+    mkt = f"{names.catalog}.{names.marketplace}"
+    migrator.downgrade("0009_agent_registry")
+    from sqlalchemy import text
+    with engine.begin() as c:
+        c.execute(text(f"INSERT INTO {mkt}.use_case (use_case_id, name, status, created_at, updated_at) "
+                       "VALUES ('uc_backfill', 'Backfill', 'active', now(), now())"))
+        c.execute(text(f"INSERT INTO {mkt}.release_decision (decision_id, use_case_id, prompt_name, prompt_version, "
+                       "decision, reviewer, decided_at) VALUES ('d_backfill', 'uc_backfill', 'cat.sch.p_backfill', '1', "
+                       "'approved', 'r', now())"))
+    migrator.upgrade("head")
+    migrator.upgrade("head")                                    # re-runnable: nothing doubles
+    assert _rows(engine, f"SELECT org_id FROM {mkt}.use_case WHERE use_case_id = 'uc_backfill'") == [
+        {"org_id": "agenticplatform"}]
+    assert _rows(engine, f"SELECT org_id FROM {mkt}.agent WHERE agent_id = 'claims_copilot'") == [
+        {"org_id": "agenticplatform"}]
+    assert _rows(engine, f"SELECT name, status FROM {mkt}.organization") == [{"name": "AgenticPlatform", "status": "active"}]
+    assert _rows(engine, f"SELECT org_id FROM {mkt}.org_resource WHERE resource_type = 'prompt' "
+                         "AND resource_name = 'cat.sch.p_backfill'") == [{"org_id": "agenticplatform"}]
+
+
+def test_org_self_approval_revision_and_setting(pg):
+    """0011: existing organizations get 'allowed'; the store reads and changes the setting; a re-run keeps it."""
+    from lighthouse_poc.access import DEFAULT_ORG_ID
+    engine, names, migrator = pg
+    mkt = f"{names.catalog}.{names.marketplace}"
+    migrator.downgrade("0010_access_control")
+    migrator.upgrade("head")
+    assert _rows(engine, f"SELECT self_approval FROM {mkt}.organization") == [{"self_approval": "allowed"}]
+    store = _access(pg)
+    assert store.get_org(DEFAULT_ORG_ID).allows_self_approval
+    store.set_org_self_approval(DEFAULT_ORG_ID, "blocked")
+    migrator.upgrade("head")
+    assert store.get_org(DEFAULT_ORG_ID).self_approval == "blocked"
+    assert store.create_org("claims-ops", "Claims Ops", "tester").self_approval == "allowed"
+    assert store.get_org("claims-ops").allows_self_approval
+    store.set_org_self_approval(DEFAULT_ORG_ID, "allowed")
+    from sqlalchemy import text
+    with engine.begin() as c:                                   # the module's schema is shared by later tests
+        c.execute(text(f"DELETE FROM {mkt}.organization WHERE org_id = 'claims-ops'"))
+
+
+def test_access_store_round_trip(pg):
+    from datetime import timedelta
+
+    from lighthouse_poc.access import DEFAULT_ORG_ID, Scope
+    from lighthouse_poc.access.store import DuplicateOrg
+    store = _access(pg)
+    org = store.create_org("group-benefits", "Group Benefits", "tester")
+    with pytest.raises(DuplicateOrg):
+        store.create_org("group-benefits", "Again", "tester")
+    orgs, total = store.list_orgs(limit=10)
+    assert total == 2 and {o.org_id for o in orgs} == {DEFAULT_ORG_ID, "group-benefits"}
+
+    alice = store.create_principal(email="alice@example.test", display_name="Alice O'Neil")
+    store.link_identity("http://localhost:8180/realms/lighthouse", "sub-alice", alice.principal_id, "oidc")
+    found = store.find_by_identity("http://localhost:8180/realms/lighthouse", "sub-alice")
+    assert found.principal_id == alice.principal_id and found.display_name == "Alice O'Neil"
+    store.record_sign_in(found, "http://localhost:8180/realms/lighthouse", "sub-alice")
+
+    b = store.add_binding(alice.principal_id, "developer", Scope.org(org.org_id), "tester")
+    assert [x.role for x in store.bindings_for(alice.principal_id)] == ["developer"]
+    assert store.org_ids_of(alice.principal_id) == ["group-benefits"]
+    members, n = store.members("group-benefits")
+    assert n == 1 and members[0]["email"] == "alice@example.test"
+    store.revoke_binding(b.binding_id, "tester")
+    assert store.bindings_for(alice.principal_id) == []
+
+    m = store.add_mapping("http://localhost:8180/realms/lighthouse", "gb-reviewers", org.org_id, "reviewer", "tester")
+    assert [x.role for x in store.mappings_for_groups("http://localhost:8180/realms/lighthouse",
+                                                      ["gb-reviewers", "other"])] == ["reviewer"]
+    store.remove_mapping(m.mapping_id)
+    assert store.mappings_for_org(org.org_id) == []
+
+    store.assign_resource("prompt", "cat.sch.gb_prompt", org.org_id, alice.principal_id)
+    assert store.resource_org("prompt", "cat.sch.gb_prompt") == ("group-benefits", alice.principal_id)
+    assert store.resource_org("prompt", "never.assigned.prompt") == (DEFAULT_ORG_ID, None)
+
+    expires = store.clock() + timedelta(hours=8)
+    store.create_session("h" * 64, alice.principal_id, org.org_id, "oidc", expires)
+    session = store.get_session("h" * 64)
+    assert session.valid(store.clock()) and session.active_org_id == "group-benefits"
+    store.set_principal_active(alice.principal_id, False)           # disabling ends the session
+    assert not store.get_session("h" * 64).valid(store.clock())
+    assert not store.get_principal(alice.principal_id).active
+
+    store.record_event("sign_in", alice.principal_id, org.org_id, "session", None, "allow")
+    rows, count = store.audit(limit=10, org_ids=["group-benefits"])
+    assert count == 1 and rows[0]["action"] == "sign_in" and "alice@" not in str(rows[0])
+
+
+def test_access_admin_rules_on_stored_bindings(pg):
+    from lighthouse_poc.access import (Authorizer, BindingChangeRefused, PermissionDenied, Resource,
+                                       RoleCatalog, Scope, SeparationOfDutiesViolation)
+    from lighthouse_poc.access.admin import AccessAdmin
+    store = _access(pg)
+    auth = Authorizer(RoleCatalog.load(), store, mode="enforce", audit=store, logger=LOG)
+    admin = AccessAdmin(store, auth)
+    root = store.create_principal(display_name="Root")
+    assert admin.bootstrap_superadmin(root.principal_id) is not None
+    assert admin.bootstrap_superadmin(store.create_principal().principal_id) is None   # only the first
+
+    org = admin.create_org(root, "dental", "Dental")
+    lead = store.create_principal(display_name="Dental lead")
+    dev = store.create_principal(display_name="Dental developer")
+    lead_binding = admin.grant(root, lead.principal_id, "org_admin", Scope.org(org.org_id))
+    admin.grant(lead, dev.principal_id, "developer", Scope.org(org.org_id))
+    with pytest.raises(BindingChangeRefused, match="last_admin"):
+        admin.revoke(root, lead_binding.binding_id)
+    with pytest.raises(BindingChangeRefused, match="last_admin"):
+        admin.set_principal_active(root, lead.principal_id, False)
+    with pytest.raises(BindingChangeRefused, match="not_grantable"):
+        admin.grant(dev, store.create_principal().principal_id, "viewer", Scope.org(org.org_id))
+    with pytest.raises(PermissionDenied):
+        admin.create_org(lead, "not-mine", "Not mine")
+
+    version = Resource("prompt_version", "dental_prompt/2", org_id=org.org_id, author_ids=frozenset({lead.principal_id}))
+    with pytest.raises(SeparationOfDutiesViolation):
+        auth.require(lead, "prompt.version.approve", version)
+    assert auth.require(lead, "prompt.version.approve",
+                        Resource("prompt_version", "dental_prompt/3", org_id=org.org_id,
+                                 author_ids=frozenset({dev.principal_id})))
+    admin.set_org_status(root, org.org_id, "suspended")
+    with pytest.raises(PermissionDenied):
+        auth.require(dev, "registry.view", store.require_org(org.org_id).as_resource())
+    rows, _ = store.audit(limit=100, org_ids=[org.org_id])
+    outcomes = {(r["action"], r["outcome"]) for r in rows}
+    assert ("grant", "allow") in outcomes and ("revoke", "deny") in outcomes
+    assert ("prompt.version.approve", "deny") in outcomes and ("org.manage", "allow") in outcomes
+
+
+def test_dev_sign_in_round_trip_on_stored_sessions(pg):
+    """AC3: dev persona -> principal, group roles, hashed session, org switch, sign-out (real tables)."""
+    from lighthouse_poc.access import Authorizer, RoleCatalog
+    from lighthouse_poc.access.providers import DevDirectory, DevPersonaProvider
+    from lighthouse_poc.access.runtime import AccessRuntime
+    from lighthouse_poc.access.admin import AccessAdmin
+    from lighthouse_poc.access.signin import SignInService, hash_token
+    engine, _, _ = pg
+    store = _access(pg)
+    auth = Authorizer(RoleCatalog.load(), store, mode="audit", audit=store, logger=LOG)
+    provider = DevPersonaProvider(DevDirectory.load())
+    runtime = AccessRuntime(auth.mode, auth.catalog, auth, provider, store, SignInService(store, auth), AccessAdmin(store, auth),
+                            provider.directory, provider.directory.issuer)
+    runtime.ensure_directory()
+    runtime._seeded = False
+    runtime.ensure_directory()                                      # idempotent
+    token, ctx = runtime.signin.sign_in(provider.identify("gb-developer"))
+    assert {o.org_id for o in ctx.orgs} >= {"agenticplatform", "group-benefits"}
+    stored = _rows(engine, f"SELECT session_hash FROM {store.q.mkt}.auth_session WHERE principal_id = :p",
+                   {"p": ctx.principal.principal_id})
+    assert [r["session_hash"] for r in stored] == [hash_token(token)] and token not in str(stored)
+    again = runtime.signin.resolve(token)
+    assert again.principal.principal_id == ctx.principal.principal_id
+    switched = runtime.signin.switch_org(again, "group-benefits")
+    assert runtime.signin.resolve(token).org_id == switched.org_id == "group-benefits"
+    assert "prompt.edit" in runtime.signin.me(switched, "audit")["permissions"]["own"]
+    _, second = runtime.signin.sign_in(provider.identify("gb-developer"))
+    assert second.principal.principal_id == ctx.principal.principal_id   # same issuer + subject
+    runtime.signin.sign_out(token)
+    assert runtime.signin.resolve(token) is None
+    assert [p.principal_id for p in store.find_by_email("GB.Developer@corp.example")] == [ctx.principal.principal_id]
+    store.assign_resource("prompt", "lh.claims.dental_triage", "group-benefits", ctx.principal.principal_id)
+    assert store.resource_map("prompt")["lh.claims.dental_triage"] == ("group-benefits", ctx.principal.principal_id)
+
+
+def test_usage_is_attributed_and_charged_per_org(pg):
+    """AC9: calls carry their org; usage views and chargeback filter by it (Postgres dialect)."""
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.observability import EventWriter, ModelInvocation
+    from lighthouse_poc.platform.queries import PlatformQueries
+    engine, names, _ = pg
+    now = datetime.now(timezone.utc)
+    EventWriter(names, LOG, PostgresDialect()).write(engine, invocations=[
+        ModelInvocation(event_id="org-gb-1", status="ok", purpose="app", model_key="claims-small", model_service="svc",
+                        event_time=now, input_tokens=10, output_tokens=5, org_id="group-benefits", principal_id="p-gb"),
+        ModelInvocation(event_id="org-ap-1", status="ok", purpose="app", model_key="claims-small", model_service="svc",
+                        event_time=now, input_tokens=10, output_tokens=5, org_id="agenticplatform")])
+    q = PlatformQueries(obs=f"{names.catalog}.{names.observability}", mkt=f"{names.catalog}.{names.marketplace}",
+                        dialect=PostgresDialect())
+    gb = {r["event_id"] for r in _rows(engine, f"SELECT event_id FROM {q.obs}.v_model_call_cost WHERE {q.org_events('group-benefits')}")}
+    ap = {r["event_id"] for r in _rows(engine, f"SELECT event_id FROM {q.obs}.v_model_call_cost WHERE {q.org_events('agenticplatform')}")}
+    assert "org-gb-1" in gb and "org-ap-1" not in gb
+    assert "org-ap-1" in ap and "org-gb-1" not in ap
+    charged = {r["org_id"]: r for r in _rows(engine, q.org_chargeback(30))}
+    assert charged["group-benefits"]["calls"] >= 1 and charged["agenticplatform"]["calls"] >= 1
+    assert [r["org_id"] for r in _rows(engine, q.org_chargeback(30, "group-benefits"))] == ["group-benefits"]
+    recent_gb = _rows(engine, q.usage_recent(500, "group-benefits"))
+    assert 1 <= len(recent_gb) < len(_rows(engine, q.usage_recent(500)))

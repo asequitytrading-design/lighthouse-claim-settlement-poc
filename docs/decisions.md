@@ -710,3 +710,177 @@ Traces stay in the source workspace (run pages show "traces unavailable"). Lakeb
 `vector` extension remain a manual step (runbook A7). The seed pack is a first slice of the R15
 lift-and-shift tools (prompts, datasets, runs, platform rows) and follows the same rules.
 
+
+## ADR-025: One file for everything that differs per workspace (2026-12-01)
+
+**Context.** The first run of the hand-over zip on the client workspace (2026-11-30) was slow because
+the workspace host, app name, Lakebase project, experiment path, secret scope and model names had to
+be found and changed by hand in profiles, the model catalog, `databricks.yml` and CLI defaults.
+(`docs/spec-workspace-v2.md`, Track C, decision D-7.)
+
+**Decision.**
+1. `config/workspace.yaml` is the only place for per-workspace values: workspace host, app name,
+   Lakebase project/branch/database, experiment path, secret scope and key **names** (never values),
+   gateway base URL, the logical model to gateway route map, and the active implementation per
+   service. The shipped file holds `<placeholders>` only (the repository is public); values are
+   literal, with no `${VAR}` substitution, so a tool can report the exact value and line.
+2. Profiles keep what makes an environment *kind* (local or databricks, gateway kind, defaults).
+   A Databricks profile and the model catalog read the workspace file after loading
+   (`config.load_profile`, `platform.model_catalog.load_model_catalog`): a filled value wins, a
+   placeholder or a missing file leaves the profile as it was, a malformed file is a
+   `ConfigurationError`. Local profiles never read it. This refines ADR-001 ("environment-specific
+   values live in profiles"): per-**workspace** values now live in the workspace file.
+3. A bundle cannot read arbitrary YAML, so `lighthouse platform workspace bundle-vars` writes the
+   bundle's `variable-overrides.json` from the file (placeholders are omitted so the bundle keeps its
+   default).
+4. The setup doctor (`lighthouse platform doctor`, Track C) compares the file with the workspace it
+   runs in and reports what differs, with `file:line` and the replacement.
+
+**Consequences.** One file to edit per workspace instead of several. The gateway base URL is
+carried in the file but the databricks profile still builds its Unity Gateway URL from
+`DATABRICKS_HOST` until Kong becomes the only gateway (Track B, item B1). An environment variable
+that sets a model service for a single run is overridden by a filled workspace file; fill the file
+or leave it as placeholders, not both.
+
+
+## ADR-026: Agent Registry; agents are opened from the Agents page (2026-12-01)
+
+**Context.** The left panel listed the Claims Copilot (and its conversations) as an item of its own.
+With every new agent the panel would grow by an item and a conversation list; it becomes
+unmanageable once teams register their own agents. The platform also had no record of what an agent
+is made of (prompt, model, judge, tools, guardrails, owner, use case) beyond code constants.
+
+**Decision.**
+1. **Agent Registry tables** in the marketplace schema (Alembic 0009): `agent` (identity, owner team,
+   use case, risk tier, status, runtime, interface, published version, default flag),
+   `agent_version` (prompt short name + alias, model or NULL for the app setting, judge model,
+   evaluation spec, guardrails, status, the release decision that published it) and `agent_tool`
+   (tool, purpose, backend kind, the workspace feature it needs, order). Keys are logical, as for the
+   other platform tables: `agent.use_case_id` → `use_case`, `agent_version.model_key` /
+   `judge_model_key` → `model_catalog`, `agent_version.release_decision_id` → `release_decision`.
+2. **The Claims Copilot is the default entry.** The revision inserts it when missing and never
+   overwrites an edited entry; the same definition lives in `platform/agent_registry.py`, and the app
+   falls back to it (and says so) when the registry cannot be read.
+3. **The Agents page is the way into agents.** The left panel lists places, not agents. Each agent
+   opens at `#agents/<agent>` in the shared chat interface, with its own conversations in a panel next
+   to the chat. Old `#chat/<id>` links open the default agent.
+4. **Conversations belong to an agent:** `chat_session.agent_id` in both conversation stores (added
+   in place, default `claims_copilot`); `GET /api/sessions?agent=` lists one agent's conversations;
+   the chat refuses an agent that is not registered, not live or has no runtime in this app with the
+   catalogued notice `agent_unavailable` (ADR-023).
+5. An agent runs only where the app has its runtime (`RUNTIMES`); other registered agents are listed
+   but cannot be opened. Registering agents from the UI, versioned agents with their own evaluations
+   and release gate remain roadmap R6.
+
+**Consequences.** One left-panel item whatever the number of agents. Apply 0009 with or before
+deploying this code; until then the Agents page shows the built-in default entry with a note.
+Agents are seed-pack tables (export/import with the demo state). The agent's model comes from the
+app setting unless a version pins one.
+
+
+## ADR-027: Databricks App without Docker, Kong or a gateway; feature switches (2026-12-08)
+
+**Context.** The client workspace runs on a virtual desktop without Docker Desktop, so the local stack
+(Kong, its Postgres, local MLflow, Ollama) cannot run there, and the client demo does not use an AI
+gateway. The demo shows five things: prompt registry, evaluations, observability, Lakebase and
+scorers. Everything else (agents, Genie, Vector Search, model catalog, gateway page) should be hidden
+for now and come back later without rewriting code. Notebook runs on the client workspace failed on
+configuration that belongs to the switched-off parts.
+
+**Decision.**
+1. **Direct serving endpoints.** New `gateway.kind: databricks_serving` and profile
+   `databricks-serving` (extends `databricks`): the OpenAI-compatible client calls
+   `<host>/serving-endpoints` with a serving endpoint name as `model`, authenticated by databricks-sdk.
+   No Kong, no Unity Gateway. `request_tag_headers` already sends tags only to Unity Gateway, so none
+   are sent; `platform.usage_source: none` (usage rows recorded by the app still feed the views;
+   `gateway_confirmed` stays false). `gateway.py` is unchanged: the same client serves all three kinds.
+   `workspace_host(profile)` replaces the `"/ai-gateway"` string split that derived the workspace host.
+   The app's service principal gets `CAN_QUERY` through `serving_endpoint` app resources.
+2. **Feature switches** (`config/features.yaml`, override `LIGHTHOUSE_FEATURES`, `lighthouse_poc/features.py`):
+   one map reported by `/api/health`; the UI hides pages; the API answers routes of a switched-off
+   feature with the catalogued notice `feature_disabled` (ADR-023). Nothing is deleted; the
+   demo scope is on and the rest is off by default. Features that need infrastructure (Genie, Vector
+   Search, the Unity Gateway usage sync job) are also left out of the bundle (`resources/optional/`).
+3. **Lakebase stays visible** with chat off: `/api/health.lakebase` and an Observability tab show the
+   connection, schema, pgvector and table counts (names and counts only).
+4. **`workspace.yaml`**: `secrets.*`, `gateway.base_url` and `services` are optional (`not-used`); the
+   doctor skips them and instead checks that each `model_routes` value is a serving endpoint.
+   Notebooks use `notebook_profile()` (default `databricks-serving`).
+5. Direct construction of `AppSettings` (tests, embedding) keeps every feature on; only `from_env`
+   applies the shipped defaults.
+
+**Consequences.** The five demo features run in one Databricks App. Cost shows app-recorded token usage
+with the rate card; gateway-confirmed rows need Unity Gateway. Kong and Unity Gateway paths still work
+(`local*`, `databricks` profiles). Documents: `docs/databricks-app-runbook.md`, `docs/feature-flags.md`,
+`docs/required-config.md`. Not yet proven on a real client workspace.
+
+
+## ADR-028: Access control: organizations, roles in config, one policy engine behind a port (2026-12-14)
+
+**Context.** An enterprise runs one Lighthouse platform for several business units, each with its own
+use cases, prompts, datasets, agents, budgets, admins and reviewers; a platform team runs them all.
+Until now the app knew who pressed a button (`api/identity.py`) but not what that person may do, so
+anyone who reached it could approve or publish. Sign-in has to work with the enterprise's identity
+provider (Entra ID or Okta over OIDC) on the target AWS + Databricks + Kong architecture (app on
+ECS/EKS, platform data in Aurora). Plan: `docs/spec-access-control.md` (items AC0-AC12).
+
+**Decision.**
+1. **One deployment = one enterprise with many organizations**; row-level isolation (`org_id` on
+   every org-owned record, every named query filtered by the caller's orgs). A schema or catalog per
+   org stays the enterprise option. Existing data belongs to the org **AgenticPlatform**.
+2. **Roles in config, bindings in data.** `config/access/roles.yaml` defines permissions and roles
+   (superadmin and auditor at platform scope; org admin, developer, reviewer, viewer at org scope;
+   `:own` permissions apply to owned or shared resources) and changes only by pull request. Who
+   holds which role where is data (`role_binding`, `idp_group_mapping`, item AC2), changed in the app
+   and audited. The catalog is validated on load.
+3. **Fixed rules in code**, not configurable: deny by default; the author of a version never
+   approves or publishes it (everyone, superadmins included); platform roles never approve or
+   publish (superadmins manage, org admins and reviewers approve in their org); an org keeps one org
+   admin and the platform one superadmin; nobody changes their own roles or grants what they could
+   not do themselves; disabled principals and suspended orgs are denied; expired or revoked bindings
+   do not count.
+4. **One policy engine behind a port** (`access.policy.PolicyEngine`; `RbacPolicyEngine` is pure, no
+   I/O, clock passed in). OPA or Cedar can replace it. `access.authorizer.Authorizer` is the one
+   enforcement entry for the API and the CLI; bindings come through `BindingSource` and decisions go
+   to `AuditSink` (logging now, the `access_audit` table in AC2). Denials are always audited;
+   allowed privileged actions (grants, org changes, approvals, publishing, error details) too.
+5. **Rollout by profile:** `access.mode: off | audit | enforce` (default `off`). `audit` evaluates
+   every check and logs "would deny" without blocking, so demo flows can be checked before AC5
+   switches to `enforce`.
+6. **Identity is keyed on issuer + subject** from the identity provider, never on e-mail (AC3).
+
+**Consequences.** The role matrix is a table-driven test (`tests/test_access_core.py`) that must
+agree with the spec. Logs carry principal and org IDs, never e-mail addresses or tokens. Until AC2,
+bindings are in memory and access stays `off` in every shipped profile.
+
+## ADR-029: Developers approve; self-approval is an organization setting (2026-12-14)
+
+**Context.** ADR-028 made separation of duties a fixed rule: the author of a prompt version never
+approves or publishes it, and only reviewers and org admins approve. After checking the access-control
+package locally, the Lead found this slows experiments and application development: on most use
+cases the developer is the only person working on the prompt, and a second approver is not available
+at every step. Production work, and some clients, still need two people.
+
+**Decision.** (spec `docs/spec-access-control.md`, AC-D11, item AC13)
+1. **Developers approve, reject and publish** in their organization (`config/access/roles.yaml`). The
+   reviewer role stays for people who review without building (claims subject-matter experts,
+   compliance). Developers are not given the reviewer role in code: roles stay in configuration
+   (AC-D5).
+2. **Self-approval is an organization setting**, `organization.self_approval` (`allowed` | `blocked`,
+   revision 0011; existing organizations and new ones start `allowed`). Org admins and superadmins
+   change it on *Access & roles → Settings*; the change is audited (`org.settings.manage`).
+3. With `allowed` the author may approve and publish; the decision is **recorded as self-approved**
+   (`self_approved` on the approval record, version tag `lighthouse_approval_self_approved`, author =
+   reviewer on `release_decision`) and marked on Review & Publish. With `blocked`, ADR-028 rule 2
+   applies unchanged (refused in the API and the CLI, `separation_of_duties` notice).
+4. The **evidence gate is unchanged** either way: an approval is bound to a finished evaluation run
+   that passes every check (ADR-009). Platform roles still never approve (ADR-028).
+5. People who may approve see **"Waiting for your review"** first on Home and a count on Review &
+   Publish; the review queue marks per item whether the signed-in person may decide it (`can_decide`)
+   and whether it is theirs (`yours`). The viewer role stays read-only.
+
+**Consequences.** The engine reads the setting from the resource (`Resource.self_approval`), so it
+stays pure. The KPI "self-approvals recorded" is reported for allowed organizations and must stay 0
+in blocked ones. Organizations doing production work should switch to `blocked`; the runbook says so.
+Replaces rule 2 of ADR-028 as "fixed".
+

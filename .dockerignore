@@ -1,0 +1,11 @@
+.git
+.venv
+.idea
+.env
+.databricks
+.lighthouse
+**/node_modules
+**/__pycache__
+mlruns
+doctor-out
+tests

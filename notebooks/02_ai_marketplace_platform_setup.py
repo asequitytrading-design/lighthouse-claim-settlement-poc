@@ -38,6 +38,7 @@ sys.path.insert(0, str(PROJECT / "src"))
 from databricks.sdk import WorkspaceClient
 
 from lighthouse_poc.config import load_profile
+from lighthouse_poc.notebook_support import notebook_profile
 from lighthouse_poc.logging_config import configure_logging
 from lighthouse_poc.platform.naming import PlatformNames, dev_prefix
 
@@ -59,7 +60,7 @@ os.environ["DATABRICKS_WAREHOUSE_ID"] = dbutils.widgets.get("warehouse_id").stri
 os.environ["LIGHTHOUSE_VS_ENDPOINT"] = dbutils.widgets.get("vector_search_endpoint").strip()
 os.environ.setdefault("DATABRICKS_HOST", WorkspaceClient().config.host)
 
-profile = load_profile("databricks")
+profile = load_profile(notebook_profile())
 names = PlatformNames(profile.platform.catalog, profile.platform.schema_prefix)
 print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 
@@ -80,6 +81,9 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | 0006_app_config | live switches of the demo app |
 # MAGIC | 0007_eval_dataset_change | change notes of evaluation datasets edited in the app |
 # MAGIC | 0008_eval_dataset_snapshot | own snapshots of evaluation dataset versions (R13 DatasetStore) |
+# MAGIC | 0009_agent_registry | Agent Registry: `agent`, `agent_version`, `agent_tool`; the Claims Copilot as the default entry (ADR-026) |
+# MAGIC | 0010_access_control | Access control: `organization`, `principal`, `principal_identity`, `role_binding`, `idp_group_mapping`, `org_resource`, `auth_session`, `access_audit`; `org_id` on use cases, agents, decisions, dataset changes, runs and usage; existing rows join the org AgenticPlatform (ADR-028) |
+# MAGIC | 0011_org_self_approval | `organization.self_approval` (`allowed` \| `blocked`): may authors approve their own prompt versions; existing organizations get `allowed` (ADR-029) |
 # MAGIC
 # MAGIC **Upgrading a workspace that is already set up** (new revisions in a release): run the cells
 # MAGIC down to *Apply pending migrations*, which applies only what is missing and prints the
@@ -154,9 +158,9 @@ display(spark.sql(f"SELECT migration_run_id, intent, count(*) AS tables, max(rec
 
 # MAGIC %md
 # MAGIC ## Optional: prove a migration round trip
-# MAGIC Downgrade the newest revision (`0008_eval_dataset_snapshot`: drops the dataset snapshot
-# MAGIC table, so stored snapshots are lost; the dataset change notes stay), then upgrade again
-# MAGIC (recreates it empty). Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
+# MAGIC Downgrade the newest revision (`0011_org_self_approval`: drops the `self_approval` column of
+# MAGIC `organization`, so a `blocked` setting is lost), then upgrade again (every organization is `allowed`
+# MAGIC again). Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
 # MAGIC since reference data comes back from its source, not from a migration.
 
 # COMMAND ----------

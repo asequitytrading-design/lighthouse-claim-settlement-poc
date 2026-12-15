@@ -15,10 +15,11 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Callable, Iterator
 
-from ..config import Profile
-from ..exceptions import LighthouseError
+from ..config import Profile, workspace_host
+from ..exceptions import ConfigurationError, LighthouseError
 from ..platform.usage_recorder import FlushResult, UsageRecorder, tracked_run
 from ..sessions.store import Message, SessionStore, _now, history_for_agent
 from .settings import AppSettings
@@ -52,7 +53,8 @@ class AppServices:
                  cache: Any = None, store_factory: Callable[[str], tuple] | None = None,
                  config_ttl: float = 60.0, registry_service: Any = None,
                  evaluations: Any = None, cases: list[dict] | None = None, eval_jobs: Any = None,
-                 execute: Callable[[str], None] | None = None):
+                 execute: Callable[[str], None] | None = None,
+                 doctor_factory: Callable[[], Any] | None = None):
         self.profile, self.settings, self.store, self.logger = profile, settings, store, logger
         self.cache = cache
         self._store_factory = store_factory
@@ -69,9 +71,12 @@ class AppServices:
         self._query_fn = query
         self._engine = None
         self._lock = threading.Lock()                # one tracked turn at a time (see module doc)
+        self._doctor_factory = doctor_factory
+        self._doctor_lock = threading.Lock()
+        self._doctor_last: dict | None = None
         self._cache: dict[str, CachedQuery] = {}
         self._refreshing: set[str] = set()
-        self.host = host or (profile.gateway.base_url or "").split("/ai-gateway")[0]
+        self.host = host or workspace_host(profile, required=False)
         self._registry_service, self._evaluations, self._cases = registry_service, evaluations, cases
         self._traces = None                                   # RecentTraces, built on first use (A6)
         self._eval_jobs = eval_jobs
@@ -92,15 +97,36 @@ class AppServices:
         return self._copilot
 
     def chat(self, message: str, model: str | None = None,
-             session_id: str | None = None) -> Iterator[dict]:
-        """One copilot turn as event dicts (session, model_call, tool_call, ..., answer, usage, done)."""
+             session_id: str | None = None, agent_id: str | None = None,
+             owner: tuple[str | None, str | None] = (None, None),
+             viewer: tuple[str | None, str | None] = (None, None)) -> Iterator[dict]:
+        """One agent turn as event dicts (session, model_call, tool_call, ..., answer, usage, done).
+        The agent comes from the Agent Registry; this app runs the agents whose runtime it has."""
+        from ..platform.agent_registry import DEFAULT_AGENT_ID
         message = (message or "").strip()
         if not message:
             yield {"type": "error", "category": "validation", "message": "empty message"}
             return
+        agent_id = agent_id or DEFAULT_AGENT_ID
+        principal_id, org_id = owner                 # recorded on new conversations (ADR-028, AC10)
+        viewer_id, viewer_org = viewer               # enforced only: whose agents and conversations
+        entry = self.agent_registry.get(agent_id)
+        if entry is not None and viewer_id and not entry.visible_in(viewer_org):
+            entry = None                             # another organization's agent: as if not registered
+        if entry is None or not entry.runnable:
+            yield {"type": "error", "category": "agent_unavailable", "agent_id": agent_id,
+                   "message": f"agent {agent_id} is not registered or cannot run in this app"}
+            return
         session = self.store.get(session_id) if session_id else None
+        if session is not None and not session.visible_to(viewer_id, viewer_org):
+            yield {"type": "error", "category": "validation", "message": "conversation not found"}
+            return
+        if session is not None and session.agent_id != agent_id:
+            yield {"type": "error", "category": "validation",
+                   "message": "this conversation belongs to another agent"}
+            return
         if session is None:
-            session = self.store.create(message[:60], model)
+            session = self.store.create(message[:60], model, agent_id=agent_id, principal_id=principal_id, org_id=org_id)
         history = history_for_agent(session)
         self.store.append(session.session_id, Message("user", message, _now()))
         yield {"type": "session", "session_id": session.session_id, "title": session.title}
@@ -358,7 +384,7 @@ class AppServices:
             models.insert(0, {"key": default, "model_service": self.profile.models[default].request_model() or default,
                               "status": "profile default", "default": False})
         datasets = []
-        if spec_info.get("available"):
+        if spec_info.get("available") and self.datasets_available():
             datasets = [d for d in self.datasets_service.list([spec_info["name"]]) if not d.get("golden")]
             spec_info["golden"] = self.datasets_service.golden_status(spec_info["name"])
         return {"prompt_name": name, "spec": spec_info, "models": models, "default_model": default,
@@ -371,8 +397,8 @@ class AppServices:
             from .datasets import DatasetService
             parts = (self.profile.prompt_name or "workspace.lighthouse.x").split(".")
             if len(parts) < 3:                   # datasets are named next to the UC prompts
-                from ..exceptions import ConfigurationError
-                raise ConfigurationError(
+                from ..exceptions import DatasetStoreUnavailable
+                raise DatasetStoreUnavailable(
                     f"Evaluation datasets need a Unity Catalog prompt name (catalog.schema.name); profile "
                     f"'{self.profile.name}' uses '{self.profile.prompt_name}'. Datasets on an open-source "
                     "MLflow registry are not supported yet (docs/portability.md, DatasetStore).")
@@ -386,6 +412,15 @@ class AppServices:
                 snapshots=SqlSnapshotStore(f"{self._mkt()}.eval_dataset_snapshot", query, self._execute,
                                            self.logger, dialect))
         return self._datasets_service
+
+    def datasets_available(self) -> bool:
+        """False where evaluation datasets have no store (local profiles on open-source MLflow)."""
+        from ..exceptions import DatasetStoreUnavailable
+        try:
+            self.datasets_service
+        except DatasetStoreUnavailable:
+            return False
+        return True
 
     def _experiment_id(self) -> str:
         import mlflow
@@ -409,9 +444,13 @@ class AppServices:
             err = CATALOG.classify(exc)
             self.logger.warning("datasets_listing_incomplete", extra={
                 "reference": err.reference, "error_code": err.code, "error_type": type(exc).__name__})
-            notice = {**err.body()["detail"], "title": f"{err.title}: saved datasets are not shown",
-                      "message": "Only the golden-set seed files from the code are listed below; the "
-                                 "datasets saved in Unity Catalog could not be loaded. " + err.message}
+            if err.code == "datasets_unavailable":     # expected on local profiles: nothing failed
+                notice = {**err.body()["detail"], "severity": "info",
+                          "message": "The golden-set seed files from the code are listed below. " + err.message}
+            else:
+                notice = {**err.body()["detail"], "title": f"{err.title}: saved datasets are not shown",
+                          "message": "Only the golden-set seed files from the code are listed below; the "
+                                     "datasets saved in Unity Catalog could not be loaded. " + err.message}
             uc_sets = []
         adopted = {d["use_case"] for d in uc_sets if d.get("golden") and d.get("adopted")}
         seeds = [{"name": f"golden:{u['name']}", "short_name": f"{u['name']} seed file", "use_case": u["name"],
@@ -493,8 +532,10 @@ class AppServices:
         from ..rubric import SPEC_DIR, load_spec
         registered = {p["name"]: p for p in self.registry_service.list_prompts()}
         specs = sorted(SPEC_DIR.glob("*.yaml"))
-        # one query each for every use case's golden set and latest run (not one per use case)
-        uc_sets = self.datasets_service.list([p.stem for p in specs])
+        # one query each for every use case's golden set and latest run (not one per use case);
+        # where datasets have no store (local profiles), use cases are listed without them
+        datasets_ok = self.datasets_available()
+        uc_sets = self.datasets_service.list([p.stem for p in specs]) if datasets_ok else []
         golden = {d["use_case"]: d for d in uc_sets if d.get("golden")}
         latest = self._latest_runs()
         out = []
@@ -517,7 +558,8 @@ class AppServices:
                 "source": str(path.relative_to(PROJECT_ROOT)),
                 "prompt": {"registered": bool(prompt), "versions": prompt.get("versions") if prompt else 0,
                            "published_version": prompt.get("published_version") if prompt else None},
-                "golden": {"name": self.datasets_service.golden_name(spec.name), "exists": spec.name in golden,
+                "golden": {"available": datasets_ok,
+                           "name": self.datasets_service.golden_name(spec.name) if datasets_ok else None, "exists": spec.name in golden,
                            "adopted": bool(golden.get(spec.name, {}).get("adopted")),
                            "version": golden.get(spec.name, {}).get("version"), "records": golden.get(spec.name, {}).get("records")},
                 "latest_run": latest.get(name),
@@ -638,6 +680,11 @@ class AppServices:
                 connection.execute(text(sql.replace(":", "\\:")))
         self._cache.clear()
 
+    def platform_sql(self) -> tuple:
+        """Uncached (query, execute) on the platform store: access control must never read a cached
+        session or binding (ADR-028)."""
+        return (self._query_fn or self._warehouse), self._execute
+
     def _warehouse(self, sql: str) -> list[dict]:
         from sqlalchemy import text
 
@@ -652,18 +699,22 @@ class AppServices:
         names = platform_names(self.profile)
         return f"{names.catalog}.{names.observability}"
 
-    def usage_summary(self, hours: int = 24, use_case: str | None = None) -> dict:
+    def usage_summary(self, hours: int = 24, use_case: str | None = None, org_id: str | None = None) -> dict:
         hours = max(1, min(int(hours), 24 * 90))
         use_case = _safe(use_case) if use_case else None
         q = self.queries
-        by_model = self._query(q.usage_by_model(hours, use_case))
-        by_activity = self._query(q.usage_by_activity(hours, use_case))
-        timeline = self._query(q.usage_timeline(hours, use_case))
+        by_model = self._query(q.usage_by_model(hours, use_case, org_id))
+        by_activity = self._query(q.usage_by_activity(hours, use_case, org_id))
+        timeline = self._query(q.usage_timeline(hours, use_case, org_id))
         return {"hours": hours, "by_model": by_model, "by_activity": by_activity, "timeline": timeline,
                 "dashboard_url": self.settings.dashboard_url}
 
-    def usage_recent(self, limit: int = 50) -> list[dict]:
-        return self._query(self.queries.usage_recent(limit), ttl=15)
+    def usage_recent(self, limit: int = 50, org_id: str | None = None) -> list[dict]:
+        return self._query(self.queries.usage_recent(limit, org_id), ttl=15)
+
+    def chargeback(self, days: int = 90, org_id: str | None = None) -> list[dict]:
+        """Calls, tokens and cost per organization and month (AC9)."""
+        return self._query_swr(self.queries.org_chargeback(days, org_id), ttl=300)
 
     def eval_runs(self, limit: int = 50) -> list[dict]:
         return self.evaluations.runs(limit)
@@ -681,6 +732,15 @@ class AppServices:
             self.logger.warning("run_facets_unavailable", extra={"error_type": type(exc).__name__})
             page["facets"] = {"prompt": [], "version": [], "model": [], "verdict": []}
         return page
+
+    @property
+    def agent_registry(self):
+        """Agent Registry (ADR-026): registered agents from the platform tables, cached for a minute;
+        the built-in default entry when the tables cannot be read."""
+        if getattr(self, "_agent_registry", None) is None:
+            from ..platform.agent_registry import AgentRegistry
+            self._agent_registry = AgentRegistry(lambda sql: self._query(sql, ttl=60), self.queries, self.logger)
+        return self._agent_registry
 
     @property
     def queries(self):
@@ -703,7 +763,7 @@ class AppServices:
         return f"{names.catalog}.{names.marketplace}"
 
     def _dashboard_rows(self, days: int | None, start: str | None, end: str | None,
-                        filters: dict[str, list[str]] | None) -> tuple[list[dict], int | None]:
+                        filters: dict[str, list[str]] | None, org_id: str | None = None) -> tuple[list[dict], int | None]:
         """The window's call-grain rows (one cached 90-day window, cut in Python) and the days used."""
         from datetime import date, timedelta
 
@@ -719,29 +779,39 @@ class AppServices:
                 _safe_value(value)
         view = f"{self._obs()}.v_model_call_cost"
         dialect = self.queries.dialect
+        org_clause = self.queries.org_events(org_id) if org_id else None
         if start_d and start_d < date.today() - timedelta(days=ud.CACHED_DAYS):
-            rows = self._query(ud.calls_sql(view, None, start_d, end_d, dialect), ttl=60)   # older than the cache
+            rows = self._query(ud.calls_sql(view, None, start_d, end_d, dialect, org_clause), ttl=60)   # older than the cache
         else:   # one cached 90-day window; the time window is cut in Python (no warehouse round trip)
-            rows = ud.in_window(self._query_swr(ud.calls_sql(view, ud.CACHED_DAYS, dialect=dialect), ttl=60),
+            rows = ud.in_window(self._query_swr(ud.calls_sql(view, ud.CACHED_DAYS, dialect=dialect,
+                                                             org_clause=org_clause), ttl=60),
                                 days, start_d, end_d)
         return rows, days
 
     def dashboard_calls(self, days: int | None = 7, start: str | None = None, end: str | None = None,
-                        filters: dict[str, list[str]] | None = None, limit: int = 10, offset: int = 0) -> dict:
+                        filters: dict[str, list[str]] | None = None, limit: int = 10, offset: int = 0,
+                        org_id: str | None = None) -> dict:
         """One page of the drill-down's individual calls, filtered before paging (R14)."""
         from . import usage_dashboard as ud
-        rows, _ = self._dashboard_rows(days, start, end, filters)
+        rows, _ = self._dashboard_rows(days, start, end, filters, org_id)
         return ud.calls_page(ud.apply_filters(rows, filters or {}), limit, offset)
 
     def dashboard(self, page: str = "overview", days: int | None = 7, start: str | None = None,
-                  end: str | None = None, filters: dict[str, list[str]] | None = None) -> dict:
+                  end: str | None = None, filters: dict[str, list[str]] | None = None,
+                  org_id: str | None = None) -> dict:
         """The Lakeview dashboard's pages over v_model_call_cost (api/usage_dashboard.py)."""
         from . import usage_dashboard as ud
         if page not in ("overview", "drilldown"):
             raise ValueError("page must be overview or drilldown")
-        rows, days = self._dashboard_rows(days, start, end, filters)
+        rows, days = self._dashboard_rows(days, start, end, filters, org_id)
         body = ud.build(rows, filters or {}, page)
+        body["org_id"] = org_id
         if page == "overview":
+            try:
+                body["chargeback"] = self.chargeback(90, org_id)
+            except Exception as exc:                 # before revision 0010 (no org columns): page still loads
+                body["chargeback"] = []
+                self.logger.warning("chargeback_unavailable", extra={"error_type": type(exc).__name__})
             try:
                 body["rate_card"] = self._query_swr(self.queries.rate_card(), ttl=300)
             except Exception as exc:                 # the rate card is context, not the page
@@ -791,6 +861,46 @@ class AppServices:
         self.logger.info("app_config_applied", extra={"config": wanted.as_dict(),
                                                       "previous": old.as_dict()})
 
+    # ------------------------------------------------------------ setup doctor (Doctor page)
+    def doctor_state(self) -> dict:
+        """The last doctor result of this process, or "not run yet". Nothing is checked here."""
+        unavailable = self._doctor_unavailable()
+        if unavailable:
+            return unavailable
+        return self._doctor_last or {"available": True, "ran": False}
+
+    def run_doctor(self) -> dict:
+        """Run the read-only setup doctor as the account this app is signed in with and keep the result."""
+        from .platform_view import doctor_unavailable, doctor_view
+        unavailable = self._doctor_unavailable()
+        if unavailable:
+            return unavailable
+        with self._doctor_lock:
+            try:
+                runner = self._doctor_factory() if self._doctor_factory else self._default_doctor()
+            except ConfigurationError as exc:                 # our own message: names what is not configured
+                return doctor_unavailable(str(exc))
+            except Exception as exc:                          # sign-in problems: never echo the SDK's text
+                self.logger.warning("doctor_unavailable", extra={"error_type": type(exc).__name__})
+                return doctor_unavailable("The app could not sign in to the workspace to run the checks. "
+                                          "Run `lighthouse platform doctor` from a terminal, or ask the administrator.")
+            result = runner.run()
+            self._doctor_last = doctor_view(result.findings, result.found, result.user,
+                                            datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
+            return self._doctor_last
+
+    def _doctor_unavailable(self) -> dict | None:
+        if self.profile.platform is None or self.profile.environment != "databricks":
+            from .platform_view import doctor_unavailable
+            return doctor_unavailable("This environment is not a Databricks workspace. The doctor checks the "
+                                      "workspace you deploy to: run the app against it, or use "
+                                      "`lighthouse platform doctor` from a terminal.")
+        return None
+
+    def _default_doctor(self):
+        from ..platform.doctor.wiring import build_doctor_runner
+        return build_doctor_runner(self.profile, self.logger)
+
     # ------------------------------------------------------------ warm-up (before a demo)
     def warmup(self) -> dict:
         """Load the copilot and touch every backend once (cold calls take up to ~8 s; Genie and
@@ -806,15 +916,16 @@ class AppServices:
                 steps[name] = {"status": "error", "ms": round((time.perf_counter() - started) * 1000),
                                "detail": f"{type(exc).__name__}: {str(exc)[:160]}"}
 
-        with self._lock, tracked_run(self.profile, self.logger, "app", use_case_id=self.settings.use_case):
-            step("copilot", lambda: sorted(getattr(self.copilot(), "tools", {})))
-            tools = getattr(self._copilot, "tools", {}) if self._copilot is not None else {}
-            if "get_claim_case" in tools:
-                step("claim_case", lambda: tools["get_claim_case"].run({"case_id": "CSET-STD-001"}).summary)
-            if "search_guidance" in tools:
-                step("guidance", lambda: tools["search_guidance"].run({"query": "employer statement last day worked"}).summary)
-            if "ask_portfolio" in tools:
-                step("genie", lambda: tools["ask_portfolio"].run({"question": "How many claims are there?"}).summary)
+        if self.settings.features.enabled("agents"):     # copilot, Genie and tools only when switched on
+            with self._lock, tracked_run(self.profile, self.logger, "app", use_case_id=self.settings.use_case):
+                step("copilot", lambda: sorted(getattr(self.copilot(), "tools", {})))
+                tools = getattr(self._copilot, "tools", {}) if self._copilot is not None else {}
+                if "get_claim_case" in tools:
+                    step("claim_case", lambda: tools["get_claim_case"].run({"case_id": "CSET-STD-001"}).summary)
+                if "search_guidance" in tools:
+                    step("guidance", lambda: tools["search_guidance"].run({"query": "employer statement last day worked"}).summary)
+                if "ask_portfolio" in tools:
+                    step("genie", lambda: tools["ask_portfolio"].run({"question": "How many claims are there?"}).summary)
         step("warehouse", lambda: f"{len(self.usage_recent(5))} recent calls")
         step("prompt_registry", lambda: [f"{p['short_name']}: {p.get('versions')} versions, published "
                                          f"{p.get('published_version') or 'none'}"
@@ -852,6 +963,10 @@ class AppServices:
                                     self.config.semantic_cache == "on" else "off")
         checks["live_settings"] = {**self.config.as_dict(), "app_name": self.settings.app_name,
                                    "status": self.config_status}
+        checks["features"] = self.settings.features.as_dict()      # the UI hides what is off (ADR-027)
+        if self.settings.features.enabled("lakebase"):
+            from ..sessions.status import lakebase_status
+            checks["lakebase"] = lakebase_status(self.store, self.settings.session_store, self.logger)
         return checks
 
 

@@ -8,7 +8,8 @@ export type Model = {
 
 /** A failed request as people should see it: the server's catalogued notice (api/errors.py), or a
  *  client-side one when the server could not be reached or answered without one. */
-export type Notice = { code: string; title: string; message: string; action: string; retryable: boolean; reference?: string; status?: number };
+export type Notice = { code: string; title: string; message: string; action: string; retryable: boolean; reference?: string; status?: number;
+  severity?: "info" };   // info: an expected limit of this environment, nothing failed
 
 export class ApiError extends Error {
   constructor(public status: number, public notice: Notice | null, public detail: string) {
@@ -46,9 +47,17 @@ export async function apiError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, looksLikeText && response.status < 500 ? null : clientNotice(response.status), looksLikeText ? plain : `Request failed (${response.status})`);
 }
 
+/** The double-submit token (cookie lh_csrf, ADR-028) every change must echo once access control is on. */
+export function csrfHeaders(): Record<string, string> {
+  const m = document.cookie.match(/(?:^|;\s*)lh_csrf=([^;]+)/);
+  return m ? { "X-Lighthouse-CSRF": decodeURIComponent(m[1]) } : {};
+}
+
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
-  try { response = await fetch(path, { headers: { "Content-Type": "application/json" }, ...init }); }
+  const method = (init?.method ?? "GET").toUpperCase();
+  const headers = { "Content-Type": "application/json", ...(method === "GET" ? {} : csrfHeaders()), ...(init?.headers as any) };
+  try { response = await fetch(path, { ...init, headers }); }
   catch (e: any) {
     if (e?.name === "AbortError") throw e;
     throw new ApiError(0, clientNotice(0), String(e?.message ?? e));
@@ -57,12 +66,51 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+// ------------------------------------------------------------ access control (ADR-028)
+export type Org = { org_id: string; slug: string; name: string; status: string; self_approval?: "allowed" | "blocked" };
+export type Me = { signed_in: boolean; access_mode: "off" | "audit" | "enforce";
+  principal?: { principal_id: string; display_name: string | null; email: string | null; kind: string };
+  active_org?: Org | null; orgs?: Org[]; platform_roles?: string[]; roles?: string[];
+  permissions?: { all: string[]; own: string[]; roles: string[] } };
+export type Providers = { access_mode: string; provider: string | null; available: boolean; sso: boolean;
+  personas: { key: string; name: string }[] };
+export type Member = { binding_id: string; principal_id: string; role: string; source: string; expires_at: string | null;
+  email: string | null; display_name: string | null; kind: string | null; principal_status: string | null };
+export type Mapping = { mapping_id: string; issuer: string; group: string; role: string };
+export type AuditEvent = { event_id: string; occurred_at: string; actor_principal_id: string | null; action: string;
+  org_id: string | null; target_type: string | null; target_id: string | null; outcome: string; reason: string | null };
+export type ErrorDetail = { reference: string; occurred_at: string; code: string; status: number; method: string; path: string;
+  org_id: string | null; principal_id: string | null; error: string[]; traceback: string[]; log_lines: string[] };
+export type RoleInfo = { name: string; scope: "platform" | "org"; description: string; permissions?: string[]; own_permissions?: string[] };
+const page = (limit: number, offset: number) => `limit=${limit}&offset=${offset}`;
+
+export const access = {
+  me: () => json<Me>("/api/me"),
+  providers: () => json<Providers>("/auth/providers"),
+  devLogin: (persona: string) => json<Me>("/auth/dev/login", { method: "POST", body: JSON.stringify({ persona }) }),
+  logout: () => json<{ signed_in: false }>("/auth/logout", { method: "POST" }),
+  switchOrg: (org_id: string) => json<Me>("/api/me/org", { method: "POST", body: JSON.stringify({ org_id }) }),
+  roles: () => json<{ roles: RoleInfo[] }>("/api/access/roles").then((r) => r.roles),
+  orgs: (limit: number, offset: number) => json<{ orgs: Org[]; total: number }>(`/api/access/orgs?${page(limit, offset)}`),
+  createOrg: (org_id: string, name: string) => json<Org>("/api/access/orgs", { method: "POST", body: JSON.stringify({ org_id, name }) }),
+  setSelfApproval: (org_id: string, self_approval: "allowed" | "blocked") => json<Org>(`/api/access/orgs/${enc(org_id)}/settings`, { method: "POST", body: JSON.stringify({ self_approval }) }),
+  setOrgStatus: (org_id: string, status: string) => json<Org>(`/api/access/orgs/${enc(org_id)}/status`, { method: "POST", body: JSON.stringify({ status }) }),
+  members: (org: string, limit: number, offset: number) => json<{ members: Member[]; total: number }>(`/api/access/orgs/${enc(org)}/members?${page(limit, offset)}`),
+  grant: (org: string, email: string, role: string) => json<{ binding_id: string }>(`/api/access/orgs/${enc(org)}/members`, { method: "POST", body: JSON.stringify({ email, role }) }),
+  revoke: (binding_id: string) => json<{ revoked: string }>(`/api/access/bindings/${enc(binding_id)}`, { method: "DELETE" }),
+  mappings: (org: string) => json<{ mappings: Mapping[] }>(`/api/access/orgs/${enc(org)}/mappings`).then((r) => r.mappings),
+  addMapping: (org: string, group: string, role: string) => json<Mapping>(`/api/access/orgs/${enc(org)}/mappings`, { method: "POST", body: JSON.stringify({ group, role }) }),
+  removeMapping: (org: string, id: string) => json<{ removed: string }>(`/api/access/orgs/${enc(org)}/mappings/${enc(id)}`, { method: "DELETE" }),
+  errorDetails: (reference: string) => json<ErrorDetail>(`/api/errors/${enc(reference)}`),
+  audit: (limit: number, offset: number, org?: string) => json<{ events: AuditEvent[]; total: number }>(`/api/access/audit?${page(limit, offset)}${org ? `&org_id=${enc(org)}` : ""}`),
+};
+
 export const api = {
-  health: () => json<Record<string, string>>("/api/health"),
+  health: () => json<Record<string, any>>("/api/health"),
   warmup: () => json<{ steps: Record<string, { status: string; ms: number; detail: any }>; ready: boolean }>("/api/warmup", { method: "POST" }),
   models: () => json<{ models: Model[] }>("/api/models").then((r) => r.models),
-  sessions: () => json<{ sessions: { session_id: string; title: string; updated_at: string }[] }>("/api/sessions").then((r) => r.sessions),
-  session: (id: string) => json<{ session_id: string; title: string; messages: { role: string; content: string; meta: any }[] }>(`/api/sessions/${id}`),
+  sessions: (agent?: string) => json<{ sessions: SessionSummary[] }>(`/api/sessions${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`).then((r) => r.sessions),
+  session: (id: string) => json<{ session_id: string; title: string; agent_id: string; messages: { role: string; content: string; meta: any }[] }>(`/api/sessions/${id}`),
   deleteSession: (id: string) => json(`/api/sessions/${id}`, { method: "DELETE" }),
   playground: (models: string[], prompt: string, system?: string) =>
     json<{ results: any[] }>("/api/playground", { method: "POST", body: JSON.stringify({ models, prompt, system: system || null }) }).then((r) => r.results),
@@ -94,9 +142,11 @@ export const api = {
   prompts: () => json<{ prompts: PromptSummary[] }>("/api/prompts").then((r) => r.prompts),
   reviewQueue: () => json<ReviewQueue>("/api/review/queue"),
   recentTraces: (refresh = false) => json<RecentTraces>(`/api/traces/recent${refresh ? "?refresh=true" : ""}`),
-  agents: () => json<{ agents: AgentInfo[] }>("/api/agents").then((r) => r.agents),
+  agents: () => json<{ agents: AgentInfo[]; registry: AgentRegistryStatus }>("/api/agents"),
   platformModels: () => json<{ models: ModelInfo[] }>("/api/platform/models").then((r) => r.models),
   gateway: () => json<GatewayInfo>("/api/platform/gateway"),
+  doctor: () => json<DoctorResult>("/api/platform/doctor"),
+  runDoctor: () => json<DoctorResult>("/api/platform/doctor/run", { method: "POST" }),
   promptVersions: (name: string) => json<{ versions: PromptVersion[]; eval_runs: any[] }>(`/api/prompts/${enc(name)}/versions`),
   review: (name: string, version: string, run_id: string, decision = "approved") =>
     json<any>(`/api/prompts/${enc(name)}/versions/${version}/review`, { method: "POST", body: JSON.stringify({ run_id, decision }) }),
@@ -147,21 +197,39 @@ export type PromptSummary = {
 export type QueueEvidence = { run_id: string; verdict: string | null; combined_score: number | null; model_key: string | null;
   dataset_name: string | null; dataset_version: string | null; cases: number | null; finished_at: string | null };
 export type QueueEntry = { name: string; short_name: string; version: string; status: PromptVersion["status"]; created_ms: number | null;
-  commit_message: string | null; review: Record<string, string> | null; evidence?: QueueEvidence | null; runs?: number; evidence_error?: string | null };
+  commit_message: string | null; review: Record<string, string> | null; evidence?: QueueEvidence | null; runs?: number; evidence_error?: string | null;
+  author_principal_id?: string | null; yours?: boolean; can_decide?: boolean };   // AC13: what the signed-in person may decide
+/** Queue items the signed-in person may act on: approve a pending version or publish an approved one (AC13). */
+export const forMe = (entries: QueueEntry[] | undefined) => (entries ?? []).filter((e) => e.can_decide !== false);
 export type ReviewQueue = { pending: QueueEntry[]; approved: QueueEntry[]; decided: QueueEntry[]; unavailable: { name: string; short_name: string; detail: string }[] };
 export type TraceSummary = { trace_id: string; name: string | null; case_id: string | null; prompt_version: string | null; model: string | null; run_id: string | null; experiment_id: string | null;
   state: string; latency_ms: number | null; time_ms: number | null; assessments: number; assessments_failed: number; mlflow_url: string | null };
 export type RecentTraces = { status: "ok" | "skipped"; detail?: string; traces: TraceSummary[]; window: number; experiments?: string[] };
-export type AgentTool = { name: string; label: string; purpose: string; backend: string; enabled: boolean; note: string | null };
-export type AgentInfo = { id: string; name: string; status: string; summary: string; default_model: string; default_model_routed: boolean; prompt_name: string;
-  published_version: string | null; prompt_error: string | null; tool_provider: string; tools: AgentTool[]; guardrails: string[];
-  settings: Record<string, string> };
+export type SessionSummary = { session_id: string; title: string; updated_at: string; model?: string | null; agent_id?: string };
+export type AgentTool = { name: string; label: string; purpose: string; backend: string; backend_kind: string; requires: string;
+  enabled: boolean; note: string | null };
+export type AgentInfo = { id: string; name: string; status: string; summary: string; agent_type: string; use_case_id: string | null;
+  owner_team: string | null; risk_tier: string | null; is_default: boolean; runnable: boolean; interface: string; version: number | null;
+  default_model: string; model_source: string; default_model_routed: boolean; judge_model: string | null; eval_spec: string | null;
+  prompt_name: string | null; prompt_alias: string | null; published_version: string | null; prompt_error: string | null;
+  tool_provider: string; tools: AgentTool[]; guardrails: string[]; settings: Record<string, string> };
+export type AgentRegistryStatus = { source: "registry" | "built-in"; detail: string | null };
 export type ModelInfo = { key: string; task: string; roles: string[]; status: string; family: string | null; provider: string | null;
   catalog_service: string | null; embedding_dimensions: number | null; verified: string | null; notes: string | null; routed: boolean; via_gateway: boolean;
   route: string | null; upstream_model: string | null; input_usd_per_1m: number | null; output_usd_per_1m: number | null;
   price_from: string | null; price_source: string | null; default_app: boolean; default_judge: boolean };
 export type GatewayInfo = { kind: string; base_url: string | null; auth_type: string; auth_header: string | null; timeout_seconds: number;
   max_retries: number; profile: string; environment: string };
+export type DoctorStatus = "MISSING" | "UNKNOWN" | "OK";
+export type DoctorFinding = {
+  status: DoctorStatus; item: string; group: "access" | "config" | "code"; file: string; line: number | null;
+  value_in_file: string; found_in_workspace: string; replace_with: string; ask: string;
+};
+export type DoctorResult =
+  | { available: false; reason: string }
+  | { available: true; ran: false }
+  | { available: true; ran: true; generated_at: string; runs_as: string; ok: boolean; counts: Record<DoctorStatus, number>;
+      findings: DoctorFinding[]; asks: { status: DoctorStatus; item: string; ask: string }[]; suggested_yaml: string };
 export type PromptVersion = {
   version: string; status: "published" | "approved" | "rejected" | "pending review"; aliases: string[];
   created_ms: number | null; commit_message: string | null; template: string; is_chat: boolean; variables: string[];
@@ -180,13 +248,13 @@ export type EvalOptions = {
   prompt_name: string; profile: string; default_model: string; judge_model: string; models: Model[]; datasets: DatasetInfo[];
   spec: { name: string; available: boolean; reason?: string; dataset?: string; dataset_version?: string; cases?: number | null;
           hard_gates?: string[]; rubric?: string[]; judges?: string[]; pass_threshold?: number; scorer_version?: string;
-          golden?: { name: string; exists: boolean; adopted: boolean; version?: string | null; records?: number | null } };
+          golden?: { available?: boolean; name: string | null; exists: boolean; adopted: boolean; version?: string | null; records?: number | null } };
 };
 export type DevPrompt = { name: string; short_name: string; version: string; status: string; commit_message: string | null; variables: string[]; latest: boolean };
 export type UseCase = {
   name: string; adapter: string; prompt_name: string; scorer_version: string; source: string; error?: string;
   prompt: { registered: boolean; versions: number; published_version: string | null };
-  golden?: { name: string; exists: boolean; adopted: boolean; version?: string | null; records?: number | null };
+  golden?: { available?: boolean; name: string | null; exists: boolean; adopted: boolean; version?: string | null; records?: number | null };
   latest_version?: string | null;
   latest_run?: { prompt_version: string; run_id: string; verdict: string; combined_score: number | null; cases: number; model_key: string; dataset_name: string; finished_at: string } | null;
   dataset: { label: string; version: string; cases: number; source: string; input_variables: string[]; expectation_keys: string[] };
@@ -210,10 +278,10 @@ export function errorText(e: any): string {
   return typeof n === "string" ? n : `${n.title}. ${n.message} ${n.action}`.trim();
 }
 
-export async function streamChat(body: { message: string; model?: string; session_id?: string | null },
+export async function streamChat(body: { message: string; model?: string; session_id?: string | null; agent_id?: string },
                                  onEvent: (e: AgentEvent) => void, signal?: AbortSignal) {
   const response = await fetch("/api/chat", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
+    method: "POST", headers: { "Content-Type": "application/json", ...csrfHeaders() }, body: JSON.stringify(body), signal,
   });
   if (!response.ok || !response.body) throw await apiError(response);
   const reader = response.body.getReader();
