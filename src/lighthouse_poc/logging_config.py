@@ -12,6 +12,7 @@ class JsonFormatter(logging.Formatter):
               "environment", "gateway", "model_alias", "gateway_route", "served_model",
               "correlation_id", "prompt_tokens", "completion_tokens",
               "judge_model_uri", "judge_base_url",
+              "reason",                    # a sentence the code builds (revisions, the fix); never user data
               # access control (ADR-028): ids and labels only, never e-mail or tokens
               "principal_id", "org_id", "permission", "access_rule", "access_mode", "access_outcome")
 
