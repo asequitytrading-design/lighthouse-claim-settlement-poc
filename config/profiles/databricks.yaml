@@ -85,4 +85,8 @@ platform:
   dialect: databricks                     # PlatformStore SQL dialect: databricks | postgres | snowflake
   usage_source: databricks_system_table   # UsageSource: databricks_system_table | none
   tool_provider: databricks_managed_mcp   # ToolProvider: databricks_managed_mcp | mcp_servers (+ mcp_servers: {tool: url})
+  # ScorerStore: uc_volume needs an existing volume with READ/WRITE VOLUME for the app's service principal
+  # and scorer_root /Volumes/<catalog>/<schema>/<volume>; none until it was tested on a workspace (US10).
+  scorer_store: ${LIGHTHOUSE_SCORER_STORE:-none}
+  scorer_root: ${LIGHTHOUSE_SCORER_ROOT:-}
   identity: databricks_apps               # Identity: databricks_apps | oidc_header (+ identity_header) | none

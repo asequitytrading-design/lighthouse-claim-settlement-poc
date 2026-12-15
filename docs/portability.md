@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.9.0 · 2026-12-14 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.10.0 · 2026-12-15 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -43,6 +43,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | 13 | **Hosting & jobs** | app, schedules, deploy | Databricks Apps, Asset Bundles, jobs, notebooks | ECS/App Runner, Terraform/CDK, Step Functions / MWAA | Snowpark Container Services, tasks | config only; deploy tooling per vendor |
 | 14 | **Dashboards** | observability dashboard | Lakeview (`platform/dashboard.py`) + the app's Dashboard | the app's Dashboard (portable) / QuickSight | the app's Dashboard / Snowsight | app Dashboard portable once `v_model_call_cost` exists |
 | 15 | **HumanReview** | labeling sessions | MLflow Review App (Databricks) | in-app review (Prompt Registry) | in-app review | O: capability-checked |
+| 16 | **ScorerStore** | scorer files: write once, read | Unity Catalog volume through the Files API (`uc_volume`) | S3 (`s3`, create-only `IfNoneMatch`) | a stage, or S3 | **exists**: `platform/scorer_store.py`, chosen by `platform.scorer_store` / `scorer_root`; a local folder for development. Local tested for real, S3 and volume with fakes only |
 
 ## Module map
 
@@ -67,6 +68,9 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `platform/dialect.py`, `platform/queries.py` | P | – (one dialect class per vendor) | 4 | the place for vendor SQL constructs; services ask for named queries |
 | `platform/agent_registry.py` | P | – (registry rows through named queries; default entry in code) | 4 | Agent Registry (ADR-026); conversations carry `agent_id` in the session store (port 11) |
 | `platform/dataset_versions.py` | P (+O) | `SqlSnapshotStore` portable; `DeltaTimeTravel` Databricks-only, optional | 5 | snapshots written best effort (SKIPPED until 0008) |
+| `platform/scorer_store.py` | P (+A) | `VolumeScorerStore` (databricks-sdk Files API), `S3ScorerStore` (boto3), each one class | 16 | rows hold a key relative to the root, so files can move storage without changing a row |
+| `platform/scorer_repository.py` | P | – (rows through named queries, files through port 16) | 4, 16 | Alembic 0013; SHA-256 checked on every read |
+| `platform/use_cases.py` | P | MLflow experiments through `ExperimentSource` | 4 | Alembic 0012 |
 | `platform/usage_source.py` | P (+A) | `DatabricksSystemTableUsage` wraps `gateway_usage.py` | 3 | `none` reports SKIPPED |
 | `agents/tools/providers.py` | P (+A) | `DatabricksManagedMcp` builds Databricks MCP paths | 8 | `mcp_servers` takes any MCP URL |
 | `access/` (`model`, `catalog`, `policy`, `authorizer`, `store`, `admin`) | P | – (roles from config, decisions in code; rows through `platform/access_queries.py`) | 4, 12 | Access control (ADR-028): organizations, roles, bindings, sessions, audit; `PolicyEngine` port (OPA or Cedar can replace the RBAC engine) |
@@ -245,3 +249,4 @@ data-classification and retention checks before anything is copied.
 | 1.9.0 | 2026-12-14 | Org attribution (ADR-028, item AC9): request tag `lh_org` on every call (Unity Gateway header, `system.ai_gateway.usage.request_tags['lh_org']` copied into `gateway_usage.org_id` by the sync MERGE), `X-Lighthouse-Org` header to Kong (logged by `file-log`, no Kong-only state), `model_invocation.org_id` / `principal_id` in our own table; per-org usage and chargeback through named queries (`org_events`, `org_chargeback`) in the SQL subset both dialects run |
 | 1.8.0 | 2026-12-14 | Sign-in (ADR-028, item AC3): identity providers return a verified identity (`access/providers.py`: `dev`, `databricks_apps`, `oidc_header` with ALB ES256 JWT verification), sign-in service with group sync, bootstrap superadmin and hashed server-side sessions (`access/signin.py`), `/auth/*` and `/api/me` (`api/auth.py`); the Databricks Apps headers are one provider among four, no vendor session state |
 | 1.7.0 | 2026-12-14 | Access control data model (ADR-028, Alembic 0010, item AC2): tables `organization`, `principal`, `principal_identity`, `role_binding`, `idp_group_mapping`, `org_resource`, `auth_session`, `access_audit` and `org_id` columns, written in the Databricks SQL subset and translated for Postgres (Aurora in the target); `platform/access_queries.py` (port 4) and `access/store.py`; no vendor-only capability (bindings, sessions and audit in our own tables) |
+| 1.10.0 | 2026-12-15 | `ScorerStore` port (port 16, US3, ADR-030): local folder, S3, Unity Catalog volume; `platform/scorer_repository.py`, Alembic 0013; `platform/use_cases.py` (US2, Alembic 0012) |

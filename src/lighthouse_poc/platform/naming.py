@@ -115,6 +115,8 @@ TABLE_SCHEMAS = {
     "org_resource": lambda n: n.marketplace,
     "auth_session": lambda n: n.marketplace,
     "access_audit": lambda n: n.marketplace,
+    "scorer": lambda n: n.marketplace,                       # scorer files: references (0013, ADR-030)
+    "scorer_version": lambda n: n.marketplace,
     "claim_case": lambda n: n.claims,
     "claim_document": lambda n: n.claims,
 }

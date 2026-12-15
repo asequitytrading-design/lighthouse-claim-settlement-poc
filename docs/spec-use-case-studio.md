@@ -97,11 +97,12 @@ weight: 1
 | Revision | Table | Change |
 |---|---|---|
 | 0012 (US2) | `use_case` | Add `experiment_id`, `managed`, `label`, `variables` (JSON), `output_fields` (JSON) and `gate_settings` (JSON). No data step: a migration cannot ask MLflow. Use cases of `config/evals` find their experiment by name at run time; other experiments are linked when an administrator labels or assigns them. |
-| 0013 (US3) | `scorer`, `scorer_version` | `scorer`: id, org, use case, name, kind, owner. `scorer_version`: version, `storage_uri`, sha256, format version, status (`draft`, `approved`, `rejected`, `retired`), author, `ai_drafted`, the MLflow scorer name and version, the decision (`decided_by`, `decided_at`, `self_approved`) and the change note. |
+| 0013 (US3) | `scorer`, `scorer_version` | `scorer`: id, org, use case, name, kind, owner. `scorer_version`: version, `storage_key` (relative to the store's root, so files can move), sha256, format version, status (`draft`, `approved`, `rejected`, `retired`), author, `ai_drafted`, the MLflow scorer name and version, the decision (`decided_by`, `decided_at`, `self_approved`) and the change note. |
 | 0014 (US5) | `eval_config`; `eval_run` | `eval_config`: id, org, use case, name, dataset name and version, scorer versions (JSON), prompt refs, model keys, scoring weights and threshold. `eval_run` gains `config_id` and the scorer versions used. |
 
-Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.claim`), gets a
-`SeedTable` entry, and appears in the hand-over seed pack only when it holds demo state.
+Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.claim`). It gets a
+`SeedTable` entry once it holds demo state; scorer rows need their files in the pack too, so `scorer` and
+`scorer_version` are not seeded yet (US3).
 
 ### Built in US2 (2026-12-15)
 
@@ -118,6 +119,19 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
 - **Assigning does not move access inside MLflow**: who can open the experiment in MLflow's own UI is
   still decided there.
 - **Moved to US4:** creating a new use case in the app. Until scorers exist it could not be evaluated.
+
+### Built in US3 (2026-12-15)
+
+- **`ScorerStore` port** (`platform/scorer_store.py`): `local`, `s3`, `uc_volume`, `none`, chosen by
+  `platform.scorer_store` and `scorer_root`. `local-postgres` keeps files in `.lighthouse/scorers`
+  (git-ignored). Databricks profiles start at `none`; US10 creates the volume, adds its check to
+  `platform/access_check.py` and tests the adapter.
+- **Versions** (`platform/scorer_repository.py`): every save is a new draft. The file is written first and
+  only if its number is free, then the row; if the row fails, the number is skipped. So versions can have a
+  gap, and a recorded version always has its file. A file whose SHA-256 no longer matches is never used.
+- **Not in US3:** checking the format, review, API and UI (US4). Nothing calls the repository yet.
+- **Open for US4:** a use case moved to another organization does not take its scorers along; they stay
+  with the organization that wrote them.
 
 ## Permissions (into `config/access/roles.yaml`; exact names in US2 and US4)
 

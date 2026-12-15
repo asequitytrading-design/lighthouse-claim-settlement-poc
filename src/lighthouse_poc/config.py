@@ -141,6 +141,8 @@ class PlatformConfig:
     mcp_servers: Mapping[str, str] = field(default_factory=dict)   # tool -> MCP URL (tool_provider mcp_servers)
     identity: str = "databricks_apps"              # Identity (api/identity.py): who pressed the button
     identity_header: str | None = None             # identity oidc_header: the proxy's user header
+    scorer_store: str = "none"                     # ScorerStore (platform/scorer_store.py): local | s3 | uc_volume | none
+    scorer_root: str | None = None                 # folder, s3://bucket/prefix or /Volumes/<catalog>/<schema>/<volume>
     database_url: str | None = None                # dialect postgres: SQLAlchemy URL of the platform database
 
 
@@ -299,6 +301,8 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
             mcp_servers={str(k): str(v) for k, v in dict(platform.get("mcp_servers") or {}).items() if v},
             identity=str(platform.get("identity") or "databricks_apps"),
             identity_header=str(platform.get("identity_header") or "") or None,
+            scorer_store=str(platform.get("scorer_store") or "none"),
+            scorer_root=str(platform.get("scorer_root") or "") or None,
             database_url=str(platform.get("database_url") or "") or None)
     access = data.get("access") or {}
     if not isinstance(access, Mapping):

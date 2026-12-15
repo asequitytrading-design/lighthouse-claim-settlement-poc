@@ -18,6 +18,8 @@ platform:
   usage_source: none                     # no gateway system table (Kong logs: a future UsageSource)
   tool_provider: mcp_servers             # agent tools from MCP servers listed here
   mcp_servers: {}
+  scorer_store: ${LIGHTHOUSE_SCORER_STORE:-local}                  # ScorerStore: local | s3 | uc_volume | none
+  scorer_root: ${LIGHTHOUSE_SCORER_ROOT:-.lighthouse/scorers}      # git-ignored; scorer files are never committed
   identity: dev                          # dev personas (config/access/dev_personas.yaml); local profiles only
 
 # Access control (ADR-028): audit records what enforce would refuse, and never blocks

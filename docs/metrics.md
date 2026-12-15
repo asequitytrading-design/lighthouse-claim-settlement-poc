@@ -172,5 +172,8 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Evaluations in their use case's experiment | Evaluation runs logged to `<experiment>-<use case>` instead of the shared experiment (US2) | % of runs per week | `eval_run.experiment_id` against the use case's experiment; `use_case_experiment_fallback` log lines | 100 % locally; 0 fallbacks | Product owner |
 | Experiments not assigned | Experiments made outside the platform that belong to no organization as a use case (US2) | count | *Use cases → All experiments*; `use_case` rows with `managed` true | baseline: 7 locally (2026-12-15); no target, leaving one unassigned is allowed | Org admins |
 | Experiment assignments | Experiments labelled, assigned or unassigned | count per month | `access_audit` rows with `action = 'usecase.experiment.assign'` and `target_type = 'experiment'` | every change audited | Org admins |
+| Scorer versions saved | Versions saved per use case, and the share drafted by the studio (US3) | count per month, % | `scorer_version` (`created_at`, `ai_drafted`); `scorer_version_saved` log lines | baseline after US4 | Product owner |
+| Scorer files damaged or missing | Reads refused because the file is gone or its SHA-256 differs | count | `scorer_file_damaged` notices (`api_request_refused`, `error_code`), from US4 on | 0 | Platform owner |
+| Unused scorer files | Files written whose row could not be recorded | count | `scorer_version_not_recorded` log lines | 0 | Platform owner |
 
 For each module, feature or bug fix, record KPI change, baseline, target and measurement source in its PR/commit notes. Avoid logging raw narratives, diagnoses, death details, personal identifiers or secrets.

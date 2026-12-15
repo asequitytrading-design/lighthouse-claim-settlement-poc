@@ -167,7 +167,7 @@ class UseCaseExperiments:
             self._execute(self._queries().update_use_case(found.use_case_id, {**changes, "updated_at": now}))
             return replace(found, **changes)
         new = replace(found, use_case_id=found.use_case_id or self._new_id(found), **changes)
-        self._execute(self._queries().insert_use_case({
+        self._execute(self._queries().insert_row("use_case", {
             "use_case_id": new.use_case_id, "name": new.use_case_id, "label": new.label, "experiment_id": new.experiment_id,
             "managed": new.managed, "org_id": new.org_id, "status": "active", "created_at": now, "updated_at": now}))
         return new

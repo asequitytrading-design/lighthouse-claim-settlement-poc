@@ -93,7 +93,9 @@ Optional, leave as shipped: 20 `secrets.scope`, 21 `secrets.key`, 23 `gateway.ba
 | `databricks.yaml:24` | `registry.prompt_name` | `<catalog>.<schema>.claim_settlement_review` | the prompt the app and notebooks share |
 | `databricks.yaml:64-65` | `defaults.app_model`, `judge_model` | `claims-medium`, `claims-judge` | |
 | `databricks.yaml:75-77` | `platform.catalog`, `schema_prefix`, `warehouse_id` | env-driven | all platform tables; empty warehouse = first available |
-| `databricks.yaml:85-88` | `dialect: databricks`, `identity: databricks_apps` | | keep |
+| `databricks.yaml:85-92` | `dialect: databricks`, `identity: databricks_apps` | | keep |
+| `databricks.yaml:90-91` | `platform.scorer_store`, `scorer_root` | `${LIGHTHOUSE_SCORER_STORE:-none}`, empty | where scorer files are kept (US3). `none`: scorers cannot be saved. `uc_volume` + `/Volumes/<catalog>/<schema>/<volume>` (existing volume, READ and WRITE VOLUME for the app's service principal), or `s3` + `s3://bucket/prefix` (read and create objects; `boto3`). Not yet tested on a workspace |
+| `local-postgres.yaml` | `platform.scorer_store`, `scorer_root` | `local`, `.lighthouse/scorers` | git-ignored folder; never commit scorer files |
 | `local-oidc.yaml` `access.oidc_*` | issuer, client ID, client secret env, redirect URI | local Keycloak | at the client: the Entra ID / Okta app registration's values, `LIGHTHOUSE_OIDC_CLIENT_SECRET` from the secret store, `LIGHTHOUSE_SESSION_SECRET` shared by all replicas; drop `seed_group_mappings` |
 | `databricks.yaml` `access` (not set) | `access.mode`, `access.bootstrap_superadmins` | `off`, empty | before AC12: `audit`, and the first admin as `LIGHTHOUSE_BOOTSTRAP_SUPERADMINS=email:<addr>` in the app environment, never in the repository (ADR-028, `src/lighthouse_poc/config.py` `AccessConfig`; profile `local-postgres` shows the pattern) |
 

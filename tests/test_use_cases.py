@@ -28,7 +28,7 @@ class Table:
 
     def linked_use_cases(self): return lambda: [dict(r) for r in self.rows if r.get("experiment_id")]
     def use_case_ids(self): return lambda: [{"use_case_id": r["use_case_id"]} for r in self.rows]
-    def insert_use_case(self, row): return lambda: self.rows.append(dict(row))
+    def insert_row(self, table, row): return lambda: self.rows.append(dict(row))
 
     def update_use_case(self, use_case_id, changes):
         return lambda: next(r for r in self.rows if r["use_case_id"] == use_case_id).update(changes)
