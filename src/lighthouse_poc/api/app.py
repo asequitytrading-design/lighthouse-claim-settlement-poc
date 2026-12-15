@@ -174,8 +174,24 @@ def default_services(settings: AppSettings) -> AppServices:
                        store_factory=lambda mode: make_store(mode, settings.sqlite_path, logger))
 
 
+def _warn_if_schema_behind(profile, log) -> None:
+    """Local Postgres: say at start that the platform schema is behind this code (CLAUDE.md: never
+    start the app on code ahead of the schema), with the command that fixes it."""
+    if getattr(profile, "platform", None) is None:
+        return
+    from ..platform.runtime import schema_gap
+    gap = schema_gap(profile, log)
+    if gap is not None:
+        current, heads = gap
+        log.error("platform_schema_behind", extra={"error_category": "config", "reason": (
+            f"platform schema at {','.join(current) or 'base'}, this code needs {','.join(heads)}: sign-in and "
+            "the pages that use the newer tables fail until it is upgraded; run lighthouse --profile <profile> "
+            "platform db upgrade (locally: python3 scripts/setup_local.py)")})
+
+
 def create_app(services: AppServices | None = None, settings: AppSettings | None = None) -> FastAPI:
     settings = settings or (services.settings if services else AppSettings.from_env())
+    started_for_real = services is None          # tests inject their services: no database check
     services = services or default_services(settings)
     app = FastAPI(title="Lighthouse demo API", version="1.0")
     log = services.logger if services else logging.getLogger(__name__)
@@ -185,6 +201,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     access = getattr(services, "access_runtime", None) or AccessRuntime.build(
         services.profile, getattr(services, "platform_sql", None), log, getattr(services, "host", None))
     services.access_runtime = access
+    if started_for_real:
+        _warn_if_schema_behind(services.profile, log)
     install_access(app, access, log)          # sessions, CSRF, /auth and /api/me (ADR-028)
     from .access_admin import install_access_admin
     install_access_admin(app, access)         # organizations, members, group mappings, audit (AC6)

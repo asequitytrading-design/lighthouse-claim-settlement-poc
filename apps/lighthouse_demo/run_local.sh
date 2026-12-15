@@ -46,7 +46,10 @@ if [ "$DEV" = 1 ]; then
   (cd "$WEB" && npm run dev) &
   echo "UI with hot reload: http://localhost:5173"
 else
-  [ -f "$WEB/dist/index.html" ] || (cd "$WEB" && npm run build)
+  # Build when missing or older than its sources (after a pull the old build would serve the old UI)
+  if [ ! -f "$WEB/dist/index.html" ] || [ -n "$(find "$WEB/src" "$WEB/index.html" "$WEB/package.json" -newer "$WEB/dist/index.html" -print -quit)" ]; then
+    (cd "$WEB" && npm run build)
+  fi
   echo "Open http://localhost:$PORT (warm up first: curl -X POST localhost:$PORT/api/warmup)"
 fi
 exec "$ROOT/.venv/bin/uvicorn" lighthouse_poc.api.app:create_app --factory --port "$PORT"

@@ -51,6 +51,31 @@ def postgres_engine(profile: Profile, names: PlatformNames, logger: logging.Logg
     return create_engine(url, isolation_level="AUTOCOMMIT", pool_pre_ping=True)
 
 
+def schema_gap(profile: Profile, logger: logging.Logger) -> tuple[list[str], list[str]] | None:
+    """(applied, head) revisions when a Postgres platform store is behind head, else None.
+
+    Postgres only: a local database answers at once, while asking a Databricks SQL warehouse at app
+    start would wake it (Free Edition compute). Cannot reach the database: None (the pages say so)."""
+    if profile.platform is None or getattr(profile.platform, "dialect", "databricks") != "postgres":
+        return None
+    from .dialect import dialect_for
+    from .migrations import SchemaMigrator
+    names = platform_names(profile)
+    try:
+        engine = postgres_engine(profile, names, logger)
+    except ConfigurationError:
+        return None
+    try:
+        migrator = SchemaMigrator(names, logger, engine=engine, dialect=dialect_for(profile))
+        current, heads = migrator.current(), migrator.heads()
+    except Exception as exc:                   # database down or missing: reported where it is used
+        logger.warning("platform_schema_unchecked", extra={"error_type": type(exc).__name__})
+        return None
+    finally:
+        engine.dispose()
+    return None if current == heads else (current, heads)
+
+
 def catalog_route(entry, params: dict | None = None, profile: Profile | None = None) -> ModelRoute:
     """A route for a model catalog entry (logical key -> Unity Catalog model service).
 
