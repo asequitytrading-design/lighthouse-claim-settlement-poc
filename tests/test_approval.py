@@ -60,6 +60,51 @@ def test_approval_is_refused_without_matching_evidence(p, r, current, expected):
     assert failed(evidence_checks(p, r, current, APPROVE)) == expected
 
 
+def _spec_with(tmp_path, name, *changes):
+    from lighthouse_poc.rubric import SPEC_DIR
+    text = (SPEC_DIR / f"{name}.yaml").read_text(encoding="utf-8")
+    for old, new in changes:
+        assert old in text
+        text = text.replace(old, new, 1)
+    path = tmp_path / f"{name}.yaml"
+    path.write_text(text, encoding="utf-8")
+    return load_spec(path).scorer_version
+
+
+@pytest.mark.parametrize("name, before", [
+    ("claim_intake_triage", "be606410"), ("studio_scorer_draft", "ac036618"), ("studio_dataset_draft", "6d7111aa")])
+def test_runs_from_before_the_agent_entry_can_still_be_approved(name, before):
+    """The fingerprints recorded by runs before these files got an `agent:` block."""
+    assert load_spec(name).scorer_version == f"spec:{name}:{before}"
+
+
+def test_describing_an_agent_keeps_the_evidence_valid(tmp_path):
+    changed = _spec_with(tmp_path, NAME, ("display_name: Claim Intake Triage", "display_name: Another name"),
+                         ("risk_tier: medium", "risk_tier: high"))
+    assert changed == SPEC.scorer_version
+    assert failed(evidence_checks(prompt(), run(), changed, APPROVE)) == set()
+
+
+@pytest.mark.parametrize("old, new", [("pass_threshold: 0.8", "pass_threshold: 0.5"), ("safety: true", "safety: false"),
+                                      ("judge_weight: 0.4", "judge_weight: 0.1"), ("weight: 1", "weight: 2")])
+def test_a_changed_scoring_rule_still_blocks_the_approval(tmp_path, old, new):
+    before = load_spec("studio_scorer_draft").scorer_version
+    assert _spec_with(tmp_path, "studio_scorer_draft", (old, new)) != before
+
+
+def test_rules_after_the_agent_entry_count_and_an_unclear_entry_falls_back_to_the_whole_file(tmp_path):
+    from lighthouse_poc.rubric import scoring_digest
+    import yaml
+
+    def digest(text):
+        return scoring_digest(text, yaml.safe_load(text))
+    spec = "name: a\n\n# who runs it\nagent:\n  agent_id: x\n\n  notes: n\n{}"
+    assert digest(spec.format("scoring: 1\n")) == digest("name: a\nscoring: 1\n")
+    assert digest(spec.format("scoring: 1\n")) != digest(spec.format("scoring: 2\n"))
+    flow = "name: a\nagent: {{agent_id: {},\nnotes: n}}\n"                  # cannot be cut out: every change counts
+    assert digest(flow.format("x")) != digest(flow.format("y"))
+
+
 def test_rejection_only_needs_the_run_to_match_the_version():
     assert failed(evidence_checks(prompt(), run(verdict=BLOCKED, gate_rate=0.0), None, REJECT)) == set()
     assert failed(evidence_checks(prompt(), run(version="1"), None, REJECT)) == {"same_prompt"}

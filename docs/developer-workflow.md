@@ -116,7 +116,7 @@ Approval is refused, and nothing is written, unless every evidence check passes:
 | `eval_run` / `run_finished` | The run was created by `lighthouse eval` and finished |
 | `same_prompt` | The run evaluated exactly this prompt name and version |
 | `verdict_ready` / `hard_gates_all_pass` | Verdict READY FOR HUMAN REVIEW, 100% hard gates |
-| `spec_unchanged` | The evaluation spec is the same as when the run was scored |
+| `spec_unchanged` | The evaluation spec is the same as when the run was scored (its `agent:` entry does not count: it scores nothing) |
 
 A rejection only needs the first four checks. `--reviewer` and `--rationale` are required
 (at least 20 characters). `--dry-run` shows the checks and the alias change without writing.

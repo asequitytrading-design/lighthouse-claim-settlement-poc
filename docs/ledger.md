@@ -28,7 +28,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-2 | Team workflow rules (CLAUDE.md), this board, client zip clean-up rules | Lead | in review #24 | `docs/ledger-track-a-release` | 2026-12-01 | |
 | X-3 | Linters: ruff (Python) and ESLint (TypeScript), config + CI check | Lead | done #83 | `feat/x3-linters` | 2026-12-15 | Formatting is X-17 |
 | X-17 | One formatting pull request (`ruff format`, Prettier) and its CI check | – (to be picked up) | open | – | 2026-12-15 | Reformats about 220 Python files: agree a moment when nobody has open work; leave applied Alembic revisions out |
-| X-18 | Bug: an agent description added to an evaluation spec blocks the approval of earlier runs (`spec_unchanged`) | Lead | claimed | `fix/x18-spec-fingerprint` | 2026-12-15 | Caused by US11 and #73; no scoring rule changed |
+| X-18 | Bug: an agent description added to an evaluation spec blocks the approval of earlier runs (`spec_unchanged`) | Lead | in review #PR | `fix/x18-spec-fingerprint` | 2026-12-15 | Caused by US11 and #73; no scoring rule changed |
 | X-4 | Models page: *Upgrade readiness* tab (model retirement / upgrade use case from the 11-24 mock), planned preview with sample data | Lead | done #27 | – | 2026-12-01 | UI only, no backend; banner "Planned · coming soon"; sample data |
 | X-5 | Agent Registry: data model (registry tables, Claims Copilot as the default entry), Agents page as the way into agents, chat per agent with its conversations in a sub-panel, Claims Copilot off the left panel, architecture ER update | Lead | done #29 | – | 2026-12-01 | ADR-026 and revision 0009 used; local Postgres at 0009; Databricks not migrated |
 | X-6 | Use cases and Datasets pages fail on local profiles (datasets need a Unity Catalog prompt name): list use cases without datasets, catalogued notice instead of raw text | Lead | done #31 | – | 2026-12-01 | Stopgap; real fix is B6 (own DatasetStore, SDE3) |
@@ -277,6 +277,12 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-15 (Lead: X-18 approval check and agent entries)
+
+- The approval check `spec_unchanged` no longer counts the `agent:` entry of an evaluation spec. Earlier runs of
+  `claim_intake_triage` and the two studio prompts can be approved again without a new evaluation.
+- Any other change in the file still blocks the approval. A run made while the entry was counted needs a new evaluation.
 
 ### 2026-12-15 (Lead: X-3 linters)
 
