@@ -255,6 +255,24 @@ def _criterion(raw: dict, where: str) -> Criterion:
     return Criterion(raw["name"], kind, weight, options)
 
 
+# The top-level `agent:` block with the comment above it: the Agent Registry entry, which scores nothing.
+_AGENT_BLOCK = re.compile(r"(?m)^\n?(?:#.*\n)*agent:.*(?:\n|\Z)(?:[ \t].*(?:\n|\Z)|\n)*")
+
+
+def scoring_digest(text: str, raw: dict) -> str:
+    """Fingerprint of a spec file for the approval check `spec_unchanged`. The agent's registry entry is left
+    out, so describing an agent does not invalidate its evaluations; anything else in the file counts. If the
+    block cannot be cut out cleanly, the whole file counts."""
+    if "agent" in raw:
+        rest = _AGENT_BLOCK.sub("", text, count=1)
+        try:
+            if yaml.safe_load(rest) == {k: v for k, v in raw.items() if k != "agent"}:
+                text = rest
+        except yaml.YAMLError:
+            pass
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+
+
 def load_spec(name_or_path: str | Path, spec_dir: Path | None = None) -> EvalSpec:
     """Load ``config/evals/<name>.yaml`` or an explicit YAML path."""
     path = Path(name_or_path)
@@ -304,7 +322,7 @@ def load_spec(name_or_path: str | Path, spec_dir: Path | None = None) -> EvalSpe
         dataset_path=dataset_path, dataset_name=dataset.get("name"),
         dataset_version=str(dataset.get("version", "unversioned")),
         hard_gates=gates, rubric=rubric, judges=judges, scoring=scoring,
-        digest=hashlib.sha256(text.encode("utf-8")).hexdigest()[:8], source=str(path),
+        digest=scoring_digest(text, raw), source=str(path),
         runner=raw.get("runner"))
 
 
