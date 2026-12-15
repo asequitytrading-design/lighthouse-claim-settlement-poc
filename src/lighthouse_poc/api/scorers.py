@@ -44,6 +44,7 @@ class ContentRequest(BaseModel):
 
 class SaveRequest(ContentRequest):
     change_note: str = Field(default="", max_length=500)
+    ai_drafted: bool = False                      # the studio wrote it and nobody changed it
 
 
 class ScorerDecision(BaseModel):
@@ -138,7 +139,7 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
             runtime.authorizer.require(who, "scorer.edit", scorer_resource(org_id, name, existing))
         try:
             saved = found.save(org_id, name, body.content, change_note=body.change_note.strip() or None,
-                               author_principal_id=who.principal_id if who else None)
+                               author_principal_id=who.principal_id if who else None, ai_drafted=body.ai_drafted)
         except ValueError as exc:                                 # the name exists with the other kind
             raise HTTPException(400, str(exc)) from exc
         return {"name": scorer.name, **_version(saved)}

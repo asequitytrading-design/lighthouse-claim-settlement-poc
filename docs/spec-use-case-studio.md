@@ -198,6 +198,26 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
   prompt has the use case's name; its variables are checked against the declared inputs. The Playground uses
   the saved records as cases and shows the built-in gates. *Run evaluation* leads to the configurations.
 
+### Built in US7 (2026-12-15)
+
+- **The drafter** (`agents/use_case_studio/scorer_drafter.py`): the developer says what to check; the model answers
+  with one JSON object; the studio turns it into a scorer file. It checks the format, the output fields, the
+  pattern and, for a rubric criterion, its own examples. What is wrong goes back to the model, at most twice.
+- **It can refuse:** code, a scorer that would decide about a claim, or a request that names nothing to check.
+- **Changing a scorer** keeps its name and kind; the code checks that, not only the prompt.
+- **Judges are drafted as guidelines only.** A person can still write an `instructions` judge.
+- **Starters** (`starters.py`): one rubric criterion and one judge with an explanation, fitted to the use case's
+  output fields, without a model call. They are also the fallback for a new scorer.
+- **Nothing is saved by the studio.** A saved draft is labelled `ai_drafted`, then checked and approved by a
+  person like every scorer.
+- **Its prompt** `studio_scorer_draft` is used only once published (`@champion`, ADR-010). Until then the API
+  offers the starters and says why. `scripts/setup_local.py` registers version 1; a person approves it.
+- **Its own evaluation** is a use case of `config/evals` with 12 golden requests. `runner: scorer_drafter` makes
+  the evaluation run the studio with its repairs; the gate `scorer_draft` applies the same checks.
+- **API for US9:** `GET /api/usecases/{name}/studio`, `POST /api/usecases/{name}/studio/scorers`.
+- **Limit:** the prompt was improved on these 12 requests, so its score is not proof for other requests. US10
+  compares models; add requests from real use to the golden set.
+
 ## Permissions (into `config/access/roles.yaml`; exact names in US2 and US4)
 
 - `usecase.experiment.assign`: label and assign unmanaged experiments. Superadmin, and org admin of

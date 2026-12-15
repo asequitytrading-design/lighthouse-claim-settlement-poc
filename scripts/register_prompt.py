@@ -31,6 +31,7 @@ def main() -> int:
     parser.add_argument("--name", help="Override the profile's prompt name")
     parser.add_argument("--template", default=str(PROJECT / "prompts" / "claim_settlement_v1.txt"))
     parser.add_argument("--change-note", default="Initial synthetic claims prompt")
+    parser.add_argument("--use-case", default="claim_settlement_preparation", help="Tag: the use case the prompt belongs to")
     parser.add_argument("--if-changed", action="store_true",
                         help="Reuse the latest version when the template is identical")
     parser.add_argument("--env", action="append", metavar="KEY=VALUE",
@@ -48,7 +49,7 @@ def main() -> int:
             mlflow.set_registry_uri(profile.registry_uri)
         name = args.name or require(profile.prompt_name, "registry.prompt_name")
         template = Path(args.template).read_text(encoding="utf-8")
-        tags = {"use_case": "claim_settlement_preparation", "synthetic_data": "true",
+        tags = {"use_case": args.use_case, "synthetic_data": "true",
                 "non_decisional": "true", "profile": profile.name}
         registry = MLflowPromptRegistry(logger)
         if args.if_changed:

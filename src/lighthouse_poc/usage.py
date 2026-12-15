@@ -31,7 +31,7 @@ TAG_NAMES = {"use_case_id": "lh_use_case", "purpose": "lh_purpose", "environment
              "org_id": "lh_org"}
 
 # Activities: what kind of work made the call (dashboard filter "activity").
-ACTIVITIES = {"app", "try", "eval", "demo", "explorer", "verify", "notebook", "playground"}
+ACTIVITIES = {"app", "try", "eval", "demo", "explorer", "verify", "notebook", "playground", "studio"}
 
 
 @dataclass(frozen=True)
