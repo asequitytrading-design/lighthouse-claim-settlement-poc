@@ -184,7 +184,7 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
   expected output field, guidelines, expected facts, the case ID, or not used.
 - **Review and pick:** the server checks the sample and stores nothing. Records with an error (missing input,
   same case ID or inputs as another) cannot be picked. Records that may hold a personal identifier (e-mail,
-  phone, social security or card number) are not picked unless the person does so. It is a help for the
+  phone, social security, government ID or card number) are not picked unless the person does so. It is a help for the
   reviewer, not a guarantee: names and addresses are not detected.
 - **Versions:** the first save is v1, each later change the next one. Two people changing the same version:
   the second is asked to reload. An interrupted save is never used and its number is skipped.

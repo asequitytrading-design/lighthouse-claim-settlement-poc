@@ -213,6 +213,7 @@ _DIGITS = re.compile(r"(?<!\d)\d(?:[ -]?\d){12,15}(?!\d)")
 _KINDS = (
     ("an e-mail address", re.compile(r"[\w.+-]+@(?!(?:[\w-]+\.)*(?:example\.(?:com|org|net)|example|test|invalid)\b)[\w-]+(?:\.[\w-]+)+", re.I)),
     ("a social security number", re.compile(r"(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])")),
+    ("a government ID number", re.compile(r"(?<![\d-])\d{3}([- ])\d{3}\1\d{3}(?![\d-])")),          # as in no_input_identifier_echo
     ("a phone number", re.compile(r"(?<![\d-])(?:\+?\d{1,2}[ .-]?)?(?:\(\d{3}\) ?|\d{3}[ .-])(?!555)\d{3}[ .-]\d{4}(?![\d-])")),
 )
 

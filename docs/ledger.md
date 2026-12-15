@@ -60,7 +60,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | US3 | `ScorerStore` port (local folder, S3, Unity Catalog volume); `scorer`, `scorer_version` tables | Lead | done #69 | `feat/us3-scorer-store` | 2026-12-15 | Revision 0013, coupling map 1.10.0; after US1 |
 | US4 | Scorer format v1 + compiler, built-in gate library, MLflow registration, scorer review, Scorers tab | Lead | done #70 | `feat/us4-scorer-format` | 2026-12-15 | Revision 0014; after US2, US3 |
 | US5 | Evaluation configurations: pinned dataset and scorer versions, prompts, models; `lighthouse eval --config`; UI | Lead | done #71 | `feat/us5-eval-configurations` | 2026-12-15 | Revision 0015; after US4 |
-| US6 | Dataset upload (JSONL, CSV), review and pick, v1 then next versions | Lead | in review #PR | `feat/us6-golden-datasets` | 2026-12-15 | No revision; coupling map 1.11.0; after US2 |
+| US6 | Dataset upload (JSONL, CSV), review and pick, v1 then next versions | Lead | done #72 | `feat/us6-golden-datasets` | 2026-12-15 | No revision; coupling map 1.11.0; after US2 |
 | US7 | Studio agent core: prompts, tracked calls, schema check and repair, starter rubric and judge, guided scorer drafting, own golden set | Lead | open | – | 2026-12-15 | `claims-medium` locally; after US4 |
 | US8 | Studio golden-data drafting from an uploaded sample, edge cases, review and pick | Lead | open | – | 2026-12-15 | After US6, US7 |
 | US9 | Studio UI: chat with live draft preview; accept, edit, reject; demo scripts | Lead | open | – | 2026-12-15 | After US7, US8 |

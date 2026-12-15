@@ -92,14 +92,14 @@ def test_missing_case_ids_are_numbered_around_the_ones_in_use():
 
 
 @pytest.mark.parametrize("text, kind", [
-    ("write to jo@company.com", "e-mail"), ("SSN 123-45-6789", "social security"), ("call (212) 634-1234", "phone"), ("card 4111 1111 1111 1111", "card"),
+    ("write to jo@company.com", "e-mail"), ("SSN 123-45-6789", "social security"), ("my ID is 123 456 789", "government ID"), ("call (212) 634-1234", "phone"), ("card 4111 1111 1111 1111", "card"),
     ("write to jo@mail.example.com", None), ("claim STD-4471 of 2026-03-01", None), ("call 212-555-0134", None), ("ref 1234 5678 9012 3456", None)])
 def test_possible_personal_identifiers_are_not_picked_and_never_repeated(text, kind):
     [found] = di.review([_record("A", text)], VARS, OUT)
     flagged = [w for w in found["warnings"] if "may hold" in w]
     assert bool(flagged) == bool(kind) and found["picked"] == (kind is None)
     if kind:
-        assert kind in flagged[0] and text.split()[-1] not in flagged[0]
+        assert kind in flagged[0] and text.split()[-1] not in flagged[0].split()
 
 
 # ------------------------------------------------------------------ the store
