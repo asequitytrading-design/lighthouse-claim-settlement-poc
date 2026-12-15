@@ -8,6 +8,9 @@ mlflow:
   tracking_uri: databricks
   registry_uri: databricks-uc   # prompts live in Unity Catalog (catalog.schema.name)
   experiment: ${LIGHTHOUSE_EXPERIMENT:-/Shared/lighthouse-claim-settlement-poc}
+  # One experiment per use case (ADR-030): off until tested on a workspace. Each new experiment needs
+  # CAN_EDIT for the app's service principal, or approvals from the app fail.
+  experiment_per_use_case: ${LIGHTHOUSE_EXPERIMENT_PER_USE_CASE:-false}
   # Traces (spans, judge assessments, human labels) in Unity Catalog Delta tables next to the
   # prompts: <catalog>.<schema>.<table_prefix>_otel_spans ... (ADR-017). Empty prefix:
   # lh_<experiment name>. Falls back to MLflow storage, with a warning, where unavailable.

@@ -1,12 +1,14 @@
 // Use cases (evaluation specs) and their golden sets, read-only: how each use case is scored
 // (blocking gates, weighted rubric, LLM judges, threshold) and the cases it is scored on.
 // Specs are reviewed config (config/evals/*.yaml); prompt authors cannot weaken them from the app.
-import { Fragment, useEffect, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronRight, Copy, Database, FlaskConical, GitCompare, History, Loader2, Pencil, Plus, RotateCcw, Search, Trash2, Upload } from "lucide-react";
-import { api, DatasetInfo, DatasetVersion, errorText, fmt, UseCase } from "../api";
+// A use case is an MLflow experiment (ADR-030): experiments assigned to the organization list here too,
+// and administrators get a second tab with every experiment (label, assign to an organization).
+import { Fragment, ReactNode, useEffect, useState } from "react";
+import { ArrowLeft, ChevronDown, ChevronRight, Copy, Database, ExternalLink, FlaskConical, GitCompare, History, Loader2, Pencil, Plus, RotateCcw, Search, Trash2, Upload } from "lucide-react";
+import { api, DatasetInfo, DatasetVersion, errorText, Experiment, ExperimentList, fmt, UseCase, UseCaseList } from "../api";
 import { useJobs } from "./EvalJobs";
 import { Card } from "./Page";
-import { ErrorNotice, Badge, btn, CodeBlock, Empty, JsonView, Modal, MultiSelect, statusTone, Tabs, usePagination, verdictTone } from "./ui";
+import { ErrorNotice, Badge, btn, CodeBlock, Empty, JsonView, Modal, MultiSelect, Pagination, statusTone, Tabs, usePageState, usePagination, verdictTone } from "./ui";
 
 const describe = (c: Record<string, any>) => {
   switch (c.type) {
@@ -24,15 +26,124 @@ const describe = (c: Record<string, any>) => {
 // Use cases as a table (one row each: prompt, golden set, scorers, latest result); a row opens a
 // detail modal with a version selector (default: the latest version): its latest result and runs
 // next to the scoring rules. Two queries for the whole list, so it stays fast as use cases grow.
-export function UseCasesView({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun }: {
-  onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onNewPrompt: () => void; onOpenRun?: (runId: string) => void;
-}) {
-  const [items, setItems] = useState<UseCase[] | null>(null);
+type ViewProps = { onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onNewPrompt: () => void; onOpenRun?: (runId: string) => void };
+
+export function UseCasesView(props: ViewProps) {
+  const [list, setList] = useState<UseCaseList | null>(null);
+  const [tab, setTab] = useState<"usecases" | "experiments">("usecases");
   const [error, setError] = useState<unknown>(null);
+  const load = () => { api.useCaseList().then(setList).catch(setError); };
+  useEffect(load, []);
+  return (
+    <div>
+      {list?.can_assign && <Tabs tabs={[{ id: "usecases", label: "Use cases" }, { id: "experiments", label: "All experiments" }]} value={tab} onChange={setTab} />}
+      {tab === "experiments" ? <ExperimentsTable onChanged={load} /> : <UseCasesTable {...props} list={list} loadError={error} />}
+    </div>
+  );
+}
+
+const ExperimentLink = ({ url, children }: { url?: string | null; children: ReactNode }) => url
+  ? <a href={url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 text-accent hover:underline">{children} <ExternalLink size={12} /></a>
+  : <>{children}</>;
+
+const KIND = { spec: "use case", system: "platform", external: "outside the platform" } as const;
+
+// Every experiment of the workspace, for superadmins and AgenticPlatform org admins: give one a label,
+// or assign it to an organization, where it becomes a use case. Paged and searched on the server.
+function ExperimentsTable({ onChanged }: { onChanged: () => void }) {
+  const [q, setQ] = useState("");
+  const pager = usePageState([q]);
+  const [data, setData] = useState<ExperimentList | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [editing, setEditing] = useState<Experiment | null>(null);
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    let current = true;                       // a slower answer to an older search is ignored
+    const timer = setTimeout(() => {
+      api.experiments(q, pager.size, pager.offset)
+        .then((d) => { if (current) { setData(d); setError(null); } })
+        .catch((e) => { if (current) setError(e); });
+    }, q ? 250 : 0);
+    return () => { current = false; clearTimeout(timer); };
+  }, [q, pager.size, pager.offset, round]);
+  const orgName = (id: string) => data?.orgs.find((o) => o.org_id === id)?.name ?? id;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search experiments" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
+        <div className="text-xs text-muted flex-1">Every experiment in the workspace. Assign one to an organization to make it a use case there, or leave it as it is.</div>
+      </div>
+      <ErrorNotice error={error} />
+      <Card className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="text-xs text-muted"><tr>{["Experiment", "Made by", "Organization", "Last change", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+          <tbody>
+            {data == null && !error && <tr><td colSpan={5} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading experiments…</td></tr>}
+            {data?.experiments.map((e) => (
+              <tr key={e.experiment_id} className="border-t border-line">
+                <td className="px-3 py-2"><div className="font-medium">{e.label ?? e.name}</div>
+                  <div className="text-[11px] text-muted"><ExperimentLink url={e.url}>{e.label ? e.name : `ID ${e.experiment_id}`}</ExperimentLink></div></td>
+                <td className="px-3 py-2"><Badge tone={e.kind === "spec" ? "accent" : "muted"}>{KIND[e.kind]}</Badge></td>
+                <td className="px-3 py-2 whitespace-nowrap">{e.managed ? orgName(e.org_id) : <span className="text-xs text-muted">{e.kind === "external" ? "not assigned" : "–"}</span>}</td>
+                <td className="px-3 py-2 whitespace-nowrap text-xs text-muted">{e.updated_ms ? fmt.when(new Date(e.updated_ms).toISOString()) : "–"}</td>
+                <td className="px-3 py-2 text-right">{e.assignable && <button onClick={() => setEditing(e)} className={btn.secondary}><Pencil size={14} /> Label or assign</button>}</td>
+              </tr>
+            ))}
+            {data && data.total === 0 && <tr><td colSpan={5}><Empty>No experiments match.</Empty></td></tr>}
+          </tbody>
+        </table>
+        <Pagination total={data?.total ?? 0} page={pager.page} size={pager.size} onPage={pager.setPage} onSize={pager.setSize} />
+      </Card>
+      {data?.truncated && <div className="text-xs text-muted">Only the most recently changed experiments are listed; this workspace has more.</div>}
+      {editing && data && <AssignExperiment experiment={editing} orgs={data.orgs} onClose={() => setEditing(null)}
+                                            onDone={() => { setEditing(null); setRound((n) => n + 1); onChanged(); }} />}
+    </div>
+  );
+}
+
+function AssignExperiment({ experiment: e, orgs, onClose, onDone }: { experiment: Experiment; orgs: ExperimentList["orgs"]; onClose: () => void; onDone: () => void }) {
+  const before = e.managed ? e.org_id : "";
+  const [label, setLabel] = useState(e.label ?? "");
+  const [org, setOrg] = useState(before);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const changed = label.trim() !== (e.label ?? "") || org !== before;
+  const save = async () => {
+    setBusy(true); setError(null);
+    try {
+      if (label.trim() !== (e.label ?? "")) await api.labelExperiment(e.experiment_id, label.trim());
+      if (org !== before) await (org ? api.assignExperiment(e.experiment_id, org) : api.unassignExperiment(e.experiment_id));
+      onDone();
+    } catch (err) { setError(err); setBusy(false); }
+  };
+  return (
+    <Modal title="Label or assign experiment" subtitle={e.name} onClose={onClose}
+           footer={<><button onClick={onClose} className={btn.secondary}>Cancel</button>
+             <button onClick={save} disabled={busy || !changed} className={btn.primary}>{busy && <Loader2 size={14} className="animate-spin" />} Save changes</button></>}>
+      <div className="space-y-4 text-sm">
+        <ErrorNotice error={error} compact />
+        <label className="block"><span className="text-xs text-muted">Label (shown instead of the experiment name)</span>
+          <input value={label} maxLength={100} onChange={(x) => setLabel(x.target.value)} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5" /></label>
+        <label className="block"><span className="text-xs text-muted">Organization</span>
+          <select value={org} onChange={(x) => setOrg(x.target.value)} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5">
+            <option value="">Not assigned (administrators only)</option>
+            {orgs.map((o) => <option key={o.org_id} value={o.org_id}>{o.name}</option>)}
+          </select></label>
+        <div className="text-xs text-muted">Members of the organization see the experiment on their Use cases page. The experiment itself is not changed in MLflow.</div>
+      </div>
+    </Modal>
+  );
+}
+
+function UseCasesTable({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun, list, loadError }: ViewProps & { list: UseCaseList | null; loadError: unknown }) {
+  const items = list?.use_cases ?? null;
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<UseCase | null>(null);
-  useEffect(() => { api.useCases().then(setItems).catch((e) => setError(e)); }, []);
-  const rows = (items ?? []).filter((u) => !q || u.name.toLowerCase().includes(q.toLowerCase()));
+  const needle = q.toLowerCase();
+  const rows: (UseCase | Experiment)[] = [
+    ...(items ?? []).filter((u) => u.name.toLowerCase().includes(needle)),
+    ...(list?.managed ?? []).filter((e) => `${e.label ?? ""} ${e.name}`.toLowerCase().includes(needle))];
   const page = usePagination(rows, [q]);
   return (
     <div className="space-y-3">
@@ -42,17 +153,26 @@ export function UseCasesView({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenR
         <div className="text-xs text-muted flex-1">Each use case: its prompt, golden set, scoring rules and latest result. Open one to pick a version.</div>
         <button onClick={onNewPrompt} className={btn.secondary}><Plus size={14} /> Create prompt</button>
       </div>
-      <ErrorNotice error={error} />
+      <ErrorNotice error={loadError ?? list?.notice} />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Use case", "Prompt (latest / published)", "Golden set", "Scorers", "Latest run", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Use case", "Experiment", "Prompt (latest / published)", "Golden set", "Scorers", "Latest run", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
           <tbody>
-            {items == null && <tr><td colSpan={6} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</td></tr>}
-            {page.visible.map((u) => u.error ? (
-              <tr key={u.name} className="border-t border-line"><td className="px-3 py-2 font-medium">{u.name}</td><td colSpan={5} className="px-3 py-2 text-bad text-xs">{u.error}</td></tr>
+            {items == null && !loadError && <tr><td colSpan={7} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</td></tr>}
+            {page.visible.map((u) => "experiment_id" in u ? (
+              <tr key={u.experiment_id} className="border-t border-line">
+                <td className="px-3 py-2"><div className="font-medium">{u.label ?? u.use_case_id}</div><div className="text-[11px] text-muted">assigned experiment</div></td>
+                <td className="px-3 py-2 text-xs"><ExperimentLink url={u.url}>{u.name}</ExperimentLink></td>
+                <td colSpan={5} className="px-3 py-2 text-xs text-muted">Its runs are in MLflow; it has no prompt or golden set here.</td>
+              </tr>
+            ) : u.error ? (
+              <tr key={u.name} className="border-t border-line"><td className="px-3 py-2 font-medium">{u.name}</td><td colSpan={6} className="px-3 py-2 text-bad text-xs">{u.error}</td></tr>
             ) : (
               <tr key={u.name} onClick={() => setOpen(u)} className="border-t border-line cursor-pointer hover:bg-sunken">
                 <td className="px-3 py-2"><div className="font-medium">{u.name}</div><div className="text-[11px] text-muted">{u.adapter}</div></td>
+                <td className="px-3 py-2 text-xs whitespace-nowrap">{list?.spec_experiments[u.name]
+                  ? <ExperimentLink url={list.spec_experiments[u.name].url}>Open in MLflow</ExperimentLink>
+                  : <span className="text-muted">created by the first evaluation</span>}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{u.prompt.registered
                   ? <>v{u.latest_version ?? "?"} <span className="text-muted">/</span> {u.prompt.published_version ? <Badge tone="accent">v{u.prompt.published_version}</Badge> : <span className="text-xs text-muted">none published</span>}<div className="text-[11px] text-muted">{u.prompt.versions} versions</div></>
                   : <span className="text-xs text-muted">no prompt yet</span>}</td>
@@ -67,12 +187,12 @@ export function UseCasesView({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenR
                 <td className="px-3 py-2 text-xs text-accent whitespace-nowrap">View →</td>
               </tr>
             ))}
-            {items && rows.length === 0 && <tr><td colSpan={6}><Empty>No use cases match.</Empty></td></tr>}
+            {items && rows.length === 0 && <tr><td colSpan={7}><Empty>No use cases match.</Empty></td></tr>}
           </tbody>
         </table>
         {page.control}
       </Card>
-      <div className="text-xs text-muted">Use cases come from evaluation specs today; creating and editing use cases and scorers in the app is on the roadmap (R2, R3).</div>
+      <div className="text-xs text-muted">Use cases come from the evaluation specs and from experiments assigned to your organization. Creating use cases and scorers in the app comes with the Use case studio.</div>
       {open && <UseCaseDetail u={open} onClose={() => setOpen(null)} onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onNewPrompt={onNewPrompt} onOpenRun={onOpenRun} />}
     </div>
   );

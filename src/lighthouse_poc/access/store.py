@@ -274,6 +274,13 @@ class AccessStore:
                                                   "org_id": org_id, "owner_principal_id": owner_principal_id,
                                                   "created_at": self.clock()}))
 
+    def move_resource(self, resource_type: str, resource_name: str, org_id: str) -> None:
+        """Assign a resource, or move it to another organization (US2: experiments)."""
+        if self._one(self.q.org_resource(resource_type, resource_name)):
+            self._execute(self.q.move_org_resource(resource_type, resource_name, org_id))
+        else:
+            self.assign_resource(resource_type, resource_name, org_id)
+
     def resource_map(self, resource_type: str) -> dict[str, tuple[str, str | None]]:
         """name -> (org_id, owner) of every assigned resource of a type (unlisted: AgenticPlatform)."""
         return {r["resource_name"]: (r["org_id"], r.get("owner_principal_id"))

@@ -204,6 +204,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     if started_for_real:
         _warn_if_schema_behind(services.profile, log)
     install_access(app, access, log)          # sessions, CSRF, /auth and /api/me (ADR-028)
+    from .experiments import experiments_of_use_cases, install_experiments
+    install_experiments(app, services, access)   # use cases = MLflow experiments (ADR-030, US2)
     from .access_admin import install_access_admin
     install_access_admin(app, access)         # organizations, members, group mappings, audit (AC6)
     features = settings.features
@@ -694,7 +696,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     def use_cases(request: Request):
         listed = _registry_call(services.use_cases)
         scope = scope_of(request)
-        return {"use_cases": scope.keep("usecase", listed) if scope else listed}
+        return {"use_cases": scope.keep("usecase", listed) if scope else listed,
+                **experiments_of_use_cases(services, access, request, scope)}
 
     @app.get("/api/usecases/{name}/dataset")
     def use_case_dataset(name: str):

@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0011_org_self_approval"]
+    assert migrator.current() == ["0012_use_case_experiment"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -304,6 +304,39 @@ def test_org_self_approval_revision_and_setting(pg):
     from sqlalchemy import text
     with engine.begin() as c:                                   # the module's schema is shared by later tests
         c.execute(text(f"DELETE FROM {mkt}.organization WHERE org_id = 'claims-ops'"))
+
+
+def test_use_case_experiments_on_postgres(pg):
+    """0012 (US2): label, assign and unassign write real rows; a label with quotes and colons survives."""
+    from types import SimpleNamespace
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.queries import PlatformQueries
+    from lighthouse_poc.platform.use_cases import Experiment, UseCaseExperiments
+    from sqlalchemy import text
+    engine, names, migrator = pg
+    mkt = f"{names.catalog}.{names.marketplace}"
+    migrator.downgrade("0011_org_self_approval")
+    migrator.upgrade("head")
+    store = _access(pg)
+
+    def execute(sql):
+        with engine.begin() as c:
+            c.execute(text(sql.replace(":", "\\:")))
+    index = UseCaseExperiments(
+        SimpleNamespace(list=lambda limit: [Experiment("4", "/Users/x/Dental Pilot", {})]), lambda sql: _rows(engine, sql.replace(":", "\\:")),
+        execute, lambda: PlatformQueries("unused", mkt, PostgresDialect()), "/shared", dict, LOG)
+    move = lambda use_case, org: store.move_resource("usecase", use_case, org)
+    index.set_label("4", "Dental: the team's pilot")
+    assert index.get("4").label == "Dental: the team's pilot" and index.managed() == []
+    index.assign("4", "agenticplatform", move)
+    index.assign("4", "other-org", move)                        # moved, not duplicated
+    assert [(e.use_case_id, e.org_id) for e in index.managed()] == [("dental_pilot", "other-org")]
+    assert store.resource_org("usecase", "dental_pilot") == ("other-org", None)
+    index.unassign("4", move)
+    assert index.managed() == [] and store.resource_org("usecase", "dental_pilot")[0] == "agenticplatform"
+    execute(f"DELETE FROM {mkt}.use_case WHERE use_case_id = 'dental_pilot'")      # the schema is shared by later tests
+    execute(f"DELETE FROM {mkt}.org_resource WHERE resource_name = 'dental_pilot'")
 
 
 def test_access_store_round_trip(pg):

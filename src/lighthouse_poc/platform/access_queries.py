@@ -175,6 +175,11 @@ class AccessQueries:
     def insert_org_resource(self, row: Mapping[str, Any]) -> str:
         return self._insert("org_resource", row)
 
+    def move_org_resource(self, resource_type: str, resource_name: str, org_id: str) -> str:
+        """Another organization: the former owner does not keep the resource."""
+        return (f"UPDATE {self.mkt}.org_resource SET org_id = {self._lit(org_id)}, owner_principal_id = NULL "
+                f"WHERE resource_type = {self._lit(resource_type)} AND resource_name = {self._lit(resource_name)}")
+
     # --------------------------------------------------------------- sessions
     def session(self, session_hash: str) -> str:
         return f"SELECT {SESSION_COLUMNS} FROM {self.mkt}.auth_session WHERE session_hash = {self._lit(session_hash)}"

@@ -6,6 +6,8 @@ environment: local
 mlflow:
   tracking_uri: ${MLFLOW_TRACKING_URI:-http://localhost:5000}
   experiment: /lighthouse-claim-settlement-poc
+  # A use case is an experiment (ADR-030): its evaluations log to <experiment>-<use case>
+  experiment_per_use_case: ${LIGHTHOUSE_EXPERIMENT_PER_USE_CASE:-true}
 
 registry:
   prompt_name: claim_settlement_review

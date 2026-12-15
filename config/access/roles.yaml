@@ -27,6 +27,7 @@ permissions:
   # build
   usecase.create: Create a use case
   usecase.edit: Change a use case
+  usecase.experiment.assign: Label experiments made outside the platform and assign them to an organization (checked in AgenticPlatform)
   prompt.create: Create a prompt
   prompt.edit: Register a new prompt version
   dataset.create: Create an evaluation dataset
@@ -58,6 +59,7 @@ roles:
     description: Platform team. Manages every organization, membership and setting; never approves.
     permissions: [org.create, org.manage, access.grant.any, org.view, org.member.manage,
                   org.settings.manage, access.audit.view, error.details.view, doctor.run,
+                  usecase.experiment.assign,
                   registry.view, usecase.view, dataset.view, eval.view, agent.view,
                   dashboard.view, trace.view]
   auditor:
@@ -70,7 +72,7 @@ roles:
     description: Runs one organization; builds, runs and approves within it; sets whether authors may approve their own work.
     permissions: [org.view, org.member.manage, org.settings.manage, access.audit.view,
                   error.details.view, doctor.run,
-                  usecase.create, usecase.edit, prompt.create, prompt.edit, dataset.create,
+                  usecase.create, usecase.edit, usecase.experiment.assign, prompt.create, prompt.edit, dataset.create,
                   dataset.record.edit, scorer.edit, agent.create, agent.edit,
                   eval.run, playground.run, agent.invoke,
                   prompt.version.review, prompt.version.approve, prompt.version.reject,

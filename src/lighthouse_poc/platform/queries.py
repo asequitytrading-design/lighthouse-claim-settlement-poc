@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Iterable
+from typing import Any, Iterable, Mapping
 
 from .dialect import DatabricksDialect, SqlDialect
 
@@ -203,6 +203,23 @@ class PlatformQueries:
         return (f"SELECT t.agent_id, t.version, t.tool_name, t.label, t.purpose, t.backend_kind, t.required_feature, "
                 f"t.position FROM {self.mkt}.agent_tool t JOIN {self.mkt}.agent a "
                 f"ON a.agent_id = t.agent_id AND a.current_version = t.version ORDER BY t.agent_id, t.position")
+
+    # ------------------------------------------------------------ use cases = experiments (revision 0012, ADR-030)
+    def linked_use_cases(self) -> str:
+        """Experiments that carry a label or belong to an organization as a managed use case."""
+        return (f"SELECT use_case_id, name, label, experiment_id, managed, org_id, updated_at "
+                f"FROM {self.mkt}.use_case WHERE experiment_id IS NOT NULL ORDER BY use_case_id")
+
+    def use_case_ids(self) -> str:
+        return f"SELECT use_case_id FROM {self.mkt}.use_case"
+
+    def insert_use_case(self, row: Mapping[str, Any]) -> str:
+        return (f"INSERT INTO {self.mkt}.use_case ({', '.join(row)}) "
+                f"VALUES ({', '.join(self.dialect.literal(v) for v in row.values())})")
+
+    def update_use_case(self, use_case_id: str, changes: Mapping[str, Any]) -> str:
+        sets = ", ".join(f"{column} = {self.dialect.literal(value)}" for column, value in changes.items())
+        return f"UPDATE {self.mkt}.use_case SET {sets} WHERE use_case_id = {self.dialect.literal(use_case_id)}"
 
     # ------------------------------------------------------------ datasets (change log)
     def dataset_version_for_digest(self, dataset: str, digest: str) -> str:

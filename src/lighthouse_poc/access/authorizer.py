@@ -23,7 +23,8 @@ from .policy import EffectivePermissions, PolicyEngine, RbacPolicyEngine
 # Allowed decisions on these are audited too (who approved, who granted); denials always are.
 PRIVILEGED = frozenset({
     "org.create", "org.manage", "access.grant.any", "org.member.manage", "org.settings.manage",
-    "prompt.version.approve", "prompt.version.reject", "prompt.version.publish", "error.details.view"})
+    "prompt.version.approve", "prompt.version.reject", "prompt.version.publish", "error.details.view",
+    "usecase.experiment.assign"})
 
 
 class BindingSource(Protocol):

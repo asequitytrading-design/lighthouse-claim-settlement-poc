@@ -192,6 +192,7 @@ class Profile:
     registry_uri: str | None = None
     platform: PlatformConfig | None = None
     trace_storage: "TraceStorageConfig | None" = None
+    experiment_per_use_case: bool = False         # evaluations log to <experiment>-<use case> (ADR-030, US2)
     access: AccessConfig = field(default_factory=AccessConfig)
 
     def model(self, alias: str | None = None) -> ModelRoute:
@@ -312,6 +313,7 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
         tracking_uri=mlflow_cfg.get("tracking_uri"),
         registry_uri=mlflow_cfg.get("registry_uri"),
         experiment=mlflow_cfg.get("experiment"),
+        experiment_per_use_case=str(mlflow_cfg.get("experiment_per_use_case") or "").lower() == "true",
         trace_storage=(TraceStorageConfig(
             catalog=str(mlflow_cfg["trace_storage"]["catalog"]),
             schema=str(mlflow_cfg["trace_storage"]["schema"]),

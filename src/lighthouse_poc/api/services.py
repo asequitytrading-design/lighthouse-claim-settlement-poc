@@ -522,6 +522,22 @@ class AppServices:
             result["warnings"].append("this prompt version has no {{variables}}: each record's inputs are sent as JSON in the user message")
         return {**result, "dataset": dataset or f"golden:{use_case['name']}", "version": version}
 
+    @property
+    def experiments(self):
+        """Use cases as MLflow experiments (ADR-030); None on a profile without platform tables."""
+        if getattr(self, "_experiments", None) is None:
+            if self.profile.platform is None:
+                return None
+            from ..platform.use_cases import MlflowExperiments, UseCaseExperiments
+            from ..rubric import SPEC_DIR
+            from ..tracking import use_case_experiment
+            query, execute = self.platform_sql()
+            self._experiments = UseCaseExperiments(
+                MlflowExperiments(), query, execute, lambda: self.queries, self.profile.experiment,
+                lambda: {p.stem: use_case_experiment(self.profile, p.stem) for p in SPEC_DIR.glob("*.yaml")},
+                self.logger)
+        return self._experiments
+
     def use_cases(self) -> list[dict]:
         """Evaluation specs (config/evals/*.yaml) as use cases: how each is scored and its golden
         set, plus whether a prompt is registered for it. Specs are reviewed config, read-only here."""
