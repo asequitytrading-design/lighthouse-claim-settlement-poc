@@ -31,6 +31,10 @@ DAILY = ("(databricks.sql.exc.RequestError) Error during request to server: BAD_
     (RuntimeError("PERMISSION_DENIED: User does not have SELECT on table x"), "permission_denied", 403),
     (RuntimeError("[TABLE_OR_VIEW_NOT_FOUND] The table or view `w`.`s`.`t` cannot be found"), "setup_incomplete", 503),
     (MigrationError("schema behind head"), "setup_incomplete", 503),
+    # Postgres schema behind head (a pull without `platform db upgrade`): not a conversation-storage outage
+    (RuntimeError('(psycopg.errors.UndefinedTable) relation "lighthouse.ai_marketplace.organization" does not exist'),
+     "setup_incomplete", 503),
+    (RuntimeError('(psycopg.errors.UndefinedColumn) column "self_approval" does not exist'), "setup_incomplete", 503),
     (PromptRegistryError("alias not set"), "not_published", 409),
     (PromptRegistryError("mlflow said no"), "prompt_registry", 502),
     (ModelInvocationError("endpoint gone", category="not_found"), "model_unavailable", 502),

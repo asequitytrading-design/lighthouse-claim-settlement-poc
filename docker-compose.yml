@@ -122,7 +122,9 @@ services:
       - ./kong:/kong:ro
 
   # Demo app sessions + semantic cache (docs/demo-thin-ui.md, phase 5): Postgres with pgvector,
-  # the same SQL as Lakebase. Only for the demo app: docker compose up -d demo-pg
+  # the same SQL as Lakebase; also the platform tables and sign-in data (database `lighthouse`,
+  # profiles local-postgres / local-oidc; created on first start). Set up or update everything after
+  # a pull with one command: python3 scripts/setup_local.py
   demo-pg:
     image: pgvector/pgvector:0.8.0-pg16
     environment:
@@ -133,6 +135,7 @@ services:
       - "127.0.0.1:5434:5432"
     volumes:
       - demo-pg-data:/var/lib/postgresql/data
+      - ./docker/demo-pg:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U lighthouse -d lighthouse_demo"]
       interval: 5s

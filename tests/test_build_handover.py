@@ -27,9 +27,16 @@ def test_client_files_are_shipped(path):
                                   ".github/workflows/ci.yml", "apps/lighthouse_demo/fallback/0-start.png",
                                   "apps/lighthouse_demo/run_local.sh", "scripts/demo_env.py", "scripts/seed_ui_demo.py",
                                   "scripts/build_handover.py", "tests/test_build_handover.py", "notes.txt",
+                                  "scripts/setup_local.py", "docker/demo-pg/01-lighthouse-database.sql",
+                                  "tests/test_setup_local.py",
                                   "tests/screenshot.png", "src/shot.jpg", "notebooks/recording.mov"])
 def test_internal_files_and_screenshots_are_left_out(path):
     assert not handover.shipped(path)
+
+
+def test_local_setup_hint_is_dropped_from_shipped_code():
+    text = "run lighthouse --profile <profile> platform db upgrade (locally: python3 scripts/setup_local.py)"
+    assert handover.rewrite(text) == "run lighthouse --profile <profile> platform db upgrade"
 
 
 def test_references_to_unshipped_docs_are_rewritten():

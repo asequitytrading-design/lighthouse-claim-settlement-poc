@@ -141,12 +141,35 @@ in depth (Kong, judges, artifacts) in [local-development.md](local-development.m
 The `local-postgres` profile is `local` plus the AI Marketplace platform tables on the `demo-pg`
 Postgres (R13, [portability.md](portability.md)).
 
+**One command, the first time and after every `git pull`:**
+
 ```bash
-docker compose exec demo-pg psql -U lighthouse -d lighthouse_demo -c "CREATE DATABASE lighthouse"   # once
-lighthouse --profile local-postgres platform db upgrade      # platform tables (migrations 0001-0009)
+python3 scripts/setup_local.py            # set up or update everything below, then a readiness check
+python3 scripts/setup_local.py --check    # only the readiness check (changes nothing)
+apps/lighthouse_demo/run_local.sh --local # serves http://localhost:8787 (rebuilds the UI when its sources changed)
+```
+
+Each step is safe to repeat and leaves what is already right alone: `.venv` (reinstalled when
+`pyproject.toml` changed; uses `uv` when installed), `.env` from `.env.example` with the empty local
+secrets generated (`KONG_API_KEY`, `MLFLOW_CRYPTO_KEK_PASSPHRASE`, `LIGHTHOUSE_SESSION_SECRET`; existing
+values are never replaced), the compose stack (MLflow, Kong, `demo-pg`, Keycloak) and the Kong routes,
+the `lighthouse` database, **the platform migrations to head**, the model catalog and rate card, the
+sign-in organizations and group mappings of `config/access/dev_personas.yaml`, the starter prompt (only
+when the local registry has none) and the UI build. It never touches a Databricks workspace and does not
+pull the Ollama models (A3); the check says when they are missing. It ends with `Ready` or lists what failed.
+
+Why after every pull: a pull can bring a new platform revision (access control added 0010 and 0011).
+Until it is applied, sign-in fails ("Part of the platform is not set up yet") and the app logs
+`platform_schema_behind` at start.
+
+The steps it runs, if you need one on its own:
+
+```bash
+docker compose up -d                                          # demo-pg creates the lighthouse database on first start
+docker compose exec demo-pg psql -U lighthouse -d lighthouse_demo -c "CREATE DATABASE lighthouse"   # older demo-pg volume only
+lighthouse --profile local-postgres platform db upgrade      # platform tables (migrations 0001-0011)
 lighthouse --profile local-postgres platform models sync     # model catalog + rate card
 python scripts/register_prompt.py --profile local            # a prompt in the local MLflow registry
-apps/lighthouse_demo/run_local.sh --local                    # builds the UI once (Node 20+), serves http://localhost:8787
 ```
 
 Open http://localhost:8787. Works locally: **Playground** (local models; each call is recorded in
@@ -156,7 +179,8 @@ for now: **Claims Copilot** tools (Genie, Vector Search, managed MCP), **Use cas
 **Datasets** (they need Unity Catalog; the page says so). UI hot reload while you edit:
 `apps/lighthouse_demo/run_local.sh --local --dev` (UI on http://localhost:5173).
 
-Verify: `lighthouse --profile local-postgres platform db current` prints `0009_agent_registry`;
+Verify: `python3 scripts/setup_local.py --check` ends with `Ready`; on http://localhost:8787 sign in
+with a persona (access control: start with `LIGHTHOUSE_ACCESS_MODE=enforce` to see each role's view);
 a Playground call appears on the Dashboard (Overview → calls; refresh after a minute).
 
 Optional real-database tests (when you change platform SQL; CLAUDE.md):
@@ -196,6 +220,7 @@ lifts (the app says so politely). Then work on Track A/B. More: [developer-workf
 | Unit tests | `python -m pytest -q` |
 | Try a prompt on one case | `lighthouse try --prompt file:<path> --case <id> --model claims-small` |
 | Golden evaluation | `lighthouse eval ...` ([developer-workflow.md](developer-workflow.md)) |
+| After every `git pull` (local) | `python3 scripts/setup_local.py` |
 | Demo app (local / Databricks dev) | `apps/lighthouse_demo/run_local.sh --local` / `apps/lighthouse_demo/run_local.sh` |
 | Reload gateway routes after editing `kong/kong.yaml` | `docker compose run --rm kong-seed` |
 
@@ -209,7 +234,10 @@ lifts (the app says so politely). Then work on Track A/B. More: [developer-workf
 | Port already in use (5000, 8100-8102, 5434, 8787) | another tool uses it: stop it; for the app `LIGHTHOUSE_APP_PORT=8788 apps/lighthouse_demo/run_local.sh --local` |
 | `run_local.sh: /usr/bin/env: 'bash\r'` (Windows) | Windows line endings (`.gitattributes` keeps `*.sh` LF for fresh clones): clone inside WSL, or `git config --global core.autocrlf input` and clone again |
 | `ModuleNotFoundError` (alembic, fastapi, psycopg) | install all extras: `python -m pip install -e '.[dev,platform,app]'` |
-| `database "lighthouse" does not exist` | run the `CREATE DATABASE lighthouse` line of Track B once |
+| `database "lighthouse" does not exist` | `python3 scripts/setup_local.py` (creates it) |
+| Sign-in fails after a pull: "Part of the platform is not set up yet", or `platform_schema_behind` in the app log | the platform schema is behind the code: `python3 scripts/setup_local.py` (applies the migrations, writes the sign-in data), then restart the app |
+| Sign-in page shows old screens or no personas | the UI build is older than the code: `python3 scripts/setup_local.py` (or restart `run_local.sh --local`, which rebuilds it) |
+| "This account cannot use the platform yet" | expected for the *Unmapped Person* persona (no role); pick another persona |
 | Datasets / Use cases page shows a configuration message locally | expected: they need Unity Catalog (Track C) |
 | Databricks: "hit your free daily limit" | Free Edition compute allowance used up; wait until it lifts, work locally meanwhile |
 | Databricks: `PERMISSION_DENIED` | missing grant: ask your admin; never use another developer's prefix |

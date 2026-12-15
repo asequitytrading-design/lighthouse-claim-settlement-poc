@@ -153,6 +153,19 @@ RULES: tuple[ErrorRule, ...] = (
         retryable=True,
         patterns=(r"warehouse\b.*\b(stopped|starting|not running|deleted|does not exist|not found)",
                   r"no (running )?sql warehouse", r"WAREHOUSE_(NOT_FOUND|STOPPED|DOES_NOT_EXIST)")),
+    # Before session_store_unavailable: a missing table on Postgres also names psycopg
+    ErrorRule(
+        "setup_incomplete", 503, "Part of the platform is not set up yet",
+        "A table, schema or view this page needs does not exist yet in this workspace. This "
+        "usually means a platform migration has not been applied after an update. Nothing has "
+        "been lost.",
+        f"Please ask {ADMIN} to apply the pending platform migrations (`lighthouse platform db "
+        "upgrade`, or notebook 02 \"Apply pending migrations\").",
+        patterns=(r"TABLE_OR_VIEW_NOT_FOUND", r"SCHEMA_NOT_FOUND", r"CATALOG_NOT_FOUND",
+                  r"(table|view|schema) .* (does not exist|not found|cannot be found)",
+                  # Postgres: a table or column of a newer revision is missing (schema behind head)
+                  r"UndefinedTable", r"UndefinedColumn", r"(relation|column) \"[^\"]+\" does not exist"),
+        types=("MigrationError",)),
     ErrorRule(
         "session_store_unavailable", 503, "Conversation storage is not available",
         "The database that keeps copilot conversations (Lakebase) is stopped or cannot be reached. "
@@ -180,16 +193,6 @@ RULES: tuple[ErrorRule, ...] = (
         patterns=(r"PERMISSION_DENIED", _status(403), r"forbidden", r"insufficient privileges",
                   r"does not have .* (privilege|permission)", r"not authori[sz]ed to"),
         categories=("permission",)),
-    ErrorRule(
-        "setup_incomplete", 503, "Part of the platform is not set up yet",
-        "A table, schema or view this page needs does not exist yet in this workspace. This "
-        "usually means a platform migration has not been applied after an update. Nothing has "
-        "been lost.",
-        f"Please ask {ADMIN} to apply the pending platform migrations (`lighthouse platform db "
-        "upgrade`, or notebook 02 \"Apply pending migrations\").",
-        patterns=(r"TABLE_OR_VIEW_NOT_FOUND", r"SCHEMA_NOT_FOUND", r"CATALOG_NOT_FOUND",
-                  r"(table|view|schema) .* (does not exist|not found|cannot be found)"),
-        types=("MigrationError",)),
     ErrorRule(
         "datasets_unavailable", 409, "Evaluation datasets are not available in this environment",
         "This environment keeps prompts in an open-source MLflow registry, which has no place for "
