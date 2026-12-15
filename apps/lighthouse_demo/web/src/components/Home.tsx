@@ -61,7 +61,9 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
   const runs = useLoad(() => api.evalRunsPage(5, 0, {}));
   const published = useLoad<PublishedPrompt[]>(() => api.publishedPrompts());
   const usage = useLoad<any>(() => api.usage(24));
-  const agents = useLoad(() => (on("agents") ? api.agents() : Promise.resolve({ agents: [] as any[] })));
+  // live agents from the Agent Registry (or the earlier list where only that is on); chat needs feature "agents"
+  const agentList = on("agent_marketplace") ? api.marketplace : on("agents_old") ? api.agents : null;
+  const agents = useLoad(() => (on("agents") && agentList ? agentList() : Promise.resolve({ agents: [] as any[] })));
   const { active } = useJobs();
 
   const { can } = useAccess();
@@ -144,7 +146,7 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
           ))}
         </Section>
 
-        <Section title={on("agents") ? "Live agents" : "Published prompts"} action={on("agents") ? <button onClick={() => go("agents")} className={btn.link}>All agents</button> : undefined}>
+        <Section title={on("agents") ? "Live agents" : "Published prompts"} action={on("agents") && agentList ? <button onClick={() => go(on("agent_marketplace") ? "marketplace" : "agentsold")} className={btn.link}>All agents</button> : undefined}>
           <div className="px-4 pb-3 text-sm space-y-2">
             {on("agents") && <ErrorNotice error={agents.error} compact />}
             {agents.data?.agents.filter((a) => a.status === "live").slice(0, 4).map((a) => (

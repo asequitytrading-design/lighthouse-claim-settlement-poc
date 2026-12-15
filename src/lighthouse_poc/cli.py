@@ -672,6 +672,32 @@ def cmd_platform_models(ctx: Context, args) -> int:
     return 0
 
 
+def cmd_platform_agents(ctx: Context, args) -> int:
+    """Agent Registry Marketplace agents from config/evals/*.yaml (`agent:` blocks): list checks the files
+    offline; sync writes them into the registry tables (after revision 0009; 0016 writes them once)."""
+    from .platform.agent_registry import AgentRegistrySync, marketplace_agents
+    from .platform.dialect import dialect_for
+    entries = marketplace_agents(Path(args.spec_dir) if args.spec_dir else None)
+    if args.agents_command == "list":
+        for e in entries:
+            v = e.version
+            print(f"{e.agent_id:<28} v{e.current_version:<3} {e.status:<8} prompt {v.prompt_name}@{v.prompt_alias:<10} "
+                  f"model {v.model_key or '(app setting)':<22} {len(e.tools)} tools", file=ctx.out)
+        print(f"{len(entries)} marketplace agents; each runs its own prompt (one to one)", file=ctx.out)
+        return 0
+    names = _platform(ctx, args)
+    engine = _engine(ctx, args, names)
+    try:
+        schema = names.table("agent").rsplit(".", 1)[0]          # same qualification as the model catalog sync
+        counts = AgentRegistrySync(schema, ctx.logger, dialect_for(ctx.profile)).sync(engine, entries)
+    finally:
+        engine.dispose()
+    print(f"Synced {len(entries)} agents into {names.marketplace}: {counts.get('agent_inserted', 0)} new, "
+          f"{counts.get('updated', 0)} updated, {counts.get('agent_version_inserted', 0)} new versions, "
+          f"{counts.get('agent_tool_inserted', 0)} new tools (existing versions are never rewritten)", file=ctx.out)
+    return 0
+
+
 def cmd_platform_usage(ctx: Context, args) -> int:
     from .platform.usage_source import usage_source_for
     names = _platform(ctx, args)
@@ -1033,6 +1059,13 @@ def build_parser() -> argparse.ArgumentParser:
     bundle_vars.add_argument("--out", default=str(Path(".databricks") / "bundle" / "dev" / "variable-overrides.json"),
                              help="Output file (default: .databricks/bundle/dev/variable-overrides.json)")
     bundle_vars.set_defaults(handler=cmd_platform_workspace)
+    agents = platform_commands.add_parser("agents", help="Agent Registry Marketplace agents (config/evals/*.yaml)")
+    agents_commands = agents.add_subparsers(dest="agents_command", required=True, metavar="action")
+    agent_actions = [agents_commands.add_parser("list", help="Check and list the configured agents (offline)"),
+                     agents_commands.add_parser("sync", help="Write the configured agents into the registry tables")]
+    for sub in agent_actions:
+        sub.add_argument("--spec-dir", help="Evaluation specs folder (default: config/evals)")
+        sub.set_defaults(handler=cmd_platform_agents)
     seed = platform_commands.add_parser("seed", help="Demo state of one environment -> files -> another environment")
     seed_commands = seed.add_subparsers(dest="seed_command", required=True, metavar="action")
     seed_actions = [seed_commands.add_parser("export", help="Read prompts, datasets, evaluations, decisions and "
@@ -1048,7 +1081,7 @@ def build_parser() -> argparse.ArgumentParser:
         sub.set_defaults(handler=cmd_platform_seed)
     seed_actions[1].add_argument("--experiment", help="MLflow experiment for datasets and runs (default: profile)")
     for sub in (*db_actions.values(), *model_actions, usage_sync, verify, genie_ensure, app_grants, access,
-                doctor, bundle_vars, *seed_actions):
+                doctor, bundle_vars, *seed_actions, *agent_actions):
         _common(sub, suppress=True)
         sub.add_argument("--catalog", help="Override platform.catalog")
         sub.add_argument("--prefix", help="Override platform.schema_prefix (e.g. dev_<user>_)")

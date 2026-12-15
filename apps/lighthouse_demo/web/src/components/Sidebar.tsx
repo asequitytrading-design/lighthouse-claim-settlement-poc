@@ -1,6 +1,6 @@
 import { useAccess, UserMenu } from "./Access";
 import { PanelLeftClose, PanelLeftOpen, Sparkles } from "lucide-react";
-import { BarChart3, BookMarked, Bot, Building2, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, ShieldCheck, Settings, Stethoscope, Sun, SquareTerminal, Wand2 } from "lucide-react";
+import { BarChart3, BookMarked, Bot, Building2, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, ShieldCheck, Settings, Stethoscope, Store, Sun, SquareTerminal, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, forMe } from "../api";
 
@@ -10,7 +10,7 @@ import { api, forMe } from "../api";
 // previews (ComingSoon). Agents are not listed one by one: the Agents page is the way into every
 // registered agent (ADR-026), and each agent's conversations are listed next to its chat.
 export type View =
-  | "home" | "doctor" | "agents" | "usecases"
+  | "home" | "doctor" | "agents" | "agentsold" | "marketplace" | "usecases"
   | "registry" | "playground" | "datasets" | "evals" | "review" | "scorers"
   | "models" | "gateway" | "observability"
   | "cli" | "access" | "organizations" | "environments" | "studio";
@@ -19,7 +19,7 @@ export type View =
 // UI hides what is off. Unknown (health not loaded or unreachable) means everything is shown.
 export type Features = Record<string, boolean>;
 export const FEATURE_OF: Record<View, string> = {
-  home: "home", agents: "agents", usecases: "usecases", studio: "usecases", registry: "registry", playground: "playground",
+  home: "home", agents: "agents", agentsold: "agents_old", marketplace: "agent_marketplace", usecases: "usecases", studio: "usecases", registry: "registry", playground: "playground",
   datasets: "datasets", evals: "evals", review: "review", scorers: "scorers", models: "models", gateway: "gateway",
   observability: "observability", cli: "cli_guide", doctor: "doctor", access: "access", organizations: "access", environments: "roadmap",
 };
@@ -42,7 +42,7 @@ type Item = { id: View; label: string; icon: any; soon?: boolean };
 export const GROUPS: { label: string; items: Item[] }[] = [
   { label: "Workspace", items: [
     { id: "home", label: "Home", icon: Home },
-    { id: "agents", label: "Agent Registry", icon: Bot },
+    { id: "marketplace", label: "Agent Registry", icon: Store },   // every agent with its prompt; create, edit, delete
     { id: "usecases", label: "Use cases", icon: Layers },
   ] },
   { label: "Build", items: [
@@ -66,8 +66,11 @@ const ADMIN: Item[] = [
   { id: "organizations", label: "Organizations", icon: Building2 },
 ];
 // Reachable by URL only, not listed in the panel (X-14): the Doctor (setup checks, also notebook 07 and
-// `lighthouse platform doctor`) and the Environments preview.
+// `lighthouse platform doctor`), the Environments preview, and the earlier Agents page ("Agent Registry
+// Old", feature agents_old): a read-only list nothing else depends on. An agent's chat (view "agents",
+// #agents/<agent>) is opened from the Agent Registry and Home, and belongs to feature "agents".
 const UNLISTED: Item[] = [
+  { id: "agentsold", label: "Agent Registry Old", icon: Bot },
   { id: "doctor", label: "Doctor", icon: Stethoscope },
   { id: "environments", label: "Environments", icon: GitBranch, soon: true },
 ];
@@ -144,7 +147,8 @@ export default function Sidebar(p: Props) {
   const running = (id: View) => id === "evals" && p.runningEvals > 0;
   const toDecide = useToDecide(p.view);                                   // AC13: versions waiting for this person
   const count = (id: View) => (id === "review" ? toDecide : 0);
-  const active = (id: View) => p.view === id || (id === "usecases" && p.view === "studio");   // the studio is an action on Use cases
+  const active = (id: View) => p.view === id || (id === "usecases" && p.view === "studio")   // the studio is an action on Use cases
+    || (id === "marketplace" && p.view === "agents");                                          // an agent's chat is opened from the Agent Registry
 
   if (p.collapsed) {
     const railButton = ({ id, label, icon: Icon, soon }: Item) => (

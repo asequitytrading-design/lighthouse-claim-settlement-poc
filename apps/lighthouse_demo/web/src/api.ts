@@ -144,6 +144,17 @@ export const api = {
   reviewQueue: () => json<ReviewQueue>("/api/review/queue"),
   recentTraces: (refresh = false) => json<RecentTraces>(`/api/traces/recent${refresh ? "?refresh=true" : ""}`),
   agents: () => json<{ agents: AgentInfo[]; registry: AgentRegistryStatus }>("/api/agents"),
+  marketplace: () => json<{ agents: MarketplaceAgent[]; registry: AgentRegistryStatus; shared_prompts: Record<string, string[]>;
+    prompt_lookup_timeout_s: number }>("/api/agents/marketplace"),
+  marketplacePrompt: (agentId: string) => json<{ agent_id: string; prompt: AgentPrompt | null;
+    error: { code: string; detail: string } | null }>(`/api/agents/marketplace/${enc(agentId)}/prompt`),
+  marketplaceOptions: () => json<MarketplaceOptions>("/api/agents/marketplace/options"),
+  createAgent: (form: AgentForm) => json<{ agent_id: string; version: number }>("/api/agents/marketplace",
+    { method: "POST", body: JSON.stringify(form) }),
+  updateAgent: (agentId: string, form: AgentForm) => json<{ agent_id: string; version: number; new_version: boolean }>(
+    `/api/agents/marketplace/${enc(agentId)}`, { method: "PUT", body: JSON.stringify(form) }),
+  deleteAgent: (agentId: string) => json<{ agent_id: string; deleted: boolean; from_config: boolean }>(
+    `/api/agents/marketplace/${enc(agentId)}`, { method: "DELETE" }),
   platformModels: () => json<{ models: ModelInfo[] }>("/api/platform/models").then((r) => r.models),
   gateway: () => json<GatewayInfo>("/api/platform/gateway"),
   doctor: () => json<DoctorResult>("/api/platform/doctor"),
@@ -240,6 +251,33 @@ export type AgentInfo = { id: string; name: string; status: string; summary: str
   prompt_name: string | null; prompt_alias: string | null; published_version: string | null; prompt_error: string | null;
   tool_provider: string; tools: AgentTool[]; guardrails: string[]; settings: Record<string, string> };
 export type AgentRegistryStatus = { source: "registry" | "built-in"; detail: string | null };
+// Agent Registry Marketplace: an agent with the one prompt it runs. The list names the prompt (registry tables);
+// marketplacePrompt reads it from the Prompt Registry: the version the alias points to, else the latest.
+export type AgentPromptRef = { name: string; short_name: string; alias: string; shared_with: string[] };
+export type AgentPrompt = { name: string; alias: string; published_version?: string | null; alias_version?: string | null;
+  latest_version?: string | null; versions?: number; shown_version?: string | null; shown_status?: string | null;
+  template?: string | null; is_chat?: boolean; variables?: string[]; commit_message?: string | null; registered?: boolean };
+export type ToolSpec = { tool_name: string; label: string; purpose: string; backend_kind: string; required_feature: string };
+export type MarketplaceAgent = Omit<AgentInfo, "published_version" | "prompt_error"> & { runtime: string;
+  current_version: number | null; version_status: string | null; version_notes: string | null; prompt: AgentPromptRef | null;
+  model_key: string | null; judge_model_key: string | null; org_id: string | null; owner_principal_id: string | null;
+  tool_specs: ToolSpec[] };
+// Create / edit form (POST, PUT /api/agents/marketplace): choices come from configuration and the platform.
+export type OptionChoice = { code: string; label: string; description: string };
+export type CatalogChoice = { key: string; status: string; family: string | null; routed: boolean };
+export type MarketplaceOptions = {
+  types: OptionChoice[]; statuses: OptionChoice[];
+  risk_tiers: { tiers: OptionChoice[]; how_to_choose: string; factors: { name: string; low: string; medium: string; high: string }[] };
+  app_interfaces: string[]; suggested_agent_id: string; owner_team: string | null; owner_team_from: string | null;
+  runtimes: string[]; use_cases: string[]; models: CatalogChoice[]; judge_models: CatalogChoice[];
+  eval_specs: { name: string; prompt_name: string | null; guardrails: string[] }[];
+  prompts: { name: string; short_name: string; alias: string; published_version: string | null; latest_version: string | null;
+    used_by: string | null }[];
+  prompts_error: string | null; config_agents: string[]; tool_backend_kinds: string[]; tool_required_features: string[] };
+export type AgentForm = { agent_id?: string; display_name: string; description: string; agent_type: string; status: string;
+  current_version: number | string; use_case_id: string; owner_team?: string; risk_tier: string; runs_in_app: boolean | null;
+  runtime: string; interface: string; model_key: string; judge_model_key: string; eval_spec: string; prompt_name: string;
+  guardrails: string[]; notes: string; tools: ToolSpec[] };
 export type ModelInfo = { key: string; task: string; roles: string[]; status: string; family: string | null; provider: string | null;
   catalog_service: string | null; embedding_dimensions: number | null; verified: string | null; notes: string | null; routed: boolean; via_gateway: boolean;
   route: string | null; upstream_model: string | null; input_usd_per_1m: number | null; output_usd_per_1m: number | null;

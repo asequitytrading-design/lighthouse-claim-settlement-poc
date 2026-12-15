@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0015_eval_config"]
+    assert migrator.current() == ["0016_agent_marketplace"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -72,7 +72,10 @@ def test_agent_registry_default_entry_and_reader(pg):
                               dialect=PostgresDialect())
     registry = AgentRegistry(lambda sql: _rows(engine, sql), queries, LOG)
     entries, status = registry.entries()
-    assert status["source"] == "registry" and [e.agent_id for e in entries] == ["claims_copilot"]
+    assert status["source"] == "registry" and [e.agent_id for e in entries] == [
+        "claims_copilot", "claim_intake_triage", "claim_evidence_request"]            # 0009 default + 0011 marketplace
+    assert {e.agent_id: e.version.prompt_name for e in entries[1:]} == {
+        "claim_intake_triage": "claim_intake_triage", "claim_evidence_request": "claim_evidence_request"}
     copilot = entries[0]
     assert copilot.is_default and copilot.runnable and copilot.version.prompt_name == "claim_settlement_review"
     assert [t.tool_name for t in copilot.tools] == ["get_claim_case", "search_guidance", "ask_portfolio", "draft_handoff"]
@@ -597,3 +600,83 @@ def test_usage_is_attributed_and_charged_per_org(pg):
     assert [r["org_id"] for r in _rows(engine, q.org_chargeback(30, "group-benefits"))] == ["group-benefits"]
     recent_gb = _rows(engine, q.usage_recent(500, "group-benefits"))
     assert 1 <= len(recent_gb) < len(_rows(engine, q.usage_recent(500)))
+
+
+def test_marketplace_agents_sync_and_downgrade(pg):
+    """0016 writes the configured agents; sync updates an agent row to its configuration and adds a new
+    version without rewriting the old one; the downgrade removes only the seeded marketplace rows."""
+    from dataclasses import replace
+
+    from lighthouse_poc.platform.agent_registry import AgentRegistrySync, marketplace_agents
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    mkt = names.marketplace
+    triage = next(e for e in marketplace_agents() if e.agent_id == "claim_intake_triage")
+    sync = AgentRegistrySync(mkt, LOG, PostgresDialect())
+    assert sync.sync(engine, (triage,)) == {"updated": 0, "agent_inserted": 0, "agent_version_inserted": 0,
+                                            "agent_tool_inserted": 0}                     # already as configured
+    v2 = replace(triage, display_name="Claim Intake Triage: v2", current_version=2,
+                 version=replace(triage.version, version=2, model_key="claims-medium"))
+    counts = sync.sync(engine, (v2,))
+    assert counts["updated"] == 1 and counts["agent_version_inserted"] == 1 and counts["agent_tool_inserted"] == 2
+    rows = _rows(engine, f"SELECT version, model_key FROM {mkt}.agent_version WHERE agent_id = 'claim_intake_triage' "
+                         "ORDER BY version")
+    assert rows == [{"version": 1, "model_key": "claims-small"}, {"version": 2, "model_key": "claims-medium"}]
+    assert _rows(engine, f"SELECT display_name FROM {mkt}.agent WHERE agent_id = 'claim_intake_triage'") == [
+        {"display_name": "Claim Intake Triage: v2"}]                                     # ':' kept as text
+    migrator.downgrade("0015_eval_config")
+    left = _rows(engine, f"SELECT agent_id FROM {mkt}.agent")
+    assert left == [{"agent_id": "claims_copilot"}]
+    assert _rows(engine, f"SELECT count(*) AS n FROM {mkt}.agent_tool WHERE agent_id <> 'claims_copilot'") == [{"n": 0}]
+    migrator.upgrade("head")
+
+
+def test_marketplace_agent_create_edit_delete_round_trip(pg):
+    """Agent Registry Marketplace form writes (AgentWriter) on the real tables, read back by the registry."""
+    from dataclasses import replace
+
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.agent_admin import AgentWriter, plan_update
+    from lighthouse_poc.platform.agent_registry import AgentRegistry, AgentTool, AgentVersion, DEFAULT_AGENT
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.queries import PlatformQueries
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    mkt = f"{names.catalog}.{names.marketplace}"
+    writer = AgentWriter(mkt, PostgresDialect())
+    queries = PlatformQueries(obs=f"{names.catalog}.{names.observability}", mkt=mkt, dialect=PostgresDialect())
+    registry = AgentRegistry(lambda sql: _rows(engine, sql), queries, LOG)
+
+    def run(statements):
+        with engine.execution_options(isolation_level="READ COMMITTED").begin() as c:
+            for sql in statements:
+                c.execute(text(sql.replace(":", "\\:")))
+
+    agent = replace(DEFAULT_AGENT, agent_id="agt_pgroundtrp", display_name="Doc checker: v1", is_default=False,
+                    agent_type="extractor", status="draft", runtime="claims-doc-service", interface="api",
+                    org_id="group-benefits", owner_principal_id="p-dev",
+                    version=AgentVersion(1, "doc_check", "champion", "claims-small", "claims-judge", "claim_intake_triage",
+                                         ("Never decides a claim",), "draft", None, "First version."),
+                    tools=(AgentTool("get_claim_case", "Case file", "Reads one case.", "managed_mcp", "uc_functions", 1),))
+    run(writer.create(agent, "p-dev"))
+    read = registry.get("agt_pgroundtrp")
+    assert (read.display_name, read.org_id, read.owner_principal_id, read.version.model_key) == (
+        "Doc checker: v1", "group-benefits", "p-dev", "claims-small")
+    assert [t.tool_name for t in read.tools] == ["get_claim_case"]
+
+    renamed = replace(read, display_name="Doc checker", status="paused")
+    run(writer.update(renamed, plan_update(read, renamed, [1]), "p-dev"))
+    v2 = replace(renamed, current_version=2, version=replace(renamed.version, version=2, model_key="claims-medium"), tools=())
+    assert plan_update(renamed, v2, [1]) is True
+    run(writer.update(v2, True, "p-dev"))
+    read = registry.get("agt_pgroundtrp")
+    assert (read.display_name, read.status, read.current_version, read.version.model_key, read.tools) == (
+        "Doc checker", "paused", 2, "claims-medium", ())
+    assert _rows(engine, queries.agent_version_numbers("agt_pgroundtrp")) == [{"version": 1}, {"version": 2}]
+
+    run(writer.delete("agt_pgroundtrp"))
+    assert registry.get("agt_pgroundtrp") is None
+    for table in ("agent", "agent_version", "agent_tool"):
+        assert _rows(engine, f"SELECT count(*) AS n FROM {mkt}.{table} WHERE agent_id = 'agt_pgroundtrp'") == [{"n": 0}]

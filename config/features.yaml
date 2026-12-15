@@ -10,7 +10,9 @@
 features:
   # ---- Sidebar: Workspace -------------------------------------------------------------------
   home: true            # tab "Home"                landing page
-  agents: true          # tab "Agent Registry"             Claims Copilot chat. Needs: Genie space, Vector Search index, embedding endpoint
+  agents: true          # agent chat (Agent Registry → View → Open agent; Home → Live agents → Open). Needs: Genie space, Vector Search index, embedding endpoint
+  agents_old: true      # page "Agent Registry Old" (#agentsold, not in the left panel): the earlier read-only agent list. Safe to switch off
+  agent_marketplace: true   # tab "Agent Registry"   every agent with its prompt; create, edit, delete. Needs: revision 0016 (or `platform agents sync`)
   usecases: true        # tab "Use cases"           gates, rubric and judges per use case
 
   # ---- Sidebar: Build -----------------------------------------------------------------------

@@ -927,3 +927,43 @@ Plan: `docs/spec-use-case-studio.md`, items US0-US12; it replaces roadmap items 
 - Scorer files are not code and cannot run code, so the platform executes no developer-supplied
   Python in this phase.
 - Registering the studio in the Agent Registry waits for the Agent Registry work in progress (US11).
+
+## ADR-031: Agents are created, edited and deleted in the Agent Registry Marketplace; versions are history (2026-12-15)
+
+**Context.** The Agent Registry (ADR-026) held the Claims Copilot, and agents could be added only as
+`agent:` blocks in `config/evals/*.yaml` written by revision 0016 or `lighthouse platform agents sync`. Teams
+want to register and maintain their agents from the app, with the same governance as prompts: who owns an
+agent, which prompt it runs, how risky it is, and what each version was made of.
+
+**Decision.**
+1. **A new tab, Agent Registry** (feature `agent_marketplace`), lists every agent with the one prompt it
+   runs, in a list view (default) or as tiles. The earlier Agents page is renamed *Agent Registry Old*, hidden from the
+   left panel and given its own switch (`agents_old`): nothing depends on it. The Agent Registry is the way
+   into every agent: **View → Open agent** opens the chat (feature `agents`), and Home's *Live agents* and the
+   chat read the Agent Registry's list. The list reads only the registry tables; each agent's prompt is read from the
+   Prompt Registry on its own call with a time limit (`LIGHTHOUSE_PROMPT_LOOKUP_TIMEOUT`), so a slow MLflow
+   never blocks the page.
+2. **Agents are created, edited and deleted on that tab** (`agent.create`, `agent.edit` on the agent itself:
+   developers for their own agents, org admins for their organization's). The agent ID is generated
+   (`agt_` + 10 letters and digits) and never changes. The owner team is the signed-in person's active
+   organization, and the agent belongs to that organization (ADR-028).
+3. **The form's choices are configuration, not code.** Types and risk tiers, with how to choose a tier, come
+   from `config/agent_options.yaml`; models and judge models from the model catalog; evaluation specs from
+   `config/evals`; prompts from the Prompt Registry. Agent statuses keep fixed codes, because the registry's
+   rule for "runs in this app" uses them.
+4. **An agent and its prompt are one to one.** A prompt another agent runs cannot be chosen. The agent runs
+   the prompt's published alias (`@champion`, ADR-010). Choosing a prompt fills its guardrails from the
+   evaluation spec that tests it (hard gates and judge guidelines); the person may edit them.
+5. **A registered version is never rewritten.** The agent's own fields (name, status, risk tier, …) change in
+   place. Changing what a version is made of (prompt, model, judge, spec, guardrails, tools, notes) needs a
+   higher version number, so runs and conversations keep pointing at what they used.
+6. **Deleting removes the agent with its versions and tools.** The default agent (Claims Copilot) cannot be
+   deleted, only retired. Writes are ordered for warehouses without transactions (versions and tools before
+   the agent row; on delete the agent row first) and run in one transaction where the dialect has them.
+
+**Consequences.**
+- New agents need no pull request. `config/evals` `agent:` blocks remain a seed format: `platform agents
+  sync` sets a configured agent's fields back to its file, and registers a deleted one again.
+- Deleting loses an agent's version history; retiring keeps it. The confirmation says so.
+- Revision 0016 is data only. The coupling map moves to 1.11.0 (no new vendor construct).
+- The Use case studio can be registered as an agent from the app once this lands (US11).

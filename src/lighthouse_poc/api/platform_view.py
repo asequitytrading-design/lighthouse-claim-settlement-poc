@@ -148,5 +148,51 @@ def agents_view(profile: Profile, config: AppConfig, published: Callable[[str], 
     return listed
 
 
+def marketplace_view(profile: Profile, config: AppConfig, entries) -> list[dict]:
+    """Agent Registry Marketplace: every registered agent with its details and the prompt it runs (an
+    agent and its prompt are one to one). Registry tables and configuration only: the Prompt Registry
+    is not called here, so the page lists the agents even while MLflow is down (see prompt_view)."""
+    from ..platform.agent_registry import shared_prompts
+
+    shared = shared_prompts(list(entries))
+    by_id = {e.agent_id: e for e in entries}
+    listed = []
+    for agent in agents_view(profile, config, lambda _name: None, entries):
+        entry = by_id[agent["id"]]
+        v = entry.version
+        agent = {k: val for k, val in agent.items() if k not in ("published_version", "prompt_error")}
+        prompt = None if v is None else {
+            "name": agent["prompt_name"], "short_name": v.prompt_name, "alias": v.prompt_alias,
+            "shared_with": [a for a in shared.get(v.prompt_name, []) if a != entry.agent_id]}
+        listed.append({**agent, "runtime": entry.runtime, "current_version": entry.current_version,
+                       "version_status": v.status if v else None, "version_notes": v.notes if v else None,
+                       "prompt": prompt,
+                       # what the edit form starts from (raw keys, not the resolved display values)
+                       "model_key": v.model_key if v else None, "judge_model_key": v.judge_model_key if v else None,
+                       "org_id": entry.org_id, "owner_principal_id": entry.owner_principal_id,
+                       "tool_specs": [{"tool_name": t.tool_name, "label": t.label, "purpose": t.purpose,
+                                       "backend_kind": t.backend_kind, "required_feature": t.required_feature}
+                                      for t in entry.tools]})
+    return listed
+
+
+def prompt_view(name: str, alias: str, versions: Callable[[str], list[dict]]) -> dict:
+    """One agent's prompt from the Prompt Registry: the version the agent's alias points to (what it runs),
+    else the latest, with its template; the published (@champion) version is reported next to it. A prompt
+    that is not registered in this environment is reported (registered: false), not an error."""
+    rows = versions(name)
+    published = next((r["version"] for r in rows if r["status"] == "published"), None)
+    aliased = next((r["version"] for r in rows if alias in (r.get("aliases") or [])), None)
+    body = {"name": name, "alias": alias, "published_version": published, "alias_version": aliased,
+            "latest_version": None, "versions": len(rows), "shown_version": None, "shown_status": None,
+            "template": None, "is_chat": False, "variables": [], "commit_message": None, "registered": bool(rows)}
+    if rows:
+        shown = next((r for r in rows if r["version"] == aliased), rows[0])
+        body.update(latest_version=rows[0]["version"], shown_version=shown["version"], shown_status=shown["status"],
+                    template=shown["template"], is_chat=shown["is_chat"], variables=shown["variables"],
+                    commit_message=shown["commit_message"])
+    return body
+
+
 def doctor_unavailable(reason: str) -> dict:
     return {"available": False, "reason": reason}

@@ -127,7 +127,30 @@ environment variable `LIGHTHOUSE_PROFILE=databricks` before running to use Unity
 | Lakebase instance, extension `vector` | Lakebase SQL editor | Observability → Lakebase tab |
 | `CAN_QUERY` on the three endpoints for **you** (notebooks, job) and for the **app service principal** | Serving → endpoint → Permissions; the bundle grants the app | `platform doctor` model route rows |
 | Catalog grants `USE CATALOG`, `CREATE SCHEMA`; schema grants for the app | `platform access-check`, `platform app grants --authoring` | access check all OK |
-| Alembic schema at head (0001-0009) | `platform db current` / `upgrade` | `platform verify` PASSED |
+| Alembic schema at head (0001-0016) | `platform db current` / `upgrade` | `platform verify` PASSED |
+
+## F2. Agent Registry Marketplace (`config/agent_options.yaml`, `config/evals/*.yaml`)
+
+The choices of the create / edit form and of `agent:` blocks. The shipped values work as they are; another
+organization changes the lists here, not the code. The loader (`src/lighthouse_poc/platform/agent_options.py`)
+refuses a broken file with the file and key named.
+
+| File:line | Key | Shipped | If wrong |
+|---|---|---|---|
+| `config/agent_options.yaml:9` | `types` (code, label, description) | assistant, workflow, extractor, knowledge, reviewer | an `agent:` block or form with another type is refused; codes `[a-z0-9_]`, unique |
+| `config/agent_options.yaml:26` | `statuses` | draft, live, paused, retired | the codes and their order are fixed (`agent_registry.py:166`; a live agent with the app's runtime opens in the app); only labels and descriptions may change |
+| `config/agent_options.yaml:32-56` | `risk_tiers` (`how_to_choose`, `factors`, `tiers`) | low, medium, high and four factors | shown behind the **i** next to *Risk tier*; every tier needs code, label and description |
+| `config/agent_options.yaml:58` | `app_interfaces` | `[chat]` | the interface an agent needs to open in this app |
+| `src/lighthouse_poc/platform/agent_registry.py:41` | `RUNTIMES` | `lighthouse_poc.agents.claims_copilot` | the runtimes this app can run (code: a runtime is a module of the app) |
+| `config/evals/<use case>.yaml` `agent:` | an agent configured as a file | `claim_intake_triage`, `claim_evidence_request` | written by revision 0016 and `lighthouse platform agents sync`; the sync sets the agent fields back to the file |
+| `config/features.yaml:15` | `agent_marketplace` | `true` | the tab and its routes (`/api/agents/marketplace`) are off |
+| `config/features.yaml:14` | `agents_old` | `true` | only the earlier read-only list (`#agentsold`, `/api/agents`) is off; safe to switch off |
+| environment | `LIGHTHOUSE_PROMPT_LOOKUP_TIMEOUT` | 8 seconds (`api/settings.py:54`) | how long the page waits for the Prompt Registry per agent; more than 0 and at most 300 |
+
+Models and judge models in the form come from `config/model_catalog.yaml` (roles `app` and `judge`, not
+`retired`); evaluation specs from `config/evals/`; prompts from the Prompt Registry; the owner team from the
+signed-in person's active organization. Creating needs `agent.create`, editing and deleting `agent.edit`
+(`config/access/roles.yaml`; developers only for agents they registered).
 
 ## G. Required in the app process (what the platform sets or the bundle passes)
 

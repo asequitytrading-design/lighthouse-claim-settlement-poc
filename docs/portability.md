@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.11.0 · 2026-12-15 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.12.0 · 2026-12-15 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -67,6 +67,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `platform/naming.py`, `platform/sql.py` | P/A | UC naming (catalog.schema), Databricks string literals | 4 | Postgres: catalog = database (three-part names resolve in the connected database); migration placeholders unqualified (`sql_names(qualified=False)`); `sql.literal` is the Databricks literal, other dialects use `dialect.literal` |
 | `platform/dialect.py`, `platform/queries.py` | P | – (one dialect class per vendor) | 4 | the place for vendor SQL constructs; services ask for named queries |
 | `platform/agent_registry.py` | P | – (registry rows through named queries; default entry in code) | 4 | Agent Registry (ADR-026); conversations carry `agent_id` in the session store (port 11) |
+| `platform/agent_admin.py`, `platform/agent_options.py`, `api/marketplace_admin.py` | P | – (create / edit / delete statements with the dialect's literals; versions before the agent row, deletes agent first, one transaction where the dialect has them) | 4, 6 | Agent Registry Marketplace (ADR-031, Alembic 0016 data only); choices from `config/agent_options.yaml`, the model catalog and the Prompt Registry (port 6, time-limited) |
 | `platform/dataset_versions.py` | P (+O) | `SqlSnapshotStore` portable; `DeltaTimeTravel` Databricks-only, optional | 5 | snapshots written best effort (SKIPPED until 0008) |
 | `platform/scorer_store.py` | P (+A) | `VolumeScorerStore` (databricks-sdk Files API), `S3ScorerStore` (boto3), each one class | 16 | rows hold a key relative to the root, so files can move storage without changing a row |
 | `eval_config.py`, `platform/eval_configs.py` | P | – | 4, 5 | Alembic 0015; dataset versions from our own snapshots, never a vendor's table history |
@@ -253,4 +254,5 @@ data-classification and retention checks before anything is copied.
 | 1.8.0 | 2026-12-14 | Sign-in (ADR-028, item AC3): identity providers return a verified identity (`access/providers.py`: `dev`, `databricks_apps`, `oidc_header` with ALB ES256 JWT verification), sign-in service with group sync, bootstrap superadmin and hashed server-side sessions (`access/signin.py`), `/auth/*` and `/api/me` (`api/auth.py`); the Databricks Apps headers are one provider among four, no vendor session state |
 | 1.7.0 | 2026-12-14 | Access control data model (ADR-028, Alembic 0010, item AC2): tables `organization`, `principal`, `principal_identity`, `role_binding`, `idp_group_mapping`, `org_resource`, `auth_session`, `access_audit` and `org_id` columns, written in the Databricks SQL subset and translated for Postgres (Aurora in the target); `platform/access_queries.py` (port 4) and `access/store.py`; no vendor-only capability (bindings, sessions and audit in our own tables) |
 | 1.10.0 | 2026-12-15 | `ScorerStore` port (port 16, US3, ADR-030): local folder, S3, Unity Catalog volume; `platform/scorer_repository.py`, Alembic 0013; `platform/use_cases.py` (US2, Alembic 0012) |
-| 1.11.0 | 2026-12-15 | DatasetStore on our own tables (port 5, US6): `platform.dataset_store`, `platform/saved_datasets.py`; MLflow holds only a copy there; no migration |
+| 1.11.0 | 2026-12-15 | Agent Registry Marketplace (ADR-031, Alembic 0016, data only): `platform/agent_admin.py` (`AgentWriter`: INSERT / UPDATE / DELETE through `dialect.literal`, ordered for warehouses without transactions), named query `agent_version_numbers`, `agents()` reads `owner_principal_id` (port 4); `services.execute_all` runs one change in a transaction where the dialect supports it; prompt lists and lookups through the Prompt Registry with a time limit (port 6); no new vendor construct |
+| 1.12.0 | 2026-12-15 | DatasetStore on our own tables (port 5, US6): `platform.dataset_store`, `platform/saved_datasets.py`; MLflow holds only a copy there; no migration |
