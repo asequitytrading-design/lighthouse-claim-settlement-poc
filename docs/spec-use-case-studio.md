@@ -110,7 +110,7 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
 - **Use cases of `config/evals`** log to their own experiment, `<profile experiment>-<use case>`, made by
   the first `lighthouse eval` (an explicit `--experiment` wins; where it cannot be created the run goes to
   the shared experiment with a warning). Profile setting `mlflow.experiment_per_use_case`: on locally,
-  **off on Databricks** until US10 or AC12 tests it, because the app's service principal needs CAN_EDIT on
+  **off on Databricks** until AC12 tests it (US10 did not), because the app's service principal needs CAN_EDIT on
   each new experiment. Earlier runs stay in the shared experiment. `lighthouse try` stays there too.
 - **Three kinds of experiment:** use case (from a spec), platform (the shared one and MLflow's own gateway
   experiments; never assigned) and outside the platform (can be labelled and assigned).
@@ -125,7 +125,7 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
 
 - **`ScorerStore` port** (`platform/scorer_store.py`): `local`, `s3`, `uc_volume`, `none`, chosen by
   `platform.scorer_store` and `scorer_root`. `local-postgres` keeps files in `.lighthouse/scorers`
-  (git-ignored). Databricks profiles start at `none`; US10 creates the volume, adds its check to
+  (git-ignored). Databricks profiles start at `none`; a later Databricks item (not US10, which only called models) creates the volume, adds its check to
   `platform/access_check.py` and tests the adapter.
 - **Versions** (`platform/scorer_repository.py`): every save is a new draft. The file is written first and
   only if its number is free, then the row; if the row fails, the number is skipped. So versions can have a
@@ -257,6 +257,32 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
 - **Not kept:** closing the dialog drops the chat and unsaved drafts.
 - *Draft a use case with AI* stays a preview: the studio does not create the use case or its prompt.
 
+### US10 findings (2026-12-15, Databricks models, Lead's OK)
+
+**Decision (Lead): the studio stays with the local `claims-medium` for drafting.** The Databricks model tried showed no
+gain, and it did not answer every request. This says little about its draft quality: every answer that came through
+passed all hard gates.
+
+Only model endpoints were called, from a test script; MLflow, the records and the prompts stayed local. The app, Lakebase
+and SQL warehouses were not started. Scorer set: 12 requests, `studio_scorer_draft` v1.
+
+| Drafting model | Answer cap | Judge | Passed all hard gates | Combined | Verdict |
+|---|---|---|---|---|---|
+| Local `claims-medium` (Qwen 3.5 9B, thinking off) | 2,000 | local `claims-judge` | 12 of 12 | 94.4 % | ready for human review |
+| `databricks-qwen35-122b-a10b` | 2,000 | local `claims-judge` (2 timeouts) | 3 of 12 | 23.9 % | blocked |
+| `databricks-qwen35-122b-a10b` | 8,000 | `databricks-meta-llama-3-3-70b-instruct` | 7 of 12 | 57.2 % | blocked |
+
+- Combined scores come from different judges; only the hard gates compare directly.
+- **Cause:** the model thinks before it answers and the thinking counts towards the cap. With 2,000 tokens, 9 answers were
+  empty. With 8,000, 3 were still cut off and 2 calls were refused with a rate limit. Databricks documents the model as
+  reasoning-only: thinking cannot be switched off.
+- **The studio's answer caps** (2,000 tokens for a scorer, 900 per record) therefore fit only models that do not think, or
+  whose thinking is off. Check this before choosing a studio model on Databricks.
+- `databricks-claude-haiku-4-5`, the default of profile `databricks-serving`, was not among the endpoints of this account.
+- **Use:** 27 drafting calls (82,496 output tokens) and 39 judge calls, one trial request included.
+- **Not measured:** golden-record drafting on a Databricks model (the run stopped before it), and models that do not
+  think, such as `databricks-meta-llama-3-3-70b-instruct`. Either needs a new OK from the Lead.
+
 ## Permissions (into `config/access/roles.yaml`; exact names in US2 and US4)
 
 - `usecase.experiment.assign`: label and assign unmanaged experiments. Superadmin, and org admin of
@@ -315,7 +341,7 @@ studio (US7) proposes those examples with every judge it drafts.
 - Uploading Python scorers; the studio writing Python (US12, next phase).
 - Excel import, generating cases from production traces (R7).
 - Promotion of use cases, scorers and datasets between environments (R9, R10).
-- Any run on Databricks before US10.
+- Any run on Databricks other than US10's model calls (above).
 
 ## Open questions (answered in the item that needs them)
 
