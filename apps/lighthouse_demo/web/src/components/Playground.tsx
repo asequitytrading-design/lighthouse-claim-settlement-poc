@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, ExternalLink, Loader2, Play, RefreshCw, ShieldAlert, XCircle } from "lucide-react";
-import { api, DevPrompt, errorText, fmt, Model, PublishedPrompt } from "../api";
+import { api, DevPrompt, fmt, Model, PublishedPrompt } from "../api";
 import Markdown from "./Markdown";
 import Page, { Card } from "./Page";
 import { ErrorNotice, Badge, btn, JsonView, Tabs } from "./ui";

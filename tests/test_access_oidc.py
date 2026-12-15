@@ -84,7 +84,8 @@ def test_authorization_url_uses_pkce_state_and_nonce():
     assert query["client_id"] == CLIENT_ID and query["scope"] == "openid email profile"
     pending = provider.cookie.loads(cookie)
     assert pending["state"] == query["state"] and pending["next"] == "/prompts"
-    import base64, hashlib
+    import base64
+    import hashlib
     expected = base64.urlsafe_b64encode(hashlib.sha256(pending["verifier"].encode()).digest()).decode().rstrip("=")
     assert query["code_challenge"] == expected
 

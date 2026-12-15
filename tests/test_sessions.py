@@ -1,6 +1,5 @@
 """Session stores and the semantic cache (Postgres tests need LIGHTHOUSE_TEST_PG_DSN or the local
 demo-pg container; they are skipped otherwise, e.g. in CI)."""
-import json
 import os
 import uuid
 

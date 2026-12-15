@@ -29,7 +29,7 @@ import mlflow  # noqa: E402
 from lighthouse_poc import __version__  # noqa: E402
 from lighthouse_poc.agent import ClaimSettlementAssistant  # noqa: E402
 from lighthouse_poc.config import (apply_env_overrides, load_dotenv,  # noqa: E402
-                                   load_profile, require, scoped_environment)
+                                   require, scoped_environment)
 from lighthouse_poc.tracking import activate_experiment  # noqa: E402
 from lighthouse_poc.evaluation import MLflowEvaluationService, load_golden_records  # noqa: E402
 from lighthouse_poc.exceptions import LighthouseError  # noqa: E402

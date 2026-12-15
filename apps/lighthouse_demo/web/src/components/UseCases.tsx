@@ -13,7 +13,7 @@ import { ConfigurationsPanel } from "./Configurations";
 import { DatasetUpload, RecordEditor } from "./DatasetUpload";
 import { NewPromptDialog } from "./PromptRegistry";
 import { CreateUseCase, ScorersPanel } from "./Scorers";
-import { ErrorNotice, Badge, btn, CodeBlock, Empty, JsonView, Modal, MultiSelect, Pagination, statusTone, Tabs, usePageState, usePagination, verdictTone } from "./ui";
+import { ErrorNotice, Badge, btn, Empty, JsonView, Modal, MultiSelect, Pagination, statusTone, Tabs, usePageState, usePagination, verdictTone } from "./ui";
 
 const describe = (c: Record<string, any>) => {
   switch (c.type) {

@@ -9,7 +9,9 @@
 # MAGIC > activity `notebook` (ADR-013).
 
 # COMMAND ----------
-import json, logging, os, sys
+import json
+import os
+import sys
 from pathlib import Path
 
 PROJECT=Path.cwd().parent  # notebooks run with cwd = the notebook folder

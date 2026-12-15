@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, DashWindow, errorText, Filters, fmt } from "../api";
+import { api, DashWindow, Filters, fmt } from "../api";
 import Page, { Card } from "./Page";
 import LakebaseTab from "./LakebaseTab";
 import TracesTab from "./TracesTab";

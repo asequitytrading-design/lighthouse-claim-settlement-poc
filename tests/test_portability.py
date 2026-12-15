@@ -150,11 +150,14 @@ def _split(chunk):
     while i < len(chunk):
         ch = chunk[i]
         if ch == "\\" and quoted:
-            buf += chunk[i:i + 2]; i += 2; continue
+            buf += chunk[i:i + 2]
+            i += 2
+            continue
         if ch == "'":
             quoted = not quoted
         if ch == "," and not quoted:
-            out.append(buf); buf = ""
+            out.append(buf)
+            buf = ""
         else:
             buf += ch
         i += 1

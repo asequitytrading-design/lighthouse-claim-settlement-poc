@@ -278,7 +278,6 @@ def _try_case(ctx: Context, prompt: ResolvedPrompt, record: dict, route, model, 
 
 
 def cmd_try(ctx: Context, args) -> int:
-    import mlflow
 
     from .agent import PUBLISHED_ALIAS, load_published_prompt
     from .evaluation import load_golden_records
@@ -428,7 +427,6 @@ def cmd_eval(ctx: Context, args) -> int:
         return cmd_eval_config(ctx, args)
     if not args.prompt:
         raise ConfigurationError("lighthouse eval needs --prompt, or --config with a saved configuration")
-    import mlflow
 
     from .prompt_eval import EvalRequest, load_records, run_eval
     from .review import BLOCKED, compare

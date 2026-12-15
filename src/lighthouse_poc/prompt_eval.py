@@ -237,7 +237,6 @@ def git_commit() -> str:
 def run_eval(profile: Profile, registry, logger: logging.Logger, request: EvalRequest,
              model_factory: Callable | None = None) -> tuple[RunReview, str]:
     """Run one evaluation; returns the combined review and the MLflow run ID."""
-    import mlflow
 
     from .platform.usage_recorder import tracked_run
 

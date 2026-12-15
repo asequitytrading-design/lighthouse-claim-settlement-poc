@@ -1,6 +1,6 @@
 import { useAccess, UserMenu } from "./Access";
 import { PanelLeftClose, PanelLeftOpen, Sparkles } from "lucide-react";
-import { BarChart3, BookMarked, Bot, Building2, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, ShieldCheck, Settings, Stethoscope, Store, Sun, SquareTerminal, Wand2 } from "lucide-react";
+import { BarChart3, BookMarked, Bot, Building2, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, ShieldCheck, Settings, Stethoscope, Store, Sun, SquareTerminal, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, forMe } from "../api";
 

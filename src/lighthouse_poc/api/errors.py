@@ -111,7 +111,7 @@ RULES: tuple[ErrorRule, ...] = (
         "The change would break a rule that keeps the platform safe (nobody changes their own roles, every "
         "organization keeps an administrator, and roles can only be granted by someone who holds them). "
         "Nothing was changed.",
-        f"Please ask another administrator of the organization or the platform team to make the change.",
+        "Please ask another administrator of the organization or the platform team to make the change.",
         types=("BindingChangeRefused",)),
     ErrorRule(
         "experiment_not_found", 404, "Experiment not found",

@@ -21,7 +21,7 @@ from typing import Any, Callable, Iterator
 
 from ..config import Profile
 from ..usage import CallRecord, UsageTracker, activate, context_from_profile
-from .observability import EventWriter, ModelInvocation
+from .observability import ModelInvocation
 
 
 def should_record(profile: Profile) -> bool:

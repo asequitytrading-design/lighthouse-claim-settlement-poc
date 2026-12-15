@@ -2,7 +2,7 @@
 // Every part of the draft can be edited or removed; "Use this draft" in the chat goes back to an earlier one.
 // Nothing is stored before "Save draft"; a saved draft is then checked and approved by a person like any scorer.
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, Loader2, Pencil, Plus, Send, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowLeft, Check, Loader2, Pencil, Send, Sparkles, Trash2, X } from "lucide-react";
 import { api, ScorerFields, StudioInfo } from "../api";
 import { Badge, btn, ErrorNotice } from "./ui";
 

@@ -12,8 +12,8 @@ from the dev personas to Keycloak, Entra ID or Okta changes only the profile's `
 """
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from abc import ABC
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -40,7 +40,7 @@ class VerifiedIdentity:
     groups: tuple[str, ...] = ()
 
 
-class IdentityProvider(ABC):
+class IdentityProvider(ABC):  # noqa: B024  (every method has a default: providers override what they offer)
     key: str = "abstract"
     interactive: bool = False        # True: the person starts sign-in (persona picker, SSO redirect)
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from ...config import Profile, require, workspace_host
+from ...config import Profile, workspace_host
 from ...exceptions import ConfigurationError
 from ..core.tools import Tool
 from ..tools.databricks_tools import ClaimCaseTool, GuidanceSearchTool, PortfolioTool

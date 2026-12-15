@@ -21,7 +21,7 @@ from typing import Sequence
 
 from .authorizer import Authorizer
 from .errors import AccessError, NotSignedIn
-from .model import DEFAULT_ORG_ID, Binding, Principal, Scope, ScopeType
+from .model import DEFAULT_ORG_ID, Binding, Principal, ScopeType
 from .policy import EffectivePermissions
 from .providers import VerifiedIdentity
 from .store import AccessStore, Organization, SessionRecord

@@ -17,7 +17,7 @@ sys.path.insert(0, str(PROJECT / "src"))
 import mlflow  # noqa: E402
 
 from lighthouse_poc.config import (apply_env_overrides, load_dotenv,  # noqa: E402
-                                   load_profile, require)
+                                   require)
 from lighthouse_poc.exceptions import LighthouseError  # noqa: E402
 from lighthouse_poc.logging_config import configure_logging  # noqa: E402
 from lighthouse_poc.prompt_registry import MLflowPromptRegistry  # noqa: E402

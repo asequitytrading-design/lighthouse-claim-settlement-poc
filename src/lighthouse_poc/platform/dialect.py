@@ -309,11 +309,14 @@ class PostgresDdl:
         out, i = [], 0
         while i < len(body):
             if body[i] == "\\" and i + 1 < len(body):
-                out.append(body[i + 1]); i += 2
+                out.append(body[i + 1])
+                i += 2
             elif body[i] == "'" and i + 1 < len(body) and body[i + 1] == "'":
-                out.append("'"); i += 2
+                out.append("'")
+                i += 2
             else:
-                out.append(body[i]); i += 1
+                out.append(body[i])
+                i += 1
         return self._d.string("".join(out))
 
     def _strip_literals(self, sql: str) -> str:

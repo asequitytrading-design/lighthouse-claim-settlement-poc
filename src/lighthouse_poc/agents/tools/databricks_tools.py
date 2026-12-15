@@ -13,7 +13,6 @@ The MCP tool names are discovered once (tools/list) and mapped to these stable n
 from __future__ import annotations
 
 import json
-import logging
 import time
 from typing import Any
 
