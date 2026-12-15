@@ -27,6 +27,7 @@ from .settings import AppSettings
 
 APP_ROLES = {"app"}
 LISTED_STATUSES = {"approved", "candidate"}
+STUDIO_SCORER_PROMPT = "studio_scorer_draft"         # also its evaluation spec and use case
 PLAYGROUND_CASES = 200                    # saved records offered as test cases
 
 
@@ -658,6 +659,33 @@ class AppServices:
                 ScorerChecker(self.profile, self.logger),
                 JudgeMirror(lambda: build_judge_binding(self.profile).model_uri, self.logger))
         return self._scorer_review
+
+    def studio_prompt(self):
+        """The published studio prompt; StudioNotPublished when no version was approved (ADR-010)."""
+        from ..cli import qualify_prompt_name
+        from ..exceptions import StudioNotPublished
+        from .registry import PUBLISHED_ALIAS
+        name = qualify_prompt_name(self.profile.prompt_name, STUDIO_SCORER_PROMPT)
+        if self.registry_service.champion(name) is None:
+            raise StudioNotPublished(f"{name}@{PUBLISHED_ALIAS} is not set")
+        return self.registry_service.published_template(name)[1]
+
+    def draft_scorer(self, use_case: str, org_id: str, request: str, kind: str, current: str, prompt=None):
+        """A ScorerDraft for one use case. Nothing is saved. Calls are charged to the organization and
+        recorded under the studio's own use case."""
+        from ..agents.use_case_studio.scorer_drafter import DraftRequest, ScorerDrafter, current_text
+        from ..usage import case_scope
+        prompt = prompt or self.studio_prompt()
+        shape = next((s for s in self.use_case_shapes() if s["name"] == use_case), {})
+        built_in = [g.name for g in self.eval_configs.base(use_case)[0].hard_gates]
+        existing = [r["name"] for r in self.scorer_review.repository.list(org_id, use_case)]
+        wanted = DraftRequest(request, kind, shape.get("label") or use_case.replace("_", " "),
+                              tuple(shape.get("output_fields") or ()), tuple([*built_in, *existing]),
+                              current_text(current) if current.strip() else "")
+        with self._lock, tracked_run(self.profile, self.logger, "studio", recorder=self._recorder(),
+                                     use_case_id=STUDIO_SCORER_PROMPT), \
+                case_scope(prompt_name=prompt.name, prompt_version=prompt.label):
+            return ScorerDrafter(self._model(self.profile.default_app_model), self.logger).draft(prompt, wanted)
 
     def use_cases(self) -> list[dict]:
         """Evaluation specs (config/evals/*.yaml) as use cases: how each is scored and its golden

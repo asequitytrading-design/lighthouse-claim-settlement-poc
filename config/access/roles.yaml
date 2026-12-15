@@ -34,6 +34,7 @@ permissions:
   dataset.record.edit: Add, change or remove dataset records (golden set)
   scorer.create: Create a scorer for a use case
   scorer.edit: Save a new version of a scorer
+  studio.use: Let the use case studio draft scorers
   agent.create: Register an agent
   agent.edit: Change an agent or register an agent version
   # run
@@ -76,7 +77,7 @@ roles:
     permissions: [org.view, org.member.manage, org.settings.manage, access.audit.view,
                   error.details.view, doctor.run,
                   usecase.create, usecase.edit, usecase.experiment.assign, prompt.create, prompt.edit, dataset.create,
-                  dataset.record.edit, scorer.create, scorer.edit, agent.create, agent.edit,
+                  dataset.record.edit, scorer.create, scorer.edit, studio.use, agent.create, agent.edit,
                   eval.run, playground.run, agent.invoke,
                   prompt.version.review, prompt.version.approve, prompt.version.reject,
                   prompt.version.publish, scorer.version.approve, scorer.version.reject,
@@ -86,7 +87,7 @@ roles:
     scope: org
     description: Builds use cases, prompts, datasets, scorers and agents (own or shared with them); approves and publishes versions in the org (own work only where the org allows self-approval).
     permissions: [org.view, usecase.create, usecase.edit:own, prompt.create, prompt.edit:own,
-                  dataset.create, dataset.record.edit:own, scorer.create, scorer.edit:own, agent.create,
+                  dataset.create, dataset.record.edit:own, scorer.create, scorer.edit:own, studio.use, agent.create,
                   agent.edit:own, eval.run, playground.run, agent.invoke, prompt.version.review,
                   prompt.version.approve, prompt.version.reject, prompt.version.publish,
                   scorer.version.approve, scorer.version.reject,

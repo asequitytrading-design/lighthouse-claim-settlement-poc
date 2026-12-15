@@ -162,6 +162,17 @@ def build_runner(spec: EvalSpec, prompt: ResolvedPrompt, model, logger: logging.
                                              __version__, prompt=prompt)
         return lambda inputs: assistant.predict(**inputs)
 
+    if spec.runner == "scorer_drafter":
+        from .agents.use_case_studio.scorer_drafter import DraftRequest, ScorerDrafter
+        drafter = ScorerDrafter(model, logger)
+
+        def draft(inputs: dict) -> dict:
+            answer = drafter.draft(prompt, DraftRequest.from_inputs(inputs)).answer
+            if not answer:
+                raise OutputValidationError("Model output is not a JSON object")
+            return answer
+        return draft
+
     def run(inputs: dict) -> dict:
         completion = model.complete_messages(chat_messages(prompt, inputs))
         try:

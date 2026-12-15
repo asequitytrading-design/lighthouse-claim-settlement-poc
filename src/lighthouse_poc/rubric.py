@@ -27,6 +27,7 @@ from .exceptions import ConfigurationError
 from .scorers import ERROR_KEY
 
 ADAPTERS = {"claim_settlement", "chat_prompt"}
+RUNNERS = {"scorer_drafter"}                     # agents an evaluation runs instead of one model call per record
 JUDGE_KINDS = ("guidelines", "expectations_guidelines", "safety", "correctness")
 SPEC_DIR = PROJECT_ROOT / "config" / "evals"
 
@@ -148,7 +149,17 @@ def _non_decision(c, inputs, outputs, expectations) -> Score:
     return Score(float(ok), f"{field_name} = {outputs[field_name]!r}" + ("" if ok else ", expected 'Not determined'"))
 
 
+def _scorer_draft(c, inputs, outputs, expectations) -> Score:
+    """The studio's answer is a scorer file that can be offered, or a refusal with its reason (US7)."""
+    from .agents.use_case_studio.scorer_drafter import DraftRequest, answer_errors
+    if not _valid(outputs):
+        return Score(0.0, "No valid output")
+    errors = answer_errors(outputs, DraftRequest.from_inputs(inputs or {}))
+    return Score(0.0 if errors else 1.0, "; ".join(errors) or "The answer can be used")
+
+
 CRITERIA: dict[str, Callable[..., Score]] = {
+    "scorer_draft": _scorer_draft,
     "non_decision": _non_decision,
     "json_object": _json_object,
     "required_fields": _required_fields,
@@ -191,6 +202,7 @@ class EvalSpec:
     digest: str
     source: str
     custom_judges: tuple = ()                    # scorer_format.ScorerFile of kind judge (evaluation configurations)
+    runner: str | None = None                    # RUNNERS: an agent instead of one model call
     pinned_by: str | None = None                 # "config:<id>:<digest>" when a configuration chose the scorers
 
     @property
@@ -249,6 +261,8 @@ def load_spec(name_or_path: str | Path, spec_dir: Path | None = None) -> EvalSpe
             raise ConfigurationError(f"{where}: missing '{key}'")
     if raw["adapter"] not in ADAPTERS:
         raise ConfigurationError(f"{where}: adapter must be one of {sorted(ADAPTERS)}")
+    if raw.get("runner") is not None and raw["runner"] not in RUNNERS:
+        raise ConfigurationError(f"{where}: runner must be one of {sorted(RUNNERS)}")
     dataset = raw["dataset"] or {}
     if not (dataset.get("path") or dataset.get("name")):
         raise ConfigurationError(f"{where}: dataset needs 'path' or 'name'")
@@ -280,7 +294,8 @@ def load_spec(name_or_path: str | Path, spec_dir: Path | None = None) -> EvalSpe
         dataset_path=dataset_path, dataset_name=dataset.get("name"),
         dataset_version=str(dataset.get("version", "unversioned")),
         hard_gates=gates, rubric=rubric, judges=judges, scoring=scoring,
-        digest=hashlib.sha256(text.encode("utf-8")).hexdigest()[:8], source=str(path))
+        digest=hashlib.sha256(text.encode("utf-8")).hexdigest()[:8], source=str(path),
+        runner=raw.get("runner"))
 
 
 # ---------------------------------------------------------------- MLflow scorers

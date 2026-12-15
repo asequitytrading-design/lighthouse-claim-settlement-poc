@@ -286,6 +286,13 @@ RULES: tuple[ErrorRule, ...] = (
         "Please keep the use case in its organization, or create it again in the other one.",
         types=("UseCaseHasScorers",)),
     ErrorRule(
+        "studio_not_published", 409, "The studio cannot draft yet",
+        "The studio works only with a prompt version that a person has approved, and none is published in this "
+        "environment. Nothing was changed.",
+        "Please start from the simple example, or ask a reviewer to evaluate, approve and publish the prompt "
+        "studio_scorer_draft in the Prompt Registry.",
+        types=("StudioNotPublished",)),
+    ErrorRule(
         "agent_unavailable", 404, "This agent cannot be opened here",
         "The agent is not in the Agent Registry of this environment, or it is registered but not "
         "live or not runnable in this app. Nothing was sent to it.",

@@ -62,7 +62,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | US4 | Scorer format v1 + compiler, built-in gate library, MLflow registration, scorer review, Scorers tab | Lead | done #70 | `feat/us4-scorer-format` | 2026-12-15 | Revision 0014; after US2, US3 |
 | US5 | Evaluation configurations: pinned dataset and scorer versions, prompts, models; `lighthouse eval --config`; UI | Lead | done #71 | `feat/us5-eval-configurations` | 2026-12-15 | Revision 0015; after US4 |
 | US6 | Dataset upload (JSONL, CSV), review and pick, v1 then next versions | Lead | done #72 | `feat/us6-golden-datasets` | 2026-12-15 | No revision; coupling map 1.12.0; after US2 |
-| US7 | Studio agent core: prompts, tracked calls, schema check and repair, starter rubric and judge, guided scorer drafting, own golden set | Lead | claimed | `feat/us7-studio-agent-core` | 2026-12-15 | `claims-medium` locally; after US4 |
+| US7 | Studio agent core: prompts, tracked calls, schema check and repair, starter rubric and judge, guided scorer drafting, own golden set | Lead | done #76 | `feat/us7-studio-agent-core` | 2026-12-15 | `claims-medium` locally; after US4 |
 | US8 | Studio golden-data drafting from an uploaded sample, edge cases, review and pick | Lead | open | – | 2026-12-15 | After US6, US7 |
 | US9 | Studio UI: chat with live draft preview; accept, edit, reject; demo scripts | Lead | open | – | 2026-12-15 | After US7, US8 |
 | US10 | Finalisation run with Databricks models (Lead's personal Free Edition account), compared with local drafts | Lead | open | – | 2026-12-15 | Lead's OK for each run; after US1-US9 |
@@ -72,7 +72,7 @@ Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add
 
 ## Resume here (last updated 2026-12-15)
 
-**Use case studio (US0-US12, `docs/spec-use-case-studio.md`):** planned 2026-12-15; US1 (MLflow spike), US2 (use case = experiment) US3 (scorer files and versions), US4 (scorer format, check, review, Scorers tab) US5 (evaluation configurations) and US6 (dataset upload, review and versions) done; next US7, local only. Local `lighthouse` database at 0015.
+**Use case studio (US0-US12, `docs/spec-use-case-studio.md`):** planned 2026-12-15; US1 (MLflow spike), US2 (use case = experiment) US3 (scorer files and versions), US4 (scorer format, check, review, Scorers tab) US5 (evaluation configurations), US6 (dataset upload, review and versions), X-16 (prompts for use cases made in the app) and US7 (studio drafts scorers, API only) done; next US8, local only. The studio drafts only after a person approved `studio_scorer_draft` v1 in the Prompt Registry. Local `lighthouse` database at 0016.
 
 **Access control (R4 → AC0-AC13):** AC1-AC11 and AC13 (developers approve, self-approval per organization) on `dev` and on `main` (#62, `a409b83`, 2026-12-15), local only; Next: AC12, one
 test of the whole package as a Databricks App, only with the Lead's OK. Start locally with
@@ -275,6 +275,17 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-15 (Lead: US7 studio agent core)
+
+- The studio drafts a rubric criterion or an LLM judge from the developer's words, checks it, repairs it at most
+  twice, or says why it cannot. It saves nothing. API only; the page is US9.
+- New: prompt `studio_scorer_draft`, its evaluation spec and 12 golden requests, permission `studio.use`
+  (developers, org admins), usage activity `studio`.
+- After a pull, `python3 scripts/setup_local.py` registers the prompt. It must be evaluated and approved by a person
+  before the studio drafts.
+- Local result with `claims-medium` and the local judge: 12 requests, gates 100 %, combined 94.4 %, READY FOR HUMAN REVIEW.
+  Saved and checked one draft live. Not run on Databricks.
 
 ### 2026-12-15 (Lead: X-16 prompts for use cases made in the app)
 

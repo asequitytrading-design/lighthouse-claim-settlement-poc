@@ -187,6 +187,9 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Configurations stopped as outdated | Runs refused because something pinned had changed | count per month | notices `eval_config_outdated` in the server log | reported, no target | Org admins |
 | Use cases created in the app | Use cases with their own experiment made from *Create use case* | count per org per month | `use_case` rows (`managed`, `gate_settings` not NULL) | baseline after US5 | Product owner |
 | App use cases with their own prompt | Use cases made in the app that have a prompt of their name (X-16) | % | *Use cases*; `prompt_created_from_app` log lines against `use_case` rows (`managed`) | baseline after two weeks of use | Product owner |
+| Studio drafts usable at once | Scorer drafts valid without a repair (US7) | % of drafts | `studio_scorer_drafted` log lines (`kpi_name` `studio_draft_attempts` = 1) | baseline after US9 | Product owner |
+| Studio drafts given up | Drafts still wrong after two repairs | % of drafts | `studio_scorer_drafted` log lines, `status` `invalid` | below 5 % | Product owner |
+| Studio drafts approved | AI-drafted scorer versions that a person approved | % of AI-drafted versions | `scorer_version.ai_drafted` and `status` | baseline after US9 | Org admins |
 | Dataset versions saved | Versions saved from the app per use case (US6) | count per month | `eval_dataset_change`; `eval_dataset_saved` log lines | baseline after two weeks of use | Product owner |
 | Uploaded records kept | Records picked of those uploaded, from the default note "x of y uploaded records picked" | % per upload | `eval_dataset_change.change_note` (v1 and uploads without an own note) | reported, no target | Product owner |
 | Dataset copies missing in MLflow | Saves whose MLflow copy was skipped | % of saves | `eval_dataset_saved` log lines, `status` not `written` | 0 % where the use case has an experiment | Platform owner |

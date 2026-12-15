@@ -11,7 +11,8 @@ Run it after every `git pull`. Each step is idempotent and leaves what is alread
   3. Local stack         docker compose up -d (MLflow, Kong + its Postgres, demo-pg, Keycloak); Kong routes
   4. Platform database   database `lighthouse`, migrations to head, model catalog and rate card synced
   5. Sign-in data        organizations and group -> role mappings of config/access/dev_personas.yaml
-  6. Prompt              the starter prompt in the local MLflow registry (only when it has none)
+  6. Prompts             the starter prompt and the use case studio's prompt in the local MLflow registry
+                         (only when missing; the studio drafts once a person approved its prompt)
   7. Web UI              npm install when the lock file changed, npm run build
   8. Readiness check     every item above, plus the local models in Ollama (models are not pulled: ~21 GB)
 
@@ -38,6 +39,7 @@ WEB = ROOT / "apps" / "lighthouse_demo" / "web"
 STAMP = VENV / ".lighthouse-installed"          # pyproject.toml content the venv was installed from
 PROFILE = "local-postgres"
 DATABASE = "lighthouse"
+STUDIO_PROMPT = "studio_scorer_draft"          # the use case studio (US7)
 SERVICES = ("mlflow", "kong-db", "kong", "demo-pg", "keycloak")
 OLLAMA_MODELS = ("qwen3.5-4b-32k", "qwen3.5-9b-32k", "gemma4-e4b-32k")   # kong/kong.yaml upstreams
 # .env keys generated when empty. KONG_PG_PASSWORD is left alone on purpose: its compose default is
@@ -272,8 +274,8 @@ def ensure_signin(env: dict) -> None:
 
 
 def ensure_prompt(env: dict) -> None:
-    """The starter prompt only when the local registry has none: a developer's own versions are left alone."""
-    step("6. Starter prompt (local MLflow registry)")
+    """The shipped prompts only when the local registry has none: a developer's own versions are left alone."""
+    step("6. Prompts (local MLflow registry)")
     import logging
 
     import mlflow
@@ -283,13 +285,17 @@ def ensure_prompt(env: dict) -> None:
     logger = logging.getLogger("setup_local")
     profile = load_runtime_profile("local", logger)
     mlflow.set_tracking_uri(profile.tracking_uri)
-    versions = MLflowPromptRegistry(logger).versions(profile.prompt_name)
-    if versions:
-        say("ok", f"prompt {profile.prompt_name} has {len(versions)} version(s); left as it is")
-        return
-    out = run([str(venv_python()), "scripts/register_prompt.py", "--profile", "local"],
-              env={**env, "LIGHTHOUSE_PROFILE": "local"}).stdout.strip().splitlines()
-    say("fix", out[0] if out else f"prompt {profile.prompt_name} registered")
+    registry = MLflowPromptRegistry(logger)
+    studio = ["--name", STUDIO_PROMPT, "--template", f"prompts/{STUDIO_PROMPT}_v1.txt", "--use-case", STUDIO_PROMPT,
+              "--change-note", "First version: drafts one scorer from the developer's words"]
+    for name, options in ((profile.prompt_name, []), (STUDIO_PROMPT, studio)):
+        versions = registry.versions(name)
+        if versions:
+            say("ok", f"prompt {name} has {len(versions)} version(s); left as it is")
+            continue
+        out = run([str(venv_python()), "scripts/register_prompt.py", "--profile", "local", *options],
+                  env={**env, "LIGHTHOUSE_PROFILE": "local"}).stdout.strip().splitlines()
+        say("fix", out[0] if out else f"prompt {name} registered")
 
 
 def ensure_ui(skip: bool) -> None:
