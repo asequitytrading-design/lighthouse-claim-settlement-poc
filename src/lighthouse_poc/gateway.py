@@ -11,12 +11,13 @@ callable ``api_key`` so short-lived OAuth tokens refresh per request.
 """
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Mapping, Protocol
 
 from .config import AuthConfig, ModelRoute, Profile, require
@@ -554,6 +555,18 @@ def _current_trace_id() -> str | None:
         return getattr(span, "trace_id", None) if span else None
     except Exception:  # tracing is optional context for correlation only
         return None
+
+
+def capped(model: ChatModel, max_tokens: int) -> ChatModel:
+    """The same model, whose answers end after ``max_tokens``: a small model can repeat itself without end,
+    and the caller waits. A lower limit of the profile stays. Stand-ins without a route are returned as they are."""
+    route = getattr(model, "_route", None)
+    if not isinstance(route, ModelRoute):
+        return model
+    limited = copy.copy(model)
+    limit = min(max_tokens, route.params.get("max_tokens") or max_tokens)
+    limited._route = replace(route, params={**route.params, "max_tokens": limit})
+    return limited
 
 
 def build_chat_model(profile: Profile, alias: str | None, logger: logging.Logger) -> ChatModel:

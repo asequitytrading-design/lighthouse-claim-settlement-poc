@@ -228,8 +228,6 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     install_experiments(app, services, access)   # use cases = MLflow experiments (ADR-030, US2)
     from .scorers import install_scorers
     install_scorers(app, services, access)       # custom scorers and new use cases (ADR-030, US4)
-    from .studio import install_studio
-    install_studio(app, services, access)        # the studio drafts scorers for review (US7)
     from .configurations import install_configurations
     install_configurations(app, services, access)   # evaluation configurations (US5)
     from .access_admin import install_access_admin
@@ -680,6 +678,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     from .dataset_routes import install_datasets
     install_datasets(app, services, _registry_call, _user)   # versioned evaluation datasets (US6)
+    from .studio import install_studio
+    install_studio(app, services, access, _registry_call)    # drafts scorers and golden records for review (US7, US8)
 
     @app.get("/api/cli/context")
     def cli_context():

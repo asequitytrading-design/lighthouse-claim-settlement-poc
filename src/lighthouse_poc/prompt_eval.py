@@ -172,6 +172,16 @@ def build_runner(spec: EvalSpec, prompt: ResolvedPrompt, model, logger: logging.
                 raise OutputValidationError("Model output is not a JSON object")
             return answer
         return draft
+    if spec.runner == "dataset_drafter":
+        from .agents.use_case_studio.dataset_drafter import DatasetDrafter, RecordRequest
+        records_drafter = DatasetDrafter(model, logger)
+
+        def draft_records(inputs: dict) -> dict:
+            found = records_drafter.draft(prompt, RecordRequest.from_inputs(inputs))
+            if found.status == "invalid":
+                raise OutputValidationError(f"No usable record: {'; '.join(found.errors)}")
+            return {"status": found.status, "explanation": found.explanation, "records": list(found.records)}
+        return draft_records
 
     def run(inputs: dict) -> dict:
         completion = model.complete_messages(chat_messages(prompt, inputs))

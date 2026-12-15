@@ -17,12 +17,13 @@ from typing import Any
 import yaml
 
 from ...agent import extract_json_object
-from ...gateway import ChatModel
+from ...gateway import ChatModel, capped
 from ...prompt_eval import chat_messages
 from ...scorer_check import probe_pattern
 from ...scorer_format import FORMAT_V1, ScorerFile, ScorerFormatError, parse
 
 REPAIRS = 2
+MAX_TOKENS = 2_000                               # per answer; a draft has 300 to 600
 DRAFT, CANNOT = "draft", "cannot"
 KINDS = ("rubric", "judge")
 NOTHING = "none"                                 # how an empty input reads in the prompt
@@ -139,7 +140,7 @@ def _request_errors(scorer: ScorerFile, request: DraftRequest) -> list[str]:
 
 class ScorerDrafter:
     def __init__(self, model: ChatModel, logger: logging.Logger, repairs: int = REPAIRS):
-        self._model, self._logger, self._repairs = model, logger, repairs
+        self._model, self._logger, self._repairs = capped(model, MAX_TOKENS), logger, repairs
 
     def draft(self, prompt, request: DraftRequest) -> ScorerDraft:
         """``prompt``: the resolved studio prompt. A model that does not answer raises ModelInvocationError."""
@@ -151,8 +152,8 @@ class ScorerDrafter:
             try:
                 answer = extract_json_object(text)
                 errors = answer_errors(answer, request)
-            except ValueError:
-                answer, errors = {}, ["the answer must be one JSON object and nothing else"]
+            except ValueError as exc:
+                answer, errors = {}, [json_error(exc)]
             if not errors:
                 return self._done(answer, attempt)
             messages = messages + [{"role": "assistant", "content": text}, {"role": "user", "content": repair_message(errors)}]
@@ -167,6 +168,14 @@ class ScorerDrafter:
 
     def _log(self, status: str, attempts: int) -> None:
         self._logger.info("studio_scorer_drafted", extra={"status": status, "kpi_name": "studio_draft_attempts", "kpi_value": attempts})
+
+
+def json_error(exc: ValueError) -> str:
+    """Says where the JSON breaks: without the place, a model repeats the same slip."""
+    said = "the answer must be one JSON object and nothing else"
+    if not isinstance(exc, json.JSONDecodeError) or not exc.pos:
+        return said
+    return f"{said}; it is not valid JSON ({exc.msg}) right after: {exc.doc[max(0, exc.pos - 60):exc.pos]}"
 
 
 def repair_message(errors: list[str]) -> str:

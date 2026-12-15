@@ -218,6 +218,30 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
 - **Limit:** the prompt was improved on these 12 requests, so its score is not proof for other requests. US10
   compares models; add requests from real use to the golden set.
 
+### Built in US8 (2026-12-15)
+
+- **The drafter** (`agents/use_case_studio/dataset_drafter.py`): proposes 1 to 5 golden records of one scenario from a
+  sample: an upload, records edited in the review, a saved dataset, or an upload on top of one. The developer can add
+  a wish ("only dental claims").
+- **Scenarios:** typical, asks for a decision, instructions in the input (prompt injection), out of scope, ID numbers,
+  unclear input. One call per scenario, so one that fails does not lose the others.
+- **Checks per record:** the use case's inputs, the sample's kinds of value, only output fields the sample expects
+  exactly, at least one guideline, no near copy of a record that exists or was drafted. Good records are kept; the model
+  is asked at most twice to replace the others. What is still missing is named in the answer.
+- **Filled in by code:** the decision field ("Not determined"), case IDs (`STUDIO-001`, …) and fields that repeat them.
+- **Personal identifiers:** sample records that may hold one are not sent to the model. ID numbers in drafts always
+  start with 000, which is never issued; the upload review treats such numbers as invented too. Names and addresses
+  are not detected, so the reviewer looks for them.
+- **Review and pick:** drafts come back like a reviewed upload (errors, warnings, picked), plus the reason for each
+  record and a warning for an expected value the sample does not have. **Nothing is saved by the studio**; the normal
+  dataset save makes the next version. Saved records keep the tags `scenario` and `drafted_by: studio`.
+- **Its prompt** `studio_dataset_draft` follows the same rule as the scorer prompt: registered by
+  `scripts/setup_local.py`, used only once a person approved it. Its evaluation has 12 golden requests
+  (`runner: dataset_drafter`, gate `dataset_draft`).
+- **Answer limit:** both drafters cap the length of a model answer, because a small model can repeat itself without end.
+- **API for US9:** `POST /api/usecases/{name}/studio/records`; `GET …/studio` lists the scenarios.
+- **Limit:** the prompt was improved on these 12 requests, so its score is not proof for other samples.
+
 ## Permissions (into `config/access/roles.yaml`; exact names in US2 and US4)
 
 - `usecase.experiment.assign`: label and assign unmanaged experiments. Superadmin, and org admin of

@@ -96,7 +96,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `agents/tools/mcp_client.py` | A | Databricks managed MCP path helpers and auth | 8 | protocol code generic; paths chosen by the ToolProvider |
 | `agents/tools/databricks_tools.py` | **R** | tool result shapes of UC functions, Vector Search, Genie | 8, 9, 10 | tool definitions portable; backends replaced |
 | `agents/claims_copilot/tools.py` | A | Genie space lookup when the provider is Databricks | 8 | wiring goes through the ToolProvider |
-| `agents/use_case_studio/`, `api/studio.py` | P | – (one chat route through the gateway client; prompt from the registry port) | 1, 6 | US7 |
+| `agents/use_case_studio/`, `api/studio.py` | P | – (one chat route through the gateway client; prompt from the registry port; samples through the dataset store port) | 1, 6 | US7, US8 |
 | `agents/claims_copilot/agent.py`, `synthetic_claims.py` | A | tool wiring; synthetic data written to UC | 4, 8 | – |
 | `sessions/store.py`, `sessions/cache.py`, `sessions/factory.py` | P | – | 11 | – |
 | `sessions/postgres.py` | A | Lakebase OAuth token refresh | 11, 12 | plain Postgres path already works locally |

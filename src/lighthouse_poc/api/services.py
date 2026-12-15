@@ -11,10 +11,12 @@ for a single-user demo. A multi-user deployment passes a tracker per request ins
 """
 from __future__ import annotations
 
+import itertools
 import logging
 import re
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterator
@@ -28,6 +30,7 @@ from .settings import AppSettings
 APP_ROLES = {"app"}
 LISTED_STATUSES = {"approved", "candidate"}
 STUDIO_SCORER_PROMPT = "studio_scorer_draft"         # also its evaluation spec and use case
+STUDIO_DATASET_PROMPT = "studio_dataset_draft"
 PLAYGROUND_CASES = 200                    # saved records offered as test cases
 
 
@@ -660,12 +663,12 @@ class AppServices:
                 JudgeMirror(lambda: build_judge_binding(self.profile).model_uri, self.logger))
         return self._scorer_review
 
-    def studio_prompt(self):
-        """The published studio prompt; StudioNotPublished when no version was approved (ADR-010)."""
+    def studio_prompt(self, prompt_name: str = STUDIO_SCORER_PROMPT):
+        """The published version of a studio prompt; StudioNotPublished when no version was approved (ADR-010)."""
         from ..cli import qualify_prompt_name
         from ..exceptions import StudioNotPublished
         from .registry import PUBLISHED_ALIAS
-        name = qualify_prompt_name(self.profile.prompt_name, STUDIO_SCORER_PROMPT)
+        name = qualify_prompt_name(self.profile.prompt_name, prompt_name)
         if self.registry_service.champion(name) is None:
             raise StudioNotPublished(f"{name}@{PUBLISHED_ALIAS} is not set")
         return self.registry_service.published_template(name)[1]
@@ -674,7 +677,6 @@ class AppServices:
         """A ScorerDraft for one use case. Nothing is saved. Calls are charged to the organization and
         recorded under the studio's own use case."""
         from ..agents.use_case_studio.scorer_drafter import DraftRequest, ScorerDrafter, current_text
-        from ..usage import case_scope
         prompt = prompt or self.studio_prompt()
         shape = next((s for s in self.use_case_shapes() if s["name"] == use_case), {})
         built_in = [g.name for g in self.eval_configs.base(use_case)[0].hard_gates]
@@ -682,10 +684,44 @@ class AppServices:
         wanted = DraftRequest(request, kind, shape.get("label") or use_case.replace("_", " "),
                               tuple(shape.get("output_fields") or ()), tuple([*built_in, *existing]),
                               current_text(current) if current.strip() else "")
-        with self._lock, tracked_run(self.profile, self.logger, "studio", recorder=self._recorder(),
-                                     use_case_id=STUDIO_SCORER_PROMPT), \
-                case_scope(prompt_name=prompt.name, prompt_version=prompt.label):
+        with self._studio_call(STUDIO_SCORER_PROMPT, prompt):
             return ScorerDrafter(self._model(self.profile.default_app_model), self.logger).draft(prompt, wanted)
+
+    @contextmanager
+    def _studio_call(self, use_case_id: str, prompt):
+        from ..usage import case_scope
+        with self._lock, tracked_run(self.profile, self.logger, "studio", recorder=self._recorder(), use_case_id=use_case_id), \
+                case_scope(prompt_name=prompt.name, prompt_version=prompt.label):
+            yield
+
+    def draft_records(self, use_case: str, sample: list[dict], drafted: list[dict], scenario: str, count: int, wish: str,
+                      prompt=None) -> dict:
+        """Golden records for one scenario, reviewed like an upload (US8). ``sample``: the upload and the records
+        of the dataset they go into; ``drafted``: proposals not saved yet. Nothing is saved."""
+        from ..agents.use_case_studio.dataset_drafter import DatasetDrafter, SampleReader
+        from ..dataset_import import review
+        prompt = prompt or self.studio_prompt(STUDIO_DATASET_PROMPT)
+        shape = next(s for s in self.use_case_shapes() if s["name"] == use_case)
+        variables, fields = shape["input_variables"], shape["output_fields"]
+        fixed = {}                               # what the gates demand of every output
+        for gate in self.eval_configs.base(use_case)[0].hard_gates:
+            if gate.type == "non_decision" and gate.options.get("required"):
+                fixed[gate.options["field"]] = "Not determined"
+            elif gate.type == "field_equals":
+                fixed[gate.options["field"]] = gate.options["value"]
+        reader = SampleReader(sample, variables)
+        wanted = reader.request(scenario, count, shape.get("label") or use_case.replace("_", " "), fields, fixed, drafted, wish)
+        with self._studio_call(STUDIO_DATASET_PROMPT, prompt):
+            found = DatasetDrafter(self._model(self.profile.default_app_model), self.logger).draft(prompt, wanted, reader.others(drafted))
+        used = {str((r.get("tags") or {}).get("case_id")) for r in [*sample, *drafted]}
+        free = (i for i in (f"STUDIO-{n:03d}" for n in itertools.count(1)) if i not in used)
+        records = [reader.record(d, scenario, next(free)) for d in found.records]
+        checked = review(records, variables, fields, [*sample, *drafted])
+        for row, draft in zip(checked, found.records):
+            row["warnings"] += reader.unseen(draft)
+            row["reason"] = draft["reason"]
+        return {"status": found.status, "scenario": scenario, "explanation": found.explanation, "records": checked,
+                "asked": count, "errors": list(found.errors), "attempts": found.attempts}
 
     def use_cases(self) -> list[dict]:
         """Evaluation specs (config/evals/*.yaml) as use cases: how each is scored and its golden

@@ -34,7 +34,7 @@ permissions:
   dataset.record.edit: Add, change or remove dataset records (golden set)
   scorer.create: Create a scorer for a use case
   scorer.edit: Save a new version of a scorer
-  studio.use: Let the use case studio draft scorers
+  studio.use: Let the use case studio draft scorers and golden records
   agent.create: Register an agent
   agent.edit: Change an agent or register an agent version
   # run

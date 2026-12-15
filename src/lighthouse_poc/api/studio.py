@@ -1,28 +1,36 @@
-"""Use case studio (US7, ADR-030): scorer drafts a developer reviews; nothing is saved here.
+"""Use case studio (US7, US8, ADR-030): drafts a developer reviews; nothing is saved here.
 
     GET  /api/usecases/{name}/studio            the two starters, explained, and whether the studio can draft
     POST /api/usecases/{name}/studio/scorers    {request, kind, current?}: a draft from the developer's words
+    POST /api/usecases/{name}/studio/records    golden records for one scenario, from a sample
 
 A draft is saved with POST /api/usecases/{name}/scorers (``ai_drafted``), then checked and approved by a
 person like any scorer. When the model cannot write a valid one, the answer says so and offers the starter
 (for a new scorer) or leaves the current scorer as it is.
+
+Drafted records come back like a reviewed upload: errors, warnings and whether they are picked. The picked
+ones are saved with POST /api/datasets or /api/datasets/{name}/records. Records that fail the studio's checks
+after its repairs are missing from the answer, and ``errors`` says why.
 """
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Callable, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..access.model import DEFAULT_ORG_ID
 from ..access.runtime import AccessRuntime
+from ..agents.use_case_studio.dataset_drafter import MAX_COUNT, SCENARIOS
 from ..agents.use_case_studio.scorer_drafter import CANNOT, DRAFT, KINDS
 from ..agents.use_case_studio.starters import starter
 from ..exceptions import StudioNotPublished
 from ..scorer_format import parse
 from .auth import _notice
+from .dataset_routes import MAX_TEXT, dataset_of, read_upload
 from .errors import CATALOG
 from .org_scope import locate
+from .services import STUDIO_DATASET_PROMPT, STUDIO_SCORER_PROMPT
 
 
 class DraftBody(BaseModel):
@@ -31,7 +39,20 @@ class DraftBody(BaseModel):
     current: str = Field(default="", max_length=16_000)      # the scorer file to change
 
 
-def install_studio(app: FastAPI, services, runtime: AccessRuntime) -> None:
+class RecordsBody(BaseModel):
+    """``scenario`` names one of ``SCENARIOS``. The sample: ``text`` as uploaded (with the ``roles`` of a table),
+    or ``records`` as edited in the review, and/or the saved ``dataset`` the records go into."""
+    scenario: str = Field(max_length=40)
+    count: int = Field(default=2, ge=1, le=MAX_COUNT)
+    text: str | None = Field(default=None, max_length=MAX_TEXT)
+    records: list[dict] | None = Field(default=None, max_length=500)
+    roles: dict[str, str] | None = None
+    dataset: str | None = Field(default=None, max_length=300)
+    drafted: list[dict] = Field(default_factory=list, max_length=100)     # proposals not saved yet: no copies of them
+    request: str = Field(default="", max_length=2000)                     # what the records should be about
+
+
+def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callable[[Callable[[], Any]], Any]) -> None:
     app.add_exception_handler(StudioNotPublished, lambda request, exc: _notice(exc, services.logger))
 
     def shape_of(use_case: str) -> dict:
@@ -44,15 +65,19 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime) -> None:
         found = starter(kind, list(shape.get("output_fields") or []), shape.get("decision_field"))
         return {"kind": kind, "content": found.content, "explanation": found.explanation}
 
+    def ready(prompt_name: str) -> dict:
+        try:
+            return {"can_draft": True, "notice": None, "prompt_version": services.studio_prompt(prompt_name).label}
+        except StudioNotPublished as exc:
+            return {"can_draft": False, "notice": CATALOG.classify(exc).body()["detail"], "prompt_version": None}
+
     @app.get("/api/usecases/{name}/studio")
     def studio(name: str):
-        shape, notice, version = shape_of(name), None, None
-        try:
-            version = services.studio_prompt().label
-        except StudioNotPublished as exc:
-            notice = CATALOG.classify(exc).body()["detail"]
-        return {"starters": [starter_of(kind, shape) for kind in KINDS], "can_draft": notice is None, "notice": notice,
-                "prompt_version": version, "model": services.profile.default_app_model}
+        shape = shape_of(name)
+        return {"starters": [starter_of(kind, shape) for kind in KINDS], **ready(STUDIO_SCORER_PROMPT),
+                "records": {**ready(STUDIO_DATASET_PROMPT), "max_count": MAX_COUNT, "scenarios": [
+                    {"name": key, "label": label, "explanation": text} for key, (label, text) in SCENARIOS.items()]},
+                "model": services.profile.default_app_model}
 
     @app.post("/api/usecases/{name}/studio/scorers")
     def draft(name: str, body: DraftBody, request: Request):
@@ -70,3 +95,23 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime) -> None:
             return answer                                     # nothing to offer; a current scorer stays as it is
         fallback = starter_of(body.kind if body.kind in KINDS else "rubric", shape)
         return {**answer, "kind": fallback["kind"], "content": fallback["content"], "explanation": fallback["explanation"]}
+
+    @app.post("/api/usecases/{name}/studio/records")
+    def draft_records(name: str, body: RecordsBody, request: Request):
+        shape = shape_of(name)
+
+        def build() -> dict:
+            if body.scenario not in SCENARIOS:
+                raise ValueError(f"unknown scenario; choose one of {', '.join(SCENARIOS)}")
+            if not shape.get("input_variables"):
+                raise ValueError("the use case declares no inputs, so there is nothing to write records for")
+            sample = []
+            if body.records or (body.text or "").strip():
+                sample = read_upload(body.text, body.records or None, body.roles, shape)[0]
+            if body.dataset:
+                sample = [*dataset_of(services, name, body.dataset, request), *sample]
+            if not sample:
+                raise ValueError("upload a sample or choose a dataset: the studio learns from its records")
+            drafted = read_upload(None, body.drafted, None, shape)[0] if body.drafted else []
+            return services.draft_records(name, sample, drafted, body.scenario, body.count, body.request)
+        return call(build)

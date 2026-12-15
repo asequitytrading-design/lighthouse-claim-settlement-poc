@@ -138,6 +138,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     # the endpoint lets only its author or someone with usecase.edit archive it
     ("GET", "/api/usecases/{name}/studio"): _r("studio.use", "usecase"),
     ("POST", "/api/usecases/{name}/studio/scorers"): _r("studio.use", "usecase"),
+    ("POST", "/api/usecases/{name}/studio/records"): _r("studio.use", "usecase"),   # a dataset of the body: checked in the route
     ("GET", "/api/usecases/{name}/configurations"): _r("usecase.view", "usecase"),
     ("GET", "/api/usecases/{name}/configurations/options"): _r("eval.run", "usecase"),
     ("POST", "/api/usecases/{name}/configurations"): _r("eval.run", "usecase"),

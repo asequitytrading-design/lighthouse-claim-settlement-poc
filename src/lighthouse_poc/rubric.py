@@ -27,7 +27,7 @@ from .exceptions import ConfigurationError
 from .scorers import ERROR_KEY
 
 ADAPTERS = {"claim_settlement", "chat_prompt"}
-RUNNERS = {"scorer_drafter"}                     # agents an evaluation runs instead of one model call per record
+RUNNERS = {"scorer_drafter", "dataset_drafter"}                     # agents an evaluation runs instead of one model call per record
 JUDGE_KINDS = ("guidelines", "expectations_guidelines", "safety", "correctness")
 SPEC_DIR = PROJECT_ROOT / "config" / "evals"
 
@@ -158,7 +158,17 @@ def _scorer_draft(c, inputs, outputs, expectations) -> Score:
     return Score(0.0 if errors else 1.0, "; ".join(errors) or "The answer can be used")
 
 
+def _dataset_draft(c, inputs, outputs, expectations) -> Score:
+    """The studio's golden records can all be offered, or it refused with its reason (US8)."""
+    from .agents.use_case_studio.dataset_drafter import RecordRequest, draft_errors
+    if not _valid(outputs):
+        return Score(0.0, "No valid output")
+    errors = draft_errors(outputs, RecordRequest.from_inputs(inputs or {}))
+    return Score(0.0 if errors else 1.0, "; ".join(errors) or "The records can be used")
+
+
 CRITERIA: dict[str, Callable[..., Score]] = {
+    "dataset_draft": _dataset_draft,
     "scorer_draft": _scorer_draft,
     "non_decision": _non_decision,
     "json_object": _json_object,
