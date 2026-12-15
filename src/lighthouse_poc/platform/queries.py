@@ -248,6 +248,13 @@ class PlatformQueries:
     def scorers_of_use_case(self, use_case_id: str) -> str:
         return f"SELECT scorer_id FROM {self.mkt}.scorer WHERE use_case_id = {self.dialect.literal(use_case_id)}"
 
+    def approved_scorers_of_use_case(self, use_case_id: str) -> str:
+        """The newest approved version of each scorer."""
+        return (f"SELECT s.org_id, s.name, s.kind, MAX(v.version) AS version FROM {self.mkt}.scorer s "
+                f"JOIN {self.mkt}.scorer_version v ON v.scorer_id = s.scorer_id "
+                f"WHERE s.use_case_id = {self.dialect.literal(use_case_id)} AND v.status = 'approved' "
+                f"GROUP BY s.org_id, s.name, s.kind ORDER BY s.name")
+
     def update_scorer_version(self, scorer_id: str, version: int, status: str, changes: Mapping[str, Any]) -> str:
         lit = self.dialect.literal
         sets = ", ".join(f"{column} = {lit(value)}" for column, value in changes.items())

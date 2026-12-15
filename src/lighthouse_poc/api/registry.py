@@ -56,8 +56,10 @@ class PromptRegistryService:
                  approvals: Callable[[Callable[[], str]], ApprovalService] | None = None,
                  eval_runs: Callable[[str, str | None], list[dict]] | None = None,
                  recorder: Callable[..., dict] | None = None, ttl: float = 300.0,
-                 background: bool = True, eval_configs: Callable[[], Any] = lambda: None):
+                 background: bool = True, eval_configs: Callable[[], Any] = lambda: None,
+                 registered: Callable[[str], Any] = lambda name: None):
         self.profile, self.logger = profile, logger
+        self._registered = registered            # shows a new prompt in its use case's experiment (X-20)
         self._eval_configs = eval_configs        # for evidence from a run of a configuration (US5)
         if registry is None:
             from ..prompt_registry import MLflowPromptRegistry
@@ -291,6 +293,7 @@ class PromptRegistryService:
         tags.update(author_tags(author_principal))           # separation of duties (ADR-028, AC8)
         ref = self.registry.register(name, template, change_note.strip(), tags)
         self.invalidate()
+        self._registered(name)
         self.logger.info("prompt_registered_from_app", extra={
             "prompt_name": name, "prompt_version": ref.version, "base_version": base_version,
             "kpi_name": "prompt_versions_registered_from_app", "kpi_value": 1})

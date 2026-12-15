@@ -306,6 +306,14 @@ Optional, human decision: approve a prompt version (notebook `05_prompt_experime
 so the handoff uses the governed `@champion` template. Without approval the copilot says it wrote the
 handoff without the approved template. That is expected behaviour, not an error.
 
+**Show each use case in MLflow.** Adds the prompt, golden set and list of checks to the experiment where they are missing.
+It changes no prompt, approval or score and can be repeated. Needs *Can edit* on the experiment; a step the workspace
+does not offer says `skipped` and why:
+
+```powershell
+lighthouse --profile databricks-serving platform experiments sync
+```
+
 ### A11. Start, warm up, share (step 7)
 
 ```powershell

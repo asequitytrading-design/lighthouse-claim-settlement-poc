@@ -30,7 +30,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-17 | One formatting pull request (`ruff format`, Prettier) and its CI check | – (to be picked up) | open | – | 2026-12-15 | Reformats about 220 Python files: agree a moment when nobody has open work; leave applied Alembic revisions out |
 | X-18 | Bug: an agent description added to an evaluation spec blocks the approval of earlier runs (`spec_unchanged`) | Lead | done #85 | `fix/x18-spec-fingerprint` | 2026-12-15 | Caused by US11 and #73; no scoring rule changed |
 | X-19 | Bug: the client zip is refused by its own scan (made-up e-mail addresses and a path in the UI and tests); test it in CI | Lead | done #87 | `fix/x19-client-zip` | 2026-12-15 | Scan rules stay as strict |
-| X-20 | A use case's prompt, golden set, judges and checks all visible inside its MLflow experiment; one command fills in existing use cases | Lead | claimed | `feat/x20-experiment-view` | 2026-12-15 | Display only: prompt text, approvals and scoring do not change; no migration |
+| X-20 | A use case's prompt, golden set, judges and checks all visible inside its MLflow experiment; one command fills in existing use cases | Lead | in review #PR | `feat/x20-experiment-view` | 2026-12-15 | Display only: prompt text, approvals and scoring do not change; no migration; coupling map 1.13.0 |
 | X-4 | Models page: *Upgrade readiness* tab (model retirement / upgrade use case from the 11-24 mock), planned preview with sample data | Lead | done #27 | – | 2026-12-01 | UI only, no backend; banner "Planned · coming soon"; sample data |
 | X-5 | Agent Registry: data model (registry tables, Claims Copilot as the default entry), Agents page as the way into agents, chat per agent with its conversations in a sub-panel, Claims Copilot off the left panel, architecture ER update | Lead | done #29 | – | 2026-12-01 | ADR-026 and revision 0009 used; local Postgres at 0009; Databricks not migrated |
 | X-6 | Use cases and Datasets pages fail on local profiles (datasets need a Unity Catalog prompt name): list use cases without datasets, catalogued notice instead of raw text | Lead | done #31 | – | 2026-12-01 | Stopgap; real fix is B6 (own DatasetStore, SDE3) |
@@ -279,6 +279,17 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-15 (Lead: X-20 use cases visible in MLflow)
+
+- Open a use case's experiment in MLflow: **Prompts**, **Datasets** and **Judges** now hold what belongs to it, and the
+  description at the top lists every check. Prompts were linked to MLflow's default experiment before.
+- Kept up to date by registering a prompt, an evaluation, approving or retiring a scorer, and creating or changing a use
+  case. `lighthouse platform experiments sync` fills in existing ones; `scripts/setup_local.py` runs it.
+- Rule-based checks are only in the description: registered in MLflow, one of them stops it from listing any judge.
+- Databricks: judges are registered with their endpoint name (they were skipped with the shipped profiles), the Prompts
+  tab gets its schema, and a shared experiment lists all its use cases. From the documentation and MLflow's code;
+  **not run on a workspace yet**, it belongs in AC12.
 
 ### 2026-12-15 (Lead: X-19 client zip)
 
