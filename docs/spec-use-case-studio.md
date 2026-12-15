@@ -151,8 +151,33 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
   has no experiment yet, or MLflow refuses, the approval stands and the page says why.
 - **Create use case** in the app: name, label, input variables, output fields, decision field; makes the
   experiment too. Use cases of `config/evals` keep their gates in the spec file.
-- **Not yet:** evaluation runs do not use custom scorers before US5. The Formats page of the Developer guide
+- The Formats page of the Developer guide
   moves to US9; until then the editor starts from a commented example.
+
+### Built in US5 (2026-12-15)
+
+- **A configuration** (`eval_config.py`, `platform/eval_configs.py`) fixes one dataset version, the chosen
+  scorers with their versions, one prompt's versions, the models, the weights and the pass threshold. It is
+  never changed after saving; *Copy* starts another one. At most 12 runs (versions × models).
+- **Prompt versions** are numbers, `latest` or `@champion`; the last two mean "this test for whatever version
+  that is", and the run records the version it found.
+- **Only approved scorers are offered**, each in its newest approved version. A use case of `config/evals`
+  also offers the rubric criteria and judges of its spec.
+- **Always added:** the gates and the safety judge. A configuration cannot set the pass threshold below that
+  of the spec, or below 50% for a use case made in the app. The mock model is not offered.
+- **Verified before each run:** records and scorer files against their SHA-256, the gates against their
+  version, and that each scorer is still approved. If something changed the run stops and says what.
+- **Approval evidence:** a run counts while its configuration is not archived, its scorers are approved and
+  its gates are unchanged. The review page shows which scorers were chosen, because a run with few scorers is
+  weaker evidence; the reviewer decides.
+- **Score:** a judge counts with the weight in its file (built-in judges 1). Without rubric criteria only the
+  judges count; if then no judge answers, the case scores 0.
+- **`lighthouse eval --config <id>`** runs all of it; `--prompt` and `--model` pick one run. Options that would
+  change the selection are refused.
+- **Closed on the way:** with access enforced, evaluation jobs, run details and traces of another
+  organization's prompts could be opened by ID or seen in the jobs list. They are now "not found".
+- **Until US6:** local profiles have only the seed file as a dataset, so a use case made in the app cannot be
+  evaluated there yet.
 
 ## Permissions (into `config/access/roles.yaml`; exact names in US2 and US4)
 

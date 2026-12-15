@@ -34,7 +34,7 @@ export function ScorersPanel({ useCase }: { useCase: string }) {
       {!data && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading scorers…</div>}
       {data && <>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="text-xs text-muted flex-1 min-w-[16rem]">Your own scorers. Each is checked on its own examples and approved by a person. Evaluation runs do not include them yet.</div>
+          <div className="text-xs text-muted flex-1 min-w-[16rem]">Your own scorers. Each is checked on its own examples and approved by a person. An evaluation uses the ones chosen in its configuration.</div>
           {canOwn("scorer.create") && <>
             <button disabled={!starters.rubric} onClick={() => setView({ at: "edit", content: starters.rubric })} className={btn.secondary}><Plus size={14} /> Create rubric criterion</button>
             <button disabled={!starters.judge} onClick={() => setView({ at: "edit", content: starters.judge })} className={btn.secondary}><Plus size={14} /> Create LLM judge</button></>}

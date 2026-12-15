@@ -69,6 +69,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `platform/agent_registry.py` | P | – (registry rows through named queries; default entry in code) | 4 | Agent Registry (ADR-026); conversations carry `agent_id` in the session store (port 11) |
 | `platform/dataset_versions.py` | P (+O) | `SqlSnapshotStore` portable; `DeltaTimeTravel` Databricks-only, optional | 5 | snapshots written best effort (SKIPPED until 0008) |
 | `platform/scorer_store.py` | P (+A) | `VolumeScorerStore` (databricks-sdk Files API), `S3ScorerStore` (boto3), each one class | 16 | rows hold a key relative to the root, so files can move storage without changing a row |
+| `eval_config.py`, `platform/eval_configs.py` | P | – | 4, 5 | Alembic 0015; dataset versions from our own snapshots, never a vendor's table history |
 | `scorer_format.py`, `builtin_gates.py`, `scorer_check.py`, `platform/scorer_review.py` | P | MLflow judges through the gateway; registration in the experiment is best effort | 1, 4, 16 | Alembic 0014; no vendor call |
 | `platform/scorer_repository.py` | P | – (rows through named queries, files through port 16) | 4, 16 | Alembic 0013; SHA-256 checked on every read |
 | `platform/use_cases.py` | P | MLflow experiments through `ExperimentSource` | 4 | Alembic 0012 |

@@ -100,7 +100,8 @@ class EvalConfigs:
                     for s in self._scorers.list(org_id, use_case_id) if s.get("approved_version")]
         return {"prompts": prompts, "datasets": datasets, "scorers": scorers,
                 "always": [g.name for g in base.hard_gates] + list(BUILTIN_JUDGES),
-                "models": sorted(self._models), "judge_model": self._judge_model,
+                "models": sorted(k for k, m in self._models.items() if m.kind == "gateway"),   # canned answers are no evidence
+                "judge_model": self._judge_model,
                 "scoring": {"rubric_weight": base.scoring.rubric_weight, "judge_weight": base.scoring.judge_weight,
                             "pass_threshold": base.scoring.pass_threshold},
                 "min_threshold": self._min_threshold(base), "max_runs": MAX_RUNS}

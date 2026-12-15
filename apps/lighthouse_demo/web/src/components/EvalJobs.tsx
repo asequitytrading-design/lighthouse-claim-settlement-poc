@@ -232,7 +232,7 @@ export function JobCard({ job, compact = false }: { job: EvalJob; compact?: bool
       <div className="flex items-center gap-2 flex-wrap">
         {icon}
         <span className="text-sm font-medium">{short(job.prompt_name)} v{job.version}</span>
-        <span className="text-xs text-muted">{job.model} · {job.judges ? "full evidence" : "quick check"}{job.limit ? ` · ${job.limit} cases` : ""} · {job.dataset ? job.dataset.split(".").pop() : "golden set"}</span>
+        <span className="text-xs text-muted">{job.config_name ? `${job.config_name} · ` : ""}{job.model} · {job.judges ? "full evidence" : "quick check"}{job.limit ? ` · ${job.limit} cases` : ""} · {job.dataset ? job.dataset.split(".").pop() : "golden set"}</span>
         <div className="flex-1" />
         {job.verdict && <Badge tone={verdictTone(job.verdict)}>{job.verdict}{job.combined_score != null ? ` · ${fmt.pct(job.combined_score)}` : ""}</Badge>}
         {(job.status === "failed" || job.status === "cancelled") && <Badge tone={job.status === "failed" ? "bad" : "muted"}>{job.status}</Badge>}
