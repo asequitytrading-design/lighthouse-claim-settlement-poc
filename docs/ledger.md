@@ -38,6 +38,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-12 | Workspace identifiers out of git: catalog, SQL warehouse ID and Lakebase project committed by #38 become placeholders; real values in git-ignored `config/environments/<env>.local.yaml`; `lh_env.py clean`; release zip renders them in-zip | Lead | done #55 | – | 2026-12-14 | Asked by the Lead; values stay in git history (no rewrite) |
 | X-13 | Fixed top header: Lighthouse logo and caption top left, signed-in person (account menu) top right, off the left panel; Access & roles: roles as tables (roles, and what each role can do) | Lead | done #59 | – | 2026-12-14 | Asked by the Lead after the AC13 local check; UI only (roles API also returns each role's permissions) |
 | X-14 | Left panel: Admin shown only to people with an admin permission; Admin opens as an overlay menu (no expand/collapse); Doctor and Environments hidden from the panel; Developer guide moved to Operate below Observability | Lead | done #61 | – | 2026-12-14 | Asked by the Lead after X-13; UI only |
+| X-15 | One-command local setup after a pull (`scripts/setup_local.py`: `.env` with generated local secrets, compose stack up, Kong seeded, `lighthouse` database created, platform migrations to head, model catalog synced, sign-in organizations and group mappings written, UI rebuilt, then a readiness check); demo-pg creates the `lighthouse` database on first start; Postgres "table does not exist" shown as "Part of the platform is not set up yet" (was "Conversation storage is not available"); app logs a schema-behind-head warning at start; onboarding doc to revision 0011 | Lead | done #64 | – | 2026-12-15 | Asked by the Lead: developers who pulled `dev` could not sign in (their schema was behind head, 0009). No revision, ADR or coupling-map number needed |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -55,11 +56,11 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
-## Resume here (last updated 2026-12-14)
+## Resume here (last updated 2026-12-15)
 
-**Access control (R4 → AC0-AC13):** AC1-AC11 and AC13 (developers approve, self-approval per organization) on `dev`, local only; local `lighthouse` database at 0011. Next: AC12, one
+**Access control (R4 → AC0-AC13):** AC1-AC11 and AC13 (developers approve, self-approval per organization) on `dev` and on `main` (#62, `a409b83`, 2026-12-15), local only; local `lighthouse` database at 0011. Next: AC12, one
 test of the whole package as a Databricks App, only with the Lead's OK. Start locally with
-`LIGHTHOUSE_ACCESS_MODE=enforce` (profile `local-postgres`, or `local-oidc` + Keycloak).
+`LIGHTHOUSE_ACCESS_MODE=enforce` (profile `local-postgres`, or `local-oidc` + Keycloak). After every pull: `python3 scripts/setup_local.py` (X-15).
 
 **Workspace v2 — Track A done and on `main` 2026-12-01** (A1 #18, A2 in A1, A3 #19, A4 #20, A5 #21, A6 #22;
 `dev` → `main` #23, merge `ccc810d`; deploy job skipped, `DEPLOY_ON_MAIN` unset). **Track C (C1 + C2) merged into `dev`
@@ -258,6 +259,42 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-15 (Lead: X-15 one-command local setup)
+
+- `python3 scripts/setup_local.py`: the one command after every pull (and on a new laptop). It installs
+  `.venv` when `pyproject.toml` changed (uv when present), writes `.env` with generated local secrets (never
+  replaces a value, never prints one; `KONG_PG_PASSWORD` left to its compose default), starts the compose
+  stack and seeds Kong, creates the `lighthouse` database, migrates to head, syncs the model catalog, writes
+  the sign-in organizations and group mappings (the app's own `ensure_directory`), registers the starter
+  prompt only when none exists and builds the UI; then a readiness check (`--check` runs only that).
+  `demo-pg` creates the `lighthouse` database on a new volume (`docker/demo-pg/`); `run_local.sh` rebuilds a
+  stale UI. Postgres "relation/column does not exist" now shows *Part of the platform is not set up yet*
+  (was *Conversation storage is not available*); the app logs `platform_schema_behind` at start on local
+  Postgres. The log formatter keeps `reason` (it was dropped, also for `platform_records_skipped`).
+  Sign-in data stays out of the migrations on purpose: revision 0010 creates the AgenticPlatform
+  organization everywhere; the personas' organizations and group mappings are local-only and must never
+  reach a client or Databricks database. Script, `docker/` and its test stay out of the client zip.
+- Tested: `pytest` (877 passed), `tests/test_postgres_platform.py` (14), hand-over tests (42); a developer's
+  case on a scratch prefix: schemas at 0009 → app start logs `platform_schema_behind`, sign-in shows the
+  corrected notice → setup command → 0011, every persona signs in under enforce with its role; full setup on
+  the Lead's laptop: `Ready` in 19 s; a new `demo-pg` volume creates `lighthouse` (throwaway container).
+  Not tested: a brand-new laptop end to end (no second machine), Windows/PowerShell, Databricks (not touched).
+
+### 2026-12-15 (X-15 claimed, Lead)
+
+- Developers who pulled the access-control work could not sign in. Reproduced locally on a scratch
+  prefix: with the platform schema at 0009 (where the onboarding doc stopped), dev sign-in fails because
+  the access tables of revision 0010 are missing, and the notice wrongly says conversation storage
+  (Lakebase) is unavailable. After `platform db upgrade` to 0011 the same sign-in works for every persona.
+  X-15 adds one setup command and fixes the misleading notice.
+
+### 2026-12-15 (Lead: release `dev` → `main`)
+
+- #62 merged into `main` with a merge commit (`a409b83`), using the admin override (the Lead's explicit OK
+  for #62). It brings AC0-AC11 and AC13 (access control), the Agent Registry (revision 0009), X-10-X-14 and
+  the workspace-config changes. Before deploying `main` anywhere, apply revisions 0009-0011 to the target
+  first. Deploy on push to `main` stays off; nothing was run on Databricks (AC12 still waits for the Lead's OK).
 
 ### 2026-12-14 (Lead: X-14 admin menu and panel clean-up)
 
