@@ -2,17 +2,18 @@
 // (one rubric criterion or one LLM judge). Save makes the next draft version; the check runs the scorer on
 // the examples in its file; a person approves. Also the dialog that creates a use case.
 import { useEffect, useState } from "react";
-import { ArrowLeft, Check, FlaskConical, Loader2, Pencil, Plus, X } from "lucide-react";
+import { ArrowLeft, Check, FlaskConical, Loader2, Pencil, Plus, Sparkles, X } from "lucide-react";
 import { api, Experiment, fmt, noticeOf, ScorerCheckResult, ScorerListing, ScorerVersion } from "../api";
 import { useAccess } from "./Access";
 import { Card } from "./Page";
+import { ScorerStudio } from "./ScorerStudio";
 import { Badge, btn, CodeBlock, Empty, ErrorNotice, Modal, usePagination } from "./ui";
 
 const KIND: Record<string, string> = { rubric: "rubric criterion", judge: "LLM judge" };
 const tone = (status: string) => (status === "approved" ? "ok" : status === "rejected" ? "bad" : status === "retired" ? "muted" : "warn");
 const field = "mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm";
 const Busy = () => <Loader2 size={14} className="animate-spin" />;
-type View = { at: "list" } | { at: "scorer"; name: string } | { at: "edit"; content: string; name?: string };
+type View = { at: "list" } | { at: "scorer"; name: string } | { at: "edit"; content: string; name?: string } | { at: "studio"; content?: string; name?: string };
 
 export function ScorersPanel({ useCase }: { useCase: string }) {
   const { canOwn } = useAccess();
@@ -26,8 +27,12 @@ export function ScorersPanel({ useCase }: { useCase: string }) {
   if (view.at === "edit") return <ScorerEditor useCase={useCase} initial={view.content} name={view.name}
     onCancel={() => setView(view.name ? { at: "scorer", name: view.name } : { at: "list" })}
     onSaved={(name) => { load(); setView({ at: "scorer", name }); }} />;
+  if (view.at === "studio") return <ScorerStudio useCase={useCase} initial={view.content} name={view.name}
+    onCancel={() => setView(view.name ? { at: "scorer", name: view.name } : { at: "list" })}
+    onSaved={(name) => { load(); setView({ at: "scorer", name }); }} />;
   if (view.at === "scorer") return <ScorerDetail useCase={useCase} name={view.name} canEdit={!!data?.custom.find((c) => c.name === view.name)?.can_edit}
-    onBack={() => { load(); setView({ at: "list" }); }} onEdit={(content) => setView({ at: "edit", content, name: view.name })} />;
+    onBack={() => { load(); setView({ at: "list" }); }} onEdit={(content) => setView({ at: "edit", content, name: view.name })}
+    onStudio={canOwn("studio.use") ? (content) => setView({ at: "studio", content, name: view.name }) : undefined} />;
   return (
     <div className="space-y-4">
       <ErrorNotice error={error} />
@@ -36,6 +41,7 @@ export function ScorersPanel({ useCase }: { useCase: string }) {
         <div className="flex flex-wrap items-center gap-2">
           <div className="text-xs text-muted flex-1 min-w-[16rem]">Your own scorers. Each is checked on its own examples and approved by a person. An evaluation uses the ones chosen in its configuration.</div>
           {canOwn("scorer.create") && <>
+            {canOwn("studio.use") && <button onClick={() => setView({ at: "studio" })} className={btn.primary}><Sparkles size={14} /> Draft with the studio</button>}
             <button disabled={!starters.rubric} onClick={() => setView({ at: "edit", content: starters.rubric })} className={btn.secondary}><Plus size={14} /> Create rubric criterion</button>
             <button disabled={!starters.judge} onClick={() => setView({ at: "edit", content: starters.judge })} className={btn.secondary}><Plus size={14} /> Create LLM judge</button></>}
         </div>
@@ -50,7 +56,7 @@ export function ScorersPanel({ useCase }: { useCase: string }) {
                   <td className="px-3 py-2">{s.approved_version ? `v${s.approved_version}` : <span className="text-xs text-muted">none</span>}</td>
                   <td className="px-3 py-2 text-xs text-accent whitespace-nowrap">View →</td>
                 </tr>))}
-              {data.custom.length === 0 && <tr><td colSpan={5}><Empty>No custom scorers yet.{canOwn("scorer.create") ? " The create buttons start from a simple example." : ""}</Empty></td></tr>}
+              {data.custom.length === 0 && <tr><td colSpan={5}><Empty>No custom scorers yet.{canOwn("scorer.create") ? " Say what to check in the studio, or start from a simple example." : ""}</Empty></td></tr>}
             </tbody>
           </table>
           {page.control}
@@ -101,7 +107,9 @@ function ScorerEditor({ useCase, initial, name, onCancel, onSaved }: { useCase: 
   );
 }
 
-function ScorerDetail({ useCase, name, canEdit, onBack, onEdit }: { useCase: string; name: string; canEdit: boolean; onBack: () => void; onEdit: (content: string) => void }) {
+function ScorerDetail({ useCase, name, canEdit, onBack, onEdit, onStudio }: {
+  useCase: string; name: string; canEdit: boolean; onBack: () => void; onEdit: (content: string) => void; onStudio?: (content: string) => void;
+}) {
   const { can } = useAccess();
   const [versions, setVersions] = useState<ScorerVersion[] | null>(null);
   const [number, setNumber] = useState<number | null>(null);
@@ -142,6 +150,7 @@ function ScorerDetail({ useCase, name, canEdit, onBack, onEdit }: { useCase: str
         {v && <Badge tone={tone(v.status)}>{v.status}</Badge>}
         {v?.ai_drafted && v.status === "draft" && <Badge tone="accent">AI-drafted</Badge>}
         <div className="flex-1" />
+        {canEdit && content && onStudio && <button onClick={() => onStudio(content)} className={btn.secondary}><Sparkles size={14} /> Change with the studio</button>}
         {canEdit && content && <button onClick={() => onEdit(content)} className={btn.secondary}><Pencil size={14} /> Edit as new version</button>}
       </div>
       {!versions && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading…</div>}

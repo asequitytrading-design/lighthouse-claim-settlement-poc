@@ -2,23 +2,28 @@
 // sample (api/datasets/preview) and stores nothing; only the picked records are saved, as version 1 of a new
 // dataset or as the next version of an existing one.
 import { useState } from "react";
-import { ArrowLeft, Loader2, Pencil, Upload } from "lucide-react";
-import { api, DatasetInfo, DatasetRecord, SampleReview, UseCaseShape } from "../api";
+import { ArrowLeft, Loader2, Pencil, Trash2, Upload } from "lucide-react";
+import { api, DatasetInfo, DatasetRecord, ReviewedRecord, SampleReview, UseCaseShape } from "../api";
+import { useAccess } from "./Access";
+import { RecordStudio } from "./RecordStudio";
 import { Badge, btn, Empty, ErrorNotice, Modal, usePagination } from "./ui";
 
 const field = "w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm";
 const shown = (v: any) => (typeof v === "string" ? v : JSON.stringify(v));
 
-export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, records, defaultName, existing, onClose, onDone }: {
+export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, records, defaultName, existing, studio = false, onClose, onDone }: {
   useCases: UseCaseShape[]; useCase?: string; dataset?: DatasetInfo; baseVersion?: string | null; records?: DatasetRecord[]; defaultName?: string;
-  existing: DatasetInfo[]; onClose: () => void; onDone: (name: string) => void;
+  existing: DatasetInfo[]; studio?: boolean; onClose: () => void; onDone: (name: string) => void;
 }) {
   const [useCase, setUseCase] = useState(fixed ?? useCases[0]?.name ?? "");
   const shape = useCases.find((u) => u.name === useCase);
   const taken = (n: string) => existing.some((d) => d.name.split(".").pop() === `${useCase}_${n}`);
   const suggested = () => defaultName ?? (shape && !shape.seed && !taken("golden") ? "golden" : "");
   const [text, setText] = useState(records ? records.map((r) => JSON.stringify(r)).join("\n") : "");
-  const [review, setReview] = useState<SampleReview | null>(null);
+  const [review, setReview] = useState<SampleReview | null>(studio ? { columns: [], roles: null, records: [] } : null);   // studio: proposals for a saved dataset, no upload
+  const { canOwn } = useAccess();
+  const [drafting, setDrafting] = useState(false);
+  const [reasons, setReasons] = useState<Record<string, string>>({});     // case ID of a proposal -> what it tests
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [edited, setEdited] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
@@ -43,14 +48,29 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
     setReview({ ...found, columns: review!.columns, roles: review!.roles }); setEdited(true);
     setPicked(new Set(found.records.flatMap((r, i) => ((i === index ? r.picked : picked.has(i) && !r.errors.length) ? [i] : []))));
   });
+  const isDraft = (r: DatasetRecord) => r.tags?.drafted_by === "studio";
+  // proposals go on top and are never picked for the developer; columns stay fixed from here, reading the file again would drop them
+  const propose = (found: ReviewedRecord[]) => {
+    setReview((r) => ({ ...r!, records: [...found, ...r!.records] })); setEdited(true);
+    setPicked((p) => new Set([...p].map((i) => i + found.length)));
+    setReasons((r) => ({ ...r, ...Object.fromEntries(found.map((f) => [f.record.tags.case_id, f.reason ?? ""])) }));
+  };
+  const remove = (index: number) => {
+    setReview((r) => ({ ...r!, records: r!.records.filter((_, i) => i !== index) }));
+    setPicked((p) => new Set([...p].filter((i) => i !== index).map((i) => (i > index ? i - 1 : i))));
+  };
   const save = () => run(async () => {
     const chosen = review!.records.filter((_, i) => picked.has(i)).map((r) => r.record);
-    const why = note.trim() || `${chosen.length} of ${review!.records.length} uploaded records picked`;
+    const why = note.trim() || defaultNote(chosen);
     const saved = dataset ? await api.addRecords(dataset.name, chosen, why, baseVersion ?? undefined)
       : await api.createDataset({ use_case: useCase, name, records: chosen, note: why });
     onDone(saved.name);
   });
 
+  const defaultNote = (chosen: DatasetRecord[]) => {
+    const proposed = chosen.filter(isDraft).length, uploaded = review!.records.filter((r) => !isDraft(r.record)).length;
+    return [uploaded ? `${chosen.length - proposed} of ${uploaded} uploaded records picked` : "", proposed ? `${proposed} records drafted with the studio` : ""].filter(Boolean).join(", ");
+  };
   const rows = (review?.records ?? []).map((r, i) => ({ ...r, i })).filter((r) => !onlyIssues || r.errors.length || r.warnings.length);
   const page = usePagination(rows, [onlyIssues, review?.records.length]);
   const open = (review?.records ?? []).flatMap((r, i) => (r.errors.length ? [] : [i]));
@@ -58,7 +78,7 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
   const columns = (vars.length ? vars : Array.from(new Set((review?.records ?? []).flatMap((r) => Object.keys(r.record.inputs))))).slice(0, 3);
   const nameProblem = dataset ? null : !name ? "Give the dataset a name" : !/^[a-z0-9][a-z0-9_]{0,40}$/.test(name) ? "Dataset name: lowercase letters, digits and _"
     : taken(name) ? `${useCase} already has a dataset named ${name}` : null;
-  const title = dataset ? `Upload more records to ${dataset.short_name}` : "Upload sample";
+  const title = studio ? `Draft records for ${dataset!.short_name}` : dataset ? `Upload more records to ${dataset.short_name}` : "Upload sample";
 
   if (editing !== null && review) return <RecordEditor record={review.records[editing].record} variables={vars} outputFields={shape?.output_fields ?? []}
                                                        onClose={() => setEditing(null)} onSave={(r) => { replace(editing, r); setEditing(null); }} />;
@@ -89,22 +109,22 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
     </Modal>
   );
   return (
-    <Modal wide title={title} subtitle={`Step 2 of 2: review the records and pick the ones to keep for ${useCase}. Nothing is saved yet.`} onClose={onClose}
+    <Modal wide title={title} subtitle={`${studio ? "Review the proposals" : "Step 2 of 2: review the records"} and pick the ones to keep for ${useCase}. Nothing is saved yet.`} onClose={onClose}
            footer={<>
              {error ? <ErrorNotice error={error} className="mr-auto" compact /> : <span className="text-sm text-muted mr-auto">{!picked.size ? "Pick at least one record" : nameProblem}</span>}
-             <button onClick={() => { setReview(null); setEdited(false); setError(null); }} className={btn.secondary}><ArrowLeft size={14} /> Change sample</button>
-             <button onClick={save} disabled={busy || !picked.size || !!nameProblem} className={btn.primary}>{busy && <Loader2 size={14} className="animate-spin" />}
+             {!studio && <button onClick={() => { setReview(null); setEdited(false); setError(null); setReasons({}); }} disabled={drafting} className={btn.secondary}><ArrowLeft size={14} /> Change sample</button>}
+             <button onClick={save} disabled={busy || drafting || !picked.size || !!nameProblem} className={btn.primary}>{busy && <Loader2 size={14} className="animate-spin" />}
                {dataset ? ` Add ${picked.size} records` : ` Save ${picked.size} records as version 1`}</button></>}>
       <div className="space-y-4 text-sm">
         <div className="grid md:grid-cols-2 gap-3">
           {!dataset && <label className="block"><div className="text-xs text-muted mb-1">Dataset name</div>
             <input value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="march_review" className={`${field} font-mono`} /></label>}
           <label className="block"><div className="text-xs text-muted mb-1">Note for this version (optional)</div>
-            <input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder={`${picked.size} of ${review.records.length} uploaded records picked`} className={field} /></label>
+            <input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder={defaultNote(review.records.filter((_, i) => picked.has(i)).map((r) => r.record)) || "What changes and why"} className={field} /></label>
         </div>
         {review.roles && (
           <div className="rounded-lg border border-line p-3">
-            <div className="text-xs text-muted mb-2">What each column is{edited ? " (fixed, because you edited records)" : ""}</div>
+            <div className="text-xs text-muted mb-2">What each column is{edited ? " (fixed, because the records were changed)" : ""}</div>
             <div className="grid sm:grid-cols-2 gap-x-6 gap-y-2">{review.columns.map((c) => (
               <label key={c} className="flex items-center gap-2 min-w-0"><span className="font-mono text-xs truncate flex-1" title={c}>{c}</span>
                 <select value={review.roles![c]} disabled={busy || edited} onChange={(e) => read({ ...review.roles!, [c]: e.target.value })} className={`${field} !w-64`}>
@@ -114,6 +134,8 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
                   <option value="guidelines">guidelines for judges</option><option value="expected_facts">expected facts</option><option value="case_id">case ID</option>
                 </select></label>))}</div>
           </div>)}
+        {canOwn("studio.use") && <RecordStudio useCase={useCase} dataset={dataset?.name} disabled={busy} onBusy={setDrafting} onDrafted={propose}
+          sample={review.records.filter((r) => !r.errors.length && !isDraft(r.record)).map((r) => r.record)} drafted={review.records.filter((r) => isDraft(r.record)).map((r) => r.record)} />}
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <span><b>{picked.size}</b> of {review.records.length} picked</span>
           <button onClick={() => setPicked(new Set(open))} className="text-accent hover:underline">Pick all without errors ({open.length})</button>
@@ -129,14 +151,14 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
               <tr key={r.i} className="border-t border-line align-top">
                 <td className="pl-3 pt-2.5"><input type="checkbox" aria-label={`Pick ${r.record.tags.case_id}`} checked={picked.has(r.i)} disabled={!!r.errors.length}
                        onChange={() => setPicked((p) => { const next = new Set(p); if (!next.delete(r.i)) next.add(r.i); return next; })} /></td>
-                <td className="px-3 py-2 font-medium whitespace-nowrap">{r.record.tags.case_id}</td>
+                <td className="px-3 py-2 font-medium whitespace-nowrap">{r.record.tags.case_id}{isDraft(r.record) && <div className="mt-1"><Badge tone="accent">AI-drafted</Badge></div>}</td>
                 {columns.map((c) => <td key={c} className="px-3 py-2 max-w-xs"><div className="line-clamp-3 text-xs">{shown(r.record.inputs[c]) ?? "–"}</div></td>)}
                 <td className="px-3 py-2 max-w-xs"><div className="line-clamp-3 text-xs">{Object.entries(r.record.expectations.expected_fields ?? {}).map(([k, v]) => `${k}: ${shown(v)}`).join(", ")}</div>
-                  {Object.keys(r.record.expectations).filter((k) => k !== "expected_fields").map((k) => <Badge key={k}>{k}</Badge>)}</td>
-                <td className="px-3 py-2 text-xs max-w-xs">{r.errors.map((e) => <div key={e} className="text-bad">{e}</div>)}{r.warnings.map((w) => <div key={w} className="text-warn">{w}</div>)}</td>
-                <td className="px-2 py-2"><button title="Edit" disabled={busy} onClick={() => setEditing(r.i)} className="p-1.5 text-muted hover:text-ink"><Pencil size={14} /></button></td>
+                  {Object.keys(r.record.expectations).filter((k) => k !== "expected_fields").map((k) => isDraft(r.record) && k === "guidelines" ? <ul key={k} className="list-disc ml-4 text-xs text-muted">{(r.record.expectations[k] ?? []).map((g: string) => <li key={g}>{g}</li>)}</ul> : <Badge key={k}>{k}</Badge>)}</td>
+                <td className="px-3 py-2 text-xs max-w-xs">{reasons[r.record.tags.case_id] && <div className="text-muted">{reasons[r.record.tags.case_id]}</div>}{r.errors.map((e) => <div key={e} className="text-bad">{e}</div>)}{r.warnings.map((w) => <div key={w} className="text-warn">{w}</div>)}</td>
+                <td className="px-2 py-2 whitespace-nowrap">{isDraft(r.record) && <button title="Remove" aria-label={`Remove ${r.record.tags.case_id}`} disabled={busy || drafting} onClick={() => remove(r.i)} className="p-1.5 text-muted hover:text-bad"><Trash2 size={14} /></button>}<button title="Edit" disabled={busy || drafting} onClick={() => setEditing(r.i)} className="p-1.5 text-muted hover:text-ink"><Pencil size={14} /></button></td>
               </tr>))}
-              {!rows.length && <tr><td colSpan={columns.length + 5}><Empty>No records with a remark.</Empty></td></tr>}</tbody>
+              {!rows.length && <tr><td colSpan={columns.length + 5}><Empty>{onlyIssues ? "No records with a remark." : "No records yet. Choose what the studio should propose."}</Empty></td></tr>}</tbody>
           </table>
           {page.control}
         </div>

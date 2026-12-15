@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Literal
 
+import yaml
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -67,6 +68,13 @@ def _version(v: ScorerVersion) -> dict:
     return {k: value for k, value in asdict(v).items() if k not in ("storage_key", "scorer_id")}
 
 
+def as_parts(content: str) -> dict:
+    """A valid file as fields the studio page edits one by one, and written out again (it sends them as JSON)."""
+    fields = yaml.safe_load(content)
+    written = content if not content.lstrip().startswith("{") else yaml.safe_dump(fields, sort_keys=False, allow_unicode=True, width=100)
+    return {"fields": fields, "content": written}
+
+
 def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
     # expected answers; a storage or model failure goes to the general handler (details for administrators)
     for expected in (ScorerNotFound, ScorerCheckNeeded, ScorerAlreadyDecided, UseCaseNotFound, UseCaseNameTaken):
@@ -113,7 +121,8 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
             found = review().validate(body.content)
         except ScorerFormatError as exc:
             return {"valid": False, "errors": exc.errors}
-        return {"valid": True, "errors": [], "name": found.name, "kind": found.kind, "examples": len(found.examples)}
+        return {"valid": True, "errors": [], "name": found.name, "kind": found.kind, "examples": len(found.examples),
+                **as_parts(body.content)}
 
     @app.get("/api/usecases/{name}/scorers")
     def scorers(name: str, request: Request):
