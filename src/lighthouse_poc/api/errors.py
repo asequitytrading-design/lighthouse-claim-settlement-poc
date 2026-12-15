@@ -114,6 +114,16 @@ RULES: tuple[ErrorRule, ...] = (
         f"Please ask another administrator of the organization or the platform team to make the change.",
         types=("BindingChangeRefused",)),
     ErrorRule(
+        "experiment_not_found", 404, "Experiment not found",
+        "No experiment with this ID is visible to you, so nothing was changed.",
+        "Please reload the list and choose the experiment again.",
+        types=("ExperimentNotFound",)),
+    ErrorRule(
+        "experiment_not_assignable", 409, "This experiment cannot be changed here",
+        "It belongs to the platform itself or to a use case defined in the evaluation specs. Nothing was changed.",
+        "Please choose an experiment marked as made outside the platform.",
+        types=("ExperimentNotAssignable",)),
+    ErrorRule(
         "org_not_found", 404, "Organization not found",
         "No organization with this name exists, so nothing was changed.",
         "Please check the name, or choose an organization from the list.",

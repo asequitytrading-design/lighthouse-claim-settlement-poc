@@ -88,11 +88,12 @@ Optional, leave as shipped: 20 `secrets.scope`, 21 `secrets.key`, 23 `gateway.ba
 | `databricks.yaml:5` | `environment: databricks` | | enables `workspace.yaml` overrides |
 | `databricks.yaml:9` | `registry_uri` | `databricks-uc` | prompts in Unity Catalog |
 | `databricks.yaml:10` | `mlflow.experiment` | `${LIGHTHOUSE_EXPERIMENT:-/Shared/...}` | set by the app env (C, line 31) and `workspace.yaml` line 18 |
-| `databricks.yaml:15-16` | trace storage catalog and schema | `${LIGHTHOUSE_CATALOG}`, `${LIGHTHOUSE_SCHEMA}` | traces in Unity Catalog |
-| `databricks.yaml:21` | `registry.prompt_name` | `<catalog>.<schema>.claim_settlement_review` | the prompt the app and notebooks share |
-| `databricks.yaml:61-62` | `defaults.app_model`, `judge_model` | `claims-medium`, `claims-judge` | |
-| `databricks.yaml:72-74` | `platform.catalog`, `schema_prefix`, `warehouse_id` | env-driven | all platform tables; empty warehouse = first available |
-| `databricks.yaml:82-85` | `dialect: databricks`, `identity: databricks_apps` | | keep |
+| `databricks.yaml:13` | `mlflow.experiment_per_use_case` | `${LIGHTHOUSE_EXPERIMENT_PER_USE_CASE:-false}` | keep `false` (one shared experiment) until each `<experiment>-<use case>` grants CAN_EDIT to the app's service principal (ADR-030, US2) |
+| `databricks.yaml:18-19` | trace storage catalog and schema | `${LIGHTHOUSE_CATALOG}`, `${LIGHTHOUSE_SCHEMA}` | traces in Unity Catalog |
+| `databricks.yaml:24` | `registry.prompt_name` | `<catalog>.<schema>.claim_settlement_review` | the prompt the app and notebooks share |
+| `databricks.yaml:64-65` | `defaults.app_model`, `judge_model` | `claims-medium`, `claims-judge` | |
+| `databricks.yaml:75-77` | `platform.catalog`, `schema_prefix`, `warehouse_id` | env-driven | all platform tables; empty warehouse = first available |
+| `databricks.yaml:85-88` | `dialect: databricks`, `identity: databricks_apps` | | keep |
 | `local-oidc.yaml` `access.oidc_*` | issuer, client ID, client secret env, redirect URI | local Keycloak | at the client: the Entra ID / Okta app registration's values, `LIGHTHOUSE_OIDC_CLIENT_SECRET` from the secret store, `LIGHTHOUSE_SESSION_SECRET` shared by all replicas; drop `seed_group_mappings` |
 | `databricks.yaml` `access` (not set) | `access.mode`, `access.bootstrap_superadmins` | `off`, empty | before AC12: `audit`, and the first admin as `LIGHTHOUSE_BOOTSTRAP_SUPERADMINS=email:<addr>` in the app environment, never in the repository (ADR-028, `src/lighthouse_poc/config.py` `AccessConfig`; profile `local-postgres` shows the pattern) |
 

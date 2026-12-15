@@ -96,12 +96,28 @@ weight: 1
 
 | Revision | Table | Change |
 |---|---|---|
-| 0012 (US2) | `use_case` | Add `experiment_id`, `managed`, `label`, `variables` (JSON), `output_fields` (JSON) and `gate_settings` (JSON). Existing rows are matched to their experiment by name in the same revision. |
+| 0012 (US2) | `use_case` | Add `experiment_id`, `managed`, `label`, `variables` (JSON), `output_fields` (JSON) and `gate_settings` (JSON). No data step: a migration cannot ask MLflow. Use cases of `config/evals` find their experiment by name at run time; other experiments are linked when an administrator labels or assigns them. |
 | 0013 (US3) | `scorer`, `scorer_version` | `scorer`: id, org, use case, name, kind, owner. `scorer_version`: version, `storage_uri`, sha256, format version, status (`draft`, `approved`, `rejected`, `retired`), author, `ai_drafted`, the MLflow scorer name and version, the decision (`decided_by`, `decided_at`, `self_approved`) and the change note. |
 | 0014 (US5) | `eval_config`; `eval_run` | `eval_config`: id, org, use case, name, dataset name and version, scorer versions (JSON), prompt refs, model keys, scoring weights and threshold. `eval_run` gains `config_id` and the scorer versions used. |
 
 Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.claim`), gets a
 `SeedTable` entry, and appears in the hand-over seed pack only when it holds demo state.
+
+### Built in US2 (2026-12-15)
+
+- **Use cases of `config/evals`** log to their own experiment, `<profile experiment>-<use case>`, made by
+  the first `lighthouse eval` (an explicit `--experiment` wins; where it cannot be created the run goes to
+  the shared experiment with a warning). Profile setting `mlflow.experiment_per_use_case`: on locally,
+  **off on Databricks** until US10 or AC12 tests it, because the app's service principal needs CAN_EDIT on
+  each new experiment. Earlier runs stay in the shared experiment. `lighthouse try` stays there too.
+- **Three kinds of experiment:** use case (from a spec), platform (the shared one and MLflow's own gateway
+  experiments; never assigned) and outside the platform (can be labelled and assigned).
+- **Assigning** writes the organization to `org_resource` (enforced) and `use_case` (shown). An
+  AgenticPlatform org admin can give an experiment to any organization, but then no longer sees it; only
+  superadmins can move it back. Every change is in the access audit.
+- **Assigning does not move access inside MLflow**: who can open the experiment in MLflow's own UI is
+  still decided there.
+- **Moved to US4:** creating a new use case in the app. Until scorers exist it could not be evaluated.
 
 ## Permissions (into `config/access/roles.yaml`; exact names in US2 and US4)
 

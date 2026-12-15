@@ -180,6 +180,12 @@ export const api = {
   playgroundPrompts: () => json<{ prompts: PublishedPrompt[]; development: DevPrompt[] }>("/api/playground/prompts"),
   cases: (promptName?: string) => json<{ cases: { case_id: string; label: string; inputs?: Record<string, any> }[] }>(`/api/playground/cases${promptName ? `?prompt_name=${enc(promptName)}` : ""}`).then((r) => r.cases),
   useCases: () => json<{ use_cases: UseCase[] }>("/api/usecases").then((r) => r.use_cases),
+  useCaseList: () => json<UseCaseList>("/api/usecases"),
+  experiments: (q: string, limit: number, offset: number) =>
+    json<ExperimentList>(`/api/experiments?${new URLSearchParams({ q, limit: String(limit), offset: String(offset) })}`),
+  labelExperiment: (id: string, label: string) => json<Experiment>(`/api/experiments/${enc(id)}/label`, { method: "POST", body: JSON.stringify({ label }) }),
+  assignExperiment: (id: string, org_id: string) => json<Experiment>(`/api/experiments/${enc(id)}/assign`, { method: "POST", body: JSON.stringify({ org_id }) }),
+  unassignExperiment: (id: string) => json<Experiment>(`/api/experiments/${enc(id)}/unassign`, { method: "POST" }),
   dataset: (name: string) => json<{ spec: string; label: string; version: string; records: { case_id: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> }[] }>(`/api/usecases/${enc(name)}/dataset`),
   createPrompt: (body: { use_case: string; template: string; change_note: string }) =>
     json<{ name: string; version: string }>("/api/prompts", { method: "POST", body: JSON.stringify(body) }),
@@ -260,6 +266,17 @@ export type UseCase = {
   dataset: { label: string; version: string; cases: number; source: string; input_variables: string[]; expectation_keys: string[] };
   output_fields: string[]; hard_gates: Record<string, any>[]; rubric: Record<string, any>[]; judges: Record<string, any>;
   scoring: { rubric_weight: number; judge_weight: number; pass_threshold: number };
+};
+// A use case is an MLflow experiment (ADR-030). kind: spec = defined in the evaluation specs; system = the
+// platform's own (never assigned); external = made outside the platform, until an administrator assigns it.
+export type Experiment = {
+  experiment_id: string; name: string; kind: "spec" | "system" | "external"; updated_ms: number | null; use_case_id: string | null;
+  label: string | null; managed: boolean; org_id: string; assignable: boolean; url?: string | null;
+};
+export type ExperimentList = { experiments: Experiment[]; total: number; truncated: boolean; orgs: { org_id: string; name: string }[] };
+export type UseCaseList = {
+  use_cases: UseCase[]; managed: Experiment[]; spec_experiments: Record<string, { experiment_id: string; url: string | null }>;
+  can_assign: boolean; notice: Notice | null;
 };
 export type PublishedPrompt = { name: string; short_name: string; version: string; commit_message: string | null; variables: string[]; approved_by?: string };
 

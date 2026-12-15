@@ -373,8 +373,8 @@ def cmd_eval(ctx: Context, args) -> int:
             baseline = None
     if args.scorer_mode == "deterministic":
         args.no_judges = True
-    from .tracking import activate_experiment
-    activate_experiment(ctx.profile, ctx.logger, args.experiment)
+    from .tracking import activate_use_case_experiment
+    activate_use_case_experiment(ctx.profile, ctx.logger, spec.name, args.experiment)
     from .experiment_assets import dataset_name_for
     golden = (dataset_name_for(name, spec.name)
               if str(ctx.profile.tracking_uri or "").startswith("databricks") and name.count(".") == 2 else None)
