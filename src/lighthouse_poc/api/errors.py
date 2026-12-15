@@ -289,8 +289,8 @@ RULES: tuple[ErrorRule, ...] = (
         "studio_not_published", 409, "The studio cannot draft yet",
         "The studio works only with a prompt version that a person has approved, and none is published in this "
         "environment. Nothing was changed.",
-        "Please start from the simple example, or ask a reviewer to evaluate, approve and publish the prompt "
-        "studio_scorer_draft in the Prompt Registry.",
+        "Please write it by hand or start from a simple example, or ask a reviewer to evaluate, approve and publish the "
+        "studio's prompt in the Prompt Registry (studio_scorer_draft for scorers, studio_dataset_draft for records).",
         types=("StudioNotPublished",)),
     ErrorRule(
         "agent_unavailable", 404, "This agent cannot be opened here",

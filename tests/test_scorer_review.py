@@ -76,7 +76,7 @@ def test_the_published_schema_is_the_code():
     shape = lambda s: {name: sorted(d.get("properties", {})) for name, d in {**s["$defs"], "root": s}.items()}
     assert shape(json.loads(SCHEMA_FILE.read_text())) == shape(json_schema())
     offered = {d["properties"]["type"]["const"] for d in json_schema()["$defs"].values() if "const" in d.get("properties", {}).get("type", {})}
-    assert offered - {"guidelines", "instructions"} == set(CRITERIA) - {"json_object", "non_decision", "scorer_draft"}   # those are gates
+    assert offered - {"guidelines", "instructions"} == set(CRITERIA) - {"json_object", "non_decision", "scorer_draft", "dataset_draft"}   # those are gates
 
 
 # --------------------------------------------------------------------- gates

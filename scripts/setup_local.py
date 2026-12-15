@@ -11,8 +11,8 @@ Run it after every `git pull`. Each step is idempotent and leaves what is alread
   3. Local stack         docker compose up -d (MLflow, Kong + its Postgres, demo-pg, Keycloak); Kong routes
   4. Platform database   database `lighthouse`, migrations to head, model catalog and rate card synced
   5. Sign-in data        organizations and group -> role mappings of config/access/dev_personas.yaml
-  6. Prompts             the starter prompt and the use case studio's prompt in the local MLflow registry
-                         (only when missing; the studio drafts once a person approved its prompt)
+  6. Prompts             the starter prompt and the use case studio's two prompts in the local MLflow registry
+                         (only when missing; the studio drafts once a person approved its prompts)
   7. Web UI              npm install when the lock file changed, npm run build
   8. Readiness check     every item above, plus the local models in Ollama (models are not pulled: ~21 GB)
 
@@ -39,7 +39,9 @@ WEB = ROOT / "apps" / "lighthouse_demo" / "web"
 STAMP = VENV / ".lighthouse-installed"          # pyproject.toml content the venv was installed from
 PROFILE = "local-postgres"
 DATABASE = "lighthouse"
-STUDIO_PROMPT = "studio_scorer_draft"          # the use case studio (US7)
+STUDIO_PROMPTS = {                              # the use case studio (US7, US8): name -> change note
+    "studio_scorer_draft": "First version: drafts one scorer from the developer's words",
+    "studio_dataset_draft": "First version: proposes golden records from a sample"}
 SERVICES = ("mlflow", "kong-db", "kong", "demo-pg", "keycloak")
 OLLAMA_MODELS = ("qwen3.5-4b-32k", "qwen3.5-9b-32k", "gemma4-e4b-32k")   # kong/kong.yaml upstreams
 # .env keys generated when empty. KONG_PG_PASSWORD is left alone on purpose: its compose default is
@@ -286,9 +288,9 @@ def ensure_prompt(env: dict) -> None:
     profile = load_runtime_profile("local", logger)
     mlflow.set_tracking_uri(profile.tracking_uri)
     registry = MLflowPromptRegistry(logger)
-    studio = ["--name", STUDIO_PROMPT, "--template", f"prompts/{STUDIO_PROMPT}_v1.txt", "--use-case", STUDIO_PROMPT,
-              "--change-note", "First version: drafts one scorer from the developer's words"]
-    for name, options in ((profile.prompt_name, []), (STUDIO_PROMPT, studio)):
+    studio = [(name, ["--name", name, "--template", f"prompts/{name}_v1.txt", "--use-case", name, "--change-note", note])
+              for name, note in STUDIO_PROMPTS.items()]
+    for name, options in ((profile.prompt_name, []), *studio):
         versions = registry.versions(name)
         if versions:
             say("ok", f"prompt {name} has {len(versions)} version(s); left as it is")

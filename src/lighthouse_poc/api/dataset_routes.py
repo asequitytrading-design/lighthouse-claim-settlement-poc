@@ -59,6 +59,27 @@ class DatasetChangeRequest(BaseModel):
     base_version: str | None = Field(default=None, pattern=VERSION)
 
 
+def read_upload(text: str | None, records: list[dict] | None, roles: dict[str, str] | None,
+                shape: dict) -> tuple[list[dict], tuple[str, ...], dict[str, str] | None]:
+    """(records, columns, roles) of a file, or of records that were edited in the review."""
+    if records is not None:
+        return _parsed(records), (), None
+    sample = read_sample(text or "")
+    if sample.records is not None:
+        return sample.records, sample.columns, None
+    roles = (suggest_roles(sample.columns, shape["input_variables"], shape["output_fields"]) if roles is None
+             else {c: roles.get(c, "ignore") for c in sample.columns})
+    return build_records(sample, roles), sample.columns, roles
+
+
+def dataset_of(services, use_case: str, dataset: str, request: Request) -> list[dict]:
+    """Records of a saved dataset of this use case and organization; any other does not exist."""
+    scope = scope_of(request)
+    if (services.dataset_use_case(dataset) or {}).get("name") != use_case or (scope and not scope.owns("dataset", dataset)):
+        raise ValueError("unknown dataset")
+    return services.datasets_service.records(dataset)
+
+
 def _parsed(records: str | list[dict]) -> list[dict]:
     return parse_records(records if isinstance(records, str) else json.dumps(records))
 
@@ -108,23 +129,12 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
     def preview(body: PreviewRequest, request: Request):
         def build() -> dict:
             shape = use_case(body.use_case, request)
-            fields = shape["input_variables"], shape["output_fields"]
-            existing: list[dict] = []
+            existing = []
             if body.dataset:
-                scope = scope_of(request)
-                if use_case_of(body.dataset)["name"] != shape["name"] or (scope and not scope.owns("dataset", body.dataset)):
-                    raise ValueError("unknown dataset")
-                existing = services.datasets_service.records(body.dataset)
-            columns, roles = (), None
-            if body.records is not None:
-                found = _parsed(body.records)
-            else:
-                sample = read_sample(body.text or "")
-                found, columns = sample.records, sample.columns
-                if found is None:
-                    roles = suggest_roles(columns, *fields) if body.roles is None else {c: body.roles.get(c, "ignore") for c in columns}
-                    found = build_records(sample, roles)
-            return {"columns": list(columns), "roles": roles, "records": review(found, *fields, existing)}
+                use_case_of(body.dataset)                     # a golden set that is not adopted cannot be added to
+                existing = dataset_of(services, shape["name"], body.dataset, request)
+            found, columns, roles = read_upload(body.text, body.records, body.roles, shape)
+            return {"columns": list(columns), "roles": roles, "records": review(found, shape["input_variables"], shape["output_fields"], existing)}
         return call(build)
 
     @app.post("/api/datasets")
