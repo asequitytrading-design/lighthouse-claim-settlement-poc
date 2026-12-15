@@ -1,6 +1,6 @@
 import { useAccess, UserMenu } from "./Access";
 import { PanelLeftClose, PanelLeftOpen, Sparkles } from "lucide-react";
-import { BarChart3, BookMarked, Bot, Building2, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, ShieldCheck, Settings, Stethoscope, Sun, SquareTerminal, Wand2 } from "lucide-react";
+import { BarChart3, BookMarked, Bot, Building2, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, ShieldCheck, Settings, Stethoscope, Store, Sun, SquareTerminal, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, forMe } from "../api";
 
@@ -10,7 +10,7 @@ import { api, forMe } from "../api";
 // previews (ComingSoon). Agents are not listed one by one: the Agents page is the way into every
 // registered agent (ADR-026), and each agent's conversations are listed next to its chat.
 export type View =
-  | "home" | "doctor" | "agents" | "usecases"
+  | "home" | "doctor" | "agents" | "marketplace" | "usecases"
   | "registry" | "playground" | "datasets" | "evals" | "review" | "scorers"
   | "models" | "gateway" | "observability"
   | "cli" | "access" | "organizations" | "environments" | "studio";
@@ -19,7 +19,7 @@ export type View =
 // UI hides what is off. Unknown (health not loaded or unreachable) means everything is shown.
 export type Features = Record<string, boolean>;
 export const FEATURE_OF: Record<View, string> = {
-  home: "home", agents: "agents", usecases: "usecases", studio: "usecases", registry: "registry", playground: "playground",
+  home: "home", agents: "agents", marketplace: "agent_marketplace", usecases: "usecases", studio: "usecases", registry: "registry", playground: "playground",
   datasets: "datasets", evals: "evals", review: "review", scorers: "scorers", models: "models", gateway: "gateway",
   observability: "observability", cli: "cli_guide", doctor: "doctor", access: "access", organizations: "access", environments: "roadmap",
 };
@@ -38,11 +38,12 @@ export const permits = (can: (p: string) => boolean, view: View): boolean => {
   return !need || (Array.isArray(need) ? need.some(can) : can(need));
 };
 
-type Item = { id: View; label: string; icon: any; soon?: boolean };
+type Item = { id: View; label: string; icon: any; soon?: boolean; wrap?: boolean };   // wrap: a long label shown in full
 export const GROUPS: { label: string; items: Item[] }[] = [
   { label: "Workspace", items: [
     { id: "home", label: "Home", icon: Home },
     { id: "agents", label: "Agent Registry", icon: Bot },
+    { id: "marketplace", label: "Agent Registry Marketplace", icon: Store, wrap: true },   // agents with their prompts
     { id: "usecases", label: "Use cases", icon: Layers },
   ] },
   { label: "Build", items: [
@@ -174,11 +175,11 @@ export default function Sidebar(p: Props) {
     );
   }
 
-  const navButton = ({ id, label, icon: Icon, soon }: Item) => (
+  const navButton = ({ id, label, icon: Icon, soon, wrap }: Item) => (
     <button key={id} onClick={() => open(id)} aria-current={active(id) ? "page" : undefined}
             className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm transition ${
               active(id) ? "bg-sunken font-medium text-ink" : "text-muted hover:bg-sunken hover:text-ink"}`}>
-      <Icon size={16} className="shrink-0" /> <span className="truncate">{label}</span>
+      <Icon size={16} className="shrink-0" /> <span className={wrap ? "text-left leading-snug" : "truncate"}>{label}</span>
       {running(id) && <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-accent whitespace-nowrap"><Loader2 size={11} className="animate-spin" />{p.runningEvals} running</span>}
       {count(id) > 0 && <span className="ml-auto text-[11px] leading-none px-1.5 py-1 rounded-full bg-warn/15 text-warn whitespace-nowrap" title="Waiting for your decision">{count(id)}</span>}
       {soon && <span className="ml-auto text-[10px] leading-none px-1.5 py-1 rounded bg-warn/15 text-warn">soon</span>}

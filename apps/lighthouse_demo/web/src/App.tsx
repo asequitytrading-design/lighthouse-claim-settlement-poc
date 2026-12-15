@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, Model } from "./api";
 import Sidebar, { ALL_ITEMS, Features, featureOn, permits, TopBar, View } from "./components/Sidebar";
 import AgentWorkspace from "./components/AgentWorkspace";
+import AgentMarketplace from "./components/AgentMarketplace";
 import Playground from "./components/Playground";
 import PromptRegistry from "./components/PromptRegistry";
 import Dashboard from "./components/Dashboard";
@@ -27,7 +28,7 @@ function initialTheme(): "light" | "dark" {
 }
 
 // Hash routes: #<view>[/<sub>/<sub>...], e.g. #registry/<prompt>/<version>/<run>, #evals/<run>, #datasets/<name>,
-// #agents/<agent>/<conversation> (an agent opened from the Agents page, ADR-026)
+// #agents/<agent>/<conversation> (an agent opened from the Agents page, ADR-026), #marketplace/<agent>
 const VIEWS: View[] = [...ALL_ITEMS.map((i) => i.id), "studio"];
 // Links from before the grouped left panel (Track A) keep working.
 // #chat/<conversation> (before the Agent Registry) opens the default agent, the Claims Copilot.
@@ -130,6 +131,7 @@ function Shell() {
         {view === "home" && <Home go={go} health={health} features={features} />}
         {view === "doctor" && <DoctorPage />}
         {view === "agents" && !sub[0] && <AgentsPage go={go} />}
+        {view === "marketplace" && <AgentMarketplace route={sub} go={go} onRoute={(p) => go("marketplace", p)} features={features} />}
         {view === "models" && <ModelsPage route={sub} onRoute={(p) => go("models", p)} go={go} />}
         {view === "gateway" && <GatewayPage health={health} />}
         {view === "review" && <ReviewQueue onOpen={(name, version, run) => go("registry", [encodeURIComponent(name), version, ...(run ? [run] : [])])} />}

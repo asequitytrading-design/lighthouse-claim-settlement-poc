@@ -34,6 +34,7 @@ API_PREFIXES: Mapping[str, tuple[str, ...]] = {
     "observability": ("/api/dashboard", "/api/usage", "/api/traces"),
     "lakebase": (),
     "agents": ("/api/chat", "/api/sessions", "/api/cache", "/api/agents"),
+    "agent_marketplace": ("/api/agents/marketplace",),   # more specific than "agents": longest prefix wins
     "models": ("/api/platform/models",),
     "gateway": ("/api/platform/gateway",),
     "doctor": ("/api/platform/doctor",),
@@ -58,11 +59,14 @@ class Features:
         return {name: self.state[name] for name in KNOWN_FEATURES}
 
     def feature_for_path(self, path: str) -> str | None:
-        """The feature that owns an API path, or None when the path belongs to no switchable feature."""
+        """The feature that owns an API path (the longest matching prefix: /api/agents/marketplace belongs to
+        agent_marketplace, /api/agents to agents), or None when the path belongs to no switchable feature."""
+        owner, longest = None, -1
         for feature, prefixes in API_PREFIXES.items():
-            if any(path == p or path.startswith(p + "/") for p in prefixes):
-                return feature
-        return None
+            for p in prefixes:
+                if (path == p or path.startswith(p + "/")) and len(p) > longest:
+                    owner, longest = feature, len(p)
+        return owner
 
     def blocks(self, path: str) -> str | None:
         """The name of the switched-off feature that owns ``path``, else None."""

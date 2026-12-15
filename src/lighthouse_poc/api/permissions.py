@@ -60,6 +60,13 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/sessions/{session_id}"): _r("agent.invoke"),
     ("DELETE", "/api/sessions/{session_id}"): _r("agent.invoke"),
     ("GET", "/api/agents"): _r("agent.view"),
+    ("GET", "/api/agents/marketplace"): _r("agent.view"),              # active organization's agents only
+    ("GET", "/api/agents/marketplace/{agent_id}/prompt"): _r("agent.view"),
+    ("GET", "/api/agents/marketplace/options"): _r("agent.view"),
+    ("POST", "/api/agents/marketplace"): _r("agent.create"),                 # in the active organization
+    # edit / delete: the endpoint checks agent.edit on the agent (its org and owner: developers own theirs)
+    ("PUT", "/api/agents/marketplace/{agent_id}"): SIGNED_IN,
+    ("DELETE", "/api/agents/marketplace/{agent_id}"): SIGNED_IN,
     # models, playground
     ("GET", "/api/models"): _r("registry.view"),
     ("POST", "/api/playground"): _r("playground.run"),

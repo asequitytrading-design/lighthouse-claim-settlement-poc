@@ -77,6 +77,16 @@ access enforced (`LIGHTHOUSE_ACCESS_MODE=enforce`, profile `local-postgres`; sin
 | A5 | Sign in as *Group Benefits Developer* → account menu (top right) → switch organization | "One person, several organizations: each sees only its own prompts, datasets, agents, conversations and costs." | lists change with the organization |
 | A6 | Sign in as *Platform Admin* → **Admin → Organizations** → **Create organization** | "The platform team creates organizations and can suspend one; an organization admin takes it from there." | new organization listed |
 
+**Agent Registry Marketplace (2-3 min, local stack or once revision 0016 has run on the workspace).** Signed in
+as *AgenticPlatform Admin* (*Platform Admin* manages organizations and access, so it sees no create or edit buttons):
+
+| # | Page / action | Say | Expect |
+|---|---|---|---|
+| M1 | **Agent Registry Marketplace** (left panel, below Agents) → a card → **View details** | "Every agent in one catalog: who owns it, its risk tier, what it runs on, and the one prompt it runs, read live from the Prompt Registry." | cards for Claims Copilot, Claim Intake Triage and Claim Evidence Request; the detail shows the prompt's alias, published version and template |
+| M2 | **New agent** → fill Name, Description, Type, Status, Current version `1`, Use case, Risk tier (open the **i** for how to choose), Runs in this app, Runtime, Interface, Model, Judge model, Evaluation spec, Notes → **Prompt**: a prompt no other agent runs → **Create agent** | "The agent ID is generated, the owner team is your organization, and every list comes from configuration: types and risk tiers from a file, models from the governed catalog, prompts from the registry. Choosing the prompt fills the alias it runs, its published version and the guardrails of the evaluation spec that tests it." | the new card appears with a confirmation; a prompt another agent runs is greyed out ("runs in …") |
+| M3 | The new card → **Edit** → change the model, keep the version → **Save changes**; then raise **Current version** to `2` → **Save changes** | "A registered version is history: changing what it is made of needs a new version number, so every run and conversation still points at what it used." | first save refused with "set the current version to 2 or higher"; second save registers version 2 |
+| M4 | The new card → **Delete** → **Delete agent**; then hover **Delete** on the Claims Copilot | "Deleting removes the agent with its versions and tools; the default agent can only be retired." | the card goes; the Claims Copilot's Delete is greyed out with the reason |
+
 Close: "Everything runs on Databricks as the engine (Apps, Unity Gateway, Unity Catalog, MCP, Genie,
 Vector Search, Lakebase, MLflow); the same code moves to the client's subscription with their
 data."

@@ -15,6 +15,10 @@ Routes (all JSON under /api; chat streams Server-Sent Events):
   GET  /api/dashboard?page=&days=&start=&end=&model_key=&use_case_id=&activity=&purpose=&status=
                                         the Lakeview dashboard's pages with its filters (repeatable)
   GET  /api/prompts                     Prompt Registry: prompts with published/approved/pending versions
+  GET  /api/agents/marketplace          Agent Registry Marketplace: agent details with each agent's prompt
+  GET  /api/agents/marketplace/{agent}/prompt   the agent's prompt from the Prompt Registry (time-limited)
+  GET  /api/agents/marketplace/options  the create / edit form's choices
+  POST /api/agents/marketplace          create an agent;  PUT / DELETE /api/agents/marketplace/{agent}
   GET  /api/prompts/{name}/versions[/{version}]   versions (template, aliases, review) and eval runs
   POST /api/prompts/{name}/versions/{version}/review     evidence checks for a decision (no writes)
   POST /api/prompts/{name}/versions/{version}/decision   approve/reject on one eval run (+ publish)
@@ -44,10 +48,12 @@ import json
 import logging
 import os
 import re
+import threading
 from dataclasses import replace
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -57,6 +63,38 @@ from .org_scope import claim, locate, scope_of, short, usage_org
 from .errors import CATALOG, chat_error_event, feature_disabled_error, install_error_handlers, new_reference
 from .services import AppServices
 from .settings import AppSettings
+
+# Prompt Registry lookups of the Agent Registry Marketplace run on daemon threads: one that outlives its
+# time limit (MLflow retries a server that is down) neither holds the request nor delays the app's shutdown,
+# and at most _LOOKUP_SLOTS run at once, so a stopped registry cannot pile them up.
+_LOOKUP_SLOTS = threading.BoundedSemaphore(8)
+
+
+class LookupTimeout(Exception):
+    """A Prompt Registry lookup did not finish in time (or too many are still waiting)."""
+
+
+def _within(timeout: float, fn, *args):
+    """fn(*args) on a daemon thread; its result, its exception, or LookupTimeout after ``timeout`` seconds."""
+    if not _LOOKUP_SLOTS.acquire(blocking=False):
+        raise LookupTimeout("busy")
+    outcome: dict = {}
+
+    def run():
+        try:
+            outcome["value"] = fn(*args)
+        except BaseException as exc:          # handed to the request thread below
+            outcome["error"] = exc
+        finally:
+            _LOOKUP_SLOTS.release()
+    worker = threading.Thread(target=run, name="prompt-lookup", daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        raise LookupTimeout("timeout")
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["value"]
 
 
 class ChatRequest(BaseModel):
@@ -427,6 +465,55 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             entries = [e for e in entries if e.visible_in(scope.org_id)]
         return {"agents": agents_view(services.profile, services.config, services.registry_service.champion, entries),
                 "registry": registry}
+
+    # Agent Registry Marketplace (feature agent_marketplace): agents from the registry tables at once,
+    # each agent's prompt from the Prompt Registry on its own call with a time limit.
+    @app.get("/api/agents/marketplace")
+    def agents_marketplace(request: Request):
+        """Agent details with the prompt each agent runs (one to one); no Prompt Registry call."""
+        from ..platform.agent_registry import shared_prompts
+        from .platform_view import marketplace_view
+        services.refresh_config(background=True)
+        entries, registry = services.agent_registry.entries()
+        scope = scope_of(request)
+        if scope is not None:                                 # enforced: the active organization's agents
+            entries = [e for e in entries if e.visible_in(scope.org_id)]
+        return {"agents": marketplace_view(services.profile, services.config, entries), "registry": registry,
+                "shared_prompts": shared_prompts(entries),
+                "prompt_lookup_timeout_s": services.settings.prompt_lookup_timeout_s}
+
+    @app.get("/api/agents/marketplace/{agent_id}/prompt")
+    def agents_marketplace_prompt(request: Request,
+                                  agent_id: str = PathParam(max_length=100, pattern=r"^[a-z0-9_]+$")):
+        """The agent's prompt (version its alias points to, template). Waits at most
+        LIGHTHOUSE_PROMPT_LOOKUP_TIMEOUT seconds: MLflow keeps retrying a server that is down."""
+        from .platform_view import prompt_view, resolve_prompt
+        entry = services.agent_registry.get(agent_id)
+        scope = scope_of(request)
+        if entry is not None and scope is not None and not entry.visible_in(scope.org_id):
+            entry = None                                      # another organization's agent: same answer as unknown
+        if entry is None:
+            raise HTTPException(404, f"agent {agent_id} is not registered")
+        if entry.version is None:
+            return {"agent_id": agent_id, "prompt": None, "error": None}
+        name = resolve_prompt(services.profile, entry.version.prompt_name)
+        alias = entry.version.prompt_alias
+        timeout = services.settings.prompt_lookup_timeout_s
+        try:
+            prompt = _within(timeout, prompt_view, name, alias, services.registry_service.versions)
+            return {"agent_id": agent_id, "prompt": prompt, "error": None}
+        except LookupTimeout:
+            log.warning("marketplace_prompt_timeout", extra={"agent_id": agent_id, "timeout_s": timeout})
+            error = {"code": "prompt_registry_slow", "detail": f"The Prompt Registry did not answer within {timeout:g} s."}
+        except Exception as exc:                   # registry unreachable, prompt not found, no access
+            log.warning("marketplace_prompt_unavailable", extra={"agent_id": agent_id, "error_type": type(exc).__name__})
+            error = {"code": "prompt_registry_unavailable", "detail": f"The Prompt Registry could not be read ({type(exc).__name__})."}
+        return {"agent_id": agent_id, "prompt": {"name": name, "alias": alias}, "error": error}
+
+    # create / edit / delete agents (same feature; rules in platform/agent_admin.py)
+    from .marketplace_admin import install_marketplace_admin
+    install_marketplace_admin(app, services, log,
+                              within=lambda fn: _within(services.settings.prompt_lookup_timeout_s, fn))
 
     @app.get("/api/platform/models")
     def platform_models():

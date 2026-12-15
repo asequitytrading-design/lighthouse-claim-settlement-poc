@@ -44,6 +44,7 @@ Check the result: `GET /api/health` → `features` (and the left panel). An unkn
 | `observability` | on | Observability: Overview, Model drill-down, Traces | `/api/dashboard`, `/api/usage`, `/api/traces` | warehouse, `ai_observability` views |
 | `lakebase` | on | Observability → Lakebase tab; Home → Platform | none (status in `/api/health`) | Lakebase instance, `vector` extension |
 | `agents` | on | Agents, Claims Copilot chat | `/api/chat`, `/api/sessions`, `/api/cache`, `/api/agents` | see "Agents" below |
+| `agent_marketplace` | on | Agent Registry Marketplace: every registered agent with the one prompt it runs | `/api/agents/marketplace` (longest prefix: not covered by `agents`) | agents come from `agent:` blocks in `config/evals/*.yaml` (revision 0016, `lighthouse platform agents sync`) or are created, edited and deleted on the page (`agent.create` / `agent.edit`; form choices from `config/agent_options.yaml`, the model catalog, `config/evals` and the Prompt Registry); prompts from the Prompt Registry, waiting at most `LIGHTHOUSE_PROMPT_LOOKUP_TIMEOUT` seconds (default 8) |
 | `models` | on | Models, model upgrade | `/api/platform/models` | model catalog synced |
 | `gateway` | on | AI Gateway | `/api/platform/gateway` | see "AI Gateway" below |
 | `doctor` | on | Doctor (not listed in the left panel since X-14; open `/#doctor`, needs `doctor.run`) | `/api/platform/doctor` | `config/workspace.yaml` filled |
