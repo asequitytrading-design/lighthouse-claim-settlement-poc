@@ -467,7 +467,7 @@ def test_access_store_round_trip(pg):
     orgs, total = store.list_orgs(limit=10)
     assert total == 2 and {o.org_id for o in orgs} == {DEFAULT_ORG_ID, "group-benefits"}
 
-    alice = store.create_principal(email="alice@example.test", display_name="Alice O'Neil")
+    alice = store.create_principal(email="alice@example.com", display_name="Alice O'Neil")
     store.link_identity("http://localhost:8180/realms/lighthouse", "sub-alice", alice.principal_id, "oidc")
     found = store.find_by_identity("http://localhost:8180/realms/lighthouse", "sub-alice")
     assert found.principal_id == alice.principal_id and found.display_name == "Alice O'Neil"
@@ -477,7 +477,7 @@ def test_access_store_round_trip(pg):
     assert [x.role for x in store.bindings_for(alice.principal_id)] == ["developer"]
     assert store.org_ids_of(alice.principal_id) == ["group-benefits"]
     members, n = store.members("group-benefits")
-    assert n == 1 and members[0]["email"] == "alice@example.test"
+    assert n == 1 and members[0]["email"] == "alice@example.com"
     store.revoke_binding(b.binding_id, "tester")
     assert store.bindings_for(alice.principal_id) == []
 

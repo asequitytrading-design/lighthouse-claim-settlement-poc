@@ -17,7 +17,7 @@ LOG = logging.getLogger("test_use_cases")
 SHARED = "/lh"
 FOUND = [Experiment("1", SHARED, {}), Experiment("2", "/lh-intake_triage", {}),
          Experiment("3", "gateway/x", {"mlflow.experiment.isGateway": "true"}),
-         Experiment("4", "/Users/someone/Dental Pilot", {}), Experiment("5", "my_first_experiment", {})]
+         Experiment("4", "/Users/someone@example.com/Dental Pilot", {}), Experiment("5", "my_first_experiment", {})]
 
 
 class Table:

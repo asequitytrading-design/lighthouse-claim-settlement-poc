@@ -78,3 +78,13 @@ def test_scan_finds_internal_material():
 def test_scan_accepts_a_clean_zip():
     assert handover.scan(_zip({"src/a.py": "root = '/Workspace/Users/{me}/project'; exp = '/Users/a/new'", "RELEASE_NOTES.md": "notes",
                                "docs/deployment-runbook.md": "steps"}), deny=["someone"]) == []
+
+
+def test_the_repository_passes_the_scan_today():
+    """A made-up e-mail address or path in a shipped file is found in the pull request that adds it, not when a
+    client zip is built. Use an example.com address. Terms given with --deny are checked only at the build."""
+    import subprocess
+    listed = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
+    files = {f: handover.cleaned(f, (ROOT / f).read_bytes()) for f in listed if handover.shipped(f) and (ROOT / f).is_file()}
+    assert len(files) > 200
+    assert handover.scan(_zip(files), []) == []
