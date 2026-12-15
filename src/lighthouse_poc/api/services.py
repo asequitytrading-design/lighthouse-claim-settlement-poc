@@ -782,6 +782,30 @@ class AppServices:
             self._agent_registry = AgentRegistry(lambda sql: self._query(sql, ttl=60), self.queries, self.logger)
         return self._agent_registry
 
+    def execute_all(self, statements: list[str]) -> None:
+        """One change of several statements (agent create / edit / delete). Postgres: one transaction;
+        warehouses without transactions: in the given order (callers order them so readers never see a
+        half-written agent). Drops cached reads."""
+        from sqlalchemy import text
+        if self._execute_fn is not None or self._query_fn is not None:
+            for sql in statements:
+                self._execute(sql)
+            return
+        from ..platform.runtime import platform_names, warehouse_engine
+        if self._engine is None:
+            self._engine = warehouse_engine(self.profile, platform_names(self.profile), self.logger)
+        engine = self._engine
+        if getattr(self.queries.dialect, "transactional_ddl", False):
+            engine = engine.execution_options(isolation_level="READ COMMITTED")
+        with engine.begin() as connection:
+            for sql in statements:
+                connection.execute(text(sql.replace(":", "\\:")))      # ':' in values is not a bind parameter
+        self._cache.clear()
+
+    def agent_version_numbers(self, agent_id: str) -> list[int]:
+        rows = (self._query_fn or self._warehouse)(self.queries.agent_version_numbers(agent_id))
+        return [int(r["version"]) for r in rows]
+
     @property
     def queries(self):
         """Named platform queries (PlatformStore port) in the profile's SQL dialect."""

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, Model } from "./api";
 import Sidebar, { ALL_ITEMS, Features, featureOn, permits, TopBar, View } from "./components/Sidebar";
 import AgentWorkspace from "./components/AgentWorkspace";
+import AgentMarketplace from "./components/AgentMarketplace";
 import Playground from "./components/Playground";
 import PromptRegistry from "./components/PromptRegistry";
 import Dashboard from "./components/Dashboard";
@@ -27,8 +28,9 @@ function initialTheme(): "light" | "dark" {
 }
 
 // Hash routes: #<view>[/<sub>/<sub>...], e.g. #registry/<prompt>/<version>/<run>, #evals/<run>, #datasets/<name>,
-// #agents/<agent>/<conversation> (an agent opened from the Agents page, ADR-026)
-const VIEWS: View[] = [...ALL_ITEMS.map((i) => i.id), "studio"];
+// #agents/<agent>/<conversation> (an agent's chat, opened from the Agent Registry or Home, ADR-026),
+// #marketplace/<agent> (the Agent Registry), #agentsold (the earlier Agents page, feature agents_old)
+const VIEWS: View[] = [...ALL_ITEMS.map((i) => i.id), "studio", "agents"];
 // Links from before the grouped left panel (Track A) keep working.
 // #chat/<conversation> (before the Agent Registry) opens the default agent, the Claims Copilot.
 const DEFAULT_AGENT = "claims_copilot";
@@ -36,6 +38,7 @@ const REDIRECTS: [string, string][] = [["#evals/usecases", "#usecases"], ["#eval
                                        ["#chat", `#agents/${DEFAULT_AGENT}`]];
 function redirectOldHash() {
   const h = window.location.hash;
+  if (h === "#agents") { window.history.replaceState(null, "", "#marketplace"); return; }   // the agent list moved
   for (const [from, to] of REDIRECTS) {
     if (h === from || h.startsWith(from + "/")) { window.history.replaceState(null, "", to + h.slice(from.length)); return; }
   }
@@ -69,8 +72,10 @@ function Shell() {
   const [health, setHealth] = useState<Record<string, any> | null>(null);
   const features = health?.features as Features | undefined;
   // a page whose feature is switched off (config/features.yaml) is not reachable by link or history either
-  const permitted = permits(can, requestedView);
-  const view: View = featureOn(features, requestedView) && permitted ? requestedView : "home";
+  // #agents without an agent (old bookmarks, history) is the Agent Registry; #agents/<agent> is the agent's chat
+  const requested: View = requestedView === "agents" && !sub[0] ? "marketplace" : requestedView;
+  const permitted = permits(can, requested);
+  const view: View = featureOn(features, requested) && permitted ? requested : "home";
   const [collapsed, setCollapsed] = useState<boolean>(() => { try { return localStorage.getItem("lh-sidebar") === "collapsed"; } catch { return false; } });
   const toggleSidebar = useCallback(() => setCollapsed((c) => {
     try { localStorage.setItem("lh-sidebar", c ? "open" : "collapsed"); } catch { /* ignore */ }
@@ -114,7 +119,8 @@ function Shell() {
         <PageBoundary resetKey={view === "agents" ? `agents/${sub[0] ?? ""}` : `${view}/${sub.join("/")}`}>
         {view === "agents" && sub[0] && (
           <AgentWorkspace agentId={sub[0]} sessionId={sub[1] ?? null} models={models}
-                          onRoute={(session, replace) => openAgent(sub[0], session, replace)} onBack={() => go("agents")} />
+                          onRoute={(session, replace) => openAgent(sub[0], session, replace)}
+                          onBack={() => go(featureOn(features, "marketplace") ? "marketplace" : "home")} />
         )}
         {view === "playground" && <Playground models={models} route={sub}
                                               onRoute={(p) => { setSub(p); window.history.replaceState(null, "", `#${["playground", ...p].join("/")}`); }}
@@ -129,7 +135,8 @@ function Shell() {
         {view === "datasets" && <DatasetsPage spec={sub[0]} onRoute={(p) => go("datasets", p)} />}
         {view === "home" && <Home go={go} health={health} features={features} />}
         {view === "doctor" && <DoctorPage />}
-        {view === "agents" && !sub[0] && <AgentsPage go={go} />}
+        {view === "agentsold" && <AgentsPage go={go} />}
+        {view === "marketplace" && <AgentMarketplace route={sub} go={go} onRoute={(p) => go("marketplace", p)} features={features} />}
         {view === "models" && <ModelsPage route={sub} onRoute={(p) => go("models", p)} go={go} />}
         {view === "gateway" && <GatewayPage health={health} />}
         {view === "review" && <ReviewQueue onOpen={(name, version, run) => go("registry", [encodeURIComponent(name), version, ...(run ? [run] : [])])} />}

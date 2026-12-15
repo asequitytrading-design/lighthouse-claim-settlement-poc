@@ -305,7 +305,7 @@ def test_usage_source_is_chosen_by_the_profile_and_none_is_skipped():
 def test_agent_registry_revision_is_the_head_and_renders_offline():
     from lighthouse_poc.platform.migrations import SchemaMigrator
     migrator = SchemaMigrator(NAMES, LOG)
-    assert migrator.heads() == ["0015_eval_config"]             # 0010 (access control) to 0015 follow it
+    assert migrator.heads() == ["0016_agent_marketplace"]         # 0010 (access control) to 0016 follow it
     sql = migrator.offline_sql()
     assert "CREATE TABLE IF NOT EXISTS workspace.dev_alex_ai_marketplace.eval_dataset_snapshot" in sql
     for table in ("agent", "agent_version", "agent_tool"):
@@ -313,7 +313,11 @@ def test_agent_registry_revision_is_the_head_and_renders_offline():
     seed = sql[sql.index("INSERT INTO workspace.dev_alex_ai_marketplace.agent ("):]
     assert "'claims_copilot', 'Claims Copilot'" in seed and "current_timestamp()" in seed
     assert "WHERE NOT EXISTS (SELECT 1 FROM workspace.dev_alex_ai_marketplace.agent WHERE agent_id = 'claims_copilot')" in seed
-    assert seed.count("INSERT INTO workspace.dev_alex_ai_marketplace.agent_tool") == 4
+    assert seed.count("INSERT INTO workspace.dev_alex_ai_marketplace.agent_tool") == 4 + 4   # 0009 + 0016
+    market = sql[sql.index("0016_agent_marketplace"):]                      # marketplace agents, insert when missing
+    for agent_id in ("claim_intake_triage", "claim_evidence_request"):
+        assert (f"WHERE NOT EXISTS (SELECT 1 FROM workspace.dev_alex_ai_marketplace.agent WHERE agent_id = '{agent_id}')"
+                in market)
 
 
 # ---------------------------------------------------------------- ToolProvider

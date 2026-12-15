@@ -46,7 +46,7 @@ export function AgentsPage({ go }: { go: Go }) {
   const { visible, control } = usePagination(agents, [query]);
   const open = (a: AgentInfo) => go("agents", [a.id]);
   return (
-    <Page title="Agent Registry" subtitle="The Agent Registry: every registered agent, what its published version is made of, and a way to open it. Every agent prepares work for a human; none decides a claim.">
+    <Page title="Agent Registry Old" subtitle="The Agent Registry: every registered agent, what its published version is made of, and a way to open it. Every agent prepares work for a human; none decides a claim.">
       <ErrorNotice error={error} />
       {data == null && error == null && <Loading what="agents" />}
       {data?.registry.source === "built-in" && (

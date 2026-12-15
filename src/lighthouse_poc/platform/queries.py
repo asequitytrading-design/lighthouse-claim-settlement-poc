@@ -189,8 +189,13 @@ class PlatformQueries:
     # ------------------------------------------------------------ agent registry (revision 0009, ADR-026)
     def agents(self) -> str:
         return (f"SELECT agent_id, display_name, description, agent_type, use_case_id, owner_team, risk_tier, status, "
-                f"current_version, is_default, runtime, interface, created_by, created_at, updated_at, org_id "
-                f"FROM {self.mkt}.agent ORDER BY agent_id")
+                f"current_version, is_default, runtime, interface, created_by, created_at, updated_at, org_id, "
+                f"owner_principal_id FROM {self.mkt}.agent ORDER BY agent_id")
+
+    def agent_version_numbers(self, agent_id: str) -> str:
+        """Every registered version of one agent (a new version must be higher than all of them)."""
+        return (f"SELECT version FROM {self.mkt}.agent_version WHERE agent_id = {self.dialect.literal(agent_id)} "
+                f"ORDER BY version")
 
     def agent_versions(self) -> str:
         """The current version of every agent (older versions stay in the table as history)."""
