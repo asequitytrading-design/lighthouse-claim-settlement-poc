@@ -191,7 +191,7 @@ lighthouse --profile databricks platform doctor --catalog $CATALOG --prefix $PRE
 
 **In the workspace, without a terminal:** run `notebooks/07_workspace_doctor` (same checks, one cell per access area and per
 configuration value, each cell explaining what it checks, where its setting is read from and where to change it; its final
-report is the one the app's Doctor page shows). It is read-only and runs every check even when some fail: the access you have and lack (the access
+report is the one the app's Doctor page shows; the page is not in the left panel, open `<app URL>/#doctor`). It is read-only and runs every check even when some fail: the access you have and lack (the access
 check below), each value of `config/workspace.yaml` against the workspace (host, app, Lakebase, experiment,
 secret scope and key names, gateway and model routes), and a scan of the code for workspace-specific
 literals. It prints a table and writes, under `doctor-out/` (gitignored, never shipped):
@@ -220,7 +220,9 @@ Search endpoint and index (10-20 minutes). Every check must be `PASSED` or `SKIP
 Note the Genie space ID printed by `genie ensure`.
 
 **Upgrading an existing deployment.** When a release adds migrations (for example
-`0009_agent_registry`, the Agent Registry with the Claims Copilot as its default entry), apply them with or before the bundle deploy; while the schema is
+`0011_org_self_approval`, the organization setting that allows or blocks self-approval, every
+existing organization `allowed`; `0010_access_control`, organizations, roles and the access audit, with every existing row in the org
+AgenticPlatform; or `0009_agent_registry`, the Agent Registry with the Claims Copilot as its default entry), apply them with or before the bundle deploy; while the schema is
 behind the code the app records no usage or platform rows:
 
 ```powershell
@@ -395,6 +397,60 @@ python scripts/build_handover.py              # -> ~/Downloads/lighthouse-claim-
 The export fails if a person's e-mail or a workspace host/ID would end up in the pack; the zip is
 built from the commit (no local `.env`, `.venv` or state) and leaves out LICENSE, the internal
 ledger, CI workflows and local-only experiments.
+
+## Sign-in and access control
+
+Access control is **off** in the shipped Databricks profiles. Turn it on in two steps, first
+`audit` (every check is recorded in `access_audit`, nothing is blocked), then `enforce` once the
+audit shows no unexpected refusals. Migrations must be at head (revision 0011 or later) first.
+
+**1. Choose how people sign in** (`platform.identity` in the profile):
+
+| Where the app runs | `identity` | What the app trusts |
+|---|---|---|
+| Databricks App | `databricks_apps` | the user headers the Apps proxy adds after the workspace sign-in |
+| AWS ECS / EKS behind an Application Load Balancer with OpenID Connect | `oidc_header` | the load balancer's signed `x-amzn-oidc-data` token (ES256, checked against the region's public keys; set `access.alb_region`) |
+| Anywhere, the app runs the sign-in itself | `oidc` | an ID token from the identity provider (Authorization Code + PKCE; `access.oidc_issuer`, `oidc_client_id`, `oidc_client_secret_env`, `oidc_redirect_uri`) |
+
+**2. Register the app in Entra ID** (for `oidc_header` or `oidc`; the client's identity admin does this):
+- App registration, platform *Web*, redirect URI `https://<app host>/auth/callback` (`oidc`) or the load
+  balancer's `https://<app host>/oauth2/idpresponse` (`oidc_header`); a client secret kept in the secret
+  store, never in the profile (the profile names the environment variable that holds it).
+- *Token configuration* → add the **groups** claim (security groups, emitted as group object IDs or,
+  with on-premises sync, as names). Keep `access.groups_claim: groups`.
+- **Group overage:** a person in more than 200 groups gets no `groups` claim. Assign the app to the
+  platform groups only (*Enterprise application* → *Properties* → assignment required, and *Groups
+  assigned to the application* in the groups claim), so the claim stays small. A person whose token has
+  no groups and no manual role signs in to nothing and is refused politely.
+- Okta and other providers work the same way: issuer URL, client, a `groups` claim.
+
+**3. Map groups to roles.** The first superadmin comes from `access.bootstrap_superadmins`
+(`email:<address>` or `<issuer>|<subject>`), applied at that person's first sign-in; remove it
+afterwards. The superadmin creates organizations (*Admin → Organizations*) and maps identity-provider
+groups to roles per organization (*Admin → Access & roles → Identity-provider groups*); org admins
+manage their own organization from then on. Roles: `superadmin`, `auditor` (platform);
+`org_admin`, `developer`, `reviewer`, `viewer` (organization). Developers, reviewers and org admins
+approve and publish prompt versions. Whether authors may approve their own versions is an organization
+setting (*Access & roles → Settings → Self-approval*): `allowed` (the default; such decisions are
+recorded as self-approved) or `blocked` (another person must approve; use it for production work). Group roles follow the groups at every
+sign-in; roles granted by hand stay until revoked.
+
+**4. Turn it on.** In the profile:
+
+```yaml
+access:
+  mode: audit                 # then enforce
+  bootstrap_superadmins: email:<first admin's address>
+  session_hours: 8
+  idle_minutes: 60
+```
+Set `LIGHTHOUSE_SESSION_SECRET` (a long random value from the secret store) for `oidc`. Jobs and CI
+use a service principal created by an org admin and set `LIGHTHOUSE_PRINCIPAL_ID`; people using the
+CLI set `LIGHTHOUSE_USER` to their sign-in address so approvals keep separation of duties.
+
+**Checks:** sign in, open the account menu at the top right (person, roles, organization); as a developer with
+self-approval `blocked`, *Approve* is not offered on your own version; as an org admin, *Access & roles* lists members and the audit;
+a failure notice shows **View details** to admins only.
 
 ## Check the deployment
 

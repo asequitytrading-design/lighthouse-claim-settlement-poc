@@ -28,6 +28,7 @@ features:
   lakebase: true        # Observability > "Lakebase" tab and Home "Platform" card. Needs: a Lakebase session store
 
   # ---- Sidebar: Admin (collapsed group at the bottom) ---------------------------------------
-  roadmap: true         # tabs "Access & roles" and "Environments"   ("soon" previews, no backend)
-  cli_guide: false       # tab "Developer guide"
-  doctor: false          # tab "Doctor"              setup and access checks. Needs: config/workspace.yaml (generated)
+  access: true          # tabs "Access & roles" and "Organizations"  members, roles, groups, audit. Needs: access.mode audit/enforce
+  roadmap: true         # tab "Environments"   ("soon" preview, no backend)
+  cli_guide: true        # tab "Developer guide"
+  doctor: true           # tab "Doctor"              setup and access checks. Needs: config/workspace.yaml (generated)

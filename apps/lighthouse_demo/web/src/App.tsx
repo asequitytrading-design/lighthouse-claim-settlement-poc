@@ -1,7 +1,7 @@
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { api, Model } from "./api";
-import Sidebar, { ALL_ITEMS, Features, featureOn, View } from "./components/Sidebar";
+import Sidebar, { ALL_ITEMS, Features, featureOn, permits, TopBar, View } from "./components/Sidebar";
 import AgentWorkspace from "./components/AgentWorkspace";
 import Playground from "./components/Playground";
 import PromptRegistry from "./components/PromptRegistry";
@@ -14,6 +14,8 @@ import DoctorPage from "./components/DoctorPage";
 import PageBoundary from "./components/PageBoundary";
 import { AgentsPage, GatewayPage, ModelsPage } from "./components/PlatformPages";
 import ComingSoon, { ROADMAP_VIEWS, RoadmapView } from "./components/ComingSoon";
+import { AccessProvider, SignInGate, useAccess } from "./components/Access";
+import { AccessPage, OrganizationsPage } from "./components/AccessPages";
 import { JobsProvider, useJobs } from "./components/EvalJobs";
 
 function initialTheme(): "light" | "dark" {
@@ -42,7 +44,13 @@ redirectOldHash();
 const viewFromHash = (): View => VIEWS.find((v) => window.location.hash.split("/")[0] === `#${v}`) ?? "home";   // no or unknown hash: Home
 const subFromHash = (): string[] => window.location.hash.split("/").slice(1).filter(Boolean);
 
+// The sign-in gate comes first, so no page data is requested before someone has signed in.
 export default function App() {
+  return <AccessProvider><SignInGate><Shell /></SignInGate></AccessProvider>;
+}
+
+function Shell() {
+  const { can } = useAccess();
   const [requestedView, setViewState] = useState<View>(viewFromHash);
   const [sub, setSub] = useState<string[]>(subFromHash);
   const go = (v: View, parts: string[] = []) => {
@@ -61,7 +69,8 @@ export default function App() {
   const [health, setHealth] = useState<Record<string, any> | null>(null);
   const features = health?.features as Features | undefined;
   // a page whose feature is switched off (config/features.yaml) is not reachable by link or history either
-  const view: View = featureOn(features, requestedView) ? requestedView : "home";
+  const permitted = permits(can, requestedView);
+  const view: View = featureOn(features, requestedView) && permitted ? requestedView : "home";
   const [collapsed, setCollapsed] = useState<boolean>(() => { try { return localStorage.getItem("lh-sidebar") === "collapsed"; } catch { return false; } });
   const toggleSidebar = useCallback(() => setCollapsed((c) => {
     try { localStorage.setItem("lh-sidebar", c ? "open" : "collapsed"); } catch { /* ignore */ }
@@ -93,7 +102,9 @@ export default function App() {
 
   return (
     <JobsProvider nav={{ openRun: (id) => go("evals", id ? [id] : []), review: (name, version, run) => go("registry", [encodeURIComponent(name), version, run]) }}>
-    <div className="flex h-full">
+    <div className="flex flex-col h-full">
+    <TopBar collapsed={collapsed} onCollapse={toggleSidebar} />
+    <div className="flex flex-1 min-h-0">
       <SidebarWithJobs
         view={view} onView={setView}
         theme={theme} onTheme={() => setTheme(theme === "dark" ? "light" : "dark")} health={health}
@@ -124,9 +135,12 @@ export default function App() {
         {view === "review" && <ReviewQueue onOpen={(name, version, run) => go("registry", [encodeURIComponent(name), version, ...(run ? [run] : [])])} />}
         {view === "observability" && <Dashboard route={sub} onRoute={(p) => go("observability", p)} lakebase={features?.lakebase !== false} />}
         {view === "cli" && <CliGuide />}
+        {view === "access" && <AccessPage />}
+        {view === "organizations" && <OrganizationsPage />}
         {ROADMAP_VIEWS.includes(view as RoadmapView) && <ComingSoon view={view as RoadmapView} onView={setView} />}
         </PageBoundary>
       </main>
+    </div>
     </div>
     </JobsProvider>
   );

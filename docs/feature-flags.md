@@ -3,7 +3,7 @@
 `config/features.yaml` is the one place that shows or hides a tab (one line per tab, `true`/`false`, with the
 tab's name in the comment). It ships with **every tab on**; the original client-demo scope (prompt registry,
 evaluations, observability, Lakebase and scorers) is what you get with `agents`, `models`, `gateway`, `doctor`,
-`cli_guide` and `roadmap` set to `false`. A switched-off part is **not deleted**. This guide says, for each, what it covers, how to
+`cli_guide`, `access` and `roadmap` set to `false`. A switched-off part is **not deleted**. This guide says, for each, what it covers, how to
 enable it in the UI and in the backend, what it needs, and how to test it. Decision: ADR-027.
 
 ## How switches work
@@ -46,9 +46,10 @@ Check the result: `GET /api/health` → `features` (and the left panel). An unkn
 | `agents` | on | Agents, Claims Copilot chat | `/api/chat`, `/api/sessions`, `/api/cache`, `/api/agents` | see "Agents" below |
 | `models` | on | Models, model upgrade | `/api/platform/models` | model catalog synced |
 | `gateway` | on | AI Gateway | `/api/platform/gateway` | see "AI Gateway" below |
-| `doctor` | on | Doctor | `/api/platform/doctor` | `config/workspace.yaml` filled |
-| `cli_guide` | on | Developer guide | `/api/cli` | none |
-| `roadmap` | on | Access & roles, Environments ("soon" previews) | none | none |
+| `doctor` | on | Doctor (not listed in the left panel since X-14; open `/#doctor`, needs `doctor.run`) | `/api/platform/doctor` | `config/workspace.yaml` filled |
+| `cli_guide` | on | Developer guide (left panel, Operate) | `/api/cli` | none |
+| `access` | on | Access & roles, Organizations (members, group mappings, settings, audit, organizations), in the *Admin* overlay menu, shown only to people with an admin permission (X-14) | `/api/access` | access control on (`access.mode` audit or enforce); sign-in, `/api/me` and `/auth` stay available when off |
+| `roadmap` | on | Environments ("soon" preview; not listed in the left panel since X-14, open `/#environments`) | none | none |
 
 `/api/health`, `/api/models` (Playground model list) and `/api/warmup` are always on; warm-up skips
 the copilot steps while `agents` is off.
@@ -104,6 +105,12 @@ key, base URL); the doctor then checks them again.
 ### Models, Doctor, Developer guide, roadmap previews
 Flip the flag; no other prerequisites. Doctor needs `config/workspace.yaml` filled in; its notebook
 (`07_workspace_doctor`) works with or without the flag.
+
+### Access & roles, Organizations
+Needs access control on in the profile (`access.mode: audit` or `enforce`, an `identity` provider and the
+platform store; ADR-028). With the flag off the two pages and `/api/access/*` are gone, while sign-in,
+`/api/me` and the org switcher stay, because they are part of access control itself. Test:
+`pytest tests/test_access_admin_api.py`.
 
 ## Turning a demo feature off
 Example: no Lakebase on the workspace. `features: "-lakebase"`, bundle variable `session_store: sqlite`, and

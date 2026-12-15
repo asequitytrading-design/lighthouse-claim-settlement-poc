@@ -44,8 +44,8 @@ dbutils.library.restartPython()
 CONFIG = {
     # --- workspace ---
     "host": "<FILL>",   # from DATABRICKS_HOST when rendered
-    "catalog": "unmairis_oscar",
-    "warehouse_id": "a82f744fcda4e8eb",
+    "catalog": "<catalog>",
+    "warehouse_id": "<warehouse-id>",
     "schema_prefix": "sp_dev_",
     "prompt_schema": "lighthouse_prompts",
     "deployed_prompt_schema": "sp_dev_lighthouse_prompts",
@@ -55,7 +55,7 @@ CONFIG = {
     # --- MLflow ---
     "experiment": "/Workspace/Shared/poc_app_demo/lighthouse-claim-settlement-poc-dev",
     # --- Lakebase ---
-    "lakebase_instance": "lakehousepoc",
+    "lakebase_instance": "<lakebase-project>",
     "lakebase_database": "lakehouse_poc_db",
     "lakebase_host": "",
     "session_store": "lakebase",

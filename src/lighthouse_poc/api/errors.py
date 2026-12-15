@@ -66,7 +66,64 @@ class ErrorRule:
                 or bool(categories.intersection(self.categories)))
 
 
+ORG_ADMIN = "an administrator of your organization"
+
 RULES: tuple[ErrorRule, ...] = (
+    # ---- access control (ADR-028): matched by type first, before any text pattern below
+    ErrorRule(
+        "not_signed_in", 401, "Please sign in",
+        "This page needs to know who you are, and there is no active sign-in for this browser (it may "
+        "have expired after a period without use). Nothing was changed.",
+        "Please sign in again. If signing in does not work, please contact your workspace administrator.",
+        types=("NotSignedIn",)),
+    ErrorRule(
+        "identity_rejected", 401, "Your sign-in could not be confirmed",
+        "The sign-in information that reached the app could not be verified, so the app did not load or "
+        "change anything.",
+        f"Please sign in again. If this keeps happening, please contact {ADMIN} and mention the reference below.",
+        types=("IdentityRejected",)),
+    ErrorRule(
+        "sign_in_refused", 403, "This account cannot use the platform yet",
+        "You signed in successfully, but your account is disabled or no organization has given it a role "
+        "yet. Nothing was changed.",
+        f"Please ask {ORG_ADMIN} (or the platform team) to add you to an organization with the role you need.",
+        types=("SignInRefused",)),
+    ErrorRule(
+        "no_org_access", 403, "You are not a member of this organization",
+        "The organization you chose has not given your account a role, so its data is not shown. Your other "
+        "organizations are unaffected.",
+        f"Please choose one of your organizations, or ask {ORG_ADMIN} you need to join to add you.",
+        types=("NoOrgAccess",)),
+    ErrorRule(
+        "separation_of_duties", 403, "Another reviewer needs to approve this",
+        "You created this version (or the evidence it relies on), and the platform never lets the author "
+        "approve or publish their own work. Nothing was changed.",
+        "Please ask another reviewer or an administrator of your organization to review and approve it.",
+        types=("SeparationOfDutiesViolation",)),
+    ErrorRule(
+        "action_not_permitted", 403, "Your role does not allow this",
+        "Your account is signed in, but its role in this organization does not include this action, so "
+        "nothing was changed. Pages you can use keep working.",
+        f"If you need to do this, please ask {ORG_ADMIN} for the role that allows it.",
+        types=("PermissionDenied",)),
+    ErrorRule(
+        "role_change_refused", 409, "This role change is not allowed",
+        "The change would break a rule that keeps the platform safe (nobody changes their own roles, every "
+        "organization keeps an administrator, and roles can only be granted by someone who holds them). "
+        "Nothing was changed.",
+        f"Please ask another administrator of the organization or the platform team to make the change.",
+        types=("BindingChangeRefused",)),
+    ErrorRule(
+        "org_not_found", 404, "Organization not found",
+        "No organization with this name exists, so nothing was changed.",
+        "Please check the name, or choose an organization from the list.",
+        types=("OrgNotFound",)),
+    ErrorRule(
+        "access_request_refused", 400, "This request could not be completed",
+        "The request did not meet the platform's access rules (for example an organization name in the "
+        "wrong format, or one that already exists). Nothing was changed.",
+        "Please correct the request and try again.",
+        types=("DuplicateOrg", "AccessError")),
     ErrorRule(
         "daily_compute_limit", 503, "Daily compute limit reached",
         "The Databricks workspace behind this app has used its compute allowance for today, so data "
@@ -273,10 +330,31 @@ def install_error_handlers(app, logger: logging.Logger | logging.LoggerAdapter,
     from fastapi import HTTPException, Request
     from fastapi.responses import JSONResponse
 
+    def keep_details(request: Request, exc: BaseException, err: UserFacingError, with_traceback: bool) -> None:
+        """Admin error details by reference (AC7): kept in memory, opened only with error.details.view."""
+        store = getattr(request.app.state, "error_details", None)
+        if store is None:
+            return
+        ctx = getattr(request.state, "access", None)
+        try:
+            store.record(err.reference, exc, code=err.code, status=err.status, method=request.method,
+                         path=request.url.path, org_id=getattr(ctx, "org_id", None),
+                         principal_id=ctx.principal.principal_id if ctx else None, with_traceback=with_traceback)
+        except Exception:                                   # details are a help, never a second failure
+            logger.warning("error_details_not_kept", extra={"reference": err.reference})
+
     def respond(request: Request, exc: BaseException, err: UserFacingError) -> JSONResponse:
+        if err.status < 500 and type(exc).__module__.startswith("lighthouse_poc.access"):
+            # an expected refusal (not signed in, role, separation of duties): no traceback, warning only
+            logger.warning("api_request_refused", extra={
+                "reference": err.reference, "error_code": err.code, "error_type": type(exc).__name__,
+                "path": request.url.path})
+            keep_details(request, exc, err, with_traceback=False)
+            return JSONResponse(err.body(), status_code=err.status)
         logger.error("api_request_failed", exc_info=exc, extra={
             "reference": err.reference, "error_code": err.code,
             "error_type": type(exc).__name__, "path": request.url.path})
+        keep_details(request, exc, err, with_traceback=True)
         return JSONResponse(err.body(), status_code=err.status)
 
     @app.exception_handler(HTTPException)

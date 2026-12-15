@@ -120,7 +120,7 @@ lighthouse --profile databricks-serving platform verify --catalog $CATALOG --pre
 lighthouse --profile databricks-serving platform models sync --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE
 ```
 
-`verify` applies **all** Alembic revisions up to the head (0001 to 0009; the app refuses to write
+`verify` applies **all** Alembic revisions up to the head (0001 to 0011; the app refuses to write
 rows while the schema is behind head). It creates the schemas `<prefix>ai_marketplace`,
 `<prefix>ai_observability`, `<prefix>ai_knowledge`, `<prefix>ai_claims`; the claims and
 knowledge tables are unused while those features are off, and harmless. `--no-vectors` skips Vector

@@ -27,6 +27,10 @@ requests routed as `decision_request`) → **READY FOR HUMAN REVIEW**.
 - Do **not** create the prompt `claim_intake_triage` in the registry beforehand (the Create prompt dialog only
   offers use cases without a prompt). If it exists from a rehearsal, use the registry's own
   history instead: open it and show v1 BLOCKED / v2 READY.
+- When access control is enforced, sign in as a developer of the organization. With the organization's
+  self-approval *Allowed* (the default) the developer approves in step 7 and the decision is marked
+  *Self-approved*; with *Another person approves* (**Access & roles → Settings**), sign in as a reviewer
+  or another developer for step 7, because **Approve** is not offered to the author.
 - Warm up the app (`/api/warmup`). Model for the runs: `claims-alt-qwen-next` (fast). Avoid
   `claims-medium` live (several minutes per run).
 - Timings (dry run 2026-11-29, `claims-alt-qwen-next`, Free Edition): golden set (11 cases, judges)

@@ -1,0 +1,22 @@
+# Local profile with single sign-on through the local Keycloak (ADR-028, item AC4).
+# Same as local-postgres, but people sign in with OpenID Connect (Authorization Code + PKCE) instead
+# of the dev persona picker, exactly as the app does on AWS against Entra ID or Okta:
+#   docker compose up -d demo-pg keycloak
+#   lighthouse --profile local-oidc platform db upgrade
+#   LIGHTHOUSE_PROFILE=local-oidc ... start the app on :8787, open http://localhost:8787/auth/login
+# Personas: the usernames in config/access/dev_personas.yaml, password lighthouse-local-only (local only).
+# Moving to Entra ID or Okta changes only the access.oidc_* values (and drops seed_group_mappings).
+extends: local-postgres
+
+platform:
+  identity: oidc
+
+access:
+  mode: ${LIGHTHOUSE_ACCESS_MODE:-audit}
+  bootstrap_superadmins: ${LIGHTHOUSE_BOOTSTRAP_SUPERADMINS:-}
+  oidc_issuer: ${LIGHTHOUSE_OIDC_ISSUER:-http://localhost:8180/realms/lighthouse}
+  oidc_client_id: ${LIGHTHOUSE_OIDC_CLIENT_ID:-lighthouse-app}
+  oidc_client_secret_env: LIGHTHOUSE_OIDC_CLIENT_SECRET       # local: lighthouse-local-only
+  oidc_redirect_uri: ${LIGHTHOUSE_OIDC_REDIRECT_URI:-http://localhost:8787/auth/callback}
+  groups_claim: groups
+  seed_group_mappings: true                                    # the personas' group -> role mappings for this issuer

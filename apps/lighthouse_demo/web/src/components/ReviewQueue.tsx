@@ -1,9 +1,10 @@
 // Review & publish (docs/spec-workspace-v2.md, A3): the queue of prompt versions waiting for a human
 // decision across every prompt, each with the evaluation run it would be decided on. Deciding and
 // publishing happen on the version's existing review page; this page only finds the work.
+import { useAccess } from "./Access";
 import { ReactNode, useEffect, useState } from "react";
 import { ClipboardCheck, ExternalLink, FlaskConical, RefreshCw } from "lucide-react";
-import { api, fmt, QueueEntry, ReviewQueue as Queue } from "../api";
+import { api, fmt, forMe, QueueEntry, ReviewQueue as Queue } from "../api";
 import Page, { Card } from "./Page";
 import { Badge, btn, Empty, ErrorNotice, usePagination, verdictTone } from "./ui";
 import { useJobs } from "./EvalJobs";
@@ -17,6 +18,8 @@ export default function ReviewQueue({ onOpen }: { onOpen: Open }) {
   const [queue, setQueue] = useState<Queue | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [tick, setTick] = useState(0);
+  const { can } = useAccess();
+  const decides = can("prompt.version.approve") || can("prompt.version.publish");
   useEffect(() => {
     let live = true;
     setError(null);
@@ -35,6 +38,8 @@ export default function ReviewQueue({ onOpen }: { onOpen: Open }) {
           <div className="flex flex-wrap gap-2 text-sm">
             <Badge tone={queue.pending.length ? "warn" : "muted"}>{queue.pending.length} waiting for review</Badge>
             <Badge tone={queue.approved.length ? "accent" : "muted"}>{queue.approved.length} approved, not published</Badge>
+            {decides && <Badge tone={forMe(queue.pending).length + forMe(queue.approved).length ? "accent" : "muted"}>
+              {forMe(queue.pending).length + forMe(queue.approved).length} for you to decide</Badge>}
           </div>
           {queue.unavailable.length > 0 && (
             <Card className="p-3 text-sm border-warn/40 bg-warn/5">
@@ -86,6 +91,7 @@ function Section({ title, hint, children }: { title: string; hint: string; child
 
 function Pending({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) {
   const { visible, control } = usePagination(entries);
+  const { can } = useAccess();
   const { openDialog } = useJobs();
   const evaluate = async (e: QueueEntry) => {
     const { versions } = await api.promptVersions(e.name);
@@ -100,7 +106,7 @@ function Pending({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) {
           <tbody>{visible.map((e) => (
             <tr key={`${e.name}:${e.version}`} className="border-t border-line">
               <td className={`${td} whitespace-nowrap`} title={e.name}><PromptName e={e} /></td>
-              <td className={td}>{ver(e.version)}</td>
+              <td className={td}><span className="inline-flex items-center gap-2">{ver(e.version)}{e.yours && <Badge tone="muted">yours</Badge>}</span></td>
               <td className={`${td} whitespace-nowrap text-muted`}>{fmt.when(e.created_ms)}</td>
               <td className={`${td} max-w-xs`}><span className="line-clamp-2">{e.commit_message || "–"}</span></td>
               <td className={td}><Evidence e={e} /></td>
@@ -108,7 +114,7 @@ function Pending({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) {
                 {e.evidence
                   ? <button onClick={() => onOpen(e.name, e.version, e.evidence!.run_id)} className={btn.primary}><ClipboardCheck size={14} /> Review</button>
                   : <span className="inline-flex gap-2">
-                      <button onClick={() => evaluate(e)} className={btn.secondary}><FlaskConical size={14} /> Run evaluation</button>
+                      {can("eval.run") && <button onClick={() => evaluate(e)} className={btn.secondary}><FlaskConical size={14} /> Run evaluation</button>}
                       <button onClick={() => onOpen(e.name, e.version)} className={btn.link}>Open version</button>
                     </span>}
               </td>
@@ -133,7 +139,7 @@ function Approved({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) 
             <tr key={`${e.name}:${e.version}`} className="border-t border-line">
               <td className={`${td} whitespace-nowrap`} title={e.name}><PromptName e={e} /></td>
               <td className={td}>{ver(e.version)}</td>
-              <td className={td}>{e.review?.reviewer ?? "–"}</td>
+              <td className={td}><Reviewer e={e} /></td>
               <td className={`${td} whitespace-nowrap text-muted`}>{fmt.when(e.review?.decided_at)}</td>
               <td className={td}><Evidence e={e} /></td>
               <td className={`${td} text-right whitespace-nowrap`}>
@@ -146,6 +152,11 @@ function Approved({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) 
       {entries.length > 0 && <div className="px-3 pb-2">{control}</div>}
     </Section>
   );
+}
+
+function Reviewer({ e }: { e: QueueEntry }) {
+  return <span className="inline-flex items-center gap-2 whitespace-nowrap">{e.review?.reviewer ?? "–"}
+    {e.review?.self_approved === "true" && <Badge tone="warn">Self-approved</Badge>}</span>;
 }
 
 const DECISION_TONE: Record<string, string> = { published: "ok", approved: "accent", rejected: "bad" };
@@ -163,7 +174,7 @@ function Decided({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) {
               <td className={`${td} whitespace-nowrap`} title={e.name}><PromptName e={e} /></td>
               <td className={td}>{ver(e.version)}</td>
               <td className={td}><Badge tone={DECISION_TONE[e.status] ?? "muted"}>{e.status}</Badge></td>
-              <td className={td}>{e.review?.reviewer ?? "–"}</td>
+              <td className={td}><Reviewer e={e} /></td>
               <td className={`${td} whitespace-nowrap text-muted`}>{fmt.when(e.review?.decided_at)}</td>
               <td className={`${td} max-w-sm`}><span className="line-clamp-2" title={e.review?.rationale}>{e.review?.rationale ?? "–"}</span></td>
               <td className={`${td} text-right`}><button onClick={() => onOpen(e.name, e.version, e.review?.run_id)} className={btn.link}>Open</button></td>

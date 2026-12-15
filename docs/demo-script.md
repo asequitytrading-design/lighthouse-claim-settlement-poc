@@ -59,10 +59,22 @@ from a new dataset row to a published prompt, is `docs/demo-usecase-intake-triag
 work in progress" banner and previews stamped "Preview · not live"): **Use case studio** ("describe
 the task, the studio drafts use case, scorers, prompt and golden set in our formats, you review"),
 **Prompt & Model Scorer** ("admins own the common rules every use case inherits, teams add their own"),
-**Agents** (live page: the copilot's published prompt, model, tools and guardrails; next: "the copilot you saw becomes one versioned, evaluated agent among many"), **Access &
-roles** (under **Admin** in the panel footer; "owners, reviewers, separation of duties, on Unity Catalog grants"), **Environments**
+**Agents** (live page: the copilot's published prompt, model, tools and guardrails; next: "the copilot you saw becomes one versioned, evaluated agent among many"), **Environments**
 ("dev → UAT → prod with evidence; UAT and prod hold your data only"). Say plainly what is live
 today (everything before this step) and what is next.
+
+**Access control (2-3 min, local stack or once AC12 has run on the workspace).** Start the app with
+access enforced (`LIGHTHOUSE_ACCESS_MODE=enforce`, profile `local-postgres`; single sign-on with
+`local-oidc` and Keycloak):
+
+| # | Page / action | Say | Expect |
+|---|---|---|---|
+| A1 | Open the app → **Sign in to Lighthouse** → *AgenticPlatform Developer* | "Everyone signs in with the company identity provider; here we pick a test person. Roles come from their groups." | Home; the account menu at the top right shows the name and *AgenticPlatform* |
+| A2 | **Home** → *Waiting for your review* → a version → **Review & Publish** | "Whoever may approve sees their queue first. A developer builds, evaluates and approves; on their own version the decision is recorded as self-approved, because this organization allows it." | *Waiting for your review* first on Home, a count next to **Review & Publish**; on your own version a note "recorded as self-approved"; after approving, a *Self-approved* badge |
+| A3 | Account menu → **Sign out** → sign in as *AgenticPlatform Admin* → **Admin → Access & roles** → **Settings** → *Another person approves* | "Org admins manage their own organization: members and roles, identity-provider groups, the audit, and whether authors may approve their own work. For production work, another person approves." | *Members*, *Identity-provider groups*, *Settings*, *Audit* tabs, and below them the *Roles* and *What each role can do* tables; the setting shows *current*; back as the developer, *Approve* is not offered on their own version |
+| A4 | **Add member** → `ap.viewer@corp.example`, role *reviewer* → **Add member**; then **Revoke** | "Nobody changes their own roles, and every organization keeps an administrator." | the row appears and goes; both show in *Audit* |
+| A5 | Sign in as *Group Benefits Developer* → account menu (top right) → switch organization | "One person, several organizations: each sees only its own prompts, datasets, agents, conversations and costs." | lists change with the organization |
+| A6 | Sign in as *Platform Admin* → **Admin → Organizations** → **Create organization** | "The platform team creates organizations and can suspend one; an organization admin takes it from there." | new organization listed |
 
 Close: "Everything runs on Databricks as the engine (Apps, Unity Gateway, Unity Catalog, MCP, Genie,
 Vector Search, Lakebase, MLflow); the same code moves to the client's subscription with their

@@ -45,7 +45,10 @@ SOURCE_RUN_TAG = "lighthouse_seed_source_run"
 PERSON_FIELDS = frozenset({"reviewer", "updated_by", "changed_by", "recorded_by", "requester", "owner",
                            "table_owner", "created_by", "published_by", "decided_by", "user",
                            "lighthouse_approval_reviewer", "lighthouse_approval_published_by",
-                           "lighthouse_approval_decided_by", "mlflow.user"})
+                           "lighthouse_approval_decided_by", "mlflow.user",
+                           # access control (0010): an IdP issuer can carry the tenant ID; owners are people
+                           "issuer", "owner_principal_id", "author_principal_id", "reviewer_principal_id",
+                           "started_by"})
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _HOST = re.compile(r"https?://[A-Za-z0-9.-]*(?:databricks|azuredatabricks|gcp\.databricks)\.(?:com|net)[^\s\"']*")
 _RUN_ID = re.compile(r"^[0-9a-f]{32}$")
@@ -69,7 +72,16 @@ CORE_TABLES = (
     SeedTable("agent", ("agent_id",)),                                   # Agent Registry (0009, ADR-026)
     SeedTable("agent_version", ("agent_id", "version")),
     SeedTable("agent_tool", ("agent_id", "version", "tool_name")),
+    # Access control (0010, ADR-028): organizations and their group mappings and resources. People
+    # (principal, principal_identity, role_binding), sessions and the audit are never seeded: demo
+    # personas come from the dev login and the local Keycloak realm.
+    SeedTable("organization", ("org_id",)),
+    SeedTable("idp_group_mapping", ("mapping_id",)),
+    SeedTable("org_resource", ("resource_type", "resource_name")),
 )
+# Tables with an org_id column (0010): rows from a pack exported before it belong to AgenticPlatform.
+ORG_SCOPED = frozenset({"use_case", "release_decision", "eval_run", "eval_dataset_change", "agent",
+                        "agent_version", "model_invocation", "gateway_usage"})
 USAGE_TABLES = (
     SeedTable("model_invocation", ("event_id",), ("event_date",)),
     SeedTable("vector_query", ("event_id",), ("event_date",)),
@@ -599,6 +611,9 @@ class SeedImporter:
                                                     out["prompt_version"])
         if table == "eval_dataset_change":
             out["delta_version"] = None               # source table history does not exist here
+        if table in ORG_SCOPED and out.get("org_id") is None:
+            from ..access.model import DEFAULT_ORG_ID
+            out["org_id"] = DEFAULT_ORG_ID            # packs from before revision 0010 (ADR-028)
         return out
 
     def _insert(self, table: SeedTable, rows: list[dict]) -> int:

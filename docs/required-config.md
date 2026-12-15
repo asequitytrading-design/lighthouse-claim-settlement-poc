@@ -93,6 +93,8 @@ Optional, leave as shipped: 20 `secrets.scope`, 21 `secrets.key`, 23 `gateway.ba
 | `databricks.yaml:61-62` | `defaults.app_model`, `judge_model` | `claims-medium`, `claims-judge` | |
 | `databricks.yaml:72-74` | `platform.catalog`, `schema_prefix`, `warehouse_id` | env-driven | all platform tables; empty warehouse = first available |
 | `databricks.yaml:82-85` | `dialect: databricks`, `identity: databricks_apps` | | keep |
+| `local-oidc.yaml` `access.oidc_*` | issuer, client ID, client secret env, redirect URI | local Keycloak | at the client: the Entra ID / Okta app registration's values, `LIGHTHOUSE_OIDC_CLIENT_SECRET` from the secret store, `LIGHTHOUSE_SESSION_SECRET` shared by all replicas; drop `seed_group_mappings` |
+| `databricks.yaml` `access` (not set) | `access.mode`, `access.bootstrap_superadmins` | `off`, empty | before AC12: `audit`, and the first admin as `LIGHTHOUSE_BOOTSTRAP_SUPERADMINS=email:<addr>` in the app environment, never in the repository (ADR-028, `src/lighthouse_poc/config.py` `AccessConfig`; profile `local-postgres` shows the pattern) |
 
 ## E. Notebook widgets (defaults to check)
 

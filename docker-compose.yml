@@ -138,6 +138,21 @@ services:
       interval: 5s
       retries: 10
 
+  # Local identity provider for sign-in (ADR-028, item AC4): realm `lighthouse` with the synthetic
+  # personas of config/access/dev_personas.yaml (regenerate: python -m lighthouse_poc.access.keycloak_realm
+  # > keycloak/lighthouse-realm.json). Local only: passwords and the client secret are compose defaults.
+  #   docker compose up -d keycloak       -> http://localhost:8180 (admin console: admin / lighthouse-local-only)
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm", "--http-port=8180", "--health-enabled=true"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: lighthouse-local-only
+    ports:
+      - "127.0.0.1:8180:8180"
+    volumes:
+      - ./keycloak/lighthouse-realm.json:/opt/keycloak/data/import/lighthouse-realm.json:ro
+
 volumes:
   demo-pg-data:
   mlflow-data:

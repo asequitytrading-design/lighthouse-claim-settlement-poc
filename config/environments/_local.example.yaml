@@ -1,0 +1,7 @@
+# Copy to config/environments/<env>.local.yaml (git-ignored) and fill in this workspace's identifiers.
+# scripts/lh_env.py merges it over <env>.yaml; the committed files keep the placeholders.
+workspace:
+  catalog: <catalog>                 # an EXISTING catalog where the deploying identity may CREATE SCHEMA
+  warehouse_id: <warehouse-id>       # SQL Warehouses > your warehouse > Connection details
+lakebase:
+  project: <lakebase-project>        # Lakebase project / instance name

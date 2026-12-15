@@ -144,6 +144,30 @@ class PlatformConfig:
     database_url: str | None = None                # dialect postgres: SQLAlchemy URL of the platform database
 
 
+ACCESS_MODES = {"off", "audit", "enforce"}
+
+
+@dataclass(frozen=True)
+class AccessConfig:
+    """Access control (ADR-028): rollout mode and the role catalog. ``off`` until AC5 enforces."""
+    mode: str = "off"                              # off | audit | enforce
+    roles_file: str | None = None                  # default config/access/roles.yaml
+    session_hours: float = 8.0                     # absolute session lifetime
+    idle_minutes: float = 60.0                     # a session unused this long ends
+    bootstrap_superadmins: tuple[str, ...] = ()    # "email:<addr>" or "<issuer>|<subject>": first superadmin
+    personas_file: str | None = None               # identity dev: default config/access/dev_personas.yaml
+    groups_claim: str = "groups"                   # identity oidc / oidc_header: claim holding the groups
+    trust_unsigned_headers: bool = False           # identity oidc_header: accept plain headers (no ALB JWT)
+    alb_region: str | None = None                  # identity oidc_header: region of the ALB signing keys
+    oidc_issuer: str | None = None                 # identity oidc (AC4)
+    oidc_client_id: str | None = None
+    oidc_client_secret_env: str | None = None      # name of the env var holding the client secret
+    oidc_redirect_uri: str | None = None
+    oidc_scopes: str = "openid email profile"
+    identity: str | None = None                    # sign-in provider when the profile has no platform section
+    seed_group_mappings: bool = False              # local only: write the personas file's orgs + group mappings for the IdP issuer
+
+
 @dataclass(frozen=True)
 class TraceStorageConfig:
     """Unity Catalog tables for the experiment's traces (Databricks only, ADR-017)."""
@@ -168,6 +192,7 @@ class Profile:
     registry_uri: str | None = None
     platform: PlatformConfig | None = None
     trace_storage: "TraceStorageConfig | None" = None
+    access: AccessConfig = field(default_factory=AccessConfig)
 
     def model(self, alias: str | None = None) -> ModelRoute:
         alias = alias or self.default_app_model
@@ -274,8 +299,15 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
             identity=str(platform.get("identity") or "databricks_apps"),
             identity_header=str(platform.get("identity_header") or "") or None,
             database_url=str(platform.get("database_url") or "") or None)
+    access = data.get("access") or {}
+    if not isinstance(access, Mapping):
+        raise ConfigurationError(f"Profile {source.name}: access must be a mapping")
+    access_mode = str(access.get("mode") or "off").lower()
+    if access_mode not in ACCESS_MODES:
+        raise ConfigurationError(f"Profile {source.name}: access.mode must be one of {sorted(ACCESS_MODES)}")
     profile = Profile(
         name=name,
+        access=_access_config(access, access_mode),
         environment=str(data.get("environment", name)),
         tracking_uri=mlflow_cfg.get("tracking_uri"),
         registry_uri=mlflow_cfg.get("registry_uri"),
@@ -378,6 +410,23 @@ def _apply_workspace(profile: Profile, workspace_file: Path | None) -> Profile:
         if alias in models and models[alias].kind == "gateway":
             models[alias] = replace(models[alias], upstream_model=service)
     return replace(profile, experiment=experiment, models=models)
+
+
+def _access_config(access: Mapping[str, Any], mode: str) -> AccessConfig:
+    text = lambda key: str(access.get(key) or "") or None
+    boot = access.get("bootstrap_superadmins") or ()
+    if isinstance(boot, str):
+        boot = [b for b in boot.split(",")]
+    return AccessConfig(
+        mode=mode, roles_file=text("roles_file"),
+        session_hours=float(access.get("session_hours") or 8), idle_minutes=float(access.get("idle_minutes") or 60),
+        bootstrap_superadmins=tuple(str(b).strip() for b in boot if str(b).strip()),
+        personas_file=text("personas_file"), groups_claim=str(access.get("groups_claim") or "groups"),
+        trust_unsigned_headers=str(access.get("trust_unsigned_headers") or "").lower() in ("1", "true", "yes"),
+        alb_region=text("alb_region"), oidc_issuer=text("oidc_issuer"), oidc_client_id=text("oidc_client_id"),
+        oidc_client_secret_env=text("oidc_client_secret_env"), oidc_redirect_uri=text("oidc_redirect_uri"),
+        oidc_scopes=str(access.get("oidc_scopes") or "openid email profile"), identity=text("identity"),
+        seed_group_mappings=str(access.get("seed_group_mappings") or "").lower() in ("1", "true", "yes"))
 
 
 def load_profile(name: str | None = None, env: Mapping[str, str] | None = None,

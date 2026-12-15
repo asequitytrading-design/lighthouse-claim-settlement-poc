@@ -67,6 +67,9 @@ class ReleaseDecisionRow:
     dataset_version: str
     git_commit: str
     decided_at: datetime
+    org_id: str | None = None                     # revision 0010 (ADR-028)
+    author_principal_id: str | None = None
+    reviewer_principal_id: str | None = None
 
 
 def eval_rows(review: RunReview, *, run_id: str, experiment_id: str | None, use_case_id: str | None,
@@ -109,4 +112,6 @@ def release_rows(record: Any, use_case_id: str, model_service: str | None) -> di
         rationale=record.rationale, eval_run_id=record.run_id, review_score=record.combined_score,
         verdict=record.verdict, model_key=record.model_service, model_service=model_service,
         dataset_version=record.dataset_version, git_commit=record.evaluated_git_commit,
-        decided_at=datetime.fromisoformat(record.decided_at).replace(tzinfo=None))]}
+        decided_at=datetime.fromisoformat(record.decided_at).replace(tzinfo=None),
+        org_id=getattr(record, "org_id", None), author_principal_id=getattr(record, "author_principal_id", None),
+        reviewer_principal_id=getattr(record, "reviewer_principal_id", None))]}

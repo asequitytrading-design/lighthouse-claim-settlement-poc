@@ -73,10 +73,10 @@ def identity_named(key: str | None, header: str | None = None) -> IdentityResolv
         return DatabricksAppsIdentity()
     if name == OidcHeaderIdentity.key:
         return OidcHeaderIdentity(header)
-    if name == NoIdentity.key:
+    if name in (NoIdentity.key, "dev", "oidc"):      # session sign-in (ADR-028): no per-request header
         return NoIdentity()
     raise ConfigurationError(f"platform.identity must be one of "
-                             f"{[DatabricksAppsIdentity.key, OidcHeaderIdentity.key, NoIdentity.key]} (got {key!r})")
+                             f"{[DatabricksAppsIdentity.key, OidcHeaderIdentity.key, NoIdentity.key, "dev", "oidc"]} (got {key!r})")
 
 
 def identity_for(profile) -> IdentityResolver:

@@ -1,15 +1,19 @@
-import { BarChart3, BookMarked, Bot, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, PanelLeftClose, PanelLeftOpen, ShieldCheck, Settings, Sparkles, Stethoscope, Sun, SquareTerminal, Wand2 } from "lucide-react";
-import { useState } from "react";
+import { useAccess, UserMenu } from "./Access";
+import { PanelLeftClose, PanelLeftOpen, Sparkles } from "lucide-react";
+import { BarChart3, BookMarked, Bot, Building2, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, ShieldCheck, Settings, Stethoscope, Sun, SquareTerminal, Wand2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { api, forMe } from "../api";
 
 // Left panel (docs/spec-workspace-v2.md, Track A): Workspace / Build / Operate, a footer with the
-// Admin group (Access & roles, Environments, Developer guide, Doctor). "soon" pages are roadmap
+// Admin overlay menu (Access & roles, Organizations; admins only, X-14). The logo, the sidebar toggle and
+// the signed-in person live in the fixed top header (TopBar, X-13). "soon" pages are roadmap
 // previews (ComingSoon). Agents are not listed one by one: the Agents page is the way into every
 // registered agent (ADR-026), and each agent's conversations are listed next to its chat.
 export type View =
   | "home" | "doctor" | "agents" | "usecases"
   | "registry" | "playground" | "datasets" | "evals" | "review" | "scorers"
   | "models" | "gateway" | "observability"
-  | "cli" | "access" | "environments" | "studio";
+  | "cli" | "access" | "organizations" | "environments" | "studio";
 
 // Feature switches (config/features.yaml, ADR-027): the API reports them in /api/health and the
 // UI hides what is off. Unknown (health not loaded or unreachable) means everything is shown.
@@ -17,10 +21,22 @@ export type Features = Record<string, boolean>;
 export const FEATURE_OF: Record<View, string> = {
   home: "home", agents: "agents", usecases: "usecases", studio: "usecases", registry: "registry", playground: "playground",
   datasets: "datasets", evals: "evals", review: "review", scorers: "scorers", models: "models", gateway: "gateway",
-  observability: "observability", cli: "cli_guide", doctor: "doctor", access: "roadmap", environments: "roadmap",
+  observability: "observability", cli: "cli_guide", doctor: "doctor", access: "access", organizations: "access", environments: "roadmap",
 };
 export const featureOn = (features: Features | null | undefined, view: View): boolean =>
   !features || features[FEATURE_OF[view]] !== false;
+// Pages that need a permission (ADR-028): hidden from people whose role holds none of the listed ones,
+// and opening them by URL falls back to Home. Admin pages need an admin permission (X-14).
+export const PERMISSION_OF: Partial<Record<View, string | string[]>> = {
+  playground: "playground.run",
+  access: ["org.member.manage", "org.settings.manage", "access.audit.view"],
+  organizations: ["org.manage", "org.create"],
+  doctor: "doctor.run",
+};
+export const permits = (can: (p: string) => boolean, view: View): boolean => {
+  const need = PERMISSION_OF[view];
+  return !need || (Array.isArray(need) ? need.some(can) : can(need));
+};
 
 type Item = { id: View; label: string; icon: any; soon?: boolean };
 export const GROUPS: { label: string; items: Item[] }[] = [
@@ -41,15 +57,21 @@ export const GROUPS: { label: string; items: Item[] }[] = [
     { id: "models", label: "Model Management", icon: Cpu },
     { id: "gateway", label: "AI Gateway", icon: Network },
     { id: "observability", label: "Observability", icon: BarChart3 },
+    { id: "cli", label: "Developer guide", icon: SquareTerminal },
   ] },
 ];
+// The Admin overlay menu (X-14): only for people holding an admin permission.
 const ADMIN: Item[] = [
-  { id: "access", label: "Access & roles", icon: ShieldCheck, soon: true },
-  { id: "environments", label: "Environments", icon: GitBranch, soon: true },
-  { id: "cli", label: "Developer guide", icon: SquareTerminal },
-  { id: "doctor", label: "Doctor", icon: Stethoscope },   // setup and access checks
+  { id: "access", label: "Access & roles", icon: ShieldCheck },
+  { id: "organizations", label: "Organizations", icon: Building2 },
 ];
-export const ALL_ITEMS: Item[] = [...GROUPS.flatMap((g) => g.items), ...ADMIN];
+// Reachable by URL only, not listed in the panel (X-14): the Doctor (setup checks, also notebook 07 and
+// `lighthouse platform doctor`) and the Environments preview.
+const UNLISTED: Item[] = [
+  { id: "doctor", label: "Doctor", icon: Stethoscope },
+  { id: "environments", label: "Environments", icon: GitBranch, soon: true },
+];
+export const ALL_ITEMS: Item[] = [...GROUPS.flatMap((g) => g.items), ...ADMIN, ...UNLISTED];
 
 type Props = {
   view: View; onView: (v: View) => void;
@@ -57,22 +79,71 @@ type Props = {
   collapsed: boolean; onCollapse: () => void; runningEvals: number;
 };
 
-function loadAdminOpen(): boolean {
-  try { return localStorage.getItem("lh-admin-open") === "1"; } catch { return false; }
+// Versions the signed-in person may approve or publish (AC13); reloaded when the page changes.
+function useToDecide(view: View): number {
+  const { me, can } = useAccess();
+  const decides = !!me?.signed_in && (can("prompt.version.approve") || can("prompt.version.publish"));
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!decides) { setN(0); return; }
+    let live = true;
+    api.reviewQueue().then((q) => { if (live) setN(forMe(q.pending).length + forMe(q.approved).length); })
+                     .catch(() => { if (live) setN(0); });
+    return () => { live = false; };
+  }, [decides, view, me?.active_org?.org_id]);
+  return n;
+}
+
+// Admin as an overlay menu (X-14): one entry in the panel footer; the menu opens beside the panel and
+// closes on a choice, a click outside or Escape.
+function AdminMenu({ items, view, onOpen, collapsed }: { items: Item[]; view: View; onOpen: (v: View) => void; collapsed: boolean }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", close); document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  const here = items.some((i) => i.id === view);
+  return (
+    <div ref={ref} className="relative">
+      <button onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} title="Admin"
+              className={collapsed
+                ? `h-9 w-9 grid place-items-center rounded-lg transition ${here || open ? "bg-sunken text-ink" : "text-muted hover:bg-sunken hover:text-ink"}`
+                : `w-full flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm transition ${here || open ? "bg-sunken font-medium text-ink" : "text-muted hover:bg-sunken hover:text-ink"}`}>
+        <Settings size={collapsed ? 17 : 16} className="shrink-0" />{!collapsed && <>Admin<ChevronRight size={14} className="ml-auto" /></>}
+      </button>
+      {open && (
+        <div role="menu" className="absolute left-full bottom-0 ml-2 w-56 rounded-xl border border-line bg-panel shadow-lg p-1.5 z-50">
+          <div className="px-2.5 pt-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">Admin</div>
+          {items.map(({ id, label, icon: Icon }) => (
+            <button key={id} role="menuitem" onClick={() => { setOpen(false); onOpen(id); }}
+                    className={`w-full flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-left ${view === id ? "bg-sunken font-medium text-ink" : "text-muted hover:bg-sunken hover:text-ink"}`}>
+              <Icon size={16} className="shrink-0" /> {label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function Sidebar(p: Props) {
   const features = p.health?.features as Features | undefined;
-  const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => featureOn(features, i.id)) })).filter((g) => g.items.length > 0);
-  const admin = ADMIN.filter((i) => featureOn(features, i.id));
+  const { can } = useAccess();
+  const allowed = (v: View) => featureOn(features, v) && permits(can, v);
+  const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => allowed(i.id)) })).filter((g) => g.items.length > 0);
+  const admin = ADMIN.filter((i) => allowed(i.id));
   const ok = p.health?.workspace_auth === "ok";
   const local = String(p.health?.profile ?? "").startsWith("local");   // local stack: Kong + local Postgres
   const dot = <span className={`h-2 w-2 rounded-full shrink-0 ${p.health == null ? "bg-muted" : ok ? "bg-ok" : "bg-bad"}`} />;
   const healthTitle = p.health ? JSON.stringify(p.health, null, 1) : "checking";
-  const [adminOpen, setAdminOpen] = useState<boolean>(() => loadAdminOpen() || ADMIN.some((a) => a.id === p.view));
-  const toggleAdmin = () => setAdminOpen((o) => { try { localStorage.setItem("lh-admin-open", o ? "0" : "1"); } catch { /* ignore */ } return !o; });
   const open = (id: View) => p.onView(id);
   const running = (id: View) => id === "evals" && p.runningEvals > 0;
+  const toDecide = useToDecide(p.view);                                   // AC13: versions waiting for this person
+  const count = (id: View) => (id === "review" ? toDecide : 0);
   const active = (id: View) => p.view === id || (id === "usecases" && p.view === "studio");   // the studio is an action on Use cases
 
   if (p.collapsed) {
@@ -81,12 +152,12 @@ export default function Sidebar(p: Props) {
               className={`relative h-9 w-9 grid place-items-center rounded-lg transition ${active(id) ? "bg-sunken text-ink" : "text-muted hover:bg-sunken hover:text-ink"}`}>
         <Icon size={17} />
         {running(id) && <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-accent animate-pulse" />}
+        {count(id) > 0 && <span className="absolute top-0.5 right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-warn text-[9px] leading-[14px] text-white text-center">{count(id)}</span>}
         {soon && <span className="absolute bottom-1 right-1 h-1.5 w-1.5 rounded-full bg-warn" />}
       </button>
     );
     return (
       <aside className="w-14 shrink-0 border-r border-line bg-panel flex flex-col items-center py-3 gap-1 transition-all overflow-y-auto scrollbar-thin">
-        <button onClick={p.onCollapse} title="Expand sidebar ( [ )" className="h-9 w-9 grid place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink"><PanelLeftOpen size={17} /></button>
         {groups.map((g) => (
           <div key={g.label} className="flex flex-col items-center gap-1" title={g.label}>
             <div className="h-px w-8 bg-line my-1" />
@@ -94,8 +165,7 @@ export default function Sidebar(p: Props) {
           </div>
         ))}
         <div className="flex-1" />
-        <div className="h-px w-8 bg-line my-1" />
-        {admin.map(railButton)}
+        {admin.length > 0 && <><div className="h-px w-8 bg-line my-1" /><AdminMenu items={admin} view={p.view} onOpen={open} collapsed /></>}
         <span title={healthTitle} className="h-9 w-9 grid place-items-center">{dot}</span>
         <button onClick={p.onTheme} className="h-9 w-9 grid place-items-center rounded-lg text-muted hover:bg-sunken" title="Toggle theme">
           {p.theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
@@ -110,21 +180,14 @@ export default function Sidebar(p: Props) {
               active(id) ? "bg-sunken font-medium text-ink" : "text-muted hover:bg-sunken hover:text-ink"}`}>
       <Icon size={16} className="shrink-0" /> <span className="truncate">{label}</span>
       {running(id) && <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-accent whitespace-nowrap"><Loader2 size={11} className="animate-spin" />{p.runningEvals} running</span>}
+      {count(id) > 0 && <span className="ml-auto text-[11px] leading-none px-1.5 py-1 rounded-full bg-warn/15 text-warn whitespace-nowrap" title="Waiting for your decision">{count(id)}</span>}
       {soon && <span className="ml-auto text-[10px] leading-none px-1.5 py-1 rounded bg-warn/15 text-warn">soon</span>}
     </button>
   );
 
   return (
     <aside className="w-64 shrink-0 border-r border-line bg-panel flex flex-col transition-all">
-      <div className="px-4 pt-4 pb-2 flex items-center gap-2">
-        <div className="h-8 w-8 rounded-lg bg-accent/15 text-accent grid place-items-center"><Sparkles size={16} /></div>
-        <div className="flex-1 min-w-0">
-          <div className="font-semibold leading-tight">Lighthouse</div>
-          <div className="text-xs text-muted leading-tight">Agentic Platform</div>
-        </div>
-        <button onClick={p.onCollapse} title="Collapse sidebar ( [ )" className="p-1.5 rounded-md text-muted hover:bg-sunken hover:text-ink"><PanelLeftClose size={16} /></button>
-      </div>
-      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin">
+      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pt-1">
         <nav className="px-3">
           {groups.map((g) => (
             <div key={g.label} className="mt-2">
@@ -136,13 +199,8 @@ export default function Sidebar(p: Props) {
           ))}
         </nav>
       </div>
-      {admin.length > 0 && <div className="border-t border-line px-3 py-2 space-y-0.5">
-        <button onClick={toggleAdmin} aria-expanded={adminOpen}
-                className="w-full flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm text-muted hover:bg-sunken hover:text-ink">
-          <Settings size={16} className="shrink-0" /> Admin
-          <span className="ml-auto">{adminOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
-        </button>
-        {adminOpen && <div className="pl-3">{admin.map(navButton)}</div>}
+      {admin.length > 0 && <div className="border-t border-line px-3 py-2">
+        <AdminMenu items={admin} view={p.view} onOpen={open} collapsed={false} />
       </div>}
       <div className="border-t border-line px-4 py-3 flex items-center justify-between text-xs text-muted">
         <span className="flex items-center gap-1.5" title={healthTitle}>
@@ -154,5 +212,24 @@ export default function Sidebar(p: Props) {
         </button>
       </div>
     </aside>
+  );
+}
+
+/** Fixed top header (X-13): sidebar toggle, Lighthouse logo and caption on the left, the signed-in
+ *  person and organization (account menu) on the right. Pages scroll below it. */
+export function TopBar({ collapsed, onCollapse }: { collapsed: boolean; onCollapse: () => void }) {
+  return (
+    <header className="h-14 shrink-0 border-b border-line bg-panel flex items-center gap-2 px-3 z-40">
+      <button onClick={onCollapse} title={collapsed ? "Expand sidebar ( [ )" : "Collapse sidebar ( [ )"} aria-label="Toggle sidebar"
+              className="h-9 w-9 grid place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink">
+        {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+      </button>
+      <div className="h-8 w-8 rounded-lg bg-accent/15 text-accent grid place-items-center"><Sparkles size={16} /></div>
+      <div className="min-w-0">
+        <div className="font-semibold leading-tight">Lighthouse</div>
+        <div className="text-xs text-muted leading-tight">Agentic Platform</div>
+      </div>
+      <div className="ml-auto"><UserMenu collapsed={false} placement="header" /></div>
+    </header>
   );
 }

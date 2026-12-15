@@ -10,7 +10,7 @@ pull request into `dev`; each item is then one branch and one pull request, whic
 `in review #<pr>` when opened (as a draft) and `done #<pr>` before merge. Taking someone else's
 item or adding unplanned work (`X-<n>`) is a board-only pull request first. Owners are roles.
 Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`. Shared numbers
-(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-028, revision 0011, coupling map 1.7.0 (ADR-027, 0010, 1.5.0, 1.6.0 claimed by AC).
+(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-030, revision 0012, coupling map 1.10.0 (ADR-029 and 0011 claimed by AC13; ADR-028, 0010, 1.7.0, 1.8.0, 1.9.0 claimed by AC; #38 took ADR-027 and map 1.5.0/1.6.0 first).
 
 | Item | What | Owner | Status | Branch | Updated | Notes |
 |---|---|---|---|---|---|---|
@@ -33,23 +33,33 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-7 | Left panel Admin group: Access & roles, Environments, Developer guide (moved from the footer), Doctor (last) | Lead | done #33 | – | 2026-12-01 | Doctor page itself is C2 (SDE3); only places in the panel change |
 | X-8 | Architecture page: target architecture from the 2026-12-02 review (single AWS view, Kong with three model providers, MCP servers on AWS, metrics in Snowflake/MongoDB, evaluation traces in Unity Catalog, Still to agree table), data flow and data model split Aurora / Delta / metrics, no application data in the platform | Lead | done #35 | – | 2026-12-02 | Docs only (`docs/architecture/lighthouse-architecture.html`); code still keeps platform data in Delta: Aurora profile, prompt hand-over, metrics export are later items |
 | X-9 | Architecture page in two variants: AWS + Databricks + Kong centric (the X-8 page, renamed) and Databricks + Kong centric (new, same format: Databricks Apps, Unity Catalog for platform data and usage metrics, managed MCP, Kong in its own account) | Lead | done #37 | – | 2026-12-03 | Docs only (`docs/architecture/`); requested so both options can be presented |
-| AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | in review #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
-| AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | open | – | 2026-12-14 | ADR-027 |
-| AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | SDE3 | open | – | 2026-12-14 | Revision 0010; coupling map 1.5.0 |
-| AC3 | Sign-in: providers return a principal (dev, databricks_apps, oidc_header with JWT check), sign-in service, sessions, `/api/me` | TL | open | – | 2026-12-14 | Coupling map 1.6.0; after AC1, AC2 |
-| AC4 | Keycloak in the local stack + native OIDC provider (code + PKCE), `local-oidc` profile | TL | open | – | 2026-12-14 | After AC3 |
-| AC5 | Enforcement: permission on every route, org filter on every query, coverage + cross-org isolation tests | SDE3 | open | – | 2026-12-14 | After AC2, AC3 |
-| AC6 | UI: sign-in page, org switcher, button gating, Access & roles and Organizations pages; demo scripts | Lead | open | – | 2026-12-14 | After AC3, AC5 |
-| AC7 | Admin error details (ADR-023 View details) | Lead | open | – | 2026-12-14 | After AC5, AC6 |
-| AC8 | Separation of duties end to end (API + CLI) | SDE3 | open | – | 2026-12-14 | After AC5 |
-| AC9 | Org attribution: usage tags, Kong org header, per-org cost view | TL | open | – | 2026-12-14 | After AC2 |
-| AC10 | Agents and service principals scoped to orgs | TL | open | – | 2026-12-14 | After AC5 |
-| AC11 | Docs and rules for access control (CLAUDE.md, metrics, runbook, architecture) | Lead | open | – | 2026-12-14 | After AC6-AC10 |
+| X-10 | Fix `dev` tests broken by #38: access check `CHECKS`/`run_only` restored (notebook 07 uses them), features ship every tab on (as documented), `app.yaml` regenerated (`LIGHTHOUSE_FEATURES`), docker-environment test sets its own host | Lead | done #41 | – | 2026-12-14 | Unplanned fix, asked by the Lead; claimed in this pull request |
+| X-11 | Access UI gaps found in a browser click-through: no page data before sign-in; Home of a superadmin showed a refusal (published-prompt list needed `playground.run`, now `registry.view`); Playground hidden without `playground.run` | Lead | done #54 | – | 2026-12-14 | Follow-up to AC6 |
+| X-12 | Workspace identifiers out of git: catalog, SQL warehouse ID and Lakebase project committed by #38 become placeholders; real values in git-ignored `config/environments/<env>.local.yaml`; `lh_env.py clean`; release zip renders them in-zip | Lead | done #55 | – | 2026-12-14 | Asked by the Lead; values stay in git history (no rewrite) |
+| X-13 | Fixed top header: Lighthouse logo and caption top left, signed-in person (account menu) top right, off the left panel; Access & roles: roles as tables (roles, and what each role can do) | Lead | done #59 | – | 2026-12-14 | Asked by the Lead after the AC13 local check; UI only (roles API also returns each role's permissions) |
+| X-14 | Left panel: Admin shown only to people with an admin permission; Admin opens as an overlay menu (no expand/collapse); Doctor and Environments hidden from the panel; Developer guide moved to Operate below Observability | Lead | done #61 | – | 2026-12-14 | Asked by the Lead after X-13; UI only |
+| AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
+| AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
+| AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
+| AC3 | Sign-in: providers return a principal (dev, databricks_apps, oidc_header with JWT check), sign-in service, sessions, `/api/me` | Lead | done #45 | #45 | 2026-12-14 | Coupling map 1.8.0; after AC1, AC2; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
+| AC4 | Keycloak in the local stack + native OIDC provider (code + PKCE), `local-oidc` profile | Lead | done #46 | #46 | 2026-12-14 | After AC3; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
+| AC5 | Enforcement: permission on every route, org filter on every query, coverage + cross-org isolation tests | Lead | done #47 | #47 | 2026-12-14 | After AC2, AC3; taken over from the SDE3 (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
+| AC6 | UI: sign-in page, org switcher, button gating, Access & roles and Organizations pages; demo scripts | Lead | done #51 | – | 2026-12-14 | After AC3, AC5 |
+| AC7 | Admin error details (ADR-023 View details) | Lead | done #52 | – | 2026-12-14 | After AC5, AC6 |
+| AC8 | Separation of duties end to end (API + CLI) | Lead | done #48 | #48 | 2026-12-14 | After AC5; taken over from the SDE3 (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
+| AC9 | Org attribution: usage tags, Kong org header, per-org cost view | Lead | done #49 | #49 | 2026-12-14 | After AC2; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
+| AC10 | Agents and service principals scoped to orgs | Lead | done #50 | #50 | 2026-12-14 | After AC5; taken over from the TL (not started), the Lead's decision: build all AC items today, SDE3 reviews and picks up after |
+| AC11 | Docs and rules for access control (CLAUDE.md, metrics, runbook, architecture) | Lead | done #53 | – | 2026-12-14 | After AC6-AC10 |
 | AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead + all | open | – | 2026-12-14 | After AC1-AC11; Lead's OK; AC1-AC11 are local only |
+| AC13 | Developers approve; self-approval per organization (`allowed` by default, org admin can set `blocked`, recorded and badged when used); "Waiting for your review" first on Home + count on Review queue | Lead | done #57 | – | 2026-12-14 | ADR-029, revision 0011 (`organization.self_approval`) used; asked by the Lead after the local check; before AC12 |
 
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
-## Resume here (last updated 2026-12-01)
+## Resume here (last updated 2026-12-14)
+
+**Access control (R4 → AC0-AC13):** AC1-AC11 and AC13 (developers approve, self-approval per organization) on `dev`, local only; local `lighthouse` database at 0011. Next: AC12, one
+test of the whole package as a Databricks App, only with the Lead's OK. Start locally with
+`LIGHTHOUSE_ACCESS_MODE=enforce` (profile `local-postgres`, or `local-oidc` + Keycloak).
 
 **Workspace v2 — Track A done and on `main` 2026-12-01** (A1 #18, A2 in A1, A3 #19, A4 #20, A5 #21, A6 #22;
 `dev` → `main` #23, merge `ccc810d`; deploy job skipped, `DEPLOY_ON_MAIN` unset). **Track C (C1 + C2) merged into `dev`
@@ -189,7 +199,7 @@ vendor (AWS, Snowflake; MLflow unchanged) stays an adapter job. The coupling map
 | R1 | Golden sets owned by developers | Golden set = git file, synced read-only to UC | `<use case>_golden` UC dataset, adopted once from the seed file, edited/versioned in the app; evals default to it and pin its version; file sync stops after adoption | **built 2026-11-29** (adopt per use case from the UI; approvals-on-golden rule is R5) |
 | R2 | Use cases created in the app | `config/evals/*.yaml` in git | Use case = versioned UC record (adapter, variables, output fields, gates, rubric, judges, scoring); create/edit/compare in the app; runs record the use case version (successor of `scorer_version`) | open |
 | R3 | Scorer library: common + own | Scorers only inside one spec | Admin-managed **common scorers** (e.g. json_object, non_decision_boundary, safety) merged by default into every use case; owners add gates, rubric criteria and judge guidelines; preview a scorer on a dataset before saving | open |
-| R4 | Ownership and access hierarchy | No owners or roles in the app | Owner per use case / dataset / prompt / scorer; roles admin, developer, reviewer (reviewer ≠ author for approvals); mapped to UC grants; app acts on behalf of the signed-in user (OBO) instead of one service principal (also fixes the Apps write gap); admins get **View details** on error banners (modal with the log lines and actual error for the notice's reference, ADR-023), never shown to non-admins | superseded by AC0-AC11 (`docs/spec-access-control.md`, 2026-12-14): adds organizations and superadmins |
+| R4 | Ownership and access hierarchy | No owners or roles in the app | Owner per use case / dataset / prompt / scorer; roles admin, developer, reviewer (reviewer ≠ author for approvals); mapped to UC grants; app acts on behalf of the signed-in user (OBO) instead of one service principal (also fixes the Apps write gap); admins get **View details** on error banners (modal with the log lines and actual error for the notice's reference, ADR-023), never shown to non-admins | done: built as AC0-AC11 (`docs/spec-access-control.md`, 2026-12-14, adds organizations and superadmins); Databricks test AC12 pending |
 | R5 | Golden-set governance | A golden edit after an approval goes unnoticed | Flag published versions whose approval used an older golden version; one-click re-evaluation on the new version; optional rule: approvals only on the golden set | open |
 | R6 | Agents as first-class artifacts | Only prompt versions are evaluated and released | Agent registry (model, prompt refs, tools/MCP servers, guardrails) with versions, trace-based evaluation (tool-call correctness, groundedness) and the same review → publish gate; Playground runs agents | open |
 | R7 | Dataset tooling | JSONL paste/upload only | CSV/Excel import, generate cases from traces (production → golden), duplicate-content detection, dataset aliases (e.g. @golden, @regression) | open |
@@ -248,6 +258,191 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-14 (Lead: X-14 admin menu and panel clean-up)
+
+- *Admin* is one entry in the panel footer that opens an overlay menu (closes on a choice, a click
+  outside or Escape; also in the collapsed rail). It is shown only to people holding an admin
+  permission: Access & roles for `org.member.manage`, `org.settings.manage` or `access.audit.view` (org
+  admins, auditors, superadmins), Organizations for `org.manage`/`org.create` (superadmins). The same
+  rules apply when a page is opened by URL (`permits()` in `Sidebar.tsx`; falls back to Home). Doctor
+  and Environments are no longer listed (`/#doctor`, `/#environments` still open them); Developer guide
+  moved to Operate below Observability. Tested: `npm run build`, browser check for six personas
+  (developer, reviewer, viewer: no Admin; auditor and org admin: Access & roles; platform admin: both),
+  no console errors. Not tested: Databricks (AC12).
+
+### 2026-12-14 (X-14 claimed, Lead)
+
+- Lead's observations: developers, reviewers and viewers should not see Admin; Admin as an overlay menu; hide Doctor and Environments; Developer guide under Operate.
+
+### 2026-12-14 (Lead: X-13 top header and role tables)
+
+- Fixed top header across the app: sidebar toggle, Lighthouse logo and caption top left, the account
+  menu (person, roles, organization switch, sign out) top right, opening downwards; logo and account
+  menu removed from the left panel. Access & roles: the role list became two tables, *Roles* (role,
+  applies to, who it is for) and *What each role can do* (actions × roles: ✓, "own and shared", –), drawn
+  from `GET /api/access/roles`, which now returns each role's permissions. Demo script, spec and runbook
+  wording updated. Tested: `pytest`, `npm run build`, browser screenshots (expanded and collapsed panel,
+  menu open, role tables) with no console errors. Not tested: Databricks (AC12).
+
+### 2026-12-14 (X-13 claimed, Lead)
+
+- Lead's observations from the local check: header with logo and account menu top right; roles on Access & roles as tables.
+
+### 2026-12-14 (Lead: AC13 developers approve, self-approval per organization)
+
+- Developers approve, reject and publish; `organization.self_approval` (revision 0011, ADR-029):
+  `allowed` by default (decision recorded as self-approved: approval record, version tag, badge on Review
+  & Publish), `blocked` keeps ADR-028 rule 2. The engine reads it from the resource, the API and
+  `lighthouse promote` from the store. Org admins and superadmins set it on *Access & roles → Settings*
+  (`POST /api/access/orgs/{org_id}/settings`, audited); the Organizations page shows it. The review queue
+  marks `can_decide` and `yours`; people who may approve see *Waiting for your review* first on Home and
+  a count on Review & Publish. Viewer stays read-only (test). ADR-029, CLAUDE.md, spec, runbooks,
+  notebooks 00/02, metrics, both demo scripts and the architecture ER updated.
+- Tested: `pytest` (864 passed), `tests/test_postgres_platform.py` on local Postgres (14), `npm run
+  build`, browser click-through in enforce mode (developer, reviewer, admin see their queue first and
+  the count; viewer does not; admin changes the setting; no console errors). Local `lighthouse` database
+  upgraded to 0011. Not tested: Databricks (AC12).
+
+### 2026-12-14 (AC13 planned, Lead)
+
+- After the local check of AC1-AC11 the Lead asked that one person can build and approve: developers
+  get approve, reject and publish; self-approval becomes an organization setting (`allowed` by default,
+  an org admin can set `blocked` for production work), recorded on the release decision and shown as a
+  badge; people who can approve see "Waiting for your review" first on Home. Viewer stays read-only.
+  Replaces fixed rule 2 of ADR-028 (ADR-029, revision 0011). Spec: AC-D11 and AC13.
+
+### 2026-12-14 (Lead: X-12 workspace identifiers out of git)
+
+- The catalog, SQL warehouse ID and Lakebase project committed by #38 are placeholders now in
+  `config/environments/dev.yaml`, `app.yaml`, `config/workspace.yaml` and notebook 08. Real values live in
+  the git-ignored `config/environments/dev.local.yaml` (merged by `scripts/lh_env.py`; start from
+  `_local.example.yaml`). `render` fills them in, `clean` puts the placeholders back (a test fails until it
+  is run), `deploy` cleans up itself, and `package_release.py` writes the values only into the VM zip
+  (plus `dev.local.yaml`). **SDE3:** create `config/environments/dev.local.yaml` before your next render or
+  release (values from the Lead, not in git). The old values remain in git history; no history rewrite.
+
+### 2026-12-14 (Lead: X-11 access UI click-through)
+
+- Clicked through the signed-in pages in headless Chrome (enforce, local Postgres) as developer, org
+  admin and superadmin: buttons and pages match the role table. Fixed what it found (X-11): data was
+  requested before sign-in (401s), a superadmin's Home showed "Your role does not allow this"
+  (published-prompt list now needs `registry.view`), Playground and *Test in Playground* hidden
+  without `playground.run`. After the fix: no failed requests or console errors.
+
+### 2026-12-14 (Lead: AC11 access-control docs; AC series AC1-AC11 complete locally)
+
+- AC11: CLAUDE.md access-control rule (declare every route in `api/permissions.py`, org claim and
+  scoping, separation of duties, CSRF, no e-mails/tokens in logs) and the admin-error-details rule;
+  client runbook *Sign-in and access control* (identity choice, Entra ID app registration, groups claim
+  and overage, ALB OIDC on ECS/EKS, bootstrap superadmin, audit → enforce); architecture pages: access
+  tables shown as built, "identity flow" moved from *Still to agree* to agreed; R4 → done.
+- Hand-over to SDE3: AC1-AC11 are merged on `dev` and tested locally only (offline suite, local
+  Postgres, Keycloak e2e, enforce smoke). Open: AC12 (one Databricks App test of the whole package,
+  Lead's OK needed). Known limits: error details are per app instance; Databricks Apps sign-in,
+  Lakebase session ownership and Unity Gateway `lh_org` tags untested on a workspace.
+
+### 2026-12-14 (Lead: AC7 admin error details)
+
+- AC7 built locally: failures keep their details by reference in memory (error chain, traceback, the
+  request's log lines; secrets and e-mails masked; 24 h, 500 entries); *View details* on notices for
+  `error.details.view`, decided by the policy even in audit mode; other orgs, unknown and expired
+  references answer 404. Tested: offline (who sees what in enforce and audit, masking, bounds),
+  `npm run build`. Not tested: several app instances (details are per instance), Databricks (AC12).
+
+### 2026-12-14 (Lead: AC6 access UI)
+
+- AC6 built locally: sign-in page (test persons; single sign-on button for `oidc`), account menu with
+  organization switcher and sign out, CSRF header on every change, buttons hidden by permission,
+  *Access & roles* (members, identity-provider groups, audit) and *Organizations* pages over
+  `/api/access/*` (feature `access`), demo scripts updated. Fixed: enforce mode refused the built UI's
+  `/assets` (undeclared static mount), so the sign-in page was blank. Tested: offline, `npm run build`,
+  enforce smoke on local Postgres (sign-in, members, grant/revoke, mappings, audit, CSRF refusal,
+  developer refused), sign-in page in headless Chrome. Not tested: signed-in pages clicked through in a
+  browser; Databricks (AC12). Local `lighthouse` database upgraded to 0010.
+
+### 2026-12-14 (Lead: AC10 org-scoped agents and conversations)
+
+- AC10 built locally: agents carry their org (list and chat refuse other orgs when enforced),
+  conversations carry principal and org in both session stores (old stores migrate in place) and are
+  private when enforced, service principals created by org admins and used by the CLI by ID. Tested:
+  offline, SQLite and Postgres session stores, platform Postgres. Not tested on Lakebase (AC12).
+
+### 2026-12-14 (Lead: AC9 org attribution)
+
+- AC9 built locally: `lh_org` tag on every call (default AgenticPlatform), the active org and principal of
+  a signed-in request on its calls, `model_invocation` / `gateway_usage` org columns written, Kong
+  `X-Lighthouse-Org` header, per-org usage, dashboard and chargeback queries (no new revision: the org
+  predicate reads the 0010 columns). Coupling map 1.9.0. Tested offline and on local Postgres. Not
+  tested: Unity Gateway tag sync on a workspace (AC12). UI org filter in AC6.
+
+### 2026-12-14 (Lead: AC8 separation of duties)
+
+- AC8 built locally: author principal tag on registered versions, SoD check on decision and publish
+  (API) and `lighthouse promote` (CLI, `LIGHTHOUSE_USER`), release decision carries org, author and
+  reviewer principal IDs. Tested: author refused, another reviewer and an org admin approve, author may
+  reject, audit records would-deny, CLI refuses the author, Postgres store. Not covered: versions
+  registered before AC8 (no author tag), dataset editors (later item).
+
+### 2026-12-14 (Lead: AC5 enforcement)
+
+- AC5 built locally: a permission on every route (`api/permissions.py`, coverage test both ways), the
+  route guard (resource org and owner from `org_resource`), per-org lists and org assignment of new
+  prompts and datasets (`api/org_scope.py`), the principal as recorded user. Tested: cross-org
+  isolation, own vs any edits, superadmin and reviewer limits, audit never blocks, Postgres store.
+  Left for later items: usage/dashboard org predicates (AC9), conversations (AC10), SoD on authors
+  (AC8); local default stays `audit` until AC6 adds the sign-in UI.
+
+### 2026-12-14 (Lead: AC4 Keycloak and native OIDC)
+
+- AC4 built locally: `OidcProvider` (code + PKCE, signed state cookie, JWKS-verified ID token),
+  `/auth/callback`, Keycloak 26.4 in `docker-compose.yml` with a realm generated from the dev personas,
+  profile `local-oidc`. Tested: offline suite (fake IdP: state, nonce, audience, issuer, signature,
+  expiry, tampered cookie, open redirect) and `pytest -m keycloak` against the local Keycloak (persona
+  signs in, group becomes the org role). Not tested: Entra ID / Okta, ALB in front of ECS (AWS).
+
+### 2026-12-14 (Lead: AC3 sign-in)
+
+- AC3 built locally (no Databricks): identity providers (`dev` personas, `databricks_apps`,
+  `oidc_header` with ALB ES256 JWT verification), sign-in service (JIT principal on issuer + subject,
+  group sync from `idp_group_mapping`, bootstrap superadmin from `LIGHTHOUSE_BOOTSTRAP_SUPERADMINS`,
+  hashed server-side sessions with 8 h / 1 h idle limits), `/auth/*`, `/api/me`, `/api/me/org`,
+  CSRF double submit, seven catalogued notices. Profile `local-postgres` signs in with dev personas
+  in `audit` mode. Coupling map 1.8.0. Tested: offline suite, sign-in round trip on local Postgres.
+  Not tested: Databricks Apps headers on a real workspace (AC12).
+
+### 2026-12-14 (AC3-AC10 claimed by the Lead)
+
+- AC2 merged (#43). The Lead takes AC3, AC4, AC9, AC10 (TL) and AC5, AC8 (SDE3), none started, to
+  build the whole AC series today; the SDE3 reviews and picks up afterwards. AC12 (Databricks test)
+  stays for later with the Lead's OK.
+
+### 2026-12-14 (AC2 in review #43, Lead)
+
+- AC2: Alembic `0010_access_control` (8 tables; `org_id` on 8 tables; AgenticPlatform org and
+  backfill; prompts/datasets as org resources), `platform/access_queries.py`, `access/store.py`
+  (BindingSource + AuditSink), `access/admin.py` (grant/revoke/disable/orgs through the fixed rules,
+  first-superadmin bootstrap), seed pack (orgs, group mappings, resources; never people), coupling
+  map 1.7.0. Local Postgres at head 0010 (tests); Databricks not migrated (AC12).
+
+### 2026-12-14 (AC1 merged; AC2 claimed, Lead)
+
+- AC1 merged (#40). AC2 moved from the SDE3 to the Lead (not started; no branch or pull request).
+
+### 2026-12-14 (X-10: `dev` green again, Lead)
+
+- #38 merged with `test` failing (11 tests). Fixed in X-10: `platform/access_check.py` back to its
+  `CHECKS`/`run_only` version (notebook 07 runs one check per cell; "the setup never creates a
+  catalog" wording), `config/features.yaml` ships every tab on (`docs/feature-flags.md`), `app.yaml`
+  regenerated from `config/environments/dev.yaml` (host unset), docker-environment test sets a
+  placeholder host. 616 passed, 8 skipped locally.
+
+### 2026-12-14 (AC1 in review #40, Lead)
+
+- AC0 merged (#39). AC1 (#40): `config/access/roles.yaml`, `lighthouse_poc/access` (catalog, RBAC
+  engine, binding rules, authorizer `off | audit | enforce`), ADR-028 (#38 took ADR-027 first, so AC
+  numbers moved: ADR-028, map 1.7.0/1.8.0). Local tests only.
+- `dev` was red after #38; fixed by X-10 (#41); #40 rebased on it.
 
 ### 2026-12-14 (AC planned: access control, Lead)
 

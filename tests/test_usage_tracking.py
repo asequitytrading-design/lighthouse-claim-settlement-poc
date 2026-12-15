@@ -136,7 +136,7 @@ def test_judge_calls_carry_the_run_tags(databricks_auth):
     tags = json.loads(options["extra_headers"][REQUEST_TAGS_HEADER])
     assert tags == {"lh_use_case": "claim_settlement_assistant", "lh_purpose": "judge",
                     "lh_environment": "dev", "lh_activity": "eval", "lh_prompt_version": "4",
-                    "lh_run_id": "r-9", "lh_model_key": "claims-judge"}
+                    "lh_run_id": "r-9", "lh_model_key": "claims-judge", "lh_org": "agenticplatform"}
     assert "Authorization" not in options["extra_headers"]          # no credential in headers
 
 
