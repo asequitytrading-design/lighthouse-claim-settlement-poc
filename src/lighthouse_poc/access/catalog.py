@@ -21,7 +21,7 @@ OWN = ":own"
 
 # Separation of duties (fixed rule): the author never performs these on their own work, and no
 # platform-scope role may hold them.
-SOD_PERMISSIONS = frozenset({"prompt.version.approve", "prompt.version.publish"})
+SOD_PERMISSIONS = frozenset({"prompt.version.approve", "prompt.version.publish", "scorer.version.approve"})
 # Roles the engine relies on for the last-admin rule.
 ORG_ADMIN_ROLE = "org_admin"
 SUPERADMIN_ROLE = "superadmin"
