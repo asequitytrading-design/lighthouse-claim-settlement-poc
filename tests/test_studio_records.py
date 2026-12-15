@@ -14,7 +14,7 @@ from lighthouse_poc.config import PROJECT_ROOT, ModelRoute
 from lighthouse_poc.dataset_import import personal_identifiers
 from lighthouse_poc.evaluation import load_golden_records
 from lighthouse_poc.exceptions import ConfigurationError, OutputValidationError
-from lighthouse_poc.gateway import capped
+from lighthouse_poc.gateway import ServedModelRecorder, capped
 from lighthouse_poc.prompt_eval import build_runner
 from lighthouse_poc.prompts import PromptResolver
 from lighthouse_poc.rubric import Criterion, evaluate_criterion, load_spec
@@ -166,6 +166,9 @@ def test_answers_have_a_length_limit():
     client = SimpleNamespace(_route=ModelRoute("m", params={"temperature": 0}))
     assert capped(client, 900)._route.params == {"temperature": 0, "max_tokens": 900} and client._route.params == {"temperature": 0}
     assert capped(SimpleNamespace(_route=ModelRoute("m", params={"max_tokens": 100})), 900)._route.params["max_tokens"] == 100
+    recorder = ServedModelRecorder(client)                      # what an evaluation passes in
+    limited = capped(recorder, 900)
+    assert limited._inner._route.params["max_tokens"] == 900 and limited.served_models is recorder.served_models
 
 
 # ------------------------------------------------------------------ API

@@ -560,6 +560,10 @@ def _current_trace_id() -> str | None:
 def capped(model: ChatModel, max_tokens: int) -> ChatModel:
     """The same model, whose answers end after ``max_tokens``: a small model can repeat itself without end,
     and the caller waits. A lower limit of the profile stays. Stand-ins without a route are returned as they are."""
+    if isinstance(model, ServedModelRecorder):        # an evaluation's model: same recorder, capped inside
+        limited = copy.copy(model)
+        limited._inner = capped(model._inner, max_tokens)
+        return limited
     route = getattr(model, "_route", None)
     if not isinstance(route, ModelRoute):
         return model

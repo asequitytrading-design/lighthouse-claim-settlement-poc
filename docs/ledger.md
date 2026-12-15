@@ -63,7 +63,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | US5 | Evaluation configurations: pinned dataset and scorer versions, prompts, models; `lighthouse eval --config`; UI | Lead | done #71 | `feat/us5-eval-configurations` | 2026-12-15 | Revision 0015; after US4 |
 | US6 | Dataset upload (JSONL, CSV), review and pick, v1 then next versions | Lead | done #72 | `feat/us6-golden-datasets` | 2026-12-15 | No revision; coupling map 1.12.0; after US2 |
 | US7 | Studio agent core: prompts, tracked calls, schema check and repair, starter rubric and judge, guided scorer drafting, own golden set | Lead | done #76 | `feat/us7-studio-agent-core` | 2026-12-15 | `claims-medium` locally; after US4 |
-| US8 | Studio golden-data drafting from an uploaded sample, edge cases, review and pick | Lead | in review #PR | `feat/us8-studio-golden-drafting` | 2026-12-15 | After US6, US7 |
+| US8 | Studio golden-data drafting from an uploaded sample, edge cases, review and pick | Lead | done #78 | `feat/us8-studio-golden-drafting` | 2026-12-15 | After US6, US7 |
 | US9 | Studio UI: chat with live draft preview; accept, edit, reject; demo scripts | Lead | open | – | 2026-12-15 | After US7, US8 |
 | US10 | Finalisation run with Databricks models (Lead's personal Free Edition account), compared with local drafts | Lead | open | – | 2026-12-15 | Lead's OK for each run; after US1-US9 |
 | US11 | Register the studio in the Agent Registry as a demo agent | Lead | blocked: waits for the Agent Registry work in progress | – | 2026-12-15 | After US9 |
@@ -284,7 +284,8 @@ gemma4-e4b-32k (judge).
   length of a model answer. ID numbers that start with 000 count as invented in the upload review.
 - After a pull, `python3 scripts/setup_local.py` registers the prompt. A person evaluates and approves it before the
   studio drafts records.
-- RESULT
+- Local result with `claims-medium` and the local judge: 12 requests, gates 100 %, combined 96.7 %, one judge error, READY FOR
+  HUMAN REVIEW. Drafted and saved one golden set live. Not run on Databricks.
 
 ### 2026-12-15 (Lead: US7 studio agent core)
 
