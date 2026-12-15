@@ -330,7 +330,8 @@ class AppServices:
             from .registry import PromptRegistryService
             self._registry_service = PromptRegistryService(
                 self.profile, self.logger, eval_runs=lambda name, version: self.evaluations.runs_for_version(name, version),
-                eval_configs=lambda: self.eval_configs)
+                eval_configs=lambda: self.eval_configs,
+                registered=lambda name: self.experiment_view and self.experiment_view.prompt_registered(name))
         return self._registry_service
 
     @property
@@ -646,6 +647,17 @@ class AppServices:
         return self._eval_configs
 
     @property
+    def experiment_view(self):
+        """What a use case's experiment shows in MLflow (X-20); None without platform tables."""
+        if getattr(self, "_experiment_view", None) is None:
+            if self.experiments is None or self.scorer_review is None:
+                return None
+            from ..platform.experiment_view import ExperimentView
+            self._experiment_view = ExperimentView(self.profile, self.logger, self.experiments, self.platform_sql()[0],
+                                                   lambda: self.queries, self.scorer_review.repository.load)
+        return self._experiment_view
+
+    @property
     def scorer_review(self):
         """Custom scorers: files, versions, check and decision (US4); None without platform tables."""
         if getattr(self, "_scorer_review", None) is None:
@@ -655,12 +667,12 @@ class AppServices:
             from ..platform.scorer_review import JudgeMirror, ScorerReview
             from ..platform.scorer_store import build_scorer_store
             from ..scorer_check import ScorerChecker
-            from ..scorers import build_judge_binding
+            from ..experiment_assets import judge_model_for
             query, execute = self.platform_sql()
             self._scorer_review = ScorerReview(
                 ScorerRepository(build_scorer_store(self.profile.platform), query, execute, lambda: self.queries, self.logger),
                 ScorerChecker(self.profile, self.logger),
-                JudgeMirror(lambda: build_judge_binding(self.profile).model_uri, self.logger))
+                JudgeMirror(lambda: judge_model_for(self.profile), self.logger))
         return self._scorer_review
 
     def studio_prompt(self, prompt_name: str = STUDIO_SCORER_PROMPT):

@@ -28,7 +28,7 @@ from .exceptions import ConfigurationError, LighthouseError, OutputValidationErr
 from .prompts import ResolvedPrompt
 from .review import RunReview, review_case, summarize
 from .rubric import EvalSpec, criterion_scorers, custom_judge_scorers, judge_scorers
-from .experiment_assets import ExperimentAssets, dataset_name_for, registrable_judge_model
+from .experiment_assets import ExperimentAssets, dataset_name_for, judge_copies
 from .platform.observability import utc_now
 from .scorers import ERROR_KEY
 
@@ -310,11 +310,8 @@ def _run_eval(profile: Profile, registry, logger: logging.Logger, request: EvalR
         if binding:   # built once the run exists, so judge calls carry its run ID as a tag
             options = binding.scorer_options(tracker.judge_tags(binding.alias))
             scorers += judge_scorers(spec, options) + custom_judge_scorers(spec, options)
-            judge_model = registrable_judge_model(binding.model_uri,
-                                                  profile.model(binding.alias).request_model())
             recording["judge_registration"] = assets.register_judges(
-                experiment_id, judge_scorers(spec, {"model": judge_model}) if judge_model else [],
-                judge_model).as_dict()     # clean copies: no gateway headers are serialised
+                experiment_id, *judge_copies(profile, spec, binding.alias)).as_dict()
         if request.dataset_label.startswith("mlflow:"):
             # a UC evaluation dataset chosen for this run: use its records as they are; never merge
             # them into the golden set's copy
@@ -345,6 +342,8 @@ def _run_eval(profile: Profile, registry, logger: logging.Logger, request: EvalR
         _log_case_scores(review, logger)
         trace_ids = [c.trace_id for c in review.cases if c.trace_id]
         recording["prompt_link"] = assets.link_prompt(run.info.run_id, prompt, trace_ids).as_dict()
+        if not prompt.is_draft:
+            recording["experiment_prompt"] = assets.link_prompt_to_experiment(prompt.name, experiment_id).as_dict()
         if request.review_session:
             recording["review_session"] = assets.review_session(
                 f"{prompt.name.rsplit('.', 1)[-1]}-v{prompt.label}-{run.info.run_id[:8]}",

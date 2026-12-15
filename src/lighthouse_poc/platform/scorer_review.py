@@ -35,7 +35,7 @@ class ScorerAlreadyDecided(LighthouseError):
 class JudgeMirror:
     """Registers approved judges in their experiment (MLflow's copy; our tables stay the source)."""
 
-    def __init__(self, model_uri: Callable[[], str], logger: logging.Logger):
+    def __init__(self, model_uri: Callable[[], str | None], logger: logging.Logger):
         self._model_uri, self._logger = model_uri, logger
 
     def register(self, scorer: ScorerFile, experiment_id: str | None) -> dict[str, Any]:
@@ -45,7 +45,10 @@ class JudgeMirror:
         if not experiment_id:
             return {"status": "skipped", "detail": "the use case has no MLflow experiment yet"}
         try:
-            judge = judge_scorer(scorer, {"model": self._model_uri()})       # never the gateway key
+            model = self._model_uri()
+            if not model:
+                return {"status": "skipped", "detail": "the judge model is not served by Databricks"}
+            judge = judge_scorer(scorer, {"model": model})                   # never the gateway key
             judge.register(name=judge.name, experiment_id=experiment_id)
             return {"status": "done", "detail": f"{judge.name} registered", "name": judge.name,
                     "version": self._version(judge.name, experiment_id)}

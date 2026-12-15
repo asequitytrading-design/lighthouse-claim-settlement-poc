@@ -927,6 +927,10 @@ Plan: `docs/spec-use-case-studio.md`, items US0-US12; it replaces roadmap items 
 - Scorer files are not code and cannot run code, so the platform executes no developer-supplied
   Python in this phase.
 - Registering the studio in the Agent Registry waits for the Agent Registry work in progress (US11).
+- **MLflow shows the whole use case (X-20).** Its experiment has the prompt, the golden set and the LLM judges in their
+  tabs, and every check by name in its description. Rule-based checks are not registered in MLflow: it would keep them as
+  Python code, and one such entry makes a server refuse to list any judge. All of it is a copy; a step that fails is
+  reported as skipped and stops nothing.
 
 ## ADR-031: Agents are created, edited and deleted in the Agent Registry Marketplace; versions are history (2026-12-15)
 

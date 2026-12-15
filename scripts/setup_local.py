@@ -301,6 +301,12 @@ def ensure_prompt(env: dict) -> None:
         say("fix", out[0] if out else f"prompt {name} registered")
 
 
+def ensure_experiments(env: dict) -> None:
+    """Each use case's MLflow experiment shows its prompt, golden set, judges and checks (X-20)."""
+    out = lighthouse("platform", "experiments", "sync", env=env).splitlines()
+    say("ok", f"{sum(1 for line in out if line and not line.startswith(' '))} use cases shown in their MLflow experiments")
+
+
 def ensure_ui(skip: bool) -> None:
     step("7. Web UI (apps/lighthouse_demo/web)")
     if skip:
@@ -396,6 +402,7 @@ def stage_two(args) -> int:
         ensure_database(env)
         ensure_signin(env)
         ensure_prompt(env)
+        ensure_experiments(env)
         ensure_ui(args.skip_ui)
     return readiness(env)
 

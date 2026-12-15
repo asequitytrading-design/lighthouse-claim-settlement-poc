@@ -234,6 +234,8 @@ def app(tmp_path):
     index._source = Source()
     application, runtime, _ = _app("enforce", experiments=index, scorer_review=_review(tmp_path))
     application.state.table, application.state.runtime, application.state.index = table, runtime, index
+    application.state.shown = []                    # use cases whose list of checks in MLflow was renewed (X-20)
+    application.state.services._experiment_view = SimpleNamespace(checks_changed=application.state.shown.append)
     return application
 
 
@@ -251,6 +253,7 @@ def test_developer_builds_checks_and_approves_and_it_is_recorded_as_self_approve
     assert dev.post(_path(action="check"), {}).json()["version"]["check_status"] == "passed"
     done = dev.post(_path(), {"decision": "approved", "note": "fine by me"}).json()
     assert done["version"]["self_approved"] is True and done["mlflow"]["status"] == "skipped"
+    assert app.state.shown == [CASE]
     listed = dev.get(BASE).json()
     assert listed["custom"][0]["approved_version"] == 1 and listed["settings"] is None
     assert dev.get(f"{BASE}/reply_no_amount/versions/1").json()["content"] == RUBRIC
@@ -323,6 +326,7 @@ def test_a_new_use_case_belongs_to_its_creator_and_org(app):
     assert gb.post("/api/usecases", NEW).json()["detail"]["code"] == "use_case_name_taken"
     changed = gb.post("/api/usecases/dental_letters/settings", {"variables": [], "output_fields": ["a"]}).json()["settings"]
     assert changed == {"variables": [], "output_fields": ["a"], "decision_field": None}
+    assert app.state.shown == ["dental_letters", "dental_letters"]               # made, then changed
     assert Person(app, "ap-admin").post(f"/api/usecases/{CASE}/settings", {"output_fields": ["a"]}).status_code == 404   # a spec's
 
 

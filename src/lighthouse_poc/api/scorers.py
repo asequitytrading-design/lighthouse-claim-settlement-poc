@@ -29,7 +29,7 @@ from ..access.runtime import AccessRuntime
 from ..access.sod import org_policy
 from ..builtin_gates import BUILTIN_JUDGES, DECISION_FIELD, DESCRIPTIONS, GateSettings, builtin_gates
 from ..platform.scorer_repository import ScorerNotFound, ScorerVersion
-from ..platform.scorer_review import APPROVED, ScorerAlreadyDecided, ScorerCheckNeeded
+from ..platform.scorer_review import APPROVED, REJECTED, ScorerAlreadyDecided, ScorerCheckNeeded
 from ..platform.use_cases import UseCaseNameTaken, UseCaseNotFound
 from ..scorer_format import STARTERS, ScorerFormatError, json_schema
 from .auth import _notice
@@ -192,6 +192,8 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
                                reviewer=who.principal_id if who else None,
                                self_approved=body.decision == APPROVED and resource.self_approved_by(who.principal_id if who else None),
                                experiment_id=services.experiments.experiment_id_of(name) if body.decision == APPROVED else None)
+        if body.decision != REJECTED:                             # the list of checks in MLflow changed
+            services.experiment_view.checks_changed(name)
         return {"version": _version(done["version"]), "mlflow": done["mlflow"]}
 
     @app.post("/api/usecases")
@@ -205,12 +207,15 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
             if runtime.store is not None:
                 runtime.store.assign_resource("usecase", use_case_id, org_id, who.principal_id if who else None)
         made = services.experiments.create(body.name, body.label, org_id, claim, settings=_settings(body))
+        services.experiment_view.checks_changed(body.name)
         return made.as_dict()
 
     @app.post("/api/usecases/{name}/settings")
     def settings(name: str, body: SettingsRequest):
         review()
-        return {"settings": services.experiments.set_settings(name, _settings(body))}
+        saved = services.experiments.set_settings(name, _settings(body))
+        services.experiment_view.checks_changed(name)
+        return {"settings": saved}
 
 
 def _settings(body: SettingsRequest) -> dict:

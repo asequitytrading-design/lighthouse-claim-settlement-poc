@@ -699,6 +699,43 @@ def cmd_platform_agents(ctx: Context, args) -> int:
     return 0
 
 
+def cmd_platform_experiments(ctx: Context, args) -> int:
+    """Show each use case's prompt, golden set, judges and checks in its MLflow experiment (X-20). Adds what is
+    missing; prompts, datasets and descriptions written by people are not changed."""
+    from .platform.experiment_view import ExperimentView
+    from .platform.queries import queries_for
+    from .platform.runtime import platform_sql
+    from .platform.scorer_repository import ScorerRepository
+    from .platform.scorer_store import build_scorer_store
+    from .platform.use_cases import build_use_case_experiments
+    from .prompt_eval import load_records
+    from .tracking import activate_use_case_experiment
+    if ctx.profile.platform is None:
+        raise ConfigurationError(f"Profile '{ctx.profile.name}' has no platform tables")
+    queries = queries_for(ctx.profile)
+    query, execute = platform_sql(ctx.profile, ctx.logger)
+    experiments = build_use_case_experiments(ctx.profile, ctx.logger, query, execute, lambda: queries)
+    scorers = ScorerRepository(build_scorer_store(ctx.profile.platform), query, execute, lambda: queries, ctx.logger)
+    view = ExperimentView(ctx.profile, ctx.logger, experiments, query, lambda: queries, scorers.load)
+    names = sorted(experiments.names())
+    if args.use_case:
+        experiments.require_use_case(args.use_case)
+        names = [args.use_case]
+    saved = _saved_datasets(ctx)
+
+    def records(spec):
+        return load_records(spec, golden=saved.golden_name(spec.name) if saved is not None else None, saved=saved)[0]
+    for name in names:
+        if experiments.experiment_id_of(name) is None:
+            with contextlib.redirect_stdout(sys.stderr):
+                activate_use_case_experiment(ctx.profile, ctx.logger, name)
+            experiments.forget()
+        print(name, file=ctx.out)
+        for result in view.refresh(name, records):
+            print(f"  {result.status:<8} {result.name:<20} {result.detail}", file=ctx.out)
+    return 0
+
+
 def cmd_platform_usage(ctx: Context, args) -> int:
     from .platform.usage_source import usage_source_for
     names = _platform(ctx, args)
@@ -1069,6 +1106,11 @@ def build_parser() -> argparse.ArgumentParser:
         sub.set_defaults(handler=cmd_platform_agents)
     agent_actions[1].add_argument("--new-only", action="store_true",
                                   help="Only agents that are not registered yet; registered ones stay as they are")
+    shown = platform_commands.add_parser("experiments", help="What each use case's MLflow experiment shows")
+    shown_sync = shown.add_subparsers(dest="experiments_command", required=True, metavar="action").add_parser(
+        "sync", help="Add the prompt, golden set, judges and list of checks where they are missing")
+    shown_sync.add_argument("--use-case", help="Only this use case (default: all)")
+    shown_sync.set_defaults(handler=cmd_platform_experiments)
     seed = platform_commands.add_parser("seed", help="Demo state of one environment -> files -> another environment")
     seed_commands = seed.add_subparsers(dest="seed_command", required=True, metavar="action")
     seed_actions = [seed_commands.add_parser("export", help="Read prompts, datasets, evaluations, decisions and "

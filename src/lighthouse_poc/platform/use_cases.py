@@ -47,6 +47,11 @@ class UseCaseHasScorers(LighthouseError):
     """Scorers and datasets belong to the organization that made them: the use case stays with them."""
 
 
+def same_path(name: str) -> str:
+    """Databricks may return /Shared/x for an experiment created as /Workspace/Shared/x."""
+    return name[len("/Workspace"):] if name.startswith("/Workspace/") else name
+
+
 @dataclass(frozen=True)
 class Experiment:
     experiment_id: str
@@ -130,12 +135,13 @@ class UseCaseExperiments:
     def all(self) -> list[UseCaseExperiment]:
         """Every experiment with what the platform knows about it."""
         rows = {str(r["experiment_id"]): r for r in self._query(self._queries().linked_use_cases())}
-        specs = {experiment: use_case for use_case, experiment in self._specs().items() if experiment != self._shared}
+        shared = same_path(self._shared)
+        specs = {same_path(experiment): use_case for use_case, experiment in self._specs().items() if experiment != self._shared}
         out = []
         for e in self._experiments():
-            if e.name in specs:
-                out.append(UseCaseExperiment(e.experiment_id, e.name, "spec", e.updated_ms, specs[e.name], managed=True))
-            elif e.name == self._shared or e.tags.get("mlflow.experiment.isGateway") == "true":
+            if same_path(e.name) in specs:
+                out.append(UseCaseExperiment(e.experiment_id, e.name, "spec", e.updated_ms, specs[same_path(e.name)], managed=True))
+            elif same_path(e.name) == shared or e.tags.get("mlflow.experiment.isGateway") == "true":
                 out.append(UseCaseExperiment(e.experiment_id, e.name, "system", e.updated_ms))
             else:
                 row = rows.get(e.experiment_id) or {}
@@ -150,8 +156,19 @@ class UseCaseExperiments:
 
     def spec_ids(self) -> dict[str, str]:
         """use case of config/evals -> experiment ID, where the experiment exists already."""
-        by_name = {e.name: e.experiment_id for e in self._experiments()}
-        return {use_case: by_name[name] for use_case, name in self._specs().items() if name in by_name}
+        by_name = {same_path(e.name): e.experiment_id for e in self._experiments()}
+        return {use_case: by_name[same_path(name)] for use_case, name in self._specs().items() if same_path(name) in by_name}
+
+    def spec_names(self) -> list[str]:
+        return sorted(self._specs())
+
+    def is_shared(self, experiment_id: str) -> bool:
+        """The experiment that use cases without one of their own log to."""
+        return any(same_path(e.name) == same_path(self._shared) for e in self._experiments() if e.experiment_id == str(experiment_id))
+
+    def forget(self) -> None:
+        """Read the experiments again: one was made elsewhere."""
+        self._cached = None
 
     def get(self, experiment_id: str) -> UseCaseExperiment:
         found = next((e for e in self.all() if e.experiment_id == str(experiment_id)), None)
@@ -211,7 +228,7 @@ class UseCaseExperiments:
         experiment = f"{self._shared.rstrip('/')}-{name}"
         self._cached = None                                  # names are checked against the live list
         taken = {r["use_case_id"] for r in self._query(self._queries().use_case_ids())} | set(self._specs())
-        existing = next((e for e in self._experiments() if e.name == experiment), None)
+        existing = next((e for e in self._experiments() if same_path(e.name) == same_path(experiment)), None)
         if name in taken or (existing is not None and existing.tags.get(CREATED_TAG) != name):
             raise UseCaseNameTaken(name)
         experiment_id = existing.experiment_id if existing else self._source.create(experiment, {CREATED_TAG: name})

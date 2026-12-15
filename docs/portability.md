@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.12.0 · 2026-12-15 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.13.0 · 2026-12-15 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -73,6 +73,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `eval_config.py`, `platform/eval_configs.py` | P | – | 4, 5 | Alembic 0015; dataset versions from our own snapshots, never a vendor's table history |
 | `scorer_format.py`, `builtin_gates.py`, `scorer_check.py`, `platform/scorer_review.py` | P | MLflow judges through the gateway; registration in the experiment is best effort | 1, 4, 16 | Alembic 0014; no vendor call |
 | `platform/scorer_repository.py` | P | – (rows through named queries, files through port 16) | 4, 16 | Alembic 0013; SHA-256 checked on every read |
+| `platform/experiment_view.py`, `experiment_assets.py` | A | what an experiment shows (X-20): prompt link, golden set, judges, description. Databricks only: the tag `mlflow.promptRegistryLocation` for the Prompts tab, and judge models named as `databricks:/<endpoint>` | 5, 6, 16 | every step is capability-checked |
 | `platform/use_cases.py` | P | MLflow experiments through `ExperimentSource` | 4 | Alembic 0012 |
 | `platform/usage_source.py` | P (+A) | `DatabricksSystemTableUsage` wraps `gateway_usage.py` | 3 | `none` reports SKIPPED |
 | `agents/tools/providers.py` | P (+A) | `DatabricksManagedMcp` builds Databricks MCP paths | 8 | `mcp_servers` takes any MCP URL |
@@ -257,3 +258,4 @@ data-classification and retention checks before anything is copied.
 | 1.10.0 | 2026-12-15 | `ScorerStore` port (port 16, US3, ADR-030): local folder, S3, Unity Catalog volume; `platform/scorer_repository.py`, Alembic 0013; `platform/use_cases.py` (US2, Alembic 0012) |
 | 1.11.0 | 2026-12-15 | Agent Registry Marketplace (ADR-031, Alembic 0016, data only): `platform/agent_admin.py` (`AgentWriter`: INSERT / UPDATE / DELETE through `dialect.literal`, ordered for warehouses without transactions), named query `agent_version_numbers`, `agents()` reads `owner_principal_id` (port 4); `services.execute_all` runs one change in a transaction where the dialect supports it; prompt lists and lookups through the Prompt Registry with a time limit (port 6); no new vendor construct |
 | 1.12.0 | 2026-12-15 | DatasetStore on our own tables (port 5, US6): `platform.dataset_store`, `platform/saved_datasets.py`; MLflow holds only a copy there; no migration |
+| 1.13.0 | 2026-12-15 | An experiment shows its use case (X-20): `platform/experiment_view.py`; tested on an MLflow server, not yet on a workspace; no migration |
