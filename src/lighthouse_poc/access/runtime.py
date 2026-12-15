@@ -37,6 +37,10 @@ class AccessRuntime:
     _seeded: bool = False
 
     @property
+    def enforced(self) -> bool:
+        return self.mode is AccessMode.ENFORCE
+
+    @property
     def available(self) -> bool:
         return self.store is not None and self.provider is not None
 

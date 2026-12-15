@@ -207,7 +207,8 @@ class PlatformQueries:
     # ------------------------------------------------------------ use cases = experiments (revision 0012, ADR-030)
     def linked_use_cases(self) -> str:
         """Experiments that carry a label or belong to an organization as a managed use case."""
-        return (f"SELECT use_case_id, name, label, experiment_id, managed, org_id, updated_at "
+        return (f"SELECT use_case_id, name, label, experiment_id, managed, org_id, updated_at, "
+                f"variables, output_fields, gate_settings "
                 f"FROM {self.mkt}.use_case WHERE experiment_id IS NOT NULL ORDER BY use_case_id")
 
     def use_case_ids(self) -> str:
@@ -226,19 +227,33 @@ class PlatformQueries:
     def scorers(self, org_id: str, use_case_id: str) -> str:
         """Scorers of a use case with their newest version."""
         lit = self.dialect.literal
-        latest = self.dialect.latest_per("scorer_id, version, status", f"{self.mkt}.scorer_version", "scorer_id",
-                                         "version DESC", f"org_id = {lit(org_id)}")
+        latest = self.dialect.latest_per("scorer_id, version, status, ai_drafted", f"{self.mkt}.scorer_version",
+                                         "scorer_id", "version DESC", f"org_id = {lit(org_id)}")
+        approved = (f"SELECT scorer_id, MAX(version) AS version FROM {self.mkt}.scorer_version "
+                    f"WHERE org_id = {lit(org_id)} AND status = 'approved' GROUP BY scorer_id")
         return (f"SELECT s.scorer_id, s.name, s.kind, s.owner_principal_id, s.created_at, "
-                f"v.version AS latest_version, v.status AS latest_status "
+                f"v.version AS latest_version, v.status AS latest_status, v.ai_drafted, a.version AS approved_version "
                 f"FROM {self.mkt}.scorer s JOIN ({latest}) v ON v.scorer_id = s.scorer_id "
+                f"LEFT JOIN ({approved}) a ON a.scorer_id = s.scorer_id "
                 f"WHERE s.org_id = {lit(org_id)} AND s.use_case_id = {lit(use_case_id)} ORDER BY s.name")
 
     def scorer(self, scorer_id: str) -> str:
         return f"SELECT scorer_id, kind FROM {self.mkt}.scorer WHERE scorer_id = {self.dialect.literal(scorer_id)}"
 
+    def scorers_of_use_case(self, use_case_id: str) -> str:
+        return f"SELECT scorer_id FROM {self.mkt}.scorer WHERE use_case_id = {self.dialect.literal(use_case_id)}"
+
+    def update_scorer_version(self, scorer_id: str, version: int, status: str, changes: Mapping[str, Any]) -> str:
+        lit = self.dialect.literal
+        sets = ", ".join(f"{column} = {lit(value)}" for column, value in changes.items())
+        return (f"UPDATE {self.mkt}.scorer_version SET {sets} WHERE scorer_id = {lit(scorer_id)} "
+                f"AND version = {int(version)} AND status = {lit(status)}")
+
     def scorer_versions(self, scorer_id: str) -> str:
         return (f"SELECT scorer_id, version, status, storage_key, sha256, format_version, author_principal_id, "
-                f"ai_drafted, change_note, created_at FROM {self.mkt}.scorer_version "
+                f"ai_drafted, change_note, created_at, check_status, check_summary, check_model, checked_at, decided_by, "
+                f"decided_at, self_approved, decision_note, mlflow_scorer_name, mlflow_scorer_version "
+                f"FROM {self.mkt}.scorer_version "
                 f"WHERE scorer_id = {self.dialect.literal(scorer_id)} ORDER BY version DESC")
 
     # ------------------------------------------------------------ datasets (change log)

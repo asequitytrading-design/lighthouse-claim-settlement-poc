@@ -32,7 +32,8 @@ permissions:
   prompt.edit: Register a new prompt version
   dataset.create: Create an evaluation dataset
   dataset.record.edit: Add, change or remove dataset records (golden set)
-  scorer.edit: Change scorers of a use case
+  scorer.create: Create a scorer for a use case
+  scorer.edit: Save a new version of a scorer
   agent.create: Register an agent
   agent.edit: Change an agent or register an agent version
   # run
@@ -43,6 +44,8 @@ permissions:
   prompt.version.review: Send a version for review
   prompt.version.approve: Approve a version (evidence-bound, ADR-009)
   prompt.version.reject: Reject a version
+  scorer.version.approve: Approve a scorer version (after it passed its own examples)
+  scorer.version.reject: Reject or retire a scorer version
   prompt.version.publish: Move @champion to an approved version
   # view
   registry.view: See prompts and versions
@@ -73,19 +76,20 @@ roles:
     permissions: [org.view, org.member.manage, org.settings.manage, access.audit.view,
                   error.details.view, doctor.run,
                   usecase.create, usecase.edit, usecase.experiment.assign, prompt.create, prompt.edit, dataset.create,
-                  dataset.record.edit, scorer.edit, agent.create, agent.edit,
+                  dataset.record.edit, scorer.create, scorer.edit, agent.create, agent.edit,
                   eval.run, playground.run, agent.invoke,
                   prompt.version.review, prompt.version.approve, prompt.version.reject,
-                  prompt.version.publish,
+                  prompt.version.publish, scorer.version.approve, scorer.version.reject,
                   registry.view, usecase.view, dataset.view, eval.view, agent.view,
                   dashboard.view, trace.view]
   developer:
     scope: org
     description: Builds use cases, prompts, datasets, scorers and agents (own or shared with them); approves and publishes versions in the org (own work only where the org allows self-approval).
     permissions: [org.view, usecase.create, usecase.edit:own, prompt.create, prompt.edit:own,
-                  dataset.create, dataset.record.edit:own, scorer.edit:own, agent.create,
+                  dataset.create, dataset.record.edit:own, scorer.create, scorer.edit:own, agent.create,
                   agent.edit:own, eval.run, playground.run, agent.invoke, prompt.version.review,
                   prompt.version.approve, prompt.version.reject, prompt.version.publish,
+                  scorer.version.approve, scorer.version.reject,
                   registry.view, usecase.view, dataset.view, eval.view, agent.view,
                   dashboard.view, trace.view]
   reviewer:
@@ -93,6 +97,7 @@ roles:
     description: Reviews evidence and approves, rejects or publishes versions, without building (for subject-matter and compliance reviewers).
     permissions: [org.view, eval.run, playground.run, agent.invoke,
                   prompt.version.approve, prompt.version.reject, prompt.version.publish,
+                  scorer.version.approve, scorer.version.reject,
                   registry.view, usecase.view, dataset.view, eval.view, agent.view,
                   dashboard.view, trace.view]
   viewer:

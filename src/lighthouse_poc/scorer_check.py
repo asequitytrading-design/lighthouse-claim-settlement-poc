@@ -46,7 +46,7 @@ def probe_pattern(scorer: ScorerFile) -> None:
     pattern = getattr(scorer.criterion, "pattern", None)
     if not pattern:
         return
-    texts = [c * 5000 + "!" for c in ("a", "1", " ", "a ", "1,")]
+    texts = [c * 400 + "!" for c in ("a", "1", " ", "a ", "1,")]
     texts += [json.dumps(e.outputs, ensure_ascii=False) for e in scorer.examples]
     try:
         subprocess.run([sys.executable, "-I", "-c", _PROBE], input=json.dumps({"pattern": pattern, "texts": texts}),

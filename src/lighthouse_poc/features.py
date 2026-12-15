@@ -28,7 +28,7 @@ API_PREFIXES: Mapping[str, tuple[str, ...]] = {
     "review": ("/api/review",),
     "evals": ("/api/evals",),
     "datasets": ("/api/datasets",),
-    "usecases": ("/api/usecases", "/api/experiments"),
+    "usecases": ("/api/usecases", "/api/experiments", "/api/scorers"),
     "playground": ("/api/playground",),
     "scorers": (),
     "observability": ("/api/dashboard", "/api/usage", "/api/traces"),
