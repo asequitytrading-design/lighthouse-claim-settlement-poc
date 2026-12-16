@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from ..exceptions import LighthouseError
+from ..rubric import use_case_of
 from ..scorer_check import ExampleResult, ScorerChecker, judge_scorer, probe_pattern
 from ..scorer_format import ScorerFile, parse
 from .scorer_repository import DRAFT, ScorerNotFound, ScorerRepository, ScorerVersion
@@ -38,8 +39,9 @@ class JudgeMirror:
     def __init__(self, model_uri: Callable[[], str | None], logger: logging.Logger):
         self._model_uri, self._logger = model_uri, logger
 
-    def register(self, scorer: ScorerFile, experiment_id: str | None) -> dict[str, Any]:
-        """{status, detail, name, version}; never raises."""
+    def register(self, scorer: ScorerFile, experiment_id: str | None, use_case_id: str = "") -> dict[str, Any]:
+        """{status, detail, name, version}; never raises. Where a use case has several prompts, the name of the
+        prompt's evaluation spec is added: two of them may have a judge of the same name."""
         if scorer.kind != "judge":
             return {"status": "skipped", "detail": "rubric criteria run in the platform, not in MLflow"}
         if not experiment_id:
@@ -49,6 +51,8 @@ class JudgeMirror:
             if not model:
                 return {"status": "skipped", "detail": "the judge model is not served by Databricks"}
             judge = judge_scorer(scorer, {"model": model})                   # never the gateway key
+            if use_case_of(use_case_id) != use_case_id:
+                judge = judge.model_copy(update={"name": f"{judge.name}_{use_case_id}"})
             judge.register(name=judge.name, experiment_id=experiment_id)
             return {"status": "done", "detail": f"{judge.name} registered", "name": judge.name,
                     "version": self._version(judge.name, experiment_id)}
@@ -121,7 +125,7 @@ class ScorerReview:
             raise ScorerAlreadyDecided(f"{name} v{version} is {now.status}")
         if scorer is None:
             return {"version": now, "mlflow": None}
-        mirrored = self._mirror.register(scorer, experiment_id)
+        mirrored = self._mirror.register(scorer, experiment_id, use_case_id)
         if mirrored["status"] == "done":
             self.repository.update(org_id, use_case_id, name, version, APPROVED, {
                 "mlflow_scorer_name": mirrored["name"], "mlflow_scorer_version": mirrored["version"]})

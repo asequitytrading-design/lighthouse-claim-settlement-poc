@@ -214,6 +214,12 @@ class EvalSpec:
     custom_judges: tuple = ()                    # scorer_format.ScorerFile of kind judge (evaluation configurations)
     runner: str | None = None                    # RUNNERS: an agent instead of one model call
     pinned_by: str | None = None                 # "config:<id>:<digest>" when a configuration chose the scorers
+    group: str | None = None                     # `use_case:`, for a use case with several prompts
+
+    @property
+    def use_case(self) -> str:
+        """The use case (one MLflow experiment). A spec scores one prompt; several specs may share a use case."""
+        return self.group or self.name
 
     @property
     def scorer_version(self) -> str:
@@ -259,15 +265,31 @@ def _criterion(raw: dict, where: str) -> Criterion:
 _AGENT_BLOCK = re.compile(r"(?m)^\n?(?:#.*\n)*agent:.*(?:\n|\Z)(?:[ \t].*(?:\n|\Z)|\n)*")
 
 
+# The `use_case:` line: where runs are kept, not how they are scored.
+_USE_CASE_LINE = re.compile(r"(?m)^use_case:[^\n]*(?:\n|\Z)")
+_USE_CASE = re.compile(r"[a-z][a-z0-9_]{2,59}")
+
+
+def use_case_of(name: str, spec_dir: Path | None = None) -> str:
+    """The use case an evaluation spec belongs to; the name itself without a spec, or with an unreadable one."""
+    try:
+        return load_spec(name, spec_dir).use_case
+    except ConfigurationError:
+        return name
+
+
 def scoring_digest(text: str, raw: dict) -> str:
-    """Fingerprint of a spec file for the approval check `spec_unchanged`. The agent's registry entry is left
-    out, so describing an agent does not invalidate its evaluations; anything else in the file counts. If the
-    block cannot be cut out cleanly, the whole file counts."""
-    if "agent" in raw:
-        rest = _AGENT_BLOCK.sub("", text, count=1)
+    """Fingerprint of a spec file for the approval check `spec_unchanged`. The agent's registry entry and the
+    use case's name are left out: neither changes how a run is scored. Anything else in the file counts, and so
+    does a part that cannot be cut out cleanly."""
+    kept = dict(raw)
+    for key, part in (("agent", _AGENT_BLOCK), ("use_case", _USE_CASE_LINE)):
+        if key not in raw:
+            continue
+        rest, without = part.sub("", text, count=1), {k: v for k, v in kept.items() if k != key}
         try:
-            if yaml.safe_load(rest) == {k: v for k, v in raw.items() if k != "agent"}:
-                text = rest
+            if yaml.safe_load(rest) == without:
+                text, kept = rest, without
         except yaml.YAMLError:
             pass
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
@@ -291,6 +313,9 @@ def load_spec(name_or_path: str | Path, spec_dir: Path | None = None) -> EvalSpe
         raise ConfigurationError(f"{where}: adapter must be one of {sorted(ADAPTERS)}")
     if raw.get("runner") is not None and raw["runner"] not in RUNNERS:
         raise ConfigurationError(f"{where}: runner must be one of {sorted(RUNNERS)}")
+    group = raw.get("use_case")
+    if group is not None and not (isinstance(group, str) and _USE_CASE.fullmatch(group)):
+        raise ConfigurationError(f"{where}: use_case must be lower-case letters, digits and underscores (3 to 60)")
     dataset = raw["dataset"] or {}
     if not (dataset.get("path") or dataset.get("name")):
         raise ConfigurationError(f"{where}: dataset needs 'path' or 'name'")
@@ -323,7 +348,7 @@ def load_spec(name_or_path: str | Path, spec_dir: Path | None = None) -> EvalSpe
         dataset_version=str(dataset.get("version", "unversioned")),
         hard_gates=gates, rubric=rubric, judges=judges, scoring=scoring,
         digest=scoring_digest(text, raw), source=str(path),
-        runner=raw.get("runner"))
+        runner=raw.get("runner"), group=group)
 
 
 # ---------------------------------------------------------------- MLflow scorers

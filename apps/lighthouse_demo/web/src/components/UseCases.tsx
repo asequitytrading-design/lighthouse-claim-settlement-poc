@@ -32,6 +32,15 @@ const describe = (c: Record<string, any>) => {
 // detail modal with a version selector (default: the latest version): its latest result and runs
 // next to the scoring rules. Two queries for the whole list, so it stays fast as use cases grow.
 // route: #usecases/<use case>/configurations opens that use case made in the app on its configurations
+type UseCaseGroup = { name: string; prompts: UseCase[] };
+
+// A use case is one MLflow experiment and can have several prompts, each with its own golden set and scoring (ADR-033).
+function byUseCase(specs: UseCase[]): UseCaseGroup[] {
+  const groups = new Map<string, UseCase[]>();
+  for (const s of specs) groups.set(s.use_case ?? s.name, [...(groups.get(s.use_case ?? s.name) ?? []), s]);
+  return Array.from(groups, ([name, prompts]) => ({ name, prompts })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
 type ViewProps = { route: string[]; onRoute: (parts: string[]) => void; onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onOpenRun?: (runId: string) => void };
 
 export function UseCasesView(props: ViewProps) {
@@ -157,8 +166,8 @@ function UseCasesTable({ route, onRoute, onOpenPrompt, onOpenDataset, onOpenRun,
   }, [linked, list]);
   const closeManaged = () => { setManaged(null); if (route.length) onRoute([]); };
   const needle = q.toLowerCase();
-  const rows: (UseCase | Experiment)[] = [
-    ...(items ?? []).filter((u) => u.name.toLowerCase().includes(needle)),
+  const rows: (UseCaseGroup | Experiment)[] = [
+    ...byUseCase(items ?? []).filter((u) => [u.name, ...u.prompts.map((p) => p.name)].join(" ").toLowerCase().includes(needle)),
     ...(list?.managed ?? []).filter((e) => `${e.label ?? ""} ${e.name}`.toLowerCase().includes(needle))];
   const page = usePagination(rows, [q]);
   return (
@@ -182,23 +191,23 @@ function UseCasesTable({ route, onRoute, onOpenPrompt, onOpenDataset, onOpenRun,
                 <td colSpan={3} className="px-3 py-2 text-xs text-muted">Created here</td>
                 <td className="px-3 py-2 text-xs text-right whitespace-nowrap"><ExperimentLink url={u.url}>MLflow</ExperimentLink></td>
               </tr>
-            ) : u.error ? (
-              <tr key={u.name} className="border-t border-line"><td className="px-3 py-2 font-medium">{u.name}</td><td colSpan={4} className="px-3 py-2 text-bad text-xs">{u.error}</td></tr>
+            ) : u.prompts.map((p, i) => p.error ? (
+              <tr key={p.name} className="border-t border-line"><td className="px-3 py-2 font-medium">{p.name}</td><td colSpan={4} className="px-3 py-2 text-bad text-xs">{p.error}</td></tr>
             ) : (
-              <tr key={u.name} onClick={() => setOpen(u)} className="border-t border-line cursor-pointer hover:bg-sunken">
-                <td className="px-3 py-2"><div className="font-medium">{u.name}</div></td>
-                <td className="px-3 py-2 whitespace-nowrap">{u.prompt.registered
-                  ? <span className="inline-flex items-center gap-1.5">v{u.latest_version ?? "?"}{u.prompt.published_version ? <Badge tone="accent">{u.prompt.published_version === u.latest_version ? "published" : `v${u.prompt.published_version} published`}</Badge> : <Badge>not published</Badge>}</span>
+              <tr key={p.name} onClick={() => setOpen(p)} className={`cursor-pointer hover:bg-sunken ${i ? "" : "border-t border-line"}`}>
+                <td className="px-3 py-2">{i === 0 && <><div className="font-medium">{u.name}</div>{u.prompts.length > 1 && <div className="text-[11px] text-muted">{u.prompts.length} prompts</div>}</>}</td>
+                <td className="px-3 py-2">{u.prompts.length > 1 && <div>{p.prompt_name.split(".").pop()}</div>}{p.prompt.registered
+                  ? <span className="inline-flex items-center gap-1.5">v{p.latest_version ?? "?"}{p.prompt.published_version ? <Badge tone="accent">{p.prompt.published_version === p.latest_version ? "published" : `v${p.prompt.published_version} published`}</Badge> : <Badge>not published</Badge>}</span>
                   : <span className="text-xs text-muted">no prompt yet</span>}</td>
-                <td className="px-3 py-2 whitespace-nowrap">{u.golden?.available === false
-                  ? <span className="text-xs text-muted" title="Evaluation datasets are not available in this environment">seed file · {u.dataset.cases} cases</span>
-                  : u.golden?.adopted ? <>{u.golden.version} · {u.golden.records ?? "?"} cases</> : <>{u.dataset.cases} cases <Badge tone="warn" title="The seed file is used until you adopt it on the Datasets page">not adopted</Badge></>}</td>
-                <td className="px-3 py-2 whitespace-nowrap">{u.latest_run
-                  ? <><span title={`${u.latest_run.prompt_version} · ${fmt.when(u.latest_run.finished_at)}`} className="inline-flex items-center gap-2"><Verdict value={u.latest_run.verdict} />{fmt.pct(u.latest_run.combined_score)}</span></>
+                <td className="px-3 py-2 whitespace-nowrap">{p.golden?.available === false
+                  ? <span className="text-xs text-muted" title="Evaluation datasets are not available in this environment">seed file · {p.dataset.cases} cases</span>
+                  : p.golden?.adopted ? <>{p.golden.version} · {p.golden.records ?? "?"} cases</> : <>{p.dataset.cases} cases <Badge tone="warn" title="The seed file is used until you adopt it on the Datasets page">not adopted</Badge></>}</td>
+                <td className="px-3 py-2 whitespace-nowrap">{p.latest_run
+                  ? <><span title={`${p.latest_run.prompt_version} · ${fmt.when(p.latest_run.finished_at)}`} className="inline-flex items-center gap-2"><Verdict value={p.latest_run.verdict} />{fmt.pct(p.latest_run.combined_score)}</span></>
                   : <span className="text-xs text-muted">no runs</span>}</td>
-                <td className="px-3 py-2 text-xs text-right whitespace-nowrap">{list?.spec_experiments[u.name] && <ExperimentLink url={list.spec_experiments[u.name].url}>MLflow</ExperimentLink>}</td>
+                <td className="px-3 py-2 text-xs text-right whitespace-nowrap">{i === 0 && list?.spec_experiments[p.name] && <ExperimentLink url={list.spec_experiments[p.name].url}>MLflow</ExperimentLink>}</td>
               </tr>
-            ))}
+            )))}
             {items && rows.length === 0 && <tr><td colSpan={5}><Empty>No use cases match.</Empty></td></tr>}
           </tbody>
         </table>
@@ -210,7 +219,7 @@ function UseCasesTable({ route, onRoute, onOpenPrompt, onOpenDataset, onOpenRun,
                         onOpenDataset={(d) => { setManaged(null); onOpenDataset(d); }} onOpenRun={onOpenRun && ((id) => { setManaged(null); onOpenRun(id); })} />
       </Modal>}
       {creating && <CreateUseCase onClose={() => setCreating(false)} onDone={(made) => { setCreating(false); setManaged(made); onChanged(); }} />}
-      {open && <UseCaseDetail u={open} onClose={() => setOpen(null)} onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onNewPrompt={() => setPrompting({ useCase: open.name })} onOpenRun={onOpenRun} />}
+      {open && <UseCaseDetail key={open.name} u={open} prompts={(items ?? []).filter((x) => !x.error && (x.use_case ?? x.name) === (open.use_case ?? open.name))} onPick={setOpen} onClose={() => setOpen(null)} onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onNewPrompt={() => setPrompting({ useCase: open.name })} onOpenRun={onOpenRun} />}
       {prompting && <NewPromptDialog useCase={prompting.useCase} onClose={() => setPrompting(null)} onCreated={(n) => { setPrompting(null); onOpenPrompt(n); }} />}
     </div>
   );
@@ -282,8 +291,8 @@ function DatasetsPanel({ useCase, onOpen }: { useCase: string; onOpen: (name: st
   );
 }
 
-function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun }: {
-  u: UseCase; onClose: () => void; onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onNewPrompt: () => void; onOpenRun?: (runId: string) => void;
+function UseCaseDetail({ u, prompts, onPick, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun }: {
+  u: UseCase; prompts: UseCase[]; onPick: (u: UseCase) => void; onClose: () => void; onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onNewPrompt: () => void; onOpenRun?: (runId: string) => void;
 }) {
   const { can } = useAccess();
   const [data, setData] = useState<{ versions: any[]; eval_runs: any[] } | null>(null);
@@ -307,7 +316,13 @@ function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, o
   }, [version, data]);
 
   return (
-    <Modal wide title={u.name}  onClose={onClose}>
+    <Modal wide title={u.use_case ?? u.name} onClose={onClose}>
+      {prompts.length > 1 && (
+        <div role="group" aria-label="Prompt" className="inline-flex flex-wrap gap-1 rounded-lg border border-line p-0.5 text-sm mb-3">
+          {prompts.map((p) => <button key={p.name} onClick={() => onPick(p)} aria-pressed={p.name === u.name}
+            className={`px-2.5 py-1 rounded-md ${p.name === u.name ? "bg-sunken font-medium text-ink" : "text-muted hover:text-ink"}`}>{p.prompt_name.split(".").pop()}</button>)}
+        </div>
+      )}
       <Tabs tabs={[{ id: "overview", label: "Overview" }, { id: "scorers", label: "Scorers" }, { id: "datasets", label: "Datasets" }, { id: "configurations", label: "Configurations" }]} value={tab} onChange={setTab} />
       {tab === "scorers" ? <ScorersPanel useCase={u.name} /> : tab === "datasets" ? <DatasetsPanel useCase={u.name} onOpen={(d) => { onClose(); onOpenDataset(d); }} /> : tab === "configurations" ? <ConfigurationsPanel useCase={u.name} onOpenRun={onOpenRun && ((id) => { onClose(); onOpenRun(id); })} /> : <div className="space-y-4">
         {u.prompt.registered ? (
@@ -633,13 +648,14 @@ function DatasetList({ datasets, shapes, error, onOpen, onNew }: {
   const [cases, setCases] = useState<string[]>([]);
   const [kinds, setKinds] = useState<string[]>([]);
   const [sort, setSort] = useState<"use_case" | "updated">("use_case");
+  const groupOf = (spec: string) => shapes.find((s) => s.name === spec)?.use_case ?? spec;
   const kind = (d: DatasetInfo) => d.source === "golden_set" ? "Seed file" : d.golden ? "Golden set" : "Dataset";
   const label = (d: DatasetInfo) => d.source === "golden_set" ? "golden set" : d.golden ? "golden set" : d.short_name.slice(d.use_case.length + 1);
   const rows = (datasets ?? [])
-    .filter((d) => (!cases.length || cases.includes(d.use_case)) && (!kinds.length || kinds.includes(kind(d))))
-    .filter((d) => !q || `${d.name} ${d.use_case} ${kind(d)}`.toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => sort === "updated" ? String(b.updated ?? "").localeCompare(String(a.updated ?? "")) : `${a.use_case}${a.source}${a.short_name}`.localeCompare(`${b.use_case}${b.source}${b.short_name}`));
-  const useCaseNames = Array.from(new Set([...(datasets ?? []).map((d) => d.use_case), ...shapes.map((u) => u.name)])).sort();
+    .filter((d) => (!cases.length || cases.includes(groupOf(d.use_case))) && (!kinds.length || kinds.includes(kind(d))))
+    .filter((d) => !q || `${d.name} ${d.use_case} ${groupOf(d.use_case)} ${kind(d)}`.toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => sort === "updated" ? String(b.updated ?? "").localeCompare(String(a.updated ?? "")) : `${groupOf(a.use_case)}${a.use_case}${a.source}${a.short_name}`.localeCompare(`${groupOf(b.use_case)}${b.use_case}${b.source}${b.short_name}`));
+  const useCaseNames = Array.from(new Set([...(datasets ?? []).map((d) => d.use_case), ...shapes.map((u) => u.name)].map(groupOf))).sort();
   const page = usePagination(rows, [q, cases, kinds, sort]);
   return (
     <div className="space-y-3">
@@ -664,7 +680,7 @@ function DatasetList({ datasets, shapes, error, onOpen, onNew }: {
               <tr key={d.name} onClick={() => onOpen(d.name)} className="border-t border-line cursor-pointer hover:bg-sunken">
                 <td className="px-3 py-2"><div className="flex items-center gap-2 font-medium"><Database size={13} className="text-muted" />{label(d)}</div>
                   {d.source !== "golden_set" && d.name !== d.short_name && <div className="text-[11px] text-muted truncate max-w-xs">{d.name}</div>}</td>
-                <td className="px-3 py-2 whitespace-nowrap">{d.use_case}</td>
+                <td className="px-3 py-2 whitespace-nowrap">{groupOf(d.use_case)}{groupOf(d.use_case) !== d.use_case && <div className="text-[11px] text-muted">for {d.use_case}</div>}</td>
                 <td className="px-3 py-2"><Badge tone={d.golden && d.adopted ? "accent" : d.source === "golden_set" || d.golden ? "warn" : "ok"}>{d.source === "golden_set" || (d.golden && !d.adopted) ? "Seed file" : kind(d)}</Badge></td>
                 <td className="px-3 py-2">{d.records ?? "–"}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{d.source === "golden_set" ? "–" : d.version ?? "–"}</td>

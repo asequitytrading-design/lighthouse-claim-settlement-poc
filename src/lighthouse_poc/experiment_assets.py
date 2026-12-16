@@ -80,10 +80,14 @@ def judge_model_for(profile, alias: str | None = None) -> str | None:
 
 
 def judge_copies(profile, spec, alias: str | None = None) -> tuple[list, str | None]:
-    """(the spec's built-in judges as they can be registered, their model): clean copies, no gateway headers."""
+    """(the spec's built-in judges as they can be registered, their model): clean copies, no gateway headers.
+    Where a use case has several prompts, the spec's name is added: each prompt has its own `judge_guidelines`."""
     from .rubric import judge_scorers
     model = judge_model_for(profile, alias) if spec.judge_kinds() else None
-    return judge_scorers(spec, {"model": model or "unused"}), model
+    judges = judge_scorers(spec, {"model": model or "unused"})
+    if spec.use_case != spec.name:
+        judges = [j.model_copy(update={"name": f"{j.name}_{spec.name}"}) for j in judges]
+    return judges, model
 
 
 def _same_judge(a: Any, b: Any) -> bool:
@@ -196,6 +200,15 @@ class ExperimentAssets:
             return f"{', '.join(added)} registered with {model}" if added else f"{len(judges)} judges are up to date"
         return self._attempt("judge_registration", run)
 
+    def remove_judges(self, experiment_id: str, names: list[str]) -> AssetResult:
+        def run() -> str:
+            from mlflow.genai.scorers import delete_scorer, list_scorers
+            old = [s.name for s in list_scorers(experiment_id=experiment_id) if s.name in names]
+            for name in old:
+                delete_scorer(name=name, experiment_id=experiment_id, version="all")
+            return f"{', '.join(old)} removed" if old else "none to remove"
+        return self._attempt("earlier_judges", run)
+
     # ------------------------------------------------------------ what the experiment's pages show
     def link_prompt_to_experiment(self, prompt_name: str, experiment_id: str) -> AssetResult:
         """MLflow lists a prompt in an experiment only when this tag names it; registering links it to the
@@ -238,13 +251,17 @@ class ExperimentAssets:
             if any(d.name == name for d in datasets.search_datasets(experiment_ids=[experiment_id])):
                 return f"{name} is there"
             try:
-                datasets.get_dataset(name=name)
+                found = datasets.get_dataset(name=name)
             except Exception:                        # no dataset of this name anywhere
                 result = self.eval_dataset(name, experiment_id, records(), tags)[1]
                 if result.status == SKIPPED:
                     raise _Skip(result.detail) from None
                 return result.detail
-            raise _Skip(f"{name} belongs to another experiment")
+            try:                                     # an MLflow server shows one dataset in several experiments
+                datasets.add_dataset_to_experiments(found.dataset_id, [str(experiment_id)])
+            except Exception:                        # Databricks keeps a dataset in one
+                raise _Skip(f"{name} belongs to another experiment") from None
+            return f"{name} is shown here too"
         return self._attempt("eval_dataset", run)
 
     # ------------------------------------------------------------ review

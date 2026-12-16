@@ -76,14 +76,15 @@ function RunEvalDialog({ preset, onClose }: { preset: DialogPreset; onClose: () 
   const { start, nav } = useJobs();
   const [options, setOptions] = useState<EvalOptions | null>(null);
   // use case -> prompt -> version -> dataset; chosen here when opened without a prompt (Evaluations page)
-  const [useCases, setUseCases] = useState<{ name: string; prompt_name: string }[]>([]);
+  const [useCases, setUseCases] = useState<{ name: string; use_case: string; prompt_name: string }[]>([]);
   const [promptName, setPromptName] = useState(preset.promptName ?? "");
   const [versions, setVersions] = useState<string[]>(preset.versions ?? (preset.version ? [preset.version] : []));
   const [version, setVersion] = useState(preset.version ?? "");
   useEffect(() => {
     if (!preset.chooseUseCase) return;
     api.useCases().then((u) => {
-      const withPrompt = u.filter((x) => !x.error && x.prompt.registered).map((x) => ({ name: x.name, prompt_name: x.prompt_name }));
+      const withPrompt = u.filter((x) => !x.error && x.prompt.registered).map((x) => ({ name: x.name, use_case: x.use_case ?? x.name, prompt_name: x.prompt_name }))
+        .sort((a, b) => `${a.use_case} ${a.name}`.localeCompare(`${b.use_case} ${b.name}`));
       setUseCases(withPrompt);
       if (!promptName && withPrompt.length) setPromptName(withPrompt[0].prompt_name);
     }).catch((e) => setError(e));
@@ -138,7 +139,7 @@ function RunEvalDialog({ preset, onClose }: { preset: DialogPreset; onClose: () 
     </Modal>
   );
   return (
-    <Modal title="Run evaluation" subtitle={`${promptName ? short(promptName) : "Choose a use case"} · the same evaluation as lighthouse eval; the run becomes evidence for review`}
+    <Modal title="Run evaluation" subtitle={`${promptName ? short(promptName) : "Choose a use case"}: the result is the evidence for its review`}
            onClose={onClose}
            footer={<>
              <button onClick={onClose} className={btn.secondary}>Cancel</button>
@@ -147,12 +148,11 @@ function RunEvalDialog({ preset, onClose }: { preset: DialogPreset; onClose: () 
              </button>
            </>}>
       {preset.chooseUseCase && (
-        <label className="block mb-4"><div className="text-xs text-muted mb-1">Use case</div>
+        <label className="block mb-4"><div className="text-xs text-muted mb-1">Use case and prompt</div>
           <select value={promptName} onChange={(e) => { setPromptName(e.target.value); setVersion(""); }} className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm">
-            {useCases.length === 0 && <option value="">Loading use cases…</option>}
-            {useCases.map((u) => <option key={u.prompt_name} value={u.prompt_name}>{u.name}</option>)}
-          </select>
-          <div className="text-[11px] text-muted mt-1">Use cases with a registered prompt. Create a prompt in the Prompt Registry to evaluate a new use case.</div></label>
+            {useCases.length === 0 && <option value="">Loading prompts…</option>}
+            {useCases.map((u) => <option key={u.prompt_name} value={u.prompt_name}>{u.use_case === u.name ? u.name : `${u.use_case} · ${u.name}`}</option>)}
+          </select></label>
       )}
       {!options && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading options…</div>}
       <ErrorNotice error={error} className="mb-3" />

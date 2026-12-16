@@ -989,3 +989,26 @@ names are used in the profiles, the model catalog and prices, Kong (`/ai/<name>`
 - MLflow runs keep the model name they were logged with: run parameters cannot be changed.
 - The three claims evaluation specs name a model in a comment, which is part of their fingerprint: runs that were not approved
   yet have to be repeated. The same goes for runs of an evaluation configuration saved with an old name.
+
+## ADR-033: A use case can have several prompts (2026-12-16)
+
+**Context.** A use case is an MLflow experiment (ADR-030), but each evaluation spec had an experiment of its own, so a use case
+had exactly one prompt. The Use case studio, which has two, appeared as two use cases. MLflow links many prompts to one
+experiment, and one prompt to several experiments (prompt tag `_mlflow_experiment_ids`).
+
+**Decision.** An evaluation spec still scores one prompt: its golden set, gates, rubric and judges. The optional key `use_case:`
+names the use case it belongs to; without it the spec's own name is the use case, as before. Specs with the same `use_case:`
+share one experiment, `<base>-<use case>`, and one row on the Use cases page. The studio's two prompts are the first example
+(`use_case_studio`).
+
+**Consequences.**
+- Scorers, datasets, evaluation configurations and organization ownership stay with the spec. `use_case:` is not part of its
+  fingerprint: naming a use case does not invalidate runs or approvals.
+- In a shared experiment the registered judges carry the name of their spec, and the description has a line per prompt.
+- `lighthouse platform experiments sync` gives the use case the newest experiment its specs had before, with its runs, and
+  links the other prompts and golden sets to it. The other experiments stay readable; MLflow cannot move runs.
+- On Databricks a golden set belongs to one experiment, so it may be reported as skipped; everything else uses the same calls.
+- Revision 0018 gives the studio's two agents the shared use case. Studio calls are recorded under `use_case_studio`; earlier
+  calls keep the name they were recorded with.
+- A use case created in the app still has one prompt of its own. Several there need the inputs and output fields per prompt
+  in the table, which is a separate item.

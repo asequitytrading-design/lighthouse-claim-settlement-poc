@@ -314,7 +314,8 @@ export type EvalJob = {
 // ref: where the version's records are read from (v<n> own snapshot, d<n> Delta time travel; null: not readable)
 export type DatasetVersion = { version: number | null; delta_version: number | null; ref: string | null; snapshot?: boolean; note: string; by?: string; at?: string; added?: number; updated?: number; removed?: number; records?: number; digest?: string; source: "app" | "delta" };
 // what a record of a use case must fit; seed: it has a reviewed seed file to adopt as its golden set
-export type UseCaseShape = { name: string; label: string | null; input_variables: string[]; output_fields: string[]; seed: boolean };
+// ``name`` is the evaluation spec (one prompt); ``use_case`` the use case it belongs to, which may have several
+export type UseCaseShape = { name: string; use_case: string; label: string | null; input_variables: string[]; output_fields: string[]; seed: boolean };
 export type DatasetRecord = { dataset_record_id?: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> };
 // What a prompt of this use case must use and contain. name_taken: another organization has a prompt of this name.
 export type PromptUseCase = UseCaseShape & { adapter: string; prompt_name: string; registered: boolean; name_taken: boolean;
@@ -338,6 +339,7 @@ export type EvalOptions = {
 };
 export type DevPrompt = { name: string; short_name: string; version: string; status: string; commit_message: string | null; variables: string[]; latest: boolean };
 export type UseCase = {
+  use_case?: string;                       // the use case: one MLflow experiment, one or more prompts
   name: string; adapter: string; prompt_name: string; scorer_version: string; source: string; error?: string;
   prompt: { registered: boolean; versions: number; published_version: string | null };
   golden?: { available?: boolean; name: string | null; exists: boolean; adopted: boolean; version?: string | null; records?: number | null };

@@ -90,6 +90,7 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | 0015_eval_config | `eval_config`: saved evaluation selections (dataset version, scorer versions, prompts, models); `eval_run.config_id` and `scorers`, NULL for earlier runs (ADR-030) |
 # MAGIC | 0016_agent_marketplace | Agent Registry Marketplace: the agents configured in `config/evals/*.yaml` (`agent:` blocks; Claim Intake Triage and Claim Evidence Request) as rows of `agent`, `agent_version`, `agent_tool`, inserted when missing; data only, no table changed (ADR-031) |
 # MAGIC | 0017_model_names | Logical model names without the `claims-` prefix (`small`, `medium`, `judge`, ...) in every row that holds one; data only, no price, score or token count changed |
+# MAGIC | 0018_studio_use_case | The studio's two agents belong to one use case, `use_case_studio` (a use case can have several prompts); data only |
 # MAGIC
 # MAGIC **Upgrading a workspace that is already set up** (new revisions in a release): run the cells
 # MAGIC down to *Apply pending migrations*, which applies only what is missing and prints the
@@ -164,7 +165,7 @@ display(spark.sql(f"SELECT migration_run_id, intent, count(*) AS tables, max(rec
 
 # MAGIC %md
 # MAGIC ## Optional: prove a migration round trip
-# MAGIC Downgrade the newest revision (`0017_model_names`: the model names get their earlier prefix back), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
+# MAGIC Downgrade the newest revision (`0018_studio_use_case`: the studio's two agents get their earlier use case names back), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
 # MAGIC since reference data comes back from its source, not from a migration.
 
 # COMMAND ----------

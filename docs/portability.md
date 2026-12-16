@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.14.0 · 2026-12-15 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.15.0 · 2026-12-16 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -260,3 +260,4 @@ data-classification and retention checks before anything is copied.
 | 1.12.0 | 2026-12-15 | DatasetStore on our own tables (port 5, US6): `platform.dataset_store`, `platform/saved_datasets.py`; MLflow holds only a copy there; no migration |
 | 1.13.0 | 2026-12-15 | An experiment shows its use case (X-20): `platform/experiment_view.py`; tested on an MLflow server, not yet on a workspace; no migration |
 | 1.14.0 | 2026-12-16 | Logical model names without `claims-` (X-22, Alembic 0017, data only: UPDATE with SUBSTRING / CONCAT / REPLACE, the same on both dialects) |
+| 1.15.0 | 2026-12-16 | Several prompts per use case (X-25, ADR-033, Alembic 0018, data only): experiments are renamed through `ExperimentSource`; a golden set is added to a second experiment with MLflow's `add_dataset_to_experiments`, which Databricks refuses (reported as skipped) |

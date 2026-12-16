@@ -59,11 +59,12 @@ def activate_experiment(profile: Profile, logger: logging.Logger,
 
 
 def use_case_experiment(profile: Profile, use_case: str) -> str:
-    """The experiment of a use case defined in config/evals (ADR-030: a use case is an experiment):
+    """The experiment of a use case, given by name or by one of its evaluation specs (ADR-030, ADR-033):
     ``<profile experiment>-<use case>``, or the shared experiment where the profile keeps one."""
     from .config import require
+    from .rubric import use_case_of
     base = require(profile.experiment, "mlflow.experiment")
-    return f"{base.rstrip('/')}-{use_case}" if profile.experiment_per_use_case else base
+    return f"{base.rstrip('/')}-{use_case_of(use_case)}" if profile.experiment_per_use_case else base
 
 
 def activate_use_case_experiment(profile: Profile, logger: logging.Logger, use_case: str,
