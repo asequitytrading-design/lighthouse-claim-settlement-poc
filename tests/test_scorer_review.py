@@ -310,7 +310,7 @@ def test_bad_files_come_back_with_the_points_to_correct(app):
 
 # ----------------------------------------------------------- new use cases
 NEW = {"name": "dental_letters", "label": "Dental letters", "variables": ["letter", " letter "], "output_fields": ["reply"],
-       "decision_field": "benefit_determination"}
+       "decision_field": "benefit_determination", "field_meanings": {"reply": " Two sentences ", "other": "dropped"}}
 
 
 def test_a_new_use_case_belongs_to_its_creator_and_org(app):
@@ -321,11 +321,11 @@ def test_a_new_use_case_belongs_to_its_creator_and_org(app):
     assert Person(app, "ap-developer").get("/api/usecases").json()["managed"] == []
     listed = gb.get("/api/usecases/dental_letters/scorers").json()
     assert listed["settings"] == {"variables": ["letter"], "output_fields": ["reply", "benefit_determination"],
-                                  "decision_field": "benefit_determination"}
+                                  "decision_field": "benefit_determination", "field_meanings": {"reply": "Two sentences"}}
     assert [g["name"] for g in listed["builtin"]] == ["json_object", "required_fields", "non_decision_boundary", "safety"]
     assert gb.post("/api/usecases", NEW).json()["detail"]["code"] == "use_case_name_taken"
     changed = gb.post("/api/usecases/dental_letters/settings", {"variables": [], "output_fields": ["a"]}).json()["settings"]
-    assert changed == {"variables": [], "output_fields": ["a"], "decision_field": None}
+    assert changed == {"variables": [], "output_fields": ["a"], "decision_field": None, "field_meanings": {}}
     assert app.state.shown == ["dental_letters", "dental_letters"]               # made, then changed
     assert Person(app, "ap-admin").post(f"/api/usecases/{CASE}/settings", {"output_fields": ["a"]}).status_code == 404   # a spec's
 
@@ -367,3 +367,15 @@ def test_revision_0014_adds_the_check_columns():
     full = SchemaMigrator(PlatformNames("workspace", "dev_"), LOG).offline_sql(target="0014_scorer_review")
     for column in ("check_status", "check_summary", "check_model", "checked_at", "decision_note"):
         assert f"scorer_version ADD COLUMNS ({column} " in full
+
+
+def test_a_scorer_is_tried_on_the_records_of_its_use_case(app):
+    app.state.services.known_records = lambda name: [
+        {"inputs": {}, "expectations": {"expected_fields": {"reply_draft": text}}, "tags": {"case_id": case}}
+        for case, text in (("A", "We pay $500."), ("B", "Please send the form."))]
+    dev = Person(app, "ap-developer")
+    found = dev.post(f"{BASE}/trial", {"content": RUBRIC}).json()
+    assert (found["level"], found["tried"], found["passed"], found["failures"][0]["case_id"]) == ("warn", 2, 1, "A")
+    assert dev.get(BASE).json()["custom"] == []                                  # nothing is saved
+    assert Person(app, "ap-viewer").post(f"{BASE}/trial", {"content": RUBRIC}).status_code == 403
+    assert Person(app, "gb-admin").post(f"{BASE}/trial", {"content": RUBRIC}).status_code in (403, 404)

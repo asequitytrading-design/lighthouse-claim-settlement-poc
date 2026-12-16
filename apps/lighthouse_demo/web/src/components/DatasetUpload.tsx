@@ -5,6 +5,7 @@ import { useState } from "react";
 import { ArrowLeft, Loader2, Pencil, Trash2, Upload } from "lucide-react";
 import { api, DatasetInfo, DatasetRecord, ReviewedRecord, SampleReview, UseCaseShape } from "../api";
 import { useAccess } from "./Access";
+import { Advice } from "./Guidance";
 import { RecordStudio } from "./RecordStudio";
 import { Badge, btn, Empty, ErrorNotice, Modal, usePagination } from "./ui";
 
@@ -134,6 +135,7 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
                   <option value="guidelines">guidelines for judges</option><option value="expected_facts">expected facts</option><option value="case_id">case ID</option>
                 </select></label>))}</div>
           </div>)}
+        {review.advice?.map((a) => <Advice key={a}>{a}</Advice>)}
         {canOwn("studio.use") && <RecordStudio useCase={useCase} dataset={dataset?.name} disabled={busy} onBusy={setDrafting} onDrafted={propose}
           sample={review.records.filter((r) => !r.errors.length && !isDraft(r.record)).map((r) => r.record)} drafted={review.records.filter((r) => isDraft(r.record)).map((r) => r.record)} />}
         <div className="flex flex-wrap items-center gap-3 text-xs">

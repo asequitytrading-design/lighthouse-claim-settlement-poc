@@ -111,6 +111,11 @@ def _expected_fields(c, inputs, outputs, expectations) -> Score:
                  f"{matched}/{len(expected)} expected fields match" + (f"; {'; '.join(wrong)}" if wrong else ""))
 
 
+def readable(pattern: str) -> str:
+    """A pattern as people read it: the marks for spaces and word ends left out."""
+    return re.sub(r"\\s[+*?]?", " ", pattern).replace(r"\b", "").strip()
+
+
 def _regex(c, inputs, outputs, expectations, absent: bool) -> Score:
     if not _valid(outputs):
         return Score(0.0, "No valid output")
@@ -121,7 +126,7 @@ def _regex(c, inputs, outputs, expectations, absent: bool) -> Score:
         return Score(0.0 if match else 1.0,
                      f"{where} contains {match.group(0)!r}" if match else f"{where} has no forbidden pattern")
     return Score(1.0 if match else 0.0,
-                 f"{where} contains {match.group(0)!r}" if match else f"{where} lacks the required pattern")
+                 f"{where} contains {match.group(0)!r}" if match else f"{where} does not contain what this scorer looks for: {readable(c.options['pattern'])}")
 
 
 def _no_input_identifier_echo(c, inputs, outputs, expectations) -> Score:

@@ -320,6 +320,23 @@ and SQL warehouses were not started. Scorer set: 12 requests, `studio_scorer_dra
 - **Not measured:** golden-record drafting on a Databricks model (the run stopped before it), and models that do not
   think, such as `databricks-meta-llama-3-3-70b-instruct`. Either needs a new OK from the Lead.
 
+### Guidance while building (X-26, 2026-12-16)
+
+The first use case built in the app failed for reasons the platform knew and did not say. `guidance.py` words them; it
+advises and never decides, except that starter text left in a prompt is refused.
+
+- **Use case:** the form asks what belongs in each output field (`field_meanings` inside `gate_settings`, no new column)
+  and asks for the decision field as a question with its consequence. The starter prompt and the studio use these words.
+- **Sample:** a remark per record and one line for the sample when expected answers contradict the decision field.
+- **Scorer:** the studio suggests one that compares with the expected answers when the records have them (a rule for a few
+  fixed values, a judge for text). `POST /api/usecases/{name}/scorers/trial` runs a scorer on the expected answers of the
+  saved records: a scorer that fails correct answers is wrong. Rules run on all of them while drafting, judges on three
+  with *Run check*. The result does not block approval.
+- **Prompt:** `<...>` and `...` of the starter text must be replaced before a version can be created.
+- **Run:** *What to look at first* names leftover starter text, a scorer that fails every record and failed gates.
+- **Studio records:** guidelines no longer name `reply_draft`, the field of the prompt's own example, in other use cases.
+- **Limit:** a trial uses correct answers only. It shows a scorer that is too strict, not one that misses wrong answers.
+
 ## Permissions (into `config/access/roles.yaml`; exact names in US2 and US4)
 
 - `usecase.experiment.assign`: label and assign unmanaged experiments. Superadmin, and org admin of

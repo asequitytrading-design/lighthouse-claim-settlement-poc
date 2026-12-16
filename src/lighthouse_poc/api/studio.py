@@ -74,7 +74,7 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
     @app.get("/api/usecases/{name}/studio")
     def studio(name: str):
         shape = shape_of(name)
-        return {"starters": [starter_of(kind, shape) for kind in KINDS], **ready(STUDIO_SCORER_PROMPT),
+        return {"starters": [starter_of(kind, shape) for kind in KINDS], "suggestion": services.scorer_suggestion(name, shape), **ready(STUDIO_SCORER_PROMPT),
                 "records": {**ready(STUDIO_DATASET_PROMPT), "max_count": MAX_COUNT, "scenarios": [
                     {"name": key, "label": label, "explanation": text} for key, (label, text) in SCENARIOS.items()]},
                 "model": services.profile.default_app_model}

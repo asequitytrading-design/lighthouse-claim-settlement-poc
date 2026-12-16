@@ -130,6 +130,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/scorers/validate"): _r("scorer.create"),
     ("GET", "/api/usecases/{name}/scorers"): _r("usecase.view", "usecase"),
     ("POST", "/api/usecases/{name}/scorers"): _r("scorer.create", "usecase"),
+    ("POST", "/api/usecases/{name}/scorers/trial"): _r("eval.run", "usecase"),
     ("GET", "/api/usecases/{name}/scorers/{scorer}"): _r("usecase.view", "usecase"),
     ("GET", "/api/usecases/{name}/scorers/{scorer}/versions/{version}"): _r("usecase.view", "usecase"),
     ("POST", "/api/usecases/{name}/scorers/{scorer}/versions/{version}/check"): _r("eval.run", "usecase"),

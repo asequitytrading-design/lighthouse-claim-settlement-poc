@@ -239,7 +239,8 @@ class UseCaseExperiments:
     def _settings_of(row: dict) -> dict:
         load = lambda column, empty: json.loads(row[column]) if row.get(column) else empty
         return {"variables": load("variables", []), "output_fields": load("output_fields", []),
-                "decision_field": load("gate_settings", {}).get("decision_field")}
+                "decision_field": load("gate_settings", {}).get("decision_field"),
+                "field_meanings": load("gate_settings", {}).get("field_meanings") or {}}
 
     def experiment_id_of(self, use_case_id: str) -> str | None:
         row = None if use_case_id in self._specs() else self._row(use_case_id)
@@ -248,7 +249,8 @@ class UseCaseExperiments:
     @staticmethod
     def _setting_columns(settings: dict[str, Any]) -> dict[str, Any]:
         return {"variables": json.dumps(settings["variables"]), "output_fields": json.dumps(settings["output_fields"]),
-                "gate_settings": json.dumps({"decision_field": settings["decision_field"]})}
+                "gate_settings": json.dumps({"decision_field": settings["decision_field"],
+                                             "field_meanings": settings.get("field_meanings") or {}})}
 
     def set_settings(self, use_case_id: str, settings: dict[str, Any]) -> dict:
         if self._row(use_case_id) is None or use_case_id in self._specs():

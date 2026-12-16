@@ -369,7 +369,7 @@ def test_use_case_experiments_on_postgres(pg):
     index.create("new_case", "New: it's one", "agenticplatform", lambda _: None,
                  {"variables": ["message"], "output_fields": ["reply", "decision"], "decision_field": "decision"})
     assert made == {"/shared-new_case": "77"}
-    assert index.use_case_row("new_case") == {"variables": ["message"], "output_fields": ["reply", "decision"], "decision_field": "decision"}
+    assert index.use_case_row("new_case") == {"variables": ["message"], "output_fields": ["reply", "decision"], "decision_field": "decision", "field_meanings": {}}
     execute(f"DELETE FROM {mkt}.use_case WHERE use_case_id = 'new_case'")
     index.set_label("4", "Dental: the team's pilot")
     assert index.get("4").label == "Dental: the team's pilot" and index.managed() == []
