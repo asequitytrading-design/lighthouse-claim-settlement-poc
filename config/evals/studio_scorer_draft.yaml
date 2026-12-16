@@ -7,7 +7,7 @@ prompt_name: studio_scorer_draft
 dataset:
   path: samples/studio_scorer_draft/golden.jsonl
   name: studio_scorer_draft_golden
-  version: 1.0.0
+  version: 2.0.0                     # life and medical insurance use cases, not only claims
 
 hard_gates:
   - {name: json_object, type: json_object}
@@ -50,7 +50,7 @@ agent:
   guardrails:
     - "Only drafts: never saves, approves or publishes a scorer"
     - "Writes rules and judges in the published format; never code"
-    - "Refuses a scorer that would decide a claim, coverage, eligibility or a benefit amount"
+    - "Refuses a scorer that would make a person's decision: coverage, underwriting, medical necessity, a claim or an amount"
     - "Every draft is checked against the format and its own examples before it is shown"
   tools:
     - {tool_name: check_scorer, label: Scorer check, backend_kind: builtin, required_feature: none,

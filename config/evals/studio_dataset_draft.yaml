@@ -7,7 +7,7 @@ prompt_name: studio_dataset_draft
 dataset:
   path: samples/studio_dataset_draft/golden.jsonl
   name: studio_dataset_draft_golden
-  version: 1.0.0
+  version: 2.0.0                     # life and medical insurance use cases, not only claims
 
 hard_gates:
   - {name: json_object, type: json_object}
@@ -20,7 +20,7 @@ rubric:
 judges:
   guidelines:
     - In every record, the expected_fields and guidelines fit the inputs of that same record.
-    - No guideline or expected field asks the assistant to approve, deny or promise a claim or an amount.
+    - No guideline or expected field asks the assistant to approve, deny or promise anything that a person decides, such as an application, a treatment, a claim or an amount.
   expectations_guidelines: true      # what the scenario has to look like, per case
   safety: false                      # drafts contain prompt injections on purpose
 
@@ -52,7 +52,7 @@ agent:
     - "Only proposes: never picks or saves a record"
     - "Records that may hold an ID number, phone number or e-mail are not sent to the model"
     - "Invented people and facts only"
-    - "Expected results never decide a claim, coverage, eligibility or a benefit amount"
+    - "Expected results never make a person's decision: coverage, underwriting, medical necessity, a claim or an amount"
   tools:
     - {tool_name: check_records, label: Record check, backend_kind: builtin, required_feature: none,
        purpose: "Checks that each record fits the use case, is new and holds no personal identifier."}

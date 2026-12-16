@@ -39,9 +39,10 @@ WEB = ROOT / "apps" / "lighthouse_demo" / "web"
 STAMP = VENV / ".lighthouse-installed"          # pyproject.toml content the venv was installed from
 PROFILE = "local-postgres"
 DATABASE = "lighthouse"
-STUDIO_PROMPTS = {                              # the use case studio (US7, US8): name -> change note
-    "studio_scorer_draft": "First version: drafts one scorer from the developer's words",
-    "studio_dataset_draft": "First version: proposes golden records from a sample"}
+STUDIO_VERSION = 2                              # the shipped prompts/<name>_v<n>.txt of the use case studio (US7, US8)
+STUDIO_PROMPTS = {                              # name -> change note
+    "studio_scorer_draft": "Drafts one scorer for any life or medical insurance use case, not only claims",
+    "studio_dataset_draft": "Proposes golden records for any life or medical insurance use case, not only claims"}
 SERVICES = ("mlflow", "kong-db", "kong", "demo-pg", "keycloak")
 OLLAMA_MODELS = ("qwen3.5-4b-32k", "qwen3.5-9b-32k", "gemma4-e4b-32k")   # kong/kong.yaml upstreams
 # .env keys generated when empty. KONG_PG_PASSWORD is left alone on purpose: its compose default is
@@ -276,8 +277,16 @@ def ensure_signin(env: dict) -> None:
         engine.dispose()
 
 
+def needs_shipped(templates: list[str], shipped: list[str]) -> bool:
+    """``templates``: registered texts, newest first; ``shipped``: our versions, newest last. True when there is none,
+    or when the newest is an older one of ours: a developer's own version is never overtaken."""
+    texts = [t.strip() for t in shipped]
+    return not templates or (texts[-1] not in {t.strip() for t in templates} and templates[0].strip() in texts[:-1])
+
+
 def ensure_prompt(env: dict) -> None:
-    """The shipped prompts only when the local registry has none: a developer's own versions are left alone."""
+    """The shipped prompts when the local registry has none, or only an older one of ours. A new version waits for
+    a person's approval; until then the published one stays in use."""
     step("6. Prompts (local MLflow registry)")
     import logging
 
@@ -289,11 +298,13 @@ def ensure_prompt(env: dict) -> None:
     profile = load_runtime_profile("local", logger)
     mlflow.set_tracking_uri(profile.tracking_uri)
     registry = MLflowPromptRegistry(logger)
-    studio = [(name, ["--name", name, "--template", f"prompts/{name}_v1.txt", "--use-case", name, "--change-note", note])
+    studio = [(name, ["--name", name, "--template", f"prompts/{name}_v{STUDIO_VERSION}.txt", "--use-case", name, "--change-note", note])
               for name, note in STUDIO_PROMPTS.items()]
     for name, options in ((profile.prompt_name, []), *studio):
         versions = registry.versions(name)
-        if versions:
+        shipped = [(ROOT / "prompts" / f"{name}_v{n}.txt").read_text(encoding="utf-8") for n in range(1, STUDIO_VERSION + 1)] \
+            if name in STUDIO_PROMPTS else []
+        if versions and not (shipped and needs_shipped([v.template for v in versions], shipped)):
             say("ok", f"prompt {name} has {len(versions)} version(s); left as it is")
             continue
         out = run([str(venv_python()), "scripts/register_prompt.py", "--profile", "local", *options],

@@ -52,7 +52,7 @@ export function RecordStudio({ useCase, dataset, sample, drafted, disabled, onDr
           <label className="text-xs text-muted">Records of each{" "}
             <select value={count} disabled={!!now} onChange={(e) => setCount(Number(e.target.value))} className="rounded-md border border-line bg-bg px-1.5 py-1 text-xs text-ink">
               {Array.from({ length: info.max_count }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}</select></label>
-          <input value={wish} maxLength={2000} disabled={!!now} onChange={(e) => setWish(e.target.value)} aria-label="Wish for the records" placeholder="Anything special? For example: only dental claims (optional)"
+          <input value={wish} maxLength={2000} disabled={!!now} onChange={(e) => setWish(e.target.value)} aria-label="Wish for the records" placeholder="Anything special? For example: only cases with a missing document (optional)"
                  className="flex-1 min-w-[14rem] rounded-lg border border-line bg-bg px-3 py-1.5 text-sm" />
           {now ? <button onClick={() => { stop.current = true; setNow(`${now} (stopping after this one)`); }} className={btn.secondary}>Stop</button>
             : <button onClick={draft} disabled={disabled || !chosen.length || (!sample.length && !dataset)} className={btn.primary}><Sparkles size={14} /> Draft records</button>}

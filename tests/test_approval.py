@@ -71,11 +71,9 @@ def _spec_with(tmp_path, name, *changes):
     return load_spec(path).scorer_version
 
 
-@pytest.mark.parametrize("name, before", [
-    ("claim_intake_triage", "be606410"), ("studio_scorer_draft", "ac036618"), ("studio_dataset_draft", "6d7111aa")])
-def test_runs_from_before_the_agent_entry_can_still_be_approved(name, before):
-    """The fingerprints recorded by runs before these files got an `agent:` block."""
-    assert load_spec(name).scorer_version == f"spec:{name}:{before}"
+def test_runs_from_before_the_agent_entry_can_still_be_approved():
+    """The fingerprint recorded by runs before this file got an `agent:` block."""
+    assert load_spec("claim_intake_triage").scorer_version == "spec:claim_intake_triage:be606410"
 
 
 def test_describing_an_agent_keeps_the_evidence_valid(tmp_path):

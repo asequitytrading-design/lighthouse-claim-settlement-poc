@@ -19,7 +19,7 @@ from lighthouse_poc.rubric import Criterion, evaluate_criterion, load_spec
 from lighthouse_poc.scorer_format import STARTERS, parse
 
 LOG = logging.getLogger("test_use_case_studio")
-PROMPT = PromptResolver(None, "studio_scorer_draft", PROJECT_ROOT).resolve("file:prompts/studio_scorer_draft_v1.txt")
+PROMPT = PromptResolver(None, "studio_scorer_draft", PROJECT_ROOT).resolve("file:prompts/studio_scorer_draft_v2.txt")
 FIELDS = ("reply_draft", "request_type")
 RUBRIC = {"status": "draft", "explanation": "Looks for amounts of money.", "name": "no_amount", "kind": "rubric",
           "description": "The reply states no amount.", "weight": 1,
@@ -122,6 +122,21 @@ def test_the_evaluation_runs_the_studio_with_its_repairs():
     gate = Criterion("usable_draft", "scorer_draft")
     assert evaluate_criterion(gate, records[0]["inputs"], RUBRIC, {}).value == 1.0
     assert evaluate_criterion(gate, records[0]["inputs"], {"status": "draft"}, {}).value == 0.0
+
+
+def test_the_studio_is_not_tied_to_claims():
+    """Platform prompts serve any life or medical insurance use case; so do the records they are tested with."""
+    for name in ("studio_scorer_draft", "studio_dataset_draft"):
+        text = (PROJECT_ROOT / "prompts" / f"{name}_v2.txt").read_text(encoding="utf-8")
+        assert "prepares insurance claim files" not in text and "underwriting" in text and "prior authorization" in text
+        cases = [r["inputs"]["use_case"] for r in load_golden_records(load_spec(name).dataset_path)]
+        assert sum("claim" not in c.lower() for c in cases) >= len(cases) / 2, name
+
+
+def test_setup_adds_our_next_prompt_version_but_never_over_a_developers_own():
+    from scripts.setup_local import needs_shipped
+    assert needs_shipped([], ["one", "two"]) and needs_shipped(["one\n"], ["one", "two"])
+    assert not needs_shipped(["two", "one"], ["one", "two"]) and not needs_shipped(["mine", "one"], ["one", "two"])
 
 
 def test_an_unknown_runner_is_refused(tmp_path):

@@ -20,7 +20,7 @@ from lighthouse_poc.prompts import PromptResolver
 from lighthouse_poc.rubric import Criterion, evaluate_criterion, load_spec
 
 LOG = logging.getLogger("test_studio_records")
-PROMPT = PromptResolver(None, "studio_dataset_draft", PROJECT_ROOT).resolve("file:prompts/studio_dataset_draft_v1.txt")
+PROMPT = PromptResolver(None, "studio_dataset_draft", PROJECT_ROOT).resolve("file:prompts/studio_dataset_draft_v2.txt")
 FIELDS = ["request_type", "reply_draft", "benefit_determination"]
 
 
