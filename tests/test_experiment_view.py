@@ -206,7 +206,7 @@ def test_the_golden_set_is_added_once_and_never_merged_over(tracking):
     assert assets.missing_dataset("uc_golden", experiment, lambda: records, {}).status == DONE
     unread = lambda: pytest.fail("records must not be read")
     assert "is there" in assets.missing_dataset("uc_golden", experiment, unread, {}).detail
-    assert "another experiment" in assets.missing_dataset("uc_golden", other, unread, {}).detail
+    assert "shown here too" in assets.missing_dataset("uc_golden", other, unread, {}).detail  # one dataset, two experiments
 
 
 def test_mlflow_finds_the_prompt_by_the_link_we_write(tracking):

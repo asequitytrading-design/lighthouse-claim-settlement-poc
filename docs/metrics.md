@@ -197,6 +197,7 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Dataset copies missing in MLflow | Saves whose MLflow copy was skipped | % of saves | `eval_dataset_saved` log lines, `status` not `written` | 0 % where the use case has an experiment | Platform owner |
 | Interrupted dataset saves | Versions whose records are not all stored | count | `eval_dataset_change.record_count` against `eval_dataset_snapshot` rows | 0 | Platform owner |
 | Page introduction length | Words shown under a page's title before its content; background belongs behind the ⓘ button (X-24) | words per page | `subtitle` of `Page` in `apps/lighthouse_demo/web/src/components` | before X-24: up to 35; target at most 10 | Product owner |
+| Prompts per use case | Evaluation specs that share a use case (X-25) | specs per use case | `use_case:` in `config/evals/*.yaml` | `use_case_studio`: 2; others 1; reported, no target | Product owner |
 | Use cases complete in MLflow | Steps reported `done` by `lighthouse platform experiments sync` | % of steps | its output; `experiment_asset` log lines | 100 % locally; on a workspace each `skipped` has a reason | Platform owner |
 
 For each module, feature or bug fix, record KPI change, baseline, target and measurement source in its PR/commit notes. Avoid logging raw narratives, diagnoses, death details, personal identifiers or secrets.

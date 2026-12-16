@@ -1,7 +1,8 @@
 """Use cases are MLflow experiments (ADR-030, US2; docs/spec-use-case-studio.md).
 
 Three kinds of experiment:
-  spec      a use case of config/evals, found by name (``tracking.use_case_experiment``); no table row
+  spec      a use case of config/evals, found by name (``tracking.use_case_experiment``); no table row.
+            One use case can have several prompts, each with its own spec (`use_case:`, ADR-033)
   system    the shared experiment and those MLflow makes for its own gateway: listed, never assigned
   external  made outside the platform. Belongs to AgenticPlatform until an administrator assigns it to
             an organization; from then on it is a managed use case of that organization
@@ -67,6 +68,9 @@ class ExperimentSource(Protocol):
     def create(self, name: str, tags: dict[str, str]) -> str:
         ...
 
+    def rename(self, experiment_id: str, name: str) -> None:
+        ...
+
 
 class MlflowExperiments:
     """Active experiments of the tracking server, newest first."""
@@ -79,6 +83,10 @@ class MlflowExperiments:
     def create(self, name: str, tags: dict[str, str]) -> str:
         import mlflow
         return str(mlflow.MlflowClient().create_experiment(name, tags=tags))
+
+    def rename(self, experiment_id: str, name: str) -> None:
+        import mlflow
+        mlflow.MlflowClient().rename_experiment(experiment_id, name)
 
 
 @dataclass(frozen=True)
@@ -108,20 +116,22 @@ def slug_for(name: str, experiment_id: str, taken: Iterable[str]) -> str:
 
 
 def build_use_case_experiments(profile, logger: logging.Logger, query, execute, queries) -> "UseCaseExperiments":
-    from ..rubric import SPEC_DIR
+    from ..rubric import SPEC_DIR, use_case_of
     from ..tracking import use_case_experiment
     return UseCaseExperiments(
         MlflowExperiments(), query, execute, queries, profile.experiment,
-        lambda: {p.stem: use_case_experiment(profile, p.stem) for p in SPEC_DIR.glob("*.yaml")}, logger)
+        lambda: {p.stem: use_case_experiment(profile, p.stem) for p in SPEC_DIR.glob("*.yaml")}, logger,
+        use_case_of=use_case_of)
 
 
 class UseCaseExperiments:
     def __init__(self, source: ExperimentSource, query: Callable[[str], list[dict]], execute: Callable[[str], Any],
                  queries: Callable[[], Any], shared: str, spec_experiments: Callable[[], dict[str, str]],
-                 logger: logging.Logger, ttl: float = 30.0):
+                 logger: logging.Logger, ttl: float = 30.0, use_case_of: Callable[[str], str] = lambda spec: spec):
         self._source, self._query, self._execute = source, query, execute
         self._queries, self._shared, self._specs, self.logger = queries, shared, spec_experiments, logger
         self._ttl, self._cached = ttl, None
+        self._use_case_of = use_case_of
 
     def _experiments(self) -> list[Experiment]:
         if self._cached is None or time.monotonic() - self._cached[0] > self._ttl:
@@ -136,7 +146,7 @@ class UseCaseExperiments:
         """Every experiment with what the platform knows about it."""
         rows = {str(r["experiment_id"]): r for r in self._query(self._queries().linked_use_cases())}
         shared = same_path(self._shared)
-        specs = {same_path(experiment): use_case for use_case, experiment in self._specs().items() if experiment != self._shared}
+        specs = {same_path(experiment): self._use_case_of(spec) for spec, experiment in self._specs().items() if experiment != self._shared}
         out = []
         for e in self._experiments():
             if same_path(e.name) in specs:
@@ -159,8 +169,34 @@ class UseCaseExperiments:
         by_name = {same_path(e.name): e.experiment_id for e in self._experiments()}
         return {use_case: by_name[same_path(name)] for use_case, name in self._specs().items() if same_path(name) in by_name}
 
+    def _spec_use_cases(self) -> set[str]:
+        """Names taken by config/evals: the specs and their use cases."""
+        return {name for spec in self._specs() for name in (spec, self._use_case_of(spec))}
+
     def spec_names(self) -> list[str]:
         return sorted(self._specs())
+
+    def specs_of(self, use_case: str) -> list[str]:
+        """The evaluation specs of a use case, one per prompt; also by the name of one of them."""
+        wanted = self._use_case_of(use_case) if use_case in self._specs() else use_case
+        return [s for s in self.spec_names() if self._use_case_of(s) == wanted]
+
+    def adopt_earlier(self, spec: str) -> str | None:
+        """A spec that joined a use case had an experiment of its own. The newest of those becomes the use case's
+        experiment, with its runs; the others stay as they are (MLflow cannot move runs). Its earlier name, or None."""
+        wanted = self._specs()[spec]
+        members = self.specs_of(spec)
+        by_name = {same_path(e.name): e for e in self._experiments()}
+        if wanted == self._shared or self._use_case_of(spec) == spec or same_path(wanted) in by_name:
+            return None
+        earlier = [by_name[n] for n in (same_path(f"{self._shared.rstrip('/')}-{m}") for m in members) if n in by_name]
+        if not earlier:
+            return None
+        newest = max(earlier, key=lambda e: e.updated_ms or 0)
+        self._source.rename(newest.experiment_id, wanted)
+        self.forget()
+        self.logger.info("use_case_experiment_renamed", extra={"reason": f"experiment {newest.experiment_id}"})
+        return newest.name
 
     def is_shared(self, experiment_id: str) -> bool:
         """The experiment that use cases without one of their own log to."""
@@ -227,7 +263,7 @@ class UseCaseExperiments:
         before the row is written. After a failure the same name can be used again."""
         experiment = f"{self._shared.rstrip('/')}-{name}"
         self._cached = None                                  # names are checked against the live list
-        taken = {r["use_case_id"] for r in self._query(self._queries().use_case_ids())} | set(self._specs())
+        taken = {r["use_case_id"] for r in self._query(self._queries().use_case_ids())} | self._spec_use_cases()
         existing = next((e for e in self._experiments() if same_path(e.name) == same_path(experiment)), None)
         if name in taken or (existing is not None and existing.tags.get(CREATED_TAG) != name):
             raise UseCaseNameTaken(name)
@@ -274,7 +310,7 @@ class UseCaseExperiments:
         return found
 
     def _new_id(self, found: UseCaseExperiment) -> str:
-        taken = {r["use_case_id"] for r in self._query(self._queries().use_case_ids())} | set(self._specs())
+        taken = {r["use_case_id"] for r in self._query(self._queries().use_case_ids())} | self._spec_use_cases()
         return slug_for(found.name, found.experiment_id, taken)
 
     def _save(self, found: UseCaseExperiment, extra: dict[str, Any] | None = None, **changes: Any) -> UseCaseExperiment:

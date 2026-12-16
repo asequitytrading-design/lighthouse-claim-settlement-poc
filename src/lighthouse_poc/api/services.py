@@ -29,7 +29,8 @@ from .settings import AppSettings
 
 APP_ROLES = {"app"}
 LISTED_STATUSES = {"approved", "candidate"}
-STUDIO_SCORER_PROMPT = "studio_scorer_draft"         # also its evaluation spec and use case
+STUDIO_USE_CASE = "use_case_studio"                  # one use case, two prompts (ADR-033)
+STUDIO_SCORER_PROMPT = "studio_scorer_draft"         # also its evaluation spec
 STUDIO_DATASET_PROMPT = "studio_dataset_draft"
 PLAYGROUND_CASES = 200                    # saved records offered as test cases
 
@@ -457,11 +458,11 @@ class AppServices:
 
     @staticmethod
     def _spec_shape(u: dict) -> dict:
-        return {"name": u["name"], "label": None, "input_variables": u["dataset"]["input_variables"],
+        return {"name": u["name"], "use_case": u.get("use_case") or u["name"], "label": None, "input_variables": u["dataset"]["input_variables"],
                 "output_fields": u.get("output_fields") or [], "seed": True}
 
     def _app_shapes(self) -> list[dict]:
-        return [{"name": u["name"], "label": u["label"], "input_variables": u["variables"],
+        return [{"name": u["name"], "use_case": u["name"], "label": u["label"], "input_variables": u["variables"],
                  "output_fields": u["output_fields"], "seed": False, "decision_field": u["decision_field"]}
                 for u in (self.experiments.in_app() if self.experiments is not None else [])]
 
@@ -696,13 +697,13 @@ class AppServices:
         wanted = DraftRequest(request, kind, shape.get("label") or use_case.replace("_", " "),
                               tuple(shape.get("output_fields") or ()), tuple([*built_in, *existing]),
                               current_text(current) if current.strip() else "")
-        with self._studio_call(STUDIO_SCORER_PROMPT, prompt):
+        with self._studio_call(prompt):
             return ScorerDrafter(self._model(self.profile.default_app_model), self.logger).draft(prompt, wanted)
 
     @contextmanager
-    def _studio_call(self, use_case_id: str, prompt):
+    def _studio_call(self, prompt):
         from ..usage import case_scope
-        with self._lock, tracked_run(self.profile, self.logger, "studio", recorder=self._recorder(), use_case_id=use_case_id), \
+        with self._lock, tracked_run(self.profile, self.logger, "studio", recorder=self._recorder(), use_case_id=STUDIO_USE_CASE), \
                 case_scope(prompt_name=prompt.name, prompt_version=prompt.label):
             yield
 
@@ -723,7 +724,7 @@ class AppServices:
                 fixed[gate.options["field"]] = gate.options["value"]
         reader = SampleReader(sample, variables)
         wanted = reader.request(scenario, count, shape.get("label") or use_case.replace("_", " "), fields, fixed, drafted, wish)
-        with self._studio_call(STUDIO_DATASET_PROMPT, prompt):
+        with self._studio_call(prompt):
             found = DatasetDrafter(self._model(self.profile.default_app_model), self.logger).draft(prompt, wanted, reader.others(drafted))
         used = {str((r.get("tags") or {}).get("case_id")) for r in [*sample, *drafted]}
         free = (i for i in (f"STUDIO-{n:03d}" for n in itertools.count(1)) if i not in used)
@@ -767,7 +768,7 @@ class AppServices:
             output_fields = next((list(c.options.get("fields", [])) for c in spec.hard_gates if c.type == "required_fields"), [])
             prompt = registered.get(name)
             out.append({
-                "name": spec.name, "adapter": spec.adapter, "prompt_name": name, "scorer_version": spec.scorer_version,
+                "name": spec.name, "use_case": spec.use_case, "adapter": spec.adapter, "prompt_name": name, "scorer_version": spec.scorer_version,
                 "source": str(path.relative_to(PROJECT_ROOT)),
                 "prompt": {"registered": bool(prompt), "versions": prompt.get("versions") if prompt else 0,
                            "published_version": prompt.get("published_version") if prompt else None},

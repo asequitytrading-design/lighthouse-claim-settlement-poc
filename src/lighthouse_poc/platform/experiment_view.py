@@ -1,6 +1,6 @@
 """A use case's experiment in MLflow shows everything that belongs to it (ADR-030, X-20).
 
-  Prompts tab    the use case's prompt, linked when it is registered or evaluated
+  Prompts tab    the use case's prompts, linked when it is registered or evaluated
   Datasets tab   the golden set; added only where the experiment has none, never merged over an edited one
   Judges tab     the LLM judges; an approved scorer of kind judge is added when it is approved
   description    the banner on every page: every check by name with what it looks at. MLflow cannot show the
@@ -10,6 +10,8 @@
 The same on an MLflow server and on Databricks. Where use cases share one experiment (the default of the
 Databricks profiles) its description has a line per use case, and its judges are those of the last evaluation:
 the built-in judges have the same names in every use case.
+A use case can have several prompts, each with its own evaluation spec (`use_case:`, ADR-033). Its experiment shows
+them all: the description has a line per prompt, and the judges carry the name of their spec.
 
 This is a copy for people who look at MLflow; our files and tables stay the source. A step that does not work
 is reported as skipped with its reason and never stops a registration, a decision or an evaluation.
@@ -22,7 +24,7 @@ from typing import Any, Callable
 from ..builtin_gates import BUILTIN_JUDGES, DESCRIPTIONS, GateSettings, builtin_gates
 from ..config import Profile
 from ..experiment_assets import NOTE_LIMIT, NOTE_MARK, SKIPPED, AssetResult, ExperimentAssets, dataset_name_for, judge_copies
-from ..rubric import Criterion, EvalSpec, load_spec
+from ..rubric import JUDGE_KINDS, Criterion, EvalSpec, load_spec
 from ..scorer_format import parse
 
 _TYPES = {
@@ -70,15 +72,15 @@ def _fitted(head: list[str], rows: list[str], more: str) -> str:
     return text
 
 
-def shared_description(use_cases: list[tuple]) -> str:
-    """One line per use case: (name, gates, rubric, judges, approved scorers)."""
+def shared_description(use_cases: list[tuple], title: str = "") -> str:
+    """One line per use case, or per prompt of one: (name, gates, rubric, judges, approved scorers)."""
     rows = []
     for name, gates, rubric, judges, approved in use_cases:
         parts = [("gates", [c.name for c in gates]), ("rubric", [c.name for c in rubric]), ("LLM judges", list(judges)),
                  ("approved scorers", [f"{s['name']} v{s['version']}" for s in approved])]
         rows.append(f"- **{_cell(name)}**: " + "; ".join(f"{label} {', '.join(names)}" for label, names in parts if names))
-    return _fitted([f"**Checks of {len(use_cases)} use cases** that share this experiment. Open this note for the list.", ""],
-                   rows, "- and {} more use cases in Lighthouse")
+    title = title or f"**Checks of {len(use_cases)} use cases** that share this experiment"
+    return _fitted([f"{title}. Open this note for the list.", ""], rows, "- and {} more in Lighthouse")
 
 
 def description(use_case: str, gates, rubric, judges, approved: list[dict]) -> str:
@@ -146,6 +148,10 @@ class ExperimentView:
     def _spec_of(self, use_case: str) -> EvalSpec | None:
         return self._spec(use_case) if use_case in self._experiments.spec_names() else None
 
+    def _prompts_with(self, spec: EvalSpec) -> list[str]:
+        """The specs of the same use case, one per prompt."""
+        return [n for n in self._experiments.spec_names() if self._spec(n).use_case == spec.use_case]
+
     def _use_case_of(self, prompt_name: str) -> str:
         short = prompt_name.rsplit(".", 1)[-1]
         return next((n for n in self._experiments.spec_names() if self._spec(n).prompt_name == short), short)
@@ -162,6 +168,11 @@ class ExperimentView:
             return AssetResult("experiment_note", SKIPPED, "the use case has no experiment yet")
         if self._experiments.is_shared(experiment):
             return self._assets.describe(experiment, shared_description([self._checks(n) for n in self._experiments.spec_names()]))
+        spec = self._spec_of(use_case)
+        prompts = self._prompts_with(spec) if spec is not None else []
+        if len(prompts) > 1:
+            title = f"**Checks of use case {_cell(spec.use_case)}**, one line for each of its {len(prompts)} prompts"
+            return self._assets.describe(experiment, shared_description([self._checks(n) for n in prompts], title))
         return self._assets.describe(experiment, description(*self._checks(use_case)))
 
     def _checks(self, use_case: str) -> tuple:
@@ -189,4 +200,6 @@ class ExperimentView:
         if self._experiments.is_shared(experiment):
             return AssetResult("judge_registration", SKIPPED, "shared experiment: an evaluation adds the judges it ran")
         judges, model = judge_copies(self._profile, spec)
+        if spec.use_case != spec.name:           # registered before the spec joined the use case, without its name
+            self._assets.remove_judges(experiment, [f"judge_{k}" for k in JUDGE_KINDS])
         return self._assets.register_judges(experiment, judges, model)

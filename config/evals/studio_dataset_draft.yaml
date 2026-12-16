@@ -1,6 +1,7 @@
 # The use case studio's golden-record drafts (US8, ADR-030), scored like any other use case.
 # lighthouse eval --spec studio_dataset_draft --prompt latest
 name: studio_dataset_draft
+use_case: use_case_studio            # the studio's prompts are one use case with one MLflow experiment (ADR-033)
 adapter: chat_prompt
 runner: dataset_drafter              # the studio itself, with its checks and repairs
 prompt_name: studio_dataset_draft
@@ -38,7 +39,7 @@ agent:
     Proposes golden records and edge cases for a use case, in the form of its own sample. The developer
     reads, edits and picks them; nothing is picked or saved by the studio.
   agent_type: workflow
-  use_case_id: studio_dataset_draft
+  use_case_id: use_case_studio
   owner_team: AgenticPlatform              # a team, never a person
   risk_tier: medium                        # low | medium | high: a person checks and uses the output
   status: live                             # draft | live | paused | retired

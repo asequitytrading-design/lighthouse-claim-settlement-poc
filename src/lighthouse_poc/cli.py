@@ -719,13 +719,17 @@ def cmd_platform_experiments(ctx: Context, args) -> int:
     view = ExperimentView(ctx.profile, ctx.logger, experiments, query, lambda: queries, scorers.load)
     names = sorted(experiments.names())
     if args.use_case:
-        experiments.require_use_case(args.use_case)
-        names = [args.use_case]
+        names = experiments.specs_of(args.use_case)
+        if not names:
+            experiments.require_use_case(args.use_case)
+            names = [args.use_case]
     saved = _saved_datasets(ctx)
 
     def records(spec):
         return load_records(spec, golden=saved.golden_name(spec.name) if saved is not None else None, saved=saved)[0]
     for name in names:
+        if experiments.experiment_id_of(name) is None and name in experiments.spec_names():
+            experiments.adopt_earlier(name)
         if experiments.experiment_id_of(name) is None:
             with contextlib.redirect_stdout(sys.stderr):
                 activate_use_case_experiment(ctx.profile, ctx.logger, name)

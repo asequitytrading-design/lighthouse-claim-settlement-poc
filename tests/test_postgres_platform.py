@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0017_model_names"]
+    assert migrator.current() == ["0018_studio_use_case"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -623,6 +623,24 @@ def test_stored_model_names_lose_the_prefix_and_get_it_back(pg):
     assert not [r for r in _rows(engine, f"SELECT judge_model_key AS k FROM {mkt}.agent_version") if "claims-" in (r["k"] or "")]
     with engine.connect() as c:
         c.execute(text(f"DELETE FROM {obs}.eval_run WHERE run_id LIKE 'x22%'"))
+
+
+def test_studio_agents_get_their_shared_use_case(pg):
+    """0018: both agents move to use_case_studio; a use case somebody chose in the app stays."""
+    from sqlalchemy import text
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    read = lambda: {r["agent_id"]: r["use_case_id"] for r in _rows(
+        engine, f"SELECT agent_id, use_case_id FROM {names.marketplace}.agent WHERE agent_id LIKE 'studio_%'")}
+    assert read() == {"studio_scorers": "use_case_studio", "studio_records": "use_case_studio"}
+    migrator.downgrade("0017_model_names")
+    assert read() == {"studio_scorers": "studio_scorer_draft", "studio_records": "studio_dataset_draft"}
+    with engine.begin() as c:
+        c.execute(text(f"UPDATE {names.marketplace}.agent SET use_case_id = 'own_choice' WHERE agent_id = 'studio_records'"))
+    migrator.upgrade("head")
+    assert read() == {"studio_scorers": "use_case_studio", "studio_records": "own_choice"}
+    with engine.begin() as c:
+        c.execute(text(f"UPDATE {names.marketplace}.agent SET use_case_id = 'use_case_studio' WHERE agent_id = 'studio_records'"))
 
 
 def test_marketplace_agents_sync_and_downgrade(pg):
