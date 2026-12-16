@@ -27,6 +27,7 @@ from typing import Callable
 
 from . import __version__
 from .exceptions import ConfigurationError, PromptRegistryError
+from .model_names import current_model_name
 from .prompts import ResolvedPrompt
 from .review import READY
 
@@ -158,8 +159,8 @@ class ApprovalService:
             run_id=run.info.run_id, experiment_id=run.info.experiment_id,
             eval_spec=params.get("eval_spec", "unknown"),
             scorer_version=params.get("scorer_version", "unknown"),
-            model_service=params.get("model_service", "unknown"),
-            judge_model=params.get("judge_model", "unknown"),
+            model_service=current_model_name(params.get("model_service", "unknown")),      # a run keeps its old name
+            judge_model=current_model_name(params.get("judge_model", "unknown")),
             dataset=params.get("dataset", "unknown"),
             dataset_version=params.get("dataset_version", "unknown"),
             verdict=run.data.tags.get("lighthouse.verdict", "unknown"),

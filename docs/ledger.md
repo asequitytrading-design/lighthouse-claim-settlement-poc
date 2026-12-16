@@ -33,7 +33,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-20 | A use case's prompt, golden set, judges and checks all visible inside its MLflow experiment; one command fills in existing use cases | Lead | done #89 | `feat/x20-experiment-view` | 2026-12-15 | Display only: prompt text, approvals and scoring do not change; no migration; coupling map 1.13.0 |
 | X-21 | Studio prompts v2: for any life or medical insurance use case, not claims only; golden sets with use cases beyond claims | Lead | done #91 | `feat/x21-studio-prompts-v2` | 2026-12-16 | Platform wording is use-case neutral from now on; claims content only as an example |
 | X-22 | Model names without the `claims-` prefix (`small`, `medium`, `judge`, …): code, config, Kong, MLflow AI Gateway, stored data | Lead | done #92 | `feat/x22-model-names` | 2026-12-16 | Alembic 0017 (data only); Kong configuration and MLflow endpoints change too |
-| X-23 | Bug: approving a run from before X-22 stores the old model name with the decision | Lead | claimed | `fix/x23-decision-model-name` | 2026-12-16 | Follow-up to X-22; no migration |
+| X-23 | Bug: approving a run from before X-22 stores the old model name with the decision | Lead | done #94 | `fix/x23-decision-model-name` | 2026-12-16 | Follow-up to X-22; no migration |
 | X-4 | Models page: *Upgrade readiness* tab (model retirement / upgrade use case from the 11-24 mock), planned preview with sample data | Lead | done #27 | – | 2026-12-01 | UI only, no backend; banner "Planned · coming soon"; sample data |
 | X-5 | Agent Registry: data model (registry tables, Claims Copilot as the default entry), Agents page as the way into agents, chat per agent with its conversations in a sub-panel, Claims Copilot off the left panel, architecture ER update | Lead | done #29 | – | 2026-12-01 | ADR-026 and revision 0009 used; local Postgres at 0009; Databricks not migrated |
 | X-6 | Use cases and Datasets pages fail on local profiles (datasets need a Unity Catalog prompt name): list use cases without datasets, catalogued notice instead of raw text | Lead | done #31 | – | 2026-12-01 | Stopgap; real fix is B6 (own DatasetStore, SDE3) |
@@ -283,6 +283,12 @@ gemma4-e4b-32k (judge).
 
 ## Progress log
 
+### 2026-12-16 (Lead: X-23 model name of a decision)
+
+- The decision on a run from before the rename is stored with the current model name. A decision stored with the old one
+  between revision 0017 and this fix keeps it; correct it by hand (`release_decision.model_key`).
+- The Lead approved and published studio scorer prompt version 5 and dataset prompt version 3 (local registry).
+
 ### 2026-12-16 (Lead: X-22 model names)
 
 - The logical model names are `small`, `medium`, `judge`, `judge-alt`, `alt-qwen-next` and `alt-llama`: the platform serves any
@@ -303,7 +309,7 @@ gemma4-e4b-32k (judge).
 - `scripts/setup_local.py` registers version 2 where the newest version is our version 1; your own versions stay. Version 1
   stays in use until a person approves version 2.
 - The studio corrects a wrong closing bracket in a model's answer, and its retry message quotes the text a pattern misses.
-- Local evaluation (`medium`): dataset prompt 14 of 14, approved by the Lead; scorer prompt 16 of 16, waiting for the Lead's approval. Not run on Databricks.
+- Local evaluation (`medium`): dataset prompt 14 of 14, approved by the Lead; scorer prompt 16 of 16, approved by the Lead. Not run on Databricks.
 
 ### 2026-12-15 (Lead: X-20 use cases visible in MLflow)
 

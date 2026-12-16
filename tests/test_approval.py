@@ -152,6 +152,13 @@ def test_tag_keys_are_valid_for_unity_catalog_prompt_versions():
     assert all(re.fullmatch(r"[A-Za-z0-9_]+", key) for key in record.summary_tags())
 
 
+def test_a_decision_on_a_run_from_before_the_rename_gets_the_current_model_names():
+    old = run()
+    old.data.params.update(model_service="claims-medium", judge_model="claims-judge")
+    record = service(FakeClient()).build_record(prompt(), old, APPROVE, "R", "A sufficiently long rationale.", "champion", [])
+    assert (record.model_service, record.judge_model) == ("medium", "judge")
+
+
 def test_approval_writes_record_tags_then_moves_alias():
     client = FakeClient()
     svc = service(client, champion=1)
