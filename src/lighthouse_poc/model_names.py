@@ -7,5 +7,5 @@ from __future__ import annotations
 _RENAMED = {f"claims-{name}": name for name in ("small", "medium", "judge", "judge-alt", "alt-qwen-next", "alt-llama")}
 
 
-def current_model_name(name: str) -> str:
+def current_model_name(name: str | None) -> str | None:
     return _RENAMED.get(name, name)

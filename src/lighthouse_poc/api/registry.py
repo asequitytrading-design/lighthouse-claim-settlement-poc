@@ -30,6 +30,7 @@ from ..approval import (APPROVE, PUBLISHED_ALIAS, REJECT, TAG, ApprovalService, 
                         record_decision)
 from ..config import Profile
 from ..exceptions import ConfigurationError, PromptRegistryError
+from ..model_names import current_model_name
 from ..prompts import PromptResolver, from_prompt_version
 
 PUBLISHED, APPROVED, REJECTED, PENDING = "published", "approved", "rejected", "pending review"
@@ -324,8 +325,8 @@ class PromptRegistryService:
             "evidence": {"run_id": run.info.run_id, "verdict": tags.get("lighthouse.verdict"),
                          "combined_score": metrics.get("lighthouse/combined_score"),
                          "hard_gate_pass_rate": metrics.get("lighthouse/hard_gate_pass_rate"),
-                         "model_service": params.get("model_service"),
-                         "judge_model": params.get("judge_model"),
+                         "model_service": current_model_name(params.get("model_service")),
+                         "judge_model": current_model_name(params.get("judge_model")),
                          "dataset": params.get("dataset"), "dataset_version": params.get("dataset_version"),
                          "eval_config": params.get("eval_config_name"), "scorers": params.get("scorers"),
                          "pass_threshold": params.get("pass_threshold"),

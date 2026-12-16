@@ -283,6 +283,12 @@ gemma4-e4b-32k (judge).
 
 ## Progress log
 
+### 2026-12-16 (Lead: X-23 model name of a decision)
+
+- The decision on a run from before the rename is stored with the current model name. A decision stored with the old one
+  between revision 0017 and this fix keeps it; correct it by hand (`release_decision.model_key`).
+- The Lead approved and published studio scorer prompt version 5 and dataset prompt version 3 (local registry).
+
 ### 2026-12-16 (Lead: X-22 model names)
 
 - The logical model names are `small`, `medium`, `judge`, `judge-alt`, `alt-qwen-next` and `alt-llama`: the platform serves any
@@ -303,7 +309,7 @@ gemma4-e4b-32k (judge).
 - `scripts/setup_local.py` registers version 2 where the newest version is our version 1; your own versions stay. Version 1
   stays in use until a person approves version 2.
 - The studio corrects a wrong closing bracket in a model's answer, and its retry message quotes the text a pattern misses.
-- Local evaluation (`medium`): dataset prompt 14 of 14, approved by the Lead; scorer prompt 16 of 16, waiting for the Lead's approval. Not run on Databricks.
+- Local evaluation (`medium`): dataset prompt 14 of 14, approved by the Lead; scorer prompt 16 of 16, approved by the Lead. Not run on Databricks.
 
 ### 2026-12-15 (Lead: X-20 use cases visible in MLflow)
 
