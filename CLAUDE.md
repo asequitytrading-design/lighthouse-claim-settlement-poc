@@ -6,6 +6,8 @@ Build an extendable Python-first proof of concept for prompt authoring/versionin
 
 ## Scope and safety
 
+**Platform first.** Lighthouse is an agentic platform: developers build prompts, datasets, scorers and agents on it for any use case in **life and medical insurance** (not auto, home or general insurance): underwriting, policy service, member questions, prior authorization, claims and others. Everything shared (studio prompts, starter texts, model names, UI wording, errors) names no single use case; claims content is an example use case only. New shared test data covers more than claims.
+
 Synthetic cases cover short-term disability, long-term disability, life, accident, critical illness, and dental. The assistant summarizes supplied facts, lists evidence received, flags case-specific missing/conflicting items, and drafts a handoff for a human claims examiner. It must never decide coverage, eligibility, exclusions, diagnosis, causation, fraud, entitlement, claim validity, or benefit amount. No real policyholder/client data is permitted.
 
 ## Engineering rules

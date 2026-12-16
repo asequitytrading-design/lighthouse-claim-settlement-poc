@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 from typing import Any
 
 import yaml
@@ -22,6 +23,9 @@ from ...prompt_eval import chat_messages
 from ...scorer_check import probe_pattern
 from ...scorer_format import FORMAT_V1, ScorerFile, ScorerFormatError, parse
 
+MAX_BRACKETS = 3                                 # closing brackets corrected in one answer
+JUDGE_INSTEAD = ("kind: a fixed rule did not work twice. Write a \"judge\" instead: a second model then reads the field, so leave out "
+                 "criterion and give \"judge\" with guidelines. Write both examples new: one the developer accepts, one they reject")
 REPAIRS = 2
 MAX_TOKENS = 2_000                               # per answer; a draft has 300 to 600
 DRAFT, CANNOT = "draft", "cannot"
@@ -118,8 +122,39 @@ def _advice(scorer: ScorerFile, example) -> str:
     if pattern is None:
         return "Change the criterion or the example so that they agree"
     must_match = (kind == "regex_absent") == (example.expected == "fail")
-    return (f"The pattern must {'match' if must_match else 'not match'} the words of this example. "
-            "Write a simpler pattern: the few words that matter, separated by |")
+    said = str((example.outputs or {}).get(scorer.criterion.field, ""))[:200]
+    good, verb = example.expected == "pass", "match" if must_match else "not match"
+    check = (f'First read the example again: "{said}". The developer must {"accept" if good else "reject"} an output like this; '
+             "if not, the example is wrong: rewrite it and keep the pattern. ")
+    works = next((w for w in _variants(pattern) if _agrees(scorer, w)), None) if must_match else None
+    if works:
+        return f"{check}If the example is right, use this pattern, it fits all your examples: {json.dumps(works)}"
+    return (f"{check}If the example is right, the pattern must {verb} it. Write a simpler one: take the one or two words that matter "
+            "exactly as they are spelled there, add other spellings with |, and put .{0,30} between two words, "
+            "for example (cancel|cancelling).{0,30}policy")
+
+
+def _variants(pattern: str) -> list[str]:
+    """The pattern with room for other words between its words, and with its two parts in either order."""
+    gap = ".{0,30}"
+    wider = pattern.replace(r"\s+", gap).replace(r"\s*", gap).replace(" ", gap)
+    found, parts = [wider] if wider != pattern else [], wider.split(gap)
+    if len(parts) == 2 and all(parts):
+        found.append(f"{parts[0]}{gap}{parts[1]}|{parts[1]}{gap}{parts[0]}")
+    return found
+
+
+def _agrees(scorer: ScorerFile, pattern: str) -> bool:
+    """Whether every example comes out as expected with this pattern."""
+    try:
+        re.compile(pattern)
+    except re.error:
+        return False
+    from ...rubric import evaluate_criterion
+    criterion = scorer.as_criterion()
+    criterion = replace(criterion, options={**criterion.options, "pattern": pattern})
+    return all((evaluate_criterion(criterion, e.inputs, e.outputs, e.expectations).value >= 1.0) == (e.expected == "pass")
+               for e in scorer.examples)
 
 
 def _request_errors(scorer: ScorerFile, request: DraftRequest) -> list[str]:
@@ -150,12 +185,14 @@ class ScorerDrafter:
         for attempt in range(1, self._repairs + 2):
             text = self._model.complete_messages(messages).text
             try:
-                answer = extract_json_object(text)
+                answer = read_answer(text)
                 errors = answer_errors(answer, request)
             except ValueError as exc:
                 answer, errors = {}, [json_error(exc)]
             if not errors:
                 return self._done(answer, attempt)
+            if attempt == self._repairs and answer.get("kind") == "rubric" and request.kind == "either" and not request.changing()[0]:
+                errors = errors + [JUDGE_INSTEAD]
             messages = messages + [{"role": "assistant", "content": text}, {"role": "user", "content": repair_message(errors)}]
         self._log("invalid", self._repairs + 1)
         return ScorerDraft("invalid", answer, errors=tuple(errors), attempts=self._repairs + 1)
@@ -168,6 +205,25 @@ class ScorerDrafter:
 
     def _log(self, status: str, attempts: int) -> None:
         self._logger.info("studio_scorer_drafted", extra={"status": status, "kpi_name": "studio_draft_attempts", "kpi_value": attempts})
+
+
+def read_answer(text: str, brackets: int = MAX_BRACKETS) -> dict:
+    """The JSON object of an answer. A closing bracket that is wrong or left out between two others is corrected: some
+    models repeat that slip however it is pointed out. Nothing else is repaired, an answer that was cut off stays an
+    error, and what the answer says is checked afterwards as always."""
+    try:
+        return extract_json_object(text)
+    except json.JSONDecodeError as exc:
+        found, rest = exc.doc[exc.pos:exc.pos + 1], exc.doc[exc.pos + 1:]
+        right = {"}": "]", "]": "}"}.get(found)
+        if right is None or not brackets or not exc.msg.startswith("Expecting ',' delimiter"):
+            raise
+        for closing in (right, right + found):                    # only one of the two can balance the answer
+            try:
+                return read_answer(exc.doc[:exc.pos] + closing + rest, brackets - 1)
+            except json.JSONDecodeError:
+                continue
+        raise
 
 
 def json_error(exc: ValueError) -> str:

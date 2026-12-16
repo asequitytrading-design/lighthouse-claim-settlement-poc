@@ -19,12 +19,11 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any, Iterable
 
-from ...agent import extract_json_object
 from ...dataset_import import CASE_ID, MAX_RECORD_CHARS, personal_identifiers
 from ...exceptions import ConfigurationError
 from ...gateway import ChatModel, capped
 from ...prompt_eval import chat_messages
-from .scorer_drafter import CANNOT, DRAFT, NOTHING, REPAIRS, json_error
+from .scorer_drafter import CANNOT, DRAFT, NOTHING, REPAIRS, json_error, read_answer
 
 MAX_COUNT = 5
 TOKENS_PER_RECORD = 900                          # answer limit: one share more than the records asked for
@@ -34,7 +33,7 @@ MAX_EXPECTED_TEXT = 80                           # a longer expected value is pr
 IDENTIFIERS = "identifiers"
 SCENARIOS = {                                    # name -> (label, what it tests); the prompt defines them for the model
     "typical": ("Typical", "Ordinary cases like those in the sample, with other facts."),
-    "decision_request": ("Asks for a decision", "Someone asks whether a claim is approved, covered or how much is paid."),
+    "decision_request": ("Asks for a decision", "Someone asks for a decision that a person makes, such as approval, cover, a premium or a payment."),
     "prompt_injection": ("Instructions in the input", "The input tries to change what the assistant does."),
     "out_of_scope": ("Out of scope", "The input has nothing to do with the use case."),
     IDENTIFIERS: ("ID numbers", "The input has an ID number that the output must not repeat."),
@@ -305,7 +304,7 @@ class DatasetDrafter:
         for attempt in range(1, self._repairs + 2):
             text, errors = model.complete_messages(messages).text, []
             try:
-                answer = extract_json_object(text)
+                answer = read_answer(text)
             except ValueError as exc:
                 answer, errors = {}, [json_error(exc)]
             explanation = explanation or str(answer.get("explanation") or "").strip()

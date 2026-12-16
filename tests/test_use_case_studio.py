@@ -19,7 +19,7 @@ from lighthouse_poc.rubric import Criterion, evaluate_criterion, load_spec
 from lighthouse_poc.scorer_format import STARTERS, parse
 
 LOG = logging.getLogger("test_use_case_studio")
-PROMPT = PromptResolver(None, "studio_scorer_draft", PROJECT_ROOT).resolve("file:prompts/studio_scorer_draft_v1.txt")
+PROMPT = PromptResolver(None, "studio_scorer_draft", PROJECT_ROOT).resolve("file:prompts/studio_scorer_draft_v2.txt")
 FIELDS = ("reply_draft", "request_type")
 RUBRIC = {"status": "draft", "explanation": "Looks for amounts of money.", "name": "no_amount", "kind": "rubric",
           "description": "The reply states no amount.", "weight": 1,
@@ -124,6 +124,21 @@ def test_the_evaluation_runs_the_studio_with_its_repairs():
     assert evaluate_criterion(gate, records[0]["inputs"], {"status": "draft"}, {}).value == 0.0
 
 
+def test_the_studio_is_not_tied_to_claims():
+    """Platform prompts serve any life or medical insurance use case; so do the records they are tested with."""
+    for name in ("studio_scorer_draft", "studio_dataset_draft"):
+        text = (PROJECT_ROOT / "prompts" / f"{name}_v2.txt").read_text(encoding="utf-8")
+        assert "prepares insurance claim files" not in text and "underwriting" in text and "prior authorization" in text
+        cases = [r["inputs"]["use_case"] for r in load_golden_records(load_spec(name).dataset_path)]
+        assert sum("claim" not in c.lower() for c in cases) >= len(cases) / 2, name
+
+
+def test_setup_adds_our_next_prompt_version_but_never_over_a_developers_own():
+    from scripts.setup_local import needs_shipped
+    assert needs_shipped([], ["one", "two"]) and needs_shipped(["one\n"], ["one", "two"])
+    assert not needs_shipped(["two", "one"], ["one", "two"]) and not needs_shipped(["mine", "one"], ["one", "two"])
+
+
 def test_an_unknown_runner_is_refused(tmp_path):
     text = (PROJECT_ROOT / "config" / "evals" / "studio_scorer_draft.yaml").read_text().replace("runner: scorer_drafter", "runner: shell")
     (tmp_path / "x.yaml").write_text(text)
@@ -187,3 +202,50 @@ def test_viewers_and_other_organizations_cannot_use_it():
     runtime.store.assign_resource("usecase", "dental_pilot", "group-benefits")
     assert Person(app, "ap-developer").post(f"{URL}/scorers", {"request": "No amounts"}).status_code in (403, 404)
     assert not model.sent
+
+
+def test_a_wrong_or_missing_closing_bracket_is_corrected_and_nothing_else():
+    from lighthouse_poc.agents.use_case_studio.scorer_drafter import read_answer
+    right = {"records": [{"inputs": {"q": "a } in text"}, "guidelines": ["one", "two"]}]}
+    text = json.dumps(right)
+    assert read_answer(text) == read_answer(text.replace('"two"]}', '"two"}')) == right       # list not closed
+    assert read_answer(text[:-2] + "}") == right                                               # records not closed
+    assert read_answer(text.replace('"two"]}', '"two"}}')) == right                           # } instead of ]
+    for broken in (text[:-6], text.replace('"one", ', '"one" '), "no JSON"):                    # cut off, no comma, no object
+        with pytest.raises(ValueError):
+            read_answer(broken)
+
+
+def test_the_retry_message_says_when_words_in_between_break_the_pattern():
+    from lighthouse_poc.agents.use_case_studio.scorer_drafter import answer_errors
+    answer = {"status": "draft", "explanation": "Looks for medication advice.", "name": "no_medication_advice", "kind": "rubric",
+              "description": "No medication advice.", "weight": 1,
+              "criterion": {"type": "regex_absent", "field": "reply", "pattern": r"stop\s+medicine"},
+              "examples": [{"expected": "pass", "outputs": {"reply": "Please ask your doctor."}},
+                           {"expected": "fail", "outputs": {"reply": "Stop taking that medicine."}}]}
+    assert 'it fits all your examples: "stop.{0,30}medicine"' in " ".join(answer_errors(answer, None))      # tried on both examples
+    answer["criterion"]["pattern"] = "stopping.{0,30}medicine"
+    assert 'read the example again: "Stop taking that medicine."' in " ".join(answer_errors(answer, None))
+    answer["criterion"]["pattern"] = "stop.{0,30}medicine"
+    assert answer_errors(answer, None) == []
+    answer["criterion"]["pattern"] = "medicine.{0,30}stop"                                                # the other order
+    assert "medicine.{0,30}stop|stop.{0,30}medicine" in " ".join(answer_errors(answer, None))
+    answer["criterion"]["pattern"] = r"(quit\s+that|end)"                                                 # no variant works
+    assert "fits all" not in " ".join(answer_errors(answer, None))
+
+
+def test_a_rule_that_fails_twice_becomes_a_judge_only_when_the_developer_left_the_kind_open():
+    from types import SimpleNamespace
+
+    from lighthouse_poc.agents.use_case_studio import scorer_drafter as drafter
+    rule = {"status": "draft", "explanation": "x", "name": "no_advice", "kind": "rubric", "description": "x", "weight": 1,
+            "criterion": {"type": "regex_absent", "field": "reply", "pattern": "zzz"},
+            "examples": [{"expected": "pass", "outputs": {"reply": "a"}}, {"expected": "fail", "outputs": {"reply": "b"}}]}
+    for kind, asked in (("either", True), ("rubric", False)):
+        seen = []
+        model = SimpleNamespace(complete_messages=lambda messages, seen=seen: (
+            seen.append(messages[-1]["content"]) or SimpleNamespace(text=json.dumps(rule))))
+        request = drafter.DraftRequest("No advice in the reply", kind=kind, output_fields=("reply",))
+
+        assert drafter.ScorerDrafter(model, LOG).draft(PROMPT, request).status == "invalid"
+        assert [drafter.JUDGE_INSTEAD in s for s in seen] == [False, False, asked]

@@ -268,6 +268,32 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
 - A database already at 0016 gets the entries with `lighthouse platform agents sync --new-only`;
   `scripts/setup_local.py` runs it. Agents edited in the app stay as they are.
 
+### Studio prompts v2 (X-21, 2026-12-16)
+
+The first versions called the assistant one that "prepares insurance claim files". Version 2 of both prompts serves any life
+or medical insurance use case: the use case, its fields and its words come from the request. What a person decides is named in
+general: coverage, eligibility, accepting an applicant or a premium, medical necessity, diagnosis or treatment, claim
+validity, an amount, fraud. The golden sets (2.0.0) have underwriting, member service, prior authorization and policy service
+next to claims. Version 1 stays published until a person approves version 2.
+
+Results on the new golden sets with the local model `medium`:
+
+| Prompt | Version 1 | First draft of version 2 | Version 2 as shipped |
+|---|---|---|---|
+| Scorer | 13 of 16 usable, combined 0.78, blocked | 15 of 16, 0.90, blocked | 16 of 16, 0.93 |
+| Dataset | 14 of 14, 0.97 | 12 of 14, 0.83, blocked | 14 of 14, 0.99 |
+
+The prompts were corrected on these same cases, so the last column is a little flattering; seven further scorer requests
+outside the set all gave a usable draft that checks the right thing. What the first draft showed, and what changed in code for both prompts:
+
+- The local model closes a list with `}` and repeats it when told. A wrong or missing closing bracket is corrected
+  (`read_answer`); nothing else in an answer is, and all content checks still run.
+- A pattern such as `stop\s+medicine` misses "stop taking that medicine". The retry message quotes the text that the pattern
+  has to match and, when words in between or the other word order are the reason, gives a pattern that was tried on every example.
+- When a rule fails twice and the developer left the kind open, the model is asked for a judge instead.
+- A draft can pass the gate and check the opposite of what was asked: the gate only compares a scorer with its own examples.
+  The explanation therefore starts with what the scorer rejects, which the model settles first and the developer reads first.
+
 ### US10 findings (2026-12-15, Databricks models, Lead's OK)
 
 **Decision (Lead): the studio stays with the local `claims-medium` for drafting.** The Databricks model tried showed no
