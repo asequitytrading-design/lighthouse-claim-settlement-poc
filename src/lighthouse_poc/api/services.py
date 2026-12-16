@@ -620,6 +620,9 @@ class AppServices:
             raise ValueError(f"unknown use case {name}")
         return found
 
+    def scorer_pass_rates(self, use_cases: list[str]) -> list[dict]:
+        return self._query(self.queries.latest_scorer_results(use_cases), 30)
+
     def _latest_runs(self) -> dict[str, dict]:
         """Latest evaluation run per prompt (one query)."""
         try:

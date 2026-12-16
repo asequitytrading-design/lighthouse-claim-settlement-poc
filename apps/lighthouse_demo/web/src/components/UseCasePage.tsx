@@ -35,6 +35,7 @@ export function UseCaseRoute({ route, onRoute, onOpenPrompt, onOpenDataset, onOp
   const [prompting, setPrompting] = useState(false);
   useEffect(() => { if (name !== NEW) { setList(null); setError(null); api.useCaseList().then(setList).catch(setError); } }, [name]);
   const back = () => onRoute([]);
+  const start = route[1] === "scorers" ? route.slice(2).map(decodeURIComponent) : [];
   const open = (useCase: string, step?: Step) => onRoute([encodeURIComponent(useCase), ...(step ? [step] : [])]);
   if (name === NEW) return (
     <Page title="Create use case" subtitle="Five steps from an idea to a first test" actions={<Back onClick={back} />}>
@@ -45,14 +46,14 @@ export function UseCaseRoute({ route, onRoute, onOpenPrompt, onOpenDataset, onOp
   const managed = list?.managed.find((e) => e.use_case_id === name);
   const specs = (list?.use_cases ?? []).filter((u) => !u.error);
   const spec = specs.find((u) => u.name === name) ?? specs.find((u) => u.use_case === name);
-  if (managed) return <BuildPage useCase={name} title={managed.label ?? name} step={stepOf(route[1])} onStep={(s) => open(name, s)}
+  if (managed) return <BuildPage useCase={name} title={managed.label ?? name} step={stepOf(route[1])} start={start} onStep={(s) => open(name, s)}
                                  onBack={back} onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onOpenRun={onOpenRun} />;
   return (
     <Page title={spec ? spec.use_case ?? spec.name : name} actions={<Back onClick={back} />}>
       <ErrorNotice error={error ?? list?.notice} className="mb-3" />
       {!list && !error && <Loading />}
       {list && !spec && !list.notice && <Empty>There is no use case called {name} in your organization.</Empty>}
-      {spec && <UseCaseDetail key={spec.name} u={spec} prompts={specs.filter((x) => (x.use_case ?? x.name) === (spec.use_case ?? spec.name))} onPick={(u) => open(u.name)}
+      {spec && <UseCaseDetail key={spec.name} u={spec} startTab={route[1] === "scorers" ? "scorers" : "overview"} startScorer={start} prompts={specs.filter((x) => (x.use_case ?? x.name) === (spec.use_case ?? spec.name))} onPick={(u) => open(u.name)}
                               onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onNewPrompt={() => setPrompting(true)} onOpenRun={onOpenRun} />}
       {prompting && spec && <NewPromptDialog useCase={spec.name} onClose={() => setPrompting(false)} onCreated={onOpenPrompt} />}
     </Page>);
@@ -79,8 +80,8 @@ function Steps({ at, done = {}, onStep, children }: { at: Step; done?: Partial<R
     </div>);
 }
 
-function BuildPage({ useCase, title, step, onStep, onBack, onOpenPrompt, onOpenDataset, onOpenRun }: {
-  useCase: string; title: string; step: Step; onStep: (s: Step) => void; onBack: () => void;
+function BuildPage({ useCase, title, step, start, onStep, onBack, onOpenPrompt, onOpenDataset, onOpenRun }: {
+  useCase: string; title: string; step: Step; start: string[]; onStep: (s: Step) => void; onBack: () => void;
   onOpenPrompt: (name: string) => void; onOpenDataset: (name: string) => void; onOpenRun: (id: string) => void;
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -102,7 +103,7 @@ function BuildPage({ useCase, title, step, onStep, onBack, onOpenPrompt, onOpenD
       <Steps at={step} done={done} onStep={onStep}>
         {step === "describe" && (settings ? <UseCaseSettings useCase={useCase} settings={settings} onSaved={load} /> : !error && <Loading />)}
         {step === "data" && <DatasetsPanel useCase={useCase} onOpen={onOpenDataset} onChanged={load} />}
-        {step === "scorers" && <ScorersPanel useCase={useCase} onChanged={load} />}
+        {step === "scorers" && <ScorersPanel useCase={useCase} onChanged={load} start={start} />}
         {step === "prompt" && (prompt ? <PromptStep prompt={prompt} onOpen={() => onOpenPrompt(prompt.prompt_name)} onCreated={() => onStep("test")} onCancel={onBack} /> : !error && <Loading />)}
         {step === "test" && <ConfigurationsPanel useCase={useCase} onOpenRun={onOpenRun} />}
       </Steps>

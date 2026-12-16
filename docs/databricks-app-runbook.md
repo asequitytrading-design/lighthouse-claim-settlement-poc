@@ -185,7 +185,7 @@ Open the app URL. Checklist (also `GET /api/health`, which reports `features` an
 |---|---|---|---|
 | 1 | Prompt registry | Prompt Registry | the seeded prompt with versions; `@champion` shown |
 | 2 | Evaluations | Evaluations → Run evaluation | a run starts; verdict and score appear; Review & publish shows the evidence |
-| 3 | Scorers | Evaluations → judges toggle; Scorer library | LLM judges score the run; the library page is a preview |
+| 3 | Scorers | Evaluations → judges toggle; Scorers | LLM judges score the run; the Scorers page lists every scorer with its latest pass rate |
 | 4 | Observability | Observability → Overview, Traces | model calls from the evaluation (app-recorded; no gateway rows) |
 | 5 | Lakebase | Observability → Lakebase tab; Home → Platform | `connected`, schema `lighthouse_app`, `pgvector installed`, table counts |
 | - | Switched off | `/#agents`, `/#gateway`, `/#doctor` | not in the left panel; the address opens Home |

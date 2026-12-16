@@ -250,8 +250,8 @@ export function DatasetsPanel({ useCase, onOpen, onChanged }: { useCase: string;
   );
 }
 
-export function UseCaseDetail({ u, prompts, onPick, onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun }: {
-  u: UseCase; prompts: UseCase[]; onPick: (u: UseCase) => void; onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onNewPrompt: () => void; onOpenRun?: (runId: string) => void;
+export function UseCaseDetail({ u, startTab = "overview", startScorer, prompts, onPick, onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun }: {
+  u: UseCase; startTab?: "overview" | "scorers"; startScorer?: string[]; prompts: UseCase[]; onPick: (u: UseCase) => void; onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onNewPrompt: () => void; onOpenRun?: (runId: string) => void;
 }) {
   const { can } = useAccess();
   const [data, setData] = useState<{ versions: any[]; eval_runs: any[] } | null>(null);
@@ -259,7 +259,7 @@ export function UseCaseDetail({ u, prompts, onPick, onOpenPrompt, onOpenDataset,
   const [run, setRun] = useState<any>(null);
   const [loadingRun, setLoadingRun] = useState(false);
   const { openDialog } = useJobs();
-  const [tab, setTab] = useState<"overview" | "scorers" | "datasets" | "configurations">("overview");
+  const [tab, setTab] = useState<"overview" | "scorers" | "datasets" | "configurations">(startTab);
   useEffect(() => {
     if (!u.prompt.registered) return;
     api.promptVersions(u.prompt_name).then((d) => { setData(d); setVersion(d.versions[0]?.version ?? ""); }).catch(() => setData({ versions: [], eval_runs: [] }));
@@ -283,7 +283,7 @@ export function UseCaseDetail({ u, prompts, onPick, onOpenPrompt, onOpenDataset,
         </div>
       )}
       <Tabs tabs={[{ id: "overview", label: "Overview" }, { id: "scorers", label: "Scorers" }, { id: "datasets", label: "Datasets" }, { id: "configurations", label: "Configurations" }]} value={tab} onChange={setTab} />
-      {tab === "scorers" ? <ScorersPanel useCase={u.name} /> : tab === "datasets" ? <DatasetsPanel useCase={u.name} onOpen={onOpenDataset} /> : tab === "configurations" ? <ConfigurationsPanel useCase={u.name} onOpenRun={onOpenRun} /> : <div className="space-y-4">
+      {tab === "scorers" ? <ScorersPanel useCase={u.name} start={startScorer} /> : tab === "datasets" ? <DatasetsPanel useCase={u.name} onOpen={onOpenDataset} /> : tab === "configurations" ? <ConfigurationsPanel useCase={u.name} onOpenRun={onOpenRun} /> : <div className="space-y-4">
         {u.prompt.registered ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm text-muted">Version</span>

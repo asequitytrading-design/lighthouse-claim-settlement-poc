@@ -16,14 +16,26 @@ const field = "mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-
 const Busy = () => <Loader2 size={14} className="animate-spin" />;
 type View = { at: "list" } | { at: "scorer"; name: string } | { at: "edit"; content: string; name?: string } | { at: "studio"; content?: string; name?: string };
 
-export function ScorersPanel({ useCase, onChanged }: { useCase: string; onChanged?: () => void }) {
+// ``start``: what a link opens: ["~new"] the studio, [scorer] its page, [scorer, "change"] the studio with its newest version
+export function ScorersPanel({ useCase, onChanged, start = [] }: { useCase: string; onChanged?: () => void; start?: string[] }) {
   const { canOwn } = useAccess();
   const [data, setData] = useState<ScorerListing | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [starters, setStarters] = useState<Record<string, string>>({});
   const [view, setView] = useState<View>({ at: "list" });
   const load = () => { api.scorers(useCase).then((d) => { setData(d); setError(null); }).catch(setError); };
-  useEffect(() => { setView({ at: "list" }); load(); api.scorerFormat().then((f) => setStarters(f.starters)).catch(() => undefined); }, [useCase]);
+  const [first, second] = start;
+  useEffect(() => {
+    let current = true;
+    if (first === "~new") setView({ at: "studio" });
+    else if (first && second === "change") {
+      setView({ at: "scorer", name: first });
+      api.scorerVersions(useCase, first).then((d) => api.scorerContent(useCase, first, d.versions[0].version))
+        .then((d) => { if (current) setView({ at: "studio", content: d.content, name: first }); }).catch((e) => { if (current) setError(e); });
+    } else setView(first ? { at: "scorer", name: first } : { at: "list" });
+    return () => { current = false; };
+  }, [useCase, first, second]);
+  useEffect(() => { load(); api.scorerFormat().then((f) => setStarters(f.starters)).catch(() => undefined); }, [useCase]);
   const page = usePagination(data?.custom ?? [], [useCase]);
   if (view.at === "edit") return <ScorerEditor useCase={useCase} initial={view.content} name={view.name}
     onCancel={() => setView(view.name ? { at: "scorer", name: view.name } : { at: "list" })}

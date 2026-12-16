@@ -228,6 +228,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     install_experiments(app, services, access)   # use cases = MLflow experiments (ADR-030, US2)
     from .scorers import install_scorers
     install_scorers(app, services, access)       # custom scorers and new use cases (ADR-030, US4)
+    from .scorer_library import install_scorer_library
+    install_scorer_library(app, services)     # the Scorers page (X-27)
     from .configurations import install_configurations
     install_configurations(app, services, access)   # evaluation configurations (US5)
     from .access_admin import install_access_admin

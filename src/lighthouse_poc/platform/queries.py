@@ -229,18 +229,29 @@ class PlatformQueries:
         return f"UPDATE {self.mkt}.use_case SET {sets} WHERE use_case_id = {self.dialect.literal(use_case_id)}"
 
     # ------------------------------------------------------------ scorers (revision 0013, ADR-030)
-    def scorers(self, org_id: str, use_case_id: str) -> str:
-        """Scorers of a use case with their newest version."""
+    def scorers(self, org_id: str, use_case_id: str | None = None) -> str:
+        """Scorers of a use case, or of the whole organization, with their newest version."""
         lit = self.dialect.literal
         latest = self.dialect.latest_per("scorer_id, version, status, ai_drafted", f"{self.mkt}.scorer_version",
                                          "scorer_id", "version DESC", f"org_id = {lit(org_id)}")
         approved = (f"SELECT scorer_id, MAX(version) AS version FROM {self.mkt}.scorer_version "
                     f"WHERE org_id = {lit(org_id)} AND status = 'approved' GROUP BY scorer_id")
-        return (f"SELECT s.scorer_id, s.name, s.kind, s.owner_principal_id, s.created_at, "
+        return (f"SELECT s.scorer_id, s.use_case_id, s.name, s.kind, s.owner_principal_id, s.created_at, "
                 f"v.version AS latest_version, v.status AS latest_status, v.ai_drafted, a.version AS approved_version "
                 f"FROM {self.mkt}.scorer s JOIN ({latest}) v ON v.scorer_id = s.scorer_id "
                 f"LEFT JOIN ({approved}) a ON a.scorer_id = s.scorer_id "
-                f"WHERE s.org_id = {lit(org_id)} AND s.use_case_id = {lit(use_case_id)} ORDER BY s.name")
+                f"WHERE s.org_id = {lit(org_id)}" + (f" AND s.use_case_id = {lit(use_case_id)}" if use_case_id else "") + " ORDER BY s.name")
+
+    def latest_scorer_results(self, use_cases: Iterable[str]) -> str:
+        """Pass rate of every criterion in the latest run that had it, per use case (``eval_run.eval_spec``)."""
+        passed = "CASE WHEN c.passed THEN 1.0 WHEN NOT c.passed THEN 0.0 END"
+        per_run = (f"(SELECT r.eval_spec AS use_case, c.kind, c.criterion, r.run_id, r.finished_at, COUNT(*) AS cases, "
+                   f"COALESCE(AVG({passed}), AVG(c.score)) AS pass_rate "
+                   f"FROM {self.obs}.eval_case_result c JOIN {self.obs}.eval_run r ON r.run_id = c.run_id "
+                   f"WHERE c.kind <> 'combined' AND {self._in('r.eval_spec', list(use_cases))} "
+                   f"GROUP BY r.eval_spec, c.kind, c.criterion, r.run_id, r.finished_at) per_run")
+        return self.dialect.latest_per("use_case, kind, criterion, run_id, finished_at, cases, pass_rate", per_run,
+                                       "use_case, kind, criterion", "finished_at DESC")
 
     def scorer(self, scorer_id: str) -> str:
         return f"SELECT scorer_id, kind FROM {self.mkt}.scorer WHERE scorer_id = {self.dialect.literal(scorer_id)}"

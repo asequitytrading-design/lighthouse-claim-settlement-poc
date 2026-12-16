@@ -152,7 +152,7 @@ function ConfigurationEditor({ useCase, from, onCancel, onSaved }: { useCase: st
           {options.scorers.map((s) => <Choice key={key(s)} checked={form.scorers.includes(key(s))} onChange={() => set({ scorers: toggle(form.scorers, key(s)) })}>
             <span className="font-mono text-xs">{s.name}</span> <Badge>{s.kind === "judge" ? "LLM judge" : "rubric"}</Badge> {s.source === "custom" && <Badge tone="accent">v{s.version}</Badge>}</Choice>)}
         </div>
-        {options.scorers.length === 0 && <div className="text-sm text-muted">No approved scorers yet. Create and approve one on the Scorers tab.</div>}
+        {options.scorers.length === 0 && <div className="text-sm text-muted">No approved scorers yet. Create and approve one under Scorers.</div>}
       </div>
       <div className="grid sm:grid-cols-3 gap-4">
         {percent("Rubric weight (%)", "rubric_weight")}{percent("Judge weight (%)", "judge_weight")}
