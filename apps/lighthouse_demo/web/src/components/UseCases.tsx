@@ -13,7 +13,7 @@ import { ConfigurationsPanel } from "./Configurations";
 import { DatasetUpload, RecordEditor } from "./DatasetUpload";
 import { NewPromptDialog } from "./PromptRegistry";
 import { CreateUseCase, ScorersPanel } from "./Scorers";
-import { ErrorNotice, Badge, btn, Empty, JsonView, Modal, MultiSelect, Pagination, statusTone, Tabs, usePageState, usePagination, verdictTone } from "./ui";
+import { ErrorNotice, Badge, btn, Empty, InfoButton, JsonView, Modal, MultiSelect, Pagination, statusTone, Tabs, usePageState, usePagination, Verdict, verdictTone } from "./ui";
 
 const describe = (c: Record<string, any>) => {
   switch (c.type) {
@@ -78,7 +78,7 @@ function ExperimentsTable({ onChanged }: { onChanged: () => void }) {
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search experiments" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
-        <div className="text-xs text-muted flex-1">Every experiment in the workspace. Assign one to an organization to make it a use case there, or leave it as it is.</div>
+        <InfoButton label="About experiments">Every MLflow experiment in the workspace. Assign one to an organization to make it a use case there.</InfoButton>
       </div>
       <ErrorNotice error={error} />
       <Card className="overflow-x-auto">
@@ -166,51 +166,44 @@ function UseCasesTable({ route, onRoute, onOpenPrompt, onOpenDataset, onOpenRun,
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search use cases" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
-        <div className="text-xs text-muted flex-1">Each use case: its prompt, golden set, scoring rules and latest result. Open one to pick a version.</div>
+        <div className="flex-1" />
         {can("prompt.create") && <button onClick={() => setPrompting({})} className={btn.secondary}><Plus size={14} /> Create prompt</button>}
         {can("usecase.create") && <button onClick={() => setCreating(true)} className={btn.primary}><Plus size={14} /> Create use case</button>}
       </div>
       <ErrorNotice error={loadError ?? list?.notice} />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Use case", "Experiment", "Prompt (latest / published)", "Golden set", "Scorers", "Latest run", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Use case", "Prompt", "Golden set", "Latest result", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
           <tbody>
-            {items == null && !loadError && <tr><td colSpan={7} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</td></tr>}
+            {items == null && !loadError && <tr><td colSpan={5} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</td></tr>}
             {page.visible.map((u) => "experiment_id" in u ? (
               <tr key={u.experiment_id} onClick={() => setManaged(u)} className="border-t border-line hover:bg-sunken cursor-pointer">
                 <td className="px-3 py-2"><div className="font-medium">{u.label ?? u.use_case_id}</div><div className="text-[11px] text-muted font-mono">{u.use_case_id}</div></td>
-                <td className="px-3 py-2 text-xs"><ExperimentLink url={u.url}>{u.name}</ExperimentLink></td>
-                <td colSpan={4} className="px-3 py-2 text-xs text-muted">Open it for its prompt, scorers, datasets and configurations.</td>
-                <td className="px-3 py-2 text-xs text-accent whitespace-nowrap">View →</td>
+                <td colSpan={3} className="px-3 py-2 text-xs text-muted">Created here</td>
+                <td className="px-3 py-2 text-xs text-right whitespace-nowrap"><ExperimentLink url={u.url}>MLflow</ExperimentLink></td>
               </tr>
             ) : u.error ? (
-              <tr key={u.name} className="border-t border-line"><td className="px-3 py-2 font-medium">{u.name}</td><td colSpan={6} className="px-3 py-2 text-bad text-xs">{u.error}</td></tr>
+              <tr key={u.name} className="border-t border-line"><td className="px-3 py-2 font-medium">{u.name}</td><td colSpan={4} className="px-3 py-2 text-bad text-xs">{u.error}</td></tr>
             ) : (
               <tr key={u.name} onClick={() => setOpen(u)} className="border-t border-line cursor-pointer hover:bg-sunken">
-                <td className="px-3 py-2"><div className="font-medium">{u.name}</div><div className="text-[11px] text-muted">{u.adapter}</div></td>
-                <td className="px-3 py-2 text-xs whitespace-nowrap">{list?.spec_experiments[u.name]
-                  ? <ExperimentLink url={list.spec_experiments[u.name].url}>Open in MLflow</ExperimentLink>
-                  : <span className="text-muted">created by the first evaluation</span>}</td>
+                <td className="px-3 py-2"><div className="font-medium">{u.name}</div></td>
                 <td className="px-3 py-2 whitespace-nowrap">{u.prompt.registered
-                  ? <>v{u.latest_version ?? "?"} <span className="text-muted">/</span> {u.prompt.published_version ? <Badge tone="accent">v{u.prompt.published_version}</Badge> : <span className="text-xs text-muted">none published</span>}<div className="text-[11px] text-muted">{u.prompt.versions} versions</div></>
+                  ? <span className="inline-flex items-center gap-1.5">v{u.latest_version ?? "?"}{u.prompt.published_version ? <Badge tone="accent">{u.prompt.published_version === u.latest_version ? "published" : `v${u.prompt.published_version} published`}</Badge> : <Badge>not published</Badge>}</span>
                   : <span className="text-xs text-muted">no prompt yet</span>}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{u.golden?.available === false
                   ? <span className="text-xs text-muted" title="Evaluation datasets are not available in this environment">seed file · {u.dataset.cases} cases</span>
-                  : u.golden?.adopted ? <>{u.golden.version} · {u.golden.records ?? "?"} cases</> : <span className="text-xs text-warn">not adopted ({u.dataset.cases} seed cases)</span>}</td>
-                <td className="px-3 py-2 whitespace-nowrap text-xs">{u.hard_gates.length} gates · {u.rubric.length} rubric · {Object.keys(u.judges).length} judges</td>
+                  : u.golden?.adopted ? <>{u.golden.version} · {u.golden.records ?? "?"} cases</> : <>{u.dataset.cases} cases <Badge tone="warn" title="The seed file is used until you adopt it on the Datasets page">not adopted</Badge></>}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{u.latest_run
-                  ? <><Badge tone={verdictTone(u.latest_run.verdict)}>{u.latest_run.verdict}</Badge> <span className="text-xs">{fmt.pct(u.latest_run.combined_score)}</span>
-                      <div className="text-[11px] text-muted">{/^\d+$/.test(String(u.latest_run.prompt_version)) ? `v${u.latest_run.prompt_version}` : u.latest_run.prompt_version} · {fmt.when(u.latest_run.finished_at)}</div></>
+                  ? <><span title={`${u.latest_run.prompt_version} · ${fmt.when(u.latest_run.finished_at)}`} className="inline-flex items-center gap-2"><Verdict value={u.latest_run.verdict} />{fmt.pct(u.latest_run.combined_score)}</span></>
                   : <span className="text-xs text-muted">no runs</span>}</td>
-                <td className="px-3 py-2 text-xs text-accent whitespace-nowrap">View →</td>
+                <td className="px-3 py-2 text-xs text-right whitespace-nowrap">{list?.spec_experiments[u.name] && <ExperimentLink url={list.spec_experiments[u.name].url}>MLflow</ExperimentLink>}</td>
               </tr>
             ))}
-            {items && rows.length === 0 && <tr><td colSpan={7}><Empty>No use cases match.</Empty></td></tr>}
+            {items && rows.length === 0 && <tr><td colSpan={5}><Empty>No use cases match.</Empty></td></tr>}
           </tbody>
         </table>
         {page.control}
       </Card>
-      <div className="text-xs text-muted">Use cases come from the evaluation specs and from experiments assigned to your organization. Open one to see or create its scorers, datasets and evaluation configurations.</div>
       {managed && <Modal wide title={managed.label ?? managed.use_case_id} subtitle={managed.name} onClose={closeManaged}>
         <ManagedUseCase useCase={managed.use_case_id!} start={linked === managed.use_case_id && route[1] === "configurations" ? "configurations" : "scorers"}
                         onOpenPrompt={onOpenPrompt} onNewPrompt={() => { closeManaged(); setPrompting({ useCase: managed.use_case_id! }); }}
@@ -263,7 +256,7 @@ function DatasetsPanel({ useCase, onOpen }: { useCase: string; onOpen: (name: st
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="text-xs text-muted flex-1 min-w-[16rem]">The cases evaluations run on. Upload a sample, pick the records you want, and save them as version 1; every later change is a new version.</div>
+        <div className="text-sm text-muted flex-1">The cases evaluations run on.</div>
         {can("dataset.create") && <button onClick={() => setUploading(true)} disabled={!listing?.use_cases.some((u) => u.name === useCase)} className={btn.primary}><Upload size={14} /> Upload sample</button>}
       </div>
       <ErrorNotice error={error} />
@@ -314,7 +307,7 @@ function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, o
   }, [version, data]);
 
   return (
-    <Modal wide title={u.name} subtitle={`${u.source} · ${u.scorer_version}`} onClose={onClose}>
+    <Modal wide title={u.name}  onClose={onClose}>
       <Tabs tabs={[{ id: "overview", label: "Overview" }, { id: "scorers", label: "Scorers" }, { id: "datasets", label: "Datasets" }, { id: "configurations", label: "Configurations" }]} value={tab} onChange={setTab} />
       {tab === "scorers" ? <ScorersPanel useCase={u.name} /> : tab === "datasets" ? <DatasetsPanel useCase={u.name} onOpen={(d) => { onClose(); onOpenDataset(d); }} /> : tab === "configurations" ? <ConfigurationsPanel useCase={u.name} onOpenRun={onOpenRun && ((id) => { onClose(); onOpenRun(id); })} /> : <div className="space-y-4">
         {u.prompt.registered ? (
@@ -608,7 +601,7 @@ function DatasetVersions({ name }: { name: string }) {
       </Card>
       <div className="flex items-center gap-2 text-sm">
         <button onClick={compare} disabled={picked.length !== 2 || loadingDiff} className={btn.secondary}>{loadingDiff ? <Loader2 size={14} className="animate-spin" /> : <GitCompare size={14} />} Compare {picked.length === 2 ? [...picked].sort((x, y) => position(x) - position(y)).map(label).join(" → ") : "(pick two)"}</button>
-        <span className="text-xs text-muted">Evaluation runs record the dataset digest, so each run's evidence maps to one version.</span>
+        
       </div>
       {diff && (
         <div className="space-y-3">
@@ -641,7 +634,7 @@ function DatasetList({ datasets, shapes, error, onOpen, onNew }: {
   const [kinds, setKinds] = useState<string[]>([]);
   const [sort, setSort] = useState<"use_case" | "updated">("use_case");
   const kind = (d: DatasetInfo) => d.source === "golden_set" ? "Seed file" : d.golden ? "Golden set" : "Dataset";
-  const label = (d: DatasetInfo) => d.source === "golden_set" ? "golden set seed file" : d.golden ? "golden set" : d.short_name.slice(d.use_case.length + 1);
+  const label = (d: DatasetInfo) => d.source === "golden_set" ? "golden set" : d.golden ? "golden set" : d.short_name.slice(d.use_case.length + 1);
   const rows = (datasets ?? [])
     .filter((d) => (!cases.length || cases.includes(d.use_case)) && (!kinds.length || kinds.includes(kind(d))))
     .filter((d) => !q || `${d.name} ${d.use_case} ${kind(d)}`.toLowerCase().includes(q.toLowerCase()))
@@ -670,11 +663,11 @@ function DatasetList({ datasets, shapes, error, onOpen, onNew }: {
             {page.visible.map((d) => (
               <tr key={d.name} onClick={() => onOpen(d.name)} className="border-t border-line cursor-pointer hover:bg-sunken">
                 <td className="px-3 py-2"><div className="flex items-center gap-2 font-medium"><Database size={13} className="text-muted" />{label(d)}</div>
-                  <div className="text-[11px] text-muted font-mono truncate max-w-xs">{d.source === "golden_set" ? d.path : d.name}</div></td>
+                  {d.source !== "golden_set" && d.name !== d.short_name && <div className="text-[11px] text-muted truncate max-w-xs">{d.name}</div>}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{d.use_case}</td>
-                <td className="px-3 py-2"><Badge tone={d.golden && d.adopted ? "accent" : d.source === "golden_set" || d.golden ? "warn" : "ok"}>{kind(d)}{d.source === "golden_set" || (d.golden && !d.adopted) ? " · not adopted" : d.golden ? " · owned" : ""}</Badge></td>
+                <td className="px-3 py-2"><Badge tone={d.golden && d.adopted ? "accent" : d.source === "golden_set" || d.golden ? "warn" : "ok"}>{d.source === "golden_set" || (d.golden && !d.adopted) ? "Seed file" : kind(d)}</Badge></td>
                 <td className="px-3 py-2">{d.records ?? "–"}</td>
-                <td className="px-3 py-2 whitespace-nowrap">{d.source === "golden_set" ? "seed" : d.version ?? (d.golden ? "not adopted" : "–")}</td>
+                <td className="px-3 py-2 whitespace-nowrap">{d.source === "golden_set" ? "–" : d.version ?? "–"}</td>
                 <td className="px-3 py-2 text-xs text-muted whitespace-nowrap">{d.source === "golden_set" ? "–" : `${fmt.when(d.updated)}${d.changed_by ? ` · ${d.changed_by}` : ""}`}</td>
                 <td className="px-3 py-2 text-xs text-accent whitespace-nowrap">Open →</td>
               </tr>
@@ -684,7 +677,6 @@ function DatasetList({ datasets, shapes, error, onOpen, onNew }: {
         </table>
         {page.control}
       </Card>
-      <div className="text-xs text-muted">{rows.length} of {datasets?.length ?? 0} datasets · names are unique per use case · each use case has one golden set: adopt it once, then you own and version it here (seed files disappear after adoption).</div>
     </div>
   );
 }

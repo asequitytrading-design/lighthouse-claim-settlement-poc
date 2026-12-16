@@ -46,7 +46,7 @@ export function AgentsPage({ go }: { go: Go }) {
   const { visible, control } = usePagination(agents, [query]);
   const open = (a: AgentInfo) => go("agents", [a.id]);
   return (
-    <Page title="Agent Registry Old" subtitle="The Agent Registry: every registered agent, what its published version is made of, and a way to open it. Every agent prepares work for a human; none decides a claim.">
+    <Page title="Agent Registry Old" subtitle="The earlier, read-only list of agents">
       <ErrorNotice error={error} />
       {data == null && error == null && <Loading what="agents" />}
       {data?.registry.source === "built-in" && (
@@ -137,7 +137,8 @@ type ModelsTab = "catalog" | "upgrade";
 export function ModelsPage({ route = [], onRoute, go }: { route?: string[]; onRoute?: (parts: string[]) => void; go?: Go }) {
   const tab: ModelsTab = route[0] === "upgrade" ? "upgrade" : "catalog";
   return (
-    <Page title="Model Management" subtitle="The models this environment may use and, planned, how a retired model is replaced safely.">
+    <Page title="Model Management" subtitle="The models you can use here"
+          info={<><span className="block">Models and prices are changed by the platform team. Prices are illustrative.</span><span className="block">The gateway route decides which model answers in this environment.</span></>}>
       <Tabs<ModelsTab> value={tab} onChange={(t) => onRoute?.(t === "catalog" ? [] : [t])}
                        tabs={[{ id: "catalog", label: "Catalog" },
                               { id: "upgrade", label: <span className="inline-flex items-center gap-1.5">Upgrade readiness <Badge tone="warn">soon</Badge></span> }]} />
@@ -154,7 +155,6 @@ function ModelCatalog() {
   const { visible, control } = usePagination(rows, [show]);
   return (
     <>
-      <div className="text-sm text-muted mb-3">Logical name, the gateway route that serves it, role, status and price. Read-only: models and prices change in config/model_catalog.yaml and config/model_pricing.yaml through a reviewed pull request, then `lighthouse platform models sync`.</div>
       <ErrorNotice error={error} />
       <ErrorNotice error={usage.error} compact className="mb-3" />
       {data == null && error == null && <Loading what="models" />}
@@ -172,8 +172,8 @@ function ModelCatalog() {
           {rows.length === 0 ? <Empty>No model is routed in this environment.</Empty> : (
             <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
               <thead className="text-xs text-muted"><tr>
-                <th className={th}>Logical model</th><th className={th}>Role</th><th className={th}>Status</th><th className={th}>Gateway route</th>
-                <th className={th}>Catalog service</th><th className={th}>Price / 1M tokens (in · out)</th><th className={th}>Calls, 7 d</th></tr></thead>
+                <th className={th}>Model</th><th className={th}>Role</th><th className={th}>Status</th><th className={th}>Gateway route</th>
+                <th className={th}>Price per 1M tokens (in · out)</th><th className={th}>Calls, 7 d</th></tr></thead>
               <tbody>{visible.map((m) => {
                 const u = usage.byModel[m.key];
                 return (
@@ -187,7 +187,6 @@ function ModelCatalog() {
                     <td className={td}><Badge tone={STATUS_TONE[m.status] ?? "warn"}>{m.status}</Badge></td>
                     <td className={`${td} whitespace-nowrap`}>{m.route ?? <span className="text-muted">not routed here</span>}
                       {m.upstream_model && <div className="text-[11px] text-muted">pinned: {m.upstream_model}</div>}</td>
-                    <td className={`${td} text-muted`}><code className="text-xs">{m.catalog_service ?? "–"}</code></td>
                     <td className={`${td} whitespace-nowrap`}>{m.input_usd_per_1m == null ? <span className="text-muted">no rate</span>
                       : <span title={`${m.price_source ?? ""} from ${m.price_from ?? "–"}`}>${m.input_usd_per_1m} · ${m.output_usd_per_1m}</span>}</td>
                     <td className={`${td} whitespace-nowrap`}>{u ? <>{fmt.int(u.calls)}{u.errors > 0 && <span className="text-bad"> · {u.errors} err</span>}</> : <span className="text-muted">{usage.loaded ? "0" : "–"}</span>}</td>
@@ -199,7 +198,6 @@ function ModelCatalog() {
           {rows.length > 0 && <div className="px-3 pb-2">{control}</div>}
         </Card>
       )}
-      <div className="text-xs text-muted mt-3">Catalog service is the Databricks model name in the catalog; the gateway route decides what actually serves the call in this environment. Rates are illustrative until contract rates exist.</div>
     </>
   );
 }
@@ -214,7 +212,8 @@ export function GatewayPage({ health }: { health: Record<string, string> | null 
   const connected = health?.workspace_auth === "ok";
   const label = gw.data?.kind === "kong" ? "Kong" : gw.data?.kind === "unity_gateway" ? "Unity Gateway" : gw.data?.kind;
   return (
-    <Page title="AI Gateway" subtitle="The single entry point for every model call: which route serves each logical model, how calls authenticate, and what the routes did in the last 7 days. Read-only; gateway administration stays with the gateway's owners.">
+    <Page title="AI Gateway" subtitle="Every model call goes through here"
+          info="Read-only. The gateway's owners change its routes.">
       <ErrorNotice error={gw.error} />
       {gw.data && (
         <div className="grid md:grid-cols-4 gap-3 mb-4">
@@ -231,7 +230,7 @@ export function GatewayPage({ health }: { health: Record<string, string> | null 
         {models.data == null && models.error == null ? <div className="px-4 pb-3 text-sm text-muted">Loading routes…</div>
           : routed.length === 0 ? <Empty>No routes configured.</Empty> : (
           <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
-            <thead className="text-xs text-muted"><tr><th className={th}>Logical model</th><th className={th}>Route</th><th className={th}>Pinned upstream model</th>
+            <thead className="text-xs text-muted"><tr><th className={th}>Model</th><th className={th}>Route</th><th className={th}>Pinned upstream model</th>
               <th className={th}>Calls, 7 d</th><th className={th}>Errors</th><th className={th}>p95 latency</th></tr></thead>
             <tbody>{visible.map((m) => {
               const u = usage.byModel[m.key];
@@ -250,7 +249,6 @@ export function GatewayPage({ health }: { health: Record<string, string> | null 
         )}
         {routed.length > 0 && <div className="px-3 pb-2">{control}</div>}
       </Card>
-      <div className="text-xs text-muted mt-3">Profile <code>{gw.data?.profile ?? "–"}</code>. Which Databricks services are active or replaced by their backup, and rate limits from the gateway's own records, arrive with the gateway work (spec Track B).</div>
     </Page>
   );
 }

@@ -182,7 +182,7 @@ export function RecordEditor({ record, variables: defined, outputFields = [], on
   try { parsed = JSON.parse(expectations); if (typeof parsed !== "object" || Array.isArray(parsed)) parseError = "expectations must be a JSON object"; } catch (e: any) { parseError = e.message; }
   const ok = !parseError && variables.every((v) => inputs[v]?.trim()) && caseId.trim();
   return (
-    <Modal title={record ? `Edit record ${record.tags?.case_id ?? ""}` : "Add record"} subtitle="Inputs are the prompt variables; expectations feed the rubric (expected_fields) and the judges (guidelines)."
+    <Modal title={record ? `Edit record ${record.tags?.case_id ?? ""}` : "Add record"} subtitle="What goes into the prompt, and what a good answer contains"
            onClose={onClose}
            footer={<><button onClick={onClose} className={btn.secondary}>Cancel</button>
              <button disabled={!ok} onClick={() => onSave({ ...(record?.dataset_record_id ? { dataset_record_id: record.dataset_record_id } : {}), inputs: { ...(record?.inputs ?? {}), ...Object.fromEntries(variables.map((v) => [v, valueOf(inputs[v] ?? "", record?.inputs?.[v])])) }, expectations: parsed, tags: { ...(record?.tags ?? {}), case_id: caseId } })} className={btn.primary}>Apply change</button></>}>
