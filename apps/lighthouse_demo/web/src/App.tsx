@@ -14,6 +14,7 @@ import Home from "./components/Home";
 import DoctorPage from "./components/DoctorPage";
 import PageBoundary from "./components/PageBoundary";
 import { AgentsPage, GatewayPage, ModelsPage } from "./components/PlatformPages";
+import { ScorerLibraryPage } from "./components/ScorerLibrary";
 import ComingSoon, { ROADMAP_VIEWS, RoadmapView } from "./components/ComingSoon";
 import { AccessProvider, SignInGate, useAccess } from "./components/Access";
 import { AccessPage, OrganizationsPage } from "./components/AccessPages";
@@ -133,6 +134,8 @@ function Shell() {
         {view === "usecases" && <UseCasesPage route={sub} onRoute={(p) => go("usecases", p)} onOpenPrompt={(name) => go("registry", [encodeURIComponent(name)])}
                                               onOpenDataset={(spec) => go("datasets", [encodeURIComponent(spec)])} onOpenRun={(id) => go("evals", [id])} />}
         {view === "datasets" && <DatasetsPage spec={sub[0]} onRoute={(p) => go("datasets", p)} />}
+        {view === "scorers" && <ScorerLibraryPage route={sub} onRoute={(p) => go("scorers", p)} onOpenRun={(id) => go("evals", [id])}
+                                                  onOpenUseCase={(...parts) => go("usecases", parts.map(encodeURIComponent))} />}
         {view === "home" && <Home go={go} health={health} features={features} />}
         {view === "doctor" && <DoctorPage />}
         {view === "agentsold" && <AgentsPage go={go} />}

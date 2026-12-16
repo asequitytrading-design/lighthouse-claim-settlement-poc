@@ -348,6 +348,15 @@ first prompt are part of the page. The button *Draft a use case with AI* and its
 The studio helps in *Sample data* and *Scorers*. Drafting the fields or the prompt needs a new studio prompt with its own
 golden set and approval, so it is not part of this item.
 
+### Scorers page (X-27, 2026-12-16)
+
+*Scorers* in the left panel replaces the static page. `GET /api/scorer-library` lists every scorer of the active organization:
+made in the app, from an evaluation spec, or always on; with use case, type, status and the pass rate of the latest run that
+had it. Cards filter the list. A row opens the scorer on its use case's page, the pass rate opens the run. *Create scorer* asks
+for the use case first and then opens the studio (`#usecases/<name>/scorers/~new`); *Change* opens the studio with the newest
+version (`.../scorers/<scorer>/change`). A source that cannot be read leaves the others on the page, with a notice. The pass
+rate may come from an earlier version of the scorer.
+
 ## Permissions (into `config/access/roles.yaml`; exact names in US2 and US4)
 
 - `usecase.experiment.assign`: label and assign unmanaged experiments. Superadmin, and org admin of

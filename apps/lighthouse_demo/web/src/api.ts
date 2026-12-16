@@ -202,6 +202,7 @@ export const api = {
   assignExperiment: (id: string, org_id: string) => json<Experiment>(`/api/experiments/${enc(id)}/assign`, { method: "POST", body: JSON.stringify({ org_id }) }),
   scorerFormat: () => json<{ starters: Record<string, string>; schema: any; builtin: Record<string, string> }>("/api/scorers/format"),
   validateScorer: (content: string) => json<{ valid: boolean; errors: string[]; name?: string; content?: string; fields?: ScorerFields }>("/api/scorers/validate", { method: "POST", body: JSON.stringify({ content }) }),
+  scorerLibrary: () => json<ScorerLibrary>("/api/scorer-library"),
   scorers: (useCase: string) => json<ScorerListing>(`/api/usecases/${enc(useCase)}/scorers`),
   saveScorer: (useCase: string, content: string, change_note: string, ai_drafted = false) => json<ScorerVersion & { name: string }>(`/api/usecases/${enc(useCase)}/scorers`, { method: "POST", body: JSON.stringify({ content, change_note, ai_drafted }) }),
   studio: (useCase: string) => json<StudioInfo>(`/api/usecases/${enc(useCase)}/studio`),
@@ -362,6 +363,13 @@ export type UseCaseSettings = { variables: string[]; output_fields: string[]; de
 // How a scorer does on the correct answers of the use case's own records; advice only (X-26)
 export type ScorerTrial = { level: "ok" | "warn" | "bad" | "none"; message: string; tried: number; passed: number;
   failures: { case_id: string; answer: string; rationale: string }[] };
+// Every scorer of the organization (X-27). pass_rate: in the latest run that had it
+export type LibraryScorer = {
+  use_case: string; use_case_label: string; kind: "gate" | "rubric" | "judge"; name: string; source: "custom" | "configured" | "built_in";
+  status: "active" | ScorerVersion["status"]; latest_version: number | null; approved_version: number | null; own: boolean;
+  pass_rate: number | null; cases: number | null; run_id: string | null; run_at: string | null;
+};
+export type ScorerLibrary = { scorers: LibraryScorer[]; use_cases: { name: string; label: string }[]; notice: Notice | null };
 export type ScorerListing = {
   custom: { name: string; kind: string; latest_version: number; latest_status: string; approved_version: number | null; can_edit: boolean }[];
   builtin: { name: string; description: string; fields?: string[] }[];

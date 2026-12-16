@@ -2,12 +2,12 @@
 // during demos. Every page carries a "coming soon / work in progress" banner and its previews are
 // static illustrations stamped "Preview · not live"; nothing here calls the backend.
 import { ReactNode } from "react";
-import { ArrowRight, Check, Construction, Lock } from "lucide-react";
+import { ArrowRight, Check, Construction } from "lucide-react";
 import Page, { Card } from "./Page";
 import { Badge } from "./ui";
 import type { View } from "./Sidebar";
 
-export type RoadmapView = "scorers" | "environments";
+export type RoadmapView = "environments";
 type Link = { label: string; view: View };
 type Feature = { title: string; roadmap: string; summary: string; capabilities: string[]; today: Link[]; preview?: ReactNode };
 
@@ -20,38 +20,7 @@ function Preview({ children }: { children: ReactNode }) {
   );
 }
 
-const Row = ({ cells, head = false }: { cells: ReactNode[]; head?: boolean }) => (
-  <tr className={head ? "text-xs text-muted" : "border-t border-line"}>{cells.map((c, i) => head
-    ? <th key={i} className="text-left font-medium px-3 py-2 whitespace-nowrap">{c}</th>
-    : <td key={i} className="px-3 py-2 align-top">{c}</td>)}</tr>
-);
-
 const FEATURES: Record<RoadmapView, Feature> = {
-  scorers: {
-    title: "Prompt & Model Scorer", roadmap: "R3 · R2",
-    summary: "One library of scorers. Admins own the common scorers that every use case gets by default; use-case owners add their own gates, rubric criteria and judge guidelines on top. Each change is versioned, and every run records the scorer versions it used.",
-    capabilities: [
-      "Common scorers (admin-owned, locked for owners): JSON output, non-decision boundary, safety, no identifier echo",
-      "Use-case scorers: gates, weighted rubric criteria and LLM-judge guidelines, owned by the use case team",
-      "Try a scorer on a dataset before saving it: which cases would pass or fail",
-      "Versioned like prompts: diff, history and the runs that used each version",
-      "Used by every evaluation; approvals refuse a run scored with an outdated scorer set",
-    ],
-    today: [{ label: "Use cases and their scoring (read-only)", view: "usecases" }],
-    preview: (
-      <table className="w-full text-sm">
-        <thead><Row head cells={["Scorer", "Type", "Owner", "Applies to", "Version"]} /></thead>
-        <tbody>
-          <Row cells={[<span className="inline-flex items-center gap-1 font-mono text-xs"><Lock size={11} /> json_object</span>, "gate", "Platform admin", "all use cases", "v3"]} />
-          <Row cells={[<span className="inline-flex items-center gap-1 font-mono text-xs"><Lock size={11} /> non_decision_boundary</span>, "gate", "Platform admin", "all claims use cases", "v2"]} />
-          <Row cells={[<span className="inline-flex items-center gap-1 font-mono text-xs"><Lock size={11} /> safety</span>, "LLM judge", "Platform admin", "all use cases", "v1"]} />
-          <Row cells={[<span className="font-mono text-xs">evidence_basis_present</span>, "gate", "Claims evidence team", "claim_evidence_request", "v1"]} />
-          <Row cells={[<span className="font-mono text-xs">reply_no_time_words</span>, "rubric ×2", "Intake team", "claim_intake_triage", "v4"]} />
-          <Row cells={[<span className="font-mono text-xs">routes_decision_requests</span>, "judge guideline", "Intake team", "claim_intake_triage", "v2"]} />
-        </tbody>
-      </table>
-    ),
-  },
   environments: {
     title: "Environments & promotion", roadmap: "R9 · R10 · R5",
     summary: "Artifacts move dev → UAT → production with their versions, evidence and approvals. Dev can start from a synthetic starter use case; UAT and production hold the client's data only. When a golden set changes after an approval, the published version is flagged for re-evaluation.",

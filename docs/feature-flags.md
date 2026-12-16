@@ -40,7 +40,7 @@ Check the result: `GET /api/health` → `features` (and the left panel). An unkn
 | `datasets` | on | Datasets | `/api/datasets` | `<prefix>ai_marketplace` tables |
 | `usecases` | on | Use cases (with *All experiments* for administrators) | `/api/usecases`, `/api/experiments`, `/api/scorers` | as `datasets` |
 | `playground` | on | Playground | `/api/playground` | serving endpoints (`CAN_QUERY`) |
-| `scorers` | on | Scorer library (preview), judges toggle | none | judge endpoint or `databricks-managed-judge` |
+| `scorers` | on | Scorers page, judges toggle | `/api/scorer-library` | platform tables; judge endpoint or `databricks-managed-judge` |
 | `observability` | on | Observability: Overview, Model drill-down, Traces | `/api/dashboard`, `/api/usage`, `/api/traces` | warehouse, `ai_observability` views |
 | `lakebase` | on | Observability → Lakebase tab; Home → Platform | none (status in `/api/health`) | Lakebase instance, `vector` extension |
 | `agents` | on | Agent chat: **Open agent** in the Agent Registry and **Open** under *Live agents* on Home | `/api/chat`, `/api/sessions`, `/api/cache` | see "Agents" below |

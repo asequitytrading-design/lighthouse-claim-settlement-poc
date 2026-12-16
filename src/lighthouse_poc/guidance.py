@@ -186,7 +186,7 @@ def _meaning(name: str, record: dict, right: Any, wrong: Any) -> Suggestion:
                     f"Answer true when {name} in the output means the same as {name} under expected_fields. Other wording, capitals or "
                     "more detail are fine as long as the meaning is the same. Answer false when it means something else, is missing or "
                     "is only partly right. Look at no other field.")
-    return Suggestion("judge", _file("judge", f"The {name} means the same as the expected answer of its record.",
+    return Suggestion("judge", _file("judge", f"The output's {name} has the same meaning as the expected answer of its record.",
                                      {"judge": {"type": "instructions", "instructions": instructions}}, name, record, right, wrong),
                       f"Fits your data: your records say what the right {name} is, and it differs per record. A second model compares each "
                       "output with the expected answer of its own record, so other wording with the same meaning passes.")
