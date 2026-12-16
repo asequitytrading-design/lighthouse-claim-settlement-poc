@@ -379,7 +379,7 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
           <div className="text-sm font-medium mb-3">3. Record the decision</div>
           <div className="grid md:grid-cols-2 gap-3">
             <label className="block"><div className="text-xs text-muted mb-1">Reviewer (name and role)</div>
-              <input value={reviewer} onChange={(e) => setReviewer(e.target.value)} placeholder="e.g. A. Examiner, claims operations lead"
+              <input value={reviewer} onChange={(e) => setReviewer(e.target.value)} placeholder="e.g. A. Reviewer, operations lead"
                      className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent/60" /></label>
             {decision === "approved" && (
               <label className="flex items-center gap-2 text-sm mt-5">
@@ -552,9 +552,9 @@ function skeleton(u: PromptUseCase): string {
   const decision = u.decision_field ?? "benefit_determination";
   const fields = u.output_fields.map((f) => f === decision ? `- "${f}": always "Not determined"` : `- "${f}": ...`).join("\n") || '- "<key>": ...';
   const vars = u.adapter === "chat_prompt" ? u.input_variables.map((v) => `${v.replace(/_/g, " ")}: {{${v}}}`).join("\n") : "";
-  return `You help a claims team with <task> for an insurance claim.
+  return `You help <team> with <task> for a life or medical insurance company.
 
-Never decide or predict coverage, eligibility, claim validity, benefit amounts, diagnosis or fraud, and never promise an outcome.
+Never make or predict a decision that belongs to a person: coverage, eligibility, underwriting, medical necessity, claim validity, amounts, diagnosis or fraud, and never promise an outcome.
 
 Return only one JSON object, with no Markdown, using exactly these keys:
 ${fields}
