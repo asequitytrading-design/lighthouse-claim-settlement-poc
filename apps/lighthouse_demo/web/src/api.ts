@@ -202,6 +202,7 @@ export const api = {
   assignExperiment: (id: string, org_id: string) => json<Experiment>(`/api/experiments/${enc(id)}/assign`, { method: "POST", body: JSON.stringify({ org_id }) }),
   scorerFormat: () => json<{ starters: Record<string, string>; schema: any; builtin: Record<string, string> }>("/api/scorers/format"),
   validateScorer: (content: string) => json<{ valid: boolean; errors: string[]; name?: string; content?: string; fields?: ScorerFields }>("/api/scorers/validate", { method: "POST", body: JSON.stringify({ content }) }),
+  scorerLibrary: () => json<ScorerLibrary>("/api/scorer-library"),
   scorers: (useCase: string) => json<ScorerListing>(`/api/usecases/${enc(useCase)}/scorers`),
   saveScorer: (useCase: string, content: string, change_note: string, ai_drafted = false) => json<ScorerVersion & { name: string }>(`/api/usecases/${enc(useCase)}/scorers`, { method: "POST", body: JSON.stringify({ content, change_note, ai_drafted }) }),
   studio: (useCase: string) => json<StudioInfo>(`/api/usecases/${enc(useCase)}/studio`),
@@ -212,10 +213,11 @@ export const api = {
   scorerVersions: (useCase: string, name: string) => json<{ kind: string; versions: ScorerVersion[] }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}`),
   scorerContent: (useCase: string, name: string, v: number) => json<{ content: string }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}`),
   checkScorer: (useCase: string, name: string, v: number) => json<{ results: ScorerCheckResult[] }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}/check`, { method: "POST" }),
+  tryScorer: (useCase: string, content: string) => json<ScorerTrial>(`/api/usecases/${enc(useCase)}/scorers/trial`, { method: "POST", body: JSON.stringify({ content }) }),
   decideScorer: (useCase: string, name: string, v: number, decision: string, note: string) =>
     json<{ version: ScorerVersion; mlflow: { status: string; detail: string; name?: string } | null }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}/decision`, { method: "POST", body: JSON.stringify({ decision, note }) }),
-  createUseCase: (body: { name: string; label: string; variables: string[]; output_fields: string[]; decision_field: string | null }) => json<Experiment>("/api/usecases", { method: "POST", body: JSON.stringify(body) }),
-  useCaseSettings: (name: string, body: { variables: string[]; output_fields: string[]; decision_field: string | null }) => json<any>(`/api/usecases/${enc(name)}/settings`, { method: "POST", body: JSON.stringify(body) }),
+  createUseCase: (body: { name: string; label: string } & UseCaseSettings) => json<Experiment>("/api/usecases", { method: "POST", body: JSON.stringify(body) }),
+  useCaseSettings: (name: string, body: UseCaseSettings) => json<any>(`/api/usecases/${enc(name)}/settings`, { method: "POST", body: JSON.stringify(body) }),
   configurations: (useCase: string) => json<{ configurations: EvalConfiguration[] }>(`/api/usecases/${enc(useCase)}/configurations`),
   configurationOptions: (useCase: string) => json<ConfigurationOptions>(`/api/usecases/${enc(useCase)}/configurations/options`),
   saveConfiguration: (useCase: string, body: NewConfiguration) => json<EvalConfiguration>(`/api/usecases/${enc(useCase)}/configurations`, { method: "POST", body: JSON.stringify(body) }),
@@ -319,7 +321,7 @@ export type UseCaseShape = { name: string; use_case: string; label: string | nul
 export type DatasetRecord = { dataset_record_id?: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> };
 // What a prompt of this use case must use and contain. name_taken: another organization has a prompt of this name.
 export type PromptUseCase = UseCaseShape & { adapter: string; prompt_name: string; registered: boolean; name_taken: boolean;
-  versions: number; gates: string[]; decision_field: string | null };
+  versions: number; gates: string[]; decision_field: string | null; field_meanings?: Record<string, string> };
 export type ReviewedRecord = { record: DatasetRecord; errors: string[]; warnings: string[]; picked: boolean; reason?: string };
 export type ScorerFields = {
   format: string; name: string; kind: "rubric" | "judge"; description?: string; weight?: number; criterion?: Record<string, any> & { type: string };
@@ -327,8 +329,9 @@ export type ScorerFields = {
 };
 type StudioReady = { can_draft: boolean; notice: Notice | null; prompt_version: string | null };
 export type StudioInfo = StudioReady & { model: string; starters: { kind: "rubric" | "judge"; content: string; explanation: string }[];
+  suggestion: { kind: "rubric" | "judge"; content: string; explanation: string } | null;   // fits the use case's records
   records: StudioReady & { max_count: number; scenarios: { name: string; label: string; explanation: string }[] } };
-export type SampleReview = { columns: string[]; roles: Record<string, string> | null;
+export type SampleReview = { advice?: string[]; columns: string[]; roles: Record<string, string> | null;
   records: ReviewedRecord[] };
 export type DatasetInfo = { name: string; short_name: string; use_case: string; source: "golden_set" | "unity_catalog" | "platform"; records?: number; version?: string; path?: string; updated?: string; owner?: string; golden?: boolean; adopted?: boolean; changed_by?: string };
 export type EvalOptions = {
@@ -355,10 +358,22 @@ export type Experiment = {
   experiment_id: string; name: string; kind: "spec" | "system" | "external"; updated_ms: number | null; use_case_id: string | null;
   label: string | null; managed: boolean; org_id: string; assignable: boolean; url?: string | null;
 };
+// field_meanings: output field -> what belongs in it, in the developer's words
+export type UseCaseSettings = { variables: string[]; output_fields: string[]; decision_field: string | null; field_meanings: Record<string, string> };
+// How a scorer does on the correct answers of the use case's own records; advice only (X-26)
+export type ScorerTrial = { level: "ok" | "warn" | "bad" | "none"; message: string; tried: number; passed: number;
+  failures: { case_id: string; answer: string; rationale: string }[] };
+// Every scorer of the organization (X-27). pass_rate: in the latest run that had it
+export type LibraryScorer = {
+  use_case: string; use_case_label: string; kind: "gate" | "rubric" | "judge"; name: string; source: "custom" | "configured" | "built_in";
+  status: "active" | ScorerVersion["status"]; latest_version: number | null; approved_version: number | null; own: boolean;
+  pass_rate: number | null; cases: number | null; run_id: string | null; run_at: string | null;
+};
+export type ScorerLibrary = { scorers: LibraryScorer[]; use_cases: { name: string; label: string }[]; notice: Notice | null };
 export type ScorerListing = {
   custom: { name: string; kind: string; latest_version: number; latest_status: string; approved_version: number | null; can_edit: boolean }[];
   builtin: { name: string; description: string; fields?: string[] }[];
-  settings: { variables: string[]; output_fields: string[]; decision_field: string | null } | null;   // null: the evaluation spec holds them
+  settings: UseCaseSettings | null;   // null: the evaluation spec holds them
 };
 export type ScorerVersion = {
   version: number; status: "draft" | "approved" | "rejected" | "retired"; ai_drafted: boolean; change_note: string | null; created_at: string;

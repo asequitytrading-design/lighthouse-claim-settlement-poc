@@ -3,7 +3,8 @@
 // Nothing is stored before "Save draft"; a saved draft is then checked and approved by a person like any scorer.
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, Loader2, Pencil, Send, Sparkles, Trash2, X } from "lucide-react";
-import { api, ScorerFields, StudioInfo } from "../api";
+import { api, ScorerFields, ScorerTrial, StudioInfo } from "../api";
+import { TrialResult } from "./Guidance";
 import { Badge, btn, ErrorNotice } from "./ui";
 
 const field = "w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm";
@@ -89,6 +90,7 @@ export function ScorerStudio({ useCase, initial, name, onCancel, onSaved }: {
   const [written, setWritten] = useState<string | null>(null);      // the file as the studio wrote it
   const [file, setFile] = useState<string | null>(null);            // the file while it is edited as text
   const [problems, setProblems] = useState<string[]>([]);
+  const [trial, setTrial] = useState<ScorerTrial | null>(null);     // the rule on the dataset's correct answers; a judge is tried by its check
   const [request, setRequest] = useState("");
   const [kind, setKind] = useState<"either" | "rubric" | "judge">("either");
   const [note, setNote] = useState("");
@@ -117,6 +119,13 @@ export function ScorerStudio({ useCase, initial, name, onCancel, onSaved }: {
     api.studio(useCase).then(setInfo).catch(setError);
     if (initial) run("part", async () => { await show(initial); });
   }, [useCase]);
+  const tried = draft?.fields.kind === "rubric" ? draft.content : null;
+  useEffect(() => {
+    let current = true;
+    setTrial(null);
+    if (tried) api.tryScorer(useCase, tried).then((t) => { if (current) setTrial(t); }).catch(() => undefined);   // advice: the draft works without it
+    return () => { current = false; };
+  }, [useCase, tried]);
   useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [turns.length, busy]);
 
   const send = () => run("draft", async () => {
@@ -150,6 +159,9 @@ export function ScorerStudio({ useCase, initial, name, onCancel, onSaved }: {
           <div className="flex-1 overflow-y-auto scrollbar-thin p-3 space-y-3 text-sm">
             <div className="rounded-lg bg-sunken p-3 space-y-2">
               <div>{name ? `Say what should change in ${name}.` : "Say in your own words what a good output must or must not do. I write the scorer, you change or reject any part of it."}</div>
+              {!name && info?.suggestion && <div className="rounded-lg bg-panel border border-accent p-2.5">
+                <div className="text-xs font-medium mb-0.5">Suggested: compare with the expected answer</div><div className="text-xs text-muted">{info.suggestion.explanation}</div>
+                <button onClick={() => run("part", async () => { setFile(null); setWritten(null); await show(info.suggestion!.content); })} disabled={!!busy} className={`${btn.link} text-xs mt-1.5`}>Start from this</button></div>}
               {!name && info?.starters.map((s) => <div key={s.kind} className="rounded-lg bg-panel border border-line p-2.5">
                 <div className="text-xs font-medium mb-0.5">{KIND[s.kind]}</div><div className="text-xs text-muted">{s.explanation}</div>
                 <button onClick={() => run("part", async () => { setFile(null); setWritten(null); await show(s.content); })} disabled={!!busy} className={`${btn.link} text-xs mt-1.5`}>Start from this example</button></div>)}
@@ -191,6 +203,7 @@ export function ScorerStudio({ useCase, initial, name, onCancel, onSaved }: {
             {problems.length > 0 && <div role="alert" className="rounded-lg bg-bad/10 text-bad px-3 py-2 text-sm">This change was not applied. Please correct:<ul className="list-disc ml-5">{problems.map((p) => <li key={p}>{p}</li>)}</ul></div>}
           </div>
           {draft && <div className="border-t border-line p-3 space-y-2">
+            {trial && <TrialResult trial={trial} />}
             <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Change note (optional)" aria-label="Change note" className={field} />
             <div className="flex items-center gap-2"><div className="text-xs text-muted flex-1">Not saved yet. After saving, run the check; then a person approves it.</div>
               <button onClick={save} disabled={!!busy || (!!name && draft.content === initial && file === null)} className={btn.primary}>{busy === "save" && <Loader2 size={14} className="animate-spin" />} Save draft</button></div>

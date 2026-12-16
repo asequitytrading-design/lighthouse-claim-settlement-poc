@@ -173,7 +173,10 @@ def test_named_queries_answer_on_postgres(pg):
                        "judge", "ds", "digest:abcd1234", "spec", "1", 6, 0.5 + i / 10,
                        ["READY", "BLOCKED"][i % 2], "abc", now - timedelta(hours=i + 1), now - timedelta(hours=i))
             for i in range(3)]
-    cases = [EvalCaseRow("run0", "CSET-1", "gate", "gate", "ok", 1.0, True, None)]
+    cases = [EvalCaseRow("run0", "CSET-1", "gate", "gate", "ok", 1.0, True, None),
+             EvalCaseRow("run0", "CSET-2", "gate", "gate", "no", 0.0, False, None),
+             EvalCaseRow("run2", "CSET-1", "gate", "gate", "ok", 1.0, True, None),          # an older run
+             EvalCaseRow("run2", "CSET-1", "tone", "judge", "4", 0.75, None, None)]         # a score without a verdict
     decision = [ReleaseDecisionRow("d1", "uc", "claim_intake_triage", "1", "approved", "reviewer", "fine",
                                    "run0", 0.5, "READY", "small", "svc", "digest:abcd1234", "abc", now)]
     with engine.connect() as c:
@@ -190,6 +193,9 @@ def test_named_queries_answer_on_postgres(pg):
     assert _rows(engine, q.eval_run_experiment("run0"))
     assert [r["decision"] for r in _rows(engine, q.latest_decisions(["run0", "run1"]))] == ["approved"]
     assert _rows(engine, q.latest_run_per_prompt())
+    rates = {(r["kind"], r["criterion"]): (r["run_id"], r["cases"], float(r["pass_rate"])) for r in _rows(engine, q.latest_scorer_results(["spec"]))}
+    assert rates == {("gate", "gate"): ("run0", 2, 0.5), ("judge", "tone"): ("run2", 1, 0.75)}
+    assert _rows(engine, q.latest_scorer_results(["other"])) == []
     for sql in (q.usage_by_model(24), q.usage_by_activity(24, "uc"), q.usage_timeline(24), q.usage_recent(5),
                 q.rate_card(), q.dataset_version_for_digest("ds", "abcd1234"),
                 calls_sql(f"{names.catalog}.{names.observability}.v_model_call_cost", days=7, dialect=d)):
@@ -369,7 +375,7 @@ def test_use_case_experiments_on_postgres(pg):
     index.create("new_case", "New: it's one", "agenticplatform", lambda _: None,
                  {"variables": ["message"], "output_fields": ["reply", "decision"], "decision_field": "decision"})
     assert made == {"/shared-new_case": "77"}
-    assert index.use_case_row("new_case") == {"variables": ["message"], "output_fields": ["reply", "decision"], "decision_field": "decision"}
+    assert index.use_case_row("new_case") == {"variables": ["message"], "output_fields": ["reply", "decision"], "decision_field": "decision", "field_meanings": {}}
     execute(f"DELETE FROM {mkt}.use_case WHERE use_case_id = 'new_case'")
     index.set_label("4", "Dental: the team's pilot")
     assert index.get("4").label == "Dental: the team's pilot" and index.managed() == []
@@ -407,7 +413,8 @@ def test_scorer_versions_on_postgres(pg, tmp_path):
     assert (newest.ai_drafted, oldest.ai_drafted, oldest.change_note) == (True, False, "it's new: v1")
     listed = repo.list("agenticplatform", "intake")
     assert [(r["name"], r["latest_version"], r["latest_status"]) for r in listed] == [("polite", 2, "draft")]
-    assert repo.list("group-benefits", "intake") == []
+    assert repo.list("group-benefits", "intake") == [] == repo.list("group-benefits")
+    assert [(r["use_case_id"], r["name"]) for r in repo.list("agenticplatform")] == [("intake", "polite")]
     # 0014 (US4): check and decision; a decision counts only from the expected state
     from datetime import datetime, timezone
     key = ("agenticplatform", "intake", "polite", 2)

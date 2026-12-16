@@ -30,7 +30,7 @@ API_PREFIXES: Mapping[str, tuple[str, ...]] = {
     "datasets": ("/api/datasets",),
     "usecases": ("/api/usecases", "/api/experiments", "/api/scorers"),
     "playground": ("/api/playground",),
-    "scorers": (),
+    "scorers": ("/api/scorer-library",),
     "observability": ("/api/dashboard", "/api/usage", "/api/traces"),
     "lakebase": (),
     "agents": ("/api/chat", "/api/sessions", "/api/cache"),   # agent chat: conversations and the answer cache

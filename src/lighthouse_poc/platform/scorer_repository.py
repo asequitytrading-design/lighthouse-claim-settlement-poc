@@ -69,8 +69,9 @@ class ScorerRepository:
         scorer_key(org_id, use_case_id, name, 1)
         return f"{org_id}/{use_case_id}/{name}"
 
-    def list(self, org_id: str, use_case_id: str) -> list[dict]:
-        scorer_key(org_id, use_case_id, "any", 1)            # the same check for the two identifiers
+    def list(self, org_id: str, use_case_id: str | None = None) -> list[dict]:
+        """Scorers of one use case, or of the whole organization."""
+        scorer_key(org_id, use_case_id or "any", "any", 1)   # the same check for the two identifiers
         return self._query(self._queries().scorers(org_id, use_case_id))
 
     def versions(self, org_id: str, use_case_id: str, name: str) -> list[ScorerVersion]:

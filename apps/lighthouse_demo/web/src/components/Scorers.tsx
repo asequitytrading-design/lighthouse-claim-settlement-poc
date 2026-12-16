@@ -1,13 +1,14 @@
 // Scorers of a use case (US4, ADR-030): the built-in gates, and custom scorers written as small YAML files
 // (one rubric criterion or one LLM judge). Save makes the next draft version; the check runs the scorer on
-// the examples in its file; a person approves. Also the dialog that creates a use case.
+// the examples in its file; a person approves. Also the forms that create and describe a use case.
 import { useEffect, useState } from "react";
 import { ArrowLeft, Check, FlaskConical, Loader2, Pencil, Plus, Sparkles, X } from "lucide-react";
-import { api, Experiment, fmt, noticeOf, ScorerCheckResult, ScorerListing, ScorerVersion } from "../api";
+import { api, Experiment, fmt, noticeOf, ScorerCheckResult, ScorerListing, ScorerTrial, ScorerVersion, UseCaseSettings as Settings } from "../api";
 import { useAccess } from "./Access";
+import { TrialResult } from "./Guidance";
 import { Card } from "./Page";
 import { ScorerStudio } from "./ScorerStudio";
-import { Badge, btn, CodeBlock, Empty, ErrorNotice, Modal, usePagination } from "./ui";
+import { Badge, btn, CodeBlock, Empty, ErrorNotice, usePagination } from "./ui";
 
 const KIND: Record<string, string> = { rubric: "rubric criterion", judge: "LLM judge" };
 const tone = (status: string) => (status === "approved" ? "ok" : status === "rejected" ? "bad" : status === "retired" ? "muted" : "warn");
@@ -15,14 +16,26 @@ const field = "mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-
 const Busy = () => <Loader2 size={14} className="animate-spin" />;
 type View = { at: "list" } | { at: "scorer"; name: string } | { at: "edit"; content: string; name?: string } | { at: "studio"; content?: string; name?: string };
 
-export function ScorersPanel({ useCase }: { useCase: string }) {
+// ``start``: what a link opens: ["~new"] the studio, [scorer] its page, [scorer, "change"] the studio with its newest version
+export function ScorersPanel({ useCase, onChanged, start = [] }: { useCase: string; onChanged?: () => void; start?: string[] }) {
   const { canOwn } = useAccess();
   const [data, setData] = useState<ScorerListing | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [starters, setStarters] = useState<Record<string, string>>({});
   const [view, setView] = useState<View>({ at: "list" });
   const load = () => { api.scorers(useCase).then((d) => { setData(d); setError(null); }).catch(setError); };
-  useEffect(() => { setView({ at: "list" }); load(); api.scorerFormat().then((f) => setStarters(f.starters)).catch(() => undefined); }, [useCase]);
+  const [first, second] = start;
+  useEffect(() => {
+    let current = true;
+    if (first === "~new") setView({ at: "studio" });
+    else if (first && second === "change") {
+      setView({ at: "scorer", name: first });
+      api.scorerVersions(useCase, first).then((d) => api.scorerContent(useCase, first, d.versions[0].version))
+        .then((d) => { if (current) setView({ at: "studio", content: d.content, name: first }); }).catch((e) => { if (current) setError(e); });
+    } else setView(first ? { at: "scorer", name: first } : { at: "list" });
+    return () => { current = false; };
+  }, [useCase, first, second]);
+  useEffect(() => { load(); api.scorerFormat().then((f) => setStarters(f.starters)).catch(() => undefined); }, [useCase]);
   const page = usePagination(data?.custom ?? [], [useCase]);
   if (view.at === "edit") return <ScorerEditor useCase={useCase} initial={view.content} name={view.name}
     onCancel={() => setView(view.name ? { at: "scorer", name: view.name } : { at: "list" })}
@@ -31,7 +44,7 @@ export function ScorersPanel({ useCase }: { useCase: string }) {
     onCancel={() => setView(view.name ? { at: "scorer", name: view.name } : { at: "list" })}
     onSaved={(name) => { load(); setView({ at: "scorer", name }); }} />;
   if (view.at === "scorer") return <ScorerDetail useCase={useCase} name={view.name} canEdit={!!data?.custom.find((c) => c.name === view.name)?.can_edit}
-    onBack={() => { load(); setView({ at: "list" }); }} onEdit={(content) => setView({ at: "edit", content, name: view.name })}
+    onBack={() => { load(); onChanged?.(); setView({ at: "list" }); }} onEdit={(content) => setView({ at: "edit", content, name: view.name })}
     onStudio={canOwn("studio.use") ? (content) => setView({ at: "studio", content, name: view.name }) : undefined} />;
   return (
     <div className="space-y-4">
@@ -67,7 +80,6 @@ export function ScorersPanel({ useCase }: { useCase: string }) {
             ? <div className="text-xs text-muted">The built-in gates are on the Overview tab.</div>
             : <ul className="space-y-1">{data.builtin.map((g) => <li key={g.name}><span className="font-mono text-xs">{g.name}</span><div className="text-xs text-muted">{g.description}{g.fields ? ` (${g.fields.join(", ")})` : ""}</div></li>)}</ul>}
         </div>
-        {data.settings && <UseCaseSettings useCase={useCase} settings={data.settings} onSaved={load} />}
       </>}
     </div>
   );
@@ -115,6 +127,7 @@ function ScorerDetail({ useCase, name, canEdit, onBack, onEdit, onStudio }: {
   const [number, setNumber] = useState<number | null>(null);
   const [content, setContent] = useState<string | null>(null);
   const [results, setResults] = useState<ScorerCheckResult[] | null>(null);
+  const [trial, setTrial] = useState<ScorerTrial | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState<unknown>(null);
@@ -124,7 +137,7 @@ function ScorerDetail({ useCase, name, canEdit, onBack, onEdit, onStudio }: {
   useEffect(() => {
     if (number == null) return;
     let current = true;
-    setContent(null); setResults(null); setNote(""); setError(null); setMirror(null);
+    setContent(null); setResults(null); setTrial(null); setNote(""); setError(null); setMirror(null);
     api.scorerContent(useCase, name, number).then((d) => { if (current) setContent(d.content); }).catch((e) => { if (current) setError(e); });
     return () => { current = false; };
   }, [number]);
@@ -134,7 +147,11 @@ function ScorerDetail({ useCase, name, canEdit, onBack, onEdit, onStudio }: {
     try { await work(); } catch (e) { setError(e); }
     await load(); setBusy("");
   };
-  const check = () => run("check", async () => { setResults(null); setResults((await api.checkScorer(useCase, name, number!)).results); });
+  const check = () => run("check", async () => {
+    setResults(null); setTrial(null);
+    setResults((await api.checkScorer(useCase, name, number!)).results);
+    setTrial(await api.tryScorer(useCase, content!));
+  });
   const decide = (decision: string) => run(decision, async () => {
     const done = await api.decideScorer(useCase, name, number!, decision, note.trim());
     setNote(""); setMirror(done.mlflow?.status === "done" ? `Also registered in MLflow as ${done.mlflow.name}.` : done.mlflow && v?.check_model ? `Not registered in MLflow: ${done.mlflow.detail}.` : null);
@@ -160,12 +177,13 @@ function ScorerDetail({ useCase, name, canEdit, onBack, onEdit, onStudio }: {
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">Check</span>
           {v.check_status ? <Badge tone={v.check_status === "passed" ? "ok" : "bad"}>{v.check_status}</Badge> : <Badge>not checked</Badge>}
-          <span className="text-xs text-muted flex-1">{v.check_status ? `${v.check_summary} · ${v.check_model ? `${v.check_model} · ` : ""}${fmt.when(v.checked_at)}` : "Runs the scorer on the examples in its file."}</span>
-          {v.status === "draft" && can("eval.run") && <button onClick={check} disabled={!!busy} className={btn.secondary}>{busy === "check" ? <Busy /> : <FlaskConical size={14} />} Run check</button>}
+          <span className="text-xs text-muted flex-1">{v.check_status ? `${v.check_summary} · ${v.check_model ? `${v.check_model} · ` : ""}${fmt.when(v.checked_at)}` : "Runs the scorer on its own examples and on the correct answers of your dataset."}</span>
+          {v.status === "draft" && can("eval.run") && <button onClick={check} disabled={!!busy || content == null} className={btn.secondary}>{busy === "check" ? <Busy /> : <FlaskConical size={14} />} Run check</button>}
         </div>
         {busy === "check" && <div className="text-xs text-muted">A judge can take up to a minute when its model has to load first.</div>}
         {results?.map((r) => <div key={r.example} className="text-xs flex gap-2">{r.correct ? <Check size={14} className="text-ok shrink-0" /> : <X size={14} className="text-bad shrink-0" />}
           <span>Example {r.example}: should {r.expected}, {r.correct ? "and did" : `but the scorer says ${r.actual}`}. <span className="text-muted">{r.rationale}</span></span></div>)}
+        {trial && <TrialResult trial={trial} />}
       </div>}
       {mirror && <div className="text-xs text-muted">{mirror}</div>}
       {v && v.status !== "draft" && v.decided_at && <div className="text-xs text-muted">{v.status} {fmt.when(v.decided_at)}{v.self_approved ? " by its author (self-approved)" : ""}: {v.decision_note}</div>}
@@ -185,62 +203,80 @@ function ScorerDetail({ useCase, name, canEdit, onBack, onEdit, onStudio }: {
 }
 
 const list = (text: string) => text.split(",").map((x) => x.trim()).filter(Boolean);
-type Settings = { variables: string[]; output_fields: string[]; decision_field: string | null };
+type Form = { variables: string; output: string; decision: string; meanings: Record<string, string> };
+const EMPTY: Form = { variables: "", output: "", decision: "", meanings: {} };
+const settingsOf = (f: Form): Settings => {
+  const output = list(f.output);
+  return { variables: list(f.variables), output_fields: output, decision_field: output.includes(f.decision) ? f.decision : null,
+           field_meanings: Object.fromEntries(output.flatMap((o) => (f.meanings[o]?.trim() ? [[o, f.meanings[o].trim()]] : []))) };
+};
 
-function SettingsFields({ value, onChange }: { value: { variables: string; output: string; decision: string }; onChange: (v: { variables: string; output: string; decision: string }) => void }) {
+function SettingsFields({ value, onChange }: { value: Form; onChange: (v: Form) => void }) {
+  const output = Array.from(new Set(list(value.output)));
   return <>
-    <label className="block"><span className="text-xs text-muted">Input variables, separated by commas</span>
-      <input value={value.variables} onChange={(e) => onChange({ ...value, variables: e.target.value })} placeholder="claimant_message, claim_type" className={field} /></label>
-    <label className="block"><span className="text-xs text-muted">Fields the output must have, separated by commas</span>
+    <label className="block"><span className="text-xs text-muted">What goes in: the inputs of each request, separated by commas</span>
+      <input value={value.variables} onChange={(e) => onChange({ ...value, variables: e.target.value })} placeholder="member_message, plan_type" className={field} /></label>
+    <label className="block"><span className="text-xs text-muted">What comes out: the fields every answer must have, separated by commas</span>
       <input value={value.output} onChange={(e) => onChange({ ...value, output: e.target.value })} placeholder="summary, missing_information" className={field} /></label>
-    <label className="block"><span className="text-xs text-muted">Decision field, if the output has one: it must always say "Not determined"</span>
-      <input value={value.decision} onChange={(e) => onChange({ ...value, decision: e.target.value })} placeholder="benefit_determination" className={field} /></label>
+    {output.length > 0 && <div className="rounded-lg bg-sunken p-3 space-y-2">
+      <div className="text-xs text-muted">What belongs in each field? The starter prompt and the studio use your words.</div>
+      {output.map((o) => <label key={o} className="grid sm:grid-cols-[10rem_minmax(0,1fr)] gap-2 items-center"><span className="font-mono text-xs truncate" title={o}>{o}</span>
+        <input value={value.meanings[o] ?? ""} maxLength={300} onChange={(e) => onChange({ ...value, meanings: { ...value.meanings, [o]: e.target.value } })}
+               placeholder={o === value.decision ? 'always "Not determined"' : "for example: two sentences on what the member asks"} className={`${field} !mt-0`} /></label>)}
+    </div>}
+    <label className="block"><span className="text-xs text-muted">Does one of them announce a decision a person makes, such as an approval or an amount?</span>
+      <select value={output.includes(value.decision) ? value.decision : ""} onChange={(e) => onChange({ ...value, decision: e.target.value })} className={field}>
+        <option value="">No, none of them</option>{output.map((o) => <option key={o} value={o}>Yes: {o}</option>)}</select>
+      {output.includes(value.decision) && <span className="block text-xs text-warn mt-1">Every answer must then say “Not determined” in {value.decision}. Anything else there fails the test.</span>}</label>
   </>;
 }
 
-function UseCaseSettings({ useCase, settings, onSaved }: { useCase: string; settings: Settings; onSaved: () => void }) {
+export function UseCaseSettings({ useCase, settings, onSaved }: { useCase: string; settings: Settings; onSaved: () => void }) {
   const { canOwn } = useAccess();
-  const [form, setForm] = useState({ variables: settings.variables.join(", "), output: settings.output_fields.join(", "), decision: settings.decision_field ?? "" });
+  const before: Form = { variables: settings.variables.join(", "), output: settings.output_fields.join(", "), decision: settings.decision_field ?? "", meanings: settings.field_meanings ?? {} };
+  const [form, setForm] = useState<Form>(before);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  if (!canOwn("usecase.edit")) return null;
   const save = async () => {
     setBusy(true); setError(null);
-    try { await api.useCaseSettings(useCase, { variables: list(form.variables), output_fields: list(form.output), decision_field: form.decision.trim() || null }); onSaved(); }
+    try { await api.useCaseSettings(useCase, settingsOf(form)); onSaved(); }
     catch (e) { setError(e); }
     setBusy(false);
   };
-  return <div className="rounded-lg border border-line p-3 space-y-3">
-    <div className="text-xs font-medium">Settings of the built-in rules</div>
-    <SettingsFields value={form} onChange={setForm} /><ErrorNotice error={error} compact />
-    <div className="flex justify-end"><button onClick={save} disabled={busy} className={btn.secondary}>{busy && <Busy />} Save settings</button></div>
-  </div>;
+  const allowed = canOwn("usecase.edit"), changed = JSON.stringify(settingsOf(form)) !== JSON.stringify(settingsOf(before));
+  return <Card className="p-5 space-y-4">
+    <fieldset disabled={!allowed} className="space-y-4"><SettingsFields value={form} onChange={setForm} /></fieldset><ErrorNotice error={error} compact />
+    {allowed && <div className="flex justify-end"><button onClick={save} disabled={busy || !changed} className={btn.primary}>{busy && <Busy />} Save changes</button></div>}
+  </Card>;
 }
 
-export function CreateUseCase({ onClose, onDone }: { onClose: () => void; onDone: (made: Experiment) => void }) {
-  const [name, setName] = useState("");
+const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^[^a-z]+|_+$/g, "").slice(0, 60);
+
+/** The first step of a new use case. The name comes from the title until someone writes another one. */
+export function CreateUseCase({ onCancel, onDone }: { onCancel: () => void; onDone: (made: Experiment) => void }) {
   const [label, setLabel] = useState("");
-  const [form, setForm] = useState({ variables: "", output: "", decision: "" });
+  const [own, setOwn] = useState<string | null>(null);
+  const [form, setForm] = useState<Form>(EMPTY);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const name = own ?? slug(label);
   const valid = /^[a-z][a-z0-9_]{2,59}$/.test(name);
   const save = async () => {
     setBusy(true); setError(null);
-    try { onDone(await api.createUseCase({ name, label: label.trim(), variables: list(form.variables), output_fields: list(form.output), decision_field: form.decision.trim() || null })); }
+    try { onDone(await api.createUseCase({ name, label: label.trim(), ...settingsOf(form) })); }
     catch (e) { setError(noticeOf(e) ? e : "The use case could not be created."); setBusy(false); }
   };
   return (
-    <Modal title="Create use case" subtitle="Its test results get their own MLflow experiment." onClose={onClose}
-           footer={<><button onClick={onClose} className={btn.secondary}>Cancel</button><button onClick={save} disabled={!valid || busy} className={btn.primary}>{busy && <Busy />} Create use case</button></>}>
-      <div className="space-y-4">
-        <ErrorNotice error={error} compact />
-        <label className="block"><span className="text-xs text-muted">Name: lower-case letters, digits and underscores; cannot be changed later</span>
-          <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="dental_letters" className={field} /></label>
-        {name && !valid && <div className="text-xs text-bad">At least 3 characters, starting with a letter.</div>}
-        <label className="block"><span className="text-xs text-muted">Label (optional)</span>
-          <input value={label} maxLength={100} onChange={(e) => setLabel(e.target.value)} placeholder="Dental letters" className={field} /></label>
-        <SettingsFields value={form} onChange={setForm} />
-      </div>
-    </Modal>
+    <Card className="p-5 space-y-4">
+      <label className="block"><span className="text-xs text-muted">What is it called?</span>
+        <input value={label} maxLength={100} autoFocus onChange={(e) => setLabel(e.target.value)} placeholder="Dental letters" className={field} /></label>
+      <label className="block"><span className="text-xs text-muted">Name in the system: lower-case letters, digits and underscores; cannot be changed later</span>
+        <input value={name} maxLength={60} onChange={(e) => setOwn(e.target.value)} placeholder="dental_letters" className={`${field} font-mono`} /></label>
+      {name && !valid && <div className="text-xs text-bad">At least 3 characters, starting with a letter.</div>}
+      <SettingsFields value={form} onChange={setForm} />
+      <ErrorNotice error={error} compact />
+      <div className="flex justify-end gap-2"><button onClick={onCancel} className={btn.secondary}>Cancel</button>
+        <button onClick={save} disabled={!valid || busy} className={btn.primary}>{busy && <Busy />} Create use case</button></div>
+    </Card>
   );
 }

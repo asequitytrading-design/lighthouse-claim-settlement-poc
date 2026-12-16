@@ -14,6 +14,7 @@ import Home from "./components/Home";
 import DoctorPage from "./components/DoctorPage";
 import PageBoundary from "./components/PageBoundary";
 import { AgentsPage, GatewayPage, ModelsPage } from "./components/PlatformPages";
+import { ScorerLibraryPage } from "./components/ScorerLibrary";
 import ComingSoon, { ROADMAP_VIEWS, RoadmapView } from "./components/ComingSoon";
 import { AccessProvider, SignInGate, useAccess } from "./components/Access";
 import { AccessPage, OrganizationsPage } from "./components/AccessPages";
@@ -30,11 +31,11 @@ function initialTheme(): "light" | "dark" {
 // Hash routes: #<view>[/<sub>/<sub>...], e.g. #registry/<prompt>/<version>/<run>, #evals/<run>, #datasets/<name>,
 // #agents/<agent>/<conversation> (an agent's chat, opened from the Agent Registry or Home, ADR-026),
 // #marketplace/<agent> (the Agent Registry), #agentsold (the earlier Agents page, feature agents_old)
-const VIEWS: View[] = [...ALL_ITEMS.map((i) => i.id), "studio", "agents"];
+const VIEWS: View[] = [...ALL_ITEMS.map((i) => i.id), "agents"];
 // Links from before the grouped left panel (Track A) keep working.
 // #chat/<conversation> (before the Agent Registry) opens the default agent, the Claims Copilot.
 const DEFAULT_AGENT = "claims_copilot";
-const REDIRECTS: [string, string][] = [["#evals/usecases", "#usecases"], ["#evals/datasets", "#datasets"], ["#dashboard", "#observability"],
+const REDIRECTS: [string, string][] = [["#evals/usecases", "#usecases"], ["#evals/datasets", "#datasets"], ["#dashboard", "#observability"], ["#studio", "#usecases/~new"],
                                        ["#chat", `#agents/${DEFAULT_AGENT}`]];
 function redirectOldHash() {
   const h = window.location.hash;
@@ -131,9 +132,10 @@ function Shell() {
         {view === "evals" && <Evals route={sub} onRoute={(p) => go("evals", p)}
                                     onReview={(name, version, run) => go("registry", [encodeURIComponent(name), version, run])} />}
         {view === "usecases" && <UseCasesPage route={sub} onRoute={(p) => go("usecases", p)} onOpenPrompt={(name) => go("registry", [encodeURIComponent(name)])}
-                                              onOpenDataset={(spec) => go("datasets", [encodeURIComponent(spec)])} onOpenRun={(id) => go("evals", [id])}
-                                              onOpenStudio={() => go("studio")} />}
+                                              onOpenDataset={(spec) => go("datasets", [encodeURIComponent(spec)])} onOpenRun={(id) => go("evals", [id])} />}
         {view === "datasets" && <DatasetsPage spec={sub[0]} onRoute={(p) => go("datasets", p)} />}
+        {view === "scorers" && <ScorerLibraryPage route={sub} onRoute={(p) => go("scorers", p)} onOpenRun={(id) => go("evals", [id])}
+                                                  onOpenUseCase={(...parts) => go("usecases", parts.map(encodeURIComponent))} />}
         {view === "home" && <Home go={go} health={health} features={features} />}
         {view === "doctor" && <DoctorPage />}
         {view === "agentsold" && <AgentsPage go={go} />}

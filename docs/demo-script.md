@@ -8,7 +8,7 @@ here is synthetic. Timings are from the dry run on Databricks Apps (2026-11-27);
 against the dev workspace.
 
 Left panel (grouped since 2026-12-01): **Workspace** (Home, Agent Registry, Use cases) ·
-**Build** (Prompt Registry, Playground, Datasets, Evaluations, Review & Publish, Prompt & Model Scorer*) ·
+**Build** (Prompt Registry, Playground, Datasets, Evaluations, Review & Publish, Scorers) ·
 **Operate** (Models with tabs Catalog and Upgrade readiness*, AI Gateway, Observability with tabs Overview, Model drill-down, Traces, Lakebase). In the client demo configuration (ADR-027, `docs/feature-flags.md`) the Agents, Models and AI Gateway pages, the Doctor and the Developer guide are switched off: the left panel shows only Home, Use cases, Prompt Registry, Playground, Datasets, Evaluations, Review & Publish, Prompt & Model Scorer and Observability, and the Lakebase tab shows the live store (connection, schema, pgvector, table row counts); * = coming-soon preview. The app opens on **Home** (what needs attention: reviews waiting, evaluations running, latest runs, live agents, calls in the last 24 h). The
 story runs copilot first (what it does), then the governance loop that feeds it: evaluate ->
 review -> approve -> publish -> try the published prompt -> observe.
@@ -56,11 +56,10 @@ python scripts/demo_env.py up        # Lakebase on, app on, warm-up (~5 min); pr
 evidence, v2 READY, publish it from the UI during rehearsal or live). The live authoring flow,
 from a new dataset row to a published prompt, is `docs/demo-usecase-intake-triage.md`.
 
-**Broader picture (2-3 min, after step 11).** The pages marked *soon* in the left panel; the studio is **Use cases → Draft a use case with AI** (each page has a "Coming soon ·
-work in progress" banner and previews stamped "Preview · not live"): **Use case studio** ("scorers and
-golden records are drafted live today, inside a use case; next: describe the task and the studio also drafts the use case and its prompt"),
-**Prompt & Model Scorer** ("admins own the common rules every use case inherits, teams add their own"),
-**Agents** (live page: the copilot's published prompt, model, tools and guardrails; next: "the copilot you saw becomes one versioned, evaluated agent among many"), **Environments**
+**Broader picture (2-3 min, after step 11).** First **Use cases → Create use case** (live): a page with five steps (Describe, Sample data, Scorers, Prompt, Test); the studio drafts
+golden records and scorers inside the steps. Next **Scorers** (live): every check of all use cases with its status and latest pass rate; **Change**
+opens the studio. Then the pages marked *soon* in the left panel (each page has a "Coming soon ·
+work in progress" banner and previews stamped "Preview · not live"): **Agents** (live page: the copilot's published prompt, model, tools and guardrails; next: "the copilot you saw becomes one versioned, evaluated agent among many"), **Environments**
 ("dev → UAT → prod with evidence; UAT and prod hold your data only"). Say plainly what is live
 today (everything before this step) and what is next.
 

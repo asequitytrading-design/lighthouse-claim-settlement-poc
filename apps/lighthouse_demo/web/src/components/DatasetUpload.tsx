@@ -5,15 +5,16 @@ import { useState } from "react";
 import { ArrowLeft, Loader2, Pencil, Trash2, Upload } from "lucide-react";
 import { api, DatasetInfo, DatasetRecord, ReviewedRecord, SampleReview, UseCaseShape } from "../api";
 import { useAccess } from "./Access";
+import { Advice } from "./Guidance";
 import { RecordStudio } from "./RecordStudio";
 import { Badge, btn, Empty, ErrorNotice, Modal, usePagination } from "./ui";
 
 const field = "w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm";
 const shown = (v: any) => (typeof v === "string" ? v : JSON.stringify(v));
 
-export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, records, defaultName, existing, studio = false, onClose, onDone }: {
+export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, records, defaultName, existing, studio = false, inline = false, onClose, onDone }: {
   useCases: UseCaseShape[]; useCase?: string; dataset?: DatasetInfo; baseVersion?: string | null; records?: DatasetRecord[]; defaultName?: string;
-  existing: DatasetInfo[]; studio?: boolean; onClose: () => void; onDone: (name: string) => void;
+  existing: DatasetInfo[]; studio?: boolean; inline?: boolean; onClose: () => void; onDone: (name: string) => void;
 }) {
   const [useCase, setUseCase] = useState(fixed ?? useCases[0]?.name ?? "");
   const shape = useCases.find((u) => u.name === useCase);
@@ -83,7 +84,7 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
   if (editing !== null && review) return <RecordEditor record={review.records[editing].record} variables={vars} outputFields={shape?.output_fields ?? []}
                                                        onClose={() => setEditing(null)} onSave={(r) => { replace(editing, r); setEditing(null); }} />;
   if (!review) return (
-    <Modal wide title={title} subtitle="Step 1 of 2: choose a file. You review the records before anything is saved." onClose={onClose}
+    <Modal wide inline={inline} title={title} subtitle="Step 1 of 2: choose a file. You review the records before anything is saved." onClose={onClose}
            footer={<>
              {error ? <ErrorNotice error={error} className="mr-auto" compact /> : null}
              <button onClick={onClose} className={btn.secondary}>Cancel</button>
@@ -109,7 +110,7 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
     </Modal>
   );
   return (
-    <Modal wide title={title} subtitle={`${studio ? "Review the proposals" : "Step 2 of 2: review the records"} and pick the ones to keep for ${useCase}. Nothing is saved yet.`} onClose={onClose}
+    <Modal wide inline={inline} title={title} subtitle={`${studio ? "Review the proposals" : "Step 2 of 2: review the records"} and pick the ones to keep for ${useCase}. Nothing is saved yet.`} onClose={onClose}
            footer={<>
              {error ? <ErrorNotice error={error} className="mr-auto" compact /> : <span className="text-sm text-muted mr-auto">{!picked.size ? "Pick at least one record" : nameProblem}</span>}
              {!studio && <button onClick={() => { setReview(null); setEdited(false); setError(null); setReasons({}); }} disabled={drafting} className={btn.secondary}><ArrowLeft size={14} /> Change sample</button>}
@@ -134,6 +135,7 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
                   <option value="guidelines">guidelines for judges</option><option value="expected_facts">expected facts</option><option value="case_id">case ID</option>
                 </select></label>))}</div>
           </div>)}
+        {review.advice?.map((a) => <Advice key={a}>{a}</Advice>)}
         {canOwn("studio.use") && <RecordStudio useCase={useCase} dataset={dataset?.name} disabled={busy} onBusy={setDrafting} onDrafted={propose}
           sample={review.records.filter((r) => !r.errors.length && !isDraft(r.record)).map((r) => r.record)} drafted={review.records.filter((r) => isDraft(r.record)).map((r) => r.record)} />}
         <div className="flex flex-wrap items-center gap-3 text-xs">

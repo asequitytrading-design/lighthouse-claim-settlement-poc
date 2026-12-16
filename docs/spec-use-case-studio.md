@@ -255,7 +255,7 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
 - **Saving** is the normal save of scorers and datasets; the check and a person's approval follow as before.
 - **Not published prompts:** the page says why and who can help; the examples and the upload still work.
 - **Not kept:** closing the dialog drops the chat and unsaved drafts.
-- *Draft a use case with AI* stays a preview: the studio does not create the use case or its prompt.
+- *Draft a use case with AI* was a preview; X-28 removed it.
 
 ### Built in US11 (2026-12-15)
 
@@ -319,6 +319,43 @@ and SQL warehouses were not started. Scorer set: 12 requests, `studio_scorer_dra
 - **Use:** 27 drafting calls (82,496 output tokens) and 39 judge calls, one trial request included.
 - **Not measured:** golden-record drafting on a Databricks model (the run stopped before it), and models that do not
   think, such as `databricks-meta-llama-3-3-70b-instruct`. Either needs a new OK from the Lead.
+
+### Guidance while building (X-26, 2026-12-16)
+
+The first use case built in the app failed for reasons the platform knew and did not say. `guidance.py` words them; it
+advises and never decides, except that starter text left in a prompt is refused.
+
+- **Use case:** the form asks what belongs in each output field (`field_meanings` inside `gate_settings`, no new column)
+  and asks for the decision field as a question with its consequence. The starter prompt and the studio use these words.
+- **Sample:** a remark per record and one line for the sample when expected answers contradict the decision field.
+- **Scorer:** the studio suggests one that compares with the expected answers when the records have them (a rule for a few
+  fixed values, a judge for text). `POST /api/usecases/{name}/scorers/trial` runs a scorer on the expected answers of the
+  saved records: a scorer that fails correct answers is wrong. Rules run on all of them while drafting, judges on three
+  with *Run check*. The result does not block approval.
+- **Prompt:** `<...>` and `...` of the starter text must be replaced before a version can be created.
+- **Run:** *What to look at first* names leftover starter text, a scorer that fails every record and failed gates.
+- **Studio records:** guidelines no longer name `reply_draft`, the field of the prompt's own example, in other use cases.
+- **Limit:** a trial uses correct answers only. It shows a scorer that is too strict, not one that misses wrong answers.
+
+### Use case pages (X-28, 2026-12-16)
+
+A use case opens as a page (`#usecases/<name>`), no longer as an overlay. One made in the app is built in five steps:
+*Describe, Sample data, Scorers, Prompt, Test*. A step is marked as done from what is saved (output fields, a dataset, an
+approved scorer, a prompt, a configuration with a run), so building can stop and continue at any time; steps can be skipped.
+*Create use case* is the first step (`#usecases/~new`); the system name is proposed from the title. Upload, studio and the
+first prompt are part of the page. The button *Draft a use case with AI* and its static page are gone; its link leads here.
+
+The studio helps in *Sample data* and *Scorers*. Drafting the fields or the prompt needs a new studio prompt with its own
+golden set and approval, so it is not part of this item.
+
+### Scorers page (X-27, 2026-12-16)
+
+*Scorers* in the left panel replaces the static page. `GET /api/scorer-library` lists every scorer of the active organization:
+made in the app, from an evaluation spec, or always on; with use case, type, status and the pass rate of the latest run that
+had it. Cards filter the list. A row opens the scorer on its use case's page, the pass rate opens the run. *Create scorer* asks
+for the use case first and then opens the studio (`#usecases/<name>/scorers/~new`); *Change* opens the studio with the newest
+version (`.../scorers/<scorer>/change`). A source that cannot be read leaves the others on the page, with a notice. The pass
+rate may come from an earlier version of the scorer.
 
 ## Permissions (into `config/access/roles.yaml`; exact names in US2 and US4)
 

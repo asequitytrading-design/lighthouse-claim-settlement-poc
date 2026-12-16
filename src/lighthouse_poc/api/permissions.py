@@ -126,10 +126,12 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/usecases"): _r("usecase.create"),
     ("POST", "/api/usecases/{name}/settings"): _r("usecase.edit", "usecase"),
     # scorers: the endpoints also check scorer.edit on an existing scorer, and who may approve (US4)
+    ("GET", "/api/scorer-library"): _r("usecase.view"),                # filtered to the active organization
     ("GET", "/api/scorers/format"): _r("usecase.view"),
     ("POST", "/api/scorers/validate"): _r("scorer.create"),
     ("GET", "/api/usecases/{name}/scorers"): _r("usecase.view", "usecase"),
     ("POST", "/api/usecases/{name}/scorers"): _r("scorer.create", "usecase"),
+    ("POST", "/api/usecases/{name}/scorers/trial"): _r("eval.run", "usecase"),
     ("GET", "/api/usecases/{name}/scorers/{scorer}"): _r("usecase.view", "usecase"),
     ("GET", "/api/usecases/{name}/scorers/{scorer}/versions/{version}"): _r("usecase.view", "usecase"),
     ("POST", "/api/usecases/{name}/scorers/{scorer}/versions/{version}/check"): _r("eval.run", "usecase"),

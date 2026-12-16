@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from ..exceptions import LighthouseError
+from ..guidance import Trial, nothing_to_try, read_trial, trial_file
 from ..rubric import use_case_of
 from ..scorer_check import ExampleResult, ScorerChecker, judge_scorer, probe_pattern
 from ..scorer_format import ScorerFile, parse
@@ -107,6 +108,14 @@ class ScorerReview:
             "check_model": self._checker.judge_model if scorer.kind == "judge" else None,
             "checked_at": datetime.now(timezone.utc)})
         return results
+
+    def trial(self, org_id: str, use_case_id: str, scorer: ScorerFile, records: list[dict]) -> Trial:
+        """The scorer on the expected answers of real records: a correct answer it fails is worth a look (X-26).
+        Advice for the person who approves; it never blocks."""
+        filled, cases = trial_file(scorer, records)
+        if filled is None:
+            return nothing_to_try(scorer, records)
+        return read_trial(filled, cases, self._checker.run(filled, use_case_id=use_case_id, org_id=org_id, kpi="scorer_trial_accepted"))
 
     def decide(self, org_id: str, use_case_id: str, name: str, version: int, decision: str, *, note: str,
                reviewer: str | None, self_approved: bool, experiment_id: str | None) -> dict[str, Any]:

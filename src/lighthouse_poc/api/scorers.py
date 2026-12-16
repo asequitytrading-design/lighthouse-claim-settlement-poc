@@ -6,6 +6,7 @@
     POST /api/usecases/{name}/scorers                               {content, change_note}: next draft version
     GET  /api/usecases/{name}/scorers/{scorer}                      its versions
     GET  /api/usecases/{name}/scorers/{scorer}/versions/{version}   the file
+    POST /api/usecases/{name}/scorers/trial                         {content}: run it on the correct answers of the dataset
     POST .../versions/{version}/check                               run it on its own examples
     POST .../versions/{version}/decision                            {decision, note}: approved | rejected | retired
     POST /api/usecases                                              a new use case (and its MLflow experiment)
@@ -17,7 +18,7 @@ existing scorer also needs ``scorer.edit`` on that scorer; approving applies sep
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import Literal
+from typing import Annotated, Literal
 
 import yaml
 from fastapi import FastAPI, HTTPException, Request
@@ -57,6 +58,7 @@ class SettingsRequest(BaseModel):
     variables: list[str] = _FIELDS
     output_fields: list[str] = _FIELDS
     decision_field: str | None = Field(default=None, max_length=100)
+    field_meanings: dict[str, Annotated[str, Field(max_length=300)]] = Field(default_factory=dict, max_length=50)   # output field -> what belongs in it
 
 
 class UseCaseRequest(SettingsRequest):
@@ -153,6 +155,13 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
             raise HTTPException(400, str(exc)) from exc
         return {"name": scorer.name, **_version(saved)}
 
+    @app.post("/api/usecases/{name}/scorers/trial")
+    def trial(name: str, body: ContentRequest):
+        """Whether it accepts the correct answers of the use case's own records. Nothing is stored."""
+        org_id = org_of(name)
+        scorer = review().validate(body.content)
+        return asdict(review().trial(org_id, name, scorer, services.known_records(name)))
+
     @app.get("/api/usecases/{name}/scorers/{scorer}")
     def versions(name: str, scorer: str, request: Request):
         org_id = org_of(name)
@@ -224,4 +233,5 @@ def _settings(body: SettingsRequest) -> dict:
     outputs = clean(body.output_fields)
     if decision and decision not in outputs:
         outputs.append(decision)                                  # a decision field is always a required field
-    return {"variables": clean(body.variables), "output_fields": outputs, "decision_field": decision}
+    return {"variables": clean(body.variables), "output_fields": outputs, "decision_field": decision,
+            "field_meanings": {f: m.strip() for f, m in body.field_meanings.items() if f in outputs and m.strip()}}

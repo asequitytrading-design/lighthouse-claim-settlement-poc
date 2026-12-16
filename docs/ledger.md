@@ -36,9 +36,9 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-23 | Bug: approving a run from before X-22 stores the old model name with the decision | Lead | done #94 | `fix/x23-decision-model-name` | 2026-12-16 | Follow-up to X-22; no migration |
 | X-24 | Simpler pages: score cards first, one short line per page with the rest behind an info button, no repeated names, no cut-off tables | Lead | done #96 | `feat/x24-simpler-pages` | 2026-12-16 | UI only; no API change; demo scripts follow the wording |
 | X-25 | A use case can have several prompts: the studio's two prompts become one use case with one MLflow experiment | Lead | done #97 | `feat/x25-prompts-per-use-case` | 2026-12-16 | MLflow links many prompts to one experiment; ADR-033 and coupling map 1.15.0, Alembic 0018 |
-| X-26 | Guidance while building: field meanings, contradictions between sample and settings, a scorer tried on the real records, leftover starter text, failures in plain words; bug: studio records name `reply_draft` in every use case | Lead | claimed | `feat/x26-guidance-checks` | 2026-12-16 | From the first use case built in the app; Alembic 0019 only if field meanings need a column |
-| X-27 | Scorers page with real data in place of the static Prompt & Model Scorer page; create and change open the studio | Lead | claimed | `feat/x27-scorers-page` | 2026-12-16 | After X-26 |
-| X-28 | Create use case is a page with steps (describe, fields, sample, scorers, prompt, first test) in place of the dialog and the static studio page | Lead | claimed | `feat/x28-create-use-case-page` | 2026-12-16 | After X-26; reuses its checks |
+| X-26 | Guidance while building: field meanings, contradictions between sample and settings, a scorer tried on the real records, leftover starter text, failures in plain words; bug: studio records name `reply_draft` in every use case | Lead | done #99 | `feat/x26-guidance-checks` | 2026-12-16 | From the first use case built in the app; Alembic 0019 only if field meanings need a column |
+| X-27 | Scorers page with real data in place of the static Prompt & Model Scorer page; create and change open the studio | Lead | done #101 | `feat/x27-scorers-page` | 2026-12-16 | After X-26 |
+| X-28 | Create use case is a page with steps (describe, fields, sample, scorers, prompt, first test) in place of the dialog and the static studio page | Lead | done #100 | `feat/x28-create-use-case-page` | 2026-12-16 | After X-26; reuses its checks |
 | X-4 | Models page: *Upgrade readiness* tab (model retirement / upgrade use case from the 11-24 mock), planned preview with sample data | Lead | done #27 | – | 2026-12-01 | UI only, no backend; banner "Planned · coming soon"; sample data |
 | X-5 | Agent Registry: data model (registry tables, Claims Copilot as the default entry), Agents page as the way into agents, chat per agent with its conversations in a sub-panel, Claims Copilot off the left panel, architecture ER update | Lead | done #29 | – | 2026-12-01 | ADR-026 and revision 0009 used; local Postgres at 0009; Databricks not migrated |
 | X-6 | Use cases and Datasets pages fail on local profiles (datasets need a Unity Catalog prompt name): list use cases without datasets, catalogued notice instead of raw text | Lead | done #31 | – | 2026-12-01 | Stopgap; real fix is B6 (own DatasetStore, SDE3) |
@@ -287,6 +287,24 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-16 (Lead: X-27 Scorers page)
+
+- *Scorers* lists every scorer with use case, status and latest pass rate; create and change open the studio. No migration.
+- A new use case was built in a throwaway copy of the local stack up to the configuration form (create, upload, scorer saved
+  and checked, prompt v1); approving the scorer and the run are left to a person. Not run on Databricks.
+
+### 2026-12-16 (Lead: X-28 use case pages)
+
+- A use case opens as a page with five steps instead of an overlay; *Create use case* is its first step. The static page behind
+  *Draft a use case with AI* is removed. UI only, no API change. Local stack only, not run on Databricks.
+- Taken before X-27. Open: the studio does not draft the fields or the prompt yet (needs a new, approved studio prompt).
+
+### 2026-12-16 (Lead: X-26 guidance while building)
+
+- The platform says in plain words what does not fit: sample against settings, a scorer against the correct answers, starter
+  text left in a prompt, a scorer that fails every record. Details in `docs/spec-use-case-studio.md`.
+- No migration and no new studio prompt version; approvals are unchanged. Local stack only, not run on Databricks.
 
 ### 2026-12-16 (Lead: X-25 several prompts in one use case)
 

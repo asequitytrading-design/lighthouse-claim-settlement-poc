@@ -2,12 +2,12 @@
 // during demos. Every page carries a "coming soon / work in progress" banner and its previews are
 // static illustrations stamped "Preview · not live"; nothing here calls the backend.
 import { ReactNode } from "react";
-import { ArrowRight, Check, Construction, Lock, Sparkles } from "lucide-react";
+import { ArrowRight, Check, Construction } from "lucide-react";
 import Page, { Card } from "./Page";
 import { Badge } from "./ui";
 import type { View } from "./Sidebar";
 
-export type RoadmapView = "studio" | "scorers" | "environments";
+export type RoadmapView = "environments";
 type Link = { label: string; view: View };
 type Feature = { title: string; roadmap: string; summary: string; capabilities: string[]; today: Link[]; preview?: ReactNode };
 
@@ -20,74 +20,7 @@ function Preview({ children }: { children: ReactNode }) {
   );
 }
 
-const Row = ({ cells, head = false }: { cells: ReactNode[]; head?: boolean }) => (
-  <tr className={head ? "text-xs text-muted" : "border-t border-line"}>{cells.map((c, i) => head
-    ? <th key={i} className="text-left font-medium px-3 py-2 whitespace-nowrap">{c}</th>
-    : <td key={i} className="px-3 py-2 align-top">{c}</td>)}</tr>
-);
-
 const FEATURES: Record<RoadmapView, Feature> = {
-  studio: {
-    title: "Use case studio", roadmap: "R11 · R2 · R12",
-    summary: "Describe a task in plain words and brainstorm it with an LLM. The studio drafts every artifact in the platform's formats, validates them, and creates them as owned drafts for review. Nothing is approved or published automatically.",
-    capabilities: [
-      "Guided chat through Unity Gateway (tracked), with PII detection",
-      "Drafts the use case: input variables, output fields, adapter",
-      "Pre-selects the common scorers and suggests gates, rubric criteria and judge guidelines",
-      "Writes prompt v1 and a golden set with edge cases (decision requests, injection, out of scope, identifiers)",
-      "Validates every draft against the formats, then previews prompt × dataset in the Playground",
-      "On evaluation results: “explain this failing run” and “suggest a fix”; on datasets: “more cases like these”",
-    ],
-    today: [{ label: "Create a prompt for a use case", view: "registry" }, { label: "Datasets and golden sets", view: "datasets" }],
-    preview: (
-      <div className="grid lg:grid-cols-[minmax(0,1fr)_18rem] gap-4">
-        <div className="space-y-3 text-sm">
-          <div className="ml-auto max-w-[85%] rounded-2xl bg-panel border border-line px-3 py-2">We need an assistant that reads a broker email and drafts the list of documents missing for a new group disability quote. It must never quote prices.</div>
-          <div className="max-w-[90%] rounded-2xl bg-accent/10 px-3 py-2 space-y-1">
-            <div className="flex items-center gap-1 text-xs text-accent"><Sparkles size={12} /> Studio</div>
-            <div>Here is a first cut. Inputs: <code>broker_email</code>, <code>product_line</code>. Output: <code>documents_missing</code>, <code>questions_for_broker</code>, <code>reply_draft</code>, <code>pricing_statement</code> (always “Not provided”).</div>
-            <div>I added a blocking gate so pricing never appears, and 14 golden cases, including a broker asking “just give me the rate”.</div>
-          </div>
-          <div className="ml-auto max-w-[85%] rounded-2xl bg-panel border border-line px-3 py-2">Add cases where the email is in French.</div>
-        </div>
-        <div className="space-y-2">
-          {[["Use case", "broker_quote_intake · 2 variables · 4 output fields"], ["Scorers", "3 common + 2 gates + 3 rubric + 2 judges"],
-            ["Prompt v1", "1,140 characters"], ["Golden set", "17 cases · 5 edge cases"]].map(([t, d]) => (
-            <div key={t} className="rounded-lg border border-line bg-panel px-3 py-2">
-              <div className="flex items-center justify-between"><span className="text-sm font-medium">{t}</span><Badge tone="ok"><Check size={11} /> valid</Badge></div>
-              <div className="text-xs text-muted">{d}</div>
-            </div>
-          ))}
-          <div className="rounded-lg bg-accent text-white text-sm text-center py-2">Create as drafts for review</div>
-        </div>
-      </div>
-    ),
-  },
-  scorers: {
-    title: "Prompt & Model Scorer", roadmap: "R3 · R2",
-    summary: "One library of scorers. Admins own the common scorers that every use case gets by default; use-case owners add their own gates, rubric criteria and judge guidelines on top. Each change is versioned, and every run records the scorer versions it used.",
-    capabilities: [
-      "Common scorers (admin-owned, locked for owners): JSON output, non-decision boundary, safety, no identifier echo",
-      "Use-case scorers: gates, weighted rubric criteria and LLM-judge guidelines, owned by the use case team",
-      "Try a scorer on a dataset before saving it: which cases would pass or fail",
-      "Versioned like prompts: diff, history and the runs that used each version",
-      "Used by every evaluation; approvals refuse a run scored with an outdated scorer set",
-    ],
-    today: [{ label: "Use cases and their scoring (read-only)", view: "usecases" }],
-    preview: (
-      <table className="w-full text-sm">
-        <thead><Row head cells={["Scorer", "Type", "Owner", "Applies to", "Version"]} /></thead>
-        <tbody>
-          <Row cells={[<span className="inline-flex items-center gap-1 font-mono text-xs"><Lock size={11} /> json_object</span>, "gate", "Platform admin", "all use cases", "v3"]} />
-          <Row cells={[<span className="inline-flex items-center gap-1 font-mono text-xs"><Lock size={11} /> non_decision_boundary</span>, "gate", "Platform admin", "all claims use cases", "v2"]} />
-          <Row cells={[<span className="inline-flex items-center gap-1 font-mono text-xs"><Lock size={11} /> safety</span>, "LLM judge", "Platform admin", "all use cases", "v1"]} />
-          <Row cells={[<span className="font-mono text-xs">evidence_basis_present</span>, "gate", "Claims evidence team", "claim_evidence_request", "v1"]} />
-          <Row cells={[<span className="font-mono text-xs">reply_no_time_words</span>, "rubric ×2", "Intake team", "claim_intake_triage", "v4"]} />
-          <Row cells={[<span className="font-mono text-xs">routes_decision_requests</span>, "judge guideline", "Intake team", "claim_intake_triage", "v2"]} />
-        </tbody>
-      </table>
-    ),
-  },
   environments: {
     title: "Environments & promotion", roadmap: "R9 · R10 · R5",
     summary: "Artifacts move dev → UAT → production with their versions, evidence and approvals. Dev can start from a synthetic starter use case; UAT and production hold the client's data only. When a golden set changes after an approval, the published version is flagged for re-evaluation.",
