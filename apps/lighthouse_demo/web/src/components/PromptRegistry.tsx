@@ -547,7 +547,7 @@ python scripts/register_prompt.py --profile databricks --template draft.txt --ch
 // how it is scored (gates, rubric, judges) and the golden set it is evaluated on.
 function skeleton(u: PromptUseCase): string {
   const decision = u.decision_field ?? "benefit_determination";
-  const fields = u.output_fields.map((f) => f === decision ? `- "${f}": always "Not determined"` : `- "${f}": ...`).join("\n") || '- "<key>": ...';
+  const fields = u.output_fields.map((f) => f === decision ? `- "${f}": always "Not determined"` : `- "${f}": ${u.field_meanings?.[f] ?? `<what belongs in ${f}>`}`).join("\n") || '- "<key>": <what belongs in it>';
   const vars = u.adapter === "chat_prompt" ? u.input_variables.map((v) => `${v.replace(/_/g, " ")}: {{${v}}}`).join("\n") : "";
   return `You help <team> with <task> for a life or medical insurance company.
 
@@ -557,6 +557,9 @@ Return only one JSON object, with no Markdown, using exactly these keys:
 ${fields}
 ${vars ? `\n${vars}\n` : ""}`;
 }
+
+// Starter text nobody replaced yet; the API refuses it too (guidance.py).
+const starterTextLeft = (text: string) => Array.from(new Set([...(text.match(/<(?:team|task|key|what belongs in [^<>\n]+)>/g) ?? []), ...(text.match(/^.*:\s*(?:\.\.\.|…)\s*$/gm) ?? []).map((l) => l.trim())]));
 
 // Variables the use case does not provide. A use case made in the app may have declared no inputs: nothing to check.
 function unknownVariables(u: PromptUseCase | null | undefined, used: string[]): string[] {
@@ -590,6 +593,7 @@ export function NewPromptDialog({ useCase, onClose, onCreated }: { useCase?: str
   const page = usePagination(listed, [filter]);
   const used = Array.from(text.matchAll(/{{\s*(\w+)\s*}}/g)).map((m) => m[1]);
   const unknownVars = unknownVariables(uc, used);
+  const left = starterTextLeft(text);
   const missingFields = uc ? uc.output_fields.filter((f) => !text.includes(f)) : [];
 
   async function submit() {
@@ -610,7 +614,7 @@ export function NewPromptDialog({ useCase, onClose, onCreated }: { useCase?: str
              <ErrorNotice error={error} className="mr-auto" compact />
              <NextChoice value={next} onChange={setNext} />
              <button onClick={onClose} className={btn.secondary}>Cancel</button>
-             <button onClick={submit} disabled={busy || !uc || !free(uc) || !text.trim() || note.trim().length < 5 || unknownVars.length > 0} className={btn.primary}>
+             <button onClick={submit} disabled={busy || !uc || !free(uc) || !text.trim() || note.trim().length < 5 || unknownVars.length > 0 || left.length > 0} className={btn.primary}>
                {busy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Create prompt (v1)
              </button>
            </>}>
@@ -650,9 +654,10 @@ export function NewPromptDialog({ useCase, onClose, onCreated }: { useCase?: str
             <textarea value={text} onChange={(e) => setText(e.target.value)} rows={18} spellCheck
                       className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-[13px] leading-6 font-mono outline-none focus:border-accent/60" />
             <div className="text-xs mt-1 space-y-0.5">
+              {left.length > 0 && <div className="text-warn">Say it in your own words before you create the prompt: {left.join(", ")}</div>}
               {unknownVars.length > 0 && <div className="text-bad">Unknown variables {unknownVars.map((v) => `{{${v}}}`).join(", ")}: they are not inputs of the use case.</div>}
               {missingFields.length > 0 && <div className="text-warn">Not mentioned in the template: {missingFields.join(", ")}. The required-fields gate will block outputs without them.</div>}
-              {unknownVars.length === 0 && missingFields.length === 0 && uc && <div className="text-muted">Variables and required keys look complete. The evaluation decides the rest.</div>}
+              {!left.length && unknownVars.length === 0 && missingFields.length === 0 && uc && <div className="text-muted">Variables and required keys look complete. The evaluation decides the rest.</div>}
             </div>
             <label className="block mt-3"><div className="text-xs text-muted mb-1">Change note</div>
               <input value={note} onChange={(e) => setNote(e.target.value)} className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent/60" /></label>

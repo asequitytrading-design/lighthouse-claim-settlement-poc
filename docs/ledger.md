@@ -288,6 +288,12 @@ gemma4-e4b-32k (judge).
 
 ## Progress log
 
+### 2026-12-16 (Lead: X-26 guidance while building)
+
+- The platform says in plain words what does not fit: sample against settings, a scorer against the correct answers, starter
+  text left in a prompt, a scorer that fails every record. Details in `docs/spec-use-case-studio.md`.
+- No migration and no new studio prompt version; approvals are unchanged. Local stack only, not run on Databricks.
+
 ### 2026-12-16 (Lead: X-25 several prompts in one use case)
 
 - `use_case:` in an evaluation spec: specs with the same value share one use case and one MLflow experiment. The studio's two

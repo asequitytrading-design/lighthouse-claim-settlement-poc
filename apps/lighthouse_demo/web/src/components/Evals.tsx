@@ -1,5 +1,6 @@
 import type React from "react";
 import { useAccess } from "./Access";
+import { Advice } from "./Guidance";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Check, Sparkles, ChevronDown, ChevronRight, ExternalLink, FlaskConical, GitCompare, Loader2, X } from "lucide-react";
 import { api, errorText, fmt } from "../api";
@@ -150,6 +151,8 @@ function RunView({ runId, onBack, onReview }: { runId: string; onBack: () => voi
               <Card key={String(l)} className="p-3"><div className="text-xs text-muted">{l}</div><div className="text-xl font-semibold mt-0.5">{fmt.pct(v as number)}</div><Bar value={v as number} /></Card>
             ))}
           </div>
+          {data.findings?.length > 0 && <div className="mb-4 space-y-2"><div className="text-sm font-medium">What to look at first</div>
+            {data.findings.slice(0, 3).map((f: any) => <Advice key={f.text} level={f.level}>{f.text}</Advice>)}</div>}
           <Tabs value={tab} onChange={setTab} tabs={[{ id: "results", label: `Evaluation results (${run.cases ?? data.per_case.length})` }, { id: "overview", label: "Overview" }, { id: "review", label: "Review" }]} />
           {tab === "results" && <Results runId={runId} perCase={data.per_case} criteria={data.criteria} />}
           {tab === "overview" && (

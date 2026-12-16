@@ -315,6 +315,21 @@ class AppServices:
         saved = sorted(self.datasets_service.list([use_case]), key=lambda d: not d.get("golden"))
         return self.datasets_service.records(saved[0]["name"])[:PLAYGROUND_CASES] if saved else []
 
+    def known_records(self, use_case: str) -> list[dict]:
+        """Records a scorer can be tried on: the use case's saved golden set, else its first dataset, else its seed
+        file. Empty when there is none; the claims assistant's seed cases have no expected outputs."""
+        from ..exceptions import ConfigurationError
+        from ..prompt_eval import load_records
+        from ..rubric import load_spec
+        saved = self._saved_cases(use_case)
+        if saved or self._app_use_case(use_case) is not None:
+            return saved
+        try:
+            spec = load_spec(use_case)
+        except ConfigurationError:               # a use case with several prompts has no file of its own name
+            return []
+        return load_records(spec)[0] if spec.adapter == "chat_prompt" else []
+
     def _claim_cases(self) -> list[dict]:
         """Synthetic claim cases (data/synthetic_claim_cases.jsonl) for the Playground."""
         if self._cases is None:
@@ -463,7 +478,8 @@ class AppServices:
 
     def _app_shapes(self) -> list[dict]:
         return [{"name": u["name"], "use_case": u["name"], "label": u["label"], "input_variables": u["variables"],
-                 "output_fields": u["output_fields"], "seed": False, "decision_field": u["decision_field"]}
+                 "output_fields": u["output_fields"], "seed": False, "decision_field": u["decision_field"],
+                 "field_meanings": u.get("field_meanings") or {}}
                 for u in (self.experiments.in_app() if self.experiments is not None else [])]
 
     def _app_use_case(self, name: str) -> dict | None:
@@ -498,7 +514,11 @@ class AppServices:
 
     def check_template(self, use_case: str, template: str) -> bool:
         """False: no such use case. ValueError when the template needs a variable the use case does not
-        provide; a use case made in the app without declared inputs is not checked."""
+        provide, or still has starter text; a use case made in the app without declared inputs is not checked."""
+        from ..guidance import starter_text_left
+        left = starter_text_left(template)
+        if left:
+            raise ValueError(f"Replace the starter text that is still in the prompt: {', '.join(left)}")
         spec = next((u for u in self.use_cases() if u["name"] == use_case and not u.get("error")), None)
         if spec is not None and spec["adapter"] != "chat_prompt":
             return True
@@ -690,15 +710,31 @@ class AppServices:
         """A ScorerDraft for one use case. Nothing is saved. Calls are charged to the organization and
         recorded under the studio's own use case."""
         from ..agents.use_case_studio.scorer_drafter import DraftRequest, ScorerDrafter, current_text
+        from ..guidance import use_case_context
         prompt = prompt or self.studio_prompt()
         shape = next((s for s in self.use_case_shapes() if s["name"] == use_case), {})
         built_in = [g.name for g in self.eval_configs.base(use_case)[0].hard_gates]
         existing = [r["name"] for r in self.scorer_review.repository.list(org_id, use_case)]
-        wanted = DraftRequest(request, kind, shape.get("label") or use_case.replace("_", " "),
+        wanted = DraftRequest(request, kind, use_case_context(shape.get("label") or use_case.replace("_", " "),
+                                                              shape.get("field_meanings") or {}, self._records_or_none(use_case)),
                               tuple(shape.get("output_fields") or ()), tuple([*built_in, *existing]),
                               current_text(current) if current.strip() else "")
         with self._studio_call(prompt):
             return ScorerDrafter(self._model(self.profile.default_app_model), self.logger).draft(prompt, wanted)
+
+    def _records_or_none(self, use_case: str) -> list[dict]:
+        """``known_records`` where they only help: without them the studio still works."""
+        try:
+            return self.known_records(use_case)
+        except Exception as exc:
+            self.logger.warning("known_records_unavailable", extra={"use_case": use_case, "error_type": type(exc).__name__})
+            return []
+
+    def scorer_suggestion(self, use_case: str, shape: dict) -> dict | None:
+        """The scorer that fits the use case's records, ready to start from; None when nothing speaks for one."""
+        from ..guidance import suggest_scorer
+        found = suggest_scorer(self._records_or_none(use_case), shape.get("output_fields") or [], shape.get("decision_field"))
+        return {"kind": found.kind, "content": found.content, "explanation": found.explanation} if found else None
 
     @contextmanager
     def _studio_call(self, prompt):
@@ -713,6 +749,7 @@ class AppServices:
         of the dataset they go into; ``drafted``: proposals not saved yet. Nothing is saved."""
         from ..agents.use_case_studio.dataset_drafter import DatasetDrafter, SampleReader
         from ..dataset_import import review
+        from ..guidance import use_case_context
         prompt = prompt or self.studio_prompt(STUDIO_DATASET_PROMPT)
         shape = next(s for s in self.use_case_shapes() if s["name"] == use_case)
         variables, fields = shape["input_variables"], shape["output_fields"]
@@ -723,13 +760,14 @@ class AppServices:
             elif gate.type == "field_equals":
                 fixed[gate.options["field"]] = gate.options["value"]
         reader = SampleReader(sample, variables)
-        wanted = reader.request(scenario, count, shape.get("label") or use_case.replace("_", " "), fields, fixed, drafted, wish)
+        described = use_case_context(shape.get("label") or use_case.replace("_", " "), shape.get("field_meanings") or {}, [])
+        wanted = reader.request(scenario, count, described, fields, fixed, drafted, wish)
         with self._studio_call(prompt):
             found = DatasetDrafter(self._model(self.profile.default_app_model), self.logger).draft(prompt, wanted, reader.others(drafted))
         used = {str((r.get("tags") or {}).get("case_id")) for r in [*sample, *drafted]}
         free = (i for i in (f"STUDIO-{n:03d}" for n in itertools.count(1)) if i not in used)
         records = [reader.record(d, scenario, next(free)) for d in found.records]
-        checked = review(records, variables, fields, [*sample, *drafted])
+        checked = review(records, variables, fields, [*sample, *drafted], shape.get("decision_field"))
         for row, draft in zip(checked, found.records):
             row["warnings"] += reader.unseen(draft)
             row["reason"] = draft["reason"]
@@ -989,11 +1027,24 @@ class AppServices:
         return self._queries
 
     def eval_run(self, run_id: str) -> dict:
+        from ..guidance import run_findings
         found = self.evaluations.run(run_id)
         if found:
             run = found["run"]
             run["dataset_version_label"] = self.dataset_version_label(run.get("dataset_name"), run.get("dataset_version"))
+            found["findings"] = run_findings(found["criteria"], self._template_of(run))
         return found
+
+    def _template_of(self, run: dict) -> str | None:
+        """The prompt text a run used; None for a draft, or when the registry does not answer (a finding less)."""
+        if not str(run.get("prompt_version") or "").isdigit():
+            return None
+        try:
+            return next((v.get("template") for v in self.registry_service.versions(run["prompt_name"])
+                         if str(v["version"]) == str(run["prompt_version"])), None)
+        except Exception as exc:
+            self.logger.warning("run_prompt_unavailable", extra={"run_id": run.get("run_id"), "error_type": type(exc).__name__})
+            return None
 
     def _mkt(self) -> str:
         from ..platform.runtime import platform_names

@@ -94,9 +94,10 @@ class ScorerChecker:
     def judge_model(self) -> str:
         return self._profile.default_judge_model
 
-    def run(self, scorer: ScorerFile, *, use_case_id: str, org_id: str) -> list[ExampleResult]:
+    def run(self, scorer: ScorerFile, *, use_case_id: str, org_id: str,
+            kpi: str = "scorer_check_correct") -> list[ExampleResult]:
         results = (self._rubric(scorer) if scorer.kind == "rubric" else self._judge(scorer, use_case_id, org_id))
-        self._logger.info("scorer_checked", extra={"reason": f"{use_case_id}/{scorer.name}", "kpi_name": "scorer_check_correct",
+        self._logger.info("scorer_checked", extra={"reason": f"{use_case_id}/{scorer.name}", "kpi_name": kpi,
                                                    "kpi_value": sum(r.correct for r in results)})
         return results
 

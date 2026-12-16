@@ -24,6 +24,7 @@ from ...exceptions import ConfigurationError
 from ...gateway import ChatModel, capped
 from ...prompt_eval import chat_messages
 from .scorer_drafter import CANNOT, DRAFT, NOTHING, REPAIRS, json_error, read_answer
+from .starters import EXAMPLE_FIELD
 
 MAX_COUNT = 5
 TOKENS_PER_RECORD = 900                          # answer limit: one share more than the records asked for
@@ -202,7 +203,11 @@ def tidy(item: Any, request: RecordRequest) -> Any:
     expected = item.get("expected_fields") or {}
     if isinstance(expected, dict):
         expected = {**expected, **request.fixed}
-    return safe_numbers({"inputs": item["inputs"], "expected_fields": expected, "guidelines": item.get("guidelines") or [],
+    guidelines = item.get("guidelines") or []
+    if EXAMPLE_FIELD not in {*request.output_fields, *request.variables} and isinstance(guidelines, list):
+        # the prompt's own example names this field, and models copy it into use cases that do not have it
+        guidelines = [re.sub(rf"\b{EXAMPLE_FIELD}\b", "output", g) if isinstance(g, str) else g for g in guidelines]
+    return safe_numbers({"inputs": item["inputs"], "expected_fields": expected, "guidelines": guidelines,
                          "reason": str(item.get("reason") or "").strip()})
 
 

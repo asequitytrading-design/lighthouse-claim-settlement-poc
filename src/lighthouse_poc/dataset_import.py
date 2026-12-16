@@ -256,8 +256,10 @@ def with_case_ids(records: list[dict], taken: Iterable[str] = ()) -> list[dict]:
     return out
 
 
-def review(records: list[dict], variables: list[str], output_fields: list[str], existing: Iterable[dict] = ()) -> list[dict]:
+def review(records: list[dict], variables: list[str], output_fields: list[str], existing: Iterable[dict] = (),
+           decision_field: str | None = None) -> list[dict]:
     """[{record, errors, warnings, picked}]. ``existing``: records already in the dataset they go into."""
+    from .guidance import decision_conflict
     existing = list(existing)
     ids = {record_key(r): "a record already in this dataset" for r in existing}
     same = {_inputs(r): "a record already in this dataset" for r in existing}
@@ -289,6 +291,9 @@ def review(records: list[dict], variables: list[str], output_fields: list[str], 
             errors.append("expected_fields must be an object")
         elif output_fields and set(expected or {}) - set(output_fields):
             warnings.append(f"expects fields the output does not have: {', '.join(sorted(set(expected) - set(output_fields)))}")
+        conflict = decision_conflict(record, decision_field) if isinstance(expected, dict) else None
+        if conflict:
+            warnings.append(conflict)
         if not any(expectations.values()):
             warnings.append("no expected answer: scorers that compare with one do not count for it")
         extra = [k for k in inputs if variables and k not in variables]

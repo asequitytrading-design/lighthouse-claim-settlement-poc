@@ -21,6 +21,7 @@ from fastapi import FastAPI, Query, Request
 from pydantic import BaseModel, Field
 
 from ..dataset_import import build_records, check_unique, parse_records, read_sample, review, suggest_roles
+from ..guidance import sample_advice
 from ..platform.saved_datasets import DatasetChanged
 from .auth import _notice
 from .org_scope import claim, scope_of
@@ -134,7 +135,9 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
                 use_case_of(body.dataset)                     # a golden set that is not adopted cannot be added to
                 existing = dataset_of(services, shape["name"], body.dataset, request)
             found, columns, roles = read_upload(body.text, body.records, body.roles, shape)
-            return {"columns": list(columns), "roles": roles, "records": review(found, shape["input_variables"], shape["output_fields"], existing)}
+            decision = shape.get("decision_field")
+            return {"columns": list(columns), "roles": roles, "advice": sample_advice(found, shape["output_fields"], decision),
+                    "records": review(found, shape["input_variables"], shape["output_fields"], existing, decision)}
         return call(build)
 
     @app.post("/api/datasets")
