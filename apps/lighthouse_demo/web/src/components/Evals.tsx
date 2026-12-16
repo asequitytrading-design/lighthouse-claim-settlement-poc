@@ -4,7 +4,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Check, Sparkles, ChevronDown, ChevronRight, ExternalLink, FlaskConical, GitCompare, Loader2, X } from "lucide-react";
 import { api, errorText, fmt } from "../api";
 import Page, { Card } from "./Page";
-import { ErrorNotice, Badge, Bar, btn, Empty, JsonView, KeyValues, MultiSelect, Pagination, Tabs, usePageState, usePagination, verdictTone } from "./ui";
+import { ErrorNotice, Badge, Bar, btn, Empty, JsonView, KeyValues, MultiSelect, Pagination, Tabs, usePageState, usePagination, Verdict, verdictTone } from "./ui";
 import { JobCard, useJobs } from "./EvalJobs";
 import { DatasetView, UseCasesView } from "./UseCases";
 
@@ -23,13 +23,14 @@ export default function Evals({ route, onRoute, onReview }: {
 
 // Use cases and Datasets are their own pages in the left panel (Track A); old #evals/usecases and
 // #evals/datasets links are redirected by App.
-export function UseCasesPage({ onOpenPrompt, onOpenDataset, onOpenRun, onOpenStudio }: {
-  onOpenPrompt: (name?: string) => void; onOpenDataset: (spec: string) => void; onOpenRun: (id: string) => void; onOpenStudio: () => void;
+export function UseCasesPage({ route, onRoute, onOpenPrompt, onOpenDataset, onOpenRun, onOpenStudio }: {
+  route: string[]; onRoute: (parts: string[]) => void; onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onOpenRun: (id: string) => void; onOpenStudio: () => void;
 }) {
   return (
-    <Page title="Use cases" subtitle="What each use case is evaluated on: its inputs and outputs, hard gates, rubric and judges, and the golden set it is held to."
+    <Page title="Use cases" subtitle="What we build, and how each is tested"
+          info={<><span className="block">A use case holds its prompts, test data and scorers. In MLflow it is one experiment.</span><span className="block">Use cases come from this platform's configuration or are created here.</span></>}
           actions={<button onClick={onOpenStudio} className={btn.secondary} title="Use case studio (coming soon)"><Sparkles size={14} /> Draft a use case with AI</button>}>
-      <UseCasesView onOpenPrompt={(n) => onOpenPrompt(n)} onOpenDataset={onOpenDataset} onNewPrompt={() => onOpenPrompt()} onOpenRun={onOpenRun} />
+      <UseCasesView route={route} onRoute={onRoute} onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onOpenRun={onOpenRun} />
     </Page>
   );
 }
@@ -37,7 +38,8 @@ export function UseCasesPage({ onOpenPrompt, onOpenDataset, onOpenRun, onOpenStu
 export function DatasetsPage({ spec, onRoute }: { spec?: string; onRoute: (p: string[]) => void }) {
   const { openDialog } = useJobs();
   return (
-    <Page title="Datasets" subtitle="Golden sets and other evaluation datasets: records with inputs and reviewed expectations, versioned so every run pins the version it used.">
+    <Page title="Datasets" subtitle="The cases evaluations run on"
+          info={<><span className="block">A <b>golden set</b> is a use case's main test set. Each use case has one; adopt its seed file once, then edit it here.</span><span className="block">Every change makes a new version, and every run keeps the version it used.</span></>}>
       <DatasetView selected={spec ? decodeURIComponent(spec) : undefined} onPick={(n) => onRoute(n ? [encodeURIComponent(n)] : [])}
                    onRunEval={async (promptName, dataset) => {
                      const { versions } = await api.promptVersions(promptName);
@@ -75,7 +77,8 @@ function RunsList({ onOpen, onCompare }: { onOpen: (id: string) => void; onCompa
   const toggle = (id: string) => setPicked((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p.slice(-3), id]);
 
   return (
-    <Page title="Evaluations" subtitle="Every lighthouse eval run: hard gates, weighted rubric and LLM judges combined into one review score (Unity Catalog summary, MLflow evidence). A verdict is evidence for a human reviewer, never an approval.">
+    <Page title="Evaluations" subtitle="Test results of prompt versions"
+          info={<><span className="block"><b>Ready</b>: every gate passed and the score is high enough. A person still decides.</span><span className="block"><b>Blocked</b>: at least one gate failed. <b>Needs work</b>: the score is too low.</span></>}>
       <ErrorNotice error={error} className="mb-4" />
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <MultiSelect label="Prompt" options={facets.prompt} value={filters.prompt} onChange={(v) => setFilters({ ...filters, prompt: v })} />
@@ -92,29 +95,29 @@ function RunsList({ onOpen, onCompare }: { onOpen: (id: string) => void; onCompa
       </div>
       {recentJobs.length > 0 && (
         <div className="mb-3 space-y-2">
-          <div className="text-xs text-muted">Evaluations started from the app (this session)</div>
+          <div className="text-xs text-muted">Started just now</div>
           {recentJobs.map((j) => <JobCard key={j.job_id} job={j} />)}
         </div>
       )}
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["", "Finished", "Prompt", "Version", "Model", "Judge", "Dataset", "Cases", "Combined", "Verdict", "Review", ""].map((h, i) => <th key={i} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["", "Finished", "Prompt", "Version", "Model", "Cases", "Score", "Verdict", "Decision", ""].map((h, i) => <th key={i} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
           <tbody>
-            {runs == null && <tr><td className="px-4 py-3 text-muted" colSpan={12}><Loader2 size={14} className="inline animate-spin mr-2" />Loading…</td></tr>}
+            {runs == null && <tr><td className="px-4 py-3 text-muted" colSpan={10}><Loader2 size={14} className="inline animate-spin mr-2" />Loading…</td></tr>}
             {shown.map((r) => (
               <tr key={r.run_id} onClick={() => onOpen(r.run_id)} className="border-t border-line cursor-pointer hover:bg-sunken">
                 <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={picked.includes(r.run_id)} onChange={() => toggle(r.run_id)} /></td>
                 <td className="px-3 py-2 text-muted whitespace-nowrap">{fmt.when(r.finished_at)}</td>
                 <td className="px-3 py-2">{short(r.prompt_name)}</td><td className="px-3 py-2">{ver(r.prompt_version)}</td>
-                <td className="px-3 py-2">{r.model_key}</td><td className="px-3 py-2 text-muted">{r.judge_model_key ?? "–"}</td>
-                <td className="px-3 py-2 text-muted text-xs">{String(r.dataset_name ?? "").split(/[./:]/).pop() || "–"}<div>{r.dataset_version ?? ""}</div></td><td className="px-3 py-2">{r.cases}</td>
+                <td className="px-3 py-2 max-w-[14rem] truncate" title={`${r.model_key} · judge ${r.judge_model_key ?? "–"}`}>{r.model_key}</td>
+                <td title={`${r.dataset_name ?? "–"} ${r.dataset_version ?? ""}`} className="px-3 py-2">{r.cases}</td>
                 <td className="px-3 py-2 w-28"><div>{fmt.pct(r.combined_score)}</div><Bar value={r.combined_score} tone={verdictTone(r.verdict)} /></td>
-                <td className="px-3 py-2"><Badge tone={verdictTone(r.verdict)}>{r.verdict}</Badge></td>
+                <td className="px-3 py-2"><Verdict value={r.verdict} /></td>
                 <td className="px-3 py-2">{r.review ? <Badge tone={r.review.decision === "approved" ? "ok" : "bad"} title={`${r.review.reviewer} · ${r.review.decided_at}`}>{r.review.decision}</Badge> : <span className="text-xs text-muted">–</span>}</td>
                 <td className="px-3 py-2">{r.mlflow_url && <a href={r.mlflow_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-accent inline-flex items-center gap-1 text-xs">MLflow <ExternalLink size={12} /></a>}</td>
               </tr>
             ))}
-            {runs && shown.length === 0 && <tr><td colSpan={12}><Empty>No runs match the filters.</Empty></td></tr>}
+            {runs && shown.length === 0 && <tr><td colSpan={10}><Empty>No runs match the filters.</Empty></td></tr>}
           </tbody>
         </table>
         <Pagination total={total} page={paging.page} size={paging.size} onPage={paging.setPage} onSize={paging.setSize} />
@@ -297,7 +300,7 @@ function Compare({ ids, onBack, onOpen }: { ids: string[]; onBack: () => void; o
   const cases = usePagination(caseIds, [ids.join(",")]);
 
   return (
-    <Page title="Compare runs" subtitle="Same golden set, different prompt versions or models: summary metrics, per-criterion pass rates and per-case combined scores side by side."
+    <Page title="Compare runs" subtitle="The same cases, side by side"
           actions={<button onClick={onBack} className={btn.back}><ArrowLeft size={15} /> All runs</button>}>
       <ErrorNotice error={error} className="mb-4" />
       {!runs && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading runs…</div>}

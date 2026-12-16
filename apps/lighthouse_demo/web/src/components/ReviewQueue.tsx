@@ -6,7 +6,7 @@ import { ReactNode, useEffect, useState } from "react";
 import { ClipboardCheck, ExternalLink, FlaskConical, RefreshCw } from "lucide-react";
 import { api, fmt, forMe, QueueEntry, ReviewQueue as Queue } from "../api";
 import Page, { Card } from "./Page";
-import { Badge, btn, Empty, ErrorNotice, usePagination, verdictTone } from "./ui";
+import { Badge, btn, Empty, ErrorNotice, Stat, usePagination, Verdict } from "./ui";
 import { useJobs } from "./EvalJobs";
 
 type Open = (name: string, version: string, runId?: string) => void;
@@ -26,20 +26,21 @@ export default function ReviewQueue({ onOpen }: { onOpen: Open }) {
     api.reviewQueue().then((q) => { if (live) setQueue(q); }).catch((e) => { if (live) { setQueue(null); setError(e); } });
     return () => { live = false; };
   }, [tick]);
+  const mine = queue ? forMe(queue.pending).length + forMe(queue.approved).length : 0;
   const refresh = <button onClick={() => setTick((t) => t + 1)} className={btn.secondary} title="Reload the queue"><RefreshCw size={14} /> Refresh</button>;
 
   return (
     <Page title="Review & Publish" actions={refresh}
-          subtitle="Prompt versions waiting for a human decision, across every prompt, with the evaluation run each would be decided on. A verdict is evidence for the reviewer, never an approval; publishing is a separate step.">
+          subtitle="Prompt versions waiting for a person's decision"
+          info={<><span className="block">A version needs a <b>Ready</b> evaluation before it can be approved. The evaluation is evidence; the decision is yours.</span><span className="block">Approved versions are not used until they are published.</span></>}>
       <ErrorNotice error={error} onRetry={() => setTick((t) => t + 1)} />
       {queue == null && error == null && <Card className="p-4 text-sm text-muted">Loading the review queue…</Card>}
       {queue && (
         <div className="space-y-4">
-          <div className="flex flex-wrap gap-2 text-sm">
-            <Badge tone={queue.pending.length ? "warn" : "muted"}>{queue.pending.length} waiting for review</Badge>
-            <Badge tone={queue.approved.length ? "accent" : "muted"}>{queue.approved.length} approved, not published</Badge>
-            {decides && <Badge tone={forMe(queue.pending).length + forMe(queue.approved).length ? "accent" : "muted"}>
-              {forMe(queue.pending).length + forMe(queue.approved).length} for you to decide</Badge>}
+          <div className={`grid gap-3 ${decides ? "grid-cols-3" : "grid-cols-2"}`}>
+            {decides && <Stat label="For you to decide" value={mine} tone={mine ? "accent" : undefined} />}
+            <Stat label="Waiting for review" value={queue.pending.length} tone={queue.pending.length ? "warn" : undefined} />
+            <Stat label="Approved, not published" value={queue.approved.length} />
           </div>
           {queue.unavailable.length > 0 && (
             <Card className="p-3 text-sm border-warn/40 bg-warn/5">
@@ -68,21 +69,20 @@ function Evidence({ e }: { e: QueueEntry }) {
   return (
     <div className="space-y-0.5">
       <div className="flex items-center gap-1.5">
-        <Badge tone={verdictTone(r.verdict)}>{r.verdict ?? "no verdict"}</Badge>
-        <span className="text-xs">{r.combined_score == null ? "–" : Number(r.combined_score).toFixed(2)}</span>
+        <Verdict value={r.verdict} />
+        <span className="text-xs">{fmt.pct(r.combined_score)}</span>
         {(e.runs ?? 0) > 1 && <span className="text-[11px] text-muted">latest of {e.runs} runs</span>}
       </div>
-      <div className="text-[11px] text-muted whitespace-nowrap">{r.model_key ?? "–"} · {r.dataset_name ?? "–"}{r.dataset_version ? ` ${r.dataset_version}` : ""} · {fmt.when(r.finished_at)}</div>
+      <div className="text-[11px] text-muted whitespace-nowrap">{r.model_key ?? "–"} · {fmt.when(r.finished_at)}</div>
     </div>
   );
 }
 
-function Section({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Card className="overflow-hidden">
       <div className="px-4 pt-3 pb-2">
         <div className="font-medium">{title}</div>
-        <div className="text-xs text-muted">{hint}</div>
       </div>
       {children}
     </Card>
@@ -98,7 +98,7 @@ function Pending({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) {
     openDialog({ promptName: e.name, version: e.version, versions: versions.map((v) => v.version) });
   };
   return (
-    <Section title="Waiting for review" hint="Oldest first. Review opens the version's review page on its latest evaluation run.">
+    <Section title="Waiting for review">
       {entries.length === 0 ? <Empty>Nothing is waiting for review.</Empty> : (
         <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
           <thead className="text-xs text-muted"><tr><th className={th}>Prompt</th><th className={th}>Version</th><th className={th}>Registered</th>
@@ -130,7 +130,7 @@ function Pending({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) {
 function Approved({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) {
   const { visible, control } = usePagination(entries);
   return (
-    <Section title="Approved, not published" hint="Approved on evidence but not serving yet: the copilot, the Playground and evaluations against @champion still use the published version.">
+    <Section title="Approved, not published">
       {entries.length === 0 ? <Empty>No approved version is waiting to be published.</Empty> : (
         <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
           <thead className="text-xs text-muted"><tr><th className={th}>Prompt</th><th className={th}>Version</th><th className={th}>Approved by</th>
@@ -164,7 +164,7 @@ const DECISION_TONE: Record<string, string> = { published: "ok", approved: "acce
 function Decided({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) {
   const { visible, control } = usePagination(entries);
   return (
-    <Section title="Recent decisions" hint="The latest approvals, rejections and publications, newest first: the audit trail of who decided what, on which evidence.">
+    <Section title="Recent decisions">
       {entries.length === 0 ? <Empty>No decisions recorded yet.</Empty> : (
         <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
           <thead className="text-xs text-muted"><tr><th className={th}>Prompt</th><th className={th}>Version</th><th className={th}>Status</th>

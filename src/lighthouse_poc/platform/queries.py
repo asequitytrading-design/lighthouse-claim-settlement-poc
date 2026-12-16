@@ -248,6 +248,13 @@ class PlatformQueries:
     def scorers_of_use_case(self, use_case_id: str) -> str:
         return f"SELECT scorer_id FROM {self.mkt}.scorer WHERE use_case_id = {self.dialect.literal(use_case_id)}"
 
+    def approved_scorers_of_use_case(self, use_case_id: str) -> str:
+        """The newest approved version of each scorer."""
+        return (f"SELECT s.org_id, s.name, s.kind, MAX(v.version) AS version FROM {self.mkt}.scorer s "
+                f"JOIN {self.mkt}.scorer_version v ON v.scorer_id = s.scorer_id "
+                f"WHERE s.use_case_id = {self.dialect.literal(use_case_id)} AND v.status = 'approved' "
+                f"GROUP BY s.org_id, s.name, s.kind ORDER BY s.name")
+
     def update_scorer_version(self, scorer_id: str, version: int, status: str, changes: Mapping[str, Any]) -> str:
         lit = self.dialect.literal
         sets = ", ".join(f"{column} = {lit(value)}" for column, value in changes.items())
@@ -281,6 +288,27 @@ class PlatformQueries:
                 f"ORDER BY finished_at DESC, run_id {self.dialect.page(MAX_PAGE)}")
 
     # ------------------------------------------------------------ datasets (change log)
+    def dataset_saves(self, column: str, values: list[str]) -> str:
+        """Started versions with how many of their records are there (``saved``), newest first per dataset."""
+        if column not in ("dataset_name", "use_case_id"):
+            raise ValueError(column)
+        wanted = ", ".join(self.dialect.literal(v) for v in values)
+        return (f"SELECT c.dataset_name, c.use_case_id, c.dataset_version, c.content_digest, c.change_note, c.records_added, "
+                f"c.records_updated, c.records_removed, c.record_count, c.changed_by, c.changed_at, s.saved "
+                f"FROM {self.mkt}.eval_dataset_change c LEFT JOIN (SELECT dataset_name, dataset_version, COUNT(*) AS saved "
+                f"FROM {self.mkt}.eval_dataset_snapshot GROUP BY dataset_name, dataset_version) s "
+                f"ON s.dataset_name = c.dataset_name AND s.dataset_version = c.dataset_version "
+                f"WHERE c.{column} IN ({wanted}) ORDER BY c.dataset_name, c.dataset_version DESC")
+
+    def datasets_of_use_case(self, use_case_id: str) -> str:
+        return f"SELECT dataset_name FROM {self.mkt}.eval_dataset_change WHERE use_case_id = {self.dialect.literal(use_case_id)}"
+
+    def prompts_of_use_case(self, use_case_id: str) -> str:
+        """The use case's own prompt (same short name), when an organization owns it."""
+        return (f"SELECT resource_name FROM {self.mkt}.org_resource WHERE resource_type = 'prompt' "
+                f"AND (resource_name = {self.dialect.string(use_case_id)} "
+                f"OR resource_name LIKE {self.dialect.string('%.' + use_case_id)})")
+
     def dataset_version_for_digest(self, dataset: str, digest: str) -> str:
         return (f"SELECT dataset_version FROM {self.mkt}.eval_dataset_change "
                 f"WHERE dataset_name = {self.dialect.string(dataset)} AND content_digest = {self.dialect.string(digest)} "

@@ -26,7 +26,19 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | B10 | Access check for the three requests | SDE3 | open | – | 2026-12-01 | After C1 |
 | X-1 | Workflow, use cases and visuals, local data | Lead | claimed | – | 2026-12-01 | Local only; Databricks on hold |
 | X-2 | Team workflow rules (CLAUDE.md), this board, client zip clean-up rules | Lead | in review #24 | `docs/ledger-track-a-release` | 2026-12-01 | |
-| X-3 | Linters: ruff (Python) and ESLint/Prettier (TypeScript), config + CI check; one formatting pull request of its own | – (to be picked up) | open | – | 2026-12-01 | Reformats many files: merge when few branches are open; rebase others after |
+| X-3 | Linters: ruff (Python) and ESLint (TypeScript), config + CI check | Lead | done #83 | `feat/x3-linters` | 2026-12-15 | Formatting is X-17 |
+| X-17 | One formatting pull request (`ruff format`, Prettier) and its CI check | – (to be picked up) | open | – | 2026-12-15 | Reformats about 220 Python files: agree a moment when nobody has open work; leave applied Alembic revisions out |
+| X-18 | Bug: an agent description added to an evaluation spec blocks the approval of earlier runs (`spec_unchanged`) | Lead | done #85 | `fix/x18-spec-fingerprint` | 2026-12-15 | Caused by US11 and #73; no scoring rule changed |
+| X-19 | Bug: the client zip is refused by its own scan (made-up e-mail addresses and a path in the UI and tests); test it in CI | Lead | done #87 | `fix/x19-client-zip` | 2026-12-15 | Scan rules stay as strict |
+| X-20 | A use case's prompt, golden set, judges and checks all visible inside its MLflow experiment; one command fills in existing use cases | Lead | done #89 | `feat/x20-experiment-view` | 2026-12-15 | Display only: prompt text, approvals and scoring do not change; no migration; coupling map 1.13.0 |
+| X-21 | Studio prompts v2: for any life or medical insurance use case, not claims only; golden sets with use cases beyond claims | Lead | done #91 | `feat/x21-studio-prompts-v2` | 2026-12-16 | Platform wording is use-case neutral from now on; claims content only as an example |
+| X-22 | Model names without the `claims-` prefix (`small`, `medium`, `judge`, …): code, config, Kong, MLflow AI Gateway, stored data | Lead | done #92 | `feat/x22-model-names` | 2026-12-16 | Alembic 0017 (data only); Kong configuration and MLflow endpoints change too |
+| X-23 | Bug: approving a run from before X-22 stores the old model name with the decision | Lead | done #94 | `fix/x23-decision-model-name` | 2026-12-16 | Follow-up to X-22; no migration |
+| X-24 | Simpler pages: score cards first, one short line per page with the rest behind an info button, no repeated names, no cut-off tables | Lead | done #96 | `feat/x24-simpler-pages` | 2026-12-16 | UI only; no API change; demo scripts follow the wording |
+| X-25 | A use case can have several prompts: the studio's two prompts become one use case with one MLflow experiment | Lead | done #97 | `feat/x25-prompts-per-use-case` | 2026-12-16 | MLflow links many prompts to one experiment; ADR-033 and coupling map 1.15.0, Alembic 0018 |
+| X-26 | Guidance while building: field meanings, contradictions between sample and settings, a scorer tried on the real records, leftover starter text, failures in plain words; bug: studio records name `reply_draft` in every use case | Lead | claimed | `feat/x26-guidance-checks` | 2026-12-16 | From the first use case built in the app; Alembic 0019 only if field meanings need a column |
+| X-27 | Scorers page with real data in place of the static Prompt & Model Scorer page; create and change open the studio | Lead | claimed | `feat/x27-scorers-page` | 2026-12-16 | After X-26 |
+| X-28 | Create use case is a page with steps (describe, fields, sample, scorers, prompt, first test) in place of the dialog and the static studio page | Lead | claimed | `feat/x28-create-use-case-page` | 2026-12-16 | After X-26; reuses its checks |
 | X-4 | Models page: *Upgrade readiness* tab (model retirement / upgrade use case from the 11-24 mock), planned preview with sample data | Lead | done #27 | – | 2026-12-01 | UI only, no backend; banner "Planned · coming soon"; sample data |
 | X-5 | Agent Registry: data model (registry tables, Claims Copilot as the default entry), Agents page as the way into agents, chat per agent with its conversations in a sub-panel, Claims Copilot off the left panel, architecture ER update | Lead | done #29 | – | 2026-12-01 | ADR-026 and revision 0009 used; local Postgres at 0009; Databricks not migrated |
 | X-6 | Use cases and Datasets pages fail on local profiles (datasets need a Unity Catalog prompt name): list use cases without datasets, catalogued notice instead of raw text | Lead | done #31 | – | 2026-12-01 | Stopgap; real fix is B6 (own DatasetStore, SDE3) |
@@ -39,6 +51,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-13 | Fixed top header: Lighthouse logo and caption top left, signed-in person (account menu) top right, off the left panel; Access & roles: roles as tables (roles, and what each role can do) | Lead | done #59 | – | 2026-12-14 | Asked by the Lead after the AC13 local check; UI only (roles API also returns each role's permissions) |
 | X-14 | Left panel: Admin shown only to people with an admin permission; Admin opens as an overlay menu (no expand/collapse); Doctor and Environments hidden from the panel; Developer guide moved to Operate below Observability | Lead | done #61 | – | 2026-12-14 | Asked by the Lead after X-13; UI only |
 | X-15 | One-command local setup after a pull (`scripts/setup_local.py`: `.env` with generated local secrets, compose stack up, Kong seeded, `lighthouse` database created, platform migrations to head, model catalog synced, sign-in organizations and group mappings written, UI rebuilt, then a readiness check); demo-pg creates the `lighthouse` database on first start; Postgres "table does not exist" shown as "Part of the platform is not set up yet" (was "Conversation storage is not available"); app logs a schema-behind-head warning at start; onboarding doc to revision 0011 | Lead | done #64 | – | 2026-12-15 | Asked by the Lead: developers who pulled `dev` could not sign in (their schema was behind head, 0009). No revision, ADR or coupling-map number needed |
+| X-16 | *Create prompt* for use cases made in the app: offered in the dialog and from the use case, variables checked against the use case's inputs, use case must belong to the active organization | Lead | done #75 | `feat/x16-prompt-for-app-use-cases` | 2026-12-15 | Asked by the Lead; follow-up to US6, before US7 |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -60,18 +73,18 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | US3 | `ScorerStore` port (local folder, S3, Unity Catalog volume); `scorer`, `scorer_version` tables | Lead | done #69 | `feat/us3-scorer-store` | 2026-12-15 | Revision 0013, coupling map 1.10.0; after US1 |
 | US4 | Scorer format v1 + compiler, built-in gate library, MLflow registration, scorer review, Scorers tab | Lead | done #70 | `feat/us4-scorer-format` | 2026-12-15 | Revision 0014; after US2, US3 |
 | US5 | Evaluation configurations: pinned dataset and scorer versions, prompts, models; `lighthouse eval --config`; UI | Lead | done #71 | `feat/us5-eval-configurations` | 2026-12-15 | Revision 0015; after US4 |
-| US6 | Dataset upload (JSONL, CSV), review and pick, v1 then next versions | Lead | open | – | 2026-12-15 | After US2 |
-| US7 | Studio agent core: prompts, tracked calls, schema check and repair, starter rubric and judge, guided scorer drafting, own golden set | Lead | open | – | 2026-12-15 | `claims-medium` locally; after US4 |
-| US8 | Studio golden-data drafting from an uploaded sample, edge cases, review and pick | Lead | open | – | 2026-12-15 | After US6, US7 |
-| US9 | Studio UI: chat with live draft preview; accept, edit, reject; demo scripts | Lead | open | – | 2026-12-15 | After US7, US8 |
-| US10 | Finalisation run with Databricks models (Lead's personal Free Edition account), compared with local drafts | Lead | open | – | 2026-12-15 | Lead's OK for each run; after US1-US9 |
-| US11 | Register the studio in the Agent Registry as a demo agent | Lead | blocked: waits for the Agent Registry work in progress | – | 2026-12-15 | After US9 |
+| US6 | Dataset upload (JSONL, CSV), review and pick, v1 then next versions | Lead | done #72 | `feat/us6-golden-datasets` | 2026-12-15 | No revision; coupling map 1.12.0; after US2 |
+| US7 | Studio agent core: prompts, tracked calls, schema check and repair, starter rubric and judge, guided scorer drafting, own golden set | Lead | done #76 | `feat/us7-studio-agent-core` | 2026-12-15 | `claims-medium` locally; after US4 |
+| US8 | Studio golden-data drafting from an uploaded sample, edge cases, review and pick | Lead | done #78 | `feat/us8-studio-golden-drafting` | 2026-12-15 | After US6, US7 |
+| US9 | Studio UI: chat with live draft preview; accept, edit, reject; demo scripts | Lead | done #79 | `feat/us9-studio-page` | 2026-12-15 | After US7, US8 |
+| US10 | Finalisation run with Databricks models (Lead's personal Free Edition account), compared with local drafts | Lead | done #80 | `docs/us10-databricks-drafts` | 2026-12-15 | Scorer set only: no gain, stay with the local model; record drafting not measured on Databricks |
+| US11 | Register the studio in the Agent Registry as a demo agent | Lead | done #82 | `feat/us11-studio-agents` | 2026-12-15 | Agent Registry work merged (#73); no revision, no ADR number |
 | US12 | Next phase: Python scorers written by the studio from the user's description, approved, run only in evaluation jobs | – | open | – | 2026-12-15 | Not this cycle |
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
 ## Resume here (last updated 2026-12-15)
 
-**Use case studio (US0-US12, `docs/spec-use-case-studio.md`):** planned 2026-12-15; US1 (MLflow spike), US2 (use case = experiment) US3 (scorer files and versions), US4 (scorer format, check, review, Scorers tab) and US5 (evaluation configurations) done; next US6, local only. Local `lighthouse` database at 0015.
+**Use case studio (US0-US12, `docs/spec-use-case-studio.md`):** planned 2026-12-15; US1 (MLflow spike), US2 (use case = experiment) US3 (scorer files and versions), US4 (scorer format, check, review, Scorers tab) US5 (evaluation configurations), US6 (dataset upload, review and versions), X-16 (prompts for use cases made in the app) US7 (studio drafts scorers) and US8 (studio drafts golden records), US9 (the studio page) done; US10 (Databricks models) showed no gain, so drafting stays local. US11 (studio in the Agent Registry) done; X-3 (linters) done. Open: X-17 (formatting), to be agreed with the team. The studio drafts only after a person approved `studio_scorer_draft` v1 and `studio_dataset_draft` v1 in the Prompt Registry. Approval is per environment: each local registry needs its own. Local `lighthouse` database at 0016.
 
 **Access control (R4 → AC0-AC13):** AC1-AC11 and AC13 (developers approve, self-approval per organization) on `dev` and on `main` (#62, `a409b83`, 2026-12-15), local only; Next: AC12, one
 test of the whole package as a Databricks App, only with the Lead's OK. Start locally with
@@ -274,6 +287,147 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-16 (Lead: X-25 several prompts in one use case)
+
+- `use_case:` in an evaluation spec: specs with the same value share one use case and one MLflow experiment. The studio's two
+  prompts are `use_case_studio`. Fingerprints and approvals are unchanged.
+- After the pull run `python3 scripts/setup_local.py`: it applies revision 0018 and syncs the experiments (the newest of the two
+  earlier studio experiments is renamed and keeps its runs; the other stays readable).
+- Local stack only, not run on Databricks. Open: several prompts in a use case created in the app.
+
+### 2026-12-16 (Lead: X-24 simpler pages)
+
+- Home shows its score cards first for every role (this replaces the order chosen in AC13); Review & Publish and
+  Observability also start with their cards.
+- One short line per page, the rest behind an info button (`InfoButton`, `info` of `Page`); footnotes about files and
+  commands removed, names no longer repeated, fewer columns, so that no table is cut off at 1440 px.
+- Shared `Stat` and `Verdict` in `ui.tsx` replace three separate score cards. No API change.
+
+### 2026-12-16 (Lead: X-23 model name of a decision)
+
+- The decision on a run from before the rename is stored with the current model name. A decision stored with the old one
+  between revision 0017 and this fix keeps it; correct it by hand (`release_decision.model_key`).
+- The Lead approved and published studio scorer prompt version 5 and dataset prompt version 3 (local registry).
+
+### 2026-12-16 (Lead: X-22 model names)
+
+- The logical model names are `small`, `medium`, `judge`, `judge-alt`, `alt-qwen-next` and `alt-llama`: the platform serves any
+  use case, so they no longer say `claims-`. Same in Kong (`/ai/small`), the MLflow AI Gateway (`kong-small`), the Databricks
+  variables' descriptions, the docs and the seed pack (renamed by script; nothing else in it changed).
+- Revision 0017 renames them in existing rows, so prices, costs and quality history stay connected. MLflow runs keep the name
+  they were logged with.
+- **After pulling:** `python3 scripts/setup_local.py` (migration, Kong routes), then `python scripts/seed_ui_demo.py` if you use
+  the MLflow AI Gateway, then restart the app. Restart your own scripts with the new names; the old ones still work.
+- Evaluation runs of the three claims use cases that still wait for approval have to be run again: their files mention a model
+  name in a comment, and any change there counts. Published prompts are not affected.
+- Follow-up to X-20: an unchanged judge got a new version in about every second run. Fixed.
+
+### 2026-12-16 (Lead: X-21 studio prompts v2)
+
+- The studio's two prompts, their golden sets and the starter text of a new prompt serve any life or medical insurance use
+  case, not claims only. The rule is in CLAUDE.md (*Platform first*).
+- `scripts/setup_local.py` registers version 2 where the newest version is our version 1; your own versions stay. Version 1
+  stays in use until a person approves version 2.
+- The studio corrects a wrong closing bracket in a model's answer, and its retry message quotes the text a pattern misses.
+- Local evaluation (`medium`): dataset prompt 14 of 14, approved by the Lead; scorer prompt 16 of 16, approved by the Lead. Not run on Databricks.
+
+### 2026-12-15 (Lead: X-20 use cases visible in MLflow)
+
+- Open a use case's experiment in MLflow: **Prompts**, **Datasets** and **Judges** now hold what belongs to it, and the
+  description at the top lists every check. Prompts were linked to MLflow's default experiment before.
+- Kept up to date by registering a prompt, an evaluation, approving or retiring a scorer, and creating or changing a use
+  case. `lighthouse platform experiments sync` fills in existing ones; `scripts/setup_local.py` runs it.
+- Rule-based checks are only in the description: registered in MLflow, one of them stops it from listing any judge.
+- Databricks: judges are registered with their endpoint name (they were skipped with the shipped profiles), the Prompts
+  tab gets its schema, and a shared experiment lists all its use cases. From the documentation and MLflow's code;
+  **not run on a workspace yet**, it belongs in AC12.
+
+### 2026-12-15 (Lead: X-19 client zip)
+
+- The client zip builds again: five made-up examples in the access page and tests now use `example.com`. The scan rules
+  did not change.
+- A test runs the scan on the repository, so CI refuses a new example the zip would refuse. Use `example.com`.
+- The zip now ships `app.yaml` (placeholders only): the Databricks Apps **Deploy** button reads it. The tests pass inside
+  the zip; three checks that read repository-only files are skipped there.
+- No client release was made. The next one still needs a current seed pack (`platform seed export`).
+
+### 2026-12-15 (Lead: X-18 approval check and agent entries)
+
+- The approval check `spec_unchanged` no longer counts the `agent:` entry of an evaluation spec. Earlier runs of
+  `claim_intake_triage` and the two studio prompts can be approved again without a new evaluation.
+- Any other change in the file still blocks the approval. A run made while the entry was counted needs a new evaluation.
+
+### 2026-12-15 (Lead: X-3 linters)
+
+- CI check `test` now also runs `ruff check .`, ESLint and the UI build, so it blocks a merge. After a pull:
+  `python -m pip install -e '.[dev,platform,app]'` and `npm ci` in `apps/lighthouse_demo/web`.
+- Found and fixed: `api/identity.py` could not be read by Python 3.10 and 3.11, which the project supports.
+- Rules catch mistakes, not layout. React's 40 dependency warnings are shown but do not fail. Formatting is now X-17.
+
+### 2026-12-15 (Lead: US11 studio in the Agent Registry)
+
+- Two entries, because an agent runs one prompt: **Scorer Studio** and **Golden Record Studio**. They open on the Use
+  cases page. No revision; after a pull, `python3 scripts/setup_local.py` registers them.
+- New: `lighthouse platform agents sync --new-only`, which leaves registered agents as they are.
+- On a workspace already at 0016, run that command once. Not run on Databricks.
+
+### 2026-12-15 (Lead: US10 studio drafts with a Databricks model)
+
+- `databricks-qwen35-122b-a10b` gave 3 of 12 usable scorer drafts with the studio's answer cap and 7 of 12 with four times
+  the cap; the local model gives 12 of 12. Its thinking uses up the answer length and cannot be switched off.
+- Golden-record drafting was not run there. Only model endpoints were called; nothing else was started on Databricks.
+- Details and limits: `docs/spec-use-case-studio.md`, *US10 findings*. No code changed.
+
+### 2026-12-15 (Lead: US9 studio page)
+
+- Scorers: **Draft with the studio** (chat beside an editable draft) and **Change with the studio**. Datasets: the studio
+  proposes records in the sample review and for a saved dataset. Nothing is saved or picked by the studio.
+- `POST /api/scorers/validate` also returns the file as fields, so the page can edit it part by part.
+- Checked in Chrome with access enforced and `claims-medium`: scorers with the published prompt; records with version 1 on
+  a separate test server, because `studio_dataset_draft` still waits for a person's approval. Not run on Databricks.
+
+### 2026-12-15 (Lead: US8 studio golden-data drafting)
+
+- The studio proposes golden records and edge cases (six scenarios) from a sample or a saved dataset. They come back
+  like a reviewed upload; the developer picks and saves them. API only; the page is US9.
+- New: prompt `studio_dataset_draft`, its evaluation spec and 12 golden requests. Both studio drafters now limit the
+  length of a model answer. ID numbers that start with 000 count as invented in the upload review.
+- After a pull, `python3 scripts/setup_local.py` registers the prompt. A person evaluates and approves it before the
+  studio drafts records.
+- Local result with `claims-medium` and the local judge: 12 requests, gates 100 %, combined 96.7 %, one judge error, READY FOR
+  HUMAN REVIEW. Drafted and saved one golden set live. Not run on Databricks.
+
+### 2026-12-15 (Lead: US7 studio agent core)
+
+- The studio drafts a rubric criterion or an LLM judge from the developer's words, checks it, repairs it at most
+  twice, or says why it cannot. It saves nothing. API only; the page is US9.
+- New: prompt `studio_scorer_draft`, its evaluation spec and 12 golden requests, permission `studio.use`
+  (developers, org admins), usage activity `studio`.
+- After a pull, `python3 scripts/setup_local.py` registers the prompt. It must be evaluated and approved by a person
+  before the studio drafts.
+- Local result with `claims-medium` and the local judge: 12 requests, gates 100 %, combined 94.4 %, READY FOR HUMAN REVIEW.
+  Saved and checked one draft live. Not run on Databricks.
+
+### 2026-12-15 (Lead: X-16 prompts for use cases made in the app)
+
+- *Create prompt* offers every use case of the organization, also from the use case itself; the Playground and
+  *New version* know its inputs, gates and saved cases; *Run evaluation* leads to its configurations.
+- With access enforced: a prompt can only be created for a use case of the active organization, and a prompt
+  of another organization can no longer be run, checked or read by name in the Playground and evaluation options.
+- Checked on the local stack in the browser from a new use case to a run accepted as approval evidence
+  (2 cases, `claims-small`). Not run on Databricks.
+
+### 2026-12-15 (Lead: US6 dataset upload, review and versions)
+
+- Upload a CSV or JSONL sample, say what each column is, pick the records, save v1; later changes are new
+  versions. Local profiles now keep datasets in our own tables (`platform.dataset_store: platform`), so a use
+  case made in the app can be evaluated locally. No migration.
+- Two people changing one version: the second is refused and asked to reload.
+- Use cases with datasets stay in their organization.
+- Checked on the local stack in the browser: use case, scorer, CSV upload, v1, v2, compare, a configuration run
+  (3 cases, `claims-small` through Kong); golden set adopted and used by `lighthouse eval`. Not run on Databricks.
+- Follow-up to plan: *Create prompt* for use cases made in the app.
 
 ### 2026-12-15 (Lead: US5 evaluation configurations)
 

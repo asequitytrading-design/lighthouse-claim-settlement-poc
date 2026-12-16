@@ -58,7 +58,7 @@ def test_workspace_file_round_trips_through_the_loader(tmp_path):
     target.write_text(lh_env.render_workspace_yaml(local))
     config = load_workspace_config(target)
     assert config.host == local["workspace"]["host"]
-    assert config.model_routes["claims-medium"] == local["models"]["medium"]
+    assert config.model_routes["medium"] == local["models"]["medium"]
 
 
 def test_bundle_variables_cover_the_variables_the_bundle_reads():
@@ -138,7 +138,8 @@ def test_the_workspace_identifiers_are_placeholders_in_every_committed_file(monk
     dev = lh_env.committed_form("dev")
     for key in lh_env.LOCAL_ONLY:
         assert lh_env.is_placeholder(str(lh_env.get(dev, key))), f"{key} must be a <placeholder> in dev.yaml"
-    assert "config/environments/*.local.yaml" in (ROOT / ".gitignore").read_text()
+    if not (ROOT / "RELEASE_NOTES.md").exists():          # the client package has no .gitignore
+        assert "config/environments/*.local.yaml" in (ROOT / ".gitignore").read_text()
 
 
 def test_the_local_file_is_merged_over_the_environment(no_local_files):

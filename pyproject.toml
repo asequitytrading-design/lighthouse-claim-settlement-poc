@@ -9,7 +9,7 @@ dependencies = ["mlflow[databricks]>=3.18,<4", "openai>=1.0", "databricks-sdk>=0
 lighthouse = "lighthouse_poc.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "ruff==0.17.7"]
 # AI Marketplace data platform on Unity Catalog (ADR-012/013): schema migrations, Vector Search.
 platform = ["alembic>=1.13,<2", "databricks-sqlalchemy>=2.0.8,<3", "databricks-vectorsearch>=0.57"]
 # Demo app: API layer and server (docs/demo-thin-ui.md); psycopg for Postgres/Lakebase sessions.
@@ -26,3 +26,23 @@ where = ["src"]
 testpaths = ["tests"]
 markers = ["keycloak: end-to-end sign-in against the local Keycloak (docker compose up -d keycloak; LIGHTHOUSE_TEST_KEYCLOAK=1)"]
 pythonpath = ["src"]
+
+# Python checks: mistakes, not taste. `ruff check .` locally and in CI; layout is `ruff format` (not enforced yet).
+[tool.ruff]
+required-version = "==0.17.7"
+target-version = "py310"
+line-length = 120
+builtins = ["dbutils", "display", "displayHTML", "spark"]         # provided by Databricks notebooks
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B"]
+ignore = [
+    "E731",     # a short lambda with a name is fine here
+    "B008",     # FastAPI declares parameters in defaults: Query(...), Body(...)
+    "B905",     # zip() without strict=: decided call by call
+]
+
+[tool.ruff.lint.per-file-ignores]
+"notebooks/*" = ["E402"]                            # each cell imports what it needs
+"scripts/*" = ["E402"]                              # the path to src is set first
+"tests/*" = ["E402"]

@@ -16,16 +16,16 @@ Q = PlatformQueries(obs="cat.ai_observability", mkt="cat.ai_marketplace", dialec
 
 def test_every_call_carries_an_org_and_a_request_scope_changes_it():
     tracker = UsageTracker(context_from_profile(load_profile("local", env={})))
-    _, context, tags, _ = tracker.begin("claims-small")
+    _, context, tags, _ = tracker.begin("small")
     assert tags["lh_org"] == DEFAULT_ORG_ID and context.principal_id is None
     with org_scope("group-benefits", "p-1"):
-        _, context, tags, _ = tracker.begin("claims-small")
+        _, context, tags, _ = tracker.begin("small")
     assert tags["lh_org"] == "group-benefits" and context.principal_id == "p-1"
     assert "p-1" not in tags.values()                                  # the principal is never a tag
 
 
 def test_invocation_rows_hold_org_and_principal():
-    record = CallRecord("e1", UsageContext(org_id="group-benefits", principal_id="p-1"), "claims-small", "svc")
+    record = CallRecord("e1", UsageContext(org_id="group-benefits", principal_id="p-1"), "small", "svc")
     row = to_invocation(record)
     assert (row.org_id, row.principal_id) == ("group-benefits", "p-1")
     assert row.request_tags()["lh_org"] == "group-benefits"

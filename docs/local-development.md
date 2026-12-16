@@ -5,14 +5,14 @@ The local stack runs the same code path as Databricks. Only the profile changes:
 (Unity Gateway → workspace model services).
 
 ```text
-scripts/evaluate.py --profile local --model claims-medium
+scripts/evaluate.py --profile local --model medium
    │  logical model name, apikey header, X-Correlation-ID = MLflow trace id
    ▼
 Kong OSS 3.9 (localhost:8100/ai/<logical-model>)     state in Postgres, editable
    │  key-auth → ai-proxy (pins the physical model) → file-log (tokens, no payloads)
    ▼
-Ollama (host:11434)   claims-small → qwen3.5-4b-32k, claims-medium → qwen3.5-9b-32k,
-                      claims-judge → gemma4-e4b-32k
+Ollama (host:11434)   small → qwen3.5-4b-32k, medium → qwen3.5-9b-32k,
+                      judge → gemma4-e4b-32k
 MLflow OSS (localhost:5000)   prompt registry, evaluation runs, traces
 ```
 
@@ -51,15 +51,15 @@ Host ports are 81xx to avoid common dev servers on 8000–8002. Everything binds
 ```bash
 python scripts/register_prompt.py --profile local
 python scripts/evaluate.py --profile local --prompt-version 1 --model mock           # plumbing only
-python scripts/evaluate.py --profile local --prompt-version 1 --model claims-small
-python scripts/evaluate.py --profile local --prompt-version 1 --model claims-medium
-python scripts/evaluate.py --profile local --prompt-version 1 --model claims-medium --scorer-mode llm-judges
+python scripts/evaluate.py --profile local --prompt-version 1 --model small
+python scripts/evaluate.py --profile local --prompt-version 1 --model medium
+python scripts/evaluate.py --profile local --prompt-version 1 --model medium --scorer-mode llm-judges
 python -m pytest                                                                      # unit tests, no network
 ```
 
 `--scorer-mode llm-judges` runs the deterministic gates **plus** MLflow's built-in
 `Correctness`, `Safety` and `ExpectationsGuidelines` judges through Kong
-(`claims-judge` → gemma4-e4b; `--judge-model claims-judge-alt` → qwen3.5-9b).
+(`judge` → gemma4-e4b; `--judge-model judge-alt` → qwen3.5-9b).
 A 6-case run takes about 6 minutes on this machine. A case that fails (gateway error or
 contract violation) is recorded as a failed case instead of aborting the run.
 
@@ -85,8 +85,8 @@ LIGHTHOUSE_TEST_PG_URL=postgresql+psycopg://lighthouse:lighthouse-local-only@127
   pytest tests/test_postgres_platform.py
 ```
 
-The database name must equal `platform.catalog` (`lighthouse`). Knowledge search, Genie and the
-dataset pages of the demo app stay Databricks features for now (see the portability map).
+The database name must equal `platform.catalog` (`lighthouse`). Knowledge search and Genie stay
+Databricks features for now (see the portability map).
 
 ## MLflow artifact storage
 
@@ -149,7 +149,7 @@ MLflow judges call the gateway themselves with `openai:/<model>`; the profile su
 | Setting | Local (Kong) | Databricks (Unity Gateway) |
 |---|---|---|
 | Model URI | `openai:/gemma4-e4b-32k:latest` (must equal Kong's pinned model) | `openai:/${UNITY_GATEWAY_JUDGE_MODEL}` |
-| Base URL (`OPENAI_API_BASE`, set only during the run) | `http://localhost:8100/ai/claims-judge` | `<host>/ai-gateway/mlflow/v1` |
+| Base URL (`OPENAI_API_BASE`, set only during the run) | `http://localhost:8100/ai/judge` | `<host>/ai-gateway/mlflow/v1` |
 | Credential | Kong key in judge `extra_headers` | workspace bearer token as `OPENAI_API_KEY` |
 | Params | `temperature: 0`, `reasoning_effort: none` | `temperature: 0` |
 
@@ -179,8 +179,8 @@ Findings that shaped this (MLflow 3.18, Kong 3.9.3, Ollama 0.40.16):
 - Ollama rejects `response_format: json_object` for these models (HTTP 501), so the
   contract relies on the prompt plus validation. Single Markdown code fences around
   JSON are stripped before validation; everything else is still enforced.
-- Judge: `claims-judge` → gemma4-e4b (a different family from the Qwen app models, to
-  reduce self-preference). `claims-judge-alt` → qwen3.5-9b. With reasoning on, gemma4
+- Judge: `judge` → gemma4-e4b (a different family from the Qwen app models, to
+  reduce self-preference). `judge-alt` → qwen3.5-9b. With reasoning on, gemma4
   took 26 s for a trivial judgement; with `reasoning_effort: none`, 1.4 s.
 - Ollama keeps a limited number of models in memory; alternating app and judge models
   forces reloads (one request took 111 s). Raising Ollama's `OLLAMA_MAX_LOADED_MODELS`

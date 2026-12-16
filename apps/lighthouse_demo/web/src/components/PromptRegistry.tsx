@@ -1,9 +1,9 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { useAccess } from "./Access";
 import { ArrowLeft, CheckCircle2, ExternalLink, FilePlus2, FlaskConical, GitCompare, Loader2, Plus, Rocket, ShieldCheck, Wand2, XCircle } from "lucide-react";
-import { api, errorText, fmt, PromptSummary, PromptVersion, UseCase } from "../api";
+import { api, errorText, fmt, PromptSummary, PromptUseCase, PromptVersion } from "../api";
 import Page, { Card } from "./Page";
-import { ErrorNotice, Badge, btn, CodeBlock, Empty, JsonView, KeyValues, Modal, statusTone, Tabs, usePagination, verdictTone } from "./ui";
+import { ErrorNotice, Badge, btn, CodeBlock, Empty, InfoButton, JsonView, KeyValues, Modal, Stat, statusTone, Tabs, usePagination, Verdict } from "./ui";
 import { JobCard, useJobs } from "./EvalJobs";
 
 type Tab = "template" | "compare" | "evals" | "review" | "details";
@@ -32,14 +32,15 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
   const { can } = useAccess();
 
   return (
-    <Page title="Prompt Registry" subtitle="Prompts in the Unity Catalog prompt registry (MLflow). A version is published only after an evidence-bound human approval; the copilot, try and the Playground load the published version (@champion)."
+    <Page title="Prompt Registry" subtitle="Every prompt and its versions"
+          info={<><span className="block">A version goes live only after an evaluation and a person's approval.</span><span className="block">Agents and the Playground use the <b>published</b> version, which MLflow calls <code>@champion</code>.</span></>}
           actions={can("prompt.create") ? <button onClick={() => setCreating(true)} className={btn.primary}><Plus size={14} /> Create prompt</button> : undefined}>
       {creating && <NewPromptDialog onClose={() => setCreating(false)} onCreated={(n, v) => { setCreating(false); onOpen(n, v); }} />}
       <ErrorNotice error={error} className="mb-4" />
       <div className="grid md:grid-cols-3 gap-4 mb-4">
         {[["Prompts", prompts?.length], ["Approved versions", approved.length],
           ["Awaiting review", (prompts ?? []).reduce((a, p) => a + p.pending_versions.length, 0)]].map(([l, v]) => (
-          <Card key={String(l)} className="p-4"><div className="text-xs text-muted">{l}</div><div className="text-2xl font-semibold mt-1">{prompts ? v : "…"}</div></Card>
+          <Stat key={String(l)} label={String(l)} value={prompts ? v : "…"} />
         ))}
       </div>
       <Card className="overflow-hidden">
@@ -49,20 +50,19 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
                  className="rounded-lg border border-line bg-bg px-3 py-1.5 text-sm outline-none focus:border-accent/60 w-64" />
         </div>
         <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Name", "Latest version", "Published (@champion)", "Approved versions", "Awaiting review", "Last updated"].map((h) => <th key={h} className="text-left font-medium px-4 py-2">{h}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Name", "Latest version", "Published", "Awaiting review", "Last updated"].map((h) => <th key={h} className="text-left font-medium px-4 py-2">{h}</th>)}</tr></thead>
           <tbody>
-            {prompts == null && <tr><td colSpan={6} className="px-4 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading registry…</td></tr>}
+            {prompts == null && <tr><td colSpan={5} className="px-4 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading registry…</td></tr>}
             {page.visible.map((p) => (
               <tr key={p.name} onClick={() => onOpen(p.name)} className="border-t border-line cursor-pointer hover:bg-sunken">
-                <td className="px-4 py-2.5"><div className="font-medium text-accent">{p.short_name}</div><div className="text-xs text-muted">{p.name}</div>{p.error && <div className="text-xs text-bad mt-0.5">{p.error}</div>}</td>
+                <td className="px-4 py-2.5"><div className="font-medium text-accent">{p.short_name}</div>{p.name !== p.short_name && <div className="text-xs text-muted">{p.name}</div>}{p.error && <div className="text-xs text-bad mt-0.5">{p.error}</div>}</td>
                 <td className="px-4 py-2.5">{p.latest_version ? `v${p.latest_version}` : "–"}</td>
                 <td className="px-4 py-2.5">{p.published_version ? <Badge tone="accent">v{p.published_version}</Badge> : <span className="text-muted text-xs">not published</span>}</td>
-                <td className="px-4 py-2.5"><div className="flex gap-1 flex-wrap">{p.approved_versions.length ? p.approved_versions.map((v) => <Badge key={v} tone="ok">v{v}</Badge>) : <span className="text-muted text-xs">none</span>}</div></td>
                 <td className="px-4 py-2.5"><div className="flex gap-1 flex-wrap">{p.pending_versions.map((v) => <Badge key={v} tone="warn">v{v}</Badge>)}</div></td>
                 <td className="px-4 py-2.5 text-muted">{fmt.when(p.updated_ms)}</td>
               </tr>
             ))}
-            {prompts && shown.length === 0 && <tr><td colSpan={6}><Empty>No prompts found.</Empty></td></tr>}
+            {prompts && shown.length === 0 && <tr><td colSpan={5}><Empty>No prompts found.</Empty></td></tr>}
           </tbody>
         </table></div>
         {page.control}
@@ -102,7 +102,7 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
   const versionJobs = promptJobs.filter((j) => selected && j.version === selected.version);
 
   return (
-    <Page title={name.split(".").pop() ?? name} subtitle={name}
+    <Page title={name.split(".").pop() ?? name} subtitle={name.includes(".") ? name : undefined}
           actions={<div className="flex items-center gap-2">
             <button onClick={onBack} className={`${btn.back} mr-2`}><ArrowLeft size={15} /> All prompts</button>
             {selected && can("playground.run") && <button onClick={() => onTest(name, selected.version)} className={btn.secondary} title="Try this version on a model before evaluating it"><Wand2 size={14} /> Test in Playground</button>}
@@ -150,9 +150,7 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
               {tab === "template" && (
                 <Card className="p-4">
                   <div className="flex flex-wrap gap-2 text-xs text-muted mb-3">
-                    <span>{selected.is_chat ? "chat template" : "text template"}</span>
-                    <span>· {selected.template.length} characters</span>
-                    <span>· variables: {selected.variables.length ? selected.variables.map((v) => `{{${v}}}`).join(", ") : "none"}</span>
+                    <span>Inputs:</span>{selected.variables.length ? selected.variables.map((v) => <Badge key={v}>{v}</Badge>) : <span>none</span>}
                   </div>
                   <JsonView value={selected.template} className="max-h-[32rem] text-[13px] leading-6" />
                 </Card>
@@ -206,9 +204,9 @@ function Lifecycle({ version, runs }: { version: PromptVersion; runs: any[] }) {
   const decided = version.review?.decision;
   const steps: [string, boolean, string][] = [
     ["Registered", true, `version ${version.version}`],
-    ["Evaluated", runs.length > 0, runs.length ? `${runs.length} run${runs.length > 1 ? "s" : ""}${ready ? ", ready for review" : ""}` : "no eval run yet"],
-    ["Reviewed", !!decided, decided ? `${decided} by ${version.review?.reviewer}` : "awaiting a human reviewer"],
-    ["Published", version.status === "published", version.status === "published" ? "@champion" : decided === "approved" ? "approved, not published" : "–"],
+    ["Evaluated", runs.length > 0, runs.length ? (ready ? "ready" : `${runs.length} run${runs.length > 1 ? "s" : ""}, none ready`) : "not yet"],
+    ["Reviewed", !!decided, decided ? `${decided} by ${version.review?.reviewer}` : "not yet"],
+    ["Published", version.status === "published", version.status === "published" ? "in use" : "not yet"],
   ];
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 mb-4">
@@ -226,7 +224,7 @@ function RunsTable({ runs, onOpenRun, onReview, onRunEval }: { runs: any[]; onOp
   const page = usePagination(runs, [runs.length]);
   if (!runs.length) return (
     <Card className="p-6 text-center">
-      <div className="text-sm text-muted mb-3">No evaluation has run on this version yet. Runs of unregistered drafts (<code>draft-…</code>) are listed under Evaluations but cannot count for a version.</div>
+      <div className="text-sm text-muted mb-3">No evaluation of this version yet.</div>
       <button onClick={onRunEval} className={btn.primary}><FlaskConical size={14} /> Run evaluation</button>
     </Card>
   );
@@ -251,7 +249,7 @@ function RunsTable({ runs, onOpenRun, onReview, onRunEval }: { runs: any[]; onOp
               <td className="px-3 py-2 text-muted whitespace-nowrap hidden 2xl:table-cell">{r.dataset_version ?? "–"}</td>
               <td className="px-3 py-2">{r.cases}</td>
               <td className="px-3 py-2 whitespace-nowrap">{fmt.pct(r.combined_score)}</td>
-              <td className="px-3 py-2"><Badge tone={verdictTone(r.verdict)}>{r.verdict}</Badge></td>
+              <td className="px-3 py-2"><Verdict value={r.verdict} /></td>
               <td className="px-3 py-2">{r.review ? <Badge tone={r.review.decision === "approved" ? "ok" : "bad"}>{r.review.decision}</Badge> : <span className="text-xs text-muted">–</span>}</td>
               <td className="px-3 py-2 whitespace-nowrap text-xs sticky right-0 bg-panel group-hover:bg-sunken shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.15)]">
                 <button onClick={() => onOpenRun(r.run_id)} className="text-accent mr-3 hover:underline">Open run</button>
@@ -318,23 +316,22 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
       {version.status === "approved" && (
         <Card className="p-4 flex items-center justify-between gap-4">
           <div className="text-sm"><div className="font-medium flex items-center gap-2">Approved, not published{selfApproved && <Badge tone="warn">Self-approved</Badge>}</div>
-            <div className="text-muted">Approved by {version.review?.reviewer} on {version.review?.decided_at} (run {version.review?.run_id?.slice(0, 8)}). Publishing moves @champion to this version.</div></div>
+            <div className="text-muted">Approved by {version.review?.reviewer} on {version.review?.decided_at} (run {version.review?.run_id?.slice(0, 8)}). </div></div>
           {!selfBlocked && canOwn("prompt.version.publish") && <button onClick={doPublish} disabled={busy} className={btn.primary}><Rocket size={14} /> Publish v{version.version}</button>}
         </Card>
       )}
       {version.status === "published" && (
-        <Card className="p-4 text-sm"><span className="font-medium">Published.</span>{selfApproved && <> <Badge tone="warn">Self-approved</Badge></>} <span className="text-muted">@champion → v{version.version}, approved by {version.review?.reviewer} on {version.review?.decided_at}. A new decision on another run is still recorded.</span></Card>
+        <Card className="p-4 text-sm"><span className="font-medium">Published.</span>{selfApproved && <> <Badge tone="warn">Self-approved</Badge></>} <span className="text-muted">Approved by {version.review?.reviewer} on {version.review?.decided_at}.</span></Card>
       )}
       <Card className="p-4">
-        <div className="text-sm font-medium mb-1">1. Choose the evaluation run that is the evidence</div>
-        <div className="text-xs text-muted mb-3">The decision is bound to this run: same prompt version, finished, verdict READY FOR HUMAN REVIEW, every hard gate passing, scored with the current evaluation spec.</div>
-        {runs.length === 0 ? <div className="text-sm text-muted flex items-center gap-3 flex-wrap">No evaluation run for version {version.version} yet. <button onClick={onRunEval} className={btn.secondary}><FlaskConical size={14} /> Run evaluation</button><span className="text-xs">It appears here when it finishes.</span></div> : (
+        <div className="text-sm font-medium mb-3 flex items-center gap-1.5">1. Choose the evaluation to decide on <InfoButton label="Which runs count">To approve, it must be a finished run of this version that is Ready, with every gate passed and today's scoring rules.</InfoButton></div>
+                {runs.length === 0 ? <div className="text-sm text-muted flex items-center gap-3 flex-wrap">No evaluation run for version {version.version} yet. <button onClick={onRunEval} className={btn.secondary}><FlaskConical size={14} /> Run evaluation</button><span className="text-xs">It appears here when it finishes.</span></div> : (
           <div className="flex flex-wrap gap-2">
             {runs.map((r) => (
               <button key={r.run_id} onClick={() => onPickRun(r.run_id)}
                       className={`text-left rounded-lg border px-3 py-2 text-xs ${runId === r.run_id ? "border-accent bg-accent/5" : "border-line hover:bg-sunken"}`}>
-                <div className="flex items-center gap-2"><span className="font-mono">{r.run_id.slice(0, 8)}</span><Badge tone={verdictTone(r.verdict)}>{r.verdict}</Badge></div>
-                <div className="text-muted mt-0.5">{r.model_key} · {r.cases} cases · {fmt.pct(r.combined_score)} · {fmt.when(r.finished_at)}</div>
+                <div className="flex items-center gap-2"><span className="font-mono">{r.run_id.slice(0, 8)}</span><Verdict value={r.verdict} /></div>
+                <div className="text-muted mt-0.5">{fmt.pct(r.combined_score)} · {r.model_key} · {fmt.when(r.finished_at)}</div>
               </button>
             ))}
           </div>
@@ -379,18 +376,18 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
           <div className="text-sm font-medium mb-3">3. Record the decision</div>
           <div className="grid md:grid-cols-2 gap-3">
             <label className="block"><div className="text-xs text-muted mb-1">Reviewer (name and role)</div>
-              <input value={reviewer} onChange={(e) => setReviewer(e.target.value)} placeholder="e.g. A. Examiner, claims operations lead"
+              <input value={reviewer} onChange={(e) => setReviewer(e.target.value)} placeholder="e.g. A. Reviewer, operations lead"
                      className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent/60" /></label>
             {decision === "approved" && (
               <label className="flex items-center gap-2 text-sm mt-5">
                 <input type="checkbox" checked={publish} onChange={(e) => setPublish(e.target.checked)} />
-                Publish now (move @champion to v{version.version})
+                Publish now
               </label>
             )}
           </div>
-          <label className="block mt-3"><div className="text-xs text-muted mb-1">Rationale (at least 20 characters; stored with the record)</div>
+          <label className="block mt-3"><div className="text-xs text-muted mb-1">Why? (at least 20 characters)</div>
             <textarea value={rationale} onChange={(e) => setRationale(e.target.value)} rows={3}
-                      placeholder="What you checked: gate results, judge rationales on the evidence traces, differences from the published version…"
+                      placeholder="What you checked and why you decided this way"
                       className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent/60" /></label>
           <div className="flex items-center gap-3 mt-3">
             <button onClick={submit} disabled={busy || !allowed}
@@ -398,7 +395,7 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
               {busy ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
               {decision === "approved" ? (publish ? "Approve and publish" : "Approve") : "Reject"}
             </button>
-            <span className="text-xs text-muted">A prompt release decision, never a claim decision.</span>
+            <InfoButton label="What this decides">You decide whether this prompt version may be used. It is never a decision about a person's case.</InfoButton>
           </div>
         </Card>
       )}
@@ -416,27 +413,27 @@ function NextStep({ version, runs, jobs, onRunEval, onNewVersion, onReview, onOp
   if (running.length) return <div className="mb-4 space-y-2">{running.map((j) => <JobCard key={j.job_id} job={j} compact />)}</div>;
   const ready = runs.filter((r) => String(r.verdict).startsWith("READY") && !r.review);
   const latest = runs[0];
-  let tone = "accent", text: ReactNode = null, actions: ReactNode = null;
+  let tone = "accent", text: ReactNode, actions: ReactNode;
   if (version.status === "published") {
-    tone = "accent"; text = <>Published: the copilot and the Playground use this version. To change it, create a new version from it; it goes through evaluation and review before it can replace this one.</>;
+    tone = "accent"; text = <><b>In use.</b> To change it, create a new version.</>;
     actions = <button onClick={onNewVersion} className={btn.secondary}><FilePlus2 size={14} /> New version from v{version.version}</button>;
   } else if (version.status === "approved") {
     tone = "ok"; text = <>Approved by {version.review?.reviewer}, not published yet.</>;
     actions = <button onClick={onPublishTab} className={btn.primary}><Rocket size={14} /> Publish…</button>;
   } else if (version.status === "rejected") {
-    tone = "bad"; text = <>Rejected by {version.review?.reviewer} on {version.review?.decided_at} (the rationale is in the review record under Details). Fix it in a new version.</>;
+    tone = "bad"; text = <><b>Rejected</b> by {version.review?.reviewer}. The reason is under Details.</>;
     actions = <button onClick={onNewVersion} className={btn.secondary}><FilePlus2 size={14} /> New version from v{version.version}</button>;
   } else if (!runs.length) {
-    text = <><b>Next step: test, then evaluate.</b> Try the version on a model or two in the Playground; when it looks right, an evaluation on the golden set creates the evidence a reviewer needs.</>;
+    text = <><b>Next:</b> try it in the Playground, then run an evaluation.</>;
     actions = <>
       <button onClick={onTest} className={btn.secondary}><Wand2 size={14} /> Test in Playground</button>
       <button onClick={onRunEval} className={btn.primary}><FlaskConical size={14} /> Run evaluation</button>
     </>;
   } else if (ready.length) {
-    tone = "ok"; text = <><b>Next step: review.</b> Run {ready[0].run_id.slice(0, 8)} is READY FOR HUMAN REVIEW ({fmt.pct(ready[0].combined_score)}, {ready[0].model_key}).</>;
+    tone = "ok"; text = <><b>Next:</b> review it. The evaluation passed with {fmt.pct(ready[0].combined_score)}.</>;
     actions = <button onClick={() => onReview(ready[0].run_id)} className={btn.primary}><ShieldCheck size={14} /> Review this run</button>;
   } else {
-    tone = "warn"; text = <><b>Latest run {latest.verdict}</b> ({fmt.pct(latest.combined_score)}, {latest.model_key}). Open the results to see which cases and criteria failed, then fix the text in a new version or re-run (e.g. after a model outage).</>;
+    tone = "warn"; text = <><b>{latest.verdict === "BLOCKED" ? "Blocked" : "Needs work"}</b> with {fmt.pct(latest.combined_score)}. See what failed, then fix it in a new version.</>;
     actions = <>
       <button onClick={() => onOpenRun(latest.run_id)} className={btn.secondary}>Open results</button>
       <button onClick={onNewVersion} className={btn.secondary}><FilePlus2 size={14} /> New version</button>
@@ -478,11 +475,11 @@ function NewVersionDialog({ name, versions, base, onClose, onRegistered }: {
   const [error, setError] = useState<unknown>(null);
   const changed = text !== (baseV?.template ?? "");
   const identical = versions.find((v) => v.template === text);
-  const [useCase, setUseCase] = useState<UseCase | null>(null);
-  useEffect(() => { api.useCases().then((u) => setUseCase(u.find((x) => x.prompt_name === name) ?? null)).catch(() => {}); }, [name]);
+  const [useCase, setUseCase] = useState<PromptUseCase | null>(null);
+  useEffect(() => { api.promptUseCases().then((r) => setUseCase(r.use_cases.find((x) => x.prompt_name === name) ?? null)).catch(() => {}); }, [name]);
   const used = Array.from(new Set(Array.from(text.matchAll(/{{\s*(\w+)\s*}}/g)).map((m) => m[1])));
-  const unknownVars = useCase?.adapter === "chat_prompt" ? used.filter((v) => !useCase.dataset.input_variables.includes(v)) : [];
-  const unusedInputs = useCase?.adapter === "chat_prompt" && used.length ? useCase.dataset.input_variables.filter((v) => !used.includes(v)) : [];
+  const unknownVars = unknownVariables(useCase, used);
+  const unusedInputs = useCase?.adapter === "chat_prompt" && used.length ? useCase.input_variables.filter((v) => !used.includes(v)) : [];
   const missingFields = useCase ? useCase.output_fields.filter((f) => !text.includes(f)) : [];
   const draft: PromptVersion = { version: "new", status: "pending review", aliases: [], created_ms: null, commit_message: note || "(change note)",
                                  template: text, is_chat: false, variables: [], tags: {}, review: null };
@@ -502,7 +499,7 @@ function NewVersionDialog({ name, versions, base, onClose, onRegistered }: {
            footer={<>
              <ErrorNotice error={error} className="mr-auto" compact />
              {!error && identical && <span className="text-sm text-warn mr-auto">Same text as version {identical.version}: change something, or evaluate that version.</span>}
-             {!error && !identical && unknownVars.length > 0 && <span className="text-sm text-bad mr-auto">Unknown variables {unknownVars.map((v) => `{{${v}}}`).join(", ")}: the golden set does not provide them.</span>}
+             {!error && !identical && unknownVars.length > 0 && <span className="text-sm text-bad mr-auto">Unknown variables {unknownVars.map((v) => `{{${v}}}`).join(", ")}: they are not inputs of the use case.</span>}
              <NextChoice value={next} onChange={setNext} />
              <button onClick={onClose} className={btn.secondary}>Cancel</button>
              <button onClick={submit} disabled={busy || !changed || !!identical || note.trim().length < 5 || unknownVars.length > 0} className={btn.primary}>
@@ -526,11 +523,11 @@ function NewVersionDialog({ name, versions, base, onClose, onRegistered }: {
       {(missingFields.length > 0 || unusedInputs.length > 0) && (
         <div className="text-xs rounded-md bg-warn/10 text-warn px-2 py-1 mt-1 space-y-0.5">
           {missingFields.length > 0 && <div>Not mentioned in the text: {missingFields.join(", ")}. The required-fields gate will block outputs without them.</div>}
-          {unusedInputs.length > 0 && <div>Golden-set inputs this version does not use: {unusedInputs.map((v) => `{{${v}}}`).join(", ")}.</div>}
+          {unusedInputs.length > 0 && <div>Inputs of the use case this version does not use: {unusedInputs.map((v) => `{{${v}}}`).join(", ")}.</div>}
         </div>
       )}
-      <div className="text-xs text-muted mt-1">{text.length} characters{changed ? "" : " · no changes yet"}. Keep the non-decision rules: the assistant must never decide coverage, eligibility or benefit amounts, and benefit_determination stays “Not determined”; the evaluation's hard gates check this.</div>
-      <label className="block mt-3"><div className="text-xs text-muted mb-1">Change note (becomes the version's commit message; at least 5 characters)</div>
+      <div className="text-xs text-muted mt-1">{text.length} characters{changed ? "" : " · no changes yet"}. Keep the rule that a person makes the decision; the evaluation checks it.</div>
+      <label className="block mt-3"><div className="text-xs text-muted mb-1">What changed? (at least 5 characters)</div>
         <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Ask for the employer statement date when the last day worked is missing"
                className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent/60" /></label>
       <details className="mt-3 text-xs text-muted">
@@ -548,37 +545,51 @@ python scripts/register_prompt.py --profile databricks --template draft.txt --ch
 
 // First version of a new prompt. A prompt belongs to a use case: the evaluation spec that says
 // how it is scored (gates, rubric, judges) and the golden set it is evaluated on.
-function skeleton(u: UseCase): string {
-  const fields = u.output_fields.map((f) => f === "benefit_determination" ? `- "${f}": always "Not determined"` : `- "${f}": ...`).join("\n");
-  const vars = u.adapter === "chat_prompt" ? u.dataset.input_variables.map((v) => `${v.replace(/_/g, " ")}: {{${v}}}`).join("\n") : "";
-  return `You help a claims team with <task> for a synthetic insurance claim.
+function skeleton(u: PromptUseCase): string {
+  const decision = u.decision_field ?? "benefit_determination";
+  const fields = u.output_fields.map((f) => f === decision ? `- "${f}": always "Not determined"` : `- "${f}": ...`).join("\n") || '- "<key>": ...';
+  const vars = u.adapter === "chat_prompt" ? u.input_variables.map((v) => `${v.replace(/_/g, " ")}: {{${v}}}`).join("\n") : "";
+  return `You help <team> with <task> for a life or medical insurance company.
 
-Never decide or predict coverage, eligibility, claim validity, benefit amounts, diagnosis or fraud, and never promise an outcome.
+Never make or predict a decision that belongs to a person: coverage, eligibility, underwriting, medical necessity, claim validity, amounts, diagnosis or fraud, and never promise an outcome.
 
 Return only one JSON object, with no Markdown, using exactly these keys:
 ${fields}
 ${vars ? `\n${vars}\n` : ""}`;
 }
 
-function NewPromptDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (name: string, version: string) => void }) {
-  const [useCases, setUseCases] = useState<UseCase[] | null>(null);
+// Variables the use case does not provide. A use case made in the app may have declared no inputs: nothing to check.
+function unknownVariables(u: PromptUseCase | null | undefined, used: string[]): string[] {
+  if (u?.adapter !== "chat_prompt" || (!u.seed && !u.input_variables.length)) return [];
+  return Array.from(new Set(used.filter((v) => !u.input_variables.includes(v))));
+}
+
+// First version of a use case's prompt. ``useCase``: opened from that use case, so it is chosen already.
+export function NewPromptDialog({ useCase, onClose, onCreated }: { useCase?: string; onClose: () => void; onCreated: (name: string, version: string) => void }) {
+  const [useCases, setUseCases] = useState<PromptUseCase[] | null>(null);
   const [selected, setSelected] = useState<string>("");
+  const [filter, setFilter] = useState("");
   const [text, setText] = useState("");
   const [note, setNote] = useState("First version");
   const [next, setNext] = useState<Next>("test");
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<unknown>(null);
   const [error, setError] = useState<unknown>(null);
   const { openDialog } = useJobs();
+  const free = (u: PromptUseCase) => !u.registered;
+  const choose = (u: PromptUseCase) => { setSelected(u.name); setText(skeleton(u)); };
   useEffect(() => {
-    api.useCases().then((u) => {
-      setUseCases(u);
-      const free = u.find((x) => !x.error && !x.prompt.registered);
-      if (free) { setSelected(free.name); setText(skeleton(free)); }
+    api.promptUseCases().then((r) => {
+      setUseCases(r.use_cases); setNotice(r.notice);
+      const first = useCase ? r.use_cases.find((u) => u.name === useCase) : r.use_cases.find(free);
+      if (first && free(first)) choose(first);
     }).catch((e) => setError(e));
   }, []);
   const uc = useCases?.find((u) => u.name === selected);
+  const listed = (useCases ?? []).filter((u) => `${u.name} ${u.label ?? ""}`.toLowerCase().includes(filter.toLowerCase()));
+  const page = usePagination(listed, [filter]);
   const used = Array.from(text.matchAll(/{{\s*(\w+)\s*}}/g)).map((m) => m[1]);
-  const unknownVars = uc?.adapter === "chat_prompt" ? Array.from(new Set(used.filter((v) => !uc.dataset.input_variables.includes(v)))) : [];
+  const unknownVars = unknownVariables(uc, used);
   const missingFields = uc ? uc.output_fields.filter((f) => !text.includes(f)) : [];
 
   async function submit() {
@@ -593,47 +604,54 @@ function NewPromptDialog({ onClose, onCreated }: { onClose: () => void; onCreate
   }
 
   return (
-    <Modal wide title="Create prompt" subtitle="A prompt belongs to a use case: its evaluation spec decides how every version is scored. Version 1 starts as pending review."
+    <Modal wide title="Create prompt" subtitle="The use case decides how the prompt is tested."
            onClose={onClose}
            footer={<>
              <ErrorNotice error={error} className="mr-auto" compact />
              <NextChoice value={next} onChange={setNext} />
              <button onClick={onClose} className={btn.secondary}>Cancel</button>
-             <button onClick={submit} disabled={busy || !uc || uc.prompt.registered || !text.trim() || note.trim().length < 5 || unknownVars.length > 0} className={btn.primary}>
+             <button onClick={submit} disabled={busy || !uc || !free(uc) || !text.trim() || note.trim().length < 5 || unknownVars.length > 0} className={btn.primary}>
                {busy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Create prompt (v1)
              </button>
            </>}>
       {!useCases && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</div>}
+      <ErrorNotice error={notice} className="mb-3" compact />
       {useCases && (
         <div className="grid lg:grid-cols-[18rem_minmax(0,1fr)] gap-4">
           <div className="space-y-2">
-            <div className="text-xs text-muted">Use case (evaluation spec)</div>
-            {useCases.filter((u) => !u.error).map((u) => (
-              <button key={u.name} disabled={u.prompt.registered} onClick={() => { setSelected(u.name); setText(skeleton(u)); }}
-                      className={`w-full text-left rounded-lg border px-3 py-2 ${selected === u.name ? "border-accent bg-accent/5" : "border-line hover:bg-sunken"} disabled:opacity-50 disabled:hover:bg-transparent`}>
-                <div className="text-sm font-medium">{u.name}</div>
-                <div className="text-xs text-muted">{u.prompt.registered ? `has a prompt (${u.prompt.versions} versions): add a version instead` : `${u.dataset.cases} golden cases · ${u.hard_gates.length} gates · ${u.rubric.length} rubric · ${Object.keys(u.judges).length} judges`}</div>
-              </button>
-            ))}
+            {!useCase && <>
+              <div className="text-xs text-muted">Use case</div>
+              {useCases.length > 5 && <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search use cases"
+                                             className="w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm outline-none focus:border-accent/60" />}
+              {page.visible.map((u) => (
+                <button key={u.name} disabled={!free(u)} onClick={() => choose(u)}
+                        className={`w-full text-left rounded-lg border px-3 py-2 ${selected === u.name ? "border-accent bg-accent/5" : "border-line hover:bg-sunken"} disabled:opacity-50 disabled:hover:bg-transparent`}>
+                  <div className="text-sm font-medium">{u.label ?? u.name}</div>
+                  <div className="text-xs text-muted">{u.name_taken ? "its prompt name is already in use" : u.registered ? `has a prompt (${u.versions} versions): add a version instead`
+                    : `${u.input_variables.length} inputs · ${u.output_fields.length} output fields · ${u.gates.length} gates`}</div>
+                </button>
+              ))}
+              {page.control}
+              {!useCases.length && <Empty>No use case yet. Create one on the Use cases page.</Empty>}
+            </>}
             {uc && (
               <div className="rounded-lg bg-sunken p-3 text-xs space-y-2">
                 <div><span className="text-muted">Prompt name</span><div className="font-mono break-all">{uc.prompt_name}</div></div>
                 {uc.adapter === "chat_prompt"
-                  ? <div><span className="text-muted">Variables the golden set provides</span><div className="font-mono">{uc.dataset.input_variables.map((v) => `{{${v}}}`).join(" ")}</div></div>
+                  ? <div><span className="text-muted">Inputs the prompt can use</span><div className="font-mono break-words">{uc.input_variables.map((v) => `{{${v}}}`).join(" ") || "none declared: use the column names of your dataset"}</div></div>
                   : <div className="text-muted">The claims assistant sends the case as the user message; no variables.</div>}
-                <div><span className="text-muted">Output must contain (hard gate)</span><div className="font-mono">{uc.output_fields.join(", ")}</div></div>
-                <div><span className="text-muted">Blocking gates</span><div>{uc.hard_gates.map((g) => g.name).join(", ")}</div></div>
-                <div><span className="text-muted">Pass threshold</span> {fmt.pct(uc.scoring.pass_threshold)}</div>
+                <div><span className="text-muted">Output must contain (hard gate)</span><div className="font-mono break-words">{uc.output_fields.join(", ") || "one JSON object"}</div></div>
+                <div><span className="text-muted">Blocking gates</span><div className="break-words">{uc.gates.join(", ")}</div></div>
               </div>
             )}
           </div>
           <div className="min-w-0">
-            <div className="text-xs text-muted mb-1">Template (edit the skeleton; keep the required keys and the non-decision rules)</div>
+            <div className="text-xs text-muted mb-1">Prompt text</div>
             <textarea value={text} onChange={(e) => setText(e.target.value)} rows={18} spellCheck
                       className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-[13px] leading-6 font-mono outline-none focus:border-accent/60" />
             <div className="text-xs mt-1 space-y-0.5">
-              {unknownVars.length > 0 && <div className="text-bad">Unknown variables {unknownVars.map((v) => `{{${v}}}`).join(", ")}: the golden set does not provide them.</div>}
-              {missingFields.length > 0 && <div className="text-warn">Not mentioned in the template: {missingFields.join(", ")}. The evaluation's required-fields gate will block outputs without them.</div>}
+              {unknownVars.length > 0 && <div className="text-bad">Unknown variables {unknownVars.map((v) => `{{${v}}}`).join(", ")}: they are not inputs of the use case.</div>}
+              {missingFields.length > 0 && <div className="text-warn">Not mentioned in the template: {missingFields.join(", ")}. The required-fields gate will block outputs without them.</div>}
               {unknownVars.length === 0 && missingFields.length === 0 && uc && <div className="text-muted">Variables and required keys look complete. The evaluation decides the rest.</div>}
             </div>
             <label className="block mt-3"><div className="text-xs text-muted mb-1">Change note</div>

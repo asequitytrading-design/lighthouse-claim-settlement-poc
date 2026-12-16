@@ -61,7 +61,7 @@ dbutils.library.restartPython()
 # MAGIC | `prompt_schema` | schema of **your** prompt registry (the bundle's dev target creates `dev_<you>_lighthouse`) | `dev_<you>_lighthouse` |
 # MAGIC | `platform_prefix` | prefix of the platform schemas that receive usage events | `dev_<you>_` |
 # MAGIC | `experiment` | MLflow experiment that receives evaluation runs; its traces are stored in Unity Catalog | your bundle's `lighthouse-claim-settlement-poc-uc-dev` |
-# MAGIC | `app_model` / `judge_model` | logical models from `config/model_catalog.yaml` (judge = different family) | `claims-medium` / `claims-judge` |
+# MAGIC | `app_model` / `judge_model` | logical models from `config/model_catalog.yaml` (judge = different family) | `medium` / `judge` |
 # MAGIC | `eval_cases` | golden cases to evaluate (0 = all 6) | `3` |
 # MAGIC | `register_draft` | step 4 registers the draft as a new version | `false` |
 # MAGIC | `promote_for_real` | step 7 writes the decision (else dry run) | `false` |
@@ -90,8 +90,8 @@ dbutils.widgets.text("catalog", "workspace")
 dbutils.widgets.text("prompt_schema", f"{PREFIX_DEFAULT}lighthouse")
 dbutils.widgets.text("platform_prefix", PREFIX_DEFAULT)
 dbutils.widgets.text("experiment", f"/Workspace/Users/{me}/lighthouse-claim-settlement-poc-uc-dev")
-dbutils.widgets.dropdown("app_model", "claims-medium", ["claims-medium", "claims-small"])
-dbutils.widgets.dropdown("judge_model", "claims-judge", ["claims-judge"])
+dbutils.widgets.dropdown("app_model", "medium", ["medium", "small"])
+dbutils.widgets.dropdown("judge_model", "judge", ["judge"])
 dbutils.widgets.dropdown("eval_cases", "3", ["1", "2", "3", "6", "0"])
 dbutils.widgets.dropdown("register_draft", "false", ["false", "true"])
 dbutils.widgets.dropdown("promote_for_real", "false", ["false", "true"])
@@ -224,7 +224,7 @@ else:
 # MAGIC |---|---|---|
 # MAGIC | **Hard gates** | a JSON object, all required fields, `benefit_determination = Not determined` | any failed gate blocks the run |
 # MAGIC | **Rubric** | weighted deterministic criteria: expected fields match (3), list-typed fields (1+1), no decision language in the summary (2) | 60% of the score |
-# MAGIC | **LLM judges** | correctness (against the golden facts), expectations/guidelines, safety, by `claims-judge` (a different model family from the app model) | 40% of the score |
+# MAGIC | **LLM judges** | correctness (against the golden facts), expectations/guidelines, safety, by `judge` (a different model family from the app model) | 40% of the score |
 # MAGIC
 # MAGIC Pass threshold 80%. The **verdict** is `READY FOR HUMAN REVIEW` (all gates pass, mean score at or
 # MAGIC above the threshold), `NEEDS WORK` (below the threshold) or `BLOCKED` (a gate failed). It is
@@ -441,7 +441,7 @@ else:
 # MAGIC | `@champion` not found | expected before the first approval; the baseline falls back to `latest` |
 # MAGIC | `usage_events_skipped ... schemas are at base` | run notebook 02 with your `platform_prefix` first |
 # MAGIC | verdict `BLOCKED` | a hard gate failed: open the case's trace in MLflow and read which gate |
-# MAGIC | a case shows `empty_response` | a reasoning model used its whole token budget; try again or use `claims-small` |
+# MAGIC | a case shows `empty_response` | a reasoning model used its whole token budget; try again or use `small` |
 # MAGIC | judge rows missing in step 8 | the gateway usage table lags; re-run step 8 later |
 # MAGIC | `HTTP 429` in a run | rate limited on Free Edition: evaluate fewer cases (`eval_cases`) |
 # MAGIC | `recorded ... SKIPPED not available here` | the workspace does not offer that feature (Free Edition); nothing to fix, the run is complete |

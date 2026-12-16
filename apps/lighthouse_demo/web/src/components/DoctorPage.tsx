@@ -32,7 +32,7 @@ export default function DoctorPage() {
   };
   return (
     <Page title="Doctor"
-          subtitle="The access this workspace gives, what differs from config/workspace.yaml, and what to ask the administrator for. Read-only."
+          subtitle="What this workspace allows, and what to ask its administrator for"
           actions={result?.available === false ? undefined : (
             <button onClick={run} disabled={running} className={btn.primary}>
               {running ? <Loader2 size={14} className="animate-spin" /> : <Stethoscope size={14} />} {running ? "Running…" : "Run doctor"}

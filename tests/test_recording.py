@@ -1,12 +1,9 @@
 """Where evaluations and review decisions are recorded (ADR-016): MLflow assets, Unity Catalog."""
-import io
 import logging
 from datetime import datetime
 from types import SimpleNamespace
 
-import pytest
 
-from lighthouse_poc import cli
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.experiment_assets import (DONE, SKIPPED, ExperimentAssets, dataset_name_for,
                                               registrable_judge_model)
@@ -49,7 +46,7 @@ def _review():
 
 
 MANIFEST = {"prompt_name": "workspace.dev_alex_lighthouse.claim_settlement_review",
-            "prompt_version": "4", "model_service": "claims-medium", "judge_model": "claims-judge",
+            "prompt_version": "4", "model_service": "medium", "judge_model": "judge",
             "dataset": "golden_eval_dataset.jsonl", "dataset_version": "v1",
             "eval_spec": "claim_settlement_review", "scorer_version": "spec:x:1", "git_commit": "abc"}
 
@@ -70,7 +67,7 @@ def test_eval_rows_cover_every_case_criterion_and_hold_no_text():
                      manifest=MANIFEST, model_service="system.ai.x", started_at=started,
                      finished_at=started)
     [run] = rows["eval_run"]
-    assert run.verdict == "NEEDS WORK" and run.cases == 1 and run.judge_model_key == "claims-judge"
+    assert run.verdict == "NEEDS WORK" and run.cases == 1 and run.judge_model_key == "judge"
     kinds = {(r.kind, r.criterion): r for r in rows["eval_case_result"]}
     assert kinds[("gate", "gate_json_object")].passed is True
     assert kinds[("rubric", "rubric_expected_fields")].passed is False
@@ -82,7 +79,7 @@ def test_release_rows_from_an_approval_record():
     record = SimpleNamespace(record_id="d1", prompt_name="p", prompt_version="4", decision="approved",
                              reviewer="A. Reviewer", rationale="Reviewed every judge rationale.",
                              run_id="r1", combined_score=0.9, verdict="READY FOR HUMAN REVIEW",
-                             model_service="claims-medium", dataset_version="v1",
+                             model_service="medium", dataset_version="v1",
                              evaluated_git_commit="abc", decided_at="2026-11-27T10:00:00+00:00")
     [row] = release_rows(record, "uc", "system.ai.x")["release_decision"]
     assert row.decision_id == "d1" and row.eval_run_id == "r1" and row.decided_at.tzinfo is None

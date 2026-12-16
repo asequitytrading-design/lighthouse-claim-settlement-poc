@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.11.0 · 2026-12-15 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.15.0 · 2026-12-16 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -32,7 +32,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | 2 | **UsageTagging** | attribute each call (use case, activity, run, case) | request-tag header to Unity Gateway | gateway headers / Kong plugins | gateway headers | partial: `request_tag_headers` only for `unity_gateway` |
 | 3 | **UsageSource** | the gateway's own record of calls (tokens, status) | `system.ai_gateway.usage` (synced to `gateway_usage`) | gateway logs (Kong/Bedrock invocation logs → S3/CloudWatch) | gateway logs / account usage views | **exists**: `platform/usage_source.py` (`platform.usage_source`: `databricks_system_table` \| `none`); only the Databricks implementation and the 0003/0004 views name the system table |
 | 4 | **PlatformStore** | platform tables, views, migrations | Databricks SQL warehouse, Delta, Unity Catalog | Postgres (RDS/Aurora) or Redshift / Athena-Iceberg | Snowflake SQL | **exists**: named queries (`platform/queries.py`), writers and migrations through `platform/dialect.py` (`platform.dialect`: databricks \| postgres; snowflake queries only). Postgres proven end to end on a real database (`tests/test_postgres_platform.py`, profile `local-postgres`) |
-| 5 | **DatasetStore** | evaluation datasets, versions, diff | MLflow managed-evals UC datasets + Delta `DESCRIBE HISTORY` / `VERSION AS OF` | MLflow OSS evaluation datasets + own snapshot tables | own tables (+ own snapshots) | **exists**: `platform/dataset_versions.py`: own snapshots in `eval_dataset_snapshot` (0008), refs `v<n>`; Delta time travel only as an optional Databricks extra (`d<n>`) |
+| 5 | **DatasetStore** | evaluation datasets, versions, diff | MLflow managed-evals UC datasets + Delta `DESCRIBE HISTORY` / `VERSION AS OF` | MLflow OSS evaluation datasets + own snapshot tables | own tables (+ own snapshots) | **exists**: `platform/dataset_versions.py`: own snapshots in `eval_dataset_snapshot` (0008), refs `v<n>`; Delta time travel only as an optional Databricks extra (`d<n>`). Records: `platform.dataset_store` = `unity_catalog` (`api/datasets.py`) or `platform` (`platform/saved_datasets.py`: own tables are the source of truth, MLflow gets a copy; US6) |
 | 6 | **PromptRegistry** | prompt versions, aliases, tags | MLflow registry on Unity Catalog (`databricks-uc`) | MLflow OSS registry (managed MLflow or self-hosted) | MLflow self-hosted | **exists**: `MLflowPromptRegistry` (UC quirks handled inside) |
 | 7 | **TraceStore** | traces, assessments | MLflow + Unity Catalog trace tables (ADR-017) | MLflow (S3 artifacts / DB) | MLflow self-hosted | exists: falls back to MLflow storage with a warning |
 | 8 | **ToolProvider** | agent tools over MCP | Databricks managed MCP (UC functions, Vector Search, Genie) | own MCP servers (ECS/Lambda) over Postgres/OpenSearch; Bedrock KB | Snowflake-hosted MCP / Cortex Search / Cortex Analyst | **exists**: `agents/tools/providers.py` (`platform.tool_provider`: `databricks_managed_mcp` \| `mcp_servers` + URLs); tool backends (UC functions, Vector Search, Genie) stay Databricks-shaped |
@@ -73,6 +73,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `eval_config.py`, `platform/eval_configs.py` | P | – | 4, 5 | Alembic 0015; dataset versions from our own snapshots, never a vendor's table history |
 | `scorer_format.py`, `builtin_gates.py`, `scorer_check.py`, `platform/scorer_review.py` | P | MLflow judges through the gateway; registration in the experiment is best effort | 1, 4, 16 | Alembic 0014; no vendor call |
 | `platform/scorer_repository.py` | P | – (rows through named queries, files through port 16) | 4, 16 | Alembic 0013; SHA-256 checked on every read |
+| `platform/experiment_view.py`, `experiment_assets.py` | A | what an experiment shows (X-20): prompt link, golden set, judges, description. Databricks only: the tag `mlflow.promptRegistryLocation` for the Prompts tab, and judge models named as `databricks:/<endpoint>` | 5, 6, 16 | every step is capability-checked |
 | `platform/use_cases.py` | P | MLflow experiments through `ExperimentSource` | 4 | Alembic 0012 |
 | `platform/usage_source.py` | P (+A) | `DatabricksSystemTableUsage` wraps `gateway_usage.py` | 3 | `none` reports SKIPPED |
 | `agents/tools/providers.py` | P (+A) | `DatabricksManagedMcp` builds Databricks MCP paths | 8 | `mcp_servers` takes any MCP URL |
@@ -96,11 +97,13 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `agents/tools/mcp_client.py` | A | Databricks managed MCP path helpers and auth | 8 | protocol code generic; paths chosen by the ToolProvider |
 | `agents/tools/databricks_tools.py` | **R** | tool result shapes of UC functions, Vector Search, Genie | 8, 9, 10 | tool definitions portable; backends replaced |
 | `agents/claims_copilot/tools.py` | A | Genie space lookup when the provider is Databricks | 8 | wiring goes through the ToolProvider |
+| `agents/use_case_studio/`, `api/studio.py` | P | – (one chat route through the gateway client; prompt from the registry port; samples through the dataset store port) | 1, 6 | US7, US8 |
 | `agents/claims_copilot/agent.py`, `synthetic_claims.py` | A | tool wiring; synthetic data written to UC | 4, 8 | – |
 | `sessions/store.py`, `sessions/cache.py`, `sessions/factory.py` | P | – | 11 | – |
 | `sessions/postgres.py` | A | Lakebase OAuth token refresh | 11, 12 | plain Postgres path already works locally |
 | `api/registry.py`, `api/evaluations.py`, `api/jobs.py`, `api/usage_dashboard.py` | P | MLflow + named platform queries | 4, 6, 7 | no dialect SQL left (window queries via `dialect.latest_per`, time windows via `dialect.since`) |
 | `api/datasets.py` | A | MLflow managed-evals API (records); `information_schema` via the dialect | 5 | versions and compare through the DatasetStore port (done) |
+| `platform/saved_datasets.py`, `dataset_import.py`, `api/dataset_routes.py` | P | open-source MLflow dataset API for the copy only | 5 | named query `dataset_saves` in the SQL subset |
 | `api/services.py`, `api/app.py`, `api/settings.py` | P | – (SQL through `PlatformQueries`, user through the Identity port) | 4, 12 | done in R13 steps 3 and 5 |
 | `apps/lighthouse_demo/web` (UI) | P | links to the MLflow UI host | – | – |
 | `cli.py` | A | profile defaults, platform commands | 4, 13 | developer commands portable; `platform ...` commands per vendor |
@@ -163,9 +166,9 @@ function, writers idempotent with safe quoting, every named query and the dashbo
 snapshots. The demo app on `local-postgres` records Playground calls in Postgres and the Dashboard
 reads them back through the cost views.
 
-**Known gap.** The demo app's datasets and use-case pages expect a Unity Catalog prompt name
-(`catalog.schema.name`) to place evaluation datasets; on an open-source MLflow registry they answer
-with a clear configuration message. DatasetStore on OSS MLflow is a follow-up (port 5).
+**Datasets without Unity Catalog** (US6): `platform.dataset_store: platform` keeps datasets and versions in
+`eval_dataset_change` and `eval_dataset_snapshot`. A profile left on `unity_catalog` with an open-source MLflow
+registry answers with a clear message.
 
 ## Rules for new code (CLAUDE.md)
 
@@ -254,3 +257,7 @@ data-classification and retention checks before anything is copied.
 | 1.7.0 | 2026-12-14 | Access control data model (ADR-028, Alembic 0010, item AC2): tables `organization`, `principal`, `principal_identity`, `role_binding`, `idp_group_mapping`, `org_resource`, `auth_session`, `access_audit` and `org_id` columns, written in the Databricks SQL subset and translated for Postgres (Aurora in the target); `platform/access_queries.py` (port 4) and `access/store.py`; no vendor-only capability (bindings, sessions and audit in our own tables) |
 | 1.10.0 | 2026-12-15 | `ScorerStore` port (port 16, US3, ADR-030): local folder, S3, Unity Catalog volume; `platform/scorer_repository.py`, Alembic 0013; `platform/use_cases.py` (US2, Alembic 0012) |
 | 1.11.0 | 2026-12-15 | Agent Registry Marketplace (ADR-031, Alembic 0016, data only): `platform/agent_admin.py` (`AgentWriter`: INSERT / UPDATE / DELETE through `dialect.literal`, ordered for warehouses without transactions), named query `agent_version_numbers`, `agents()` reads `owner_principal_id` (port 4); `services.execute_all` runs one change in a transaction where the dialect supports it; prompt lists and lookups through the Prompt Registry with a time limit (port 6); no new vendor construct |
+| 1.12.0 | 2026-12-15 | DatasetStore on our own tables (port 5, US6): `platform.dataset_store`, `platform/saved_datasets.py`; MLflow holds only a copy there; no migration |
+| 1.13.0 | 2026-12-15 | An experiment shows its use case (X-20): `platform/experiment_view.py`; tested on an MLflow server, not yet on a workspace; no migration |
+| 1.14.0 | 2026-12-16 | Logical model names without `claims-` (X-22, Alembic 0017, data only: UPDATE with SUBSTRING / CONCAT / REPLACE, the same on both dialects) |
+| 1.15.0 | 2026-12-16 | Several prompts per use case (X-25, ADR-033, Alembic 0018, data only): experiments are renamed through `ExperimentSource`; a golden set is added to a second experiment with MLflow's `add_dataset_to_experiments`, which Databricks refuses (reported as skipped) |

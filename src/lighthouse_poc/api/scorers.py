@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Literal
 
+import yaml
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -28,7 +29,7 @@ from ..access.runtime import AccessRuntime
 from ..access.sod import org_policy
 from ..builtin_gates import BUILTIN_JUDGES, DECISION_FIELD, DESCRIPTIONS, GateSettings, builtin_gates
 from ..platform.scorer_repository import ScorerNotFound, ScorerVersion
-from ..platform.scorer_review import APPROVED, ScorerAlreadyDecided, ScorerCheckNeeded
+from ..platform.scorer_review import APPROVED, REJECTED, ScorerAlreadyDecided, ScorerCheckNeeded
 from ..platform.use_cases import UseCaseNameTaken, UseCaseNotFound
 from ..scorer_format import STARTERS, ScorerFormatError, json_schema
 from .auth import _notice
@@ -44,6 +45,7 @@ class ContentRequest(BaseModel):
 
 class SaveRequest(ContentRequest):
     change_note: str = Field(default="", max_length=500)
+    ai_drafted: bool = False                      # the studio wrote it and nobody changed it
 
 
 class ScorerDecision(BaseModel):
@@ -64,6 +66,13 @@ class UseCaseRequest(SettingsRequest):
 
 def _version(v: ScorerVersion) -> dict:
     return {k: value for k, value in asdict(v).items() if k not in ("storage_key", "scorer_id")}
+
+
+def as_parts(content: str) -> dict:
+    """A valid file as fields the studio page edits one by one, and written out again (it sends them as JSON)."""
+    fields = yaml.safe_load(content)
+    written = content if not content.lstrip().startswith("{") else yaml.safe_dump(fields, sort_keys=False, allow_unicode=True, width=100)
+    return {"fields": fields, "content": written}
 
 
 def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
@@ -112,7 +121,8 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
             found = review().validate(body.content)
         except ScorerFormatError as exc:
             return {"valid": False, "errors": exc.errors}
-        return {"valid": True, "errors": [], "name": found.name, "kind": found.kind, "examples": len(found.examples)}
+        return {"valid": True, "errors": [], "name": found.name, "kind": found.kind, "examples": len(found.examples),
+                **as_parts(body.content)}
 
     @app.get("/api/usecases/{name}/scorers")
     def scorers(name: str, request: Request):
@@ -138,7 +148,7 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
             runtime.authorizer.require(who, "scorer.edit", scorer_resource(org_id, name, existing))
         try:
             saved = found.save(org_id, name, body.content, change_note=body.change_note.strip() or None,
-                               author_principal_id=who.principal_id if who else None)
+                               author_principal_id=who.principal_id if who else None, ai_drafted=body.ai_drafted)
         except ValueError as exc:                                 # the name exists with the other kind
             raise HTTPException(400, str(exc)) from exc
         return {"name": scorer.name, **_version(saved)}
@@ -182,6 +192,8 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
                                reviewer=who.principal_id if who else None,
                                self_approved=body.decision == APPROVED and resource.self_approved_by(who.principal_id if who else None),
                                experiment_id=services.experiments.experiment_id_of(name) if body.decision == APPROVED else None)
+        if body.decision != REJECTED:                             # the list of checks in MLflow changed
+            services.experiment_view.checks_changed(name)
         return {"version": _version(done["version"]), "mlflow": done["mlflow"]}
 
     @app.post("/api/usecases")
@@ -195,12 +207,15 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
             if runtime.store is not None:
                 runtime.store.assign_resource("usecase", use_case_id, org_id, who.principal_id if who else None)
         made = services.experiments.create(body.name, body.label, org_id, claim, settings=_settings(body))
+        services.experiment_view.checks_changed(body.name)
         return made.as_dict()
 
     @app.post("/api/usecases/{name}/settings")
     def settings(name: str, body: SettingsRequest):
         review()
-        return {"settings": services.experiments.set_settings(name, _settings(body))}
+        saved = services.experiments.set_settings(name, _settings(body))
+        services.experiment_view.checks_changed(name)
+        return {"settings": saved}
 
 
 def _settings(body: SettingsRequest) -> dict:

@@ -1,7 +1,6 @@
 """Enforcement (AC5, ADR-028): every route declares a permission; orgs see only their own work."""
 import logging
 
-import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
@@ -71,7 +70,8 @@ def _app(mode="enforce", web_dist=None, experiments=None, scorer_review=None):
                            SqliteSessionStore(":memory:"), LOG, query=lambda sql: [], registry_service=registry)
     services.access_runtime = runtime
     services._experiments, services._scorer_review = experiments, scorer_review
-    services.use_cases = lambda: [{"name": uc, "adapter": "chat_prompt", "dataset": {"input_variables": ["case"]}}
+    services.use_cases = lambda: [{"name": uc, "adapter": "chat_prompt", "dataset": {
+                                      "input_variables": ["case"], "cases": 1, "version": "1", "source": "seed.jsonl"}}
                                   for uc in ("intake_triage", "dental_triage", "claim_settlement_review")]
     app = create_app(services)
     app.state.services = services
@@ -180,7 +180,8 @@ def test_superadmin_manages_but_never_builds_or_approves():
 
 # ---------------------------------------------------------------- isolation
 def test_orgs_see_only_their_own_prompts_and_cannot_open_others():
-    app, _, _ = _app()
+    app, runtime, _ = _app()
+    runtime.store.assign_resource("usecase", "dental_triage", "group-benefits")
     gb = Person(app, "gb-admin", org="group-benefits")
     assert gb.post("/api/prompts", {"use_case": "dental_triage", "template": "x {{case}}",
                                     "change_note": "n"}).status_code == 200
@@ -199,7 +200,8 @@ def test_orgs_see_only_their_own_prompts_and_cannot_open_others():
 
 
 def test_member_of_two_orgs_sees_the_active_one():
-    app, _, _ = _app()
+    app, runtime, _ = _app()
+    runtime.store.assign_resource("usecase", "dental_triage", "group-benefits")
     Person(app, "gb-admin", org="group-benefits").post(
         "/api/prompts", {"use_case": "dental_triage", "template": "x {{case}}", "change_note": "n"})
     both = Person(app, "gb-developer")                                            # gb developer + ap viewer

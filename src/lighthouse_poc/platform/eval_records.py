@@ -99,7 +99,7 @@ def eval_rows(review: RunReview, *, run_id: str, experiment_id: str | None, use_
     cases: list[EvalCaseRow] = []
     for case in review.cases:
         def row(criterion: str, kind: str, score: float | None, passed: bool | None,
-                value: Any = None) -> EvalCaseRow:
+                value: Any = None, case=case) -> EvalCaseRow:
             return EvalCaseRow(run_id, case.case_id, criterion, kind,
                                None if value is None else str(value),
                                None if score is None else round(float(score), 4), passed, case.trace_id)

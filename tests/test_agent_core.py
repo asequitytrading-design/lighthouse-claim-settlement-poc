@@ -59,7 +59,7 @@ def test_loop_runs_tools_feeds_results_back_and_answers():
     agent, model = _agent([_turn(calls=[("get_claim_case", {"case_id": "A"}), ("search_guidance", {"query": "q"})]),
                            _turn(f'Missing records. "{PASSAGE}" [kb-ltd]')],
                           {"get_claim_case": case, "search_guidance": guide}, [QuoteGuardrail()])
-    events = list(agent.run("Prepare A", model_key="claims-small"))
+    events = list(agent.run("Prepare A", model_key="small"))
     types = [e.type for e in events]
     assert types == ["model_call", "model_call", "tool_call", "tool_result", "tool_call", "tool_result",
                      "model_call", "model_call", "guardrail", "answer", "usage", "done"]
@@ -147,7 +147,7 @@ def test_gateway_tool_turn_returns_calls_and_is_tagged():
             message = SimpleNamespace(content=None, tool_calls=[SimpleNamespace(id="x", function=fn)])
             return SimpleNamespace(model="m", choices=[SimpleNamespace(message=message)],
                                    usage=SimpleNamespace(prompt_tokens=5, completion_tokens=2))
-    client = GatewayChatClient("https://h", ModelRoute(alias="claims-small", upstream_model="system.ai.s"),
+    client = GatewayChatClient("https://h", ModelRoute(alias="small", upstream_model="system.ai.s"),
                                "unity_gateway", NoAuth(), LOG,
                                client=SimpleNamespace(chat=SimpleNamespace(completions=_Completions())))
     turn = client.complete_with_tools([{"role": "user", "content": "q"}], [{"type": "function"}])

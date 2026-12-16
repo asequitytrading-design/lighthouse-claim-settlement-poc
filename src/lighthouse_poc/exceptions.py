@@ -35,5 +35,9 @@ class OutputValidationError(LighthouseError):
     """Output contract failed."""
 
 
+class StudioNotPublished(LighthouseError):
+    """The studio has no approved prompt version to work with."""
+
+
 class EvaluationError(LighthouseError):
     """Evaluation failed."""

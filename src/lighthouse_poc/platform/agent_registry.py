@@ -38,7 +38,8 @@ from .agent_options import agent_options
 
 DEFAULT_AGENT_ID = "claims_copilot"
 SEED_USER = "lighthouse-seed"
-RUNTIMES = {"lighthouse_poc.agents.claims_copilot"}     # agents this app can run (others are listed only)
+RUNTIMES = {"lighthouse_poc.agents.claims_copilot": "chat",          # agents this app can run (others are listed
+            "lighthouse_poc.agents.use_case_studio": "use_case"}     # only) -> the interface each one opens in
 
 AGENT_COLUMNS = ["agent_id", "display_name", "description", "agent_type", "use_case_id", "owner_team",
                  "risk_tier", "status", "current_version", "is_default", "runtime", "interface"]
@@ -97,12 +98,19 @@ class AgentEntry:
         return org_id is None or (self.org_id or DEFAULT_ORG_ID) == org_id
 
     @property
+    def opens_in(self) -> str | None:
+        """Where a live agent of this app opens: "chat", or "use_case" (the studio works on the use case's own
+        page). None: listed only."""
+        return self.interface if self.status == "live" and RUNTIMES.get(self.runtime) == self.interface else None
+
+    @property
     def runnable(self) -> bool:
-        return self.runtime in RUNTIMES and self.interface == "chat" and self.status == "live"
+        """Answers in the chat (the chat API refuses every other agent)."""
+        return self.opens_in == "chat"
 
     def as_dict(self) -> dict:
         body = asdict(self)
-        body["runnable"] = self.runnable
+        body["runnable"], body["opens_in"] = self.runnable, self.opens_in
         return body
 
 
@@ -123,7 +131,7 @@ DEFAULT_TOOLS = (
               "builtin", "none", 4),
 )
 DEFAULT_VERSION = AgentVersion(version=1, prompt_name="claim_settlement_review", prompt_alias="champion",
-                               model_key=None, judge_model_key="claims-judge", eval_spec="claim_settlement_review",
+                               model_key=None, judge_model_key="judge", eval_spec="claim_settlement_review",
                                guardrails=DEFAULT_GUARDRAILS, status="published",
                                notes="Registry default entry (revision 0009); the model follows the app setting.")
 DEFAULT_AGENT = AgentEntry(
@@ -334,6 +342,13 @@ class AgentRegistrySync:
         for table in ("agent_version", "agent_tool", "agent"):
             listed += [(f"{table}_inserted", insert_missing_sql(table, r, self.schema, q, now)) for r in rows[table]]
         return listed + [("updated", update_agent_sql(r, self.schema, q, now)) for r in rows["agent"]]
+
+    def missing(self, engine, entries: tuple[AgentEntry, ...]) -> tuple[AgentEntry, ...]:
+        """The configured agents that are not registered yet."""
+        from sqlalchemy import text
+        with engine.connect() as connection:
+            known = {row[0] for row in connection.execute(text(f"SELECT agent_id FROM {self.schema}.agent"))}
+        return tuple(e for e in entries if e.agent_id not in known)
 
     def sync(self, engine, entries: tuple[AgentEntry, ...]) -> dict[str, int]:
         from sqlalchemy import text

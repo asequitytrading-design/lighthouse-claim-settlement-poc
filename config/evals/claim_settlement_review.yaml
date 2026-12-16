@@ -1,5 +1,5 @@
 # Evaluation spec for the claim settlement preparation assistant (prompts/, data/).
-# lighthouse eval --prompt @champion --model claims-medium   (default spec for this prompt)
+# lighthouse eval --prompt @champion --model medium   (default spec for this prompt)
 name: claim_settlement_review
 adapter: claim_settlement            # ClaimSettlementAssistant: fixed user message + contract checks
 prompt_name: claim_settlement_review

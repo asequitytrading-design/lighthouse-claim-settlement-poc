@@ -2,7 +2,7 @@
 // during demos. Every page carries a "coming soon / work in progress" banner and its previews are
 // static illustrations stamped "Preview · not live"; nothing here calls the backend.
 import { ReactNode } from "react";
-import { ArrowRight, Bot, Check, Construction, Lock, Sparkles } from "lucide-react";
+import { ArrowRight, Check, Construction, Lock, Sparkles } from "lucide-react";
 import Page, { Card } from "./Page";
 import { Badge } from "./ui";
 import type { View } from "./Sidebar";

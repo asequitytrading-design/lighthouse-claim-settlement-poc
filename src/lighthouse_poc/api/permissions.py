@@ -90,6 +90,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     # prompt registry and review (separation of duties on the version: AC8)
     ("GET", "/api/prompts"): _r("registry.view"),
     ("POST", "/api/prompts"): _r("prompt.create"),
+    ("GET", "/api/prompts/usecases"): _r("registry.view"),
     ("GET", "/api/review/queue"): _r("registry.view"),
     ("GET", "/api/prompts/{name}/versions"): _r("registry.view", "prompt"),
     ("POST", "/api/prompts/{name}/versions"): _r("prompt.edit", "prompt"),
@@ -115,6 +116,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     # datasets and use cases
     ("GET", "/api/datasets"): _r("dataset.view"),
     ("POST", "/api/datasets"): _r("dataset.create"),
+    ("POST", "/api/datasets/preview"): _r("dataset.create"),       # use case and dataset of the body: checked in the route
     ("GET", "/api/datasets/{name}"): _r("dataset.view", "dataset"),
     ("POST", "/api/datasets/{name}/records"): _r("dataset.record.edit", "dataset"),
     ("POST", "/api/datasets/{name}/changes"): _r("dataset.record.edit", "dataset"),
@@ -134,6 +136,9 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/usecases/{name}/scorers/{scorer}/versions/{version}/decision"): _r("scorer.version.reject", "usecase"),
     # evaluation configurations: saving one chooses what counts as a test, like starting an evaluation (US5);
     # the endpoint lets only its author or someone with usecase.edit archive it
+    ("GET", "/api/usecases/{name}/studio"): _r("studio.use", "usecase"),
+    ("POST", "/api/usecases/{name}/studio/scorers"): _r("studio.use", "usecase"),
+    ("POST", "/api/usecases/{name}/studio/records"): _r("studio.use", "usecase"),   # a dataset of the body: checked in the route
     ("GET", "/api/usecases/{name}/configurations"): _r("usecase.view", "usecase"),
     ("GET", "/api/usecases/{name}/configurations/options"): _r("eval.run", "usecase"),
     ("POST", "/api/usecases/{name}/configurations"): _r("eval.run", "usecase"),

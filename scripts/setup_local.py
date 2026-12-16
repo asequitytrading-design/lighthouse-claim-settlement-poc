@@ -11,7 +11,8 @@ Run it after every `git pull`. Each step is idempotent and leaves what is alread
   3. Local stack         docker compose up -d (MLflow, Kong + its Postgres, demo-pg, Keycloak); Kong routes
   4. Platform database   database `lighthouse`, migrations to head, model catalog and rate card synced
   5. Sign-in data        organizations and group -> role mappings of config/access/dev_personas.yaml
-  6. Prompt              the starter prompt in the local MLflow registry (only when it has none)
+  6. Prompts             the starter prompt and the use case studio's two prompts in the local MLflow registry
+                         (only when missing; the studio drafts once a person approved its prompts)
   7. Web UI              npm install when the lock file changed, npm run build
   8. Readiness check     every item above, plus the local models in Ollama (models are not pulled: ~21 GB)
 
@@ -38,6 +39,10 @@ WEB = ROOT / "apps" / "lighthouse_demo" / "web"
 STAMP = VENV / ".lighthouse-installed"          # pyproject.toml content the venv was installed from
 PROFILE = "local-postgres"
 DATABASE = "lighthouse"
+STUDIO_VERSION = 2                              # the shipped prompts/<name>_v<n>.txt of the use case studio (US7, US8)
+STUDIO_PROMPTS = {                              # name -> change note
+    "studio_scorer_draft": "Drafts one scorer for any life or medical insurance use case, not only claims",
+    "studio_dataset_draft": "Proposes golden records for any life or medical insurance use case, not only claims"}
 SERVICES = ("mlflow", "kong-db", "kong", "demo-pg", "keycloak")
 OLLAMA_MODELS = ("qwen3.5-4b-32k", "qwen3.5-9b-32k", "gemma4-e4b-32k")   # kong/kong.yaml upstreams
 # .env keys generated when empty. KONG_PG_PASSWORD is left alone on purpose: its compose default is
@@ -199,6 +204,14 @@ def psql(sql: str, env: dict) -> str:
                    env=env).stdout.strip()
 
 
+def remove_renamed_routes(admin: str = "http://127.0.0.1:8101") -> None:
+    """Seeding adds routes and never deletes one: the routes named before X-22 go here, after the new ones exist."""
+    for name in ("claims-small", "claims-medium", "claims-judge"):
+        if http_ok(f"{admin}/routes/{name}"):
+            urllib.request.urlopen(urllib.request.Request(f"{admin}/routes/{name}", method="DELETE"), timeout=10).close()
+            say("fix", f"Kong route {name} removed (now {name.removeprefix('claims-')})")
+
+
 def ensure_stack(env: dict) -> None:
     step("3. Local stack (docker compose)")
     if run(["docker", "info"], quiet=True, check=False).returncode != 0:
@@ -209,6 +222,7 @@ def ensure_stack(env: dict) -> None:
     say("ok", "demo-pg (Postgres) ready on 127.0.0.1:5434")
     wait_for("kong", lambda: http_ok("http://127.0.0.1:8101/status"))
     compose("--profile", "seed", "run", "--rm", "kong-seed", env=env)
+    remove_renamed_routes()
     say("ok", "Kong ready on 127.0.0.1:8100; routes loaded from kong/kong.yaml")
     wait_for("mlflow", lambda: http_ok("http://127.0.0.1:5000/health"))
     say("ok", "MLflow ready on http://localhost:5000")
@@ -231,6 +245,7 @@ def ensure_database(env: dict) -> None:
     say("ok", "schema at head: " + lighthouse("platform", "db", "current", env=env).split(":", 1)[1].strip())
     lighthouse("platform", "models", "sync", env=env)
     say("ok", "model catalog and rate card synced")
+    say("ok", lighthouse("platform", "agents", "sync", "--new-only", env=env))   # edits made in the app stay
 
 
 def access_store(env: dict):
@@ -271,9 +286,17 @@ def ensure_signin(env: dict) -> None:
         engine.dispose()
 
 
+def needs_shipped(templates: list[str], shipped: list[str]) -> bool:
+    """``templates``: registered texts, newest first; ``shipped``: our versions, newest last. True when there is none,
+    or when the newest is an older one of ours: a developer's own version is never overtaken."""
+    texts = [t.strip() for t in shipped]
+    return not templates or (texts[-1] not in {t.strip() for t in templates} and templates[0].strip() in texts[:-1])
+
+
 def ensure_prompt(env: dict) -> None:
-    """The starter prompt only when the local registry has none: a developer's own versions are left alone."""
-    step("6. Starter prompt (local MLflow registry)")
+    """The shipped prompts when the local registry has none, or only an older one of ours. A new version waits for
+    a person's approval; until then the published one stays in use."""
+    step("6. Prompts (local MLflow registry)")
     import logging
 
     import mlflow
@@ -283,13 +306,25 @@ def ensure_prompt(env: dict) -> None:
     logger = logging.getLogger("setup_local")
     profile = load_runtime_profile("local", logger)
     mlflow.set_tracking_uri(profile.tracking_uri)
-    versions = MLflowPromptRegistry(logger).versions(profile.prompt_name)
-    if versions:
-        say("ok", f"prompt {profile.prompt_name} has {len(versions)} version(s); left as it is")
-        return
-    out = run([str(venv_python()), "scripts/register_prompt.py", "--profile", "local"],
-              env={**env, "LIGHTHOUSE_PROFILE": "local"}).stdout.strip().splitlines()
-    say("fix", out[0] if out else f"prompt {profile.prompt_name} registered")
+    registry = MLflowPromptRegistry(logger)
+    studio = [(name, ["--name", name, "--template", f"prompts/{name}_v{STUDIO_VERSION}.txt", "--use-case", name, "--change-note", note])
+              for name, note in STUDIO_PROMPTS.items()]
+    for name, options in ((profile.prompt_name, []), *studio):
+        versions = registry.versions(name)
+        shipped = [(ROOT / "prompts" / f"{name}_v{n}.txt").read_text(encoding="utf-8") for n in range(1, STUDIO_VERSION + 1)] \
+            if name in STUDIO_PROMPTS else []
+        if versions and not (shipped and needs_shipped([v.template for v in versions], shipped)):
+            say("ok", f"prompt {name} has {len(versions)} version(s); left as it is")
+            continue
+        out = run([str(venv_python()), "scripts/register_prompt.py", "--profile", "local", *options],
+                  env={**env, "LIGHTHOUSE_PROFILE": "local"}).stdout.strip().splitlines()
+        say("fix", out[0] if out else f"prompt {name} registered")
+
+
+def ensure_experiments(env: dict) -> None:
+    """Each use case's MLflow experiment shows its prompt, golden set, judges and checks (X-20)."""
+    out = lighthouse("platform", "experiments", "sync", env=env).splitlines()
+    say("ok", f"{sum(1 for line in out if line and not line.startswith(' '))} use cases shown in their MLflow experiments")
 
 
 def ensure_ui(skip: bool) -> None:
@@ -387,6 +422,7 @@ def stage_two(args) -> int:
         ensure_database(env)
         ensure_signin(env)
         ensure_prompt(env)
+        ensure_experiments(env)
         ensure_ui(args.skip_ui)
     return readiness(env)
 

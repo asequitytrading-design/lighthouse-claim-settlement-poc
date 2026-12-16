@@ -9,10 +9,10 @@ The same commands work locally (Ollama via Kong, local MLflow) and against Datab
   lighthouse prompt show 3 --template-only > prompts/draft.txt     # start a draft
   lighthouse prompt diff 3 file:prompts/draft.txt
   lighthouse cases
-  lighthouse try --prompt file:prompts/draft.txt --case CSET-LTD-002 --model claims-small
-  lighthouse --profile databricks try --prompt latest --case CSET-STD-001 --model claims-medium
-  lighthouse eval --prompt file:prompts/draft.txt --baseline @champion --model claims-medium
-  lighthouse eval --spec claim_intake_triage --prompt @candidate --model claims-small
+  lighthouse try --prompt file:prompts/draft.txt --case CSET-LTD-002 --model small
+  lighthouse --profile databricks try --prompt latest --case CSET-STD-001 --model medium
+  lighthouse eval --prompt file:prompts/draft.txt --baseline @champion --model medium
+  lighthouse eval --spec claim_intake_triage --prompt @candidate --model small
   lighthouse eval --config 3f9a1c20b7de                            # a saved configuration: all its runs
   lighthouse promote --prompt 2 --run <eval run id> --reviewer "Name, role" --rationale "..."
 """
@@ -278,7 +278,6 @@ def _try_case(ctx: Context, prompt: ResolvedPrompt, record: dict, route, model, 
 
 
 def cmd_try(ctx: Context, args) -> int:
-    import mlflow
 
     from .agent import PUBLISHED_ALIAS, load_published_prompt
     from .evaluation import load_golden_records
@@ -356,6 +355,15 @@ def _eval_configs(ctx: Context):
     return build_eval_configs(ctx.profile, ctx.logger, *platform_sql(ctx.profile, ctx.logger))
 
 
+def _saved_datasets(ctx: Context):
+    """Datasets kept in the platform's own tables; None where the profile keeps them in Unity Catalog."""
+    from .platform.saved_datasets import build_saved_datasets, keeps_datasets
+    if not keeps_datasets(ctx.profile):
+        return None
+    from .platform.runtime import platform_sql
+    return build_saved_datasets(ctx.profile, ctx.logger, *platform_sql(ctx.profile, ctx.logger))
+
+
 _FIXED_BY_CONFIG = ("spec", "baseline", "judge_model", "dataset", "limit", "no_judges")
 
 
@@ -419,7 +427,6 @@ def cmd_eval(ctx: Context, args) -> int:
         return cmd_eval_config(ctx, args)
     if not args.prompt:
         raise ConfigurationError("lighthouse eval needs --prompt, or --config with a saved configuration")
-    import mlflow
 
     from .prompt_eval import EvalRequest, load_records, run_eval
     from .review import BLOCKED, compare
@@ -448,9 +455,11 @@ def cmd_eval(ctx: Context, args) -> int:
     from .tracking import activate_use_case_experiment
     activate_use_case_experiment(ctx.profile, ctx.logger, spec.name, args.experiment)
     from .experiment_assets import dataset_name_for
-    golden = (dataset_name_for(name, spec.name)
+    saved = _saved_datasets(ctx)
+    golden = saved.golden_name(spec.name) if saved is not None else (
+              dataset_name_for(name, spec.name)
               if str(ctx.profile.tracking_uri or "").startswith("databricks") and name.count(".") == 2 else None)
-    all_records, dataset_label = load_records(spec, args.dataset, golden=golden)
+    all_records, dataset_label = load_records(spec, args.dataset, golden=golden, saved=saved)
     records = all_records[: args.limit] if args.limit and args.limit > 0 else all_records
 
     def evaluate(prompt: ResolvedPrompt):
@@ -678,12 +687,56 @@ def cmd_platform_agents(ctx: Context, args) -> int:
     engine = _engine(ctx, args, names)
     try:
         schema = names.table("agent").rsplit(".", 1)[0]          # same qualification as the model catalog sync
-        counts = AgentRegistrySync(schema, ctx.logger, dialect_for(ctx.profile)).sync(engine, entries)
+        registry = AgentRegistrySync(schema, ctx.logger, dialect_for(ctx.profile))
+        if args.new_only:
+            entries = registry.missing(engine, entries)
+        counts = registry.sync(engine, entries) if entries else {}
     finally:
         engine.dispose()
     print(f"Synced {len(entries)} agents into {names.marketplace}: {counts.get('agent_inserted', 0)} new, "
           f"{counts.get('updated', 0)} updated, {counts.get('agent_version_inserted', 0)} new versions, "
           f"{counts.get('agent_tool_inserted', 0)} new tools (existing versions are never rewritten)", file=ctx.out)
+    return 0
+
+
+def cmd_platform_experiments(ctx: Context, args) -> int:
+    """Show each use case's prompt, golden set, judges and checks in its MLflow experiment (X-20). Adds what is
+    missing; prompts, datasets and descriptions written by people are not changed."""
+    from .platform.experiment_view import ExperimentView
+    from .platform.queries import queries_for
+    from .platform.runtime import platform_sql
+    from .platform.scorer_repository import ScorerRepository
+    from .platform.scorer_store import build_scorer_store
+    from .platform.use_cases import build_use_case_experiments
+    from .prompt_eval import load_records
+    from .tracking import activate_use_case_experiment
+    if ctx.profile.platform is None:
+        raise ConfigurationError(f"Profile '{ctx.profile.name}' has no platform tables")
+    queries = queries_for(ctx.profile)
+    query, execute = platform_sql(ctx.profile, ctx.logger)
+    experiments = build_use_case_experiments(ctx.profile, ctx.logger, query, execute, lambda: queries)
+    scorers = ScorerRepository(build_scorer_store(ctx.profile.platform), query, execute, lambda: queries, ctx.logger)
+    view = ExperimentView(ctx.profile, ctx.logger, experiments, query, lambda: queries, scorers.load)
+    names = sorted(experiments.names())
+    if args.use_case:
+        names = experiments.specs_of(args.use_case)
+        if not names:
+            experiments.require_use_case(args.use_case)
+            names = [args.use_case]
+    saved = _saved_datasets(ctx)
+
+    def records(spec):
+        return load_records(spec, golden=saved.golden_name(spec.name) if saved is not None else None, saved=saved)[0]
+    for name in names:
+        if experiments.experiment_id_of(name) is None and name in experiments.spec_names():
+            experiments.adopt_earlier(name)
+        if experiments.experiment_id_of(name) is None:
+            with contextlib.redirect_stdout(sys.stderr):
+                activate_use_case_experiment(ctx.profile, ctx.logger, name)
+            experiments.forget()
+        print(name, file=ctx.out)
+        for result in view.refresh(name, records):
+            print(f"  {result.status:<8} {result.name:<20} {result.detail}", file=ctx.out)
     return 0
 
 
@@ -1055,6 +1108,13 @@ def build_parser() -> argparse.ArgumentParser:
     for sub in agent_actions:
         sub.add_argument("--spec-dir", help="Evaluation specs folder (default: config/evals)")
         sub.set_defaults(handler=cmd_platform_agents)
+    agent_actions[1].add_argument("--new-only", action="store_true",
+                                  help="Only agents that are not registered yet; registered ones stay as they are")
+    shown = platform_commands.add_parser("experiments", help="What each use case's MLflow experiment shows")
+    shown_sync = shown.add_subparsers(dest="experiments_command", required=True, metavar="action").add_parser(
+        "sync", help="Add the prompt, golden set, judges and list of checks where they are missing")
+    shown_sync.add_argument("--use-case", help="Only this use case (default: all)")
+    shown_sync.set_defaults(handler=cmd_platform_experiments)
     seed = platform_commands.add_parser("seed", help="Demo state of one environment -> files -> another environment")
     seed_commands = seed.add_subparsers(dest="seed_command", required=True, metavar="action")
     seed_actions = [seed_commands.add_parser("export", help="Read prompts, datasets, evaluations, decisions and "

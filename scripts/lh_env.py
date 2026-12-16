@@ -223,9 +223,9 @@ gateway:
 
 # Logical model name (used by code) -> serving endpoint name in this workspace (Serving > endpoints).
 model_routes:
-  claims-small: {d['models']['small']}
-  claims-medium: {d['models']['medium']}
-  claims-judge: {d['models']['judge']}
+  small: {d['models']['small']}
+  medium: {d['models']['medium']}
+  judge: {d['models']['judge']}
   embed-default: {embed}
 
 # Which implementation runs each service here. Not read by the app; empty in the client demo.

@@ -1,6 +1,7 @@
-"""Local profiles keep prompts in open-source MLflow (no catalog.schema): use cases and the datasets
-page still work, without evaluation datasets, and say so with a catalogued notice (ADR-023)."""
+"""A profile whose prompts are in open-source MLflow (no catalog.schema) and that has no dataset store of its
+own (`platform.dataset_store: unity_catalog`): use cases and the datasets page still work, without datasets, and say so with a catalogued notice (ADR-023)."""
 import logging
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -22,9 +23,10 @@ def _no_usage_recording(monkeypatch):
 
 def _client():
     profile = load_profile("local-postgres", env={"LIGHTHOUSE_PLATFORM_PREFIX": "", "LIGHTHOUSE_RECORD_USAGE": "false"})
+    profile = replace(profile, platform=replace(profile.platform, dataset_store="unity_catalog"))
     assert "." not in profile.prompt_name                     # the case this covers
     services = AppServices(profile, AppSettings(session_store="sqlite", sqlite_path=":memory:"),
-                           SqliteSessionStore(":memory:"), LOG, query=lambda sql: [],
+                           SqliteSessionStore(":memory:"), LOG, query=lambda sql: [], 
                            registry_service=SimpleNamespace(list_prompts=lambda: []))
     return TestClient(create_app(services), raise_server_exceptions=False), services
 

@@ -89,7 +89,7 @@ GOLDEN = [{"name": "lh.claims.dental_letters_golden", "label": "golden set", "ve
 
 
 def _choice(**changes):
-    return replace(Selection("First test", PROMPT, ("2",), ("claims-small",), f"golden:{CASE}", SPEC.dataset_version,
+    return replace(Selection("First test", PROMPT, ("2",), ("small",), f"golden:{CASE}", SPEC.dataset_version,
                              (("spec", "rubric", SPEC.rubric[0].name), ("custom", "judge", "reply_is_polite_and_plain")),
                              Scoring(0.6, 0.4, SPEC.scoring.pass_threshold)), **changes)
 
@@ -141,6 +141,8 @@ def test_a_saved_configuration_reads_back_the_same(world):
     again = world.configs.get(ORG, CASE, saved.config_id)
     assert again == saved and again.digest == saved.digest and again.floating
     assert EvalConfig.from_row(json.loads(json.dumps(saved.row(), default=str))).digest == saved.digest
+    before_x22 = {**saved.row(), "models": '["claims-small"]', "judge_model": "claims-judge"}
+    assert (EvalConfig.from_row(before_x22).models, EvalConfig.from_row(before_x22).judge_model) == (("small",), "judge")
     for org, case, config_id in (("group-benefits", CASE, saved.config_id), (ORG, "dental_letters", saved.config_id),
                                  (ORG, CASE, "' OR 1=1"), (ORG, CASE, "0" * 12)):
         with pytest.raises(EvalConfigNotFound):
@@ -252,11 +254,11 @@ def _cli(world, monkeypatch, *args):
 
 
 def test_the_command_runs_each_version_with_each_model(world, monkeypatch):
-    config = _save(world, prompts=("1", "2"), models=("claims-small", "claims-medium"))
+    config = _save(world, prompts=("1", "2"), models=("small", "medium"))
     _, asked, out = _cli(world, monkeypatch, "--config", config.config_id, "--json")
-    assert {(r.prompt.label, r.model_alias) for r in asked} == {(p, m) for p in ("1", "2") for m in ("claims-small", "claims-medium")}
+    assert {(r.prompt.label, r.model_alias) for r in asked} == {(p, m) for p in ("1", "2") for m in ("small", "medium")}
     assert len(json.loads(out)["runs"]) == 4 and all(r.config == config and r.use_judges for r in asked)
-    _, asked, out = _cli(world, monkeypatch, "--config", config.config_id, "--prompt", "2", "--model", "claims-small", "--json")
+    _, asked, out = _cli(world, monkeypatch, "--config", config.config_id, "--prompt", "2", "--model", "small", "--json")
     assert len(asked) == 1 and json.loads(out)["candidate"]["run_id"] == "run-1"
 
 
@@ -286,7 +288,7 @@ def app(world):
 
 
 BASE = f"/api/usecases/{CASE}/configurations"
-BODY = {"name": "First test", "prompt_name": PROMPT, "prompts": ["1", "2"], "models": ["claims-small"], "dataset_name": f"golden:{CASE}",
+BODY = {"name": "First test", "prompt_name": PROMPT, "prompts": ["1", "2"], "models": ["small"], "dataset_name": f"golden:{CASE}",
         "dataset_version": SPEC.dataset_version, "scorers": [{"source": "custom", "kind": "rubric", "name": "reply_no_amount"}],
         "rubric_weight": 0.6, "judge_weight": 0.4, "pass_threshold": SPEC.scoring.pass_threshold}
 
@@ -298,7 +300,7 @@ def test_developer_saves_and_runs_a_configuration(app):
     saved = dev.post(BASE, BODY).json()
     assert saved["can_archive"] is True and saved["scorers"][0]["version"] == 1
     jobs = dev.post(f"{BASE}/{saved['config_id']}/run", {}).json()["jobs"]
-    assert [(j["version"], j["model"], j["config_name"]) for j in jobs] == [("1", "claims-small", "First test"), ("2", "claims-small", "First test")]
+    assert [(j["version"], j["model"], j["config_name"]) for j in jobs] == [("1", "small", "First test"), ("2", "small", "First test")]
     assert dev.post(f"{BASE}/{saved['config_id']}/archive", {}).status_code == 200
     assert dev.get(BASE).json()["configurations"] == []
     assert dev.post(f"{BASE}/{saved['config_id']}/run", {}).json()["detail"]["code"] == "eval_config_outdated"

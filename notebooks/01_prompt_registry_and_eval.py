@@ -9,7 +9,9 @@
 # MAGIC > activity `notebook` (ADR-013).
 
 # COMMAND ----------
-import json, logging, os, sys
+import json
+import os
+import sys
 from pathlib import Path
 
 PROJECT=Path.cwd().parent  # notebooks run with cwd = the notebook folder
@@ -31,8 +33,8 @@ from databricks.sdk import WorkspaceClient
 os.environ.setdefault("DATABRICKS_HOST", WorkspaceClient().config.host)
 profile=load_profile(notebook_profile())   # databricks-serving: direct serving endpoints, no gateway (ADR-027)
 dbutils.widgets.text("prompt_name",profile.prompt_name)   # <catalog>.<schema>.claim_settlement_review, same as the app
-dbutils.widgets.text("model_alias","claims-medium")
-dbutils.widgets.dropdown("judge_alias","claims-judge",["claims-judge","databricks-managed-judge"])
+dbutils.widgets.text("model_alias","medium")
+dbutils.widgets.dropdown("judge_alias","judge",["judge","databricks-managed-judge"])
 dbutils.widgets.text("experiment_name",profile.experiment)   # config/workspace.yaml experiment
 dbutils.widgets.text("application_version","0.1.0")
 dbutils.widgets.text("prompt_version","@champion")  # <version> | @<alias> | latest

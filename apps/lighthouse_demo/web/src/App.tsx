@@ -106,7 +106,8 @@ function Shell() {
   };
 
   return (
-    <JobsProvider nav={{ openRun: (id) => go("evals", id ? [id] : []), review: (name, version, run) => go("registry", [encodeURIComponent(name), version, run]) }}>
+    <JobsProvider nav={{ openRun: (id) => go("evals", id ? [id] : []), review: (name, version, run) => go("registry", [encodeURIComponent(name), version, run]),
+                         configurations: (useCase) => go("usecases", [encodeURIComponent(useCase), "configurations"]) }}>
     <div className="flex flex-col h-full">
     <TopBar collapsed={collapsed} onCollapse={toggleSidebar} />
     <div className="flex flex-1 min-h-0">
@@ -129,7 +130,7 @@ function Shell() {
                                                 onTest={(name, version) => go("playground", [encodeURIComponent(name), version])} />}
         {view === "evals" && <Evals route={sub} onRoute={(p) => go("evals", p)}
                                     onReview={(name, version, run) => go("registry", [encodeURIComponent(name), version, run])} />}
-        {view === "usecases" && <UseCasesPage onOpenPrompt={(name) => go("registry", name ? [encodeURIComponent(name)] : [])}
+        {view === "usecases" && <UseCasesPage route={sub} onRoute={(p) => go("usecases", p)} onOpenPrompt={(name) => go("registry", [encodeURIComponent(name)])}
                                               onOpenDataset={(spec) => go("datasets", [encodeURIComponent(spec)])} onOpenRun={(id) => go("evals", [id])}
                                               onOpenStudio={() => go("studio")} />}
         {view === "datasets" && <DatasetsPage spec={sub[0]} onRoute={(p) => go("datasets", p)} />}

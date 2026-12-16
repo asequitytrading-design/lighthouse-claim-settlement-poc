@@ -21,7 +21,7 @@ secrets:
 gateway:
   base_url: https://gateway.invalid/ai
 model_routes:
-  claims-small: route-small
+  small: route-small
 services:
   vector_index: vector_search
 """
@@ -47,7 +47,7 @@ def test_loads_values(tmp_path):
     assert config.host == "https://example.invalid"
     assert config.lakebase_database == "my-db"
     assert config.secret_scope == "my-scope"
-    assert config.model_routes == {"claims-small": "route-small"}
+    assert config.model_routes == {"small": "route-small"}
     assert config.services == {"vector_index": "vector_search"}
     assert not config.is_placeholder(config.host)
 
@@ -91,14 +91,14 @@ FILLED = VALID.replace("route-small", "system.ai.custom-small")
 def test_workspace_file_overrides_experiment_and_model_routes(tmp_path):
     profile = load_profile("databricks", env={}, workspace_file=_write(tmp_path, FILLED))
     assert profile.experiment == "/Shared/my-experiment"
-    assert profile.models["claims-small"].upstream_model == "system.ai.custom-small"
+    assert profile.models["small"].upstream_model == "system.ai.custom-small"
     assert profile.models["mock"].kind == "mock"          # aliases not in the file are untouched
 
 
 def test_placeholder_workspace_values_leave_profile_unchanged():
     profile = load_profile("databricks", env={})          # shipped placeholder file
     assert profile.experiment == "/Shared/lighthouse-claim-settlement-poc"
-    assert not str(profile.models["claims-small"].upstream_model).startswith("<")
+    assert not str(profile.models["small"].upstream_model).startswith("<")
 
 
 def test_missing_workspace_file_is_ignored(tmp_path):
@@ -118,20 +118,20 @@ def test_local_profile_ignores_workspace_file(tmp_path):
 
 def test_model_catalog_uses_workspace_route_override(tmp_path):
     entries = {e.key: e for e in load_model_catalog(workspace_file=_write(tmp_path, FILLED))}
-    assert entries["claims-small"].model_service == "system.ai.custom-small"
-    assert entries["claims-medium"].model_service == "system.ai.qwen35-122b-a10b"   # not in the file
+    assert entries["small"].model_service == "system.ai.custom-small"
+    assert entries["medium"].model_service == "system.ai.qwen35-122b-a10b"   # not in the file
 
 
 def test_default_model_catalog_is_unchanged_by_placeholders():
     entries = {e.key: e for e in load_model_catalog()}
-    assert entries["claims-small"].model_service == "system.ai.gpt-oss-20b"
+    assert entries["small"].model_service == "system.ai.gpt-oss-20b"
 
 
 # ---------------------------------------------------------------- bundle variables
 from lighthouse_poc.platform.workspace_config import bundle_variables             # noqa: E402
 
-ROUTES = VALID.replace("  claims-small: route-small\n", "  claims-small: system.ai.s\n  claims-medium: system.ai.m\n"
-                       "  claims-judge: system.ai.j\n")
+ROUTES = VALID.replace("  small: route-small\n", "  small: system.ai.s\n  medium: system.ai.m\n"
+                       "  judge: system.ai.j\n")
 
 
 def test_bundle_variables_maps_model_routes_and_lakebase(tmp_path):
@@ -150,13 +150,13 @@ def test_bundle_variables_omit_placeholders_and_empty_warehouse():
 
 def test_field_lines_include_model_routes_and_services(tmp_path):
     config = load_workspace_config(_write(tmp_path, VALID))
-    assert config.field_lines["model_routes.claims-small"] == 15
+    assert config.field_lines["model_routes.small"] == 15
     assert config.field_lines["services.vector_index"] == 17
 
 
 def test_gateway_secret_and_services_are_optional_without_a_gateway(tmp_path):
     text = ("host: https://h.invalid\napp_name: a\nlakebase: {project: p, branch: b, database: d}\n"
-            "experiment: /Shared/e\nmodel_routes: {claims-small: ep}\n")
+            "experiment: /Shared/e\nmodel_routes: {small: ep}\n")
     config = load_workspace_config(_write(tmp_path, text))
     assert config.is_not_used(config.gateway_base_url) and config.is_not_used(config.secret_scope)
     assert config.services == {}

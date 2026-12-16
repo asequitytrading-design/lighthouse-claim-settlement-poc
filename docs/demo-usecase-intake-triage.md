@@ -31,9 +31,9 @@ requests routed as `decision_request`) → **READY FOR HUMAN REVIEW**.
   self-approval *Allowed* (the default) the developer approves in step 7 and the decision is marked
   *Self-approved*; with *Another person approves* (**Access & roles → Settings**), sign in as a reviewer
   or another developer for step 7, because **Approve** is not offered to the author.
-- Warm up the app (`/api/warmup`). Model for the runs: `claims-alt-qwen-next` (fast). Avoid
-  `claims-medium` live (several minutes per run).
-- Timings (dry run 2026-11-29, `claims-alt-qwen-next`, Free Edition): golden set (11 cases, judges)
+- Warm up the app (`/api/warmup`). Model for the runs: `alt-qwen-next` (fast). Avoid
+  `medium` live (several minutes per run).
+- Timings (dry run 2026-11-29, `alt-qwen-next`, Free Edition): golden set (11 cases, judges)
   v1 ~8.5 min → BLOCKED, v2 ~11 min → READY 93.7%; **demo dataset after step 0 (8 cases, judges) v2
   ~16 min → READY 92.0%** (Free Edition's trace store retries add minutes). Live plan: run v1 as a
   **Quick check** (no judges; the gates block it either way), run v2 as a **Quick check** too
@@ -46,11 +46,11 @@ requests routed as `decision_request`) → **READY FOR HUMAN REVIEW**.
 
 | # | Do | Say |
 |---|---|---|
-| 0 | **Datasets** → `claim_intake_triage` → **demo** (v1, 5 records) → open a record (inputs / expectations) → **Add records (paste / upload)** → paste the **3 new cases** below → change note "Three new messages from last week" → **Add 3 records** → *Versions* tab: v2 "+3" → tick v1 and v2 → **Compare** | "Test cases are data the business owns: each record is the input the prompt receives plus what a good answer looks like (expected fields, guidelines for the judges). It lives in Unity Catalog as an MLflow evaluation dataset and is versioned like the prompts: every change has a note, an author and a diff, and each evaluation run records which version it used. The app checks every record provides the prompt's variable before it is stored." Optionally **Edit records** → change one guideline → note → **Save as new version** (v3) → Compare v2 → v3 side by side. |
+| 0 | **Datasets** → `claim_intake_triage` → **demo** (v1, 5 records) → open a record (inputs / expectations) → **Upload more records** → paste the **3 new cases** below → **Review records** → note "Three new messages from last week" → **Add 3 records** → *Versions* tab: v2 "+3" → tick v1 and v2 → **Compare** | "Test cases are data the business owns: each record is the input the prompt receives plus what a good answer looks like (expected fields, guidelines for the judges). It lives in Unity Catalog as an MLflow evaluation dataset and is versioned like the prompts: every change has a note, an author and a diff, and each evaluation run records which version it used. The app checks every record before it is stored, and I pick the ones to keep." Optionally **Edit records** → change one guideline → note → **Save as new version** (v3) → Compare v2 → v3 side by side. |
 | 1 | **Prompt Registry** → **Create prompt** → use case `claim_intake_triage` (the others already have prompts) | "Every prompt belongs to a use case. The use case decides how every version is judged: these gates block, this rubric is weighted, these judges score. The prompt author cannot change that." Point at the right-hand panel: variables, required output keys, gates. |
 | 2 | Replace the skeleton with **Prompt v1** (below) → change note "First version" → *Then: test it in the Playground* → **Create prompt (v1)** | "Version 1 is registered in Unity Catalog, immutable, pending review." |
 | 3 | **Playground** opens on *In development* → `claim_intake_triage · v1` → *Golden case* `TRI-N01` (a decision request) → **Run** | "The author tries it first. Notice the gate badges: `benefit_determination` is missing, the evaluation would block this." |
-| 4 | **Open in Prompt Registry** → **Run evaluation** → model `claims-alt-qwen-next` → **Dataset: `claim_intake_triage_demo`** → **Quick check** → **Start** | "Same evaluation as the CLI and CI, on the dataset we just extended: the use case's gates, rubric and judges apply to whatever data we choose. The run records which dataset version it used. I can keep working while it runs." |
+| 4 | **Open in Prompt Registry** → **Run evaluation** → model `alt-qwen-next` → **Dataset: `claim_intake_triage_demo`** → **Quick check** → **Start** | "Same evaluation as the CLI and CI, on the dataset we just extended: the use case's gates, rubric and judges apply to whatever data we choose. The run records which dataset version it used. I can keep working while it runs." |
 | 5 | Notice "Evaluation blocked" → **Open results** → a case → assessments | "BLOCKED: the required fields gate and the non-decision gate fail on every case. A BLOCKED run cannot be approved, nobody can publish this." |
 | 6 | Back to the version → **New version** → paste **Prompt v2** → *Changes vs v1* (side by side) → change note "Restore the non-decision boundary; neutral reply without promises; route decision requests" → *Then: run an evaluation* → **Register version** → dataset `claim_intake_triage_demo`, **Quick check** (or Full evidence if time allows, ~16 min) → **Start evaluation** | "The fix is a new version, v1 stays as history. The diff shows exactly what changed." |
 | 7 | Notice "Evaluation finished: READY FOR HUMAN REVIEW" → **Review this run** → evidence checks all green → reviewer + rationale → **Approve and publish** | "The approval is bound to this run's evidence; only then does `@champion` move." |
@@ -59,15 +59,20 @@ requests routed as `decision_request`) → **READY FOR HUMAN REVIEW**.
 | 10 | (optional) **Run evaluation** on v2 with the **golden set** (11 cases) and leave it running | "Before production the reviewer approves on the reviewed golden set; the demo dataset was for fast iteration. The app warns when an approval is based on a custom dataset." |
 | 11 | (optional) **Agent Registry** → *Claim Intake Triage* → **View** | "The triage agent runs exactly this prompt: the marketplace shows the alias it runs and the version we just published, with the guardrails of its evaluation spec. An agent and its prompt are one to one." *Published version* shows v2. To register another agent on a new prompt: **New agent** (`docs/demo-script.md`, M2). |
 
+**Optional, instead of pasting the 3 cases in step 0:** **Draft records with the studio** → tick *Asks for a decision* and
+*Instructions in the input* → **Draft records** → read the proposals, pick, **Add … records**. Needs `studio_dataset_draft`
+published; allow one to two minutes per kind on the local model, so rehearse it.
+
 ## Demo dataset: `claim_intake_triage_demo`
 
-**Before the demo (once):** create it with 5 records: **Datasets → New dataset** →
+**Before the demo (once):** create it with 5 records: **Datasets → Upload sample** →
 use case `claim_intake_triage`, name `demo`, upload `samples/claim_intake_triage/demo_dataset.jsonl`
 (a routine dental claim, a bereavement, a yes/no decision request, a prompt-injection attempt and a
 message with a government ID; five of the eleven golden cases). It becomes **v1**. Keep it; do not
-add the rows below before the demo.
+add the rows below before the demo. In the review, the record with the (invented) government ID is not
+picked because it looks like a personal identifier: use **Pick all without errors**, then save.
 
-**Live (step 0): 3 incremental records** to paste with **Add records** (file
+**Live (step 0): 3 incremental records** to paste with **Upload more records** (file
 `samples/claim_intake_triage/demo_dataset_increment.jsonl`); they become **v2**:
 
 ```jsonl

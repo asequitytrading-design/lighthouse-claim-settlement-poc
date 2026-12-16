@@ -25,16 +25,27 @@ def _spec(folder, name, prompt="p_" + "x", agent=None, **extra):
 
 
 # ---------------------------------------------------------------- shipped configuration
-def test_shipped_specs_configure_two_agents_each_on_its_own_prompt():
+def test_shipped_specs_configure_agents_each_on_its_own_prompt():
     entries = marketplace_agents()
-    assert [e.agent_id for e in entries] == ["claim_evidence_request", "claim_intake_triage"]   # sorted by file
+    assert [e.agent_id for e in entries] == ["claim_evidence_request", "claim_intake_triage",   # sorted by file
+                                              "studio_records", "studio_scorers"]
     for e in entries:
         spec = yaml.safe_load(open(f"config/evals/{e.version.eval_spec}.yaml", encoding="utf-8"))
         assert e.version.prompt_name == spec["prompt_name"] and e.current_version == e.version.version == 1
         assert not e.is_default and not e.runnable                       # listed in the marketplace, not opened
         assert [t.position for t in e.tools] == list(range(1, len(e.tools) + 1))
     assert shared_prompts([DEFAULT_AGENT, *entries]) == {}               # agent : prompt is one to one
-    assert entries[0].version.model_key is None and entries[1].version.model_key == "claims-small"
+    assert entries[0].version.model_key is None and entries[1].version.model_key == "small"
+
+
+def test_the_studio_opens_on_the_use_cases_page_and_never_in_the_chat():
+    from dataclasses import replace
+    for e in (e for e in marketplace_agents() if e.agent_id.startswith("studio_")):
+        assert e.opens_in == "use_case" and not e.runnable                # the chat API refuses it
+        assert replace(e, status="paused").opens_in is None
+        assert replace(e, interface="chat").opens_in is None              # this runtime has no chat
+        assert e.as_dict()["opens_in"] == "use_case"
+    assert DEFAULT_AGENT.opens_in == "chat" and DEFAULT_AGENT.runnable
 
 
 def test_shipped_agents_name_models_of_the_model_catalog():
@@ -48,7 +59,7 @@ def test_default_entry_rows_are_unchanged_by_the_marketplace():
     assert [r["agent_id"] for r in seed_rows()["agent"]] == ["claims_copilot"]       # revision 0009 writes the same
     assert len(seed_rows()["agent_tool"]) == 4
     rows = marketplace_rows()
-    assert len(rows["agent"]) == len(rows["agent_version"]) == 2 and len(rows["agent_tool"]) == 4
+    assert len(rows["agent"]) == len(rows["agent_version"]) == 4 and len(rows["agent_tool"]) == 6
 
 
 def test_evaluation_specs_still_load_with_an_agent_block():
@@ -142,7 +153,7 @@ def test_sync_statements_update_the_agent_and_insert_missing_versions_and_tools(
     for dialect in (PostgresDialect(), DatabricksDialect()):
         sql = AgentRegistrySync("c.mkt", LOG, dialect).statements(entries)
         labels = [label for label, _ in sql]
-        assert labels.count("updated") == 2 and labels.count("agent_tool_inserted") == 4
+        assert labels.count("updated") == 4 and labels.count("agent_tool_inserted") == 6
         update = dict(sql)["updated"]
         assert "IS DISTINCT FROM" in update and "updated_at" in update and "created_at" not in update
         inserts = [s for label, s in sql if label.endswith("_inserted")]
@@ -171,7 +182,7 @@ def test_sync_escapes_colons_so_text_is_never_a_bind_parameter():
                     return False
             return Ctx()
     counts = AgentRegistrySync("c.mkt", LOG, PostgresDialect()).sync(Engine(), marketplace_agents())
-    assert counts["agent_inserted"] == 2 and counts["updated"] == 2
+    assert counts["agent_inserted"] == 4 and counts["updated"] == 4
     assert any("Non-decision boundary: never" in s for s in seen)       # ':text' survives as text
 
 
@@ -256,7 +267,12 @@ def test_list_never_calls_the_prompt_registry():
     client.services.registry_service.versions = down
     client.services.registry_service.champion = down
     body = client.get("/api/agents/marketplace").json()
-    assert [a["id"] for a in body["agents"]] == ["claims_copilot", "claim_evidence_request", "claim_intake_triage"]
+    assert [a["id"] for a in body["agents"]] == ["claims_copilot", "claim_evidence_request", "claim_intake_triage",
+                                                "studio_records", "studio_scorers"]
+    studio = body["agents"][4]                                             # shows the model the studio really runs
+    assert (studio["default_model"], studio["model_source"]) == (
+        client.services.profile.default_app_model, "environment default")
+    assert studio["default_model_routed"] and studio["opens_in"] == "use_case"
     triage = body["agents"][2]
     assert triage["prompt"] == {"name": triage["prompt_name"], "short_name": "claim_intake_triage", "alias": "champion",
                                 "shared_with": []}

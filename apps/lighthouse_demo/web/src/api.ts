@@ -178,13 +178,16 @@ export const api = {
   cancelEval: (id: string) => json<EvalJob>(`/api/evals/jobs/${id}/cancel`, { method: "POST" }),
   datasets: () => json<{ datasets: DatasetInfo[] }>("/api/datasets").then((r) => r.datasets),
   /** datasets plus a notice when the Unity Catalog part could not be read (seed files still listed). */
-  datasetsListing: () => json<{ datasets: DatasetInfo[]; notice: Notice | null }>("/api/datasets"),
+  datasetsListing: () => json<{ datasets: DatasetInfo[]; use_cases: UseCaseShape[]; notice: Notice | null }>("/api/datasets"),
+  /** A sample (or edited records) as records with what is wrong or worth a look; nothing is stored. */
+  previewDataset: (body: { use_case: string; text?: string; records?: DatasetRecord[]; roles?: Record<string, string>; dataset?: string }) =>
+    json<SampleReview>("/api/datasets/preview", { method: "POST", body: JSON.stringify(body) }),
   datasetRecords: (name: string) => json<{ label: string; version: string; records: { case_id: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> }[] }>(`/api/datasets/${enc(name)}`),
-  createDataset: (body: { use_case: string; name: string; records: string }) => json<{ name: string; records: number }>("/api/datasets", { method: "POST", body: JSON.stringify(body) }),
-  addRecords: (name: string, records: string, note?: string) => json<{ name: string; added: number; version?: number }>(`/api/datasets/${enc(name)}/records`, { method: "POST", body: JSON.stringify({ records, note }) }),
+  createDataset: (body: { use_case: string; name: string; records: DatasetRecord[]; note?: string }) => json<{ name: string; records: number }>("/api/datasets", { method: "POST", body: JSON.stringify(body) }),
+  addRecords: (name: string, records: DatasetRecord[], note?: string, base_version?: string) => json<{ name: string; added: number; version?: number }>(`/api/datasets/${enc(name)}/records`, { method: "POST", body: JSON.stringify({ records, note, base_version }) }),
   datasetVersions: (name: string) => json<{ versions: DatasetVersion[] }>(`/api/datasets/${enc(name)}/versions`).then((r) => r.versions),
   datasetDiff: (name: string, from: string, to: string) => json<any>(`/api/datasets/${enc(name)}/diff?from=${enc(from)}&to=${enc(to)}`),
-  datasetChange: (name: string, body: { note: string; add: any[]; update: any[]; delete: string[] }) =>
+  datasetChange: (name: string, body: { note: string; add: any[]; update: any[]; delete: string[]; base_version?: string }) =>
     json<{ version: number; added: number; updated: number; removed: number }>(`/api/datasets/${enc(name)}/changes`, { method: "POST", body: JSON.stringify(body) }),
   adoptGolden: (useCase: string) => json<{ name: string; version: number; records: number }>(`/api/usecases/${enc(useCase)}/golden/adopt`, { method: "POST" }),
   cliContext: () => json<Record<string, string | null>>("/api/cli/context"),
@@ -198,9 +201,14 @@ export const api = {
   labelExperiment: (id: string, label: string) => json<Experiment>(`/api/experiments/${enc(id)}/label`, { method: "POST", body: JSON.stringify({ label }) }),
   assignExperiment: (id: string, org_id: string) => json<Experiment>(`/api/experiments/${enc(id)}/assign`, { method: "POST", body: JSON.stringify({ org_id }) }),
   scorerFormat: () => json<{ starters: Record<string, string>; schema: any; builtin: Record<string, string> }>("/api/scorers/format"),
-  validateScorer: (content: string) => json<{ valid: boolean; errors: string[]; name?: string }>("/api/scorers/validate", { method: "POST", body: JSON.stringify({ content }) }),
+  validateScorer: (content: string) => json<{ valid: boolean; errors: string[]; name?: string; content?: string; fields?: ScorerFields }>("/api/scorers/validate", { method: "POST", body: JSON.stringify({ content }) }),
   scorers: (useCase: string) => json<ScorerListing>(`/api/usecases/${enc(useCase)}/scorers`),
-  saveScorer: (useCase: string, content: string, change_note: string) => json<ScorerVersion & { name: string }>(`/api/usecases/${enc(useCase)}/scorers`, { method: "POST", body: JSON.stringify({ content, change_note }) }),
+  saveScorer: (useCase: string, content: string, change_note: string, ai_drafted = false) => json<ScorerVersion & { name: string }>(`/api/usecases/${enc(useCase)}/scorers`, { method: "POST", body: JSON.stringify({ content, change_note, ai_drafted }) }),
+  studio: (useCase: string) => json<StudioInfo>(`/api/usecases/${enc(useCase)}/studio`),
+  studioScorer: (useCase: string, body: { request: string; kind: string; current: string }) =>
+    json<{ status: "draft" | "cannot" | "invalid"; explanation: string; errors: string[]; content: string | null }>(`/api/usecases/${enc(useCase)}/studio/scorers`, { method: "POST", body: JSON.stringify(body) }),
+  studioRecords: (useCase: string, body: { scenario: string; count: number; records: DatasetRecord[]; dataset?: string; drafted: DatasetRecord[]; request: string }) =>
+    json<{ status: "draft" | "cannot" | "invalid"; explanation: string; errors: string[]; asked: number; records: ReviewedRecord[] }>(`/api/usecases/${enc(useCase)}/studio/records`, { method: "POST", body: JSON.stringify(body) }),
   scorerVersions: (useCase: string, name: string) => json<{ kind: string; versions: ScorerVersion[] }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}`),
   scorerContent: (useCase: string, name: string, v: number) => json<{ content: string }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}`),
   checkScorer: (useCase: string, name: string, v: number) => json<{ results: ScorerCheckResult[] }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}/check`, { method: "POST" }),
@@ -215,6 +223,7 @@ export const api = {
   archiveConfiguration: (useCase: string, id: string) => json<any>(`/api/usecases/${enc(useCase)}/configurations/${enc(id)}/archive`, { method: "POST" }),
   unassignExperiment: (id: string) => json<Experiment>(`/api/experiments/${enc(id)}/unassign`, { method: "POST" }),
   dataset: (name: string) => json<{ spec: string; label: string; version: string; records: { case_id: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> }[] }>(`/api/usecases/${enc(name)}/dataset`),
+  promptUseCases: () => json<{ use_cases: PromptUseCase[]; notice: Notice | null }>("/api/prompts/usecases"),
   createPrompt: (body: { use_case: string; template: string; change_note: string }) =>
     json<{ name: string; version: string }>("/api/prompts", { method: "POST", body: JSON.stringify(body) }),
   runPrompt: (body: { model: string; prompt_name: string; version?: string | null; case_id?: string | null; input?: string | null; variables?: Record<string, string> | null }) =>
@@ -243,7 +252,7 @@ export type SessionSummary = { session_id: string; title: string; updated_at: st
 export type AgentTool = { name: string; label: string; purpose: string; backend: string; backend_kind: string; requires: string;
   enabled: boolean; note: string | null };
 export type AgentInfo = { id: string; name: string; status: string; summary: string; agent_type: string; use_case_id: string | null;
-  owner_team: string | null; risk_tier: string | null; is_default: boolean; runnable: boolean; interface: string; version: number | null;
+  owner_team: string | null; risk_tier: string | null; is_default: boolean; runnable: boolean; opens_in: string | null; interface: string; version: number | null;
   default_model: string; model_source: string; default_model_routed: boolean; judge_model: string | null; eval_spec: string | null;
   prompt_name: string | null; prompt_alias: string | null; published_version: string | null; prompt_error: string | null;
   tool_provider: string; tools: AgentTool[]; guardrails: string[]; settings: Record<string, string> };
@@ -266,7 +275,7 @@ export type MarketplaceOptions = {
   types: OptionChoice[]; statuses: OptionChoice[];
   risk_tiers: { tiers: OptionChoice[]; how_to_choose: string; factors: { name: string; low: string; medium: string; high: string }[] };
   app_interfaces: string[]; suggested_agent_id: string; owner_team: string | null; owner_team_from: string | null;
-  runtimes: string[]; use_cases: string[]; models: CatalogChoice[]; judge_models: CatalogChoice[];
+  runtimes: string[]; runtime_interfaces: Record<string, string>; use_cases: string[]; models: CatalogChoice[]; judge_models: CatalogChoice[];
   eval_specs: { name: string; prompt_name: string | null; guardrails: string[] }[];
   prompts: { name: string; short_name: string; alias: string; published_version: string | null; latest_version: string | null;
     used_by: string | null }[];
@@ -304,15 +313,33 @@ export type EvalJob = {
 };
 // ref: where the version's records are read from (v<n> own snapshot, d<n> Delta time travel; null: not readable)
 export type DatasetVersion = { version: number | null; delta_version: number | null; ref: string | null; snapshot?: boolean; note: string; by?: string; at?: string; added?: number; updated?: number; removed?: number; records?: number; digest?: string; source: "app" | "delta" };
-export type DatasetInfo = { name: string; short_name: string; use_case: string; source: "golden_set" | "unity_catalog"; records?: number; version?: string; path?: string; updated?: string; owner?: string; golden?: boolean; adopted?: boolean; changed_by?: string };
+// what a record of a use case must fit; seed: it has a reviewed seed file to adopt as its golden set
+// ``name`` is the evaluation spec (one prompt); ``use_case`` the use case it belongs to, which may have several
+export type UseCaseShape = { name: string; use_case: string; label: string | null; input_variables: string[]; output_fields: string[]; seed: boolean };
+export type DatasetRecord = { dataset_record_id?: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> };
+// What a prompt of this use case must use and contain. name_taken: another organization has a prompt of this name.
+export type PromptUseCase = UseCaseShape & { adapter: string; prompt_name: string; registered: boolean; name_taken: boolean;
+  versions: number; gates: string[]; decision_field: string | null };
+export type ReviewedRecord = { record: DatasetRecord; errors: string[]; warnings: string[]; picked: boolean; reason?: string };
+export type ScorerFields = {
+  format: string; name: string; kind: "rubric" | "judge"; description?: string; weight?: number; criterion?: Record<string, any> & { type: string };
+  judge?: { type: string; guidelines?: string[]; instructions?: string }; examples: { expected: "pass" | "fail"; inputs?: any; outputs: any }[];
+};
+type StudioReady = { can_draft: boolean; notice: Notice | null; prompt_version: string | null };
+export type StudioInfo = StudioReady & { model: string; starters: { kind: "rubric" | "judge"; content: string; explanation: string }[];
+  records: StudioReady & { max_count: number; scenarios: { name: string; label: string; explanation: string }[] } };
+export type SampleReview = { columns: string[]; roles: Record<string, string> | null;
+  records: ReviewedRecord[] };
+export type DatasetInfo = { name: string; short_name: string; use_case: string; source: "golden_set" | "unity_catalog" | "platform"; records?: number; version?: string; path?: string; updated?: string; owner?: string; golden?: boolean; adopted?: boolean; changed_by?: string };
 export type EvalOptions = {
   prompt_name: string; profile: string; default_model: string; judge_model: string; models: Model[]; datasets: DatasetInfo[];
-  spec: { name: string; available: boolean; reason?: string; dataset?: string; dataset_version?: string; cases?: number | null;
+  spec: { name: string; available: boolean; reason?: string; configurations?: string; dataset?: string; dataset_version?: string; cases?: number | null;
           hard_gates?: string[]; rubric?: string[]; judges?: string[]; pass_threshold?: number; scorer_version?: string;
           golden?: { available?: boolean; name: string | null; exists: boolean; adopted: boolean; version?: string | null; records?: number | null } };
 };
 export type DevPrompt = { name: string; short_name: string; version: string; status: string; commit_message: string | null; variables: string[]; latest: boolean };
 export type UseCase = {
+  use_case?: string;                       // the use case: one MLflow experiment, one or more prompts
   name: string; adapter: string; prompt_name: string; scorer_version: string; source: string; error?: string;
   prompt: { registered: boolean; versions: number; published_version: string | null };
   golden?: { available?: boolean; name: string | null; exists: boolean; adopted: boolean; version?: string | null; records?: number | null };

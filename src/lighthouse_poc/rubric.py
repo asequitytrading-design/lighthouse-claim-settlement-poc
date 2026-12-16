@@ -27,6 +27,7 @@ from .exceptions import ConfigurationError
 from .scorers import ERROR_KEY
 
 ADAPTERS = {"claim_settlement", "chat_prompt"}
+RUNNERS = {"scorer_drafter", "dataset_drafter"}                     # agents an evaluation runs instead of one model call per record
 JUDGE_KINDS = ("guidelines", "expectations_guidelines", "safety", "correctness")
 SPEC_DIR = PROJECT_ROOT / "config" / "evals"
 
@@ -148,7 +149,27 @@ def _non_decision(c, inputs, outputs, expectations) -> Score:
     return Score(float(ok), f"{field_name} = {outputs[field_name]!r}" + ("" if ok else ", expected 'Not determined'"))
 
 
+def _scorer_draft(c, inputs, outputs, expectations) -> Score:
+    """The studio's answer is a scorer file that can be offered, or a refusal with its reason (US7)."""
+    from .agents.use_case_studio.scorer_drafter import DraftRequest, answer_errors
+    if not _valid(outputs):
+        return Score(0.0, "No valid output")
+    errors = answer_errors(outputs, DraftRequest.from_inputs(inputs or {}))
+    return Score(0.0 if errors else 1.0, "; ".join(errors) or "The answer can be used")
+
+
+def _dataset_draft(c, inputs, outputs, expectations) -> Score:
+    """The studio's golden records can all be offered, or it refused with its reason (US8)."""
+    from .agents.use_case_studio.dataset_drafter import RecordRequest, draft_errors
+    if not _valid(outputs):
+        return Score(0.0, "No valid output")
+    errors = draft_errors(outputs, RecordRequest.from_inputs(inputs or {}))
+    return Score(0.0 if errors else 1.0, "; ".join(errors) or "The records can be used")
+
+
 CRITERIA: dict[str, Callable[..., Score]] = {
+    "dataset_draft": _dataset_draft,
+    "scorer_draft": _scorer_draft,
     "non_decision": _non_decision,
     "json_object": _json_object,
     "required_fields": _required_fields,
@@ -191,7 +212,14 @@ class EvalSpec:
     digest: str
     source: str
     custom_judges: tuple = ()                    # scorer_format.ScorerFile of kind judge (evaluation configurations)
+    runner: str | None = None                    # RUNNERS: an agent instead of one model call
     pinned_by: str | None = None                 # "config:<id>:<digest>" when a configuration chose the scorers
+    group: str | None = None                     # `use_case:`, for a use case with several prompts
+
+    @property
+    def use_case(self) -> str:
+        """The use case (one MLflow experiment). A spec scores one prompt; several specs may share a use case."""
+        return self.group or self.name
 
     @property
     def scorer_version(self) -> str:
@@ -233,6 +261,40 @@ def _criterion(raw: dict, where: str) -> Criterion:
     return Criterion(raw["name"], kind, weight, options)
 
 
+# The top-level `agent:` block with the comment above it: the Agent Registry entry, which scores nothing.
+_AGENT_BLOCK = re.compile(r"(?m)^\n?(?:#.*\n)*agent:.*(?:\n|\Z)(?:[ \t].*(?:\n|\Z)|\n)*")
+
+
+# The `use_case:` line: where runs are kept, not how they are scored.
+_USE_CASE_LINE = re.compile(r"(?m)^use_case:[^\n]*(?:\n|\Z)")
+_USE_CASE = re.compile(r"[a-z][a-z0-9_]{2,59}")
+
+
+def use_case_of(name: str, spec_dir: Path | None = None) -> str:
+    """The use case an evaluation spec belongs to; the name itself without a spec, or with an unreadable one."""
+    try:
+        return load_spec(name, spec_dir).use_case
+    except ConfigurationError:
+        return name
+
+
+def scoring_digest(text: str, raw: dict) -> str:
+    """Fingerprint of a spec file for the approval check `spec_unchanged`. The agent's registry entry and the
+    use case's name are left out: neither changes how a run is scored. Anything else in the file counts, and so
+    does a part that cannot be cut out cleanly."""
+    kept = dict(raw)
+    for key, part in (("agent", _AGENT_BLOCK), ("use_case", _USE_CASE_LINE)):
+        if key not in raw:
+            continue
+        rest, without = part.sub("", text, count=1), {k: v for k, v in kept.items() if k != key}
+        try:
+            if yaml.safe_load(rest) == without:
+                text, kept = rest, without
+        except yaml.YAMLError:
+            pass
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+
+
 def load_spec(name_or_path: str | Path, spec_dir: Path | None = None) -> EvalSpec:
     """Load ``config/evals/<name>.yaml`` or an explicit YAML path."""
     path = Path(name_or_path)
@@ -249,6 +311,11 @@ def load_spec(name_or_path: str | Path, spec_dir: Path | None = None) -> EvalSpe
             raise ConfigurationError(f"{where}: missing '{key}'")
     if raw["adapter"] not in ADAPTERS:
         raise ConfigurationError(f"{where}: adapter must be one of {sorted(ADAPTERS)}")
+    if raw.get("runner") is not None and raw["runner"] not in RUNNERS:
+        raise ConfigurationError(f"{where}: runner must be one of {sorted(RUNNERS)}")
+    group = raw.get("use_case")
+    if group is not None and not (isinstance(group, str) and _USE_CASE.fullmatch(group)):
+        raise ConfigurationError(f"{where}: use_case must be lower-case letters, digits and underscores (3 to 60)")
     dataset = raw["dataset"] or {}
     if not (dataset.get("path") or dataset.get("name")):
         raise ConfigurationError(f"{where}: dataset needs 'path' or 'name'")
@@ -280,7 +347,8 @@ def load_spec(name_or_path: str | Path, spec_dir: Path | None = None) -> EvalSpe
         dataset_path=dataset_path, dataset_name=dataset.get("name"),
         dataset_version=str(dataset.get("version", "unversioned")),
         hard_gates=gates, rubric=rubric, judges=judges, scoring=scoring,
-        digest=hashlib.sha256(text.encode("utf-8")).hexdigest()[:8], source=str(path))
+        digest=scoring_digest(text, raw), source=str(path),
+        runner=raw.get("runner"), group=group)
 
 
 # ---------------------------------------------------------------- MLflow scorers

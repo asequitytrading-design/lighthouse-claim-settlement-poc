@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, DashWindow, errorText, Filters, fmt } from "../api";
+import { api, DashWindow, Filters, fmt } from "../api";
 import Page, { Card } from "./Page";
 import LakebaseTab from "./LakebaseTab";
 import TracesTab from "./TracesTab";
@@ -60,7 +60,8 @@ export default function Dashboard({ route = [], onRoute, lakebase = true }: { ro
   const k = shown?.kpis ?? {};
 
   return (
-    <Page title="Observability" subtitle="Every model call the app makes: usage, latency, tokens and cost per model (v_model_call_cost, illustrative rates). Same datasets and filters as the Lakeview dashboard; click a bar or a legend entry to filter."
+    <Page title="Observability" subtitle="Model usage, speed and cost"
+          info={<><span className="block">Click a bar or a legend entry to filter. Costs are illustrative. New calls can take a while to appear.</span><span className="block">Prompt and answer texts are never stored here.</span></>}
           actions={<div className="flex items-center gap-2">
             {loading && data && <span className="text-xs text-muted">updating…</span>}
             <button onClick={load} className="p-2 rounded-lg border border-line hover:bg-sunken" title="Refresh">{loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}</button>
@@ -72,6 +73,13 @@ export default function Dashboard({ route = [], onRoute, lakebase = true }: { ro
       }} tabs={[{ id: "overview", label: "Overview" }, { id: "drilldown", label: "Model drill-down" }, { id: "traces", label: "Traces" },
                ...(lakebase ? [{ id: "lakebase", label: "Lakebase" }] : [])]} />
       {page === "traces" ? <TracesTab /> : page === "lakebase" ? <LakebaseTab /> : <>
+      <ErrorNotice error={error} className="mb-4" />
+      <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mb-4">
+        {[["Calls", fmt.int(k.calls)], ["Errors", `${fmt.int(k.errors)}${k.calls ? ` (${((k.errors / k.calls) * 100).toFixed(1)}%)` : ""}`],
+          ["Input tokens", fmt.int(k.input_tokens)], ["Output tokens", fmt.int(k.output_tokens)], ["Cost (USD)", fmt.usd(k.cost_usd)], ["Avg latency", fmt.ms(k.avg_latency_ms)]].map(([l, v]) => (
+          <Card key={l} className="p-3"><div className="text-xs text-muted">{l}</div><div className="text-xl font-semibold mt-1">{shown ? v : error ? "–" : "…"}</div></Card>
+        ))}
+      </div>
       <Card className="p-3 mb-4">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex rounded-lg border border-line overflow-hidden">
@@ -99,15 +107,8 @@ export default function Dashboard({ route = [], onRoute, lakebase = true }: { ro
             <button onClick={() => setFilters(EMPTY)} className="text-xs text-accent hover:underline ml-1">Clear all</button>
           </div>
         )}
-        {data && <div className="text-[11px] text-muted mt-2">{fmt.int(data.rows_filtered)} of {fmt.int(data.rows_in_window)} calls in the window{data.truncated ? " (window truncated to the latest 50,000 calls)" : ""} · gateway rows arrive with a delay</div>}
+        {data && <div className="text-[11px] text-muted mt-2">{fmt.int(data.rows_filtered)} of {fmt.int(data.rows_in_window)} calls{data.truncated ? " (only the latest 50,000 are counted)" : ""}</div>}
       </Card>
-      <ErrorNotice error={error} className="mb-4" />
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
-        {[["Calls", fmt.int(k.calls)], ["Errors", `${fmt.int(k.errors)}${k.calls ? ` (${((k.errors / k.calls) * 100).toFixed(1)}%)` : ""}`],
-          ["Input tokens", fmt.int(k.input_tokens)], ["Output tokens", fmt.int(k.output_tokens)], ["Cost (USD)", fmt.usd(k.cost_usd)], ["Avg latency", fmt.ms(k.avg_latency_ms)]].map(([l, v]) => (
-          <Card key={l} className="p-3"><div className="text-xs text-muted">{l}</div><div className="text-xl font-semibold mt-1">{shown ? v : error ? "–" : "…"}</div></Card>
-        ))}
-      </div>
       {shown && page === "overview" && <Overview data={shown} add={add} />}
       {shown && page === "drilldown" && <Drilldown data={shown} add={add} window={window} filters={filters} />}
       </>}

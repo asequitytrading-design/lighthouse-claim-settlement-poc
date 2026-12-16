@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from ...config import Profile, require, workspace_host
+from ...config import Profile, workspace_host
 from ...exceptions import ConfigurationError
 from ..core.tools import Tool
 from ..tools.databricks_tools import ClaimCaseTool, GuidanceSearchTool, PortfolioTool
@@ -17,11 +17,11 @@ from ..tools.providers import DatabricksManagedMcp, tool_provider_for
 
 
 def _answerer(profile: Profile, logger: logging.Logger):
-    """Grounding check for guidance (claims-small through Unity Gateway, tracked by the run)."""
+    """Grounding check for guidance (small through Unity Gateway, tracked by the run)."""
     from ...gateway import build_chat_model
     from ...platform.grounding import GroundedAnswerer
     from ...platform.model_catalog import load_model_catalog
-    entry = {m.key: m for m in load_model_catalog()}["claims-small"]
+    entry = {m.key: m for m in load_model_catalog()}["small"]
     return GroundedAnswerer(entry, build_chat_model(profile, entry.key, logger), logger,
                             environment=profile.platform.environment, own_events=False)
 

@@ -50,11 +50,11 @@ Models the demo uses by default (`config/model_catalog.yaml`):
 
 | Logical name | Model service | Role |
 |---|---|---|
-| claims-alt-qwen-next (app default) | `system.ai.qwen3-next-80b-a3b-instruct` | copilot |
-| claims-small | `system.ai.gpt-oss-20b` | app |
-| claims-medium | `system.ai.qwen35-122b-a10b` | app |
-| claims-judge | `system.ai.gpt-oss-120b` | LLM judge |
-| claims-alt-llama | `system.ai.llama-4-maverick` | candidate |
+| alt-qwen-next (app default) | `system.ai.qwen3-next-80b-a3b-instruct` | copilot |
+| small | `system.ai.gpt-oss-20b` | app |
+| medium | `system.ai.qwen35-122b-a10b` | app |
+| judge | `system.ai.gpt-oss-120b` | LLM judge |
+| alt-llama | `system.ai.llama-4-maverick` | candidate |
 | embed-default | `system.ai.qwen3-embedding-0-6b` | embeddings |
 
 If the workspace offers different models, change **only** `config/model_catalog.yaml` (and the
@@ -220,6 +220,8 @@ Search endpoint and index (10-20 minutes). Every check must be `PASSED` or `SKIP
 Note the Genie space ID printed by `genie ensure`.
 
 **Upgrading an existing deployment.** When a release adds migrations (for example
+`0018_studio_use_case`, the studio's two agents in one use case (two rows, no table changed);
+`0017_model_names`, model names without the `claims-` prefix in existing rows (no price or score changed);
 `0016_agent_marketplace`, the Agent Registry Marketplace agents configured in `config/evals` (rows only, no table changed);
 `0015_eval_config`, the table of saved evaluation configurations and two columns on `eval_run`;
 `0014_scorer_review`, columns for a scorer version's check result and the reviewer's note;
@@ -299,12 +301,20 @@ the job only to show a new run from this workspace:
 ```powershell
 databricks bundle run lighthouse_prompt_eval -t dev
 # real models instead of the mock:
-databricks bundle run lighthouse_prompt_eval -t dev --params app_model=claims-medium,scorer_mode=llm-judges,judge_model=claims-judge
+databricks bundle run lighthouse_prompt_eval -t dev --params app_model=medium,scorer_mode=llm-judges,judge_model=judge
 ```
 
 Optional, human decision: approve a prompt version (notebook `05_prompt_experiments_guide`, step 9)
 so the handoff uses the governed `@champion` template. Without approval the copilot says it wrote the
 handoff without the approved template. That is expected behaviour, not an error.
+
+**Show each use case in MLflow.** Adds the prompt, golden set and list of checks to the experiment where they are missing.
+It changes no prompt, approval or score and can be repeated. Needs *Can edit* on the experiment; a step the workspace
+does not offer says `skipped` and why:
+
+```powershell
+lighthouse --profile databricks-serving platform experiments sync
+```
 
 ### A11. Start, warm up, share (step 7)
 
@@ -380,8 +390,8 @@ Notebook `00_workspace_setup`, **step 3** (grants, authoring) and **step 4** (de
 ### B6. Optional: a fresh evaluation run
 
 **Jobs & Pipelines →** `[dev <you>] lighthouse-prompt-eval-dev` **→ Run now** (defaults: mock model).
-**Run now with different parameters**: `app_model=claims-medium`, `scorer_mode=llm-judges`,
-`judge_model=claims-judge` for a real-model run.
+**Run now with different parameters**: `app_model=medium`, `scorer_mode=llm-judges`,
+`judge_model=judge` for a real-model run.
 
 ### B7. Start and share (step 7)
 
@@ -407,7 +417,7 @@ ledger, CI workflows and local-only experiments.
 
 Access control is **off** in the shipped Databricks profiles. Turn it on in two steps, first
 `audit` (every check is recorded in `access_audit`, nothing is blocked), then `enforce` once the
-audit shows no unexpected refusals. Migrations must be at head (revision 0016 or later) first.
+audit shows no unexpected refusals. Migrations must be at head (revision 0018 or later) first.
 
 **1. Choose how people sign in** (`platform.identity` in the profile):
 

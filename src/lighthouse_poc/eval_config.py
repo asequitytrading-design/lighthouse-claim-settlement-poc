@@ -19,6 +19,7 @@ from typing import Any, Iterable
 
 from .builtin_gates import BUILTIN_JUDGES, GateSettings, builtin_gates
 from .exceptions import LighthouseError
+from .model_names import current_model_name
 from .rubric import EvalSpec, Scoring
 from .scorer_format import ScorerFile
 
@@ -119,7 +120,9 @@ class EvalConfig:
         plain = {k: row.get(k) for k in (
             "config_id", "org_id", "use_case_id", "name", "prompt_name", "judge_model", "dataset_name", "dataset_version",
             "dataset_digest", "base_version", "created_by", "created_at", "archived_at")}
-        return cls(**plain, prompts=tuple(json.loads(row["prompts"])), models=tuple(json.loads(row["models"])),
+        plain["judge_model"] = current_model_name(plain["judge_model"])              # saved before X-22
+        return cls(**plain, prompts=tuple(json.loads(row["prompts"])),
+                   models=tuple(current_model_name(m) for m in json.loads(row["models"])),
                    scorers=tuple(ScorerPin(**s) for s in json.loads(row["scorers"])),
                    scoring=Scoring(float(row["rubric_weight"]), float(row["judge_weight"]), float(row["pass_threshold"])))
 

@@ -78,7 +78,7 @@ openssl rand -hex 32     # paste as MLFLOW_CRYPTO_KEK_PASSPHRASE
 
 ### A3. Local models (once, ~21 GB)
 
-Kong routes the logical models (`claims-small`, `claims-medium`, `claims-judge`) to Ollama models
+Kong routes the logical models (`small`, `medium`, `judge`) to Ollama models
 with a 32k context (`kong/kong.yaml`). Pull the base models and create the 32k copies:
 
 ```bash
@@ -122,10 +122,10 @@ docker compose ps                     # all "running" / "healthy"
 ```bash
 set -a; . ./.env; set +a              # PowerShell: the lighthouse CLI reads .env itself; for curl set $env:KONG_API_KEY
 curl -s -H "apikey: $KONG_API_KEY" -H 'Content-Type: application/json' \
-  localhost:8100/ai/claims-small/chat/completions -d '{"messages":[{"role":"user","content":"Reply: ok"}]}'
+  localhost:8100/ai/small/chat/completions -d '{"messages":[{"role":"user","content":"Reply: ok"}]}'
 lighthouse cases                                                                       # golden case IDs
 lighthouse try --prompt file:prompts/claim_settlement_v1.txt --case CSET-LTD-002 --model mock          # wiring
-lighthouse try --prompt file:prompts/claim_settlement_v1.txt --case CSET-LTD-002 --model claims-small  # real model
+lighthouse try --prompt file:prompts/claim_settlement_v1.txt --case CSET-LTD-002 --model small  # real model
 ```
 
 1. The `curl` returns a `chat.completion` whose `model` is `qwen3.5-4b-32k`.
@@ -174,9 +174,9 @@ python scripts/register_prompt.py --profile local            # a prompt in the l
 
 Open http://localhost:8787. Works locally: **Playground** (local models; each call is recorded in
 Postgres), **Prompt Registry** (local MLflow), **Evaluations → Runs**, **Dashboard** (reads the
-recorded calls and the rate card from Postgres), **Developer CLI**, roadmap pages. Databricks-only
-for now: **Claims Copilot** tools (Genie, Vector Search, managed MCP), **Use cases** and
-**Datasets** (they need Unity Catalog; the page says so). UI hot reload while you edit:
+recorded calls and the rate card from Postgres), **Use cases** and **Datasets** (versions in Postgres, a copy
+in MLflow), **Developer CLI**, roadmap pages. Databricks-only for now: **Claims Copilot** tools (Genie,
+Vector Search, managed MCP). UI hot reload while you edit:
 `apps/lighthouse_demo/run_local.sh --local --dev` (UI on http://localhost:5173).
 
 Verify: `python3 scripts/setup_local.py --check` ends with `Ready`; on http://localhost:8787 sign in
@@ -218,7 +218,9 @@ lifts (the app says so politely). Then work on Track A/B. More: [developer-workf
 |---|---|
 | Start / stop the local stack | `docker compose up -d` / `docker compose down` (data stays in Docker volumes) |
 | Unit tests | `python -m pytest -q` |
-| Try a prompt on one case | `lighthouse try --prompt file:<path> --case <id> --model claims-small` |
+| Python checks | `ruff check .` (`--fix` for the simple ones) |
+| UI checks | `npm run lint` in `apps/lighthouse_demo/web` (errors fail CI, warnings do not) |
+| Try a prompt on one case | `lighthouse try --prompt file:<path> --case <id> --model small` |
 | Golden evaluation | `lighthouse eval ...` ([developer-workflow.md](developer-workflow.md)) |
 | Evaluation of a saved configuration | `lighthouse eval --config <id>`; ID on the use case's **Configurations** tab |
 | After every `git pull` (local) | `python3 scripts/setup_local.py` |
@@ -239,7 +241,7 @@ lifts (the app says so politely). Then work on Track A/B. More: [developer-workf
 | Sign-in fails after a pull: "Part of the platform is not set up yet", or `platform_schema_behind` in the app log | the platform schema is behind the code: `python3 scripts/setup_local.py` (applies the migrations, writes the sign-in data), then restart the app |
 | Sign-in page shows old screens or no personas | the UI build is older than the code: `python3 scripts/setup_local.py` (or restart `run_local.sh --local`, which rebuilds it) |
 | "This account cannot use the platform yet" | expected for the *Unmapped Person* persona (no role); pick another persona |
-| Datasets / Use cases page shows a configuration message locally | expected: they need Unity Catalog (Track C) |
+| Datasets page says datasets are not available | the profile has no dataset store: use `local-postgres` (datasets in the platform database), or Databricks |
 | Databricks: "hit your free daily limit" | Free Edition compute allowance used up; wait until it lifts, work locally meanwhile |
 | Databricks: `PERMISSION_DENIED` | missing grant: ask your admin; never use another developer's prefix |
 

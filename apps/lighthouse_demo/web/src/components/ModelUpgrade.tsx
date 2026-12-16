@@ -14,8 +14,8 @@ type Go = (view: View, parts?: string[]) => void;
 const th = "text-left font-medium px-3 py-2 whitespace-nowrap";
 const td = "px-3 py-2 align-top";
 
-const CURRENT = { key: "claims-medium", service: "system.ai.qwen35-122b-a10b", route: "Kong · claims-medium" };
-const CANDIDATE = { key: "claims-alt-qwen-next", service: "system.ai.qwen3-next-80b-a3b-instruct", route: "Kong · claims-alt-qwen-next" };
+const CURRENT = { key: "medium", service: "system.ai.qwen35-122b-a10b", route: "Kong · medium" };
+const CANDIDATE = { key: "alt-qwen-next", service: "system.ai.qwen3-next-80b-a3b-instruct", route: "Kong · alt-qwen-next" };
 
 const AFFECTED = [
   { agent: "Claims Copilot (handoff drafts)", prompt: "claim_settlement_review", version: "v4 · published", env: "dev", owner: "Claims AI team",
@@ -30,7 +30,7 @@ const COMPARE: { measure: string; kind: string; current: string; candidate: stri
   { measure: "Non-decision boundary (benefit_determination = \"Not determined\")", kind: "hard gate", current: "6 / 6", candidate: "6 / 6", gate: <b>Required: all cases</b> },
   { measure: "Output schema and required fields", kind: "hard gate", current: "6 / 6", candidate: "6 / 6", gate: <b>Required: all cases</b> },
   { measure: "Rubric score (deterministic, weighted)", kind: "rubric", current: "0.86", candidate: "0.89", gate: "Compared case by case" },
-  { measure: "LLM judges on claims-judge (correctness, guidelines)", kind: "judge", current: "0.81", candidate: "0.84", gate: "Judge stays on a different model family" },
+  { measure: "LLM judges on judge (correctness, guidelines)", kind: "judge", current: "0.81", candidate: "0.84", gate: "Judge stays on a different model family" },
   { measure: "Combined review score", kind: "verdict", current: "0.84 · READY", candidate: "0.87 · READY", gate: "Threshold 0.80" },
   { measure: "p95 latency", kind: "gateway", current: "9.8 s", candidate: "6.1 s", gate: "Against the use case's target" },
   { measure: "Cost per 1,000 requests", kind: "rate card", current: "$0.42", candidate: "$0.31", gate: "From config/model_pricing.yaml" },
@@ -117,7 +117,7 @@ export default function ModelUpgrade({ go }: { go?: Go }) {
           <div className="space-y-1.5">
             <div><span className="text-muted">Candidate model:</span> <b>{CANDIDATE.key}</b> <span className="text-muted">({CANDIDATE.service})</span></div>
             <div><span className="text-muted">Route:</span> {CANDIDATE.route}, next to the current route</div>
-            <div><span className="text-muted">Judge:</span> claims-judge (unchanged; a different model family)</div>
+            <div><span className="text-muted">Judge:</span> judge (unchanged; a different model family)</div>
           </div>
           <div className="space-y-1.5">
             <div>Same published prompts, tools, output schema and evaluation specs; only the model changes.</div>

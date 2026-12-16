@@ -20,7 +20,7 @@ from .sql import literal
 @dataclass(frozen=True)
 class AppConfig:
     session_store: str = "sqlite"
-    default_model: str = "claims-alt-qwen-next"
+    default_model: str = "alt-qwen-next"
     semantic_cache: str = "on"
     cache_threshold: str = "0.95"
     grounding_check: str = "on"

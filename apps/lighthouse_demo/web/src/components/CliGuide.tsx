@@ -15,7 +15,7 @@ export default function CliGuide() {
   const p = ctx.profile ?? "databricks";
   const L = `lighthouse --profile ${p}`;
   const prefix = ctx.platform_prefix ?? "dev_<you>_";
-  const model = ctx.default_model ?? "claims-medium";
+  const model = ctx.default_model ?? "medium";
 
   const sections: Section[] = useMemo(() => [
     {
@@ -34,7 +34,7 @@ export default function CliGuide() {
       intro: <>Quick manual check on a single case before running the whole golden set. Tracked like every other call.</>,
       commands: [
         { cmd: `${L} cases`, what: "Cases of the golden set (IDs to use with try)." },
-        { cmd: `${L} try --prompt file:draft.txt --case CSET-STD-001 --model claims-alt-qwen-next`, what: "Run a draft (or any reference) on one case and show the contract checks.", ui: "Playground (published prompts only)" },
+        { cmd: `${L} try --prompt file:draft.txt --case CSET-STD-001 --model alt-qwen-next`, what: "Run a draft (or any reference) on one case and show the contract checks.", ui: "Playground (published prompts only)" },
         { cmd: `${L} try --case CSET-LTD-002`, what: "Without --prompt: the published version (@champion); fails closed when nothing is published." },
       ],
     },
@@ -43,7 +43,7 @@ export default function CliGuide() {
       intro: <>Hard gates (any failure blocks) + weighted rubric + LLM judges → one review score and a verdict: READY FOR HUMAN REVIEW, NEEDS WORK or BLOCKED. The verdict is evidence, never an approval. Each run is recorded in MLflow and Unity Catalog.</>,
       commands: [
         { cmd: `${L} eval --prompt 4`, what: `Full evidence run of version 4 with the profile's model (${model}) and judge.`, ui: "Run evaluation → Full evidence" },
-        { cmd: `${L} eval --prompt 4 --model claims-alt-qwen-next`, what: "Same golden set, another governed model (model switching / decommissioning checks).", ui: "Run evaluation → Model under test" },
+        { cmd: `${L} eval --prompt 4 --model alt-qwen-next`, what: "Same golden set, another governed model (model switching / decommissioning checks).", ui: "Run evaluation → Model under test" },
         { cmd: `${L} eval --prompt file:draft.txt --no-judges`, what: "Fast deterministic check of a draft while iterating (no judges; draft runs cannot be approved).", ui: "Run evaluation → Quick check (registered versions)" },
         { cmd: `${L} eval --prompt 4 --baseline @champion --baseline-optional`, what: "Evaluate a candidate and the published version and print per-case deltas.", ui: "Evaluations → Compare" },
         { cmd: `${L} eval --config <config_id>`, what: "Run a saved configuration: exactly its dataset version, scorers, prompt versions and models.", ui: "Use cases → Configurations → Run evaluation" },
@@ -77,7 +77,7 @@ export default function CliGuide() {
                         .filter((s) => s.commands.length);
 
   return (
-    <Page title="Developer guide" subtitle="Everything the app does is also a lighthouse command, for scripts, CI and notebooks. Commands below use this app's profile; copy them as they are.">
+    <Page title="Developer guide" subtitle="Do the same from the command line">
       <div className="grid lg:grid-cols-[minmax(0,1fr)_20rem] gap-4">
         <div className="space-y-4 min-w-0">
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search commands (e.g. eval, diff, promote)"

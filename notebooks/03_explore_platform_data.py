@@ -146,7 +146,7 @@ q(f"SHOW TABLES IN {MKT}")
 # Filters: change and re-run. None = no filter.
 TASK = "chat"                 # chat | embeddings | None
 STATUS = "approved"           # approved | candidate | unavailable | retired | None
-MODEL_KEY = "claims-medium"   # a model key for the history and price queries
+MODEL_KEY = "medium"   # a model key for the history and price queries
 MIGRATION_DAYS = 30
 
 where = " AND ".join(f for f in [
@@ -278,7 +278,7 @@ q(f"SHOW TABLES IN {OBS}")
 # DBTITLE 1,2B. Observability queries with filters
 # Filters: change and re-run. None = no filter.
 DAYS = 7                      # look-back window
-MODEL_KEY = None              # e.g. "claims-medium"
+MODEL_KEY = None              # e.g. "medium"
 USE_CASE = None               # e.g. "claim_settlement_demo", "platform_setup_verification"
 PURPOSE = None                # app | judge | embedding_index | embedding_query | probe
 STATUS = None                 # ok | error
@@ -507,7 +507,7 @@ ORDER BY score DESC
 # MAGIC | `hybrid` | keyword (full-text) + vector, rankings fused | exact terms, codes, field names (`benefit_determination`) | 1 index query |
 # MAGIC | `filtered_hybrid` | a rules-based product router adds a metadata filter (`doc_id IN` that product's documents + the cross-product guide), then hybrid | stopping other products' look-alike checklists from ranking first | 1 index query; routing rules to maintain |
 # MAGIC | `parent_document` | hybrid over chunks, grouped per document (best chunk), returns the **whole document** | giving the model complete context | 1 index query, larger context |
-# MAGIC | `llm_rerank` | hybrid top 8 re-ordered by `claims-small` through the gateway | putting the best passage first | +1 model call per query (latency, tokens) |
+# MAGIC | `llm_rerank` | hybrid top 8 re-ordered by `small` through the gateway | putting the best passage first | +1 model call per query (latency, tokens) |
 # MAGIC
 # MAGIC Databricks also offers a built-in reranker; it is **not enabled on Free Edition** ("Reranking is not
 # MAGIC yet enabled for this workspace"), so `llm_rerank` uses an approved catalog model instead.
@@ -561,7 +561,7 @@ corpus = KnowledgeCorpus.from_rows(
     [r.asDict() for r in spark.sql(f"SELECT doc_id, chunk_index, text FROM {KN}.document_chunk").collect()])
 
 models = {m.key: m for m in load_model_catalog()}
-embed_model, rerank_model = models["embed-default"], models["claims-small"]
+embed_model, rerank_model = models["embed-default"], models["small"]
 index = vector_search_client().get_index(
     endpoint_name=dbutils.widgets.get("vector_search_endpoint").strip(), index_name=names.vector_index)
 explorer = build_explorer(index, names.vector_index, corpus,
@@ -713,7 +713,7 @@ record_usage()
 # MAGIC | Check | How | Refuses when |
 # MAGIC |---|---|---|
 # MAGIC | 1. Retrieval confidence | dense similarity of the best chunk mapped to 0..1: `(sim - 0.50) / (0.70 - 0.50)`, clipped | below 0.50 the score is **exactly 0** and no model is called (pizza, weather...) |
-# MAGIC | 2. Answerability | `claims-small` (through Unity Gateway, tagged `grounded_answer`) reads the retrieved passages and answers **only** from them, citing passage numbers and quoting the supporting sentences, or replies "not answerable" | the passages are about something else (pet insurance looks like a claim question but no passage covers it) |
+# MAGIC | 2. Answerability | `small` (through Unity Gateway, tagged `grounded_answer`) reads the retrieved passages and answers **only** from them, citing passage numbers and quoting the supporting sentences, or replies "not answerable" | the passages are about something else (pet insurance looks like a claim question but no passage covers it) |
 # MAGIC | 3. Quote verification | code checks every quote appears **verbatim** in a passage it cites | the model invented its support |
 # MAGIC
 # MAGIC `grounding score = confidence of the best cited chunk x share of quotes verified`, and **0 with the

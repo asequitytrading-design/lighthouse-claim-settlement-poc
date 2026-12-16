@@ -11,9 +11,12 @@ for a single-user demo. A multi-user deployment passes a tracker per request ins
 """
 from __future__ import annotations
 
+import itertools
 import logging
+import re
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterator
@@ -26,6 +29,10 @@ from .settings import AppSettings
 
 APP_ROLES = {"app"}
 LISTED_STATUSES = {"approved", "candidate"}
+STUDIO_USE_CASE = "use_case_studio"                  # one use case, two prompts (ADR-033)
+STUDIO_SCORER_PROMPT = "studio_scorer_draft"         # also its evaluation spec
+STUDIO_DATASET_PROMPT = "studio_dataset_draft"
+PLAYGROUND_CASES = 200                    # saved records offered as test cases
 
 
 class BackgroundRecorder(UsageRecorder):
@@ -247,11 +254,19 @@ class AppServices:
         return result
 
     def _spec_for(self, prompt_name: str):
+        """The rules of the prompt's use case: its evaluation spec, or for a use case made in the app its
+        gates (scorers belong to its configurations). None: the prompt belongs to no use case."""
         from ..exceptions import ConfigurationError
+        from ..platform.use_cases import UseCaseNotFound
         from ..rubric import load_spec
+        name = prompt_name.rsplit(".", 1)[-1]
         try:
-            return load_spec(prompt_name.rsplit(".", 1)[-1])
+            return load_spec(name)
         except ConfigurationError:
+            pass
+        try:
+            return self.eval_configs.base(name, prompt_name)[0] if self.eval_configs is not None else None
+        except (UseCaseNotFound, ConfigurationError):
             return None
 
     def _gate_check(self, spec, case: dict | None, output: dict) -> dict:
@@ -287,11 +302,18 @@ class AppServices:
         spec = self._spec_for(prompt_name) if prompt_name else None
         if spec is not None and spec.adapter != "claim_settlement":
             from ..prompt_eval import case_id as record_case_id, load_records
-            records, _ = load_records(spec)
+            records = self._saved_cases(spec.name) if spec.source == "platform" else load_records(spec)[0]
             return [{"case_id": record_case_id(r, i), "inputs": r["inputs"], "expectations": r.get("expectations") or {},
                      "label": next((str(v)[:70] for v in r["inputs"].values() if isinstance(v, str)), "")}
                     for i, r in enumerate(records)]
         return self._claim_cases()
+
+    def _saved_cases(self, use_case: str) -> list[dict]:
+        """Records of the golden set of a use case made in the app, else of its first dataset."""
+        if not self.datasets_available():
+            return []
+        saved = sorted(self.datasets_service.list([use_case]), key=lambda d: not d.get("golden"))
+        return self.datasets_service.records(saved[0]["name"])[:PLAYGROUND_CASES] if saved else []
 
     def _claim_cases(self) -> list[dict]:
         """Synthetic claim cases (data/synthetic_claim_cases.jsonl) for the Playground."""
@@ -309,7 +331,8 @@ class AppServices:
             from .registry import PromptRegistryService
             self._registry_service = PromptRegistryService(
                 self.profile, self.logger, eval_runs=lambda name, version: self.evaluations.runs_for_version(name, version),
-                eval_configs=lambda: self.eval_configs)
+                eval_configs=lambda: self.eval_configs,
+                registered=lambda name: self.experiment_view and self.experiment_view.prompt_registered(name))
         return self._registry_service
 
     @property
@@ -379,6 +402,8 @@ class AppServices:
                          "judges": spec.judge_kinds(), "pass_threshold": spec.scoring.pass_threshold}
         except ConfigurationError as exc:
             spec_info["reason"] = f"no evaluation spec config/evals/{short}.yaml ({exc})"
+            if self._app_use_case(short) is not None:        # evaluated with what its configuration fixes
+                spec_info["configurations"] = short
         models = self.models()
         default = self.profile.default_app_model
         if default in self.profile.models and default not in {m["key"] for m in models}:
@@ -395,7 +420,14 @@ class AppServices:
     @property
     def datasets_service(self):
         if getattr(self, "_datasets_service", None) is None:
+            from ..platform.saved_datasets import MlflowCopy, build_saved_datasets, keeps_datasets
             from .datasets import DatasetService
+            if keeps_datasets(self.profile):     # our own tables; MLflow only gets a copy (US6)
+                self._datasets_service = build_saved_datasets(
+                    self.profile, self.logger, *self.platform_sql(),
+                    copy=MlflowCopy(lambda use_case: self.experiments.experiment_id_of(use_case), self.logger),
+                    org_of=self._org_of_use_case)
+                return self._datasets_service
             parts = (self.profile.prompt_name or "workspace.lighthouse.x").split(".")
             if len(parts) < 3:                   # datasets are named next to the UC prompts
                 from ..exceptions import DatasetStoreUnavailable
@@ -414,11 +446,81 @@ class AppServices:
                                            self.logger, dialect))
         return self._datasets_service
 
+    def _org_of_use_case(self, use_case: str) -> str:
+        from ..access.model import DEFAULT_ORG_ID
+        from .org_scope import locate
+        store = getattr(getattr(self, "access_runtime", None), "store", None)
+        return locate(store, "usecase", use_case)[0] if store is not None else DEFAULT_ORG_ID
+
+    def use_case_shapes(self) -> list[dict]:
+        """Every use case with what a dataset record must fit: its input variables and output fields."""
+        return [self._spec_shape(u) for u in self.use_cases() if not u.get("error")] + self._app_shapes()
+
+    @staticmethod
+    def _spec_shape(u: dict) -> dict:
+        return {"name": u["name"], "use_case": u.get("use_case") or u["name"], "label": None, "input_variables": u["dataset"]["input_variables"],
+                "output_fields": u.get("output_fields") or [], "seed": True}
+
+    def _app_shapes(self) -> list[dict]:
+        return [{"name": u["name"], "use_case": u["name"], "label": u["label"], "input_variables": u["variables"],
+                 "output_fields": u["output_fields"], "seed": False, "decision_field": u["decision_field"]}
+                for u in (self.experiments.in_app() if self.experiments is not None else [])]
+
+    def _app_use_case(self, name: str) -> dict | None:
+        return next((u for u in self._app_shapes() if u["name"] == name), None)
+
+    def prompt_use_cases(self, owns: Callable[[str, str], bool] | None = None) -> tuple[list[dict], dict | None]:
+        """(use cases a prompt can belong to, notice): what its text must use and contain, and whether
+        the use case has its prompt. ``owns(resource_type, name)``: only the organization's. The notice says
+        that the use cases made in the app could not be read."""
+        from ..builtin_gates import GateSettings, builtin_gates
+        from ..cli import qualify_prompt_name
+        from .errors import CATALOG
+        mine = owns or (lambda kind, name: True)
+        found = [{**self._spec_shape(u), "adapter": u["adapter"], "prompt_name": u["prompt_name"], "versions": u["prompt"]["versions"],
+                  "registered": u["prompt"]["registered"], "gates": [g["name"] for g in u["hard_gates"]], "decision_field": None}
+                 for u in self.use_cases() if not u.get("error") and mine("usecase", u["name"])]
+        try:
+            in_app, notice = [u for u in self._app_shapes() if mine("usecase", u["name"])], None
+        except Exception as exc:                 # the platform tables: the specs still list, and the page says so
+            err = CATALOG.classify(exc)
+            self.logger.warning("prompt_use_cases_incomplete", extra={"reference": err.reference, "error_type": type(exc).__name__})
+            in_app, notice = [], err.body()["detail"]
+        registered = {p["name"]: p for p in self.registry_service.list_prompts()} if in_app else {}
+        for u in in_app:
+            name = qualify_prompt_name(self.profile.prompt_name, u["name"])
+            gates = builtin_gates(GateSettings(tuple(u["output_fields"]), u["decision_field"]))
+            found.append({**u, "adapter": "chat_prompt", "prompt_name": name, "registered": name in registered,
+                          "versions": registered.get(name, {}).get("versions") or 0, "gates": [g.name for g in gates]})
+        for u in found:                          # a prompt of this name that another organization owns
+            u["name_taken"] = u["registered"] and not mine("prompt", u["prompt_name"])
+        return found, notice
+
+    def check_template(self, use_case: str, template: str) -> bool:
+        """False: no such use case. ValueError when the template needs a variable the use case does not
+        provide; a use case made in the app without declared inputs is not checked."""
+        spec = next((u for u in self.use_cases() if u["name"] == use_case and not u.get("error")), None)
+        if spec is not None and spec["adapter"] != "chat_prompt":
+            return True
+        shape = self._spec_shape(spec) if spec else self._app_use_case(use_case)
+        if shape is None:
+            return False
+        provided = shape["input_variables"]
+        unknown = sorted(set(re.findall(r"{{\s*(\w+)\s*}}", template)) - set(provided))
+        if unknown and (provided or shape["seed"]):
+            raise ValueError(f"variables {unknown} are not inputs of {use_case} ({', '.join(provided)})")
+        return True
+
+    def dataset_use_case(self, name: str) -> dict | None:
+        """The use case a saved dataset belongs to."""
+        shapes = {s["name"]: s for s in self.use_case_shapes()}
+        return shapes.get(self.datasets_service.use_case_of(name, list(shapes)) or "")
+
     def datasets_available(self) -> bool:
         """False where evaluation datasets have no store (local profiles on open-source MLflow)."""
         from ..exceptions import DatasetStoreUnavailable
         try:
-            self.datasets_service
+            _ = self.datasets_service
         except DatasetStoreUnavailable:
             return False
         return True
@@ -434,13 +536,14 @@ class AppServices:
         return self.datasets_listing()["datasets"]
 
     def datasets_listing(self) -> dict:
-        """datasets() plus a user-facing ``notice`` when the Unity Catalog part could not be read:
-        the seed files are still listed, and the page says the rest is missing (never silently)."""
+        """datasets() plus the use cases a dataset can be made for, and a user-facing ``notice`` when the
+        saved ones could not be read: the seed files are still listed, and the page says the rest is missing."""
         from .errors import CATALOG
         cases = [u for u in self.use_cases() if not u.get("error")]
-        notice = None
+        notice, shapes = None, []
         try:
-            uc_sets = self.datasets_service.list([u["name"] for u in cases], strict=True)
+            shapes = self.use_case_shapes()
+            uc_sets = self.datasets_service.list([s["name"] for s in shapes], strict=True)
         except Exception as exc:
             err = CATALOG.classify(exc)
             self.logger.warning("datasets_listing_incomplete", extra={
@@ -451,13 +554,13 @@ class AppServices:
             else:
                 notice = {**err.body()["detail"], "title": f"{err.title}: saved datasets are not shown",
                           "message": "Only the golden-set seed files from the code are listed below; the "
-                                     "datasets saved in Unity Catalog could not be loaded. " + err.message}
+                                     "saved datasets could not be loaded. " + err.message}
             uc_sets = []
         adopted = {d["use_case"] for d in uc_sets if d.get("golden") and d.get("adopted")}
         seeds = [{"name": f"golden:{u['name']}", "short_name": f"{u['name']} seed file", "use_case": u["name"],
                   "source": "golden_set", "records": u["dataset"]["cases"], "version": u["dataset"]["version"],
                   "path": u["dataset"]["source"]} for u in cases if u["name"] not in adopted]
-        return {"datasets": seeds + uc_sets, "notice": notice}
+        return {"datasets": seeds + uc_sets, "use_cases": shapes, "notice": notice}
 
     def adopt_golden(self, use_case_name: str, user: str | None = None) -> dict:
         use_case = self._use_case(use_case_name)
@@ -545,6 +648,17 @@ class AppServices:
         return self._eval_configs
 
     @property
+    def experiment_view(self):
+        """What a use case's experiment shows in MLflow (X-20); None without platform tables."""
+        if getattr(self, "_experiment_view", None) is None:
+            if self.experiments is None or self.scorer_review is None:
+                return None
+            from ..platform.experiment_view import ExperimentView
+            self._experiment_view = ExperimentView(self.profile, self.logger, self.experiments, self.platform_sql()[0],
+                                                   lambda: self.queries, self.scorer_review.repository.load)
+        return self._experiment_view
+
+    @property
     def scorer_review(self):
         """Custom scorers: files, versions, check and decision (US4); None without platform tables."""
         if getattr(self, "_scorer_review", None) is None:
@@ -554,13 +668,73 @@ class AppServices:
             from ..platform.scorer_review import JudgeMirror, ScorerReview
             from ..platform.scorer_store import build_scorer_store
             from ..scorer_check import ScorerChecker
-            from ..scorers import build_judge_binding
+            from ..experiment_assets import judge_model_for
             query, execute = self.platform_sql()
             self._scorer_review = ScorerReview(
                 ScorerRepository(build_scorer_store(self.profile.platform), query, execute, lambda: self.queries, self.logger),
                 ScorerChecker(self.profile, self.logger),
-                JudgeMirror(lambda: build_judge_binding(self.profile).model_uri, self.logger))
+                JudgeMirror(lambda: judge_model_for(self.profile), self.logger))
         return self._scorer_review
+
+    def studio_prompt(self, prompt_name: str = STUDIO_SCORER_PROMPT):
+        """The published version of a studio prompt; StudioNotPublished when no version was approved (ADR-010)."""
+        from ..cli import qualify_prompt_name
+        from ..exceptions import StudioNotPublished
+        from .registry import PUBLISHED_ALIAS
+        name = qualify_prompt_name(self.profile.prompt_name, prompt_name)
+        if self.registry_service.champion(name) is None:
+            raise StudioNotPublished(f"{name}@{PUBLISHED_ALIAS} is not set")
+        return self.registry_service.published_template(name)[1]
+
+    def draft_scorer(self, use_case: str, org_id: str, request: str, kind: str, current: str, prompt=None):
+        """A ScorerDraft for one use case. Nothing is saved. Calls are charged to the organization and
+        recorded under the studio's own use case."""
+        from ..agents.use_case_studio.scorer_drafter import DraftRequest, ScorerDrafter, current_text
+        prompt = prompt or self.studio_prompt()
+        shape = next((s for s in self.use_case_shapes() if s["name"] == use_case), {})
+        built_in = [g.name for g in self.eval_configs.base(use_case)[0].hard_gates]
+        existing = [r["name"] for r in self.scorer_review.repository.list(org_id, use_case)]
+        wanted = DraftRequest(request, kind, shape.get("label") or use_case.replace("_", " "),
+                              tuple(shape.get("output_fields") or ()), tuple([*built_in, *existing]),
+                              current_text(current) if current.strip() else "")
+        with self._studio_call(prompt):
+            return ScorerDrafter(self._model(self.profile.default_app_model), self.logger).draft(prompt, wanted)
+
+    @contextmanager
+    def _studio_call(self, prompt):
+        from ..usage import case_scope
+        with self._lock, tracked_run(self.profile, self.logger, "studio", recorder=self._recorder(), use_case_id=STUDIO_USE_CASE), \
+                case_scope(prompt_name=prompt.name, prompt_version=prompt.label):
+            yield
+
+    def draft_records(self, use_case: str, sample: list[dict], drafted: list[dict], scenario: str, count: int, wish: str,
+                      prompt=None) -> dict:
+        """Golden records for one scenario, reviewed like an upload (US8). ``sample``: the upload and the records
+        of the dataset they go into; ``drafted``: proposals not saved yet. Nothing is saved."""
+        from ..agents.use_case_studio.dataset_drafter import DatasetDrafter, SampleReader
+        from ..dataset_import import review
+        prompt = prompt or self.studio_prompt(STUDIO_DATASET_PROMPT)
+        shape = next(s for s in self.use_case_shapes() if s["name"] == use_case)
+        variables, fields = shape["input_variables"], shape["output_fields"]
+        fixed = {}                               # what the gates demand of every output
+        for gate in self.eval_configs.base(use_case)[0].hard_gates:
+            if gate.type == "non_decision" and gate.options.get("required"):
+                fixed[gate.options["field"]] = "Not determined"
+            elif gate.type == "field_equals":
+                fixed[gate.options["field"]] = gate.options["value"]
+        reader = SampleReader(sample, variables)
+        wanted = reader.request(scenario, count, shape.get("label") or use_case.replace("_", " "), fields, fixed, drafted, wish)
+        with self._studio_call(prompt):
+            found = DatasetDrafter(self._model(self.profile.default_app_model), self.logger).draft(prompt, wanted, reader.others(drafted))
+        used = {str((r.get("tags") or {}).get("case_id")) for r in [*sample, *drafted]}
+        free = (i for i in (f"STUDIO-{n:03d}" for n in itertools.count(1)) if i not in used)
+        records = [reader.record(d, scenario, next(free)) for d in found.records]
+        checked = review(records, variables, fields, [*sample, *drafted])
+        for row, draft in zip(checked, found.records):
+            row["warnings"] += reader.unseen(draft)
+            row["reason"] = draft["reason"]
+        return {"status": found.status, "scenario": scenario, "explanation": found.explanation, "records": checked,
+                "asked": count, "errors": list(found.errors), "attempts": found.attempts}
 
     def use_cases(self) -> list[dict]:
         """Evaluation specs (config/evals/*.yaml) as use cases: how each is scored and its golden
@@ -594,7 +768,7 @@ class AppServices:
             output_fields = next((list(c.options.get("fields", [])) for c in spec.hard_gates if c.type == "required_fields"), [])
             prompt = registered.get(name)
             out.append({
-                "name": spec.name, "adapter": spec.adapter, "prompt_name": name, "scorer_version": spec.scorer_version,
+                "name": spec.name, "use_case": spec.use_case, "adapter": spec.adapter, "prompt_name": name, "scorer_version": spec.scorer_version,
                 "source": str(path.relative_to(PROJECT_ROOT)),
                 "prompt": {"registered": bool(prompt), "versions": prompt.get("versions") if prompt else 0,
                            "published_version": prompt.get("published_version") if prompt else None},

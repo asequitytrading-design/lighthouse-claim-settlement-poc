@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, ExternalLink, Loader2, Play, RefreshCw, ShieldAlert, XCircle } from "lucide-react";
-import { api, DevPrompt, errorText, fmt, Model, PublishedPrompt } from "../api";
+import { api, DevPrompt, fmt, Model, PublishedPrompt } from "../api";
 import Markdown from "./Markdown";
 import Page, { Card } from "./Page";
 import { ErrorNotice, Badge, btn, JsonView, Tabs } from "./ui";
@@ -101,7 +101,8 @@ export default function Playground({ models, route, onRoute, onOpenRegistry }: {
   const issues: string[] = result?.validation?.issues ?? [];
   const canRun = !busy && !!model && (general ? !!text.trim() : !!choice && (hasVars ? choice.variables.every((v) => (vars[v] ?? "").trim()) : mode === "case" ? !!caseId : !!text.trim()));
   return (
-    <Page title="Playground" subtitle="Try prompts on governed models: General (no prompt), Published prompts (what users get, @champion) or versions In development (for authors, before review). Every call goes through Unity Gateway and is tracked.">
+    <Page title="Playground" subtitle="Try a prompt on a model"
+          info={<><span className="block"><b>Published</b> prompts are what agents use. <b>In development</b> are versions nobody has approved yet.</span><span className="block">Calls here are counted in Observability. Prices are illustrative.</span></>}>
       <Card className="p-4">
         <div className="flex flex-wrap items-center gap-2 mb-3">
           <div className="flex rounded-lg border border-line overflow-hidden">
@@ -112,7 +113,6 @@ export default function Playground({ models, route, onRoute, onOpenRegistry }: {
               </button>
             ))}
           </div>
-          <span className="text-xs text-muted">{source === "published" ? "Released prompts at their published version." : "Registered versions not published yet: unreviewed, for testing while you author."}</span>
           <button onClick={loadPrompts} className="ml-auto text-muted hover:text-ink" title="Reload prompts"><RefreshCw size={13} /></button>
         </div>
         <div className="grid md:grid-cols-2 gap-4">
@@ -131,14 +131,14 @@ export default function Playground({ models, route, onRoute, onOpenRegistry }: {
             </select></label>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted">
-          {general ? <><Badge>General · no system prompt</Badge><span>Your text goes to the model as it is: for generic questions and quick model checks.</span></>
+          {general ? <><span>Your text goes to the model as it is.</span></>
             : choice && <>
-              {choice.status === "published" ? <Badge tone="accent">@champion → published</Badge> : <Badge tone="warn">{choice.status} · not reviewed for users</Badge>}
+              {choice.status === "published" ? <Badge tone="accent">published</Badge> : <Badge tone="warn">not approved yet</Badge>}
               {choice.approved_by && <span>approved by {choice.approved_by}</span>}
               {choice.commit_message && <span className="truncate max-w-xl">· {choice.commit_message}</span>}
               <button onClick={() => onOpenRegistry(choice.name, choice.version ?? undefined)} className="inline-flex items-center gap-1 text-accent hover:underline">Open in Prompt Registry <ExternalLink size={11} /></button>
             </>}
-          {selectedModel && <span>· {fmt.usd(selectedModel.input_usd_per_1m)} / {fmt.usd(selectedModel.output_usd_per_1m)} per 1M tokens in/out (illustrative)</span>}
+          {selectedModel && <span>· {fmt.usd(selectedModel.input_usd_per_1m)} / {fmt.usd(selectedModel.output_usd_per_1m)} per 1M tokens</span>}
         </div>
         {source === "development" && development.length === 0 && published != null && (
           <div className="mt-3 text-sm rounded-lg bg-sunken px-3 py-2 text-muted">Nothing in development. Create a prompt or a new version in the <button onClick={() => onOpenRegistry()} className="underline">Prompt Registry</button>, then test it here.</div>
@@ -165,7 +165,7 @@ export default function Playground({ models, route, onRoute, onOpenRegistry }: {
                   <textarea value={vars[v] ?? ""} onChange={(e) => { setVars({ ...vars, [v]: e.target.value }); if (mode === "case") setMode("text"); }} rows={v.includes("narrative") || v.includes("message") ? 3 : 1}
                             className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent/60" /></label>
               ))}
-              <div className="text-xs text-muted">Pick a golden case to fill the variables, then edit them freely.</div>
+              <div className="text-xs text-muted">{cases.length ? "Pick a golden case to fill the variables, then edit them freely." : "No saved cases for this use case yet: fill in the values yourself."}</div>
             </div>
           ) : (general || mode === "text") && (
             <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder={general ? "Ask anything…" : "User message sent after the prompt…"}

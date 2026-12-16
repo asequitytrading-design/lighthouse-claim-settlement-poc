@@ -122,7 +122,7 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
             **agent_options().as_dict(),
             "suggested_agent_id": new_agent_id(e.agent_id for e in all_entries),
             "owner_team": team, "owner_team_from": "active organization" if team else None,
-            "runtimes": sorted(RUNTIMES), "use_cases": use_cases,
+            "runtimes": sorted(RUNTIMES), "runtime_interfaces": dict(RUNTIMES), "use_cases": use_cases,
             "tool_backend_kinds": list(BACKEND_KINDS), "tool_required_features": list(REQUIRED_FEATURES),
             "models": model_choices("app", routed), "judge_models": model_choices("judge", routed),
             "eval_specs": [s.as_dict() for s in eval_spec_choices()],

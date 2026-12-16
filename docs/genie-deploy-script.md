@@ -17,7 +17,7 @@ only where a step says **HUMAN**. Synthetic data only.
 | Experiment | <experiment path> |
 | Lakebase | project <lakebase project>, branch production, database <lakebase database> |
 | Profile | databricks-serving (direct serving endpoints, no Kong, no gateway) |
-| Serving endpoints | claims-small, claims-medium and claims-judge all use `databricks-claude-haiku-4-5` (use a different judge family later) |
+| Serving endpoints | small, medium and judge all use `databricks-claude-haiku-4-5` (use a different judge family later) |
 
 ## Things a human must do first (Genie cannot)
 
@@ -48,13 +48,13 @@ Rules:
 - Keep only endpoints whose task is chat/completions (`llm/v1/chat`) and that are `READY`. Drop embedding models.
 - Test each candidate with one tiny call: `w.serving_endpoints.get_open_ai_client().chat.completions.create(model=<name>, messages=[{"role":"user","content":"Say OK"}], max_tokens=5)`.
 - If `databricks-claude-haiku-4-5` is in the list and answers, use it. Otherwise use the first candidate that answers.
-- Use the chosen name for **all three** roles (claims-small, claims-medium, claims-judge) unless the human names others.
+- Use the chosen name for **all three** roles (small, medium, judge) unless the human names others.
 - If the list is empty or every call fails, **stop**. Tell the human: Foundation Model endpoints are not visible
   (not enabled, or no CAN QUERY). Do not use a Unity Gateway service (`catalog.schema.service`): this profile
   calls `<host>/serving-endpoints`, which cannot reach a gateway service.
 - Write the chosen name in these places (same value in all): `notebooks/08_client_setup_standalone.py`
   `CONFIG` (`endpoint_small`, `endpoint_medium`, `endpoint_judge`); `config/workspace.yaml` `model_routes`
-  (`claims-small`, `claims-medium`, `claims-judge`); `databricks.yml` variables `small_serving_endpoint`,
+  (`small`, `medium`, `judge`); `databricks.yml` variables `small_serving_endpoint`,
   `medium_serving_endpoint`, `judge_serving_endpoint`; `config/profiles/databricks-serving.yaml` defaults of
   `SERVING_SMALL_ENDPOINT`, `SERVING_MEDIUM_ENDPOINT`, `SERVING_JUDGE_ENDPOINT`.
 - Report the name chosen and the probe answer.

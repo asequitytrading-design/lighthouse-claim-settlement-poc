@@ -182,16 +182,16 @@ def test_try_case_uses_draft_text_and_passes_checks(tmp_path):
     ctx = context(io.StringIO())
     prompt = ctx.resolver.resolve(f"file:{draft}")
     model = ScriptedModel(output())
-    result = cli.try_case(ctx, prompt, RECORD, "claims-small", lambda *a: model)
+    result = cli.try_case(ctx, prompt, RECORD, "small", lambda *a: model)
     assert model.system_prompts == ["Draft system prompt."]
     assert result["passed"] and result["prompt_version"] == prompt.label
-    assert result["served_models"] == ["scripted"] and result["model"] == "claims-small"
+    assert result["served_models"] == ["scripted"] and result["model"] == "small"
 
 
 def test_try_case_reports_contract_failures_without_raising():
     ctx = context(io.StringIO())
     prompt = ctx.resolver.resolve("1")
-    result = cli.try_case(ctx, prompt, RECORD, "claims-small",
+    result = cli.try_case(ctx, prompt, RECORD, "small",
                           lambda *a: ScriptedModel(output(benefit_determination="Approved")))
     assert not result["passed"]
     assert result["checks"] == {"output_schema_valid": False, "non_decision_boundary": False,
@@ -226,7 +226,7 @@ def test_bundle_vars_cli_writes_json(tmp_path):
     workspace.write_text(
         "host: https://example.invalid\napp_name: a\nlakebase: {project: proj, branch: b, database: d}\n"
         "experiment: /Shared/e\nsecrets: {scope: s, key: k}\ngateway: {base_url: https://g.invalid}\n"
-        "model_routes: {claims-small: system.ai.s}\nservices: {vector_index: vector_search}\n", encoding="utf-8")
+        "model_routes: {small: system.ai.s}\nservices: {vector_index: vector_search}\n", encoding="utf-8")
     target = tmp_path / "out" / "variable-overrides.json"
     code, _ = run(["platform", "workspace", "bundle-vars", "--catalog", "main", "--warehouse", "wh1",
                    "--workspace-file", str(workspace), "--out", str(target)])
@@ -242,7 +242,6 @@ def test_bundle_vars_cli_without_catalog_is_a_configuration_error(tmp_path):
 
 
 # ---------------------------------------------------------------- platform doctor
-from pathlib import Path                                                           # noqa: E402
 
 from fakes_doctor import FakeWorkspaceProbe, write_workspace                       # noqa: E402
 

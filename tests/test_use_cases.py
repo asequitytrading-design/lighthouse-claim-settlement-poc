@@ -17,17 +17,19 @@ LOG = logging.getLogger("test_use_cases")
 SHARED = "/lh"
 FOUND = [Experiment("1", SHARED, {}), Experiment("2", "/lh-intake_triage", {}),
          Experiment("3", "gateway/x", {"mlflow.experiment.isGateway": "true"}),
-         Experiment("4", "/Users/someone/Dental Pilot", {}), Experiment("5", "my_first_experiment", {})]
+         Experiment("4", "/Users/someone@example.com/Dental Pilot", {}), Experiment("5", "my_first_experiment", {})]
 
 
 class Table:
     """The use_case table and its named queries."""
 
     def __init__(self):
-        self.rows, self.scorers = [], []
+        self.rows, self.scorers, self.datasets, self.prompts = [], [], [], []
 
     def linked_use_cases(self): return lambda: [dict(r) for r in self.rows if r.get("experiment_id")]
     def scorers_of_use_case(self, use_case_id): return lambda: self.scorers
+    def datasets_of_use_case(self, use_case_id): return lambda: self.datasets
+    def prompts_of_use_case(self, use_case_id): return lambda: self.prompts
     def use_case_ids(self): return lambda: [{"use_case_id": r["use_case_id"]} for r in self.rows]
     def insert_row(self, table, row): return lambda: self.rows.append(dict(row))
 
@@ -89,7 +91,7 @@ def test_system_and_spec_experiments_cannot_be_changed(experiment_id):
 
 
 def test_slugs_are_safe_and_unique():
-    assert slug_for("/Users/a.b/My Pilot (v2)", "7", []) == "my_pilot_v2"
+    assert slug_for("/Users/a.b@example.com/My Pilot (v2)", "7", []) == "my_pilot_v2"
     assert slug_for("/x/intake triage", "7", ["intake_triage"]) == "intake_triage_7"
     assert slug_for("/x/---", "7", []) == "experiment"
 
@@ -159,7 +161,7 @@ def test_use_cases_still_list_when_mlflow_is_down():
 # ------------------------------------------------------------------ routing
 def test_evaluations_go_to_the_use_cases_experiment(monkeypatch):
     used = []
-    monkeypatch.setattr(tracking, "activate_experiment", lambda p, l, name=None: used.append(name or p.experiment))
+    monkeypatch.setattr(tracking, "activate_experiment", lambda p, logger, name=None: used.append(name or p.experiment))
     local = load_profile("local", env={})
     tracking.activate_use_case_experiment(local, LOG, "claim_intake_triage")
     tracking.activate_use_case_experiment(local, LOG, "claim_intake_triage", "/mine")

@@ -58,14 +58,14 @@ python3 -m venv .venv && source .venv/bin/activate && python -m pip install -e '
 python -m pytest                # offline unit tests: a good first check
 python scripts/register_prompt.py --profile local
 python scripts/evaluate.py --profile local --prompt-version 1 --model mock           # plumbing only
-python scripts/evaluate.py --profile local --prompt-version 1 --model claims-medium  # qwen3.5-9b via Kong
-python scripts/evaluate.py --profile local --prompt-version 1 --model claims-medium --scorer-mode llm-judges  # + gemma4 judges
+python scripts/evaluate.py --profile local --prompt-version 1 --model medium  # qwen3.5-9b via Kong
+python scripts/evaluate.py --profile local --prompt-version 1 --model medium --scorer-mode llm-judges  # + gemma4 judges
 ```
 
 Then open the MLflow UI at http://localhost:5000. Stop the stack with `docker compose down` (data is kept in
 Docker volumes). For Databricks, follow [docs/databricks-setup.md](docs/databricks-setup.md).
 
-Environment differences live in `config/profiles/{local,databricks}.yaml`; code uses logical model names (`claims-small`, `claims-medium`, `claims-judge`, `mock`) and the gateway picks the physical model. See [docs/local-development.md](docs/local-development.md) and [docs/decisions.md](docs/decisions.md). The mock validates plumbing only, not model quality. Never expose the local stack or place real claim data in it.
+Environment differences live in `config/profiles/{local,databricks}.yaml`; code uses logical model names (`small`, `medium`, `judge`, `mock`) and the gateway picks the physical model. See [docs/local-development.md](docs/local-development.md) and [docs/decisions.md](docs/decisions.md). The mock validates plumbing only, not model quality. Never expose the local stack or place real claim data in it.
 
 ## Developer workflow
 

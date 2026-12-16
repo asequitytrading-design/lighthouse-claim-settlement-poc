@@ -84,7 +84,8 @@ def test_authorization_url_uses_pkce_state_and_nonce():
     assert query["client_id"] == CLIENT_ID and query["scope"] == "openid email profile"
     pending = provider.cookie.loads(cookie)
     assert pending["state"] == query["state"] and pending["next"] == "/prompts"
-    import base64, hashlib
+    import base64
+    import hashlib
     expected = base64.urlsafe_b64encode(hashlib.sha256(pending["verifier"].encode()).digest()).decode().rstrip("=")
     assert query["code_challenge"] == expected
 
@@ -167,6 +168,7 @@ def test_oidc_config_needs_issuer_client_and_redirect():
         OidcProvider.from_config(SimpleNamespace(oidc_issuer=None, oidc_client_id="c", oidc_redirect_uri="r"))
 
 
+@pytest.mark.skipif((PROJECT_ROOT / "RELEASE_NOTES.md").exists(), reason="repository only: the client package has no local sign-in server")
 def test_committed_keycloak_realm_matches_the_personas():
     committed = (PROJECT_ROOT / "keycloak" / "lighthouse-realm.json").read_text(encoding="utf-8")
     assert committed == render(), "regenerate: python -m lighthouse_poc.access.keycloak_realm > keycloak/lighthouse-realm.json"

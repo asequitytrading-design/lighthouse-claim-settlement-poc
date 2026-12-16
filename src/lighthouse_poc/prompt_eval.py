@@ -28,20 +28,29 @@ from .exceptions import ConfigurationError, LighthouseError, OutputValidationErr
 from .prompts import ResolvedPrompt
 from .review import RunReview, review_case, summarize
 from .rubric import EvalSpec, criterion_scorers, custom_judge_scorers, judge_scorers
-from .experiment_assets import ExperimentAssets, dataset_name_for, registrable_judge_model
+from .experiment_assets import ExperimentAssets, dataset_name_for, judge_copies
 from .platform.observability import utc_now
 from .scorers import ERROR_KEY
 
 
 # ---------------------------------------------------------------- dataset
 def load_records(spec: EvalSpec, override: str | None = None,
-                 golden: str | None = None) -> tuple[list[dict], str]:
+                 golden: str | None = None, saved=None) -> tuple[list[dict], str]:
     """Records and a dataset label. ``override``: a JSONL path or ``mlflow:<dataset name>``.
 
     ``golden``: the use case's golden set in Unity Catalog (``<catalog>.<schema>.<use case>_golden``,
     owned and edited in the app, ADR-020). Without an override it is the default; the spec's seed
     file is used only while that dataset does not exist yet (the first run creates it).
+
+    ``saved``: datasets kept in the platform's own tables (``platform/saved_datasets.py``); asked before
+    MLflow, which then only has a copy.
     """
+    if saved is not None and (golden or (override or "").startswith("mlflow:")):
+        name = override[len("mlflow:"):] if override else golden
+        found = saved.current(name) if override else saved.current(name, spec.name)
+        if found is not None:
+            return found[0], f"mlflow:{name}#{found[1]}"
+        golden = None
     if not override and golden:
         try:
             _mlflow_dataset(golden)
@@ -153,6 +162,27 @@ def build_runner(spec: EvalSpec, prompt: ResolvedPrompt, model, logger: logging.
                                              __version__, prompt=prompt)
         return lambda inputs: assistant.predict(**inputs)
 
+    if spec.runner == "scorer_drafter":
+        from .agents.use_case_studio.scorer_drafter import DraftRequest, ScorerDrafter
+        drafter = ScorerDrafter(model, logger)
+
+        def draft(inputs: dict) -> dict:
+            answer = drafter.draft(prompt, DraftRequest.from_inputs(inputs)).answer
+            if not answer:
+                raise OutputValidationError("Model output is not a JSON object")
+            return answer
+        return draft
+    if spec.runner == "dataset_drafter":
+        from .agents.use_case_studio.dataset_drafter import DatasetDrafter, RecordRequest
+        records_drafter = DatasetDrafter(model, logger)
+
+        def draft_records(inputs: dict) -> dict:
+            found = records_drafter.draft(prompt, RecordRequest.from_inputs(inputs))
+            if found.status == "invalid":
+                raise OutputValidationError(f"No usable record: {'; '.join(found.errors)}")
+            return {"status": found.status, "explanation": found.explanation, "records": list(found.records)}
+        return draft_records
+
     def run(inputs: dict) -> dict:
         completion = model.complete_messages(chat_messages(prompt, inputs))
         try:
@@ -207,7 +237,6 @@ def git_commit() -> str:
 def run_eval(profile: Profile, registry, logger: logging.Logger, request: EvalRequest,
              model_factory: Callable | None = None) -> tuple[RunReview, str]:
     """Run one evaluation; returns the combined review and the MLflow run ID."""
-    import mlflow
 
     from .platform.usage_recorder import tracked_run
 
@@ -281,11 +310,8 @@ def _run_eval(profile: Profile, registry, logger: logging.Logger, request: EvalR
         if binding:   # built once the run exists, so judge calls carry its run ID as a tag
             options = binding.scorer_options(tracker.judge_tags(binding.alias))
             scorers += judge_scorers(spec, options) + custom_judge_scorers(spec, options)
-            judge_model = registrable_judge_model(binding.model_uri,
-                                                  profile.model(binding.alias).request_model())
             recording["judge_registration"] = assets.register_judges(
-                experiment_id, judge_scorers(spec, {"model": judge_model}) if judge_model else [],
-                judge_model).as_dict()     # clean copies: no gateway headers are serialised
+                experiment_id, *judge_copies(profile, spec, binding.alias)).as_dict()
         if request.dataset_label.startswith("mlflow:"):
             # a UC evaluation dataset chosen for this run: use its records as they are; never merge
             # them into the golden set's copy
@@ -316,6 +342,8 @@ def _run_eval(profile: Profile, registry, logger: logging.Logger, request: EvalR
         _log_case_scores(review, logger)
         trace_ids = [c.trace_id for c in review.cases if c.trace_id]
         recording["prompt_link"] = assets.link_prompt(run.info.run_id, prompt, trace_ids).as_dict()
+        if not prompt.is_draft:
+            recording["experiment_prompt"] = assets.link_prompt_to_experiment(prompt.name, experiment_id).as_dict()
         if request.review_session:
             recording["review_session"] = assets.review_session(
                 f"{prompt.name.rsplit('.', 1)[-1]}-v{prompt.label}-{run.info.run_id[:8]}",

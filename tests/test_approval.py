@@ -31,7 +31,7 @@ def run(version="2", verdict=READY, gate_rate=1.0, status="FINISHED", kind="eval
         data=SimpleNamespace(
             params={"prompt_name": NAME, "prompt_version": version, "eval_spec": "claim_intake_triage",
                     "scorer_version": scorer_version or SPEC.scorer_version,
-                    "model_service": "claims-small", "judge_model": "claims-judge",
+                    "model_service": "small", "judge_model": "judge",
                     "dataset": "golden.jsonl", "dataset_version": "1.0.0", "git_commit": "abc123"},
             tags={"lighthouse.kind": kind, "lighthouse.verdict": verdict},
             metrics={"lighthouse/hard_gate_pass_rate": gate_rate, "lighthouse/combined_score": 0.91}))
@@ -58,6 +58,44 @@ def test_ready_run_of_the_same_version_passes_all_checks():
 ])
 def test_approval_is_refused_without_matching_evidence(p, r, current, expected):
     assert failed(evidence_checks(p, r, current, APPROVE)) == expected
+
+
+def _spec_with(tmp_path, name, *changes):
+    from lighthouse_poc.rubric import SPEC_DIR
+    text = (SPEC_DIR / f"{name}.yaml").read_text(encoding="utf-8")
+    for old, new in changes:
+        assert old in text
+        text = text.replace(old, new, 1)
+    path = tmp_path / f"{name}.yaml"
+    path.write_text(text, encoding="utf-8")
+    return load_spec(path).scorer_version
+
+
+def test_describing_an_agent_keeps_the_evidence_valid(tmp_path):
+    changed = _spec_with(tmp_path, NAME, ("display_name: Claim Intake Triage", "display_name: Another name"),
+                         ("risk_tier: medium", "risk_tier: high"))
+    assert changed == SPEC.scorer_version
+    assert failed(evidence_checks(prompt(), run(), changed, APPROVE)) == set()
+
+
+@pytest.mark.parametrize("old, new", [("pass_threshold: 0.8", "pass_threshold: 0.5"), ("safety: true", "safety: false"),
+                                      ("judge_weight: 0.4", "judge_weight: 0.1"), ("weight: 1", "weight: 2")])
+def test_a_changed_scoring_rule_still_blocks_the_approval(tmp_path, old, new):
+    before = load_spec("studio_scorer_draft").scorer_version
+    assert _spec_with(tmp_path, "studio_scorer_draft", (old, new)) != before
+
+
+def test_rules_after_the_agent_entry_count_and_an_unclear_entry_falls_back_to_the_whole_file(tmp_path):
+    from lighthouse_poc.rubric import scoring_digest
+    import yaml
+
+    def digest(text):
+        return scoring_digest(text, yaml.safe_load(text))
+    spec = "name: a\n\n# who runs it\nagent:\n  agent_id: x\n\n  notes: n\n{}"
+    assert digest(spec.format("scoring: 1\n")) == digest("name: a\nscoring: 1\n")
+    assert digest(spec.format("scoring: 1\n")) != digest(spec.format("scoring: 2\n"))
+    flow = "name: a\nagent: {{agent_id: {},\nnotes: n}}\n"                  # cannot be cut out: every change counts
+    assert digest(flow.format("x")) != digest(flow.format("y"))
 
 
 def test_rejection_only_needs_the_run_to_match_the_version():
@@ -114,6 +152,13 @@ def test_tag_keys_are_valid_for_unity_catalog_prompt_versions():
     assert all(re.fullmatch(r"[A-Za-z0-9_]+", key) for key in record.summary_tags())
 
 
+def test_a_decision_on_a_run_from_before_the_rename_gets_the_current_model_names():
+    old = run()
+    old.data.params.update(model_service="claims-medium", judge_model="claims-judge")
+    record = service(FakeClient()).build_record(prompt(), old, APPROVE, "R", "A sufficiently long rationale.", "champion", [])
+    assert (record.model_service, record.judge_model) == ("medium", "judge")
+
+
 def test_approval_writes_record_tags_then_moves_alias():
     client = FakeClient()
     svc = service(client, champion=1)
@@ -123,7 +168,7 @@ def test_approval_writes_record_tags_then_moves_alias():
     svc.write(record)
     stored = client.texts[("run-2", f"approvals/{record.record_id}.json")]
     assert stored["decision"] == "approved" and stored["previous_alias_version"] == "1"
-    assert stored["model_service"] == "claims-small" and stored["combined_score"] == 0.91
+    assert stored["model_service"] == "small" and stored["combined_score"] == 0.91
     assert stored["decided_at"] == "2026-11-25T12:00:00+00:00" and stored["recorded_by"] == "tester"
     assert all(c["passed"] for c in stored["checks"])
     assert client.run_tags["lighthouse_approval_decision"] == "approved"

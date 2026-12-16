@@ -71,12 +71,27 @@ def test_a_runaway_pattern_is_refused_and_our_own_patterns_are_not():
                 probe_pattern(SimpleNamespace(criterion=SimpleNamespace(pattern=c.options["pattern"]), examples=[]))
 
 
+def test_the_studio_page_edits_a_scorer_as_fields():
+    """A file comes back as fields; fields sent back as JSON come back as a readable file."""
+    import json
+
+    import yaml
+
+    from lighthouse_poc.api.scorers import as_parts
+    from lighthouse_poc.scorer_format import STARTERS, parse
+    kept = as_parts(STARTERS["judge"])
+    assert kept["content"] == STARTERS["judge"] and kept["fields"]["kind"] == "judge"         # comments stay
+    changed = as_parts(json.dumps({**kept["fields"], "weight": 3}))
+    assert changed["content"].startswith("format: lighthouse.scorer/v1\nname: ") and parse(changed["content"]).weight == 3
+    assert yaml.safe_load(changed["content"]) == changed["fields"]
+
+
 def test_the_published_schema_is_the_code():
     """Rewrite it with: python -m lighthouse_poc.scorer_format"""
     shape = lambda s: {name: sorted(d.get("properties", {})) for name, d in {**s["$defs"], "root": s}.items()}
     assert shape(json.loads(SCHEMA_FILE.read_text())) == shape(json_schema())
     offered = {d["properties"]["type"]["const"] for d in json_schema()["$defs"].values() if "const" in d.get("properties", {}).get("type", {})}
-    assert offered - {"guidelines", "instructions"} == set(CRITERIA) - {"json_object", "non_decision"}   # those are gates
+    assert offered - {"guidelines", "instructions"} == set(CRITERIA) - {"json_object", "non_decision", "scorer_draft", "dataset_draft"}   # those are gates
 
 
 # --------------------------------------------------------------------- gates
@@ -219,6 +234,8 @@ def app(tmp_path):
     index._source = Source()
     application, runtime, _ = _app("enforce", experiments=index, scorer_review=_review(tmp_path))
     application.state.table, application.state.runtime, application.state.index = table, runtime, index
+    application.state.shown = []                    # use cases whose list of checks in MLflow was renewed (X-20)
+    application.state.services._experiment_view = SimpleNamespace(checks_changed=application.state.shown.append)
     return application
 
 
@@ -236,6 +253,7 @@ def test_developer_builds_checks_and_approves_and_it_is_recorded_as_self_approve
     assert dev.post(_path(action="check"), {}).json()["version"]["check_status"] == "passed"
     done = dev.post(_path(), {"decision": "approved", "note": "fine by me"}).json()
     assert done["version"]["self_approved"] is True and done["mlflow"]["status"] == "skipped"
+    assert app.state.shown == [CASE]
     listed = dev.get(BASE).json()
     assert listed["custom"][0]["approved_version"] == 1 and listed["settings"] is None
     assert dev.get(f"{BASE}/reply_no_amount/versions/1").json()["content"] == RUBRIC
@@ -308,6 +326,7 @@ def test_a_new_use_case_belongs_to_its_creator_and_org(app):
     assert gb.post("/api/usecases", NEW).json()["detail"]["code"] == "use_case_name_taken"
     changed = gb.post("/api/usecases/dental_letters/settings", {"variables": [], "output_fields": ["a"]}).json()["settings"]
     assert changed == {"variables": [], "output_fields": ["a"], "decision_field": None}
+    assert app.state.shown == ["dental_letters", "dental_letters"]               # made, then changed
     assert Person(app, "ap-admin").post(f"/api/usecases/{CASE}/settings", {"output_fields": ["a"]}).status_code == 404   # a spec's
 
 
@@ -333,10 +352,11 @@ def test_a_creation_that_failed_half_way_can_be_repeated():
         index.create("dental_letters", "", ORG, lambda _: None, settings)
 
 
-def test_a_use_case_with_scorers_stays_in_its_organization():
+@pytest.mark.parametrize("kept", ["scorers", "datasets", "prompts"])
+def test_a_use_case_with_its_own_work_stays_in_its_organization(kept):
     index, table = _index()
     index.assign("4", "group-benefits", lambda *_: None)
-    table.scorers = [{"scorer_id": "group-benefits/dental_pilot/polite"}]
+    setattr(table, kept, [{"id": "dental_pilot/one"}])
     for move in (lambda: index.assign("4", ORG, lambda *_: None), lambda: index.unassign("4", lambda *_: None)):
         with pytest.raises(UseCaseHasScorers):
             move()

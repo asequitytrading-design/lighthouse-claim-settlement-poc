@@ -4,14 +4,16 @@
 // A use case is an MLflow experiment (ADR-030): experiments assigned to the organization list here too,
 // and administrators get a second tab with every experiment (label, assign to an organization).
 import { Fragment, ReactNode, useEffect, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronRight, Copy, Database, ExternalLink, FlaskConical, GitCompare, History, Loader2, Pencil, Plus, RotateCcw, Search, Trash2, Upload } from "lucide-react";
-import { api, DatasetInfo, DatasetVersion, errorText, Experiment, ExperimentList, fmt, UseCase, UseCaseList } from "../api";
+import { ArrowLeft, ChevronDown, ChevronRight, Copy, Database, ExternalLink, FlaskConical, GitCompare, History, Loader2, Pencil, Plus, RotateCcw, Search, Sparkles, Trash2, Upload } from "lucide-react";
+import { api, DatasetInfo, DatasetRecord, DatasetVersion, errorText, Experiment, ExperimentList, fmt, PromptUseCase, UseCase, UseCaseList, UseCaseShape } from "../api";
 import { useJobs } from "./EvalJobs";
 import { useAccess } from "./Access";
 import { Card } from "./Page";
 import { ConfigurationsPanel } from "./Configurations";
+import { DatasetUpload, RecordEditor } from "./DatasetUpload";
+import { NewPromptDialog } from "./PromptRegistry";
 import { CreateUseCase, ScorersPanel } from "./Scorers";
-import { ErrorNotice, Badge, btn, CodeBlock, Empty, JsonView, Modal, MultiSelect, Pagination, statusTone, Tabs, usePageState, usePagination, verdictTone } from "./ui";
+import { ErrorNotice, Badge, btn, Empty, InfoButton, JsonView, Modal, MultiSelect, Pagination, statusTone, Tabs, usePageState, usePagination, Verdict, verdictTone } from "./ui";
 
 const describe = (c: Record<string, any>) => {
   switch (c.type) {
@@ -29,7 +31,17 @@ const describe = (c: Record<string, any>) => {
 // Use cases as a table (one row each: prompt, golden set, scorers, latest result); a row opens a
 // detail modal with a version selector (default: the latest version): its latest result and runs
 // next to the scoring rules. Two queries for the whole list, so it stays fast as use cases grow.
-type ViewProps = { onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onNewPrompt: () => void; onOpenRun?: (runId: string) => void };
+// route: #usecases/<use case>/configurations opens that use case made in the app on its configurations
+type UseCaseGroup = { name: string; prompts: UseCase[] };
+
+// A use case is one MLflow experiment and can have several prompts, each with its own golden set and scoring (ADR-033).
+function byUseCase(specs: UseCase[]): UseCaseGroup[] {
+  const groups = new Map<string, UseCase[]>();
+  for (const s of specs) groups.set(s.use_case ?? s.name, [...(groups.get(s.use_case ?? s.name) ?? []), s]);
+  return Array.from(groups, ([name, prompts]) => ({ name, prompts })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+type ViewProps = { route: string[]; onRoute: (parts: string[]) => void; onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onOpenRun?: (runId: string) => void };
 
 export function UseCasesView(props: ViewProps) {
   const [list, setList] = useState<UseCaseList | null>(null);
@@ -75,7 +87,7 @@ function ExperimentsTable({ onChanged }: { onChanged: () => void }) {
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search experiments" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
-        <div className="text-xs text-muted flex-1">Every experiment in the workspace. Assign one to an organization to make it a use case there, or leave it as it is.</div>
+        <InfoButton label="About experiments">Every MLflow experiment in the workspace. Assign one to an organization to make it a use case there.</InfoButton>
       </div>
       <ErrorNotice error={error} />
       <Card className="overflow-x-auto">
@@ -139,16 +151,23 @@ function AssignExperiment({ experiment: e, orgs, onClose, onDone }: { experiment
   );
 }
 
-function UseCasesTable({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun, list, loadError, onChanged }: ViewProps & { list: UseCaseList | null; loadError: unknown; onChanged: () => void }) {
+function UseCasesTable({ route, onRoute, onOpenPrompt, onOpenDataset, onOpenRun, list, loadError, onChanged }: ViewProps & { list: UseCaseList | null; loadError: unknown; onChanged: () => void }) {
   const items = list?.use_cases ?? null;
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<UseCase | null>(null);
   const [managed, setManaged] = useState<Experiment | null>(null);
   const [creating, setCreating] = useState(false);
+  const [prompting, setPrompting] = useState<{ useCase?: string } | null>(null);   // the Create prompt dialog
   const { can } = useAccess();
+  const linked = route[0] ? decodeURIComponent(route[0]) : null;
+  useEffect(() => {
+    const found = linked && list?.managed.find((e) => e.use_case_id === linked);
+    if (found) setManaged(found);
+  }, [linked, list]);
+  const closeManaged = () => { setManaged(null); if (route.length) onRoute([]); };
   const needle = q.toLowerCase();
-  const rows: (UseCase | Experiment)[] = [
-    ...(items ?? []).filter((u) => u.name.toLowerCase().includes(needle)),
+  const rows: (UseCaseGroup | Experiment)[] = [
+    ...byUseCase(items ?? []).filter((u) => [u.name, ...u.prompts.map((p) => p.name)].join(" ").toLowerCase().includes(needle)),
     ...(list?.managed ?? []).filter((e) => `${e.label ?? ""} ${e.name}`.toLowerCase().includes(needle))];
   const page = usePagination(rows, [q]);
   return (
@@ -156,75 +175,132 @@ function UseCasesTable({ onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun, li
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search use cases" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
-        <div className="text-xs text-muted flex-1">Each use case: its prompt, golden set, scoring rules and latest result. Open one to pick a version.</div>
-        <button onClick={onNewPrompt} className={btn.secondary}><Plus size={14} /> Create prompt</button>
+        <div className="flex-1" />
+        {can("prompt.create") && <button onClick={() => setPrompting({})} className={btn.secondary}><Plus size={14} /> Create prompt</button>}
         {can("usecase.create") && <button onClick={() => setCreating(true)} className={btn.primary}><Plus size={14} /> Create use case</button>}
       </div>
       <ErrorNotice error={loadError ?? list?.notice} />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Use case", "Experiment", "Prompt (latest / published)", "Golden set", "Scorers", "Latest run", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Use case", "Prompt", "Golden set", "Latest result", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
           <tbody>
-            {items == null && !loadError && <tr><td colSpan={7} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</td></tr>}
+            {items == null && !loadError && <tr><td colSpan={5} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</td></tr>}
             {page.visible.map((u) => "experiment_id" in u ? (
               <tr key={u.experiment_id} onClick={() => setManaged(u)} className="border-t border-line hover:bg-sunken cursor-pointer">
                 <td className="px-3 py-2"><div className="font-medium">{u.label ?? u.use_case_id}</div><div className="text-[11px] text-muted font-mono">{u.use_case_id}</div></td>
-                <td className="px-3 py-2 text-xs"><ExperimentLink url={u.url}>{u.name}</ExperimentLink></td>
-                <td colSpan={4} className="px-3 py-2 text-xs text-muted">Has scorers and rules; no prompt or golden set here yet.</td>
-                <td className="px-3 py-2 text-xs text-accent whitespace-nowrap">View →</td>
+                <td colSpan={3} className="px-3 py-2 text-xs text-muted">Created here</td>
+                <td className="px-3 py-2 text-xs text-right whitespace-nowrap"><ExperimentLink url={u.url}>MLflow</ExperimentLink></td>
               </tr>
-            ) : u.error ? (
-              <tr key={u.name} className="border-t border-line"><td className="px-3 py-2 font-medium">{u.name}</td><td colSpan={6} className="px-3 py-2 text-bad text-xs">{u.error}</td></tr>
+            ) : u.prompts.map((p, i) => p.error ? (
+              <tr key={p.name} className="border-t border-line"><td className="px-3 py-2 font-medium">{p.name}</td><td colSpan={4} className="px-3 py-2 text-bad text-xs">{p.error}</td></tr>
             ) : (
-              <tr key={u.name} onClick={() => setOpen(u)} className="border-t border-line cursor-pointer hover:bg-sunken">
-                <td className="px-3 py-2"><div className="font-medium">{u.name}</div><div className="text-[11px] text-muted">{u.adapter}</div></td>
-                <td className="px-3 py-2 text-xs whitespace-nowrap">{list?.spec_experiments[u.name]
-                  ? <ExperimentLink url={list.spec_experiments[u.name].url}>Open in MLflow</ExperimentLink>
-                  : <span className="text-muted">created by the first evaluation</span>}</td>
-                <td className="px-3 py-2 whitespace-nowrap">{u.prompt.registered
-                  ? <>v{u.latest_version ?? "?"} <span className="text-muted">/</span> {u.prompt.published_version ? <Badge tone="accent">v{u.prompt.published_version}</Badge> : <span className="text-xs text-muted">none published</span>}<div className="text-[11px] text-muted">{u.prompt.versions} versions</div></>
+              <tr key={p.name} onClick={() => setOpen(p)} className={`cursor-pointer hover:bg-sunken ${i ? "" : "border-t border-line"}`}>
+                <td className="px-3 py-2">{i === 0 && <><div className="font-medium">{u.name}</div>{u.prompts.length > 1 && <div className="text-[11px] text-muted">{u.prompts.length} prompts</div>}</>}</td>
+                <td className="px-3 py-2">{u.prompts.length > 1 && <div>{p.prompt_name.split(".").pop()}</div>}{p.prompt.registered
+                  ? <span className="inline-flex items-center gap-1.5">v{p.latest_version ?? "?"}{p.prompt.published_version ? <Badge tone="accent">{p.prompt.published_version === p.latest_version ? "published" : `v${p.prompt.published_version} published`}</Badge> : <Badge>not published</Badge>}</span>
                   : <span className="text-xs text-muted">no prompt yet</span>}</td>
-                <td className="px-3 py-2 whitespace-nowrap">{u.golden?.available === false
-                  ? <span className="text-xs text-muted" title="Evaluation datasets are not available in this environment">seed file · {u.dataset.cases} cases</span>
-                  : u.golden?.adopted ? <>{u.golden.version} · {u.golden.records ?? "?"} cases</> : <span className="text-xs text-warn">not adopted ({u.dataset.cases} seed cases)</span>}</td>
-                <td className="px-3 py-2 whitespace-nowrap text-xs">{u.hard_gates.length} gates · {u.rubric.length} rubric · {Object.keys(u.judges).length} judges</td>
-                <td className="px-3 py-2 whitespace-nowrap">{u.latest_run
-                  ? <><Badge tone={verdictTone(u.latest_run.verdict)}>{u.latest_run.verdict}</Badge> <span className="text-xs">{fmt.pct(u.latest_run.combined_score)}</span>
-                      <div className="text-[11px] text-muted">{/^\d+$/.test(String(u.latest_run.prompt_version)) ? `v${u.latest_run.prompt_version}` : u.latest_run.prompt_version} · {fmt.when(u.latest_run.finished_at)}</div></>
+                <td className="px-3 py-2 whitespace-nowrap">{p.golden?.available === false
+                  ? <span className="text-xs text-muted" title="Evaluation datasets are not available in this environment">seed file · {p.dataset.cases} cases</span>
+                  : p.golden?.adopted ? <>{p.golden.version} · {p.golden.records ?? "?"} cases</> : <>{p.dataset.cases} cases <Badge tone="warn" title="The seed file is used until you adopt it on the Datasets page">not adopted</Badge></>}</td>
+                <td className="px-3 py-2 whitespace-nowrap">{p.latest_run
+                  ? <><span title={`${p.latest_run.prompt_version} · ${fmt.when(p.latest_run.finished_at)}`} className="inline-flex items-center gap-2"><Verdict value={p.latest_run.verdict} />{fmt.pct(p.latest_run.combined_score)}</span></>
                   : <span className="text-xs text-muted">no runs</span>}</td>
-                <td className="px-3 py-2 text-xs text-accent whitespace-nowrap">View →</td>
+                <td className="px-3 py-2 text-xs text-right whitespace-nowrap">{i === 0 && list?.spec_experiments[p.name] && <ExperimentLink url={list.spec_experiments[p.name].url}>MLflow</ExperimentLink>}</td>
               </tr>
-            ))}
-            {items && rows.length === 0 && <tr><td colSpan={7}><Empty>No use cases match.</Empty></td></tr>}
+            )))}
+            {items && rows.length === 0 && <tr><td colSpan={5}><Empty>No use cases match.</Empty></td></tr>}
           </tbody>
         </table>
         {page.control}
       </Card>
-      <div className="text-xs text-muted">Use cases come from the evaluation specs and from experiments assigned to your organization. Open one to see or create its scorers and evaluation configurations.</div>
-      {managed && <Modal wide title={managed.label ?? managed.use_case_id} subtitle={managed.name} onClose={() => setManaged(null)}><ManagedUseCase useCase={managed.use_case_id!} onOpenRun={onOpenRun && ((id) => { setManaged(null); onOpenRun(id); })} /></Modal>}
+      {managed && <Modal wide title={managed.label ?? managed.use_case_id} subtitle={managed.name} onClose={closeManaged}>
+        <ManagedUseCase useCase={managed.use_case_id!} start={linked === managed.use_case_id && route[1] === "configurations" ? "configurations" : "scorers"}
+                        onOpenPrompt={onOpenPrompt} onNewPrompt={() => { closeManaged(); setPrompting({ useCase: managed.use_case_id! }); }}
+                        onOpenDataset={(d) => { setManaged(null); onOpenDataset(d); }} onOpenRun={onOpenRun && ((id) => { setManaged(null); onOpenRun(id); })} />
+      </Modal>}
       {creating && <CreateUseCase onClose={() => setCreating(false)} onDone={(made) => { setCreating(false); setManaged(made); onChanged(); }} />}
-      {open && <UseCaseDetail u={open} onClose={() => setOpen(null)} onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onNewPrompt={onNewPrompt} onOpenRun={onOpenRun} />}
+      {open && <UseCaseDetail key={open.name} u={open} prompts={(items ?? []).filter((x) => !x.error && (x.use_case ?? x.name) === (open.use_case ?? open.name))} onPick={setOpen} onClose={() => setOpen(null)} onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onNewPrompt={() => setPrompting({ useCase: open.name })} onOpenRun={onOpenRun} />}
+      {prompting && <NewPromptDialog useCase={prompting.useCase} onClose={() => setPrompting(null)} onCreated={(n) => { setPrompting(null); onOpenPrompt(n); }} />}
     </div>
   );
 }
 
-function ManagedUseCase({ useCase, onOpenRun }: { useCase: string; onOpenRun?: (runId: string) => void }) {
-  const [tab, setTab] = useState<"scorers" | "configurations">("scorers");
+function ManagedUseCase({ useCase, start, onOpenPrompt, onNewPrompt, onOpenRun, onOpenDataset }: {
+  useCase: string; start: "scorers" | "configurations"; onOpenPrompt: (name: string) => void; onNewPrompt: () => void;
+  onOpenRun?: (runId: string) => void; onOpenDataset: (name: string) => void;
+}) {
+  const [tab, setTab] = useState<"scorers" | "datasets" | "configurations">(start);
+  const { can } = useAccess();
+  const [prompt, setPrompt] = useState<PromptUseCase | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => { api.promptUseCases().then((r) => setPrompt(r.use_cases.find((u) => u.name === useCase) ?? null)).catch(setError); }, [useCase]);
   return <>
-    <Tabs tabs={[{ id: "scorers", label: "Scorers" }, { id: "configurations", label: "Configurations" }]} value={tab} onChange={setTab} />
-    {tab === "scorers" ? <ScorersPanel useCase={useCase} /> : <ConfigurationsPanel useCase={useCase} onOpenRun={onOpenRun} />}
+    <ErrorNotice error={error} className="mb-3" compact />
+    {prompt && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-sunken px-3 py-2 mb-3 text-sm">
+      <span className="text-muted">Prompt</span>
+      {prompt.name_taken ? <span>The name {prompt.name} is already in use by another prompt. Choose a prompt of your organization in the configuration.</span>
+        : prompt.registered ? <><span className="font-medium">{prompt.name}</span><span className="text-xs text-muted">{prompt.versions} version{prompt.versions === 1 ? "" : "s"}</span></> : <span>none yet</span>}
+      <div className="flex-1" />
+      {prompt.registered && !prompt.name_taken && <button onClick={() => onOpenPrompt(prompt.prompt_name)} className={btn.secondary}>Open prompt</button>}
+      {!prompt.registered && can("prompt.create") && <button onClick={onNewPrompt} className={btn.primary}><Plus size={14} /> Create prompt</button>}
+    </div>}
+    <Tabs tabs={[{ id: "scorers", label: "Scorers" }, { id: "datasets", label: "Datasets" }, { id: "configurations", label: "Configurations" }]} value={tab} onChange={setTab} />
+    {tab === "scorers" ? <ScorersPanel useCase={useCase} /> : tab === "datasets" ? <DatasetsPanel useCase={useCase} onOpen={onOpenDataset} />
+      : <ConfigurationsPanel useCase={useCase} onOpenRun={onOpenRun} />}
   </>;
 }
 
-function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun }: {
-  u: UseCase; onClose: () => void; onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onNewPrompt: () => void; onOpenRun?: (runId: string) => void;
+// The datasets of one use case: upload a sample, or open one to see its records and versions.
+function DatasetsPanel({ useCase, onOpen }: { useCase: string; onOpen: (name: string) => void }) {
+  const { can } = useAccess();
+  const [listing, setListing] = useState<{ datasets: DatasetInfo[]; use_cases: UseCaseShape[] } | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [uploading, setUploading] = useState(false);
+  const load = () => { api.datasetsListing().then((l) => { setListing(l); setError(l.notice ?? null); }).catch(setError); };
+  useEffect(load, [useCase]);
+  const mine = (listing?.datasets ?? []).filter((d) => d.use_case === useCase);
+  const page = usePagination(mine, [useCase]);
+  if (uploading && listing) return <DatasetUpload useCases={listing.use_cases} useCase={useCase} existing={listing.datasets}
+                                                  onClose={() => setUploading(false)} onDone={() => { setUploading(false); load(); }} />;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="text-sm text-muted flex-1">The cases evaluations run on.</div>
+        {can("dataset.create") && <button onClick={() => setUploading(true)} disabled={!listing?.use_cases.some((u) => u.name === useCase)} className={btn.primary}><Upload size={14} /> Upload sample</button>}
+      </div>
+      <ErrorNotice error={error} />
+      <Card className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="text-xs text-muted"><tr>{["Dataset", "Version", "Records", "Last change", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2">{h}</th>)}</tr></thead>
+          <tbody>
+            {!listing && !error && <tr><td colSpan={5} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading datasets…</td></tr>}
+            {page.visible.map((d) => (
+              <tr key={d.name} onClick={() => onOpen(d.name)} className="border-t border-line cursor-pointer hover:bg-sunken">
+                <td className="px-3 py-2 font-medium">{d.source === "golden_set" ? "golden set seed file" : d.golden ? "golden set" : d.short_name.slice(d.use_case.length + 1)}</td>
+                <td className="px-3 py-2">{d.source === "golden_set" ? "seed" : d.version ?? "–"}</td>
+                <td className="px-3 py-2">{d.records ?? "–"}</td>
+                <td className="px-3 py-2 text-xs text-muted">{d.updated ? fmt.when(d.updated) : "–"}</td>
+                <td className="px-3 py-2 text-xs text-accent whitespace-nowrap text-right">Open →</td>
+              </tr>))}
+            {listing && !mine.length && <tr><td colSpan={5}><Empty>No dataset yet. Upload a sample to create the first one.</Empty></td></tr>}
+          </tbody>
+        </table>
+        {page.control}
+      </Card>
+    </div>
+  );
+}
+
+function UseCaseDetail({ u, prompts, onPick, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, onOpenRun }: {
+  u: UseCase; prompts: UseCase[]; onPick: (u: UseCase) => void; onClose: () => void; onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onNewPrompt: () => void; onOpenRun?: (runId: string) => void;
 }) {
+  const { can } = useAccess();
   const [data, setData] = useState<{ versions: any[]; eval_runs: any[] } | null>(null);
   const [version, setVersion] = useState<string>("");
   const [run, setRun] = useState<any>(null);
   const [loadingRun, setLoadingRun] = useState(false);
   const { openDialog } = useJobs();
-  const [tab, setTab] = useState<"overview" | "scorers" | "configurations">("overview");
+  const [tab, setTab] = useState<"overview" | "scorers" | "datasets" | "configurations">("overview");
   useEffect(() => {
     if (!u.prompt.registered) return;
     api.promptVersions(u.prompt_name).then((d) => { setData(d); setVersion(d.versions[0]?.version ?? ""); }).catch(() => setData({ versions: [], eval_runs: [] }));
@@ -240,9 +316,15 @@ function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, o
   }, [version, data]);
 
   return (
-    <Modal wide title={u.name} subtitle={`${u.source} · ${u.scorer_version}`} onClose={onClose}>
-      <Tabs tabs={[{ id: "overview", label: "Overview" }, { id: "scorers", label: "Scorers" }, { id: "configurations", label: "Configurations" }]} value={tab} onChange={setTab} />
-      {tab === "scorers" ? <ScorersPanel useCase={u.name} /> : tab === "configurations" ? <ConfigurationsPanel useCase={u.name} onOpenRun={onOpenRun && ((id) => { onClose(); onOpenRun(id); })} /> : <div className="space-y-4">
+    <Modal wide title={u.use_case ?? u.name} onClose={onClose}>
+      {prompts.length > 1 && (
+        <div role="group" aria-label="Prompt" className="inline-flex flex-wrap gap-1 rounded-lg border border-line p-0.5 text-sm mb-3">
+          {prompts.map((p) => <button key={p.name} onClick={() => onPick(p)} aria-pressed={p.name === u.name}
+            className={`px-2.5 py-1 rounded-md ${p.name === u.name ? "bg-sunken font-medium text-ink" : "text-muted hover:text-ink"}`}>{p.prompt_name.split(".").pop()}</button>)}
+        </div>
+      )}
+      <Tabs tabs={[{ id: "overview", label: "Overview" }, { id: "scorers", label: "Scorers" }, { id: "datasets", label: "Datasets" }, { id: "configurations", label: "Configurations" }]} value={tab} onChange={setTab} />
+      {tab === "scorers" ? <ScorersPanel useCase={u.name} /> : tab === "datasets" ? <DatasetsPanel useCase={u.name} onOpen={(d) => { onClose(); onOpenDataset(d); }} /> : tab === "configurations" ? <ConfigurationsPanel useCase={u.name} onOpenRun={onOpenRun && ((id) => { onClose(); onOpenRun(id); })} /> : <div className="space-y-4">
         {u.prompt.registered ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm text-muted">Version</span>
@@ -255,7 +337,7 @@ function UseCaseDetail({ u, onClose, onOpenPrompt, onOpenDataset, onNewPrompt, o
             {version && <button onClick={() => { onClose(); openDialog({ promptName: u.prompt_name, version, versions: (data?.versions ?? []).map((x: any) => x.version) }); }} className={btn.primary}><FlaskConical size={14} /> Run evaluation</button>}
           </div>
         ) : (
-          <div className="rounded-lg bg-sunken px-3 py-2 text-sm">No prompt yet for this use case. <button onClick={() => { onClose(); onNewPrompt(); }} className="text-accent underline">Create one</button>.</div>
+          <div className="rounded-lg bg-sunken px-3 py-2 text-sm">No prompt yet for this use case.{can("prompt.create") && <> <button onClick={() => { onClose(); onNewPrompt(); }} className="text-accent underline">Create one</button>.</>}</div>
         )}
         {u.prompt.registered && (
           <Card className="p-4">
@@ -329,7 +411,9 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
   const [error, setError] = useState<unknown>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [q, setQ] = useState("");
-  const [dialog, setDialog] = useState<null | { mode: "new" | "add"; dataset?: DatasetInfo; prefill?: string; useCase?: string; name?: string }>(null);
+  const [dialog, setDialog] = useState<null | { dataset?: DatasetInfo; records?: DatasetRecord[]; useCase?: string; name?: string; studio?: boolean }>(null)
+  const [shapes, setShapes] = useState<UseCaseShape[]>([]);
+  const { can, canOwn } = useAccess();
   const [tab, setTab] = useState<"records" | "versions">("records");
   const [editing, setEditing] = useState(false);
   const [staged, setStaged] = useState<{ add: any[]; update: Record<string, any>; delete: string[] }>({ add: [], update: {}, delete: [] });
@@ -337,12 +421,13 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ tone: string; text: string } | null>(null);
-  const load = () => { api.datasetsListing().then((r) => { setDatasets(r.datasets); setError(r.notice ?? null); }).catch((e) => setError(e)); api.useCases().then(setUseCases).catch(() => {}); };
+  const load = () => { api.datasetsListing().then((r) => { setDatasets(r.datasets); setShapes(r.use_cases); setError(r.notice ?? null); }).catch((e) => setError(e)); api.useCases().then(setUseCases).catch(() => {}); };
   useEffect(load, []);
   const current = selected ? datasets?.find((d) => d.name === selected) : undefined;
   const reload = () => { if (!current) return; setData(null); setError(null); api.datasetRecords(current.name).then(setData).catch((e) => setError(e)); };
   useEffect(() => { reload(); setEditing(false); setTab("records"); setStaged({ add: [], update: {}, delete: [] }); setSaveMsg(null); }, [current?.name]);
-  const editable = current?.source === "unity_catalog" && (!current.golden || !!current.adopted);
+  const saved = !!current && current.source !== "golden_set";
+  const editable = saved && canOwn("dataset.record.edit") && (!current.golden || !!current.adopted);
   const needsAdoption = !!current && (current.source === "golden_set" || (current.golden && !current.adopted));
   const [adopting, setAdopting] = useState(false);
   async function adopt() {
@@ -358,7 +443,7 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
   async function save() {
     setSaving(true); setSaveMsg(null);
     try {
-      const r = await api.datasetChange(current!.name, { note, add: staged.add, update: Object.values(staged.update), delete: staged.delete });
+      const r = await api.datasetChange(current!.name, { note, add: staged.add, update: Object.values(staged.update), delete: staged.delete, base_version: data?.version });
       setSaveMsg({ tone: "ok", text: `Saved as version ${r.version}: +${r.added} added, ${r.updated} changed, −${r.removed} removed.` });
       setStaged({ add: [], update: {}, delete: [] }); setNote(""); setEditing(false); reload();
     } catch (e) { setSaveMsg({ tone: "bad", text: errorText(e) }); }
@@ -369,17 +454,18 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
   const recordPage = usePagination(rows, [q, current?.name]);
   const inputKeys: string[] = data ? Array.from(new Set(data.records.flatMap((r: any) => Object.keys(r.inputs)))) as string[] : [];
   const uc = useCases.find((u) => u.name === current?.use_case);
-  async function copyGolden() {
+  const shape = shapes.find((s) => s.name === current?.use_case);
+  function copyGolden() {
     if (!current || !data) return;
-    const jsonl = data.records.map((r: any) => JSON.stringify({ inputs: r.inputs, expectations: r.expectations, tags: { ...(r.tags ?? {}), case_id: r.tags?.case_id ?? r.case_id } })).join("\n");
-    setDialog({ mode: "new", prefill: jsonl, useCase: current.use_case, name: "golden_copy" });
+    const records = data.records.map((r: any) => ({ inputs: r.inputs, expectations: r.expectations, tags: { ...(r.tags ?? {}), case_id: r.tags?.case_id ?? r.case_id } }));
+    setDialog({ records, useCase: current.use_case, name: "golden_copy" });
   }
 
-  const dialogEl = dialog && <DatasetDialog mode={dialog.mode} dataset={dialog.dataset} useCases={useCases} defaultUseCase={dialog.useCase ?? current?.use_case}
-                                            prefill={dialog.prefill} defaultName={dialog.name} existing={datasets ?? []}
-                                            onClose={() => setDialog(null)} onDone={(name) => { setDialog(null); load(); onPick(name); }} />;
+  const dialogEl = dialog && <DatasetUpload useCases={shapes} useCase={dialog.useCase ?? dialog.dataset?.use_case} dataset={dialog.dataset} baseVersion={dialog.dataset && data?.version}
+                                            records={dialog.records} studio={dialog.studio} defaultName={dialog.name} existing={datasets ?? []} onClose={() => setDialog(null)}
+                                            onDone={(name) => { setDialog(null); load(); if (name === current?.name) reload(); else onPick(name); }} />;
   if (!current) return <>
-    <DatasetList datasets={datasets} useCases={useCases} error={error} onOpen={onPick} onNew={() => setDialog({ mode: "new" })} />
+    <DatasetList datasets={datasets} shapes={shapes} error={error} onOpen={onPick} onNew={can("dataset.create") ? () => setDialog({}) : undefined} />
     {dialogEl}
   </>;
 
@@ -395,20 +481,21 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
                   {current.golden && current.adopted && <Badge tone="accent">Golden set · default evidence</Badge>}</div>
                 <div className="text-xs text-muted font-mono break-all">{current.source === "golden_set" ? current.path : current.name}</div>
                 <div className="text-xs text-muted mt-1">{current.source === "golden_set"
-                  ? "The seed file the golden set starts from. Adopt it to own the golden set in the app: it becomes a versioned Unity Catalog dataset you edit here, and evaluations default to it."
+                  ? "The seed file the golden set starts from. Adopt it to own the golden set in the app: it becomes version 1 of a dataset you edit here, and evaluations default to it."
                   : current.golden && !current.adopted ? "The golden set's table in Unity Catalog, kept by evaluation runs. Adopt it to own it: it becomes v1, editable and versioned, and evaluations stop overwriting it."
                   : current.golden ? "Owned in the app and versioned: the default dataset for evaluations, and the evidence approvals rest on. Each run records which version it used."
-                  : "MLflow evaluation dataset in Unity Catalog, created from the app. Evaluations can run on it (Run evaluation → Dataset)."}</div>
+                  : "Created from the app and versioned. Evaluations can run on it, and a configuration can fix one of its versions."}</div>
               </div>
-              {needsAdoption && <button onClick={adopt} disabled={adopting} className={btn.primary}>{adopting ? <Loader2 size={14} className="animate-spin" /> : null} Adopt as owned golden set</button>}
-              {current.source === "golden_set" && <button onClick={copyGolden} disabled={!data} className={btn.secondary}><Copy size={14} /> Copy to a new dataset</button>}
+              {needsAdoption && can("usecase.edit") && <button onClick={adopt} disabled={adopting} className={btn.primary}>{adopting ? <Loader2 size={14} className="animate-spin" /> : null} Adopt as owned golden set</button>}
+              {current.source === "golden_set" && can("dataset.create") && <button onClick={copyGolden} disabled={!data} className={btn.secondary}><Copy size={14} /> Copy to a new dataset</button>}
               {editable && !editing && <button onClick={() => { setEditing(true); setTab("records"); }} className={btn.secondary}><Pencil size={14} /> Edit records</button>}
-              {editable && <button onClick={() => setDialog({ mode: "add", dataset: current })} className={btn.secondary}><Upload size={14} /> Add records (paste / upload)</button>}
-              {uc?.prompt.registered && <button onClick={() => onRunEval(uc.prompt_name, current.source === "unity_catalog" && !current.golden ? current.name : "")} className={btn.secondary}><FlaskConical size={14} /> Evaluate on this dataset</button>}
+              {editable && <button onClick={() => setDialog({ dataset: current })} className={btn.secondary}><Upload size={14} /> Upload more records</button>}
+              {editable && canOwn("studio.use") && <button onClick={() => setDialog({ dataset: current, studio: true })} className={btn.secondary}><Sparkles size={14} /> Draft records with the studio</button>}
+              {uc?.prompt.registered && <button onClick={() => onRunEval(uc.prompt_name, saved && !current.golden ? current.name : "")} className={btn.secondary}><FlaskConical size={14} /> Evaluate on this dataset</button>}
             </div>
           </Card>
         )}
-        {editable && <Tabs value={tab} onChange={(t) => setTab(t)} tabs={[{ id: "records", label: `Records${data ? ` (${data.records.length})` : ""}` }, { id: "versions", label: <span className="inline-flex items-center gap-1"><History size={13} /> Versions{data?.version && data.version !== "unversioned" ? ` · current ${data.version}` : ""}</span> }]} />}
+        {saved && (!current.golden || !!current.adopted) && <Tabs value={tab} onChange={(t) => setTab(t)} tabs={[{ id: "records", label: `Records${data ? ` (${data.records.length})` : ""}` }, { id: "versions", label: <span className="inline-flex items-center gap-1"><History size={13} /> Versions{data?.version && data.version !== "unversioned" ? ` · current ${data.version}` : ""}</span> }]} />}
         {saveMsg && <div className={`text-sm rounded-lg px-3 py-2 ${saveMsg.tone === "ok" ? "bg-ok/10 text-ok" : "bg-bad/10 text-bad"}`}>{saveMsg.text}</div>}
         {editing && (
           <Card className="p-3 border-accent/40 bg-accent/5 sticky top-0 z-10">
@@ -424,7 +511,7 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
             {staged.add.length > 0 && <div className="text-xs text-muted mt-2">New: {staged.add.map((r) => r.tags?.case_id ?? "(no case_id)").join(", ")}</div>}
           </Card>
         )}
-        {tab === "versions" && editable && current ? <DatasetVersions name={current.name} /> : <>
+        {tab === "versions" && saved && current ? <DatasetVersions name={current.name} /> : <>
         <div className="flex items-center gap-2">
           {data && <span className="text-xs text-muted">{data.records.length} cases</span>}
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search cases" className="ml-auto rounded-lg border border-line bg-bg px-3 py-1.5 text-sm w-56" />
@@ -471,7 +558,7 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
         )}
         </>}
       </div>
-      {recordEditor && <RecordEditor record={recordEditor.record} variables={uc?.dataset.input_variables ?? []} outputFields={uc?.output_fields ?? []}
+      {recordEditor && <RecordEditor record={recordEditor.record} variables={shape?.input_variables ?? []} outputFields={shape?.output_fields ?? []}
                                      onClose={() => setRecordEditor(null)}
                                      onSave={(rec) => {
                                        if (rec.dataset_record_id) setStaged({ ...staged, update: { ...staged.update, [rec.dataset_record_id]: rec } });
@@ -480,160 +567,6 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
                                      }} />}
       {dialogEl}
     </div>
-  );
-}
-
-function DatasetDialog({ mode, dataset, useCases, defaultUseCase, prefill, defaultName, existing = [], onClose, onDone }: {
-  mode: "new" | "add"; dataset?: DatasetInfo; useCases: UseCase[]; defaultUseCase?: string; prefill?: string; defaultName?: string;
-  existing?: DatasetInfo[]; onClose: () => void; onDone: (name: string) => void;
-}) {
-  const usable = useCases.filter((u) => !u.error);
-  const [useCase, setUseCase] = useState(dataset?.use_case ?? defaultUseCase ?? usable[0]?.name ?? "");
-  const [autoPicked, setAutoPicked] = useState<string | null>(null);
-  const [name, setName] = useState(defaultName ?? "demo");
-  const [text, setText] = useState(prefill ?? "");
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const uc = usable.find((u) => u.name === useCase);
-  const vars = uc?.dataset.input_variables ?? [];
-  const example = JSON.stringify({ inputs: Object.fromEntries(vars.map((v) => [v, "…"])), expectations: { guidelines: ["What a good answer does"] }, tags: { case_id: "CASE-01" } });
-  // client-side preview: counts and missing variables per line (the server validates again)
-  let preview: { ok: number; problems: string[] } = { ok: 0, problems: [] };
-  try {
-    const lines = text.trim() ? (text.trim().startsWith("[") ? JSON.parse(text) : text.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l))) : [];
-    lines.forEach((r: any, i: number) => {
-      const missing = vars.filter((v) => !(r?.inputs && v in r.inputs));
-      if (!r?.inputs) preview.problems.push(`record ${i + 1}: no "inputs"`);
-      else if (missing.length) preview.problems.push(`record ${i + 1}: missing ${missing.join(", ")}`);
-      else preview.ok++;
-    });
-  } catch (e: any) { preview = { ok: 0, problems: [`not valid JSON / JSONL (${e.message})`] }; }
-  const onFile = (f?: File) => { if (f) f.text().then(setText); };
-  // records decide the use case: pick the one whose prompt variables every record provides
-  useEffect(() => {
-    if (mode !== "new" || !text.trim()) return;
-    try {
-      const recs = text.trim().startsWith("[") ? JSON.parse(text) : text.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
-      const keys = new Set<string>(recs.flatMap((r: any) => Object.keys(r?.inputs ?? {})));
-      const fits = usable.filter((u) => u.dataset.input_variables.length && u.dataset.input_variables.every((v) => recs.every((r: any) => r?.inputs && v in r.inputs)));
-      const best = fits.sort((a, b) => b.dataset.input_variables.filter((v) => keys.has(v)).length - a.dataset.input_variables.filter((v) => keys.has(v)).length)[0];
-      if (best && best.name !== useCase) { setUseCase(best.name); setAutoPicked(best.name); }
-    } catch { /* invalid JSON: the preview explains */ }
-  }, [text]);
-  const taken = mode === "new" && existing.some((d) => d.source === "unity_catalog" && d.use_case === useCase && d.short_name.toLowerCase() === `${useCase}_${name}`.toLowerCase());
-  const nameOk = mode !== "new" || (/^[a-z0-9][a-z0-9_]*$/.test(name) && !taken);
-  const softWarnings: string[] = [];
-  let otherFit: string | null = null;
-  try {
-    const recs = text.trim() ? (text.trim().startsWith("[") ? JSON.parse(text) : text.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l))) : [];
-    const unknownFields = Array.from(new Set(recs.flatMap((r: any) => Object.keys(r?.expectations?.expected_fields ?? {})).filter((k: string) => uc && !uc.output_fields.includes(k))));
-    if (unknownFields.length) softWarnings.push(`expected_fields name fields ${useCase}'s output does not define: ${unknownFields.join(", ")} (the rubric will count them as misses)`);
-    const extra = Array.from(new Set(recs.flatMap((r: any) => Object.keys(r?.inputs ?? {})).filter((k: string) => !vars.includes(k))));
-    if (extra.length && vars.length) softWarnings.push(`inputs ${useCase}'s prompts do not use: ${extra.join(", ")}`);
-    if (preview.problems.length) otherFit = usable.find((u) => u.name !== useCase && u.dataset.input_variables.every((v) => recs.every((r: any) => r?.inputs && v in r.inputs)))?.name ?? null;
-  } catch { /* the preview reports invalid JSON */ }
-  const blocked = !text.trim() ? "Paste records or upload a file" : preview.problems.length ? `Fix the records first (${preview.problems.length} problem${preview.problems.length > 1 ? "s" : ""})` : !preview.ok ? "No valid records" : taken ? `A dataset named "${name}" already exists for ${useCase}` : !nameOk ? "Dataset name: lowercase letters, digits and _" : null;
-
-  async function submit() {
-    setBusy(true); setError(null);
-    try {
-      const r = mode === "new" ? await api.createDataset({ use_case: useCase, name, records: text }) : await api.addRecords(dataset!.name, text, note || undefined);
-      onDone(r.name);
-    } catch (e) { setError(e); }
-    finally { setBusy(false); }
-  }
-
-  return (
-    <Modal wide title={mode === "new" ? "New dataset" : `Add records to ${dataset?.short_name}`}
-           subtitle="An MLflow evaluation dataset in Unity Catalog. Each record: inputs (the prompt variables), expectations (for the rubric and judges), tags.case_id."
-           onClose={onClose}
-           footer={<>
-             {error ? <ErrorNotice error={error} className="mr-auto" compact /> : blocked ? <span className="text-sm text-muted mr-auto">{blocked}</span> : null}
-             <button onClick={onClose} className={btn.secondary}>Cancel</button>
-             <button onClick={submit} disabled={busy || !!blocked} className={btn.primary}>
-               {busy ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} {mode === "new" ? `Create dataset (${preview.ok} records)` : `Add ${preview.ok} records`}
-             </button>
-           </>}>
-      <div className="grid lg:grid-cols-[18rem_minmax(0,1fr)] gap-4">
-        <div className="space-y-3 text-sm">
-          {mode === "new" ? (
-            <>
-              <label className="block"><div className="text-xs text-muted mb-1">Use case</div>
-                <select value={useCase} onChange={(e) => { setUseCase(e.target.value); setAutoPicked(null); }} className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm">
-                  {usable.map((u) => <option key={u.name} value={u.name}>{u.name}</option>)}
-                </select></label>
-              {autoPicked && <div className="text-xs text-ok -mt-2">Picked from the records: their inputs match {autoPicked}'s prompt variables.</div>}
-              <label className="block"><div className="text-xs text-muted mb-1">Dataset name</div>
-                <input value={name} onChange={(e) => setName(e.target.value.toLowerCase())} className={`w-full rounded-lg border bg-bg px-3 py-2 text-sm font-mono ${taken ? "border-bad" : "border-line"}`} /></label>
-              {taken && <div className="text-xs text-bad -mt-2">Already used in {useCase}: names are unique per use case. Add records to the existing dataset or pick another name.</div>}
-              {existing.filter((d) => d.use_case === useCase && d.source === "unity_catalog" && !d.golden).length > 0 && (
-                <div className="text-[11px] text-muted -mt-1">Existing in {useCase}: {existing.filter((d) => d.use_case === useCase && d.source === "unity_catalog" && !d.golden).map((d) => d.short_name.slice(useCase.length + 1)).join(", ")}</div>)}
-              <div className="text-xs text-muted break-all">Created as <span className="font-mono text-ink">{(uc?.prompt_name ?? "").split(".").slice(0, 2).join(".")}.{useCase}_{name}</span></div>
-            </>
-          ) : (
-            <>
-              <div className="text-xs text-muted">Records are merged into <span className="font-mono text-ink break-all">{dataset?.name}</span> as a new version.</div>
-              <label className="block"><div className="text-xs text-muted mb-1">Change note (optional)</div>
-                <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={`Added ${preview.ok || "N"} records`} className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm" /></label>
-            </>
-          )}
-          <div className="rounded-lg bg-sunken p-3 text-xs space-y-1">
-            <div className="text-muted">Required inputs for {useCase}</div>
-            <div className="font-mono">{vars.join(", ") || "–"}</div>
-            <div className="text-muted mt-2">Example record (one per line)</div>
-            <div className="font-mono break-all">{example}</div>
-          </div>
-          <label className={`${btn.secondary} cursor-pointer w-full justify-center`}><Upload size={14} /> Upload .jsonl / .json
-            <input type="file" accept=".jsonl,.json,application/json" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} /></label>
-        </div>
-        <div className="min-w-0">
-          <div className="text-xs text-muted mb-1">Records (JSONL or a JSON array)</div>
-          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={16} spellCheck={false} placeholder={example}
-                    className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-xs font-mono outline-none focus:border-accent/60" />
-          <div className={`text-xs mt-1 ${preview.problems.length ? "rounded-md bg-bad/10 px-2 py-1" : ""}`}>{preview.problems.length ? <span className="text-bad">{preview.problems.slice(0, 4).join(" · ")}{preview.problems.length > 4 ? ` · +${preview.problems.length - 4} more` : ""}</span>
-            : preview.ok ? <span className="text-ok">{preview.ok} records look valid for {useCase}</span> : <span className="text-muted">Paste records or upload a file.</span>}</div>
-          {otherFit && mode === "new" && <div className="text-xs mt-1 rounded-md bg-warn/10 text-warn px-2 py-1">These records do not match {useCase} but fit <b>{otherFit}</b>. <button onClick={() => { setUseCase(otherFit!); setAutoPicked(otherFit); }} className="underline">Switch to {otherFit}</button></div>}
-          {otherFit && mode === "add" && <div className="text-xs mt-1 rounded-md bg-bad/10 text-bad px-2 py-1">These records belong to {otherFit}, not to this dataset's use case ({useCase}).</div>}
-          {softWarnings.map((w) => <div key={w} className="text-xs mt-1 rounded-md bg-warn/10 text-warn px-2 py-1">{w}</div>)}
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
-function RecordEditor({ record, variables, outputFields = [], onClose, onSave }: { record?: any; variables: string[]; outputFields?: string[]; onClose: () => void; onSave: (r: any) => void }) {
-  const [inputs, setInputs] = useState<Record<string, string>>(() => Object.fromEntries(variables.map((v) => [v, record?.inputs?.[v] == null ? "" : typeof record.inputs[v] === "string" ? record.inputs[v] : JSON.stringify(record.inputs[v])])));
-  const [expectations, setExpectations] = useState(JSON.stringify(record?.expectations ?? { expected_fields: {}, guidelines: [] }, null, 2));
-  const [caseId, setCaseId] = useState(record?.tags?.case_id ?? "");
-  let parsed: any = null, parseError = "";
-  try { parsed = JSON.parse(expectations); if (typeof parsed !== "object" || Array.isArray(parsed)) parseError = "expectations must be a JSON object"; } catch (e: any) { parseError = e.message; }
-  const ok = !parseError && variables.every((v) => inputs[v]?.trim()) && caseId.trim();
-  return (
-    <Modal title={record?.dataset_record_id ? `Edit record ${record.tags?.case_id ?? ""}` : "Add record"} subtitle="Inputs are the prompt variables; expectations feed the rubric (expected_fields) and the judges (guidelines)."
-           onClose={onClose}
-           footer={<><button onClick={onClose} className={btn.secondary}>Cancel</button>
-             <button disabled={!ok} onClick={() => onSave({ ...(record?.dataset_record_id ? { dataset_record_id: record.dataset_record_id } : {}), inputs, expectations: parsed, tags: { ...(record?.tags ?? {}), case_id: caseId } })} className={btn.primary}>Stage change</button></>}>
-      <div className="space-y-3">
-        <label className="block"><div className="text-xs text-muted mb-1">case_id</div>
-          <input value={caseId} onChange={(e) => setCaseId(e.target.value)} className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm font-mono" /></label>
-        {variables.map((v) => (
-          <label key={v} className="block"><div className="text-xs text-muted mb-1 font-mono">inputs.{v}</div>
-            <textarea value={inputs[v] ?? ""} onChange={(e) => setInputs({ ...inputs, [v]: e.target.value })} rows={v.includes("message") || v.includes("narrative") ? 3 : 1}
-                      className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm" /></label>
-        ))}
-        <label className="block"><div className="text-xs text-muted mb-1">expectations (JSON)</div>
-          <textarea value={expectations} onChange={(e) => setExpectations(e.target.value)} rows={8} spellCheck={false}
-                    className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-xs font-mono" /></label>
-        {parseError && <div className="text-xs text-bad">{parseError}</div>}
-        {!parseError && outputFields.length > 0 && (() => {
-          const unknown = Object.keys(parsed?.expected_fields ?? {}).filter((k) => !outputFields.includes(k));
-          return unknown.length ? <div className="text-xs rounded-md bg-warn/10 text-warn px-2 py-1">expected_fields {unknown.join(", ")} are not fields of this use case's output ({outputFields.join(", ")}); the rubric will count them as misses.</div> : null;
-        })()}
-        {variables.some((v) => !inputs[v]?.trim()) && <div className="text-xs text-bad">Every input is required: {variables.filter((v) => !inputs[v]?.trim()).join(", ")}.</div>}
-        <div className="text-xs text-muted">Changes are staged; nothing is written until you save them as a new version with a note.</div>
-      </div>
-    </Modal>
   );
 }
 
@@ -683,7 +616,7 @@ function DatasetVersions({ name }: { name: string }) {
       </Card>
       <div className="flex items-center gap-2 text-sm">
         <button onClick={compare} disabled={picked.length !== 2 || loadingDiff} className={btn.secondary}>{loadingDiff ? <Loader2 size={14} className="animate-spin" /> : <GitCompare size={14} />} Compare {picked.length === 2 ? [...picked].sort((x, y) => position(x) - position(y)).map(label).join(" → ") : "(pick two)"}</button>
-        <span className="text-xs text-muted">Evaluation runs record the dataset digest, so each run's evidence maps to one version.</span>
+        
       </div>
       {diff && (
         <div className="space-y-3">
@@ -708,20 +641,21 @@ function DatasetVersions({ name }: { name: string }) {
 
 // All datasets as one table: search, filter by use case and kind, sort by recent change. Scales to
 // many use cases and datasets; a row opens the dataset full width.
-function DatasetList({ datasets, useCases, error, onOpen, onNew }: {
-  datasets: DatasetInfo[] | null; useCases: UseCase[]; error: unknown; onOpen: (name: string) => void; onNew: () => void;
+function DatasetList({ datasets, shapes, error, onOpen, onNew }: {
+  datasets: DatasetInfo[] | null; shapes: UseCaseShape[]; error: unknown; onOpen: (name: string) => void; onNew?: () => void;
 }) {
   const [q, setQ] = useState("");
   const [cases, setCases] = useState<string[]>([]);
   const [kinds, setKinds] = useState<string[]>([]);
   const [sort, setSort] = useState<"use_case" | "updated">("use_case");
+  const groupOf = (spec: string) => shapes.find((s) => s.name === spec)?.use_case ?? spec;
   const kind = (d: DatasetInfo) => d.source === "golden_set" ? "Seed file" : d.golden ? "Golden set" : "Dataset";
-  const label = (d: DatasetInfo) => d.source === "golden_set" ? "golden set seed file" : d.golden ? "golden set" : d.short_name.slice(d.use_case.length + 1);
+  const label = (d: DatasetInfo) => d.source === "golden_set" ? "golden set" : d.golden ? "golden set" : d.short_name.slice(d.use_case.length + 1);
   const rows = (datasets ?? [])
-    .filter((d) => (!cases.length || cases.includes(d.use_case)) && (!kinds.length || kinds.includes(kind(d))))
-    .filter((d) => !q || `${d.name} ${d.use_case} ${kind(d)}`.toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => sort === "updated" ? String(b.updated ?? "").localeCompare(String(a.updated ?? "")) : `${a.use_case}${a.source}${a.short_name}`.localeCompare(`${b.use_case}${b.source}${b.short_name}`));
-  const useCaseNames = Array.from(new Set([...(datasets ?? []).map((d) => d.use_case), ...useCases.filter((u) => !u.error).map((u) => u.name)])).sort();
+    .filter((d) => (!cases.length || cases.includes(groupOf(d.use_case))) && (!kinds.length || kinds.includes(kind(d))))
+    .filter((d) => !q || `${d.name} ${d.use_case} ${groupOf(d.use_case)} ${kind(d)}`.toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => sort === "updated" ? String(b.updated ?? "").localeCompare(String(a.updated ?? "")) : `${groupOf(a.use_case)}${a.use_case}${a.source}${a.short_name}`.localeCompare(`${groupOf(b.use_case)}${b.use_case}${b.source}${b.short_name}`));
+  const useCaseNames = Array.from(new Set([...(datasets ?? []).map((d) => d.use_case), ...shapes.map((u) => u.name)].map(groupOf))).sort();
   const page = usePagination(rows, [q, cases, kinds, sort]);
   return (
     <div className="space-y-3">
@@ -734,7 +668,7 @@ function DatasetList({ datasets, useCases, error, onOpen, onNew }: {
           <option value="use_case">Sort: use case</option><option value="updated">Sort: last changed</option>
         </select>
         <div className="flex-1" />
-        <button onClick={onNew} className={btn.primary}><Plus size={14} /> New dataset</button>
+        {onNew && <button onClick={onNew} className={btn.primary}><Upload size={14} /> Upload sample</button>}
       </div>
       <ErrorNotice error={error} />
       <Card className="overflow-x-auto">
@@ -745,21 +679,20 @@ function DatasetList({ datasets, useCases, error, onOpen, onNew }: {
             {page.visible.map((d) => (
               <tr key={d.name} onClick={() => onOpen(d.name)} className="border-t border-line cursor-pointer hover:bg-sunken">
                 <td className="px-3 py-2"><div className="flex items-center gap-2 font-medium"><Database size={13} className="text-muted" />{label(d)}</div>
-                  <div className="text-[11px] text-muted font-mono truncate max-w-xs">{d.source === "golden_set" ? d.path : d.name}</div></td>
-                <td className="px-3 py-2 whitespace-nowrap">{d.use_case}</td>
-                <td className="px-3 py-2"><Badge tone={d.golden && d.adopted ? "accent" : d.source === "golden_set" || d.golden ? "warn" : "ok"}>{kind(d)}{d.source === "golden_set" || (d.golden && !d.adopted) ? " · not adopted" : d.golden ? " · owned" : ""}</Badge></td>
+                  {d.source !== "golden_set" && d.name !== d.short_name && <div className="text-[11px] text-muted truncate max-w-xs">{d.name}</div>}</td>
+                <td className="px-3 py-2 whitespace-nowrap">{groupOf(d.use_case)}{groupOf(d.use_case) !== d.use_case && <div className="text-[11px] text-muted">for {d.use_case}</div>}</td>
+                <td className="px-3 py-2"><Badge tone={d.golden && d.adopted ? "accent" : d.source === "golden_set" || d.golden ? "warn" : "ok"}>{d.source === "golden_set" || (d.golden && !d.adopted) ? "Seed file" : kind(d)}</Badge></td>
                 <td className="px-3 py-2">{d.records ?? "–"}</td>
-                <td className="px-3 py-2 whitespace-nowrap">{d.source === "golden_set" ? "seed" : d.version ?? (d.golden ? "not adopted" : "–")}</td>
+                <td className="px-3 py-2 whitespace-nowrap">{d.source === "golden_set" ? "–" : d.version ?? "–"}</td>
                 <td className="px-3 py-2 text-xs text-muted whitespace-nowrap">{d.source === "golden_set" ? "–" : `${fmt.when(d.updated)}${d.changed_by ? ` · ${d.changed_by}` : ""}`}</td>
                 <td className="px-3 py-2 text-xs text-accent whitespace-nowrap">Open →</td>
               </tr>
             ))}
-            {datasets && rows.length === 0 && <tr><td colSpan={7}><Empty>No datasets match. {cases.length || kinds.length || q ? "Clear the filters, or " : ""}create one with New dataset.</Empty></td></tr>}
+            {datasets && rows.length === 0 && <tr><td colSpan={7}><Empty>No datasets match. {cases.length || kinds.length || q ? "Clear the filters, or " : ""}create one with Upload sample.</Empty></td></tr>}
           </tbody>
         </table>
         {page.control}
       </Card>
-      <div className="text-xs text-muted">{rows.length} of {datasets?.length ?? 0} datasets · names are unique per use case · each use case has one golden set: adopt it once, then you own and version it here (seed files disappear after adoption).</div>
     </div>
   );
 }

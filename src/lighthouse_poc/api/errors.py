@@ -111,7 +111,7 @@ RULES: tuple[ErrorRule, ...] = (
         "The change would break a rule that keeps the platform safe (nobody changes their own roles, every "
         "organization keeps an administrator, and roles can only be granted by someone who holds them). "
         "Nothing was changed.",
-        f"Please ask another administrator of the organization or the platform team to make the change.",
+        "Please ask another administrator of the organization or the platform team to make the change.",
         types=("BindingChangeRefused",)),
     ErrorRule(
         "experiment_not_found", 404, "Experiment not found",
@@ -212,6 +212,17 @@ RULES: tuple[ErrorRule, ...] = (
         f"please ask {ADMIN} about the planned dataset store for this environment.",
         types=("DatasetStoreUnavailable",)),
     ErrorRule(
+        "dataset_changed", 409, "This dataset was changed in the meantime",
+        "Someone saved another version since you opened it. Your change was not saved, so nothing of theirs is lost.",
+        "Please reload the dataset and make your change again.",
+        types=("DatasetChanged",)),
+    ErrorRule(
+        "dataset_not_saved", 503, "The dataset could not be saved or read",
+        "The records did not reach the storage, or could not be read back. Earlier versions are unchanged.",
+        f"Please try again in a moment. If it continues, please let {ADMIN} know and mention the reference below.",
+        retryable=True,
+        types=("DatasetNotSaved",)),
+    ErrorRule(
         "scorer_store_unavailable", 503, "Scorer storage is not available",
         "The storage that keeps scorer files is not set up here or did not answer. Nothing was saved, and "
         "existing scorers are unchanged.",
@@ -270,10 +281,17 @@ RULES: tuple[ErrorRule, ...] = (
         types=("EvalConfigNotFound",)),
     ErrorRule(
         "use_case_has_scorers", 409, "This use case cannot be moved",
-        "It has scorers, which belong to the organization that wrote them and would be left behind. "
+        "It has scorers, datasets or a prompt, which belong to the organization that made them and would be left behind. "
         "Nothing was changed.",
         "Please keep the use case in its organization, or create it again in the other one.",
         types=("UseCaseHasScorers",)),
+    ErrorRule(
+        "studio_not_published", 409, "The studio cannot draft yet",
+        "The studio works only with a prompt version that a person has approved, and none is published in this "
+        "environment. Nothing was changed.",
+        "Please write it by hand or start from a simple example, or ask a reviewer to evaluate, approve and publish the "
+        "studio's prompt in the Prompt Registry (studio_scorer_draft for scorers, studio_dataset_draft for records).",
+        types=("StudioNotPublished",)),
     ErrorRule(
         "agent_unavailable", 404, "This agent cannot be opened here",
         "The agent is not in the Agent Registry of this environment, or it is registered but not "
