@@ -28,6 +28,46 @@ export function Badge({ tone = "muted", children, title }: { tone?: keyof typeof
   return <span title={title} className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-md whitespace-nowrap ${TONES[tone] ?? TONES.muted}`}>{children}</span>;
 }
 
+// Background a person reads once, not on every visit: opens on click, closes on Escape or a click elsewhere.
+export function InfoButton({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away); document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", key); };
+  }, [open]);
+  return (
+    <span ref={ref} className="relative inline-flex">
+      <button type="button" aria-label={label} aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}
+              className="p-1 rounded-md text-muted hover:text-ink hover:bg-sunken"><Info size={15} /></button>
+      {open && <span role="note" className="absolute left-0 top-full mt-1 z-30 w-80 max-w-[80vw] rounded-lg border border-line bg-panel shadow-lg p-3 text-sm font-normal text-ink space-y-2 block">{children}</span>}
+    </span>
+  );
+}
+
+// A score card. Pages that have some show them first.
+export function Stat({ label, value, note, tone, icon: Icon, onClick }: {
+  label: string; value: ReactNode; note?: ReactNode; tone?: "ok" | "warn" | "accent" | "bad"; icon?: any; onClick?: () => void;
+}) {
+  const color = { ok: "text-ok", warn: "text-warn", bad: "text-bad", accent: "text-accent" }[tone ?? "none" as "ok"] ?? "";
+  const body = <>
+    <div className="flex items-center gap-2 text-xs text-muted">{Icon && <Icon size={14} />}{label}</div>
+    <div className={`text-2xl font-semibold mt-1 ${color}`}>{value}</div>
+    {note != null && <div className="text-xs text-muted mt-0.5 min-h-[1rem] truncate">{note}</div>}
+  </>;
+  const look = "text-left rounded-xl border border-line bg-panel px-4 py-3 min-w-0";
+  return onClick ? <button onClick={onClick} className={`${look} hover:border-accent/50 hover:bg-sunken/40 transition`}>{body}</button> : <div className={look}>{body}</div>;
+}
+
+// A verdict in one or two words for lists; the run's own page shows it in full.
+export function Verdict({ value }: { value?: string | null }) {
+  const short = !value ? "No verdict" : value.startsWith("READY") ? "Ready" : value === "BLOCKED" ? "Blocked" : value.charAt(0) + value.slice(1).toLowerCase();
+  return <Badge tone={value ? verdictTone(value) : "muted"} title={value ?? undefined}>{short}</Badge>;
+}
+
 export function statusTone(status?: string | null) {
   return status === "published" ? "accent" : status === "approved" ? "ok" : status === "rejected" ? "bad" : "warn";
 }

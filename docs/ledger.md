@@ -34,7 +34,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-21 | Studio prompts v2: for any life or medical insurance use case, not claims only; golden sets with use cases beyond claims | Lead | done #91 | `feat/x21-studio-prompts-v2` | 2026-12-16 | Platform wording is use-case neutral from now on; claims content only as an example |
 | X-22 | Model names without the `claims-` prefix (`small`, `medium`, `judge`, …): code, config, Kong, MLflow AI Gateway, stored data | Lead | done #92 | `feat/x22-model-names` | 2026-12-16 | Alembic 0017 (data only); Kong configuration and MLflow endpoints change too |
 | X-23 | Bug: approving a run from before X-22 stores the old model name with the decision | Lead | done #94 | `fix/x23-decision-model-name` | 2026-12-16 | Follow-up to X-22; no migration |
-| X-24 | Simpler pages: score cards first, one short line per page with the rest behind an info button, no repeated names, no cut-off tables | Lead | claimed | `feat/x24-simpler-pages` | 2026-12-16 | UI only; no API change; demo scripts follow the wording |
+| X-24 | Simpler pages: score cards first, one short line per page with the rest behind an info button, no repeated names, no cut-off tables | Lead | done #96 | `feat/x24-simpler-pages` | 2026-12-16 | UI only; no API change; demo scripts follow the wording |
 | X-25 | A use case can have several prompts: the studio's two prompts become one use case with one MLflow experiment | Lead | claimed | `feat/x25-prompts-per-use-case` | 2026-12-16 | MLflow links many prompts to one experiment; ADR-033 and coupling map 1.15.0 reserved |
 | X-4 | Models page: *Upgrade readiness* tab (model retirement / upgrade use case from the 11-24 mock), planned preview with sample data | Lead | done #27 | – | 2026-12-01 | UI only, no backend; banner "Planned · coming soon"; sample data |
 | X-5 | Agent Registry: data model (registry tables, Claims Copilot as the default entry), Agents page as the way into agents, chat per agent with its conversations in a sub-panel, Claims Copilot off the left panel, architecture ER update | Lead | done #29 | – | 2026-12-01 | ADR-026 and revision 0009 used; local Postgres at 0009; Databricks not migrated |
@@ -284,6 +284,14 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-16 (Lead: X-24 simpler pages)
+
+- Home shows its score cards first for every role (this replaces the order chosen in AC13); Review & Publish and
+  Observability also start with their cards.
+- One short line per page, the rest behind an info button (`InfoButton`, `info` of `Page`); footnotes about files and
+  commands removed, names no longer repeated, fewer columns, so that no table is cut off at 1440 px.
+- Shared `Stat` and `Verdict` in `ui.tsx` replace three separate score cards. No API change.
 
 ### 2026-12-16 (Lead: X-23 model name of a decision)
 

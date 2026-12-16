@@ -65,7 +65,7 @@ export default function TracesTab() {
         )}
         {shown.length > 0 && <div className="px-3 pb-2">{control}</div>}
       </Card>
-      <div className="text-xs text-muted">Summaries only: requests and responses stay in MLflow. Copilot conversations are not traced yet; their calls are in Overview.</div>
+      <div className="text-xs text-muted">Open a trace in MLflow to read the request and the answer.</div>
     </div>
   );
 }

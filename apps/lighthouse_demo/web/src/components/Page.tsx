@@ -1,14 +1,16 @@
 import { ReactNode } from "react";
+import { InfoButton } from "./ui";
 
-export default function Page({ title, subtitle, actions, children }: {
-  title: string; subtitle?: string; actions?: ReactNode; children: ReactNode;
+// ``subtitle``: one short line. Whatever else is worth knowing goes into ``info``, behind the button next to the title.
+export default function Page({ title, subtitle, info, actions, children }: {
+  title: string; subtitle?: string; info?: ReactNode; actions?: ReactNode; children: ReactNode;
 }) {
   return (
     <div className="flex-1 overflow-y-auto scrollbar-thin">
       <div className="max-w-[1680px] mx-auto px-6 lg:px-8 py-8">
         <div className="flex items-end justify-between gap-4 mb-6">
           <div>
-            <h1 className="text-xl font-semibold">{title}</h1>
+            <div className="flex items-center gap-1.5"><h1 className="text-xl font-semibold">{title}</h1>{info && <InfoButton label={`About ${title}`}>{info}</InfoButton>}</div>
             {subtitle && <p className="text-sm text-muted mt-1">{subtitle}</p>}
           </div>
           {actions}

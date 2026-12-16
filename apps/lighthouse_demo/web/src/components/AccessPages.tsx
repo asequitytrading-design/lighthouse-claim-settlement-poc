@@ -30,7 +30,7 @@ export function AccessPage() {
   const org = me.active_org;
   const orgRoles = roles.filter((r) => r.scope === "org");
   return (
-    <Page title="Access & roles" subtitle={`${org.name}: members, the roles they hold, identity-provider groups, settings and the access audit`}>
+    <Page title="Access & roles" subtitle={org.name}>
       <Tabs tabs={[{ id: "members", label: "Members" }, { id: "groups", label: "Identity-provider groups" },
                    { id: "settings" as const, label: "Settings" },
                    ...(can("access.audit.view") ? [{ id: "audit" as const, label: "Audit" }] : [])]} value={tab} onChange={setTab} />
@@ -222,7 +222,7 @@ function Settings({ org, manage }: { org: Org; manage: boolean }) {
     <Card className="p-4 space-y-3">
       <div>
         <div className="text-sm font-medium">Self-approval of prompt versions</div>
-        <div className="text-xs text-muted">Whether the person who registered a version may also approve and publish it. An evaluation run is the evidence either way.{!manage && " Only an org admin changes this."}</div>
+        <div className="text-xs text-muted">May authors approve their own prompt versions?{!manage && " Only an org admin changes this."}</div>
       </div>
       <ErrorNotice error={error} compact />
       <div className="grid md:grid-cols-2 gap-2">
@@ -302,7 +302,7 @@ function RoleGuide({ roles }: { roles: RoleInfo[] }) {
             </tbody>
           </table>
         </div>
-        <p className="text-xs text-muted px-4 py-3 border-t border-line">"Own and shared": only items the person created or that were shared with them. Nobody changes their own roles, and every organization keeps at least one administrator.</p>
+        <p className="text-xs text-muted px-4 py-3 border-t border-line">"Own and shared" means items the person created or that were shared with them.</p>
       </Card>
     </div>
   );
@@ -325,7 +325,7 @@ export function OrganizationsPage() {
     try { await access.setOrgStatus(o.org_id, o.status === "active" ? "suspended" : "active"); load(); } catch (e) { setError(e); }
   };
   return (
-    <Page title="Organizations" subtitle="Each organization has its own members, prompts, datasets, agents, conversations and costs"
+    <Page title="Organizations" subtitle="Each has its own members, prompts, data and costs"
           actions={can("org.create") ? <button onClick={() => setCreating(true)} className={btn.primary}><Plus size={14} /> Create organization</button> : undefined}>
       <Card>
         <ErrorNotice error={error} className="m-3" compact />
@@ -365,7 +365,7 @@ function CreateOrg({ onClose, onDone }: { onClose: () => void; onDone: () => voi
     try { await access.createOrg(slug, name.trim()); onDone(); } catch (e) { setError(e); setBusy(false); }
   };
   return (
-    <Modal title="Create organization" subtitle="Then add its first administrator on Access & roles, or map an identity-provider group." onClose={onClose}
+    <Modal title="Create organization" subtitle="Next, add its first administrator on Access & roles." onClose={onClose}
            footer={<><button onClick={onClose} className={btn.secondary}>Cancel</button>
                      <button onClick={save} disabled={busy || !name.trim() || slug.length < 2} className={btn.primary}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Create organization</button></>}>
       <div className="space-y-3 text-sm">

@@ -39,7 +39,7 @@ export function ScorersPanel({ useCase }: { useCase: string }) {
       {!data && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading scorers…</div>}
       {data && <>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="text-xs text-muted flex-1 min-w-[16rem]">Your own scorers. Each is checked on its own examples and approved by a person. An evaluation uses the ones chosen in its configuration.</div>
+          <div className="text-xs text-muted flex-1 min-w-[16rem]">Your own checks. A person approves each one before it counts.</div>
           {canOwn("scorer.create") && <>
             {canOwn("studio.use") && <button onClick={() => setView({ at: "studio" })} className={btn.primary}><Sparkles size={14} /> Draft with the studio</button>}
             <button disabled={!starters.rubric} onClick={() => setView({ at: "edit", content: starters.rubric })} className={btn.secondary}><Plus size={14} /> Create rubric criterion</button>
@@ -64,7 +64,7 @@ export function ScorersPanel({ useCase }: { useCase: string }) {
         <div className="rounded-lg border border-line p-3">
           <div className="text-xs font-medium mb-1.5">Built-in rules · always on</div>
           {data.settings === null
-            ? <div className="text-xs text-muted">This use case is defined in an evaluation spec; its gates are on the Overview tab.</div>
+            ? <div className="text-xs text-muted">The built-in gates are on the Overview tab.</div>
             : <ul className="space-y-1">{data.builtin.map((g) => <li key={g.name}><span className="font-mono text-xs">{g.name}</span><div className="text-xs text-muted">{g.description}{g.fields ? ` (${g.fields.join(", ")})` : ""}</div></li>)}</ul>}
         </div>
         {data.settings && <UseCaseSettings useCase={useCase} settings={data.settings} onSaved={load} />}
@@ -99,7 +99,7 @@ function ScorerEditor({ useCase, initial, name, onCancel, onSaved }: { useCase: 
       <label className="block"><span className="text-xs text-muted">Change note (optional)</span>
         <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} className={field} /></label>
       <div className="flex items-center gap-2 justify-end">
-        <div className="text-xs text-muted flex-1">Examples are invented texts, never a real claim. Saving makes a draft; earlier versions stay as they are.</div>
+        <div className="text-xs text-muted flex-1">Use invented examples only. Saving makes a draft.</div>
         <button onClick={onCancel} className={btn.secondary}>Cancel</button>
         <button onClick={save} disabled={busy || (!!name && content === initial)} className={btn.primary}>{busy && <Busy />} Save draft</button>
       </div>
@@ -230,7 +230,7 @@ export function CreateUseCase({ onClose, onDone }: { onClose: () => void; onDone
     catch (e) { setError(noticeOf(e) ? e : "The use case could not be created."); setBusy(false); }
   };
   return (
-    <Modal title="Create use case" subtitle="Also creates its MLflow experiment, where its evaluation runs are kept." onClose={onClose}
+    <Modal title="Create use case" subtitle="Its test results get their own MLflow experiment." onClose={onClose}
            footer={<><button onClick={onClose} className={btn.secondary}>Cancel</button><button onClick={save} disabled={!valid || busy} className={btn.primary}>{busy && <Busy />} Create use case</button></>}>
       <div className="space-y-4">
         <ErrorNotice error={error} compact />

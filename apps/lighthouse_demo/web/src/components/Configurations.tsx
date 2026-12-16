@@ -38,7 +38,7 @@ export function ConfigurationsPanel({ useCase, onOpenRun }: { useCase: string; o
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="text-xs text-muted flex-1 min-w-[16rem]">A configuration fixes the dataset version, scorers, prompt versions and models. A run uses exactly that, so its runs can be compared.</div>
+        <div className="text-xs text-muted flex-1 min-w-[16rem]">Save a test setup once and run it again the same way.</div>
         {can("eval.run") && <button onClick={() => setEditing({})} className={btn.primary}><Plus size={14} /> Create configuration</button>}
       </div>
       <ErrorNotice error={error} />

@@ -12,7 +12,7 @@ import { AgentPrompt, api, MarketplaceAgent } from "../api";
 import { useAccess } from "./Access";
 import { AgentEditor, DeleteAgent } from "./AgentEditor";
 import Page, { Card } from "./Page";
-import { Badge, btn, Empty, ErrorNotice, KeyValues, Modal, usePagination } from "./ui";
+import { Badge, btn, Empty, ErrorNotice, KeyValues, Modal, Stat, usePagination } from "./ui";
 import { featureOn, type Features, type View } from "./Sidebar";
 
 type Go = (view: View, parts?: string[]) => void;
@@ -97,7 +97,8 @@ export default function AgentMarketplace({ route, onRoute, go, features }: {
 
   return (
     <Page title="Agent Registry"
-          subtitle="Every registered agent with what it is made of and the one prompt it runs. Agents prepare work for a human; none decides a claim."
+          subtitle="The agents you can use"
+          info={<><span className="block">Agents prepare work for a person. None makes a decision about someone's case.</span><span className="block">Each agent runs one prompt, always in its published version.</span></>}
           actions={canCreate && data?.registry.source === "registry" ? <button onClick={() => setEditor({ agent: null })} className={btn.primary}><Plus size={14} /> New agent</button> : undefined}>
       <ErrorNotice error={error} />
       {notice && (
@@ -135,7 +136,6 @@ export default function AgentMarketplace({ route, onRoute, go, features }: {
                         className={`px-2.5 py-1 rounded-md capitalize ${type === t ? "bg-sunken font-medium text-ink" : "text-muted hover:text-ink"}`}>{t}</button>
               ))}
             </div>
-            <span className="text-sm text-muted">{agents.length} of {data.agents.length} agents</span>
             <div className="ml-auto flex gap-1 rounded-lg border border-line p-0.5 text-sm" role="group" aria-label="View">
               {([["list", List, "List"], ["tiles", LayoutGrid, "Tiles"]] as const).map(([l, Icon, label]) => (
                 <button key={l} onClick={() => setLayout(l)} aria-pressed={layout === l} title={`${label} view`}
@@ -159,9 +159,8 @@ export default function AgentMarketplace({ route, onRoute, go, features }: {
         <Card className="overflow-hidden">
           <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
             <thead className="text-xs text-muted bg-sunken/60"><tr>
-              <th className={th}>Agent</th><th className={th}>Type</th><th className={th}>Status</th><th className={th}>Version</th>
-              <th className={th}>Risk</th><th className={th}>Use case</th><th className={th}>Owner team</th><th className={th}>Prompt</th>
-              <th className={th}>Tools</th><th className={`${th} text-right`}>Actions</th>
+              <th className={th}>Agent</th><th className={th}>Status</th><th className={th}>Risk</th>
+              <th className={th}>Use case</th><th className={th}>Prompt</th><th className={`${th} text-right`}><span className="sr-only">Actions</span></th>
             </tr></thead>
             <tbody>{paged.visible.map((a) => (
               <AgentRow key={a.id} agent={a} prompt={prompts[a.id]} onOpen={() => onRoute([a.id])}
@@ -173,11 +172,6 @@ export default function AgentMarketplace({ route, onRoute, go, features }: {
       )}
       {data && data.agents.length > 0 && agents.length === 0 && <Empty>No agent matches the search.</Empty>}
       {data && data.agents.length === 0 && <Empty>No agent is registered yet.</Empty>}
-      <div className="text-xs text-muted mt-4">
-        Agents come from the Agent Registry tables: created here, or configured in <code>config/evals/&lt;use case&gt;.yaml</code>{" "}
-        (<code>agent:</code>), one prompt per agent. Prompt versions and text come from the Prompt Registry.
-      </div>
-
       {route[0] && data && !selected && (
         <div className="rounded-xl border border-warn/40 bg-warn/10 px-4 py-2.5 mt-4 text-sm">
           No agent {route[0]} is registered. <button onClick={() => onRoute([])} className={btn.link}>Show all agents</button>
@@ -191,10 +185,6 @@ export default function AgentMarketplace({ route, onRoute, go, features }: {
       {deleting && <DeleteAgent agent={deleting} onClose={() => setDeleting(null)} onDeleted={(message) => saved(message)} />}
     </Page>
   );
-}
-
-function Stat({ label, value }: { label: string; value: ReactNode }) {
-  return <Card className="px-4 py-3"><div className="text-xs text-muted">{label}</div><div className="text-xl font-semibold mt-0.5">{value}</div></Card>;
 }
 
 function PromptBadge({ state }: { state: PromptState | undefined }) {
@@ -219,23 +209,18 @@ function AgentRow({ agent: a, prompt, onOpen, onEdit, onDelete, deleteNote }: { 
         <button onClick={onOpen} className="flex items-start gap-2 text-left min-w-[12rem]">
           <span className="h-7 w-7 rounded-md bg-accent/15 text-accent grid place-items-center shrink-0 mt-0.5"><Icon size={14} /></span>
           <span className="min-w-0"><span className="font-medium hover:underline block">{a.name}</span>
-            <code className="text-[11px] text-muted break-all">{a.id}</code></span>
+            <span className="text-[11px] text-muted">{[a.agent_type, a.owner_team].filter(Boolean).join(" · ")}</span></span>
         </button>
       </td>
-      <td className={`${td} whitespace-nowrap`}>{a.agent_type}</td>
       <td className={td}><span className="flex flex-wrap gap-1"><Badge tone={statusTone(a.status)}>{a.status}</Badge>{a.is_default && <Badge tone="accent">default</Badge>}</span></td>
-      <td className={`${td} whitespace-nowrap`}>{ver(a.current_version)}</td>
       <td className={td}>{a.risk_tier ? <Badge tone={riskTone(a.risk_tier)}>{a.risk_tier}</Badge> : "–"}</td>
       <td className={`${td} whitespace-nowrap`}>{a.use_case_id ?? "–"}</td>
-      <td className={`${td} whitespace-nowrap`}>{a.owner_team ?? "–"}</td>
       <td className={td}>
         {a.prompt ? (
-          <div className="min-w-[10rem]"><span className="font-medium" title={a.prompt.name}>{a.prompt.short_name}</span>
-            <span className="text-xs text-muted"> @{a.prompt.alias}</span>
+          <div><span title={a.prompt.name}>{a.prompt.short_name}</span>
             <div className="mt-0.5"><PromptBadge state={prompt} /></div></div>
         ) : <span className="text-warn">none</span>}
       </td>
-      <td className={`${td} tabular-nums`}>{a.tools.length}</td>
       <td className={td}>
         <div className="flex justify-end gap-1.5">
           <button onClick={onOpen} className={btn.secondary}>View</button>

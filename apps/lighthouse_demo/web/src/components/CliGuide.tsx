@@ -77,7 +77,7 @@ export default function CliGuide() {
                         .filter((s) => s.commands.length);
 
   return (
-    <Page title="Developer guide" subtitle="Everything the app does is also a lighthouse command, for scripts, CI and notebooks. Commands below use this app's profile; copy them as they are.">
+    <Page title="Developer guide" subtitle="Do the same from the command line">
       <div className="grid lg:grid-cols-[minmax(0,1fr)_20rem] gap-4">
         <div className="space-y-4 min-w-0">
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search commands (e.g. eval, diff, promote)"
