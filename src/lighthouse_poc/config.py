@@ -17,6 +17,7 @@ from typing import Any, Iterator, Mapping
 import yaml
 
 from .exceptions import ConfigurationError
+from .model_names import current_model_name
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 PROFILE_DIR = PROJECT_ROOT / "config" / "profiles"
@@ -199,7 +200,7 @@ class Profile:
     access: AccessConfig = field(default_factory=AccessConfig)
 
     def model(self, alias: str | None = None) -> ModelRoute:
-        alias = alias or self.default_app_model
+        alias = current_model_name(alias or self.default_app_model)
         try:
             return self.models[alias]
         except KeyError:

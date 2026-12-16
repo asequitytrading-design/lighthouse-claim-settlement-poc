@@ -2,14 +2,14 @@
 
 Creates only what is missing and reports every change:
   1. experiment  /lighthouse-ui-sample
-  2. AI Gateway endpoints for the Kong routes (kong-claims-small / -medium / -judge); the app
+  2. AI Gateway endpoints for the Kong routes (kong-small / -medium / -judge); the app
      endpoints' usage tracking points at the experiment so Playground calls become traces
      there (the judge endpoint keeps its own experiment)
   3. prompt claim_intake_triage v1 and v2 (chat prompts, as the Playground saves them),
      alias @candidate -> v2, and both prompts linked to the experiment (Prompts tab)
   4. evaluation dataset claim_intake_triage_golden (11 synthetic cases)
   5. judges on the Judges page: custom code judges (gates/rubric, src/lighthouse_poc/ui_judges.py)
-     and LLM judges on gateway:/kong-claims-judge (Guidelines, ExpectationsGuidelines, Safety)
+     and LLM judges on gateway:/kong-judge (Guidelines, ExpectationsGuidelines, Safety)
 
 Never sets @champion: approval is a human step (lighthouse promote).
   python scripts/seed_ui_demo.py
@@ -35,9 +35,9 @@ from lighthouse_poc.rubric import load_spec  # noqa: E402
 SAMPLE = PROJECT / "samples" / "claim_intake_triage"
 EXPERIMENT_TAG = "_mlflow_experiment_ids"
 ENDPOINTS = {  # name -> (Kong route, pinned model, tracks into the demo experiment)
-    "kong-claims-small": ("claims-small", "qwen3.5-4b-32k:latest", True),
-    "kong-claims-medium": ("claims-medium", "qwen3.5-9b-32k:latest", True),
-    "kong-claims-judge": ("claims-judge", "gemma4-e4b-32k:latest", False),
+    "kong-small": ("small", "qwen3.5-4b-32k:latest", True),
+    "kong-medium": ("medium", "qwen3.5-9b-32k:latest", True),
+    "kong-judge": ("judge", "gemma4-e4b-32k:latest", False),
 }
 
 
@@ -56,6 +56,39 @@ class Gateway:
 
     def secrets(self) -> dict:
         return {s["secret_name"]: s for s in self.call("GET", "secrets/list").get("secrets", [])}
+
+
+def rename_endpoints(gateway: Gateway, kong_key: str | None, log) -> None:
+    """Endpoints made before X-22 (``kong-claims-small``) get their new name and Kong route. MLflow ties judges and
+    traces to the endpoint's ID, so they stay connected, and each endpoint keeps the models chosen for it. A stored
+    key cannot be renamed: it is stored again under the new name and the old one is deleted when nothing uses it."""
+    old_name = {name: name.replace("kong-", "kong-claims-", 1) for name in ENDPOINTS}
+    endpoints, secrets = gateway.endpoints(), gateway.secrets()
+    if not any(old in endpoints or old in secrets for old in old_name.values()):
+        return
+    if not kong_key:
+        raise SystemExit("KONG_API_KEY is not set (.env); needed to rename the gateway endpoints")
+    moved = {}                                                  # old secret ID -> new secret ID
+    for name, (route, _, _) in ENDPOINTS.items():
+        if old_name[name] in secrets:
+            new = secrets.get(name) or gateway.call("POST", "secrets/create", json={
+                "secret_name": name, "provider": "openai", "secret_value": {"api_key": kong_key},
+                "auth_config": {"api_base": f"http://kong:8000/ai/{route}"}})["secret"]
+            moved[secrets[old_name[name]]["secret_id"]] = new["secret_id"]
+    for definition in gateway.call("GET", "model-definitions/list").get("model_definitions", []):
+        new = moved.get(definition.get("secret_id"))
+        changes = {"secret_id": new} if new else {}
+        if definition["name"].startswith("kong-claims-"):
+            changes["name"] = definition["name"].replace("kong-claims-", "kong-", 1)
+        if changes:
+            gateway.call("POST", "model-definitions/update",
+                         json={"model_definition_id": definition["model_definition_id"], **changes})
+    for name, old in old_name.items():
+        if old in endpoints and name not in endpoints:
+            gateway.call("POST", "endpoints/update", json={"endpoint_id": endpoints[old]["endpoint_id"], "name": name})
+            log(f"endpoint {old} is now {name} -> Kong /ai/{ENDPOINTS[name][0]}")
+    for old_id in moved:
+        gateway.call("DELETE", "secrets/delete", json={"secret_id": old_id})
 
 
 def ensure_endpoints(gateway: Gateway, experiment_id: str, kong_key: str | None, log) -> None:
@@ -131,7 +164,7 @@ def ensure_judges(experiment_id: str, log, replace: bool = False) -> None:
 
     from lighthouse_poc.ui_judges import CODE_JUDGES
     registered = {s.name for s in list_scorers(experiment_id=experiment_id)}
-    judge_model = "gateway:/kong-claims-judge"
+    judge_model = "gateway:/kong-judge"
     guidelines = load_spec("claim_intake_triage").judges["guidelines"]
     llm_judges = [Guidelines(name="triage_guidelines", guidelines=list(guidelines), model=judge_model),
                   ExpectationsGuidelines(name="triage_case_guidelines", model=judge_model),
@@ -166,6 +199,7 @@ def main() -> int:
     experiment = mlflow.set_experiment(args.experiment)
     log = lambda message: print(f"- {message}")  # noqa: E731
     print(f"experiment {args.experiment} (id {experiment.experiment_id})")
+    rename_endpoints(Gateway(args.tracking_uri), os.environ.get("KONG_API_KEY"), log)
     ensure_endpoints(Gateway(args.tracking_uri), experiment.experiment_id,
                      os.environ.get("KONG_API_KEY"), log)
     ensure_prompts(client, experiment.experiment_id, log)

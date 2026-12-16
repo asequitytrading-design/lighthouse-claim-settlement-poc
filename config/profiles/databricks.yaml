@@ -35,20 +35,20 @@ gateway:
 # Same logical names as the local profile. upstream_model is the qualified
 # Unity Gateway model service. VERIFY which services the workspace offers.
 models:
-  claims-small:
+  small:
     upstream_model: ${UNITY_GATEWAY_SMALL_MODEL}
     params: {temperature: 0}
-  claims-medium:
+  medium:
     upstream_model: ${UNITY_GATEWAY_MEDIUM_MODEL}
     params: {temperature: 0}
-  claims-judge:
+  judge:
     upstream_model: ${UNITY_GATEWAY_JUDGE_MODEL}
     params: {temperature: 0}
   # candidate app models (config/model_catalog.yaml): Playground comparison and model switching
-  claims-alt-qwen-next:
+  alt-qwen-next:
     upstream_model: ${UNITY_GATEWAY_ALT_QWEN_MODEL:-system.ai.qwen3-next-80b-a3b-instruct}
     params: {temperature: 0}
-  claims-alt-llama:
+  alt-llama:
     upstream_model: ${UNITY_GATEWAY_ALT_LLAMA_MODEL:-system.ai.llama-4-maverick}
     params: {temperature: 0}
   embed-default:                 # knowledge-base + query embeddings (config/model_catalog.yaml)
@@ -61,8 +61,8 @@ models:
     kind: mock
 
 defaults:
-  app_model: claims-medium
-  judge_model: claims-judge
+  app_model: medium
+  judge_model: judge
 
 evaluation:
   max_workers: 4

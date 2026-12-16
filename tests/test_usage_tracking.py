@@ -45,7 +45,7 @@ class _Completions:
 def _client(kind="unity_gateway", fail=False, tracker=None):
     completions = _Completions(fail)
     fake = SimpleNamespace(chat=SimpleNamespace(completions=completions))
-    route = ModelRoute(alias="claims-medium", upstream_model="system.ai.m")
+    route = ModelRoute(alias="medium", upstream_model="system.ai.m")
     return GatewayChatClient("https://h/x", route, kind, NoAuth(), LOG, client=fake,
                              tracker=tracker), completions
 
@@ -75,11 +75,11 @@ def test_profile_defaults_tag_every_call_even_without_a_run():
     tags = _tags(completions.calls[0])
     assert tags["lh_use_case"] == "claim_settlement_assistant" and tags["lh_environment"] == "dev"
     assert tags["lh_activity"] == "app" and tags["lh_purpose"] == "app"
-    assert tags["lh_model_key"] == "claims-medium" and tags["lh_event_id"]
+    assert tags["lh_model_key"] == "medium" and tags["lh_event_id"]
 
 
 def test_build_chat_model_carries_profile_defaults(databricks_auth):
-    model = build_chat_model(_profile(), "claims-medium", LOG)
+    model = build_chat_model(_profile(), "medium", LOG)
     assert model._tracker.context.use_case_id == "claim_settlement_assistant"
 
 
@@ -129,14 +129,14 @@ def test_kong_gets_no_tag_header():
 
 
 def test_judge_calls_carry_the_run_tags(databricks_auth):
-    binding = build_judge_binding(_profile(), "claims-judge")
+    binding = build_judge_binding(_profile(), "judge")
     run = UsageTracker(context_from_profile(_profile(), activity="eval", prompt_version="4"))
     run.update(run_id="r-9")
     options = binding.scorer_options(run.judge_tags(binding.alias))
     tags = json.loads(options["extra_headers"][REQUEST_TAGS_HEADER])
     assert tags == {"lh_use_case": "claim_settlement_assistant", "lh_purpose": "judge",
                     "lh_environment": "dev", "lh_activity": "eval", "lh_prompt_version": "4",
-                    "lh_run_id": "r-9", "lh_model_key": "claims-judge", "lh_org": "agenticplatform"}
+                    "lh_run_id": "r-9", "lh_model_key": "judge", "lh_org": "agenticplatform"}
     assert "Authorization" not in options["extra_headers"]          # no credential in headers
 
 
@@ -173,7 +173,7 @@ def test_recorder_writes_events_when_schemas_are_at_head(monkeypatch):
     recorder = UsageRecorder(_profile(), LOG, engine_factory=lambda: engine)
     monkeypatch.setattr(recorder, "_names", lambda: NAMES)
     record = CallRecord("e1", UsageContext(use_case_id="uc", activity="eval", run_id="r", case_id="C1",
-                                           purpose="app"), "claims-medium", "system.ai.m")
+                                           purpose="app"), "medium", "system.ai.m")
     result = recorder.flush([record])
     assert result.status == "written" and result.written == 1
     [insert] = engine.statements

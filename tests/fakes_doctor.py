@@ -17,8 +17,8 @@ secrets:
 gateway:
   base_url: https://gateway.invalid/ai
 model_routes:
-  claims-small: route-small
-  claims-medium: route-medium
+  small: route-small
+  medium: route-medium
 services:
   vector_index: vector_search
 """

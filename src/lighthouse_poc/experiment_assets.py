@@ -87,9 +87,14 @@ def judge_copies(profile, spec, alias: str | None = None) -> tuple[list, str | N
 
 
 def _same_judge(a: Any, b: Any) -> bool:
-    """Equal apart from what MLflow adds when it stores a judge."""
+    """Equal apart from what MLflow adds when it stores a judge. It writes ``required_columns`` from a set, in an
+    order that changes from process to process."""
     def content(judge: Any) -> dict:
-        return {k: v for k, v in judge.model_dump().items() if k != "mlflow_version"}
+        found = {k: v for k, v in judge.model_dump().items() if k != "mlflow_version"}
+        data = found.get("builtin_scorer_pydantic_data")
+        if isinstance(data, dict) and isinstance(data.get("required_columns"), list):
+            found["builtin_scorer_pydantic_data"] = {**data, "required_columns": sorted(data["required_columns"])}
+        return found
     return content(a) == content(b)
 
 

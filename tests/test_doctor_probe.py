@@ -80,9 +80,9 @@ def test_gateway_reachable_any_http_answer_counts():
 
 
 def test_gateway_routes_parsed_when_listing_is_open():
-    body = json.dumps({"data": [{"id": "claims-small"}, {"id": "claims-medium"}]})
+    body = json.dumps({"data": [{"id": "small"}, {"id": "medium"}]})
     probe = _probe(_client(), http=lambda url: (200, body))
-    assert probe.gateway_routes("https://g.invalid/ai") == ["claims-small", "claims-medium"]
+    assert probe.gateway_routes("https://g.invalid/ai") == ["small", "medium"]
 
 
 def test_gateway_routes_none_when_listing_unavailable():

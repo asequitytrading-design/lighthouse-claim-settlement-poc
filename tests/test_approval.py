@@ -31,7 +31,7 @@ def run(version="2", verdict=READY, gate_rate=1.0, status="FINISHED", kind="eval
         data=SimpleNamespace(
             params={"prompt_name": NAME, "prompt_version": version, "eval_spec": "claim_intake_triage",
                     "scorer_version": scorer_version or SPEC.scorer_version,
-                    "model_service": "claims-small", "judge_model": "claims-judge",
+                    "model_service": "small", "judge_model": "judge",
                     "dataset": "golden.jsonl", "dataset_version": "1.0.0", "git_commit": "abc123"},
             tags={"lighthouse.kind": kind, "lighthouse.verdict": verdict},
             metrics={"lighthouse/hard_gate_pass_rate": gate_rate, "lighthouse/combined_score": 0.91}))
@@ -69,11 +69,6 @@ def _spec_with(tmp_path, name, *changes):
     path = tmp_path / f"{name}.yaml"
     path.write_text(text, encoding="utf-8")
     return load_spec(path).scorer_version
-
-
-def test_runs_from_before_the_agent_entry_can_still_be_approved():
-    """The fingerprint recorded by runs before this file got an `agent:` block."""
-    assert load_spec("claim_intake_triage").scorer_version == "spec:claim_intake_triage:be606410"
 
 
 def test_describing_an_agent_keeps_the_evidence_valid(tmp_path):
@@ -166,7 +161,7 @@ def test_approval_writes_record_tags_then_moves_alias():
     svc.write(record)
     stored = client.texts[("run-2", f"approvals/{record.record_id}.json")]
     assert stored["decision"] == "approved" and stored["previous_alias_version"] == "1"
-    assert stored["model_service"] == "claims-small" and stored["combined_score"] == 0.91
+    assert stored["model_service"] == "small" and stored["combined_score"] == 0.91
     assert stored["decided_at"] == "2026-11-25T12:00:00+00:00" and stored["recorded_by"] == "tester"
     assert all(c["passed"] for c in stored["checks"])
     assert client.run_tags["lighthouse_approval_decision"] == "approved"

@@ -170,7 +170,7 @@ function RunEvalDialog({ preset, onClose }: { preset: DialogPreset; onClose: () 
                 {options.models.map((m) => <option key={m.key} value={m.key}>{m.key}{m.key === options.default_model ? " (profile default)" : ""}{m.status && m.status !== "approved" ? ` · ${m.status}` : ""}</option>)}
               </select></label>
           </div>
-          {model === "claims-medium" && <div className="text-xs text-warn -mt-2">claims-medium is a reasoning model: expect several minutes per run (p95 &gt; 2 min per case).</div>}
+          {model === "medium" && <div className="text-xs text-warn -mt-2">medium is a reasoning model: expect several minutes per run (p95 &gt; 2 min per case).</div>}
           {modelInfo && <div className="text-xs text-muted -mt-2">{modelInfo.model_service}</div>}
           <div>
             <div className="text-xs text-muted mb-1">Scoring</div>

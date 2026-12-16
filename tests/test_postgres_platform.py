@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0016_agent_marketplace"]
+    assert migrator.current() == ["0017_model_names"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -114,7 +114,7 @@ def test_generated_date_column_and_comments(pg):
     from lighthouse_poc.platform.observability import EventWriter, ModelInvocation
     at = datetime(2026, 11, 30, 23, 30, tzinfo=timezone.utc)
     EventWriter(names, LOG, PostgresDialect()).write(engine, invocations=[ModelInvocation(
-        event_id="gen-1", status="ok", purpose="app", model_key="claims-small", model_service="svc",
+        event_id="gen-1", status="ok", purpose="app", model_key="small", model_service="svc",
         event_time=at)])
     row = _rows(engine, f"SELECT event_date FROM {names.table('model_invocation')} WHERE event_id = 'gen-1'")[0]
     assert str(row["event_date"]) == "2026-11-30"                # the UTC date, whatever the session zone
@@ -142,18 +142,18 @@ def test_writers_are_idempotent_and_quote_safely(pg):
     roles = _rows(engine, f"SELECT roles FROM {names.table('model_catalog')} WHERE is_current LIMIT 1")[0]["roles"]
     assert isinstance(roles, list) and roles
     # app settings: insert, then update the same keys
-    for value in ("claims-small", "claims-medium"):
+    for value in ("small", "medium"):
         from sqlalchemy import text
         with engine.connect() as c:
             c.execute(text(upsert_sql(names, "app-x", {"default_model": value}, "o'brien\\x", dialect=d)
                            .replace(":", "\\:")))
     stored = _rows(engine, read_sql(names, "app-x", dialect=d))
     assert [(r["config_key"], r["config_value"], r["updated_by"]) for r in stored] == [
-        ("default_model", "claims-medium", "o'brien\\x")]
+        ("default_model", "medium", "o'brien\\x")]
     # usage events with quotes and backslashes survive exactly
     tricky = "it's a \\path\\ and 'quotes'"
     EventWriter(names, LOG, d).write(engine, invocations=[ModelInvocation(
-        event_id="q-1", status="error", purpose="app", model_key="claims-small", model_service="svc",
+        event_id="q-1", status="error", purpose="app", model_key="small", model_service="svc",
         error_category=tricky)])
     assert _rows(engine, f"SELECT error_category FROM {names.table('model_invocation')} "
                          "WHERE event_id = 'q-1'")[0]["error_category"] == tricky
@@ -169,13 +169,13 @@ def test_named_queries_answer_on_postgres(pg):
     engine, names, _ = pg
     d = PostgresDialect()
     now = datetime.now(timezone.utc)
-    runs = [EvalRunRow(f"run{i}", "7", "uc", "claim_intake_triage", str(1 + i % 2), "claims-small", "svc",
-                       "claims-judge", "ds", "digest:abcd1234", "spec", "1", 6, 0.5 + i / 10,
+    runs = [EvalRunRow(f"run{i}", "7", "uc", "claim_intake_triage", str(1 + i % 2), "small", "svc",
+                       "judge", "ds", "digest:abcd1234", "spec", "1", 6, 0.5 + i / 10,
                        ["READY", "BLOCKED"][i % 2], "abc", now - timedelta(hours=i + 1), now - timedelta(hours=i))
             for i in range(3)]
     cases = [EvalCaseRow("run0", "CSET-1", "gate", "gate", "ok", 1.0, True, None)]
     decision = [ReleaseDecisionRow("d1", "uc", "claim_intake_triage", "1", "approved", "reviewer", "fine",
-                                   "run0", 0.5, "READY", "claims-small", "svc", "digest:abcd1234", "abc", now)]
+                                   "run0", 0.5, "READY", "small", "svc", "digest:abcd1234", "abc", now)]
     with engine.connect() as c:
         for table, rows in (("eval_run", runs), ("eval_case_result", cases), ("release_decision", decision)):
             c.execute(text(insert_statement(names.table(table), rows, d).replace(":", "\\:")))
@@ -441,8 +441,8 @@ def test_eval_configs_on_postgres(pg):
             c.execute(text(sql.replace(":", "\\:")))
     read = lambda sql: _rows(engine, sql.replace(":", "\\:"))
     now = datetime.now(timezone.utc)
-    config = EvalConfig("0123456789ab", "agenticplatform", "intake", "Lead's first", "lh.p", ("2", "@champion"), ("claims-small",),
-                        "claims-judge", "golden:intake", "1.0", "d" * 64, (ScorerPin("custom", "judge", "polite", 2, "a" * 64),),
+    config = EvalConfig("0123456789ab", "agenticplatform", "intake", "Lead's first", "lh.p", ("2", "@champion"), ("small",),
+                        "judge", "golden:intake", "1.0", "d" * 64, (ScorerPin("custom", "judge", "polite", 2, "a" * 64),),
                         "spec:intake:1", Scoring(0.6, 0.4, 0.8), None, now)
     execute(q.insert_row("eval_config", config.row()))
     found = EvalConfig.from_row(read(q.eval_config(config.config_id))[0])
@@ -587,9 +587,9 @@ def test_usage_is_attributed_and_charged_per_org(pg):
     engine, names, _ = pg
     now = datetime.now(timezone.utc)
     EventWriter(names, LOG, PostgresDialect()).write(engine, invocations=[
-        ModelInvocation(event_id="org-gb-1", status="ok", purpose="app", model_key="claims-small", model_service="svc",
+        ModelInvocation(event_id="org-gb-1", status="ok", purpose="app", model_key="small", model_service="svc",
                         event_time=now, input_tokens=10, output_tokens=5, org_id="group-benefits", principal_id="p-gb"),
-        ModelInvocation(event_id="org-ap-1", status="ok", purpose="app", model_key="claims-small", model_service="svc",
+        ModelInvocation(event_id="org-ap-1", status="ok", purpose="app", model_key="small", model_service="svc",
                         event_time=now, input_tokens=10, output_tokens=5, org_id="agenticplatform")])
     q = PlatformQueries(obs=f"{names.catalog}.{names.observability}", mkt=f"{names.catalog}.{names.marketplace}",
                         dialect=PostgresDialect())
@@ -602,6 +602,27 @@ def test_usage_is_attributed_and_charged_per_org(pg):
     assert [r["org_id"] for r in _rows(engine, q.org_chargeback(30, "group-benefits"))] == ["group-benefits"]
     recent_gb = _rows(engine, q.usage_recent(500, "group-benefits"))
     assert 1 <= len(recent_gb) < len(_rows(engine, q.usage_recent(500)))
+
+
+def test_stored_model_names_lose_the_prefix_and_get_it_back(pg):
+    """0017: rows written before the rename keep their prices, costs and runs under the new name."""
+    from sqlalchemy import text
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    mkt, obs = names.marketplace, names.observability
+    migrator.downgrade("0016_agent_marketplace")
+    with engine.connect() as c:
+        c.execute(text(f"INSERT INTO {obs}.eval_run (run_id, model_key, judge_model_key) VALUES "
+                       "('x22', 'claims-small', 'claims-judge'), ('x22-other', 'claims-archive', 'mock')"))
+    assert {r["model_key"] for r in _rows(engine, f"SELECT model_key FROM {mkt}.agent_version WHERE model_key IS NOT NULL")} <= {
+        "claims-small", "claims-medium"}
+    migrator.upgrade("head")
+    read = lambda: _rows(engine, f"SELECT model_key, judge_model_key FROM {obs}.eval_run WHERE run_id LIKE 'x22%' ORDER BY run_id")
+    assert read() == [{"model_key": "small", "judge_model_key": "judge"},
+                      {"model_key": "claims-archive", "judge_model_key": "mock"}]          # not one of our names: untouched
+    assert not [r for r in _rows(engine, f"SELECT judge_model_key AS k FROM {mkt}.agent_version") if "claims-" in (r["k"] or "")]
+    with engine.connect() as c:
+        c.execute(text(f"DELETE FROM {obs}.eval_run WHERE run_id LIKE 'x22%'"))
 
 
 def test_marketplace_agents_sync_and_downgrade(pg):
@@ -621,12 +642,12 @@ def test_marketplace_agents_sync_and_downgrade(pg):
     assert sync.missing(engine, marketplace_agents()) == ()                               # `sync --new-only`
     assert [e.agent_id for e in sync.missing(engine, (triage, replace(triage, agent_id="new_one")))] == ["new_one"]
     v2 = replace(triage, display_name="Claim Intake Triage: v2", current_version=2,
-                 version=replace(triage.version, version=2, model_key="claims-medium"))
+                 version=replace(triage.version, version=2, model_key="medium"))
     counts = sync.sync(engine, (v2,))
     assert counts["updated"] == 1 and counts["agent_version_inserted"] == 1 and counts["agent_tool_inserted"] == 2
     rows = _rows(engine, f"SELECT version, model_key FROM {mkt}.agent_version WHERE agent_id = 'claim_intake_triage' "
                          "ORDER BY version")
-    assert rows == [{"version": 1, "model_key": "claims-small"}, {"version": 2, "model_key": "claims-medium"}]
+    assert rows == [{"version": 1, "model_key": "small"}, {"version": 2, "model_key": "medium"}]
     assert _rows(engine, f"SELECT display_name FROM {mkt}.agent WHERE agent_id = 'claim_intake_triage'") == [
         {"display_name": "Claim Intake Triage: v2"}]                                     # ':' kept as text
     migrator.downgrade("0015_eval_config")
@@ -661,23 +682,23 @@ def test_marketplace_agent_create_edit_delete_round_trip(pg):
     agent = replace(DEFAULT_AGENT, agent_id="agt_pgroundtrp", display_name="Doc checker: v1", is_default=False,
                     agent_type="extractor", status="draft", runtime="claims-doc-service", interface="api",
                     org_id="group-benefits", owner_principal_id="p-dev",
-                    version=AgentVersion(1, "doc_check", "champion", "claims-small", "claims-judge", "claim_intake_triage",
+                    version=AgentVersion(1, "doc_check", "champion", "small", "judge", "claim_intake_triage",
                                          ("Never decides a claim",), "draft", None, "First version."),
                     tools=(AgentTool("get_claim_case", "Case file", "Reads one case.", "managed_mcp", "uc_functions", 1),))
     run(writer.create(agent, "p-dev"))
     read = registry.get("agt_pgroundtrp")
     assert (read.display_name, read.org_id, read.owner_principal_id, read.version.model_key) == (
-        "Doc checker: v1", "group-benefits", "p-dev", "claims-small")
+        "Doc checker: v1", "group-benefits", "p-dev", "small")
     assert [t.tool_name for t in read.tools] == ["get_claim_case"]
 
     renamed = replace(read, display_name="Doc checker", status="paused")
     run(writer.update(renamed, plan_update(read, renamed, [1]), "p-dev"))
-    v2 = replace(renamed, current_version=2, version=replace(renamed.version, version=2, model_key="claims-medium"), tools=())
+    v2 = replace(renamed, current_version=2, version=replace(renamed.version, version=2, model_key="medium"), tools=())
     assert plan_update(renamed, v2, [1]) is True
     run(writer.update(v2, True, "p-dev"))
     read = registry.get("agt_pgroundtrp")
     assert (read.display_name, read.status, read.current_version, read.version.model_key, read.tools) == (
-        "Doc checker", "paused", 2, "claims-medium", ())
+        "Doc checker", "paused", 2, "medium", ())
     assert _rows(engine, queries.agent_version_numbers("agt_pgroundtrp")) == [{"version": 1}, {"version": 2}]
 
     run(writer.delete("agt_pgroundtrp"))

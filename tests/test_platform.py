@@ -87,12 +87,12 @@ def test_online_actions_need_an_engine():
 # ---------------------------------------------------------------- model catalog
 def test_repo_model_catalog_is_valid_and_routes_every_role():
     entries = load_model_catalog()
-    assert {e.key for e in approved_models(entries, "app")} >= {"claims-small", "claims-medium"}
-    assert [e.key for e in approved_models(entries, "judge")] == ["claims-judge"]
+    assert {e.key for e in approved_models(entries, "app")} >= {"small", "medium"}
+    assert [e.key for e in approved_models(entries, "judge")] == ["judge"]
     [embed] = approved_models(entries, "embedding")
     assert embed.embedding_dimensions == 1024 and embed.task == "embeddings"
-    medium = next(e for e in entries if e.key == "claims-medium")
-    judge = next(e for e in entries if e.key == "claims-judge")
+    medium = next(e for e in entries if e.key == "medium")
+    judge = next(e for e in entries if e.key == "judge")
     assert medium.family != judge.family                          # ADR-003
 
 
@@ -114,7 +114,7 @@ def test_catalog_sync_is_a_type_2_merge():
     close_changed, close_removed, open_new = ModelCatalogSync(NAMES, LOG).statements(entries)
     table = NAMES.table("model_catalog")
     assert close_changed.startswith(f"MERGE INTO {table}") and "t.record_hash <> s.record_hash" in close_changed
-    assert "is_current = false" in close_removed and "NOT IN ('claims-small'" in close_removed
+    assert "is_current = false" in close_removed and "NOT IN ('small'" in close_removed
     assert "LEFT ANTI JOIN" in open_new and "current_timestamp(), NULL, true" in open_new
 
 
@@ -222,7 +222,7 @@ def test_profile_embedding_model_and_platform_section():
     assert profile.platform.catalog == "workspace" and profile.platform.schema_prefix == ""
     assert profile.model("embed-default").task == "embeddings"
     with pytest.raises(ConfigurationError, match="not a gateway embeddings model"):
-        build_embedding_model(profile, "claims-medium", LOG)
+        build_embedding_model(profile, "medium", LOG)
 
 
 # ---------------------------------------------------------------- events and verification
@@ -287,11 +287,11 @@ def test_repo_rate_card_prices_every_routable_model():
 @pytest.mark.parametrize("rate, message", [
     ({"model_key": "nope", "effective_from": "2026-01-01", "input_per_1m_tokens": 1,
       "output_per_1m_tokens": 1, "price_source": "list"}, "not in config/model_catalog"),
-    ({"model_key": "claims-small", "effective_from": "01/01/2026", "input_per_1m_tokens": 1,
+    ({"model_key": "small", "effective_from": "01/01/2026", "input_per_1m_tokens": 1,
       "output_per_1m_tokens": 1, "price_source": "list"}, "YYYY-MM-DD"),
-    ({"model_key": "claims-small", "effective_from": "2026-01-01", "input_per_1m_tokens": -1,
+    ({"model_key": "small", "effective_from": "2026-01-01", "input_per_1m_tokens": -1,
       "output_per_1m_tokens": 1, "price_source": "list"}, ">= 0"),
-    ({"model_key": "claims-small", "effective_from": "2026-01-01", "input_per_1m_tokens": 1,
+    ({"model_key": "small", "effective_from": "2026-01-01", "input_per_1m_tokens": 1,
       "output_per_1m_tokens": 1, "price_source": "guess"}, "price_source"),
 ])
 def test_invalid_rates_are_rejected(tmp_path, rate, message):
@@ -302,7 +302,7 @@ def test_invalid_rates_are_rejected(tmp_path, rate, message):
 
 
 def test_duplicate_rate_periods_are_rejected(tmp_path):
-    rate = {"model_key": "claims-small", "effective_from": "2026-01-01", "input_per_1m_tokens": 1,
+    rate = {"model_key": "small", "effective_from": "2026-01-01", "input_per_1m_tokens": 1,
             "output_per_1m_tokens": 1, "price_source": "list"}
     path = tmp_path / "pricing.yaml"
     path.write_text(json.dumps({"currency": "USD", "rates": [rate, rate]}))
@@ -451,7 +451,7 @@ class _Engine:
 def test_sample_traffic_records_real_outcomes_including_failures():
     models = load_model_catalog()
     engine = _Engine()
-    judge_fails = lambda m: _Chat(fail=m.key == "claims-judge")   # noqa: E731
+    judge_fails = lambda m: _Chat(fail=m.key == "judge")   # noqa: E731
     summary = SampleTrafficGenerator(models, NAMES, engine, LOG, chat_factory=judge_fails,
                                      embed_factory=lambda m: _Embed()).run(rounds=1)
     assert summary.calls == 18 and summary.errors == 6          # 6 cases x (app, judge, embed)
@@ -531,7 +531,7 @@ def _explorer(answer='{"order": [2, 1, 3]}'):
         [{"doc_id": d, "chunk_index": i, "text": t} for d, i, t in _CHUNKS])
     embed, index = _QEmbed(), _FakeIndex()
     explorer = build_explorer(index, NAMES.vector_index, corpus, models["embed-default"], embed,
-                              models["claims-small"], _Reranker(answer), LOG)
+                              models["small"], _Reranker(answer), LOG)
     return explorer, embed, index
 
 
@@ -723,3 +723,29 @@ def test_grounding_retries_one_empty_model_reply():
     answerer = GroundedAnswerer(load_model_catalog()[0], _Flaky(), LOG)
     result = answerer.answer("pet insurance", _PASSAGES, _dense())
     assert result.refusal_reason == "model: passages do not contain the answer"    # retried, not "call failed"
+
+
+# ---------------------------------------------------------------- model names without a use case in them (X-22)
+def test_earlier_model_names_are_read_as_the_current_ones(tmp_path):
+    from lighthouse_poc.config import PROJECT_ROOT
+    from lighthouse_poc.config import load_profile
+    from lighthouse_poc.model_names import current_model_name
+    from lighthouse_poc.platform.workspace_config import load_workspace_config
+    assert load_profile("local", env={}).model("claims-medium").alias == "medium"
+    assert current_model_name("claims-other") == "claims-other"
+    text = (PROJECT_ROOT / "tests" / "fixtures" / "workspace.placeholder.yaml").read_text(encoding="utf-8")
+    old = tmp_path / "workspace.yaml"
+    old.write_text(text.replace("  small:", "  claims-small:").replace("  judge:", "  claims-judge:"), encoding="utf-8")
+    assert set(load_workspace_config(old).model_routes) == {"small", "medium", "judge", "embed-default"}
+
+
+def test_no_shared_name_mentions_a_use_case():
+    import yaml
+    from lighthouse_poc.config import PROJECT_ROOT
+    from lighthouse_poc.config import load_profile
+    for profile in ("local", "databricks", "databricks-serving"):
+        assert not [m for m in load_profile(profile, env={"DATABRICKS_HOST": "https://x"}).models if "claim" in m]
+    catalog = yaml.safe_load((PROJECT_ROOT / "config" / "model_catalog.yaml").read_text(encoding="utf-8"))
+    assert not [m["key"] for m in catalog["models"] if "claim" in m["key"]]
+    routes = [r for s in yaml.safe_load((PROJECT_ROOT / "kong" / "kong.yaml").read_text(encoding="utf-8"))["services"] for r in s["routes"]]
+    assert {p for r in routes for p in r["paths"]} == {"/ai/small", "/ai/medium", "/ai/judge"}

@@ -78,7 +78,7 @@ openssl rand -hex 32     # paste as MLFLOW_CRYPTO_KEK_PASSPHRASE
 
 ### A3. Local models (once, ~21 GB)
 
-Kong routes the logical models (`claims-small`, `claims-medium`, `claims-judge`) to Ollama models
+Kong routes the logical models (`small`, `medium`, `judge`) to Ollama models
 with a 32k context (`kong/kong.yaml`). Pull the base models and create the 32k copies:
 
 ```bash
@@ -122,10 +122,10 @@ docker compose ps                     # all "running" / "healthy"
 ```bash
 set -a; . ./.env; set +a              # PowerShell: the lighthouse CLI reads .env itself; for curl set $env:KONG_API_KEY
 curl -s -H "apikey: $KONG_API_KEY" -H 'Content-Type: application/json' \
-  localhost:8100/ai/claims-small/chat/completions -d '{"messages":[{"role":"user","content":"Reply: ok"}]}'
+  localhost:8100/ai/small/chat/completions -d '{"messages":[{"role":"user","content":"Reply: ok"}]}'
 lighthouse cases                                                                       # golden case IDs
 lighthouse try --prompt file:prompts/claim_settlement_v1.txt --case CSET-LTD-002 --model mock          # wiring
-lighthouse try --prompt file:prompts/claim_settlement_v1.txt --case CSET-LTD-002 --model claims-small  # real model
+lighthouse try --prompt file:prompts/claim_settlement_v1.txt --case CSET-LTD-002 --model small  # real model
 ```
 
 1. The `curl` returns a `chat.completion` whose `model` is `qwen3.5-4b-32k`.
@@ -220,7 +220,7 @@ lifts (the app says so politely). Then work on Track A/B. More: [developer-workf
 | Unit tests | `python -m pytest -q` |
 | Python checks | `ruff check .` (`--fix` for the simple ones) |
 | UI checks | `npm run lint` in `apps/lighthouse_demo/web` (errors fail CI, warnings do not) |
-| Try a prompt on one case | `lighthouse try --prompt file:<path> --case <id> --model claims-small` |
+| Try a prompt on one case | `lighthouse try --prompt file:<path> --case <id> --model small` |
 | Golden evaluation | `lighthouse eval ...` ([developer-workflow.md](developer-workflow.md)) |
 | Evaluation of a saved configuration | `lighthouse eval --config <id>`; ID on the use case's **Configurations** tab |
 | After every `git pull` (local) | `python3 scripts/setup_local.py` |

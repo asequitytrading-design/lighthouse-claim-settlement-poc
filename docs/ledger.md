@@ -32,7 +32,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-19 | Bug: the client zip is refused by its own scan (made-up e-mail addresses and a path in the UI and tests); test it in CI | Lead | done #87 | `fix/x19-client-zip` | 2026-12-15 | Scan rules stay as strict |
 | X-20 | A use case's prompt, golden set, judges and checks all visible inside its MLflow experiment; one command fills in existing use cases | Lead | done #89 | `feat/x20-experiment-view` | 2026-12-15 | Display only: prompt text, approvals and scoring do not change; no migration; coupling map 1.13.0 |
 | X-21 | Studio prompts v2: for any life or medical insurance use case, not claims only; golden sets with use cases beyond claims | Lead | done #91 | `feat/x21-studio-prompts-v2` | 2026-12-16 | Platform wording is use-case neutral from now on; claims content only as an example |
-| X-22 | Model names without the `claims-` prefix (`small`, `medium`, `judge`, …): code, config, Kong, MLflow AI Gateway, stored data | Lead | claimed | `feat/x22-model-names` | 2026-12-16 | Alembic 0017 (data only); Kong configuration and MLflow endpoints change too |
+| X-22 | Model names without the `claims-` prefix (`small`, `medium`, `judge`, …): code, config, Kong, MLflow AI Gateway, stored data | Lead | in review #PR | `feat/x22-model-names` | 2026-12-16 | Alembic 0017 (data only); Kong configuration and MLflow endpoints change too |
 | X-4 | Models page: *Upgrade readiness* tab (model retirement / upgrade use case from the 11-24 mock), planned preview with sample data | Lead | done #27 | – | 2026-12-01 | UI only, no backend; banner "Planned · coming soon"; sample data |
 | X-5 | Agent Registry: data model (registry tables, Claims Copilot as the default entry), Agents page as the way into agents, chat per agent with its conversations in a sub-panel, Claims Copilot off the left panel, architecture ER update | Lead | done #29 | – | 2026-12-01 | ADR-026 and revision 0009 used; local Postgres at 0009; Databricks not migrated |
 | X-6 | Use cases and Datasets pages fail on local profiles (datasets need a Unity Catalog prompt name): list use cases without datasets, catalogued notice instead of raw text | Lead | done #31 | – | 2026-12-01 | Stopgap; real fix is B6 (own DatasetStore, SDE3) |
@@ -281,6 +281,19 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-16 (Lead: X-22 model names)
+
+- The logical model names are `small`, `medium`, `judge`, `judge-alt`, `alt-qwen-next` and `alt-llama`: the platform serves any
+  use case, so they no longer say `claims-`. Same in Kong (`/ai/small`), the MLflow AI Gateway (`kong-small`), the Databricks
+  variables' descriptions, the docs and the seed pack (renamed by script; nothing else in it changed).
+- Revision 0017 renames them in existing rows, so prices, costs and quality history stay connected. MLflow runs keep the name
+  they were logged with.
+- **After pulling:** `python3 scripts/setup_local.py` (migration, Kong routes), then `python scripts/seed_ui_demo.py` if you use
+  the MLflow AI Gateway, then restart the app. Restart your own scripts with the new names; the old ones still work.
+- Evaluation runs of the three claims use cases that still wait for approval have to be run again: their files mention a model
+  name in a comment, and any change there counts. Published prompts are not affected.
+- Follow-up to X-20: an unchanged judge got a new version in about every second run. Fixed.
 
 ### 2026-12-16 (Lead: X-21 studio prompts v2)
 

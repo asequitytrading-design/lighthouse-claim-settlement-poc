@@ -92,7 +92,7 @@ Open `config/workspace.yaml` and replace every `<...>`:
 | 16 | `lakebase.branch` | any value on a provisioned instance (autoscaling projects: the branch, e.g. `main`) |
 | 17 | `lakebase.database` | `databricks_postgres` |
 | 18 | `experiment` | `/Workspace/Users/<you>/lighthouse-claim-settlement-poc-uc-dev` |
-| 28-30 | `model_routes.claims-small/medium/judge` | **serving endpoint names** from Serving → endpoints |
+| 28-30 | `model_routes.small/medium/judge` | **serving endpoint names** from Serving → endpoints |
 | 31 | `model_routes.embed-default` | any value (only used when the vector feature is on) |
 
 Leave lines 20, 21, 23 (`secrets`, `gateway`) as `not-used` and line 34 (`services`) as `{}`:
@@ -193,7 +193,7 @@ Open the app URL. Checklist (also `GET /api/health`, which reports `features` an
 **Fallbacks** when models are not reachable: run the job with the mock model and the managed judge:
 `databricks bundle run lighthouse_prompt_eval -t dev` (defaults: `app_model=mock`,
 `judge_model=databricks-managed-judge`). With a real model:
-`--params app_model=claims-medium,scorer_mode=llm-judges,judge_model=claims-judge`.
+`--params app_model=medium,scorer_mode=llm-judges,judge_model=judge`.
 
 ## 9. Suggested demo order (10 minutes)
 

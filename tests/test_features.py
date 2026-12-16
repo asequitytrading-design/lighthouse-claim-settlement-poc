@@ -97,22 +97,22 @@ def test_databricks_serving_profile_has_no_gateway_and_no_usage_source():
     profile = load_profile("databricks-serving", env=HOST)
     assert profile.gateway.kind == "databricks_serving"
     assert profile.gateway.base_url == "https://h.cloud.databricks.com/serving-endpoints"
-    assert profile.model("claims-judge").request_model().startswith("databricks-")
+    assert profile.model("judge").request_model().startswith("databricks-")
     assert profile.platform.usage_source == "none"
     assert profile.environment == "databricks"                  # still reads config/workspace.yaml
     assert request_tag_headers(profile.gateway.kind, {"lh_use_case": "x"}) == {}   # tags are Unity Gateway only
-    assert profile.base_url_for(profile.model("claims-medium")) == profile.gateway.base_url
+    assert profile.base_url_for(profile.model("medium")) == profile.gateway.base_url
 
 
 def test_serving_endpoint_names_can_be_set_by_environment(tmp_path):
     absent = tmp_path / "absent.yaml"  # config/workspace.yaml model_routes would win over the variable
     profile = load_profile("databricks-serving", env={**HOST, "SERVING_JUDGE_ENDPOINT": "my-judge"}, workspace_file=absent)
-    assert profile.model("claims-judge").request_model() == "my-judge"
+    assert profile.model("judge").request_model() == "my-judge"
 
 
 def test_catalog_route_uses_the_profile_endpoint_when_serving_directly(tmp_path):
     absent = tmp_path / "absent.yaml"
-    entry = SimpleNamespace(key="claims-judge", model_service="system.ai.gpt-oss-120b", task="chat")
+    entry = SimpleNamespace(key="judge", model_service="system.ai.gpt-oss-120b", task="chat")
     serving = load_profile("databricks-serving", env={**HOST, "SERVING_JUDGE_ENDPOINT": "my-judge"}, workspace_file=absent)
     assert catalog_route(entry, profile=serving).upstream_model == "my-judge"
     gateway = load_profile("databricks", env={**HOST, "UNITY_GATEWAY_JUDGE_MODEL": "x"})

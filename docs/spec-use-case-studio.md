@@ -39,7 +39,7 @@ The Lead wants three things:
 | US-D9 | What an evaluation runs | **A saved evaluation configuration per use case:** one dataset version, chosen scorer versions, prompts and models. The built-in gates are always added. A run uses only that selection and records every version it used. Today's `config/evals/*.yaml` stays as an import and seed format. | Running every scorer and dataset in the workspace (Lead: not wanted). |
 | US-D10 | The studio | **The studio is an agent built on the platform:** its own prompts in the prompt registry (reviewed and published like any prompt), its own golden set and evaluation configuration, model calls through the gateway with usage tags. Every draft is checked against the format schema before it can be saved; on a failed check the errors go back to the model for a fix, and the simple starter examples are the fallback. | A hard-coded wizard could not be evaluated and improved like the use cases it serves. |
 | US-D11 | How the studio starts | **With one simple rubric criterion and one simple LLM judge**, each explained, so the developer knows what is being set up. Then the developer guides the studio: the studio proposes, and the developer can change or reject every part. | Starting from a blank chat leaves the developer guessing what a scorer is. |
-| US-D12 | Studio model | **Locally `claims-medium` (Qwen 3.5 9B through Kong)** during development (Lead). When every component is built, a **limited finalisation run** uses Databricks models from the Lead's personal Free Edition account for better drafts (US10). Each such run needs the Lead's OK and is kept small. | Hosted models during development would spend the Free Edition allowance and break the "develop locally" rule. |
+| US-D12 | Studio model | **Locally `medium` (Qwen 3.5 9B through Kong)** during development (Lead). When every component is built, a **limited finalisation run** uses Databricks models from the Lead's personal Free Edition account for better drafts (US10). Each such run needs the Lead's OK and is kept small. | Hosted models during development would spend the Free Edition allowance and break the "develop locally" rule. |
 | US-D13 | Agent Registry | The studio is registered as two agents that use this platform's capabilities (US11), after another developer's Agent Registry work (#73). | Building it now would overlap that work. |
 
 ## Concepts
@@ -296,7 +296,7 @@ outside the set all gave a usable draft that checks the right thing. What the fi
 
 ### US10 findings (2026-12-15, Databricks models, Lead's OK)
 
-**Decision (Lead): the studio stays with the local `claims-medium` for drafting.** The Databricks model tried showed no
+**Decision (Lead): the studio stays with the local `medium` for drafting.** The Databricks model tried showed no
 gain, and it did not answer every request. This says little about its draft quality: every answer that came through
 passed all hard gates.
 
@@ -305,8 +305,8 @@ and SQL warehouses were not started. Scorer set: 12 requests, `studio_scorer_dra
 
 | Drafting model | Answer cap | Judge | Passed all hard gates | Combined | Verdict |
 |---|---|---|---|---|---|
-| Local `claims-medium` (Qwen 3.5 9B, thinking off) | 2,000 | local `claims-judge` | 12 of 12 | 94.4 % | ready for human review |
-| `databricks-qwen35-122b-a10b` | 2,000 | local `claims-judge` (2 timeouts) | 3 of 12 | 23.9 % | blocked |
+| Local `medium` (Qwen 3.5 9B, thinking off) | 2,000 | local `judge` | 12 of 12 | 94.4 % | ready for human review |
+| `databricks-qwen35-122b-a10b` | 2,000 | local `judge` (2 timeouts) | 3 of 12 | 23.9 % | blocked |
 | `databricks-qwen35-122b-a10b` | 8,000 | `databricks-meta-llama-3-3-70b-instruct` | 7 of 12 | 57.2 % | blocked |
 
 - Combined scores come from different judges; only the hard gates compare directly.
@@ -343,7 +343,7 @@ Edition call) need the Lead's OK.
 | US4 | Scorer format v1 (JSON Schema, compiler to MLflow scorers), built-in gate library, register approved judge versions in the experiment without credentials, scorer review (approve, reject, self-approval, AI-drafted label), **a judge check before approval** (the judge is run on a few known passing and failing examples and must tell them apart), Scorers tab on the use case, permissions | US2, US3 | Lead | |
 | US5 | Evaluation configurations: saved selection, `lighthouse eval --config`, UI to create one and run it, runs pin every version | US4 | Lead | Revision 0015 (0014 went to US4) |
 | US6 | Datasets: upload a sample (JSONL, CSV), review and pick records, save v1, later changes make v2 and onward (reuse 0007/0008) | US2 | Lead | |
-| US7 | Studio agent core: `agents/use_case_studio/`, its prompts registered and reviewed, tracked model calls, schema check and repair loop, starter rubric and judge with explanations, scorer drafting guided by the developer, its own golden set and evaluation configuration | US4 | Lead | `claims-medium` locally |
+| US7 | Studio agent core: `agents/use_case_studio/`, its prompts registered and reviewed, tracked model calls, schema check and repair loop, starter rubric and judge with explanations, scorer drafting guided by the developer, its own golden set and evaluation configuration | US4 | Lead | `medium` locally |
 | US8 | Studio golden-data drafting: proposes golden records and edge cases from the uploaded sample (decision requests, prompt injection, out of scope, identifiers, unclear input); the developer reviews and picks them | US6, US7 | Lead | |
 | US9 | Studio UI: chat beside a live preview of the draft; accept, edit or reject each part; demo scripts updated | US7, US8 | Lead | `npm run build`, browser check |
 | US10 | Finalisation run: studio drafts with Databricks models from the Lead's personal Free Edition account, compared with the local drafts; kept small | US1-US9 | Lead | **Lead's OK for each run**; nothing else started there |
@@ -366,7 +366,7 @@ was run on a workspace. `tests/test_mlflow_scorer_capabilities.py` pins the loca
 | Third-party scorers (RAGAS, DeepEval, …) | Registrable | Not registrable (pass them to `evaluate` directly) | Not used in this cycle |
 
 End to end on the local server: a judge was registered without credentials (v1), loaded back,
-rebuilt with the Kong binding (`claims-judge`) in memory, and run with `mlflow.genai.evaluate` on two
+rebuilt with the Kong binding (`judge`) in memory, and run with `mlflow.genai.evaluate` on two
 rows. The run completed and was logged.
 
 The judge then passed both rows, including a reply that promises a payment amount. A judge can be

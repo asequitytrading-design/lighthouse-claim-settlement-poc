@@ -34,7 +34,8 @@ USING (
          {tag('lh_event_id')} AS event_id, {tag('lh_use_case')} AS use_case_id,
          {tag('lh_purpose')} AS purpose, {tag('lh_environment')} AS environment,
          {tag('lh_activity')} AS activity, {tag('lh_prompt_version')} AS prompt_version,
-         {tag('lh_run_id')} AS run_id, {tag('lh_model_key')} AS model_key,
+         {tag('lh_run_id')} AS run_id,
+         regexp_replace({tag('lh_model_key')}, '^claims-', '') AS model_key,   -- calls made before X-22
          coalesce(service_name, destination_name) AS model_service, destination_model, api_type,
          requester, CAST(status_code AS INT) AS status_code, CAST(latency_ms AS BIGINT) AS latency_ms,
          CAST(time_to_first_byte_ms AS BIGINT) AS time_to_first_byte_ms,

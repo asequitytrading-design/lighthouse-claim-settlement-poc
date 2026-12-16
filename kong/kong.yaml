@@ -60,8 +60,8 @@ services:
                 end
               end
     routes:
-      - name: claims-small
-        paths: [/ai/claims-small]
+      - name: small
+        paths: [/ai/small]
         strip_path: true
         tags: [lighthouse, app-model]
         plugins:
@@ -76,8 +76,8 @@ services:
               logging:
                 log_statistics: true
                 log_payloads: false
-      - name: claims-medium
-        paths: [/ai/claims-medium]
+      - name: medium
+        paths: [/ai/medium]
         strip_path: true
         tags: [lighthouse, app-model]
         plugins:
@@ -92,8 +92,8 @@ services:
               logging:
                 log_statistics: true
                 log_payloads: false
-      - name: claims-judge
-        paths: [/ai/claims-judge]
+      - name: judge
+        paths: [/ai/judge]
         strip_path: true
         tags: [lighthouse, judge-model]
         plugins:
