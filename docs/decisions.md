@@ -1012,3 +1012,30 @@ share one experiment, `<base>-<use case>`, and one row on the Use cases page. Th
   calls keep the name they were recorded with.
 - A use case created in the app still has one prompt of its own. Several there need the inputs and output fields per prompt
   in the table, which is a separate item.
+
+## ADR-034: Prompt versions and whole prompts can be deleted; their history stays (2026-12-16)
+
+**Context.** People asked to edit and delete prompts in the Prompt Registry, and old prompts should not pile up. Versions
+are immutable and approvals are bound to the exact text that was evaluated (ADR-009), so changing a version in place would
+break that evidence.
+
+**Decision.** *Edit prompt* opens a version's text and saving registers the next version, pending review (the former *New
+version*). *Delete* lets the person tick one, several or all versions:
+- **Some versions** (`prompt.version.delete`): refused, nothing changed, while one of them is published (has an alias), is
+  pinned by a saved configuration that is not archived, or has an evaluation queued or running.
+- **All versions = the whole prompt** (`prompt.delete`), also its only or published version: refused while the app itself
+  needs it (the profile's prompt, the use case studio's two prompts), an agent runs it, a saved configuration uses it, or an
+  evaluation of it is queued or running. Its aliases go first, then every version, then the prompt.
+
+Each refusal names every reason and what to do first. Both permissions belong to org admins (any prompt of their
+organization) and developers (their own prompts and those shared with them); the list and the prompt page show *Edit* and
+*Delete* only to people the same rules allow on that prompt. Pages show who created each prompt: its owner in the
+organization, else the name recorded on its first version.
+
+**Consequences.**
+- Evaluation runs, case results, release decisions, usage and cost rows are kept, so audits and cost reports still add up.
+  A deleted version is recorded on its prompt (tag `lighthouse_deleted_v<n>`: who, when); a page that links to a deleted
+  version or prompt says so.
+- The prompt's ownership row stays with the history (so a deleted prompt's runs stay with its organization). A prompt created
+  again under the same name belongs to its new creator (`AccessStore.reown_resource`).
+- Version numbers are not reused; a seed export reproduces a deleted version as a gap.

@@ -38,6 +38,9 @@ class Store:
                          for v in (1, 2)}
         self.alias: dict[str, int] = {}
         self.extra: dict[str, dict] = {}              # other prompts: name -> {version: obj}
+        self.prompt_tags: dict[str, str] = {}
+        self.deleted_aliases: list = []
+        self.agents: dict[str, str] = {}                 # agent id -> the prompt it runs (empty: built-in default)
         self.texts, self.run_tags = {}, {}
         self.runs = {"ready": self._run("ready", "2", READY, 1.0),
                      "blocked": self._run("blocked", "2", BLOCKED, 0.5)}
@@ -83,6 +86,23 @@ class Registry:
 
     def latest(self, name):
         return self.versions(name)[0]
+
+    def delete_version(self, name, version):
+        del self._of(name)[int(version)]
+
+    def delete_alias(self, name, alias):
+        self.s.deleted_aliases.append((name, alias))
+        self.s.alias.pop(alias, None) if name == NAME else None
+
+    def delete_prompt(self, name):
+        assert not self._of(name), "versions must be deleted first"
+        self.s.extra.pop(name, None)
+
+    def prompt_tags(self, name):
+        return dict(self.s.prompt_tags)
+
+    def set_prompt_tag(self, name, key, value):
+        self.s.prompt_tags[key] = value
 
 
 class Client:
@@ -158,6 +178,12 @@ def _client(store=None):
 
     def query(sql):
         seen.append(sql)
+        if ".agent_version" in sql:                # the agent registry: store.agents (prompt name by agent)
+            return [{"agent_id": a, "version": 1, "prompt_name": p} for a, p in store.agents.items()]
+        if ".agent_tool" in sql:
+            return []
+        if ".agent" in sql:
+            return [{"agent_id": a, "display_name": a.title(), "current_version": 1, "status": "live"} for a in store.agents]
         if "v_model_call_cost" in sql:
             return [dict(r) for r in CALLS]
         if "eval_case_result" in sql:
@@ -824,3 +850,91 @@ def test_gateway_view_never_shows_secrets():
     gw = client.get("/api/platform/gateway").json()
     assert gw["kind"] and gw["profile"] == "databricks" and "token" not in json.dumps(gw).lower()
     assert safe_url("https://user:secret@kong.example.com:8443/ai?apikey=abc#x") == "https://kong.example.com:8443/ai"
+
+
+def test_delete_versions_keeps_their_history_and_refuses_what_is_relied_on():
+    from lighthouse_poc.api.jobs import QUEUED, EvalJob
+    client, store, _, _ = _client()
+    store.versions[3] = SimpleNamespace(version=3, template="System prompt v3. Return JSON only.", tags={}, aliases=[],
+                                        commit_message="change 3", creation_timestamp=1_700_000_000_003)
+    store.alias["champion"] = 1
+    delete = lambda *versions: client.post(f"/api/prompts/{NAME}/versions/delete", json={"versions": list(versions)})
+
+    published = delete("1")
+    assert published.status_code == 409 and "published as @champion" in published.json()["detail"]
+    assert "publish another version first" in published.json()["detail"]
+    client.services.eval_jobs.jobs["j1"] = EvalJob("j1", NAME, "3", None, True, None, None, status=QUEUED)
+    busy = delete("3")
+    assert busy.status_code == 409 and "queued or running" in busy.json()["detail"] and 3 in store.versions
+    client.services.eval_jobs.jobs.clear()
+    assert delete("9").status_code == 404
+    every = delete("1", "2", "3")
+    assert every.status_code == 409 and "delete the whole prompt instead" in every.json()["detail"]
+
+    assert delete("2", "3").json() == {"name": NAME, "versions": ["2", "3"], "deleted": True}   # v2 has an eval run
+    body = client.get(f"/api/prompts/{NAME}/versions").json()
+    assert [v["version"] for v in body["versions"]] == ["1"]
+    assert {d["version"] for d in body["deleted_versions"]} == {"2", "3"}
+    assert any(r["prompt_version"] == "2" for r in body["eval_runs"])                  # history kept
+    assert body["can_edit"] and body["can_delete"] and body["can_delete_prompt"]       # access control off
+    own = client.delete(f"/api/prompts/{NAME}")                                         # the app's own prompt
+    assert own.status_code == 409 and "the app's own prompt" in own.json()["detail"] and 1 in store.versions
+
+
+def test_delete_a_whole_prompt_also_its_only_and_published_version():
+    from lighthouse_poc.api.jobs import RUNNING, EvalJob
+    client, store, _, _ = _client()
+    other = "workspace.dev_alex_lighthouse.intake_notes"
+    store.extra[other] = {1: SimpleNamespace(version=1, template="Hi {{x}}", tags={"lighthouse_registered_by": "Dev One"},
+                                             aliases=["champion"], commit_message="first", creation_timestamp=1)}
+    assert client.get(f"/api/prompts/{other}/versions").json()["created_by"] == "Dev One"
+    client.services.eval_jobs.jobs["j1"] = EvalJob("j1", other, "1", None, True, None, None, status=RUNNING)
+    busy = client.delete(f"/api/prompts/{other}")
+    assert busy.status_code == 409 and "queued or running" in busy.json()["detail"] and other in store.extra
+    client.services.eval_jobs.jobs.clear()
+
+    assert client.delete(f"/api/prompts/{other}").json()["versions"] == ["1"]
+    assert other not in store.extra and (other, "champion") in store.deleted_aliases
+    assert client.get(f"/api/prompts/{other}/versions").json()["versions"] == []
+    assert client.delete(f"/api/prompts/{other}").status_code == 404
+
+
+def test_a_version_pinned_by_a_saved_configuration_is_kept():
+    from lighthouse_poc.platform.eval_configs import EvalConfigs
+    rows = [{"config_id": "c1", "name": "Weekly", "use_case_id": "intake", "prompts": '["2", "latest"]'},
+            {"config_id": "c2", "name": "Champion only", "use_case_id": "intake", "prompts": '["@champion"]'}]
+    seen = []
+    queries = SimpleNamespace(eval_configs_of_prompt=lambda name: seen.append(name) or "sql")
+    configs = EvalConfigs(lambda sql: rows, lambda sql: None, lambda: queries, None, None, None, {}, "judge", LOG)
+    assert configs.pinning(NAME, "2") == ["Weekly (intake)"]
+    assert configs.pinning(NAME, "3") == [] and seen == [NAME, NAME]
+
+
+def test_a_prompt_an_agent_runs_or_a_configuration_uses_is_kept():
+    from lighthouse_poc.platform.agent_registry import DEFAULT_AGENT
+    from lighthouse_poc.api.registry import PromptRegistryService
+    from lighthouse_poc.exceptions import PromptVersionDeleteRefused
+    store = Store()
+    service = PromptRegistryService(load_profile("local", env={}), LOG, registry=Registry(store), client=Client(store),
+                                    background=False, ttl=0)
+    with pytest.raises(PromptVersionDeleteRefused) as refused:
+        service.delete_prompt(NAME, agents_using=lambda name: [DEFAULT_AGENT.display_name],
+                              configs_using=lambda name: ["Weekly (intake)"])
+    assert "attached to the agent Claims Copilot" in str(refused.value) and "Weekly (intake)" in str(refused.value)
+    assert len(refused.value.reasons) == 2 and set(store.versions) == {1, 2}
+
+
+def test_a_prompt_an_agent_runs_is_deleted_only_after_the_agent_runs_another():
+    client, store, _, _ = _client()
+    other = "workspace.dev_alex_lighthouse.intake_notes"
+    store.extra[other] = {1: SimpleNamespace(version=1, template="Hi {{x}}", tags={}, aliases=[], commit_message="first",
+                                             creation_timestamp=1)}
+    store.agents = {"notes_helper": "intake_notes"}
+    assert client.get(f"/api/prompts/{other}/versions").json()["used_by_agents"] == ["Notes_Helper"]
+    refused = client.delete(f"/api/prompts/{other}")
+    assert refused.status_code == 409 and "it is attached to the agent Notes_Helper" in refused.json()["detail"]
+    assert "detach it from that agent first" in refused.json()["detail"] and other in store.extra
+    assert "only then can the prompt be deleted" in refused.json()["detail"]
+    store.agents = {"notes_helper": "claim_intake_triage"}                       # the agent was given another prompt
+    assert client.get(f"/api/prompts/{other}/versions").json()["used_by_agents"] == []
+    assert client.delete(f"/api/prompts/{other}").status_code == 200 and other not in store.extra

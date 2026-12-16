@@ -175,6 +175,13 @@ class AccessQueries:
     def insert_org_resource(self, row: Mapping[str, Any]) -> str:
         return self._insert("org_resource", row)
 
+    def reown_org_resource(self, resource_type: str, resource_name: str, org_id: str, owner_principal_id: str | None,
+                           at: datetime) -> str:
+        """A deleted prompt's name used again: the new one belongs to its creator (the history keeps the row)."""
+        return (f"UPDATE {self.mkt}.org_resource SET org_id = {self._lit(org_id)}, "
+                f"owner_principal_id = {self._lit(owner_principal_id)}, created_at = {self._lit(at)} "
+                f"WHERE resource_type = {self._lit(resource_type)} AND resource_name = {self._lit(resource_name)}")
+
     def move_org_resource(self, resource_type: str, resource_name: str, org_id: str) -> str:
         """Another organization: the former owner does not keep the resource."""
         return (f"UPDATE {self.mkt}.org_resource SET org_id = {self._lit(org_id)}, owner_principal_id = NULL "

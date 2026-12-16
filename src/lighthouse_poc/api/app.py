@@ -58,7 +58,8 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from ..exceptions import ConfigurationError, DatasetStoreUnavailable, PromptRegistryError
+from ..exceptions import (ConfigurationError, DatasetStoreUnavailable, PromptRegistryError, PromptVersionDeleteRefused,
+                          PromptVersionNotFound)
 from .org_scope import claim, locate, scope_of, short, usage_org
 from .errors import CATALOG, chat_error_event, feature_disabled_error, install_error_handlers, new_reference
 from .services import AppServices
@@ -126,6 +127,10 @@ class NewPromptRequest(BaseModel):
     use_case: str = Field(min_length=1, max_length=100)
     template: str = Field(min_length=1, max_length=50000)
     change_note: str = Field(min_length=1, max_length=1000)
+
+
+class DeleteVersionsRequest(BaseModel):
+    versions: list[str] = Field(min_length=1, max_length=500)
 
 
 class RegisterRequest(BaseModel):
@@ -432,11 +437,64 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
+    def _prompt_buttons(request: Request, names: list[str]) -> dict[str, tuple[bool, bool]]:
+        """(edit, delete) per prompt for the signed-in person: the same rules as the routes, with the prompt
+        ownership map and the person's bindings read once. Without sign-in every button shows, as before."""
+        from ..access.model import DEFAULT_ORG_ID, Resource
+        from .org_scope import short_map
+        from .permissions import ROUTES
+        ctx = getattr(request.state, "access", None)
+        runtime = getattr(services, "access_runtime", None)
+        if ctx is None or runtime is None or runtime.store is None:
+            return {n: (True, True, True) for n in names}
+        owners, orgs = short_map(runtime.store, "prompt"), {}
+        edit_perm = ROUTES[("POST", "/api/prompts/{name}/versions")].permission
+        delete_perm = ROUTES[("POST", "/api/prompts/{name}/versions/delete")].permission
+        drop_perm = ROUTES[("DELETE", "/api/prompts/{name}")].permission
+        checks = []
+        for name in names:
+            org_id, owner = owners.get(short(name), (DEFAULT_ORG_ID, None))
+            if org_id not in orgs:
+                orgs[org_id] = runtime.store.get_org(org_id)
+            resource = Resource("prompt", name, org_id=org_id, owner_id=owner,
+                                org_active=orgs[org_id].active if orgs[org_id] else True)
+            checks += [(edit_perm, resource), (delete_perm, resource), (drop_perm, resource)]
+        allowed = runtime.authorizer.allows_many(ctx.principal, checks)
+        return {name: tuple(allowed[3 * i:3 * i + 3]) for i, name in enumerate(names)}
+
+    def _creators(request: Request, names: list[str]) -> dict[str, str | None]:
+        """Who created each prompt: its owner in the organization (the person who created it in the app), else
+        the name recorded on its first version, else None (made by a script or before sign-in existed)."""
+        from .org_scope import short_map
+        runtime = getattr(services, "access_runtime", None)
+        owners = short_map(runtime.store, "prompt") if runtime is not None and runtime.store is not None else {}
+        people: dict[str, str | None] = {}
+        found = {}
+        for name in names:
+            owner = owners.get(short(name), (None, None))[1]
+            if owner and owner not in people:
+                try:
+                    p = runtime.store.get_principal(owner)
+                    people[owner] = (p.display_name or p.email) if p else None
+                except Exception:                    # a name is a help; the list still shows
+                    people[owner] = None
+            try:
+                found[name] = (people.get(owner) if owner else None) or services.registry_service.created_by(name)
+            except Exception:
+                found[name] = None
+        return found
+
     @app.get("/api/prompts")
     def prompts(request: Request):
         listed = _registry_call(services.registry_service.list_prompts)
         scope = scope_of(request)
-        return {"prompts": scope.keep("prompt", listed) if scope else listed}
+        listed = scope.keep("prompt", listed) if scope else listed
+        names = [p["name"] for p in listed if not p.get("error")]
+        buttons, creators = _prompt_buttons(request, names), _creators(request, names)
+        return {"prompts": [p if p.get("error") else
+                            {**p, "can_edit": buttons[p["name"]][0], "can_delete": buttons[p["name"]][1],
+                             "can_delete_prompt": buttons[p["name"]][2], "created_by": creators[p["name"]]}
+                            for p in listed]}
 
     # Agents, Models and AI Gateway pages (spec-workspace-v2 A5): configuration only, no outside calls
     @app.get("/api/agents")
@@ -550,10 +608,85 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
                                                   {AUTHOR_TAG: author} if author else {}, org_id, owner)
                 entry["can_decide"] = runtime.authorizer.allows(ctx.principal, permission, resource)
 
+    def _may(request: Request, method: str, path: str, name: str) -> bool:
+        """Would the signed-in person be allowed this route on this prompt (its org and owner)? For showing a
+        button only; the route itself is the enforcement point. Without sign-in every button shows, as before."""
+        from .auth import resource_for
+        from .permissions import ROUTES
+        ctx = getattr(request.state, "access", None)
+        runtime = getattr(services, "access_runtime", None)
+        if ctx is None or runtime is None or runtime.store is None:
+            return True
+        rule = ROUTES[(method, path)]
+        return runtime.authorizer.allows(ctx.principal, rule.permission, resource_for(runtime, ctx, rule, {"name": name}))
+
     @app.get("/api/prompts/{name}/versions")
-    def prompt_versions(name: str):
+    def prompt_versions(name: str, request: Request):
         return {"name": name, "versions": _registry_call(lambda: services.registry_service.versions(name)),
-                "eval_runs": _registry_call(lambda: services.evaluations.runs_for_version(name, None))}
+                "eval_runs": _registry_call(lambda: services.evaluations.runs_for_version(name, None)),
+                "deleted_versions": _registry_call(lambda: services.registry_service.deleted_versions(name)),
+                "created_by": _creators(request, [name])[name],
+                "used_by_agents": _agents_using(name),
+                "can_edit": _may(request, "POST", "/api/prompts/{name}/versions", name),
+                "can_delete": _may(request, "POST", "/api/prompts/{name}/versions/delete", name),
+                "can_delete_prompt": _may(request, "DELETE", "/api/prompts/{name}", name)}
+
+    def _jobs_running(prompt: str, number: str | None = None) -> bool:
+        from .jobs import QUEUED, RUNNING
+        return any(j.prompt_name == prompt and (number is None or str(j.version) == number) and j.status in (QUEUED, RUNNING)
+                   for j in list(services.eval_jobs.jobs.values()))
+
+    def _refused(fn):
+        try:
+            return _registry_call(fn)
+        except PromptVersionNotFound as exc:
+            raise HTTPException(404, "That prompt or version was not found; it may have been deleted already. "
+                                     "Please reload the page.") from exc
+        except PromptVersionDeleteRefused as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    def _agents_using(prompt: str) -> list[str]:
+        """Agents whose current version runs this prompt, read uncached: an agent must be given another prompt
+        (or deleted) before the prompt can be deleted. Unreadable registry: one line saying so, never empty."""
+        from ..platform.agent_registry import DEFAULT_AGENT, AgentRegistry
+        try:
+            queries = services.queries
+        except ConfigurationError:                  # no platform tables: only the built-in default agent exists
+            entries, info = [DEFAULT_AGENT], {"source": "built-in"}
+        else:
+            entries, info = AgentRegistry(services.platform_sql()[0], queries, services.logger).entries()
+        if info.get("source") != "registry" and str(info.get("detail", "")).startswith("The agent registry could not be read"):
+            return ["the agent registry could not be read to check"]
+        return [e.display_name for e in entries if short(e.version.prompt_name) == short(prompt)]
+
+    @app.post("/api/prompts/{name}/versions/delete")
+    def prompt_versions_delete(name: str, body: DeleteVersionsRequest, request: Request):
+        """Delete the chosen versions (not every one: that is deleting the prompt). History stays."""
+        who, configs = _user(request), services.eval_configs
+        return _refused(lambda: services.registry_service.delete_versions(
+            name, body.versions, user=who() if who else None,
+            pinned_by=configs.pinning if configs is not None else (lambda prompt, number: []), running=_jobs_running))
+
+    @app.delete("/api/prompts/{name}")
+    def prompt_delete(name: str, request: Request):
+        """Delete the whole prompt, also its only or published version, unless the app, an agent, a saved
+        configuration or a running evaluation needs it. History stays; the name can be used again."""
+        from .services import STUDIO_DATASET_PROMPT, STUDIO_SCORER_PROMPT
+        who, configs = _user(request), services.eval_configs
+
+        def protected(prompt: str) -> str | None:
+            if short(prompt) == short(services.profile.prompt_name or ""):
+                return "it is the app's own prompt (the default agent and the command line load it)"
+            if short(prompt) in (STUDIO_SCORER_PROMPT, STUDIO_DATASET_PROMPT):
+                return "the use case studio needs it"
+            return None
+
+        result = _refused(lambda: services.registry_service.delete_prompt(
+            name, user=who() if who else None, protected=protected, agents_using=_agents_using,
+            configs_using=configs.using if configs is not None else (lambda prompt: []),
+            running=lambda prompt: _jobs_running(prompt)))
+        services.prompt_published()                     # the copilot reloads prompts on its next turn
+        return result
 
     @app.get("/api/prompts/{name}/versions/{version}")
     def prompt_version(name: str, version: str):
@@ -731,7 +864,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         created = _registry_call(lambda: services.registry_service.create_prompt(
             body.use_case, body.template, body.change_note, user=who() if who else None,
             author_principal=_author(request)))
-        claim(request, "prompt", (created or {}).get("name") if isinstance(created, dict) else None)
+        claim(request, "prompt", (created or {}).get("name") if isinstance(created, dict) else None, new=True)
         return created
 
     @app.post("/api/playground/run")

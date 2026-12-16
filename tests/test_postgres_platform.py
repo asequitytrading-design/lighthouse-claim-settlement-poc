@@ -458,8 +458,12 @@ def test_eval_configs_on_postgres(pg):
     execute(f"INSERT INTO {obs}.eval_run (run_id, config_id, prompt_version, verdict) VALUES ('cfg-run', '{config.config_id}', '2', 'BLOCKED')")
     assert [r["run_id"] for r in read(q.runs_of_configs([config.config_id]))] == ["cfg-run"]
     execute(f"DELETE FROM {obs}.eval_run WHERE run_id = 'cfg-run'")
+    pinned = read(q.eval_configs_of_prompt("lh.p"))                     # keeps version 2 from being deleted
+    assert [(r["name"], r["use_case_id"], r["prompts"]) for r in pinned] == [("Lead's first", "intake", '["2", "@champion"]')]
+    assert read(q.eval_configs_of_prompt("lh.other")) == []
     execute(q.archive_eval_config(config.config_id, "p1", now))
     assert read(q.eval_configs("agenticplatform", "intake")) == []
+    assert read(q.eval_configs_of_prompt("lh.p")) == []                  # archived: no longer pins anything
 
 
 def test_access_store_round_trip(pg):
@@ -496,6 +500,9 @@ def test_access_store_round_trip(pg):
 
     store.assign_resource("prompt", "cat.sch.gb_prompt", org.org_id, alice.principal_id)
     assert store.resource_org("prompt", "cat.sch.gb_prompt") == ("group-benefits", alice.principal_id)
+    store.reown_resource("prompt", "cat.sch.gb_prompt", DEFAULT_ORG_ID, "bob-principal")   # created again (ADR-034)
+    assert store.resource_org("prompt", "cat.sch.gb_prompt") == (DEFAULT_ORG_ID, "bob-principal")
+    store.reown_resource("prompt", "cat.sch.gb_prompt", org.org_id, alice.principal_id)
     assert store.resource_org("prompt", "never.assigned.prompt") == (DEFAULT_ORG_ID, None)
 
     expires = store.clock() + timedelta(hours=8)

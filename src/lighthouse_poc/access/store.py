@@ -274,6 +274,13 @@ class AccessStore:
                                                   "org_id": org_id, "owner_principal_id": owner_principal_id,
                                                   "created_at": self.clock()}))
 
+    def reown_resource(self, resource_type: str, resource_name: str, org_id: str, owner_principal_id: str | None) -> None:
+        """Assign a resource to a new owner, whoever had it before (a prompt created again under a deleted name)."""
+        if self._one(self.q.org_resource(resource_type, resource_name)):
+            self._execute(self.q.reown_org_resource(resource_type, resource_name, org_id, owner_principal_id, self.clock()))
+        else:
+            self.assign_resource(resource_type, resource_name, org_id, owner_principal_id)
+
     def move_resource(self, resource_type: str, resource_name: str, org_id: str) -> None:
         """Assign a resource, or move it to another organization (US2: experiments)."""
         if self._one(self.q.org_resource(resource_type, resource_name)):

@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { useAccess } from "./Access";
-import { ArrowLeft, CheckCircle2, ExternalLink, FilePlus2, FlaskConical, GitCompare, Loader2, Plus, Rocket, ShieldCheck, Wand2, XCircle } from "lucide-react";
-import { api, errorText, fmt, PromptSummary, PromptUseCase, PromptVersion } from "../api";
+import { ArrowLeft, CheckCircle2, ExternalLink, FilePlus2, FlaskConical, GitCompare, Loader2, Pencil, Plus, Rocket, ShieldCheck, Trash2, Wand2, XCircle } from "lucide-react";
+import { api, errorText, fmt, PromptSummary, PromptUseCase, PromptVersion, PromptVersions } from "../api";
 import Page, { Card } from "./Page";
 import { ErrorNotice, Badge, btn, CodeBlock, Empty, InfoButton, JsonView, KeyValues, Modal, Stat, statusTone, Tabs, usePagination, Verdict } from "./ui";
 import { JobCard, useJobs } from "./EvalJobs";
@@ -29,13 +29,39 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
   const shown = (prompts ?? []).filter((p) => !filter || p.name.toLowerCase().includes(filter.toLowerCase()));
   const page = usePagination(shown, [filter]);
   const approved = (prompts ?? []).flatMap((p) => p.approved_versions.map((v) => ({ p, v })));
-  const { can } = useAccess();
+  const { can, canOwn } = useAccess();
+  const { openDialog } = useJobs();
+  // a row's Edit or Delete: the prompt's versions are loaded first
+  const [acting, setActing] = useState<{ kind: "edit" | "delete"; name: string; data: PromptVersions } | null>(null);
+  const [loadingRow, setLoadingRow] = useState<string | null>(null);
+  const reload = () => api.prompts().then((ps) => setPrompts(ps.map((p) => ({ ...p, approved_versions: p.approved_versions ?? [], pending_versions: p.pending_versions ?? [] })))).catch((e) => setError(e));
+  async function act(kind: "edit" | "delete", name: string) {
+    setLoadingRow(`${kind}:${name}`); setError(null);
+    try { setActing({ kind, name, data: await api.promptVersions(name) }); }
+    catch (e) { setError(e); }
+    finally { setLoadingRow(null); }
+  }
+  const mayDeleteRow = (p: PromptSummary) => (p.can_delete && canOwn("prompt.version.delete")) || (p.can_delete_prompt && canOwn("prompt.delete"));
+  const showActions = (prompts ?? []).some((p) => (p.can_edit && canOwn("prompt.edit")) || mayDeleteRow(p));
 
   return (
     <Page title="Prompt Registry" subtitle="Every prompt and its versions"
           info={<><span className="block">A version goes live only after an evaluation and a person's approval.</span><span className="block">Agents and the Playground use the <b>published</b> version, which MLflow calls <code>@champion</code>.</span></>}
           actions={can("prompt.create") ? <button onClick={() => setCreating(true)} className={btn.primary}><Plus size={14} /> Create prompt</button> : undefined}>
       {creating && <NewPromptDialog onClose={() => setCreating(false)} onCreated={(n, v) => { setCreating(false); onOpen(n, v); }} />}
+      {acting?.kind === "edit" && acting.data.versions.length > 0 && (
+        <NewVersionDialog name={acting.name} versions={acting.data.versions} base={acting.data.versions[0].version} onClose={() => setActing(null)}
+                          onRegistered={(v, next) => {
+                            const name = acting.name; setActing(null);
+                            if (next === "evaluate") openDialog({ promptName: name, version: v, versions: [v, ...acting.data.versions.map((x) => x.version)],
+                                                                  note: `Version ${v} registered. Run its evaluation to create evidence for review.` });
+                            if (next === "test") window.location.hash = `#playground/${encodeURIComponent(name)}/${v}`;
+                            else onOpen(name, v);
+                          }} />)}
+      {acting?.kind === "delete" && (
+        <DeleteVersionsDialog name={acting.name} versions={acting.data.versions} evalRuns={acting.data.eval_runs}
+                              canDeletePrompt={!!acting.data.can_delete_prompt && canOwn("prompt.delete")} usedByAgents={acting.data.used_by_agents}
+                              onClose={() => setActing(null)} onDeleted={() => { setActing(null); reload(); }} />)}
       <ErrorNotice error={error} className="mb-4" />
       <div className="grid md:grid-cols-3 gap-4 mb-4">
         {[["Prompts", prompts?.length], ["Approved versions", approved.length],
@@ -50,19 +76,32 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
                  className="rounded-lg border border-line bg-bg px-3 py-1.5 text-sm outline-none focus:border-accent/60 w-64" />
         </div>
         <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Name", "Latest version", "Published", "Awaiting review", "Last updated"].map((h) => <th key={h} className="text-left font-medium px-4 py-2">{h}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Name", "Latest version", "Published", "Awaiting review", "Created by", "Last updated", ...(showActions ? [""] : [])].map((h) => <th key={h || "actions"} className="text-left font-medium px-4 py-2">{h}</th>)}</tr></thead>
           <tbody>
-            {prompts == null && <tr><td colSpan={5} className="px-4 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading registry…</td></tr>}
+            {prompts == null && <tr><td colSpan={7} className="px-4 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading registry…</td></tr>}
             {page.visible.map((p) => (
               <tr key={p.name} onClick={() => onOpen(p.name)} className="border-t border-line cursor-pointer hover:bg-sunken">
                 <td className="px-4 py-2.5"><div className="font-medium text-accent">{p.short_name}</div>{p.name !== p.short_name && <div className="text-xs text-muted">{p.name}</div>}{p.error && <div className="text-xs text-bad mt-0.5">{p.error}</div>}</td>
                 <td className="px-4 py-2.5">{p.latest_version ? `v${p.latest_version}` : "–"}</td>
                 <td className="px-4 py-2.5">{p.published_version ? <Badge tone="accent">v{p.published_version}</Badge> : <span className="text-muted text-xs">not published</span>}</td>
                 <td className="px-4 py-2.5"><div className="flex gap-1 flex-wrap">{p.pending_versions.map((v) => <Badge key={v} tone="warn">v{v}</Badge>)}</div></td>
+                <td className="px-4 py-2.5 text-muted whitespace-nowrap">{p.created_by ?? "–"}</td>
                 <td className="px-4 py-2.5 text-muted">{fmt.when(p.updated_ms)}</td>
+                {showActions && (
+                  <td className="px-4 py-2 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                    <div className="inline-flex gap-2">
+                      {p.can_edit && canOwn("prompt.edit") && !p.error && (
+                        <button onClick={() => act("edit", p.name)} disabled={!!loadingRow} title="Opens the latest version's text; saving registers the next version" className={btn.secondary}>
+                          {loadingRow === `edit:${p.name}` ? <Loader2 size={14} className="animate-spin" /> : <Pencil size={14} />} Edit</button>)}
+                      {mayDeleteRow(p) && !p.error && (
+                        <button onClick={() => act("delete", p.name)} disabled={!!loadingRow}
+                                title="Delete one, several or all of its versions; the evaluation history is kept" className={btn.secondary}>
+                          {loadingRow === `delete:${p.name}` ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />} Delete</button>)}
+                    </div>
+                  </td>)}
               </tr>
             ))}
-            {prompts && shown.length === 0 && <tr><td colSpan={5}><Empty>No prompts found.</Empty></td></tr>}
+            {prompts && shown.length === 0 && <tr><td colSpan={7}><Empty>No prompts found.</Empty></td></tr>}
           </tbody>
         </table></div>
         {page.control}
@@ -75,13 +114,14 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
   name: string; version?: string; runId?: string; onBack: () => void; onRoute: (p: string[]) => void; onOpenRun: (id: string) => void;
   onTest: (name: string, version: string) => void;
 }) {
-  const [data, setData] = useState<{ versions: PromptVersion[]; eval_runs: any[] } | null>(null);
+  const [data, setData] = useState<PromptVersions | null>(null);
   const { can, canOwn } = useAccess();
+  const [deleting, setDeleting] = useState<PromptVersion | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]>("all");
   const [tab, setTab] = useState<Tab>(runId ? "review" : "template");
   const [compareWith, setCompareWith] = useState<string>("");
-  const [editing, setEditing] = useState<string | null>(null);      // base version of the New version editor
+  const [editing, setEditing] = useState<string | null>(null);      // base version of the Edit prompt editor
   const { jobs, openDialog } = useJobs();
 
   const load = () => api.promptVersions(name).then(setData).catch((e) => setError(e));
@@ -100,21 +140,39 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
   }, [selected?.version, versions.length]);
   const runEval = (v: string, note?: string) => openDialog({ promptName: name, version: v, versions: versions.map((x) => x.version), note });
   const versionJobs = promptJobs.filter((j) => selected && j.version === selected.version);
+  // the role and this prompt's org and owner decide (from the server); the role alone while it is loading
+  const mayEdit = (data?.can_edit ?? true) && canOwn("prompt.edit");
+  const mayDelete = (data?.can_delete ?? true) && canOwn("prompt.version.delete");
+  const mayDeletePrompt = (data?.can_delete_prompt ?? true) && canOwn("prompt.delete");
 
   return (
-    <Page title={name.split(".").pop() ?? name} subtitle={name.includes(".") ? name : undefined}
+    <Page title={name.split(".").pop() ?? name} subtitle={[name.includes(".") ? name : null, data?.created_by ? `Created by ${data.created_by}` : null].filter(Boolean).join(" · ") || undefined}
           actions={<div className="flex items-center gap-2">
             <button onClick={onBack} className={`${btn.back} mr-2`}><ArrowLeft size={15} /> All prompts</button>
             {selected && can("playground.run") && <button onClick={() => onTest(name, selected.version)} className={btn.secondary} title="Try this version on a model before evaluating it"><Wand2 size={14} /> Test in Playground</button>}
             {selected && can("eval.run") && <button onClick={() => runEval(selected.version)} className={btn.secondary}><FlaskConical size={14} /> Run evaluation</button>}
-            {selected && canOwn("prompt.edit") && <button onClick={() => setEditing(selected.version)} className={btn.primary}><FilePlus2 size={14} /> New version</button>}
+            {selected && (mayDelete || mayDeletePrompt) && <button onClick={() => setDeleting(selected)} title="Delete this version, several versions or the whole prompt; the evaluation history is kept"
+                                              className={btn.secondary}><Trash2 size={14} /> Delete</button>}
+            {selected && mayEdit && <button onClick={() => setEditing(selected.version)} title="Opens this version's text; saving registers the next version" className={btn.primary}><Pencil size={14} /> Edit prompt</button>}
           </div>}>
+      {deleting && <DeleteVersionsDialog name={name} versions={versions} evalRuns={data?.eval_runs ?? []} initial={deleting.version}
+                                         canDeletePrompt={mayDeletePrompt} usedByAgents={data?.used_by_agents} onClose={() => setDeleting(null)}
+                                         onDeleted={(whole) => { setDeleting(null); if (whole) onBack(); else load().then(() => onRoute([encodeURIComponent(name)])); }} />}
       {editing && selected && <NewVersionDialog name={name} versions={versions} base={editing} onClose={() => setEditing(null)}
                                                 onRegistered={(v, next) => { setEditing(null); load().then(() => { select(v); setTab("template");
                                                   if (next === "evaluate") runEval(v, `Version ${v} registered. Run its evaluation to create evidence for review.`);
                                                   if (next === "test") onTest(name, v); }); }} />}
       <ErrorNotice error={error} className="mb-4" />
+      {version && data?.deleted_versions?.some((d) => d.version === version) && (
+        <div className="mb-4 rounded-lg border border-line bg-sunken px-4 py-3 text-sm">
+          Version {version} was deleted{(() => { const d = data.deleted_versions!.find((x) => x.version === version)!; return d.at ? ` on ${d.at.slice(0, 10)}` : ""; })()}.
+          Its evaluation runs and review decisions are kept under Evaluations. Showing version {versions[0]?.version}.
+        </div>)}
       {!data && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading versions…</div>}
+      {data && versions.length === 0 && (
+        <div className="mb-4 rounded-lg border border-line bg-sunken px-4 py-3 text-sm">
+          This prompt has no versions in the registry: it was deleted, or not created yet. Its evaluation runs and review decisions are kept under Evaluations.
+        </div>)}
       {data && (
         <div className="grid md:grid-cols-[13rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)] gap-4">
           <Card className="overflow-hidden self-start">
@@ -131,17 +189,21 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
                   <Badge tone={statusTone(v.status)}>{v.status}</Badge>
                 </div>
                 <div className="text-xs text-muted mt-0.5 truncate">{v.commit_message ?? "–"}</div>
-                <div className="text-[11px] text-muted mt-0.5 flex gap-1.5">{fmt.when(v.created_ms)}{v.latest && <span>· latest</span>}{v.aliases.map((a) => <span key={a} className="text-accent">@{a}</span>)}</div>
+                <div className="text-[11px] text-muted mt-0.5 flex flex-wrap gap-1.5">{fmt.when(v.created_ms)}{v.tags.lighthouse_registered_by && <span>· by {v.tags.lighthouse_registered_by}</span>}{v.latest && <span>· latest</span>}{v.aliases.map((a) => <span key={a} className="text-accent">@{a}</span>)}</div>
               </button>
             ))}
             {listed.length === 0 && <Empty>No {status} versions.</Empty>}
+            {!!data.deleted_versions?.length && status === "all" && (
+              <div className="px-3 py-2 border-t border-line text-[11px] text-muted" title="Removed from the registry; their evaluation runs, decisions and usage are kept as history">
+                Deleted: {data.deleted_versions.map((d) => `v${d.version}`).join(", ")}
+              </div>)}
             {listed.length > 0 && <div className="[&_[data-testid=pagination]]:justify-center [&_label]:hidden">{versionPage.control}</div>}
           </Card>
           {selected && (
             <div className="min-w-0">
               <Lifecycle version={selected} runs={runs} />
               <NextStep version={selected} runs={runs} jobs={versionJobs} onTest={() => onTest(name, selected.version)}
-                        onRunEval={() => runEval(selected.version)} onNewVersion={() => setEditing(selected.version)}
+                        onRunEval={() => runEval(selected.version)} onNewVersion={mayEdit ? () => setEditing(selected.version) : undefined}
                         onReview={(id) => { select(selected.version, id); setTab("review"); }}
                         onOpenRun={onOpenRun} onPublishTab={() => setTab("review")} />
               <Tabs value={tab} onChange={setTab} tabs={[
@@ -183,7 +245,8 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
                 <Card className="p-4 space-y-4">
                   <KeyValues rows={[["Name", name], ["Version", selected.version], ["Status", <Badge tone={statusTone(selected.status)}>{selected.status}</Badge>],
                     ["Aliases", selected.aliases.map((a) => `@${a}`).join(" ") || "–"], ["Created (UTC)", fmt.when(selected.created_ms)],
-                    ["Commit message", selected.commit_message]]} />
+                    ["Commit message", selected.commit_message], ["Registered by", selected.tags.lighthouse_registered_by ?? "–"],
+                    ["Prompt created by", data.created_by ?? "–"], ["Used by agents", data.used_by_agents?.join(", ") || "–"]]} />
                   <div>
                     <div className="text-xs text-muted mb-1">Review record (prompt version tags)</div>
                     {selected.review ? <JsonView value={selected.review} /> : <div className="text-sm text-muted">No decision recorded yet.</div>}
@@ -406,7 +469,7 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
 
 // What the user should do next with this version, in plain words, with the button for it.
 function NextStep({ version, runs, jobs, onRunEval, onNewVersion, onReview, onOpenRun, onPublishTab, onTest }: {
-  version: PromptVersion; runs: any[]; jobs: any[]; onRunEval: () => void; onNewVersion: () => void; onTest: () => void;
+  version: PromptVersion; runs: any[]; jobs: any[]; onRunEval: () => void; onNewVersion?: () => void; onTest: () => void;
   onReview: (runId: string) => void; onOpenRun: (id: string) => void; onPublishTab: () => void;
 }) {
   const running = jobs.filter((j) => !j.done);
@@ -415,14 +478,14 @@ function NextStep({ version, runs, jobs, onRunEval, onNewVersion, onReview, onOp
   const latest = runs[0];
   let tone = "accent", text: ReactNode, actions: ReactNode;
   if (version.status === "published") {
-    tone = "accent"; text = <><b>In use.</b> To change it, create a new version.</>;
-    actions = <button onClick={onNewVersion} className={btn.secondary}><FilePlus2 size={14} /> New version from v{version.version}</button>;
+    tone = "accent"; text = <><b>In use.</b> Editing it registers a new version; this one stays published.</>;
+    actions = onNewVersion && <button onClick={onNewVersion} className={btn.secondary}><Pencil size={14} /> Edit prompt</button>;
   } else if (version.status === "approved") {
     tone = "ok"; text = <>Approved by {version.review?.reviewer}, not published yet.</>;
     actions = <button onClick={onPublishTab} className={btn.primary}><Rocket size={14} /> Publish…</button>;
   } else if (version.status === "rejected") {
     tone = "bad"; text = <><b>Rejected</b> by {version.review?.reviewer}. The reason is under Details.</>;
-    actions = <button onClick={onNewVersion} className={btn.secondary}><FilePlus2 size={14} /> New version from v{version.version}</button>;
+    actions = onNewVersion && <button onClick={onNewVersion} className={btn.secondary}><Pencil size={14} /> Edit prompt</button>;
   } else if (!runs.length) {
     text = <><b>Next:</b> try it in the Playground, then run an evaluation.</>;
     actions = <>
@@ -436,7 +499,7 @@ function NextStep({ version, runs, jobs, onRunEval, onNewVersion, onReview, onOp
     tone = "warn"; text = <><b>{latest.verdict === "BLOCKED" ? "Blocked" : "Needs work"}</b> with {fmt.pct(latest.combined_score)}. See what failed, then fix it in a new version.</>;
     actions = <>
       <button onClick={() => onOpenRun(latest.run_id)} className={btn.secondary}>Open results</button>
-      <button onClick={onNewVersion} className={btn.secondary}><FilePlus2 size={14} /> New version</button>
+      {onNewVersion && <button onClick={onNewVersion} className={btn.secondary}><Pencil size={14} /> Edit prompt</button>}
       <button onClick={onTest} className={btn.secondary}><Wand2 size={14} /> Test in Playground</button>
       <button onClick={onRunEval} className={btn.secondary}><FlaskConical size={14} /> Run again</button>
     </>;
@@ -459,6 +522,81 @@ function NextChoice({ value, onChange }: { value: Next; onChange: (n: Next) => v
         <option value="evaluate">run an evaluation</option>
         <option value="none">stay here</option>
       </select></label>
+  );
+}
+
+// The prompt is attached to agents: it must be detached from them before it can be deleted.
+function attachedNotice(agents: string[]): string {
+  const one = agents.length === 1;
+  return `It is attached to the agent${one ? "" : "s"} ${agents.join(", ")}. Detach it from ${one ? "that agent" : "those agents"} first `
+    + `(Agent Registry → the agent → Edit → choose another prompt) or delete ${one ? "the agent" : "them"}; only then can the prompt be deleted.`;
+}
+
+// Delete one, several or all versions; all of them deletes the prompt itself (also its only or published one).
+// ``initial``: the version ticked first (from its page). The server refuses, and says why, when the app, an
+// agent, a saved configuration or a running evaluation still relies on what is chosen.
+function DeleteVersionsDialog({ name, versions, evalRuns, initial, canDeletePrompt, usedByAgents = [], onClose, onDeleted }: {
+  name: string; versions: PromptVersion[]; evalRuns: any[]; initial?: string; canDeletePrompt: boolean; usedByAgents?: string[];
+  onClose: () => void; onDeleted: (whole: boolean) => void;
+}) {
+  const [picked, setPicked] = useState<string[]>(initial ? [initial] : versions.length === 1 ? [versions[0].version] : []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const whole = picked.length === versions.length;
+  const published = versions.filter((v) => picked.includes(v.version) && v.aliases.length);
+  const runs = evalRuns.filter((r) => picked.includes(String(r.prompt_version))).length;
+  const blocked = !picked.length ? "Choose the versions to delete."
+    : whole && !canDeletePrompt ? "Your role does not allow deleting the whole prompt; leave at least one version."
+    : whole && usedByAgents.length ? attachedNotice(usedByAgents)
+    : !whole && published.length ? `Version ${published.map((v) => v.version).join(", ")} is published: publish another version first, or delete every version.`
+    : "";
+  const toggle = (v: string) => setPicked((p) => p.includes(v) ? p.filter((x) => x !== v) : [...p, v]);
+  async function remove() {
+    setBusy(true); setError(null);
+    try {
+      if (whole) await api.deletePrompt(name); else await api.deleteVersions(name, picked);
+      onDeleted(whole);
+    } catch (e) { setError(e); setBusy(false); }
+  }
+  const short = name.split(".").pop();
+  return (
+    <Modal title={whole ? `Delete the prompt ${short}?` : "Delete versions"} subtitle={short} onClose={onClose}
+           footer={<>
+             <button onClick={onClose} className={btn.secondary}>Cancel</button>
+             <button onClick={remove} disabled={busy || !!blocked} className={btn.reject}>
+               {busy ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+               {whole ? " Delete prompt" : picked.length > 1 ? ` Delete ${picked.length} versions` : " Delete version"}</button>
+           </>}>
+      <div className="space-y-3 text-sm">
+        <ErrorNotice error={error} compact />
+        <div className="rounded-lg border border-line divide-y divide-line">
+          {versions.length > 1 && (
+            <label className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-sunken">
+              <input type="checkbox" checked={whole} onChange={() => setPicked(whole ? [] : versions.map((v) => v.version))} />
+              <span className="font-medium">All versions</span><span className="text-xs text-muted">deletes the prompt itself</span>
+            </label>)}
+          {versions.map((v) => (
+            <label key={v.version} className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-sunken">
+              <input type="checkbox" checked={picked.includes(v.version)} onChange={() => toggle(v.version)} />
+              <span className="font-medium">Version {v.version}</span>
+              <Badge tone={statusTone(v.status)}>{v.status}</Badge>
+              <span className="text-xs text-muted truncate flex-1">{v.commit_message ?? ""}{v.tags.lighthouse_registered_by ? ` · by ${v.tags.lighthouse_registered_by}` : ""}</span>
+            </label>))}
+        </div>
+        {blocked && picked.length > 0 && (whole && usedByAgents.length > 0
+          ? <div role="alert" className="rounded-lg border border-bad/40 bg-bad/10 px-3 py-2 space-y-1">
+              <div className="font-medium text-bad">This prompt cannot be deleted yet</div>
+              <div>{blocked}</div>
+              <a href="#marketplace" onClick={onClose} className={btn.link}>Open the Agent Registry</a>
+            </div>
+          : <div className="text-warn">{blocked}</div>)}
+        {!whole && usedByAgents.length > 0 && <div className="text-xs text-muted">Attached to {usedByAgents.join(", ")}: single versions can be deleted; the whole prompt only after it is detached from {usedByAgents.length === 1 ? "that agent" : "those agents"}.</div>}
+        {!blocked && (whole
+          ? <p>The prompt <b>{short}</b> and all its {versions.length} version{versions.length === 1 ? "" : "s"} are removed from the prompt registry, every list and the Playground{versions.some((v) => v.aliases.length) ? ", and it is no longer published" : ""}. This cannot be undone; the name can be used again for a new prompt.</p>
+          : <p>Version{picked.length > 1 ? "s" : ""} {picked.join(", ")} {picked.length > 1 ? "are" : "is"} removed from the prompt registry, every list, the Playground and new configurations. This cannot be undone.</p>)}
+        {!blocked && <p className="text-muted">Kept as history: {runs ? `${runs} evaluation run${runs === 1 ? "" : "s"}, ` : "evaluation runs, "}review decisions and usage.</p>}
+      </div>
+    </Modal>
   );
 }
 
@@ -494,7 +632,7 @@ function NewVersionDialog({ name, versions, base, onClose, onRegistered }: {
   }
 
   return (
-    <Modal wide title="New version" subtitle={`${name.split(".").pop()} · edit the text, describe the change, register. Versions are immutable; the new one starts as pending review.`}
+    <Modal wide title="Edit prompt" subtitle={`${name.split(".").pop()} · saving registers the next version (pending review); this one stays as it is.`}
            onClose={onClose}
            footer={<>
              <ErrorNotice error={error} className="mr-auto" compact />
@@ -580,15 +718,17 @@ export function NewPromptDialog({ useCase, inline = false, onClose, onCreated }:
   const [notice, setNotice] = useState<unknown>(null);
   const [error, setError] = useState<unknown>(null);
   const { openDialog } = useJobs();
+  const { can } = useAccess();
   const free = (u: PromptUseCase) => !u.registered;
   const choose = (u: PromptUseCase) => { setSelected(u.name); setText(skeleton(u)); };
-  useEffect(() => {
-    api.promptUseCases().then((r) => {
-      setUseCases(r.use_cases); setNotice(r.notice);
-      const first = useCase ? r.use_cases.find((u) => u.name === useCase) : r.use_cases.find(free);
-      if (first && free(first)) choose(first);
-    }).catch((e) => setError(e));
-  }, []);
+  // ``pick``: the use case just created here, chosen once the list has it
+  const load = (pick?: string) => api.promptUseCases().then((r) => {
+    setUseCases(r.use_cases); setNotice(r.notice);
+    const wanted = pick ?? useCase;
+    const first = wanted ? r.use_cases.find((u) => u.name === wanted) : r.use_cases.find(free);
+    if (first && free(first)) choose(first);
+  }).catch((e) => setError(e));
+  useEffect(() => { load(); }, []);
   const uc = useCases?.find((u) => u.name === selected);
   const listed = (useCases ?? []).filter((u) => `${u.name} ${u.label ?? ""}`.toLowerCase().includes(filter.toLowerCase()));
   const page = usePagination(listed, [filter]);
@@ -626,7 +766,10 @@ export function NewPromptDialog({ useCase, inline = false, onClose, onCreated }:
         <div className="grid lg:grid-cols-[18rem_minmax(0,1fr)] gap-4">
           <div className="space-y-2">
             {!useCase && <>
-              <div className="text-xs text-muted">Use case</div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-muted">Use case</span>
+                {can("usecase.create") && !inline && <a href="#usecases/~new" onClick={onClose} title="Opens the same five steps as the Use cases page" className={btn.link}><Plus size={14} className="inline -mt-0.5" /> Create use case</a>}
+              </div>
               {useCases.length > 5 && <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search use cases"
                                              className="w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm outline-none focus:border-accent/60" />}
               {page.visible.map((u) => (
@@ -638,7 +781,7 @@ export function NewPromptDialog({ useCase, inline = false, onClose, onCreated }:
                 </button>
               ))}
               {page.control}
-              {!useCases.length && <Empty>No use case yet. Create one on the Use cases page.</Empty>}
+              {!useCases.length && <Empty>{can("usecase.create") ? "No use case yet. Create one to start." : "No use case yet. A developer or org admin can create one."}</Empty>}
             </>}
             {uc && (
               <div className="rounded-lg bg-sunken p-3 text-xs space-y-2">

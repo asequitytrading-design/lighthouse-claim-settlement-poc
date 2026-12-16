@@ -95,6 +95,8 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/prompts/{name}/versions"): _r("registry.view", "prompt"),
     ("POST", "/api/prompts/{name}/versions"): _r("prompt.edit", "prompt"),
     ("GET", "/api/prompts/{name}/versions/{version}"): _r("registry.view", "prompt"),
+    ("POST", "/api/prompts/{name}/versions/delete"): _r("prompt.version.delete", "prompt"),
+    ("DELETE", "/api/prompts/{name}"): _r("prompt.delete", "prompt"),
     ("POST", "/api/prompts/{name}/versions/{version}/review"): _r("prompt.version.review", "prompt"),
     ("POST", "/api/prompts/{name}/versions/{version}/decision"): _r("prompt.version.approve", "prompt"),
     ("POST", "/api/prompts/{name}/versions/{version}/publish"): _r("prompt.version.publish", "prompt"),
