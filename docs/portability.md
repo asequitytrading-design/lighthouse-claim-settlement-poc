@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.15.0 · 2026-12-16 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.16.0 · 2026-12-16 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -51,7 +51,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 |---|---|---|---|---|
 | `prompts.py`, `rubric.py`, `review.py`, `agent.py` (assistant), `evaluation.py` | P | none | – | references, specs, scoring, output contract |
 | `approval.py` | P | MLflow client (tags, aliases); UC tag-key rule documented | 6 | portable on OSS MLflow; `record_decision` writes platform rows via port 4 |
-| `prompt_registry.py` | P | MLflow; UC "no implicit latest alias" handled | 6 | – |
+| `prompt_registry.py` | P | MLflow; UC "no implicit latest alias" handled; deletes versions, aliases and prompts (`delete_prompt_version`, `delete_prompt_alias`, `delete_prompt`) and reads / sets the prompt's own tags (`get_prompt`, `set_prompt_tag`) | 6 | – |
 | `prompt_eval.py` | A | MLflow evaluate (P); `mlflow:` datasets via Databricks managed-evals; golden set naming next to UC prompts | 5, 7 | dataset fetch-by-name is a Databricks workaround |
 | `scorers.py`, `ui_judges.py` | P | judges through the gateway; `databricks` managed judge optional | 1 | `kind: mlflow_uri` judge is Databricks-only (O) |
 | `experiment_assets.py` | O | Review App, labeling, Databricks-served judge registration, UC datasets | 5, 15 | every step capability-checked (SKIPPED elsewhere) |
@@ -261,3 +261,4 @@ data-classification and retention checks before anything is copied.
 | 1.13.0 | 2026-12-15 | An experiment shows its use case (X-20): `platform/experiment_view.py`; tested on an MLflow server, not yet on a workspace; no migration |
 | 1.14.0 | 2026-12-16 | Logical model names without `claims-` (X-22, Alembic 0017, data only: UPDATE with SUBSTRING / CONCAT / REPLACE, the same on both dialects) |
 | 1.15.0 | 2026-12-16 | Several prompts per use case (X-25, ADR-033, Alembic 0018, data only): experiments are renamed through `ExperimentSource`; a golden set is added to a second experiment with MLflow's `add_dataset_to_experiments`, which Databricks refuses (reported as skipped) |
+| 1.16.0 | 2026-12-16 | Prompt versions and whole prompts can be deleted (ADR-034): `MlflowClient.delete_prompt_version`, `delete_prompt_alias`, `delete_prompt`, `get_prompt` and `set_prompt_tag` behind `MLflowPromptRegistry` (port 6); named queries `eval_configs_of_prompt` and `reown_org_resource` (port 4, plain SQL, same on both dialects); tested on a local MLflow server and Postgres, not yet on a workspace; no migration |

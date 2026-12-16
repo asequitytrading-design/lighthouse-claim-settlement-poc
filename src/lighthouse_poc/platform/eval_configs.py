@@ -8,6 +8,7 @@ decides whether a run of it still counts as evidence for approving a prompt (``c
 """
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from dataclasses import dataclass
@@ -188,6 +189,23 @@ class EvalConfigs:
     def list(self, org_id: str, use_case_id: str) -> list[EvalConfig]:
         """Newest first, without archived ones."""
         return [EvalConfig.from_row(r) for r in self._query(self._queries().eval_configs(org_id, use_case_id))]
+
+    def using(self, prompt_name: str) -> list[str]:
+        """Names of every configuration (not archived) of the prompt, whatever versions it chose."""
+        return [f"{r['name']} ({r['use_case_id']})" for r in self._query(self._queries().eval_configs_of_prompt(prompt_name))]
+
+    def pinning(self, prompt_name: str, version: str) -> list[str]:
+        """Names of the configurations (not archived) that pin this exact version number; ``latest`` and
+        ``@champion`` float to another version, so they do not keep it."""
+        found = []
+        for row in self._query(self._queries().eval_configs_of_prompt(prompt_name)):
+            try:
+                refs = [str(p) for p in json.loads(row["prompts"] or "[]")]
+            except ValueError:
+                refs = []
+            if str(version) in refs:
+                found.append(f"{row['name']} ({row['use_case_id']})")
+        return found
 
     def runs(self, config_ids: list[str]) -> list[dict]:
         """Their evaluation runs, newest first."""

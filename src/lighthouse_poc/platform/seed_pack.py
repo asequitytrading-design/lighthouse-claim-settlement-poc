@@ -46,6 +46,8 @@ PERSON_FIELDS = frozenset({"reviewer", "updated_by", "changed_by", "recorded_by"
                            "table_owner", "created_by", "published_by", "decided_by", "user",
                            "lighthouse_approval_reviewer", "lighthouse_approval_published_by",
                            "lighthouse_approval_decided_by", "mlflow.user",
+                           # who registered a prompt version (shown as "Registered by" / "Created by", ADR-034)
+                           "lighthouse_registered_by",
                            # access control (0010): an IdP issuer can carry the tenant ID; owners are people
                            "issuer", "owner_principal_id", "author_principal_id", "reviewer_principal_id",
                            "started_by"})

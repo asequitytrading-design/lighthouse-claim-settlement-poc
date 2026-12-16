@@ -30,6 +30,8 @@ permissions:
   usecase.experiment.assign: Label experiments made outside the platform and assign them to an organization (checked in AgenticPlatform)
   prompt.create: Create a prompt
   prompt.edit: Register a new prompt version
+  prompt.version.delete: Delete prompt versions nothing relies on (not published, pinned or being evaluated)
+  prompt.delete: Delete a whole prompt with every version (not while the app, an agent or a configuration uses it)
   dataset.create: Create an evaluation dataset
   dataset.record.edit: Add, change or remove dataset records (golden set)
   scorer.create: Create a scorer for a use case
@@ -76,7 +78,8 @@ roles:
     description: Runs one organization; builds, runs and approves within it; sets whether authors may approve their own work.
     permissions: [org.view, org.member.manage, org.settings.manage, access.audit.view,
                   error.details.view, doctor.run,
-                  usecase.create, usecase.edit, usecase.experiment.assign, prompt.create, prompt.edit, dataset.create,
+                  usecase.create, usecase.edit, usecase.experiment.assign, prompt.create, prompt.edit,
+                  prompt.version.delete, prompt.delete, dataset.create,
                   dataset.record.edit, scorer.create, scorer.edit, studio.use, agent.create, agent.edit,
                   eval.run, playground.run, agent.invoke,
                   prompt.version.review, prompt.version.approve, prompt.version.reject,
@@ -86,7 +89,7 @@ roles:
   developer:
     scope: org
     description: Builds use cases, prompts, datasets, scorers and agents (own or shared with them); approves and publishes versions in the org (own work only where the org allows self-approval).
-    permissions: [org.view, usecase.create, usecase.edit:own, prompt.create, prompt.edit:own,
+    permissions: [org.view, usecase.create, usecase.edit:own, prompt.create, prompt.edit:own, prompt.version.delete:own, prompt.delete:own,
                   dataset.create, dataset.record.edit:own, scorer.create, scorer.edit:own, studio.use, agent.create,
                   agent.edit:own, eval.run, playground.run, agent.invoke, prompt.version.review,
                   prompt.version.approve, prompt.version.reject, prompt.version.publish,

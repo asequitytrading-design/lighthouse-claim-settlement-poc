@@ -159,7 +159,10 @@ export const api = {
   gateway: () => json<GatewayInfo>("/api/platform/gateway"),
   doctor: () => json<DoctorResult>("/api/platform/doctor"),
   runDoctor: () => json<DoctorResult>("/api/platform/doctor/run", { method: "POST" }),
-  promptVersions: (name: string) => json<{ versions: PromptVersion[]; eval_runs: any[] }>(`/api/prompts/${enc(name)}/versions`),
+  promptVersions: (name: string) => json<PromptVersions>(`/api/prompts/${enc(name)}/versions`),
+  deleteVersions: (name: string, versions: string[]) =>
+    json<{ name: string; versions: string[]; deleted: boolean }>(`/api/prompts/${enc(name)}/versions/delete`, { method: "POST", body: JSON.stringify({ versions }) }),
+  deletePrompt: (name: string) => json<{ name: string; versions: string[]; deleted: boolean }>(`/api/prompts/${enc(name)}`, { method: "DELETE" }),
   review: (name: string, version: string, run_id: string, decision = "approved") =>
     json<any>(`/api/prompts/${enc(name)}/versions/${version}/review`, { method: "POST", body: JSON.stringify({ run_id, decision }) }),
   decide: (name: string, version: string, body: { run_id: string; decision: string; reviewer: string; rationale: string; publish: boolean }) =>
@@ -238,6 +241,8 @@ export type DashWindow = { days?: number | null; start?: string | null; end?: st
 export type PromptSummary = {
   name: string; short_name: string; versions: number; latest_version: string | null; updated_ms: number | null;
   published_version: string | null; approved_versions: string[]; pending_versions: string[]; configured: boolean; error?: string;
+  can_edit?: boolean; can_delete?: boolean; can_delete_prompt?: boolean;      // for the signed-in person on this prompt (buttons only)
+  created_by?: string | null;                    // its creator in the app, else the name on its first version
 };
 export type QueueEvidence = { run_id: string; verdict: string | null; combined_score: number | null; model_key: string | null;
   dataset_name: string | null; dataset_version: string | null; cases: number | null; finished_at: string | null };
@@ -307,6 +312,11 @@ export type PromptVersion = {
   created_ms: number | null; commit_message: string | null; template: string; is_chat: boolean; variables: string[];
   tags: Record<string, string>; review: Record<string, string> | null; latest?: boolean;
 };
+// can_edit / can_delete: what the signed-in person may do on this prompt (its org and owner), for buttons only.
+// deleted_versions: removed from the registry; their evaluation runs, decisions and usage stay as history.
+export type PromptVersions = { versions: PromptVersion[]; eval_runs: any[]; deleted_versions?: { version: string; by: string | null; at: string | null }[];
+  can_edit?: boolean; can_delete?: boolean; can_delete_prompt?: boolean; created_by?: string | null;
+  used_by_agents?: string[] };                   // agents running it: they need another prompt before it is deleted
 export type EvalJob = {
   job_id: string; prompt_name: string; version: string; model: string | null; judges: boolean; limit: number | null;
   dataset?: string | null; config_id?: string | null; config_name?: string | null; status: "queued" | "running" | "finished" | "blocked" | "failed" | "cancelled"; phase: string; done: boolean;

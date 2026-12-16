@@ -115,6 +115,16 @@ class Authorizer:
         held = self.bindings.bindings_for(principal.principal_id)
         return self.engine.decide(principal, held, permission, resource, self.clock()).allowed
 
+    def allows_many(self, principal: Principal | None, checks: Sequence[tuple[str, Resource]]) -> list[bool]:
+        """``allows`` for several (permission, resource) pairs, reading the principal's bindings once (a list
+        page marks every row). For showing buttons only, never for enforcement."""
+        if self.mode is AccessMode.OFF:
+            return [True] * len(checks)
+        if principal is None:
+            return [False] * len(checks)
+        held, now = self.bindings.bindings_for(principal.principal_id), self.clock()
+        return [self.engine.decide(principal, held, permission, resource, now).allowed for permission, resource in checks]
+
     def permissions(self, principal: Principal, org_id: str | None) -> EffectivePermissions:
         """What the principal may do in ``org_id``; the UI hides buttons from it (never enforces)."""
         engine = self.engine if isinstance(self.engine, RbacPolicyEngine) else RbacPolicyEngine(self.catalog)

@@ -160,6 +160,9 @@ class MemoryAccessStore:
             raise AccessError(f"{resource_type} {resource_name!r} already belongs to an organization")
         self.resources[(resource_type, resource_name)] = (org_id, owner_principal_id)
 
+    def reown_resource(self, resource_type, resource_name, org_id, owner_principal_id) -> None:
+        self.resources[(resource_type, resource_name)] = (org_id, owner_principal_id)
+
     def move_resource(self, resource_type, resource_name, org_id) -> None:
         self.resources[(resource_type, resource_name)] = (org_id, None)
 

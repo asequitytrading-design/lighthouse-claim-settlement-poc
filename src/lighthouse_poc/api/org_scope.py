@@ -68,15 +68,19 @@ def usage_org(request, requested: str | None = None) -> str | None:
     return ctx.org_id or DEFAULT_ORG_ID
 
 
-def claim(request, resource_type: str, name: str | None) -> None:
+def claim(request, resource_type: str, name: str | None, new: bool = False) -> None:
     """Assign a newly created prompt or dataset to the active organization, owned by its creator.
-    Runs whenever someone is signed in (also in audit), so ownership is right before enforce."""
+    Runs whenever someone is signed in (also in audit), so ownership is right before enforce. ``new``: the
+    resource did not exist before, so a row left by a deleted one of the same name goes to the new creator."""
     runtime = getattr(request.state, "access_runtime", None)
     ctx = getattr(request.state, "access", None)
     if runtime is None or runtime.store is None or ctx is None or not name:
         return
     try:
         if short(name) in short_map(runtime.store, resource_type):
+            if new:                                          # the name of a deleted prompt, used again
+                stored = next(k for k in runtime.store.resource_map(resource_type) if short(k) == short(name))
+                runtime.store.reown_resource(resource_type, stored, ctx.org_id or DEFAULT_ORG_ID, ctx.principal.principal_id)
             return                                           # exists (a new version, not a new resource)
         runtime.store.assign_resource(resource_type, name, ctx.org_id or DEFAULT_ORG_ID, ctx.principal.principal_id)
     except Exception as exc:                                 # the resource was created; ownership can be fixed

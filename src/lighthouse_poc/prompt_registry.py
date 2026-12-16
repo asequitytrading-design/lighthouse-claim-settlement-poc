@@ -84,6 +84,47 @@ class MLflowPromptRegistry:
                 detailed.append(version)
         return detailed
 
+    def delete_version(self, name: str, version: str) -> None:
+        """Remove one version from the registry (its text, tags and the version itself). The caller checks
+        first that nothing relies on it; the registry refuses to delete a version that still has an alias."""
+        try:
+            mlflow.MlflowClient().delete_prompt_version(name, str(version))
+        except Exception as exc:
+            self._logger.exception("prompt_version_delete_failed", extra={"prompt_name": name, "prompt_version": str(version)})
+            raise PromptRegistryError(f"Could not delete {name} version {version}") from exc
+        self._logger.info("prompt_version_deleted", extra={"prompt_name": name, "prompt_version": str(version)})
+
+    def delete_alias(self, name: str, alias: str) -> None:
+        try:
+            mlflow.MlflowClient().delete_prompt_alias(name, alias)
+        except Exception as exc:
+            self._logger.exception("prompt_alias_delete_failed", extra={"prompt_name": name})
+            raise PromptRegistryError(f"Could not remove @{alias} from {name}") from exc
+
+    def delete_prompt(self, name: str) -> None:
+        """Remove the prompt itself; its versions must be deleted first."""
+        try:
+            mlflow.MlflowClient().delete_prompt(name)
+        except Exception as exc:
+            self._logger.exception("prompt_delete_failed", extra={"prompt_name": name})
+            raise PromptRegistryError(f"Could not delete {name}") from exc
+        self._logger.info("prompt_deleted", extra={"prompt_name": name})
+
+    def prompt_tags(self, name: str) -> dict:
+        """Tags of the prompt itself (not of a version); empty when it has none or does not exist."""
+        try:
+            return dict(getattr(mlflow.MlflowClient().get_prompt(name), "tags", None) or {})
+        except Exception:
+            self._logger.warning("prompt_tags_lookup_failed", exc_info=True, extra={"prompt_name": name})
+            return {}
+
+    def set_prompt_tag(self, name: str, key: str, value: str) -> None:
+        try:
+            mlflow.MlflowClient().set_prompt_tag(name, key, value)
+        except Exception as exc:
+            self._logger.exception("prompt_tag_failed", extra={"prompt_name": name})
+            raise PromptRegistryError(f"Could not tag {name}") from exc
+
     def load_alias(self, name: str, alias: str):
         try:
             prompt = mlflow.genai.load_prompt(name_or_uri=f"prompts:/{name}@{alias}")

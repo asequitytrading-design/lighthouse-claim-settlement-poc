@@ -58,6 +58,23 @@ class Registry:
     def champion(self, name):
         return None
 
+    def versions(self, name):
+        return [{"version": "2", "aliases": []}, {"version": "1", "aliases": []}]
+
+    def deleted_versions(self, name):
+        return []
+
+    def delete_versions(self, name, versions, user=None, pinned_by=None, running=None):
+        self.deleted = getattr(self, "deleted", []) + [(name, tuple(versions))]
+        return {"name": name, "versions": versions, "deleted": True}
+
+    def delete_prompt(self, name, user=None, **checks):
+        self.deleted = getattr(self, "deleted", []) + [(name, "all")]
+        return {"name": name, "versions": ["1", "2"], "deleted": True}
+
+    def created_by(self, name):
+        return None
+
 
 def _app(mode="enforce", web_dist=None, experiments=None, scorer_review=None):
     store = MemoryAccessStore(LOG)
@@ -91,6 +108,9 @@ class Person:
 
     def get(self, path):
         return self.client.get(path)
+
+    def delete(self, path):
+        return self.client.delete(path, headers={"x-lighthouse-csrf": self.client.cookies.get("lh_csrf")})
 
 
 def _prompts(person):
@@ -246,3 +266,49 @@ def test_the_built_ui_loads_before_sign_in_when_enforced(tmp_path):
     assert client.get("/signin").status_code == 200
     assert client.get("/assets/index.js").status_code == 200
     assert client.get("/api/prompts").status_code == 401
+
+
+def test_edit_and_delete_follow_role_and_ownership_on_the_api_and_the_buttons():
+    """Org admins edit and delete versions of any prompt in their org, developers only of their own; reviewers,
+    viewers and platform roles neither. The versions list says which buttons to show, from the same rules."""
+    from types import SimpleNamespace
+    app, _, registry = _app()
+    app.state.services._evaluations = SimpleNamespace(runs_for_version=lambda name, version: [])   # no platform tables
+    developer = Person(app, "ap-developer")
+    assert developer.post("/api/prompts", {"use_case": "intake_triage", "template": "Hi {{case}}",
+                                           "change_note": "first"}).status_code == 200
+    own = "lh.claims.intake_triage"
+    flags = lambda person, name: {k: person.get(f"/api/prompts/{name}/versions").json()[k]
+                                  for k in ("can_edit", "can_delete", "can_delete_prompt")}
+    assert flags(developer, own) == {"can_edit": True, "can_delete": True, "can_delete_prompt": True}
+    assert flags(developer, LEGACY) == {"can_edit": False, "can_delete": False, "can_delete_prompt": False}        # not theirs
+    rows = lambda person: {p["name"]: (p["can_edit"], p["can_delete"], p["can_delete_prompt"])
+                           for p in person.get("/api/prompts").json()["prompts"]}
+    assert rows(developer) == {LEGACY: (False,) * 3, own: (True,) * 3}                 # the list's row buttons
+    assert rows(Person(app, "ap-admin")) == {LEGACY: (True,) * 3, own: (True,) * 3}
+    assert set(rows(Person(app, "ap-reviewer")).values()) == {(False,) * 3}
+    created = {p["name"]: p["created_by"] for p in developer.get("/api/prompts").json()["prompts"]}
+    assert created == {LEGACY: None, own: "AgenticPlatform Developer"}               # its creator in the app
+    admin = Person(app, "ap-admin")
+    assert flags(admin, LEGACY) == {"can_edit": True, "can_delete": True, "can_delete_prompt": True}
+    for persona in ("ap-reviewer", "ap-viewer", "platform-admin", "auditor"):
+        person = Person(app, persona)
+        assert flags(person, LEGACY) == {"can_edit": False, "can_delete": False, "can_delete_prompt": False}, persona
+        assert person.post(f"/api/prompts/{LEGACY}/versions/delete", {"versions": ["1"]}).status_code == 403, persona
+        assert person.delete(f"/api/prompts/{LEGACY}").status_code == 403, persona
+    assert developer.post(f"/api/prompts/{LEGACY}/versions/delete", {"versions": ["1"]}).status_code == 403
+    assert developer.delete(f"/api/prompts/{LEGACY}").status_code == 403
+    assert developer.post(f"/api/prompts/{own}/versions/delete", {"versions": ["1"]}).status_code == 200
+    assert developer.delete(f"/api/prompts/{own}").status_code == 200
+    assert admin.post(f"/api/prompts/{LEGACY}/versions/delete", {"versions": ["1"]}).status_code == 200
+    assert registry.deleted == [(own, ("1",)), (own, "all"), (LEGACY, ("1",))]
+
+
+def test_a_prompt_created_again_under_a_deleted_name_belongs_to_its_new_creator():
+    app, runtime, registry = _app()
+    runtime.store.assign_resource("prompt", "lh.claims.intake_triage", "agenticplatform", "someone-before")
+    developer = Person(app, "ap-developer")
+    assert developer.post("/api/prompts", {"use_case": "intake_triage", "template": "Hi {{case}}",
+                                           "change_note": "first"}).status_code == 200
+    me = developer.get("/api/me").json()["principal"]["principal_id"]
+    assert runtime.store.resource_map("prompt")["lh.claims.intake_triage"] == ("agenticplatform", me)

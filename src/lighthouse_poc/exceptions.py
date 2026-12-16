@@ -19,6 +19,20 @@ class PromptRegistryError(LighthouseError):
     """Prompt registry failed."""
 
 
+class PromptVersionNotFound(LighthouseError):
+    """The prompt has no version with this number (never registered, or already deleted)."""
+
+
+class PromptVersionDeleteRefused(LighthouseError):
+    """A prompt version that something still relies on is kept: the prompt's only version, a published
+    (aliased) one, one a saved configuration pins, or one an evaluation is queued or running for.
+    ``reasons`` name each of them; the message says what to do first."""
+
+    def __init__(self, message: str, reasons: list[str]):
+        super().__init__(message)
+        self.reasons = reasons
+
+
 class ModelInvocationError(LighthouseError):
     """Model gateway call failed.
 
