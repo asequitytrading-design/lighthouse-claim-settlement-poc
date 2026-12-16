@@ -3,10 +3,10 @@
 The environment profile (config/profiles/<name>.yaml) decides tracking server, prompt
 namespace, gateway, model routing, judge routing and evaluation concurrency. Examples:
   python scripts/evaluate.py --profile local --prompt-version 1 --model mock
-  python scripts/evaluate.py --profile local --prompt-version 1 --model claims-medium
-  python scripts/evaluate.py --profile local --prompt-version 1 --model claims-medium \\
+  python scripts/evaluate.py --profile local --prompt-version 1 --model medium
+  python scripts/evaluate.py --profile local --prompt-version 1 --model medium \\
       --scorer-mode llm-judges                      # + Correctness/Safety/Guidelines
-  python scripts/evaluate.py --profile databricks --prompt-version 1 --model claims-medium \\
+  python scripts/evaluate.py --profile databricks --prompt-version 1 --model medium \\
       --scorer-mode llm-judges --judge-model databricks-managed-judge
 """
 import argparse

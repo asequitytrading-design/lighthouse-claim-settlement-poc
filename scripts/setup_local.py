@@ -204,6 +204,14 @@ def psql(sql: str, env: dict) -> str:
                    env=env).stdout.strip()
 
 
+def remove_renamed_routes(admin: str = "http://127.0.0.1:8101") -> None:
+    """Seeding adds routes and never deletes one: the routes named before X-22 go here, after the new ones exist."""
+    for name in ("claims-small", "claims-medium", "claims-judge"):
+        if http_ok(f"{admin}/routes/{name}"):
+            urllib.request.urlopen(urllib.request.Request(f"{admin}/routes/{name}", method="DELETE"), timeout=10).close()
+            say("fix", f"Kong route {name} removed (now {name.removeprefix('claims-')})")
+
+
 def ensure_stack(env: dict) -> None:
     step("3. Local stack (docker compose)")
     if run(["docker", "info"], quiet=True, check=False).returncode != 0:
@@ -214,6 +222,7 @@ def ensure_stack(env: dict) -> None:
     say("ok", "demo-pg (Postgres) ready on 127.0.0.1:5434")
     wait_for("kong", lambda: http_ok("http://127.0.0.1:8101/status"))
     compose("--profile", "seed", "run", "--rm", "kong-seed", env=env)
+    remove_renamed_routes()
     say("ok", "Kong ready on 127.0.0.1:8100; routes loaded from kong/kong.yaml")
     wait_for("mlflow", lambda: http_ok("http://127.0.0.1:5000/health"))
     say("ok", "MLflow ready on http://localhost:5000")

@@ -6,7 +6,7 @@ Every prompt version is scored the same way and persisted in MLflow experiment 1
   dataset   build the evaluation dataset `meeting_summariser_transcripts` from Playground traces
             (inputs = the transcript message only; stored in the local MLflow database).
   run       one evaluation run for a prompt version: notes from the app model (Kong route
-            claims-medium, temperature 0, the prompt and the transcript as two user messages, as
+            medium, temperature 0, the prompt and the transcript as two user messages, as
             the Playground sends them), scored by --judges (default: the instant code judge).
             The run records the prompt version (linked), app model, judge endpoint and git commit.
   judge     add judges to an existing run's traces, a few at a time, so results show up per
@@ -43,8 +43,8 @@ from lighthouse_poc.logging_config import configure_logging  # noqa: E402
 EXPERIMENT_ID = "10"
 PROMPT_NAME = "meeting-summariser"
 DATASET_NAME = "meeting_summariser_transcripts"
-APP_MODEL = "claims-medium"
-JUDGE_ENDPOINT = "gateway:/kong-claims-judge"
+APP_MODEL = "medium"
+JUDGE_ENDPOINT = "gateway:/kong-judge"
 ITERATION_TAG = "meeting.iteration"
 DEFAULT_RUN_JUDGES = ["summary_json_format"]   # deterministic, instant
 CODE_JUDGES = {"summary_json_format"}           # deterministic: one vote is enough
@@ -59,7 +59,7 @@ JUDGES = [  # registered in experiment 10; each pass uses the judge's latest ver
 ]
 LOCAL_URIS = ("http://localhost", "http://127.0.0.1")
 OLLAMA_URL = os.getenv("OLLAMA_HOST_URL", "http://localhost:11434")
-OLLAMA_MODELS = ["qwen3.5-9b-32k:latest"]   # app model and judge model (kong-claims-judge -> 9b)
+OLLAMA_MODELS = ["qwen3.5-9b-32k:latest"]   # app model and judge model (kong-judge -> 9b)
 
 
 def unload_models() -> None:

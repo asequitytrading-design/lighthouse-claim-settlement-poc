@@ -75,7 +75,7 @@ def _source_rows():
                               "prompt_version": "2", "eval_run_id": RUN, "reviewer": "jane.doe@corp.example",
                               "decided_at": AT}],
         "app_config": [{"app_name": "lighthouse-demo-dev", "config_key": "default_model",
-                        "config_value": "claims-small", "updated_by": "jane.doe@corp.example", "updated_at": AT}],
+                        "config_value": "small", "updated_by": "jane.doe@corp.example", "updated_at": AT}],
         "eval_dataset_change": [{"change_id": "c1", "dataset_name": ds, "dataset_version": 1, "delta_version": 4,
                                  "change_note": "Created", "changed_by": "jane.doe@corp.example", "changed_at": AT}],
         "eval_dataset_snapshot": [{"dataset_name": ds, "dataset_version": 1, "record_key": "CSET-1",
@@ -144,7 +144,7 @@ def test_export_tokenizes_names_keeps_types_and_drops_generated_columns(tmp_path
 
 def test_export_refuses_workspace_values_it_cannot_hide():
     with pytest.raises(ConfigurationError, match="workspace-specific"):
-        _exporter(workspace_values=["claims-small"]).export()          # a value the caller marked as secret
+        _exporter(workspace_values=["small"]).export()          # a value the caller marked as secret
 
 
 def test_export_without_usage_leaves_usage_tables_out():

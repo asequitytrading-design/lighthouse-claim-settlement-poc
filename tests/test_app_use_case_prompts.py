@@ -41,7 +41,7 @@ def _app_client(settings=SETTINGS, datasets=None):
     index = _experiments()
     index.create(NAME, "Dental letters", "agenticplatform", lambda _: None, settings)
     services._experiments, services._datasets_service = index, datasets or Datasets()
-    services._eval_configs = EvalConfigs(None, None, None, index, None, None, {}, "claims-judge", services.logger)
+    services._eval_configs = EvalConfigs(None, None, None, index, None, None, {}, "judge", services.logger)
     return client, services
 
 
@@ -86,7 +86,7 @@ def test_playground_uses_the_saved_records_and_the_use_cases_gates():
     client.post("/api/prompts", json=_body())
     cases = client.get(f"/api/playground/cases?prompt_name={FULL}").json()["cases"]
     assert [(c["case_id"], c["inputs"]) for c in cases] == [("DL-1", record["inputs"])]
-    run = client.post("/api/playground/run", json={"model": "claims-small", "prompt_name": FULL, "version": "1", "case_id": "DL-1"}).json()
+    run = client.post("/api/playground/run", json={"model": "small", "prompt_name": FULL, "version": "1", "case_id": "DL-1"}).json()
     assert "Crown on tooth 12" in Model.last[0]["content"]
     assert [g["name"] for g in run["validation"]["gates"]] == ["json_object", "required_fields", "non_decision_boundary"]
 
@@ -160,7 +160,7 @@ def test_another_organizations_prompt_cannot_be_read_by_name(path):
 def test_another_organizations_prompt_cannot_be_run():
     app, _, _ = _two_orgs()
     Person(app, "gb-admin", org="group-benefits").post("/api/prompts", _body())
-    run = {"model": "claims-small", "prompt_name": f"lh.claims.{NAME}", "version": "1", "variables": {"letter": "x"}}
+    run = {"model": "small", "prompt_name": f"lh.claims.{NAME}", "version": "1", "variables": {"letter": "x"}}
     assert Person(app, "ap-developer").post("/api/playground/run", run).status_code == 404
 
 

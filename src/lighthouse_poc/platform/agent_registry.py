@@ -131,7 +131,7 @@ DEFAULT_TOOLS = (
               "builtin", "none", 4),
 )
 DEFAULT_VERSION = AgentVersion(version=1, prompt_name="claim_settlement_review", prompt_alias="champion",
-                               model_key=None, judge_model_key="claims-judge", eval_spec="claim_settlement_review",
+                               model_key=None, judge_model_key="judge", eval_spec="claim_settlement_review",
                                guardrails=DEFAULT_GUARDRAILS, status="published",
                                notes="Registry default entry (revision 0009); the model follows the app setting.")
 DEFAULT_AGENT = AgentEntry(

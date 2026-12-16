@@ -16,15 +16,15 @@ gateway:
   max_retries: 2
 
 models:
-  claims-small:
+  small:
     upstream_model: ${SERVING_SMALL_ENDPOINT:-databricks-claude-haiku-4-5}
-  claims-medium:
+  medium:
     upstream_model: ${SERVING_MEDIUM_ENDPOINT:-databricks-claude-haiku-4-5}
-  claims-judge:
+  judge:
     upstream_model: ${SERVING_JUDGE_ENDPOINT:-databricks-claude-haiku-4-5}
-  claims-alt-qwen-next:
+  alt-qwen-next:
     upstream_model: ${SERVING_ALT_QWEN_ENDPOINT:-databricks-gpt-oss-20b}
-  claims-alt-llama:
+  alt-llama:
     upstream_model: ${SERVING_ALT_LLAMA_ENDPOINT:-databricks-llama-4-maverick}
   embed-default:
     task: embeddings

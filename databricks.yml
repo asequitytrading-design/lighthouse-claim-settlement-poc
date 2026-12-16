@@ -5,7 +5,7 @@
 #   databricks bundle validate            # target dev (default)
 #   databricks bundle deploy
 #   databricks bundle run lighthouse_prompt_eval
-#   databricks bundle run lighthouse_prompt_eval --params app_model=claims-medium,scorer_mode=llm-judges
+#   databricks bundle run lighthouse_prompt_eval --params app_model=medium,scorer_mode=llm-judges
 bundle:
   name: lighthouse-claim-settlement-poc
   databricks_cli_version: ">= 1.24.0"
@@ -55,13 +55,13 @@ variables:
       shipped defaults (prompt registry, evaluations, observability, Lakebase, scorers).
     default: ""
   small_serving_endpoint:
-    description: Serving endpoint for logical model claims-small (profile databricks-serving). Check Serving > endpoints.
+    description: Serving endpoint for logical model small (profile databricks-serving). Check Serving > endpoints.
     default: databricks-claude-haiku-4-5
   medium_serving_endpoint:
-    description: Serving endpoint for claims-medium, the default application model.
+    description: Serving endpoint for medium, the default application model.
     default: databricks-claude-haiku-4-5
   judge_serving_endpoint:
-    description: Serving endpoint for the LLM judge claims-judge.
+    description: Serving endpoint for the LLM judge judge.
     default: databricks-claude-haiku-4-5
   app_experiment:
     description: MLflow experiment path the app logs to (config/environments/<env>.yaml workspace.experiment).
@@ -96,10 +96,10 @@ variables:
   # Defaults: models verified to answer chat completions through Unity Gateway on a Free
   # Edition workspace (2026-11-25). Override per workspace with --var or BUNDLE_VAR_*.
   small_model_service:
-    description: Unity Gateway model service for logical model claims-small (fully qualified, e.g. system.ai.<model>).
+    description: Unity Gateway model service for logical model small (fully qualified, e.g. system.ai.<model>).
     default: system.ai.gpt-oss-20b
   medium_model_service:
-    description: Unity Gateway model service for logical model claims-medium (Qwen 3.5 family, like local).
+    description: Unity Gateway model service for logical model medium (Qwen 3.5 family, like local).
     default: system.ai.qwen35-122b-a10b
   platform_prefix:
     description: >-
@@ -108,7 +108,7 @@ variables:
       personal prefix, the same one notebooks 02-05 default to).
     default: ""
   judge_model_service:
-    description: Unity Gateway model service for logical judge claims-judge (different family from claims-medium).
+    description: Unity Gateway model service for logical judge judge (different family from medium).
     default: system.ai.gpt-oss-120b
 
 targets:

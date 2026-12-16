@@ -23,9 +23,9 @@ gateway:
 
 # Logical model name (used by code) -> serving endpoint name in this workspace (Serving > endpoints).
 model_routes:
-  claims-small: databricks-claude-haiku-4-5
-  claims-medium: databricks-claude-haiku-4-5
-  claims-judge: databricks-claude-haiku-4-5
+  small: databricks-claude-haiku-4-5
+  medium: databricks-claude-haiku-4-5
+  judge: databricks-claude-haiku-4-5
   embed-default: <endpoint-for-embed-default>
 
 # Which implementation runs each service here. Not read by the app; empty in the client demo.

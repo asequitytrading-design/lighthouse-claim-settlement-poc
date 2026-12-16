@@ -27,7 +27,7 @@ def test_seed_rows_rebuild_the_default_entry():
     entries = entries_from_rows(*_rows_with())
     assert entries == [DEFAULT_AGENT]
     copilot = entries[0]
-    assert copilot.runnable and copilot.version.model_key is None and copilot.version.judge_model_key == "claims-judge"
+    assert copilot.runnable and copilot.version.model_key is None and copilot.version.judge_model_key == "judge"
     assert [t.tool_name for t in copilot.tools] == ["get_claim_case", "search_guidance", "ask_portfolio", "draft_handoff"]
 
 
@@ -88,7 +88,7 @@ def test_agents_endpoint_reports_the_registry_source():
     agent = body["agents"][0]
     assert body["registry"]["source"] == "built-in"          # the fake warehouse has no registry rows
     assert agent["id"] == "claims_copilot" and agent["is_default"] and agent["runnable"]
-    assert agent["model_source"] == "app setting" and agent["judge_model"] == "claims-judge"
+    assert agent["model_source"] == "app setting" and agent["judge_model"] == "judge"
     assert agent["prompt_name"].endswith(".claim_settlement_review")
 
 

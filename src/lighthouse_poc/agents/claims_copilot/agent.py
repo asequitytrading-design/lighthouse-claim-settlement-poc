@@ -42,9 +42,9 @@ Boundaries:
 Style: concise markdown, short sections or bullet lists, case IDs in bold."""
 
 # Default chat model: qwen3-next (instruct, no reasoning channel) answered every tool-calling probe
-# and never returned an empty reply; gpt-oss-20b (claims-small) occasionally did on follow-ups.
+# and never returned an empty reply; gpt-oss-20b (small) occasionally did on follow-ups.
 # Still a catalog *candidate*: approve it in config/model_catalog.yaml before production use.
-DEFAULT_MODEL = "claims-alt-qwen-next"
+DEFAULT_MODEL = "alt-qwen-next"
 
 PRODUCT_SEGMENTS = {"std": "short_term_disability", "ltd": "long_term_disability",
                     "life": "life_insurance", "accident": "accident_insurance",
@@ -182,7 +182,7 @@ def build_copilot(profile: Profile, logger: logging.Logger, tools: dict[str, Too
             import mlflow
             if profile.registry_uri:
                 mlflow.set_registry_uri(profile.registry_uri)
-            return published_assistant(MLflowPromptRegistry(logger), models("claims-medium"), logger,
+            return published_assistant(MLflowPromptRegistry(logger), models("medium"), logger,
                                        profile.prompt_name, __version__)
         assistant_factory = CachedFactory(load_assistant)
     tools = dict(tools)

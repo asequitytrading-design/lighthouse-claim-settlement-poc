@@ -173,7 +173,7 @@ def _serving_workspace(tmp_path, routes=("databricks-gpt-oss-20b",)):
     import re
     text = re.sub(r"secrets:\s*\n\s+scope: .*\n\s+key: .*\n", "secrets: {scope: not-used, key: not-used}\n", text)
     text = re.sub(r"gateway:\s*\n\s+base_url: .*\n", "gateway: {base_url: not-used}\n", text)
-    text = re.sub(r"model_routes:\s*\n(\s+.*\n)+?(?=\S)", "model_routes: {claims-small: %s}\n" % routes[0], text)
+    text = re.sub(r"model_routes:\s*\n(\s+.*\n)+?(?=\S)", "model_routes: {small: %s}\n" % routes[0], text)
     path.write_text(text, encoding="utf-8")
     return path
 

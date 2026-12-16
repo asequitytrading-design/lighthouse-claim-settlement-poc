@@ -47,7 +47,7 @@ agent:
   version: 1
   prompt_alias: champion                   # alias loaded at run time; nothing is drafted until one is published
   model_key:                               # leave empty: the studio runs the environment's default model
-  judge_model_key: claims-judge
+  judge_model_key: judge
   guardrails:
     - "Only proposes: never picks or saves a record"
     - "Records that may hold an ID number, phone number or e-mail are not sent to the model"

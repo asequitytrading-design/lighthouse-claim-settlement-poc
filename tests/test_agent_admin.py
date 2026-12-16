@@ -17,15 +17,15 @@ LOG = logging.getLogger("test")
 FORM = {"display_name": "Claim Document Checker", "description": "Lists documents a claim file still needs.",
         "agent_type": "extractor", "status": "draft", "current_version": 1, "use_case_id": "claim_document_check",
         "risk_tier": "medium", "runs_in_app": False, "runtime": "claims-doc-service", "interface": "api",
-        "model_key": "claims-small", "judge_model_key": "claims-judge", "eval_spec": "claim_intake_triage",
+        "model_key": "small", "judge_model_key": "judge", "eval_spec": "claim_intake_triage",
         "prompt_name": "doc_check", "guardrails": ["Never decides a claim"], "notes": "First version.",
         "tools": [{"tool_name": "get_claim_case", "label": "Case file", "purpose": "Reads one case.",
                    "backend_kind": "managed_mcp", "required_feature": "uc_functions"}]}
 
 
 def _ctx(prompts=("doc_check", "claim_settlement_review"), owner=None):
-    return FormContext(options=agent_options(), app_models=frozenset({"claims-small", "claims-medium"}),
-                       judge_models=frozenset({"claims-judge"}), specs=frozenset(s.name for s in eval_spec_choices()),
+    return FormContext(options=agent_options(), app_models=frozenset({"small", "medium"}),
+                       judge_models=frozenset({"judge"}), specs=frozenset(s.name for s in eval_spec_choices()),
                        prompts=frozenset(prompts) if prompts is not None else None,
                        prompt_owner=owner if owner is not None else {"claim_settlement_review": "claims_copilot"})
 
@@ -64,11 +64,11 @@ def test_a_broken_options_file_fails_with_the_file_named(tmp_path, edit, message
 
 
 def test_judge_and_app_model_lists_come_from_the_catalog():
-    judges = {m["key"]: m for m in model_choices("judge", ["claims-judge"])}
-    assert "claims-judge" in judges and judges["claims-judge"]["routed"]
-    assert "claims-small" not in judges and "embed-default" not in judges
+    judges = {m["key"]: m for m in model_choices("judge", ["judge"])}
+    assert "judge" in judges and judges["judge"]["routed"]
+    assert "small" not in judges and "embed-default" not in judges
     apps = {m["key"] for m in model_choices("app", [])}
-    assert {"claims-small", "claims-medium"} <= apps and "claims-judge" not in apps
+    assert {"small", "medium"} <= apps and "judge" not in apps
 
 
 def test_guardrails_of_a_spec_are_its_hard_gates_and_judge_guidelines():
@@ -128,7 +128,7 @@ def test_every_missing_field_is_reported_at_once_except_tools():
     ({"runtime": "lighthouse_poc.agents.claims_copilot"}, "runtime", "Runs in this app: yes"),
     ({"interface": "Bad Interface"}, "interface", "lowercase"),
     ({"model_key": "gpt-unknown"}, "model_key", "listed model"),
-    ({"judge_model_key": "claims-small"}, "judge_model_key", "listed judge"),
+    ({"judge_model_key": "small"}, "judge_model_key", "listed judge"),
     ({"eval_spec": "nope"}, "eval_spec", "listed evaluation specs"),
     ({"prompt_name": "never_registered"}, "prompt_name", "not registered"),
     ({"prompt_name": "claim_settlement_review"}, "prompt_name", "claims_copilot already runs"),
@@ -162,14 +162,14 @@ def test_update_rules_keep_versions_as_history():
     same = DEFAULT_AGENT
     assert plan_update(same, replace(same, display_name="Renamed", status="paused"), [1]) is False
     with pytest.raises(AgentChangeRefused, match="set the current version to 2"):
-        plan_update(same, _entry(model_key="claims-small"), [1])
+        plan_update(same, _entry(model_key="small"), [1])
     with pytest.raises(AgentChangeRefused, match="set the current version to 2"):
         plan_update(same, replace(same, tools=same.tools[:1]), [1])
     with pytest.raises(AgentChangeRefused, match="already registered"):
         plan_update(replace(same, current_version=3), replace(same, current_version=1), [1, 2, 3])
     with pytest.raises(AgentChangeRefused, match="higher than the newest"):
         plan_update(replace(same, current_version=1), replace(same, current_version=2), [1, 3])
-    assert plan_update(same, replace(_entry(version=2, model_key="claims-small"), current_version=2), [1]) is True
+    assert plan_update(same, replace(_entry(version=2, model_key="small"), current_version=2), [1]) is True
 
 
 def test_the_default_agent_cannot_be_deleted():
@@ -235,7 +235,7 @@ def test_options_list_every_choice_and_mark_prompts_already_running():
     prompts = {p["short_name"]: p for p in body["prompts"]}
     assert prompts["claim_settlement_review"]["used_by"] == "claims_copilot" and prompts["doc_check"]["used_by"] is None
     assert prompts["doc_check"]["alias"] == "champion" and prompts["doc_check"]["published_version"] == "2"
-    assert {"claims-judge"} <= {m["key"] for m in body["judge_models"]} and body["eval_specs"]
+    assert {"judge"} <= {m["key"] for m in body["judge_models"]} and body["eval_specs"]
     assert body["owner_team"] is None and body["prompts_error"] is None and "claim_intake_triage" in body["config_agents"]
 
 
@@ -272,9 +272,9 @@ def test_edit_changes_the_agent_in_place_or_registers_a_new_version():
     client, agents = _api([DEFAULT_AGENT, other])
     renamed = client.put("/api/agents/marketplace/agt_abcdefghij", json={**FORM, "display_name": "Renamed"})
     assert renamed.status_code == 200 and renamed.json()["new_version"] is False and len(agents.written[-1]) == 1
-    refused = client.put("/api/agents/marketplace/agt_abcdefghij", json={**FORM, "model_key": "claims-medium"})
+    refused = client.put("/api/agents/marketplace/agt_abcdefghij", json={**FORM, "model_key": "medium"})
     assert refused.status_code == 409 and refused.json()["detail"]["code"] == "version_is_history"
-    bumped = client.put("/api/agents/marketplace/agt_abcdefghij", json={**FORM, "model_key": "claims-medium", "current_version": 2})
+    bumped = client.put("/api/agents/marketplace/agt_abcdefghij", json={**FORM, "model_key": "medium", "current_version": 2})
     assert bumped.status_code == 200 and bumped.json()["new_version"] is True and len(agents.written[-1]) == 3
     assert client.put("/api/agents/marketplace/nobody_here", json=FORM).status_code == 404
 

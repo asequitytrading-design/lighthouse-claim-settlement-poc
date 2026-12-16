@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.13.0 · 2026-12-15 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.14.0 · 2026-12-15 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -259,3 +259,4 @@ data-classification and retention checks before anything is copied.
 | 1.11.0 | 2026-12-15 | Agent Registry Marketplace (ADR-031, Alembic 0016, data only): `platform/agent_admin.py` (`AgentWriter`: INSERT / UPDATE / DELETE through `dialect.literal`, ordered for warehouses without transactions), named query `agent_version_numbers`, `agents()` reads `owner_principal_id` (port 4); `services.execute_all` runs one change in a transaction where the dialect supports it; prompt lists and lookups through the Prompt Registry with a time limit (port 6); no new vendor construct |
 | 1.12.0 | 2026-12-15 | DatasetStore on our own tables (port 5, US6): `platform.dataset_store`, `platform/saved_datasets.py`; MLflow holds only a copy there; no migration |
 | 1.13.0 | 2026-12-15 | An experiment shows its use case (X-20): `platform/experiment_view.py`; tested on an MLflow server, not yet on a workspace; no migration |
+| 1.14.0 | 2026-12-16 | Logical model names without `claims-` (X-22, Alembic 0017, data only: UPDATE with SUBSTRING / CONCAT / REPLACE, the same on both dialects) |

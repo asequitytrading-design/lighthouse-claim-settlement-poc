@@ -22,7 +22,7 @@ def _pg_available() -> bool:
 
 
 def _check_store(store):
-    session = store.create("Prepare CSET-LTD-002", "claims-alt-qwen-next")
+    session = store.create("Prepare CSET-LTD-002", "alt-qwen-next")
     store.append(session.session_id, Message("user", "hello", _now()))
     store.append(session.session_id, Message("assistant", "hi", _now(), {"tools": [{"name": "x"}]}))
     loaded = store.get(session.session_id)

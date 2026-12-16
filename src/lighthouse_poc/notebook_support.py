@@ -25,8 +25,8 @@ def notebook_profile(env=None) -> str:
     return (os.environ if env is None else env).get("LIGHTHOUSE_PROFILE") or NOTEBOOK_PROFILE
 
 
-MODEL_ENV = {"claims-small": "UNITY_GATEWAY_SMALL_MODEL", "claims-medium": "UNITY_GATEWAY_MEDIUM_MODEL",
-             "claims-judge": "UNITY_GATEWAY_JUDGE_MODEL"}
+MODEL_ENV = {"small": "UNITY_GATEWAY_SMALL_MODEL", "medium": "UNITY_GATEWAY_MEDIUM_MODEL",
+             "judge": "UNITY_GATEWAY_JUDGE_MODEL"}
 
 
 @dataclass(frozen=True)

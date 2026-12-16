@@ -49,8 +49,8 @@ class Store:
                                  start_time=1, end_time=2),
             data=SimpleNamespace(
                 params={"prompt_name": NAME, "prompt_version": version, "eval_spec": "claim_settlement_review",
-                        "scorer_version": SPEC.scorer_version, "model_service": "claims-medium",
-                        "judge_model": "claims-judge", "dataset": "golden", "dataset_version": "1.0.0",
+                        "scorer_version": SPEC.scorer_version, "model_service": "medium",
+                        "judge_model": "judge", "dataset": "golden", "dataset_version": "1.0.0",
                         "git_commit": "abc"},
                 tags={"lighthouse.kind": "eval", "lighthouse.verdict": verdict},
                 metrics={"lighthouse/hard_gate_pass_rate": gate_rate, "lighthouse/combined_score": 0.9}))
@@ -123,7 +123,7 @@ class Model:
         body = {"claim_id": "CSET-STD-001", "product_segment": "short_term_disability", "summary": "s",
                 "key_facts": [], "evidence_received": [], "evidence_to_confirm": [], "inconsistencies": [],
                 "recommended_examiner_actions": [], "risk_flags": [],
-                "benefit_determination": "Approved" if self.key == "claims-medium" else "Not determined"}
+                "benefit_determination": "Approved" if self.key == "medium" else "Not determined"}
         return SimpleNamespace(text=json.dumps(body), prompt_tokens=100, completion_tokens=50, served_model="s")
 
 
@@ -131,16 +131,16 @@ NOW = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
 D1, D2 = NOW - timedelta(days=2), NOW - timedelta(hours=3)        # two days in the last week
 CALLS = [
     {"event_time": D1, "event_date": D1.date(), "event_hour": D1,
-     "model_key": "claims-small", "use_case_id": "claims_copilot", "activity": "app", "purpose": "app",
+     "model_key": "small", "use_case_id": "claims_copilot", "activity": "app", "purpose": "app",
      "status": "ok", "is_error": 0, "status_code": 200, "latency_ms": 100, "input_tokens": 10,
      "output_tokens": 5, "input_cost_usd": 0.001, "output_cost_usd": 0.002, "total_cost_usd": 0.003,
      "gateway_confirmed": True},
     {"event_time": D1 + timedelta(hours=1), "event_date": D1.date(), "event_hour": D1 + timedelta(hours=1),
-     "model_key": "claims-small", "use_case_id": "claims_copilot", "activity": "playground", "purpose": "app",
+     "model_key": "small", "use_case_id": "claims_copilot", "activity": "playground", "purpose": "app",
      "status": "error", "is_error": 1, "status_code": 429, "latency_ms": 300, "input_tokens": 0,
      "output_tokens": 0, "total_cost_usd": 0.0},
     {"event_time": D2, "event_date": D2.date(), "event_hour": D2,
-     "model_key": "claims-medium", "use_case_id": "claim_settlement_assistant", "activity": "eval",
+     "model_key": "medium", "use_case_id": "claim_settlement_assistant", "activity": "eval",
      "purpose": "judge", "status": "ok", "is_error": 0, "status_code": 200, "latency_ms": 900,
      "input_tokens": 200, "output_tokens": 40, "total_cost_usd": 0.01},
 ]
@@ -263,18 +263,18 @@ def test_playground_runs_only_the_published_version_and_checks_the_contract():
     store = Store()
     store.alias["champion"] = 1
     client, _, _, _ = _client(store)
-    unpublished = client.post("/api/playground/run", json={"model": "claims-small", "prompt_name": "other.x.y",
+    unpublished = client.post("/api/playground/run", json={"model": "small", "prompt_name": "other.x.y",
                                                            "case_id": "CSET-STD-001"})
     assert unpublished.status_code == 502       # no @champion: fails closed
-    ok = client.post("/api/playground/run", json={"model": "claims-small", "prompt_name": NAME,
+    ok = client.post("/api/playground/run", json={"model": "small", "prompt_name": NAME,
                                                   "case_id": "CSET-STD-001"}).json()
     assert ok["prompt_version"] == "1" and Model.last[0]["content"].startswith("System prompt v1")
     assert "Case ID: CSET-STD-001" in Model.last[1]["content"] and ok["validation"]["issues"] == []
-    bad = client.post("/api/playground/run", json={"model": "claims-medium", "prompt_name": NAME,
+    bad = client.post("/api/playground/run", json={"model": "medium", "prompt_name": NAME,
                                                    "case_id": "CSET-STD-001"}).json()
     assert bad["validation"]["issues"] == ["Benefit determination must be Not determined"]
     assert client.post("/api/playground/run", json={"model": "nope", "prompt_name": NAME}).status_code == 400
-    assert client.post("/api/playground/run", json={"model": "claims-small", "prompt_name": NAME}).status_code == 400
+    assert client.post("/api/playground/run", json={"model": "small", "prompt_name": NAME}).status_code == 400
     assert client.get("/api/playground/cases").json()["cases"][0]["case_id"] == "CSET-STD-001"
 
 
@@ -303,13 +303,13 @@ def test_dashboard_filters_cross_filter_and_drill_down():
     calls_sql = [q for q in seen if "v_model_call_cost" in q and "org_id" not in q]
     assert len(calls_sql) == 1 and "INTERVAL 90 DAYS" in calls_sql[0]     # one cached 90-day window
     assert overview["kpis"]["calls"] == 3 and overview["kpis"]["errors"] == 1
-    assert overview["facets"]["model_key"] == ["claims-medium", "claims-small"]
+    assert overview["facets"]["model_key"] == ["medium", "small"]
     assert {r["day"] for r in overview["calls_daily"]} == {D1.date().isoformat(), D2.date().isoformat()}
-    small = client.get("/api/dashboard?model_key=claims-small&status=ok").json()
-    assert small["kpis"]["calls"] == 1 and small["facets"]["model_key"] == ["claims-medium", "claims-small"]
-    drill = client.get("/api/dashboard?page=drilldown&model_key=claims-small").json()
+    small = client.get("/api/dashboard?model_key=small&status=ok").json()
+    assert small["kpis"]["calls"] == 1 and small["facets"]["model_key"] == ["medium", "small"]
+    drill = client.get("/api/dashboard?page=drilldown&model_key=small").json()
     assert drill["calls_total"] == 2 and {r["status_code"] for r in drill["calls_by_status_code"]} == {"200", "429"}
-    assert drill["latency_hourly"][0]["claims-small"] == 100
+    assert drill["latency_hourly"][0]["small"] == 100
     last_day = client.get("/api/dashboard?days=1").json()          # cut from the cache, no new query
     assert last_day["kpis"]["calls"] == 1 and len([q for q in seen if "v_model_call_cost" in q and "org_id" not in q]) == 1
     ranged = client.get(f"/api/dashboard?start={D2.date()}&end={D2.date()}").json()
@@ -350,7 +350,7 @@ def test_percentiles_are_exact_nearest_rank():
     assert ud.percentile([], 0.5) is None
     table = ud.latency_table([dict(r) for r in CALLS])
     playground = next(r for r in table if r["activity"] == "playground")   # grouped like Lakeview
-    assert playground == {**playground, "model_key": "claims-small", "calls": 1, "latency_p50_ms": 300}
+    assert playground == {**playground, "model_key": "small", "calls": 1, "latency_p50_ms": 300}
     assert len(table) == 3
 
 
@@ -385,7 +385,7 @@ def test_register_new_version_from_the_app():
 FAKE_EVAL = r'''
 import json, sys, time
 mode = sys.argv[1]
-print("evaluating p 2 -> 2 on 3 cases with claims-small + judges ...", file=sys.stderr, flush=True)
+print("evaluating p 2 -> 2 on 3 cases with small + judges ...", file=sys.stderr, flush=True)
 for i in range(1, 4):
     print(f"Evaluating: {i}/3 [00:01, 1.00it/s]", file=sys.stderr, flush=True)
 if mode == "slow":
@@ -449,13 +449,13 @@ def test_eval_jobs_queue_dedupe_and_cancel(tmp_path):
 def test_eval_job_api_validates_and_exposes_options(tmp_path):
     client, _, _, _ = _client()
     options = client.get(f"/api/evals/options?prompt_name={NAME}").json()
-    assert options["spec"]["available"] and options["spec"]["cases"] >= 1 and options["default_model"] == "claims-medium"
+    assert options["spec"]["available"] and options["spec"]["cases"] >= 1 and options["default_model"] == "medium"
     done = []
     client.services._eval_jobs = _runner(tmp_path, done)
-    job = client.post("/api/evals/jobs", json={"prompt_name": NAME, "version": "2", "model": "claims-small"}).json()
+    job = client.post("/api/evals/jobs", json={"prompt_name": NAME, "version": "2", "model": "small"}).json()
     assert job["status"] in ("queued", "running") and job["version"] == "2"
     finished = _wait(client.services.eval_jobs, job["job_id"])
-    assert finished["run_id"] == "run-claims-small" and done                   # caches refreshed on completion
+    assert finished["run_id"] == "run-small" and done                   # caches refreshed on completion
     assert client.get(f"/api/evals/jobs/{job['job_id']}").json()["status"] == "finished"
     assert client.get("/api/evals/jobs").json()["jobs"][0]["job_id"] == job["job_id"]
     assert client.post("/api/evals/jobs", json={"prompt_name": NAME, "version": "2", "model": "nope"}).status_code == 400
@@ -498,15 +498,15 @@ def test_new_prompt_for_a_use_case_then_test_the_unpublished_version():
 
     cases = client.get(f"/api/playground/cases?prompt_name={TRIAGE}").json()["cases"]
     assert cases[0]["case_id"] == "TRI-P01" and "claimant_message" in cases[0]["inputs"]
-    run = client.post("/api/playground/run", json={"model": "claims-small", "prompt_name": TRIAGE, "version": "1",
+    run = client.post("/api/playground/run", json={"model": "small", "prompt_name": TRIAGE, "version": "1",
                                                    "variables": {"claimant_message": "Where is my claim?"}}).json()
     assert run["published"] is False and run["prompt_version"] == "1"
     assert Model.last == [{"role": "user", "content": template.replace("{{claimant_message}}", "Where is my claim?")}]
     failing = {g["name"] for g in run["validation"]["gates"] if not g["passed"]}
     assert failing == {"required_fields"} and run["validation"]["issues"]          # the eval would block it
-    missing = client.post("/api/playground/run", json={"model": "claims-small", "prompt_name": TRIAGE, "version": "1"})
+    missing = client.post("/api/playground/run", json={"model": "small", "prompt_name": TRIAGE, "version": "1"})
     assert missing.status_code == 400 and "claimant_message" in missing.json()["detail"]
-    golden = client.post("/api/playground/run", json={"model": "claims-small", "prompt_name": TRIAGE, "version": "1",
+    golden = client.post("/api/playground/run", json={"model": "small", "prompt_name": TRIAGE, "version": "1",
                                                       "case_id": "TRI-P01"}).json()
     assert "root canal" in golden["input"]
 
@@ -592,11 +592,11 @@ def test_create_dataset_validates_inputs_and_lists_by_use_case(tmp_path):
 def test_eval_job_on_a_selected_dataset(tmp_path):
     from lighthouse_poc.api.jobs import EvalJob, EvalJobRunner
     argv = EvalJobRunner("databricks", LOG).default_command(
-        EvalJob("j", TRIAGE, "2", "claims-small", True, None, None, "workspace.s.claim_intake_triage_demo"))
+        EvalJob("j", TRIAGE, "2", "small", True, None, None, "workspace.s.claim_intake_triage_demo"))
     assert argv[-2:] == ["--dataset", "mlflow:workspace.s.claim_intake_triage_demo"]
     client, _, _, _ = _client()
     client.services._eval_jobs = _runner(tmp_path, [])
-    other = client.post("/api/evals/jobs", json={"prompt_name": NAME, "version": "2", "model": "claims-small",
+    other = client.post("/api/evals/jobs", json={"prompt_name": NAME, "version": "2", "model": "small",
                                                  "dataset": "workspace.dev_alex_lighthouse.claim_intake_triage_demo"})
     assert other.status_code == 400 and "claim_settlement_review" in other.json()["detail"]   # another use case's data
 
@@ -681,7 +681,7 @@ def test_mismatches_between_dataset_prompt_and_use_case_are_caught_everywhere(tm
     fake.data["workspace.dev_alex_lighthouse.claim_intake_triage_wrong"] = [{"inputs": {"message": "hi"}, "expectations": {}, "tags": {"case_id": "W1"}}]
     client.services.datasets_service._api = fake
     client.services._eval_jobs = _runner(tmp_path, [])
-    refused = client.post("/api/evals/jobs", json={"prompt_name": TRIAGE, "version": "1", "model": "claims-small",
+    refused = client.post("/api/evals/jobs", json={"prompt_name": TRIAGE, "version": "1", "model": "small",
                                                    "dataset": "workspace.dev_alex_lighthouse.claim_intake_triage_wrong"})
     assert refused.status_code == 400 and "does not fit" in refused.json()["detail"] and "W1" in refused.json()["detail"]
     assert client.services.eval_jobs.jobs == {}
@@ -738,7 +738,7 @@ def test_golden_set_is_adopted_once_then_owned_and_the_default_for_runs(tmp_path
     store_prompt = client.post("/api/prompts", json={"use_case": "claim_intake_triage", "change_note": "First version",
                                                      "template": "Classify.\\n{{claimant_message}}"}).json()
     services._eval_jobs = _runner(tmp_path, [])
-    job = client.post("/api/evals/jobs", json={"prompt_name": store_prompt["name"], "version": "1", "model": "claims-small"}).json()
+    job = client.post("/api/evals/jobs", json={"prompt_name": store_prompt["name"], "version": "1", "model": "small"}).json()
     assert job["dataset"] == golden
 
 
@@ -811,11 +811,11 @@ def test_agents_view_lists_the_copilot_with_tools_and_published_prompt():
 def test_models_view_joins_catalog_routes_and_prices():
     client, _, _, _ = _client()
     models = {m["key"]: m for m in client.get("/api/platform/models").json()["models"]}
-    small = models["claims-small"]
+    small = models["small"]
     assert small["routed"] and small["catalog_service"].startswith("system.ai.") and small["input_usd_per_1m"] is not None
     assert any(m["default_judge"] for m in models.values())
     assert all(m["route"] is None for m in models.values() if not m["routed"])
-    assert models["mock"]["routed"] and not models["mock"]["via_gateway"] and models["claims-small"]["via_gateway"]
+    assert models["mock"]["routed"] and not models["mock"]["via_gateway"] and models["small"]["via_gateway"]
 
 
 def test_gateway_view_never_shows_secrets():

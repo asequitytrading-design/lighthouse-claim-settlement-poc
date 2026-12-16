@@ -35,7 +35,7 @@ def test_shipped_specs_configure_agents_each_on_its_own_prompt():
         assert not e.is_default and not e.runnable                       # listed in the marketplace, not opened
         assert [t.position for t in e.tools] == list(range(1, len(e.tools) + 1))
     assert shared_prompts([DEFAULT_AGENT, *entries]) == {}               # agent : prompt is one to one
-    assert entries[0].version.model_key is None and entries[1].version.model_key == "claims-small"
+    assert entries[0].version.model_key is None and entries[1].version.model_key == "small"
 
 
 def test_the_studio_opens_on_the_use_cases_page_and_never_in_the_chat():

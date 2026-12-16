@@ -29,9 +29,9 @@ Line numbers are for the commit this file ships with. If a file changes, re-run
 | 16 | `lakebase.branch` | `main` | doctor placeholder check only | doctor MISSING |
 | 17 | `lakebase.database` | `databricks_postgres` | bundle variable `lakebase_database` via `bundle-vars` (database inside the instance) | app falls back to sqlite (Lakebase card says so) |
 | 18 | `experiment` | `/Workspace/Users/jane@corp.com/lighthouse-claim-settlement-poc-uc-dev` | overrides `mlflow.experiment` of the Databricks profiles (`config.py` `_apply_workspace`); evaluations and traces | not writable: traces and eval runs fail |
-| 28 | `model_routes.claims-small` | `databricks-gpt-oss-20b` | **serving endpoint name** for the small app model | model call 404 |
-| 29 | `model_routes.claims-medium` | `databricks-gpt-oss-120b` | default application model (Playground, evaluations) | model call 404 |
-| 30 | `model_routes.claims-judge` | `databricks-gpt-oss-120b` | LLM judge | LLM judges fail; use `databricks-managed-judge` |
+| 28 | `model_routes.small` | `databricks-gpt-oss-20b` | **serving endpoint name** for the small app model | model call 404 |
+| 29 | `model_routes.medium` | `databricks-gpt-oss-120b` | default application model (Playground, evaluations) | model call 404 |
+| 30 | `model_routes.judge` | `databricks-gpt-oss-120b` | LLM judge | LLM judges fail; use `databricks-managed-judge` |
 | 31 | `model_routes.embed-default` | any non-empty value | only with vector search; the loader needs a non-empty value | loader error |
 
 Optional, leave as shipped: 20 `secrets.scope`, 21 `secrets.key`, 23 `gateway.base_url` (`not-used`),
@@ -43,9 +43,9 @@ Optional, leave as shipped: 20 `secrets.scope`, 21 `secrets.key`, 23 `gateway.ba
 |---|---|---|---|---|
 | 46-50 | `profile` | `databricks-serving` | yes (keep) | app and jobs profile; `databricks` = Unity Gateway |
 | 51-55 | `features` | `""` | optional | `+agents,-playground`; see feature flags |
-| 56-58 | `small_serving_endpoint` | `databricks-gpt-oss-20b` | **set to a real endpoint** | from `model_routes.claims-small` |
-| 59-61 | `medium_serving_endpoint` | `databricks-gpt-oss-120b` | **set** | from `model_routes.claims-medium` |
-| 62-64 | `judge_serving_endpoint` | `databricks-gpt-oss-120b` | **set** | from `model_routes.claims-judge` |
+| 56-58 | `small_serving_endpoint` | `databricks-gpt-oss-20b` | **set to a real endpoint** | from `model_routes.small` |
+| 59-61 | `medium_serving_endpoint` | `databricks-gpt-oss-120b` | **set** | from `model_routes.medium` |
+| 62-64 | `judge_serving_endpoint` | `databricks-gpt-oss-120b` | **set** | from `model_routes.judge` |
 | 68-70 | `warehouse_id` | `""` | **yes** | an empty value makes the `sql-warehouse` app resource invalid |
 | 71-73 | `session_store` | `sqlite` (dev target: `lakebase`, line 115) | yes | `lakebase` for the Lakebase demo |
 | 74-76 | `lakebase_instance` | `lighthouse-demo` | yes | must exist before deploy |
@@ -83,7 +83,7 @@ Optional, leave as shipped: 20 `secrets.scope`, 21 `secrets.key`, 23 `gateway.ba
 |---|---|---|---|
 | `databricks-serving.yaml:8` | `extends: databricks` | | everything not overridden below comes from `databricks.yaml` |
 | `databricks-serving.yaml:11-12` | `gateway.kind`, `base_url` | `databricks_serving`, `${DATABRICKS_HOST}/serving-endpoints` | direct calls; `DATABRICKS_HOST` is set by the runtime |
-| `databricks-serving.yaml:20-24` | `models.claims-*.upstream_model` | `${SERVING_*_ENDPOINT:-...}` | endpoint names; defaults are examples to **verify** |
+| `databricks-serving.yaml:20-24` | `models.*.upstream_model` | `${SERVING_*_ENDPOINT:-...}` | endpoint names; defaults are examples to **verify** |
 | `databricks-serving.yaml:34` | `platform.usage_source` | `none` | no gateway system table |
 | `databricks.yaml:5` | `environment: databricks` | | enables `workspace.yaml` overrides |
 | `databricks.yaml:9` | `registry_uri` | `databricks-uc` | prompts in Unity Catalog |
@@ -91,7 +91,7 @@ Optional, leave as shipped: 20 `secrets.scope`, 21 `secrets.key`, 23 `gateway.ba
 | `databricks.yaml:13` | `mlflow.experiment_per_use_case` | `${LIGHTHOUSE_EXPERIMENT_PER_USE_CASE:-false}` | keep `false` (one shared experiment) until each `<experiment>-<use case>` grants CAN_EDIT to the app's service principal (ADR-030, US2) |
 | `databricks.yaml:18-19` | trace storage catalog and schema | `${LIGHTHOUSE_CATALOG}`, `${LIGHTHOUSE_SCHEMA}` | traces in Unity Catalog |
 | `databricks.yaml:24` | `registry.prompt_name` | `<catalog>.<schema>.claim_settlement_review` | the prompt the app and notebooks share |
-| `databricks.yaml:64-65` | `defaults.app_model`, `judge_model` | `claims-medium`, `claims-judge` | |
+| `databricks.yaml:64-65` | `defaults.app_model`, `judge_model` | `medium`, `judge` | |
 | `databricks.yaml:75-77` | `platform.catalog`, `schema_prefix`, `warehouse_id` | env-driven | all platform tables; empty warehouse = first available |
 | `databricks.yaml:85-92` | `dialect: databricks`, `identity: databricks_apps` | | keep |
 | `databricks.yaml:90-91` | `platform.scorer_store`, `scorer_root` | `${LIGHTHOUSE_SCORER_STORE:-none}`, empty | where scorer files are kept (US3). `none`: scorers cannot be saved. `uc_volume` + `/Volumes/<catalog>/<schema>/<volume>` (existing volume, READ and WRITE VOLUME for the app's service principal), or `s3` + `s3://bucket/prefix` (read and create objects; `boto3`). Not yet tested on a workspace |

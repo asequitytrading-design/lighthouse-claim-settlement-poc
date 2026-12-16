@@ -103,9 +103,9 @@ def test_writers_per_dialect():
     assert len(RateCardSync(names, LOG).statements(rates)) == 1
     delete, merge = RateCardSync(names, LOG, PG).statements(rates)
     assert delete.startswith("DELETE") and "IS DISTINCT FROM" in merge and "NOT MATCHED BY SOURCE" not in merge
-    pg_upsert = upsert_sql(names, "app", {"default_model": "claims-small"}, "u", dialect=PG)
+    pg_upsert = upsert_sql(names, "app", {"default_model": "small"}, "u", dialect=PG)
     assert "ON CONFLICT (app_name, config_key) DO UPDATE" in pg_upsert
-    assert upsert_sql(names, "app", {"default_model": "claims-small"}, "u").startswith("MERGE INTO")
+    assert upsert_sql(names, "app", {"default_model": "small"}, "u").startswith("MERGE INTO")
 
 
 def test_postgres_literals_and_rounding():

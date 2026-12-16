@@ -9,7 +9,7 @@ behind Kong, the organisation's selected AI gateway) and run unchanged on Databr
 **Decision.**
 - `config/profiles/<env>.yaml` holds everything environment-specific: tracking URI,
   experiment, prompt namespace, gateway kind/base URL/auth, and a map of **logical model
-  names** (`claims-small`, `claims-medium`, `claims-judge`, `mock`) to gateway routes or
+  names** (`small`, `medium`, `judge`, `mock`) to gateway routes or
   model services. Secrets and workspace values come from `${ENV}` references.
 - One `GatewayChatClient` speaks the OpenAI chat-completions API to either gateway.
   Auth is an injected `AuthProvider` (`api_key_header` for Kong, `databricks_sdk`
@@ -36,7 +36,7 @@ Kong runs 2 nginx workers to fit Docker Desktop's default 2 GB VM next to MLflow
 
 ## ADR-003: Judge model separate from the application model family (2026-11-25)
 
-**Decision.** Local judge route `claims-judge` → gemma4-e4b; qwen3.5-9b is the alternate.
+**Decision.** Local judge route `judge` → gemma4-e4b; qwen3.5-9b is the alternate.
 gpt-oss:20b was ruled out as too heavy for the development machine.
 
 **Consequences.** Judge results remain review evidence only; calibrate against SME labels
@@ -113,8 +113,8 @@ lineage params, linked prompt version and 6 traces. Fixes found by the first dep
 - Unity Gateway is available on Free Edition and serves chat completions; gpt-oss-20b/120b,
   qwen35-122b-a10b, qwen3-next-80b and llama-4-maverick answer, Gemma/Llama-3 endpoints and
   frontier models do not. Qwen3.5 returns content as typed parts, so the client keeps only
-  text parts. Bundle defaults: claims-small gpt-oss-20b, claims-medium qwen35-122b-a10b,
-  claims-judge gpt-oss-120b. Real run via the gateway (app + judge): 6/6 on gates and
+  text parts. Bundle defaults: small gpt-oss-20b, medium qwen35-122b-a10b,
+  judge gpt-oss-120b. Real run via the gateway (app + judge): 6/6 on gates and
   judges, no judge errors, no Authorization/Bearer strings in traces.
 - CI exports `BUNDLE_VAR_*` only when the GitHub variable is set, so empty variables keep the
   bundle defaults.
@@ -252,7 +252,7 @@ endpoints for the Kong routes, with app endpoints tracking into `/lighthouse-ui-
 and registered judges. Custom code judges (`src/lighthouse_poc/ui_judges.py`) mirror the
 triage spec's gates and rubric so reviewers can run them on any trace from the Judges page.
 They are self-contained because MLflow stores and re-creates only the function body, and they
-accept dict, JSON-string and chat-completion outputs. LLM judges use `gateway:/kong-claims-judge`.
+accept dict, JSON-string and chat-completion outputs. LLM judges use `gateway:/kong-judge`.
 
 **Consequences.** `MLFLOW_SERVER_ENABLE_CUSTOM_SCORERS=true` is set on the local server only:
 it executes registered code. The UI judge copies duplicate the spec criteria; tests check that
@@ -917,7 +917,7 @@ Plan: `docs/spec-use-case-studio.md`, items US0-US12; it replaces roadmap items 
    prompts and models; runs use only that selection plus the built-in gates.
 6. **The studio is an agent built on the platform**: its own prompts in the registry, its own golden
    set and evaluation configuration, and tracked model calls. Each draft is checked against the schema,
-   with a repair loop. Locally it uses `claims-medium`; Databricks models are used only in a small
+   with a repair loop. Locally it uses `medium`; Databricks models are used only in a small
    finalisation run, with the Lead's OK.
 
 **Consequences.**
@@ -973,3 +973,19 @@ agent, which prompt it runs, how risky it is, and what each version was made of.
 - The Use case studio is registered as two agents, one for each of its prompts (US11, 2026-12-15), from `agent:`
   blocks in its evaluation specs. A runtime names the interface it opens in: `chat`, or `use_case` for the studio,
   which opens on the Use cases page. Only `chat` agents are accepted by the chat API.
+
+## ADR-032: Logical model names name no use case (2026-12-16)
+
+**Context.** The names `claims-small`, `claims-medium`, `claims-judge` and others came from the first use case. Lighthouse is a
+platform for any life or medical insurance use case, and developers of an underwriting use case picked a "claims" model.
+
+**Decision.** The names say what a model is for: `small`, `medium`, `judge`, `judge-alt`, `alt-qwen-next`, `alt-llama`. The same
+names are used in the profiles, the model catalog and prices, Kong (`/ai/<name>`) and the MLflow AI Gateway (`kong-<name>`).
+
+**Consequences.**
+- Revision 0017 renames stored rows, so prices, costs and quality history stay connected. It changes data only.
+- Old names in workspace files, saved evaluation configurations, commands and request tags of earlier calls are read as the
+  new ones (`lighthouse_poc/model_names.py`). Nothing writes them any more.
+- MLflow runs keep the model name they were logged with: run parameters cannot be changed.
+- The three claims evaluation specs name a model in a comment, which is part of their fingerprint: runs that were not approved
+  yet have to be repeated. The same goes for runs of an evaluation configuration saved with an old name.

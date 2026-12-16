@@ -45,7 +45,7 @@ class AgentConfig:
     name: str
     system_prompt: str
     max_rounds: int = 4
-    default_model: str = "claims-small"
+    default_model: str = "small"
 
 
 class Verifier(Protocol):

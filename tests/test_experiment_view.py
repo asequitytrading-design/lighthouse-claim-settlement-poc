@@ -191,6 +191,14 @@ def test_judges_get_a_new_version_only_when_they_changed(tracking):
     assert (versions("judge_safety"), versions("judge_guidelines")) == (1, 2)
 
 
+def test_the_order_of_a_judges_columns_is_no_change():
+    from lighthouse_poc.experiment_assets import _same_judge
+    judge = lambda *columns, model="m": SimpleNamespace(model_dump=lambda: {
+        "name": "j", "builtin_scorer_pydantic_data": {"model": model, "required_columns": list(columns)}})
+    assert _same_judge(judge("inputs", "outputs"), judge("outputs", "inputs"))
+    assert not _same_judge(judge("inputs"), judge("inputs", "outputs")) and not _same_judge(judge("inputs"), judge("inputs", model="n"))
+
+
 def test_the_golden_set_is_added_once_and_never_merged_over(tracking):
     experiment, assets = tracking.create_experiment("uc"), ExperimentAssets(LOG, tracking)
     other = tracking.create_experiment("other")

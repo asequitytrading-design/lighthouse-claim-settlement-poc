@@ -18,17 +18,17 @@ LOGGER = logging.getLogger("test")
 # ---------------------------------------------------------------- profiles
 def test_local_profile_resolves_defaults_and_routes():
     profile = load_profile("local", env={})
-    route = profile.model("claims-small")
+    route = profile.model("small")
     assert profile.tracking_uri == "http://localhost:5000"
-    assert profile.base_url_for(route) == "http://localhost:8100/ai/claims-small"
+    assert profile.base_url_for(route) == "http://localhost:8100/ai/small"
     assert route.request_model() == ""  # Kong pins the physical model per route
     assert route.params["reasoning_effort"] == "none"
-    assert profile.model().alias == "claims-medium"
+    assert profile.model().alias == "medium"
 
 
 def test_env_overrides_default():
     profile = load_profile("local", env={"KONG_PROXY_URL": "http://kong:8000/ai"})
-    assert profile.base_url_for(profile.model("claims-judge")) == "http://kong:8000/ai/claims-judge"
+    assert profile.base_url_for(profile.model("judge")) == "http://kong:8000/ai/judge"
 
 
 def test_databricks_profile_loads_without_gateway_vars_but_fails_on_use():
@@ -36,16 +36,16 @@ def test_databricks_profile_loads_without_gateway_vars_but_fails_on_use():
     assert profile.prompt_name == "workspace.lighthouse.claim_settlement_review"
     assert isinstance(build_chat_model(profile, "mock", LOGGER), MockClaimModel)
     with pytest.raises(ConfigurationError, match="UNITY_GATEWAY_MEDIUM_MODEL"):
-        profile.model("claims-medium").request_model()
+        profile.model("medium").request_model()
     with pytest.raises(ConfigurationError, match="DATABRICKS_HOST"):
-        profile.base_url_for(profile.model("claims-medium"))
+        profile.base_url_for(profile.model("medium"))
 
 
 def test_databricks_profile_resolves_with_vars():
     env = {"DATABRICKS_HOST": "https://x.cloud.databricks.com",
            "UNITY_GATEWAY_MEDIUM_MODEL": "system.ai.some-model", "LIGHTHOUSE_SCHEMA": "poc"}
     profile = load_profile("databricks", env=env)
-    route = profile.model("claims-medium")
+    route = profile.model("medium")
     assert profile.base_url_for(route) == "https://x.cloud.databricks.com/ai-gateway/mlflow/v1"
     assert route.request_model() == "system.ai.some-model"
     assert profile.prompt_name == "workspace.poc.claim_settlement_review"
@@ -107,7 +107,7 @@ def test_client_options_keep_credentials_off_call_arguments():
 def test_real_sdk_client_carries_kong_key_in_default_headers(monkeypatch):
     monkeypatch.setenv("KONG_API_KEY", "kong-secret")
     profile = load_profile("local", env={})
-    client = build_chat_model(profile, "claims-small", LOGGER)
+    client = build_chat_model(profile, "small", LOGGER)
     assert client._client.default_headers["apikey"] == "kong-secret"
 
 
@@ -133,7 +133,7 @@ def response(content, model="qwen3.5-9b-32k:latest"):
                            usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5))
 
 
-def make_client(completions, alias="claims-medium"):
+def make_client(completions, alias="medium"):
     profile = load_profile("local", env={})
     route = profile.model(alias)
     auth = EnvHeaderAuth("KONG_API_KEY", "apikey", env={"KONG_API_KEY": "secret"})
@@ -158,7 +158,7 @@ def test_gateway_request_shape_and_completion():
 def test_gateway_errors_are_typed_and_categorised():
     import httpx2
     import openai
-    request = httpx2.Request("POST", "http://localhost:8100/ai/claims-medium/chat/completions")
+    request = httpx2.Request("POST", "http://localhost:8100/ai/medium/chat/completions")
     err = openai.AuthenticationError("401", response=httpx2.Response(401, request=request),
                                      body=None)
     with pytest.raises(ModelInvocationError) as info:

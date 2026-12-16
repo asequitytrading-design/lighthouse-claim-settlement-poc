@@ -9,10 +9,10 @@ The same commands work locally (Ollama via Kong, local MLflow) and against Datab
   lighthouse prompt show 3 --template-only > prompts/draft.txt     # start a draft
   lighthouse prompt diff 3 file:prompts/draft.txt
   lighthouse cases
-  lighthouse try --prompt file:prompts/draft.txt --case CSET-LTD-002 --model claims-small
-  lighthouse --profile databricks try --prompt latest --case CSET-STD-001 --model claims-medium
-  lighthouse eval --prompt file:prompts/draft.txt --baseline @champion --model claims-medium
-  lighthouse eval --spec claim_intake_triage --prompt @candidate --model claims-small
+  lighthouse try --prompt file:prompts/draft.txt --case CSET-LTD-002 --model small
+  lighthouse --profile databricks try --prompt latest --case CSET-STD-001 --model medium
+  lighthouse eval --prompt file:prompts/draft.txt --baseline @champion --model medium
+  lighthouse eval --spec claim_intake_triage --prompt @candidate --model small
   lighthouse eval --config 3f9a1c20b7de                            # a saved configuration: all its runs
   lighthouse promote --prompt 2 --run <eval run id> --reviewer "Name, role" --rationale "..."
 """

@@ -25,9 +25,9 @@ gateway:
 # Logical model name (used by code) -> serving endpoint name in this workspace (Serving > endpoints).
 # With a gateway profile (databricks, local) the value is that gateway's route or service instead.
 model_routes:
-  claims-small: <endpoint-for-claims-small>
-  claims-medium: <endpoint-for-claims-medium>
-  claims-judge: <endpoint-for-claims-judge>
+  small: <endpoint-for-small>
+  medium: <endpoint-for-medium>
+  judge: <endpoint-for-judge>
   embed-default: <endpoint-for-embed-default>   # only with the vector_search feature (switched off)
 
 # Which implementation runs each service here. Not read by the app; empty in the client demo.

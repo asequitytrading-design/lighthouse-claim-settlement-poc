@@ -36,7 +36,7 @@ class _Model:
         self.key = key
 
     def complete_messages(self, messages, tags=None):
-        if self.key == "claims-alt-llama":
+        if self.key == "alt-llama":
             raise ModelInvocationError("busy", "rate_limit")
         return SimpleNamespace(text=f"{self.key}: hi", prompt_tokens=10, completion_tokens=5, served_model="s")
 
@@ -71,7 +71,7 @@ def _no_usage_recording(monkeypatch):
 
 def test_chat_streams_events_and_keeps_the_conversation():
     client, copilot, _ = _client()
-    first = _events(client.post("/api/chat", json={"message": "Prepare A", "model": "claims-small"}))
+    first = _events(client.post("/api/chat", json={"message": "Prepare A", "model": "small"}))
     assert [e["type"] for e in first] == ["session", "tool_call", "tool_result", "answer", "usage", "done"]
     session_id = first[0]["session_id"]
     second = _events(client.post("/api/chat", json={"message": "and B?", "session_id": session_id}))
@@ -94,24 +94,24 @@ def test_chat_rejects_empty_messages():
 def test_models_list_app_models_with_prices():
     client, _, _ = _client()
     models = {m["key"]: m for m in client.get("/api/models").json()["models"]}
-    assert {"claims-small", "claims-medium", "claims-alt-qwen-next", "claims-alt-llama"} <= set(models)
-    assert "claims-judge" not in models and models["claims-alt-qwen-next"]["default"]
-    assert models["claims-small"]["input_usd_per_1m"] == 0.07
+    assert {"small", "medium", "alt-qwen-next", "alt-llama"} <= set(models)
+    assert "judge" not in models and models["alt-qwen-next"]["default"]
+    assert models["small"]["input_usd_per_1m"] == 0.07
 
 
 def test_playground_compares_models_and_reports_failures():
     client, _, _ = _client()
-    results = client.post("/api/playground", json={"models": ["claims-small", "claims-alt-llama"],
+    results = client.post("/api/playground", json={"models": ["small", "alt-llama"],
                                                    "prompt": "hi"}).json()["results"]
-    assert results[0]["status"] == "ok" and results[0]["text"] == "claims-small: hi"
+    assert results[0]["status"] == "ok" and results[0]["text"] == "small: hi"
     assert results[0]["cost_usd"] == round((10 * 0.07 + 5 * 0.30) / 1e6, 6)
-    assert results[1] == {"model": "claims-alt-llama", "status": "error", "error": "rate_limit",
+    assert results[1] == {"model": "alt-llama", "status": "error", "error": "rate_limit",
                           "latency_ms": results[1]["latency_ms"]}
     assert client.post("/api/playground", json={"models": ["nope"], "prompt": "x"}).status_code == 400
 
 
 def test_usage_and_evals_read_unity_catalog_views():
-    client, _, seen = _client({"GROUP BY model_key": [{"model_key": "claims-small", "calls": 3}],
+    client, _, seen = _client({"GROUP BY model_key": [{"model_key": "small", "calls": 3}],
                                "FROM workspace.dev_alex_ai_observability.eval_run ORDER BY":
                                    [{"run_id": "r1", "experiment_id": "7", "verdict": "READY FOR HUMAN REVIEW"}]})
     summary = client.get("/api/usage/summary?hours=6").json()
@@ -153,25 +153,25 @@ def test_live_settings_are_read_validated_and_applied():
     from lighthouse_poc.platform.app_config import AppConfig, upsert_sql, validate
     from lighthouse_poc.platform.naming import PlatformNames
     from lighthouse_poc.exceptions import ConfigurationError
-    rows = [{"config_key": "default_model", "config_value": "claims-alt-llama"},
+    rows = [{"config_key": "default_model", "config_value": "alt-llama"},
             {"config_key": "semantic_cache", "config_value": "off"},
             {"config_key": "session_store", "config_value": "lakebase"},
             {"config_key": "genie", "config_value": "maybe"}]                 # invalid: ignored
     client, copilot, seen = _client({"app_config": rows})
     health = client.get("/api/health").json()
-    assert health["live_settings"]["default_model"] == "claims-alt-llama"
+    assert health["live_settings"]["default_model"] == "alt-llama"
     assert health["live_settings"]["semantic_cache"] == "off" and health["semantic_cache"] == "off"
     assert health["live_settings"]["genie"] == "on"                             # invalid row ignored
     assert any("app_config" in sql and "lighthouse-demo-local" in sql for sql in seen)
     models = {m["key"]: m for m in client.get("/api/models").json()["models"]}
-    assert models["claims-alt-llama"]["default"] and not models["claims-alt-qwen-next"]["default"]
+    assert models["alt-llama"]["default"] and not models["alt-qwen-next"]["default"]
     sql = upsert_sql(PlatformNames("workspace", "dev_alex_"), "lighthouse-demo-dev",
                      {"session_store": "lakebase", "cache_threshold": "0.9"}, "me@x.com")
     assert "workspace.dev_alex_ai_marketplace.app_config" in sql and "'0.90'" in sql
     with pytest.raises(ConfigurationError):
         validate("session_store", "mysql")
     with pytest.raises(ConfigurationError):
-        validate("default_model", "gpt-9", {"claims-small"})
+        validate("default_model", "gpt-9", {"small"})
     assert AppConfig().semantic_cache == "on"
 
 

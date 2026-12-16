@@ -12,27 +12,27 @@
 # that date keep the old price, calls on or after it use the new one.
 currency: USD
 rates:
-  - model_key: claims-small
+  - model_key: small
     effective_from: "2026-01-01"
     input_per_1m_tokens: 0.07
     output_per_1m_tokens: 0.30
     price_source: illustrative
-  - model_key: claims-medium
+  - model_key: medium
     effective_from: "2026-01-01"
     input_per_1m_tokens: 0.50
     output_per_1m_tokens: 2.00
     price_source: illustrative
-  - model_key: claims-judge
+  - model_key: judge
     effective_from: "2026-01-01"
     input_per_1m_tokens: 0.15
     output_per_1m_tokens: 0.60
     price_source: illustrative
-  - model_key: claims-alt-qwen-next
+  - model_key: alt-qwen-next
     effective_from: "2026-01-01"
     input_per_1m_tokens: 0.15
     output_per_1m_tokens: 1.20
     price_source: illustrative
-  - model_key: claims-alt-llama
+  - model_key: alt-llama
     effective_from: "2026-01-01"
     input_per_1m_tokens: 0.50
     output_per_1m_tokens: 1.50

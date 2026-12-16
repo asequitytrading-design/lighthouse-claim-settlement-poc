@@ -44,7 +44,7 @@ lighthouse prompt show latest --template-only > prompts/draft.txt
 lighthouse prompt diff latest file:prompts/draft.txt     # sentence-level diff
 lighthouse cases                                         # golden case IDs
 lighthouse try --prompt file:prompts/draft.txt --case CSET-LTD-002 --model mock          # wiring
-lighthouse try --prompt file:prompts/draft.txt --case CSET-LTD-002 --model claims-small  # real model
+lighthouse try --prompt file:prompts/draft.txt --case CSET-LTD-002 --model small  # real model
 ```
 
 `try` prints the model output, the three deterministic gates (`output_schema_valid`,
@@ -62,9 +62,9 @@ paragraph; `--by line` compares lines.
 ## Golden evaluation and the review score
 
 ```bash
-lighthouse eval --prompt file:prompts/draft.txt --baseline @champion --model claims-medium
-lighthouse eval --spec claim_intake_triage --prompt @candidate --model claims-small
-lighthouse eval --prompt latest --model claims-small --no-judges      # fast: gates + rubric only
+lighthouse eval --prompt file:prompts/draft.txt --baseline @champion --model medium
+lighthouse eval --spec claim_intake_triage --prompt @candidate --model small
+lighthouse eval --prompt latest --model small --no-judges      # fast: gates + rubric only
 ```
 
 `--spec` names an evaluation spec in `config/evals/` (default: the profile prompt's spec,
@@ -162,7 +162,7 @@ export LIGHTHOUSE_SCHEMA=dev_<you>_lighthouse
 export UNITY_GATEWAY_MEDIUM_MODEL=system.ai.qwen35-122b-a10b
 export LIGHTHOUSE_EXPERIMENT="/Workspace/Users/<you>/[dev <you>] lighthouse-claim-settlement-poc-dev"
 lighthouse prompt list
-lighthouse try --prompt file:prompts/draft.txt --case CSET-LTD-002 --model claims-medium
+lighthouse try --prompt file:prompts/draft.txt --case CSET-LTD-002 --model medium
 ```
 
 Environment variables and `--env KEY=VALUE` are interchangeable; `--experiment` overrides
