@@ -56,10 +56,9 @@ python scripts/demo_env.py up        # Lakebase on, app on, warm-up (~5 min); pr
 evidence, v2 READY, publish it from the UI during rehearsal or live). The live authoring flow,
 from a new dataset row to a published prompt, is `docs/demo-usecase-intake-triage.md`.
 
-**Broader picture (2-3 min, after step 11).** The pages marked *soon* in the left panel; the studio is **Use cases → Draft a use case with AI** (each page has a "Coming soon ·
-work in progress" banner and previews stamped "Preview · not live"): **Use case studio** ("scorers and
-golden records are drafted live today, inside a use case; next: describe the task and the studio also drafts the use case and its prompt"),
-**Prompt & Model Scorer** ("admins own the common rules every use case inherits, teams add their own"),
+**Broader picture (2-3 min, after step 11).** First **Use cases → Create use case** (live): a page with five steps (Describe, Sample data, Scorers, Prompt, Test); the studio drafts
+golden records and scorers inside the steps. Then the pages marked *soon* in the left panel (each page has a "Coming soon ·
+work in progress" banner and previews stamped "Preview · not live"): **Prompt & Model Scorer** ("admins own the common rules every use case inherits, teams add their own"),
 **Agents** (live page: the copilot's published prompt, model, tools and guardrails; next: "the copilot you saw becomes one versioned, evaluated agent among many"), **Environments**
 ("dev → UAT → prod with evidence; UAT and prod hold your data only"). Say plainly what is live
 today (everything before this step) and what is next.

@@ -568,7 +568,8 @@ function unknownVariables(u: PromptUseCase | null | undefined, used: string[]): 
 }
 
 // First version of a use case's prompt. ``useCase``: opened from that use case, so it is chosen already.
-export function NewPromptDialog({ useCase, onClose, onCreated }: { useCase?: string; onClose: () => void; onCreated: (name: string, version: string) => void }) {
+// ``inline``: a step of the use case's page, which also says what comes next.
+export function NewPromptDialog({ useCase, inline = false, onClose, onCreated }: { useCase?: string; inline?: boolean; onClose: () => void; onCreated: (name: string, version: string) => void }) {
   const [useCases, setUseCases] = useState<PromptUseCase[] | null>(null);
   const [selected, setSelected] = useState<string>("");
   const [filter, setFilter] = useState("");
@@ -601,6 +602,7 @@ export function NewPromptDialog({ useCase, onClose, onCreated }: { useCase?: str
     try {
       const r = await api.createPrompt({ use_case: selected, template: text, change_note: note });
       onCreated(r.name, String(r.version));
+      if (inline) return;
       if (next === "evaluate") openDialog({ promptName: r.name, version: String(r.version), note: `${r.name.split(".").pop()} v${r.version} created. Run its evaluation to create evidence for review.` });
       if (next === "test") window.location.hash = `#playground/${encodeURIComponent(r.name)}/${r.version}`;
     } catch (e) { setError(e); }
@@ -608,12 +610,12 @@ export function NewPromptDialog({ useCase, onClose, onCreated }: { useCase?: str
   }
 
   return (
-    <Modal wide title="Create prompt" subtitle="The use case decides how the prompt is tested."
+    <Modal wide inline={inline} title="Create prompt" subtitle="The use case decides how the prompt is tested."
            onClose={onClose}
            footer={<>
              <ErrorNotice error={error} className="mr-auto" compact />
-             <NextChoice value={next} onChange={setNext} />
-             <button onClick={onClose} className={btn.secondary}>Cancel</button>
+             {!inline && <NextChoice value={next} onChange={setNext} />}
+             {!inline && <button onClick={onClose} className={btn.secondary}>Cancel</button>}
              <button onClick={submit} disabled={busy || !uc || !free(uc) || !text.trim() || note.trim().length < 5 || unknownVars.length > 0 || left.length > 0} className={btn.primary}>
                {busy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Create prompt (v1)
              </button>

@@ -2,11 +2,12 @@ import type React from "react";
 import { useAccess } from "./Access";
 import { Advice } from "./Guidance";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Check, Sparkles, ChevronDown, ChevronRight, ExternalLink, FlaskConical, GitCompare, Loader2, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, ChevronRight, ExternalLink, FlaskConical, GitCompare, Loader2, X } from "lucide-react";
 import { api, errorText, fmt } from "../api";
 import Page, { Card } from "./Page";
 import { ErrorNotice, Badge, Bar, btn, Empty, JsonView, KeyValues, MultiSelect, Pagination, Tabs, usePageState, usePagination, Verdict, verdictTone } from "./ui";
 import { JobCard, useJobs } from "./EvalJobs";
+import { UseCaseRoute } from "./UseCasePage";
 import { DatasetView, UseCasesView } from "./UseCases";
 
 const short = (name?: string) => (name ?? "").split(".").pop() ?? "";
@@ -24,14 +25,14 @@ export default function Evals({ route, onRoute, onReview }: {
 
 // Use cases and Datasets are their own pages in the left panel (Track A); old #evals/usecases and
 // #evals/datasets links are redirected by App.
-export function UseCasesPage({ route, onRoute, onOpenPrompt, onOpenDataset, onOpenRun, onOpenStudio }: {
-  route: string[]; onRoute: (parts: string[]) => void; onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onOpenRun: (id: string) => void; onOpenStudio: () => void;
+export function UseCasesPage({ route, onRoute, onOpenPrompt, onOpenDataset, onOpenRun }: {
+  route: string[]; onRoute: (parts: string[]) => void; onOpenPrompt: (name: string) => void; onOpenDataset: (spec: string) => void; onOpenRun: (id: string) => void;
 }) {
+  if (route[0]) return <UseCaseRoute route={route} onRoute={onRoute} onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onOpenRun={onOpenRun} />;
   return (
     <Page title="Use cases" subtitle="What we build, and how each is tested"
-          info={<><span className="block">A use case holds its prompts, test data and scorers. In MLflow it is one experiment.</span><span className="block">Use cases come from this platform's configuration or are created here.</span></>}
-          actions={<button onClick={onOpenStudio} className={btn.secondary} title="Use case studio (coming soon)"><Sparkles size={14} /> Draft a use case with AI</button>}>
-      <UseCasesView route={route} onRoute={onRoute} onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onOpenRun={onOpenRun} />
+          info={<><span className="block">A use case holds its prompts, test data and scorers. In MLflow it is one experiment.</span><span className="block">Use cases come from this platform's configuration or are created here.</span></>}>
+      <UseCasesView onRoute={onRoute} onOpenPrompt={onOpenPrompt} />
     </Page>
   );
 }

@@ -42,7 +42,7 @@ def test_an_answer_in_the_decision_field_is_named_per_record_and_for_the_sample(
     rows = review(RECORDS, ["term"], ["meaning", "area"], (), "area")
     assert all(any("decision field" in w for w in r["warnings"]) and r["picked"] for r in rows)
     advice = sample_advice(RECORDS, ["meaning", "area"], "area")
-    assert len(advice) == 1 and advice[0].startswith("All 4 records expect an answer in area") and "settings" in advice[0]
+    assert len(advice) == 1 and advice[0].startswith("All 4 records expect an answer in area") and "Describe step" in advice[0]
     fine = [_record("B-1", "ADI", "x", "Not determined")]
     assert sample_advice(fine, ["meaning", "area"], "area") == []
     assert not any("decision field" in w for w in review(fine, ["term"], ["meaning", "area"], (), "area")[0]["warnings"])
