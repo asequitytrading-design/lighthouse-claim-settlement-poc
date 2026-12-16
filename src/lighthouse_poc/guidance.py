@@ -59,7 +59,7 @@ def sample_advice(records: list[dict], output_fields: Iterable[str], decision_fi
     if conflicts:
         advice.append(f'{_count(conflicts, total)} an answer in {decision_field}. It is the decision field of this use case, so every '
                       f'output must say "{NOT_DETERMINED}" there and a correct answer would fail. If {decision_field} is an ordinary '
-                      "answer, take it out as the decision field in the settings on the Scorers tab.")
+                      "answer, take it out as the decision field in the Describe step of the use case.")
     fields = [f for f in output_fields if f != decision_field]
     if total and fields and not any(expected_of(r).get(f) is not None for r in records for f in fields):
         advice.append(f"No record says what a good answer is for {', '.join(fields)}. Add a column with the expected answer, "

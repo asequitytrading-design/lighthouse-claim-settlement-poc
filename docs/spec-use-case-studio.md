@@ -255,7 +255,7 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
 - **Saving** is the normal save of scorers and datasets; the check and a person's approval follow as before.
 - **Not published prompts:** the page says why and who can help; the examples and the upload still work.
 - **Not kept:** closing the dialog drops the chat and unsaved drafts.
-- *Draft a use case with AI* stays a preview: the studio does not create the use case or its prompt.
+- *Draft a use case with AI* was a preview; X-28 removed it.
 
 ### Built in US11 (2026-12-15)
 
@@ -336,6 +336,17 @@ advises and never decides, except that starter text left in a prompt is refused.
 - **Run:** *What to look at first* names leftover starter text, a scorer that fails every record and failed gates.
 - **Studio records:** guidelines no longer name `reply_draft`, the field of the prompt's own example, in other use cases.
 - **Limit:** a trial uses correct answers only. It shows a scorer that is too strict, not one that misses wrong answers.
+
+### Use case pages (X-28, 2026-12-16)
+
+A use case opens as a page (`#usecases/<name>`), no longer as an overlay. One made in the app is built in five steps:
+*Describe, Sample data, Scorers, Prompt, Test*. A step is marked as done from what is saved (output fields, a dataset, an
+approved scorer, a prompt, a configuration with a run), so building can stop and continue at any time; steps can be skipped.
+*Create use case* is the first step (`#usecases/~new`); the system name is proposed from the title. Upload, studio and the
+first prompt are part of the page. The button *Draft a use case with AI* and its static page are gone; its link leads here.
+
+The studio helps in *Sample data* and *Scorers*. Drafting the fields or the prompt needs a new studio prompt with its own
+golden set and approval, so it is not part of this item.
 
 ## Permissions (into `config/access/roles.yaml`; exact names in US2 and US4)
 

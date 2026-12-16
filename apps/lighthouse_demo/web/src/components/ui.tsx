@@ -150,14 +150,23 @@ export function Bar({ value, tone = "accent" }: { value: number | null | undefin
   return <div className="h-1.5 w-full rounded-full bg-sunken overflow-hidden"><div className={`h-full ${color}`} style={{ width: `${pct}%` }} /></div>;
 }
 
-export function Modal({ title, subtitle, onClose, children, footer, wide = false }: {
-  title: ReactNode; subtitle?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean;
+// ``inline``: the same form as a part of the page instead of an overlay
+export function Modal({ title, subtitle, onClose, children, footer, wide = false, inline = false }: {
+  title: ReactNode; subtitle?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; inline?: boolean;
 }) {
   useEffect(() => {
+    if (inline) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, inline]);
+  if (inline) return (
+    <div className="rounded-xl border border-line bg-panel">
+      <div className="px-5 py-4 border-b border-line"><div className="font-semibold">{title}</div>{subtitle && <div className="text-xs text-muted mt-0.5">{subtitle}</div>}</div>
+      <div className="px-5 py-4">{children}</div>
+      {footer && <div className="px-5 py-3 border-t border-line flex items-center justify-end gap-2">{footer}</div>}
+    </div>
+  );
   return (
     <div className="fixed inset-0 z-40 bg-black/40 grid place-items-center p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={`w-full ${wide ? "max-w-6xl" : "max-w-2xl"} max-h-[92vh] flex flex-col rounded-xl border border-line bg-panel shadow-2xl`}>

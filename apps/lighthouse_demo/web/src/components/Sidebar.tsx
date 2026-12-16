@@ -13,13 +13,13 @@ export type View =
   | "home" | "doctor" | "agents" | "agentsold" | "marketplace" | "usecases"
   | "registry" | "playground" | "datasets" | "evals" | "review" | "scorers"
   | "models" | "gateway" | "observability"
-  | "cli" | "access" | "organizations" | "environments" | "studio";
+  | "cli" | "access" | "organizations" | "environments";
 
 // Feature switches (config/features.yaml, ADR-027): the API reports them in /api/health and the
 // UI hides what is off. Unknown (health not loaded or unreachable) means everything is shown.
 export type Features = Record<string, boolean>;
 export const FEATURE_OF: Record<View, string> = {
-  home: "home", agents: "agents", agentsold: "agents_old", marketplace: "agent_marketplace", usecases: "usecases", studio: "usecases", registry: "registry", playground: "playground",
+  home: "home", agents: "agents", agentsold: "agents_old", marketplace: "agent_marketplace", usecases: "usecases", registry: "registry", playground: "playground",
   datasets: "datasets", evals: "evals", review: "review", scorers: "scorers", models: "models", gateway: "gateway",
   observability: "observability", cli: "cli_guide", doctor: "doctor", access: "access", organizations: "access", environments: "roadmap",
 };
@@ -147,7 +147,7 @@ export default function Sidebar(p: Props) {
   const running = (id: View) => id === "evals" && p.runningEvals > 0;
   const toDecide = useToDecide(p.view);                                   // AC13: versions waiting for this person
   const count = (id: View) => (id === "review" ? toDecide : 0);
-  const active = (id: View) => p.view === id || (id === "usecases" && p.view === "studio")   // the studio is an action on Use cases
+  const active = (id: View) => p.view === id
     || (id === "marketplace" && p.view === "agents");                                          // an agent's chat is opened from the Agent Registry
 
   if (p.collapsed) {
