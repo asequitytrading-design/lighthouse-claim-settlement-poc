@@ -973,3 +973,19 @@ agent, which prompt it runs, how risky it is, and what each version was made of.
 - The Use case studio is registered as two agents, one for each of its prompts (US11, 2026-12-15), from `agent:`
   blocks in its evaluation specs. A runtime names the interface it opens in: `chat`, or `use_case` for the studio,
   which opens on the Use cases page. Only `chat` agents are accepted by the chat API.
+
+## ADR-032: Logical model names name no use case (2026-12-16)
+
+**Context.** The names `claims-small`, `claims-medium`, `claims-judge` and others came from the first use case. Lighthouse is a
+platform for any life or medical insurance use case, and developers of an underwriting use case picked a "claims" model.
+
+**Decision.** The names say what a model is for: `small`, `medium`, `judge`, `judge-alt`, `alt-qwen-next`, `alt-llama`. The same
+names are used in the profiles, the model catalog and prices, Kong (`/ai/<name>`) and the MLflow AI Gateway (`kong-<name>`).
+
+**Consequences.**
+- Revision 0017 renames stored rows, so prices, costs and quality history stay connected. It changes data only.
+- Old names in workspace files, saved evaluation configurations, commands and request tags of earlier calls are read as the
+  new ones (`lighthouse_poc/model_names.py`). Nothing writes them any more.
+- MLflow runs keep the model name they were logged with: run parameters cannot be changed.
+- The three claims evaluation specs name a model in a comment, which is part of their fingerprint: runs that were not approved
+  yet have to be repeated. The same goes for runs of an evaluation configuration saved with an old name.

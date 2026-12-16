@@ -141,6 +141,8 @@ def test_a_saved_configuration_reads_back_the_same(world):
     again = world.configs.get(ORG, CASE, saved.config_id)
     assert again == saved and again.digest == saved.digest and again.floating
     assert EvalConfig.from_row(json.loads(json.dumps(saved.row(), default=str))).digest == saved.digest
+    before_x22 = {**saved.row(), "models": '["claims-small"]', "judge_model": "claims-judge"}
+    assert (EvalConfig.from_row(before_x22).models, EvalConfig.from_row(before_x22).judge_model) == (("small",), "judge")
     for org, case, config_id in (("group-benefits", CASE, saved.config_id), (ORG, "dental_letters", saved.config_id),
                                  (ORG, CASE, "' OR 1=1"), (ORG, CASE, "0" * 12)):
         with pytest.raises(EvalConfigNotFound):
