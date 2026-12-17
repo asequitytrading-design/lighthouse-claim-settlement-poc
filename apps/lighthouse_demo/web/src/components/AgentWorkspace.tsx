@@ -2,6 +2,7 @@
 // own conversations in a sub-panel on the left. Routes: #agents/<agent> (new conversation) and
 // #agents/<agent>/<conversation>. The left panel lists places, not agents, so it stays the same size
 // however many agents are registered.
+import { usePageTitle } from "./a11y";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, MessageSquarePlus, Trash2 } from "lucide-react";
 import { AgentInfo, api, Model, SessionSummary } from "../api";
@@ -46,13 +47,14 @@ export default function AgentWorkspace({ agentId, sessionId, models, onRoute, on
   }
 
   const name = agent?.name ?? agentId;
+  usePageTitle(name);
   return (
     <div className="flex-1 flex min-h-0">
-      <aside className="w-60 shrink-0 border-r border-line bg-panel/60 flex flex-col min-h-0">
+      <aside aria-label="Conversations" className="w-60 shrink-0 border-r border-line bg-panel/60 flex flex-col min-h-0">
         <div className="px-3 pt-3 pb-2 space-y-2">
           <button onClick={onBack} className="text-xs text-muted hover:text-ink inline-flex items-center gap-1"><ArrowLeft size={12} /> All agents</button>
           <div className="flex items-center gap-2 min-w-0">
-            <div className="font-semibold truncate" title={name}>{name}</div>
+            <h1 className="font-semibold truncate" title={name}>{name}</h1>
             {agent && <Badge tone={agent.status === "live" ? "ok" : "muted"}>{agent.status}</Badge>}
           </div>
           <button onClick={() => pick(null)} disabled={!agent?.runnable}
@@ -68,7 +70,7 @@ export default function AgentWorkspace({ agentId, sessionId, models, onRoute, on
             <div key={s.session_id} className={`group flex items-center rounded-lg ${sessionId === s.session_id ? "bg-sunken" : "hover:bg-sunken"}`}>
               <button onClick={() => pick(s.session_id)} title={s.title} className="flex-1 min-w-0 text-left px-2 py-1.5 text-xs truncate">{s.title}</button>
               <button onClick={() => remove(s.session_id)} title="Delete conversation"
-                      className="opacity-0 group-hover:opacity-100 p-1 text-muted hover:text-bad"><Trash2 size={12} /></button>
+                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 text-muted hover:text-bad"><Trash2 size={12} /></button>
             </div>
           ))}
         </div>

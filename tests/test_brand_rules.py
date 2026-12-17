@@ -65,3 +65,23 @@ def test_components_bring_no_look_of_their_own(pattern, why):
 def test_the_font_comes_with_the_app():
     assert "fonts.g" not in (WEB / "index.html").read_text(encoding="utf-8") + CSS
     assert "@fontsource-variable/open-sans" in (WEB / "package.json").read_text(encoding="utf-8")
+
+
+def test_a_table_row_that_opens_something_has_a_button_for_the_keyboard():
+    missing = []
+    for f in SOURCES:
+        for row in re.split(r"(?=<tr\b)", f.read_text(encoding="utf-8"))[1:]:
+            if re.match(r"<tr\b[^\n]*?onClick=", row) and "RowButton" not in row:
+                missing.append(f"{f.name}: {row[:80]}")
+    assert missing == []
+
+
+@pytest.mark.parametrize("pattern, why", [
+    (r'role="menu(?:item)?"', "a menu role promises arrow keys; use plain buttons"),
+    (r'type="file"[^>]*className="hidden"', "a hidden file field cannot be reached by keyboard; use sr-only"),
+    (r"<(?:div|span|li|p)\b[^>]*onClick=", "use a button"),
+    (r"<(?:img|svg)\b(?![^>]*(?:alt=|aria-))", "a picture needs alt text or aria-hidden"),
+])
+def test_components_work_without_a_mouse(pattern, why):
+    found = [f"{f.name}:{i}" for f in SOURCES for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1) if re.search(pattern, line)]
+    assert found == [], why

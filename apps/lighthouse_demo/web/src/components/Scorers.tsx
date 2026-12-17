@@ -1,6 +1,8 @@
 // Scorers of a use case (US4, ADR-030): the built-in gates, and custom scorers written as small YAML files
 // (one rubric criterion or one LLM judge). Save makes the next draft version; the check runs the scorer on
 // the examples in its file; a person approves. Also the forms that create and describe a use case.
+import { RowButton } from "./a11y";
+import { head } from "./a11y";
 import { useEffect, useState } from "react";
 import { ArrowLeft, Check, FlaskConical, Loader2, Pencil, Plus, Sparkles, X } from "lucide-react";
 import { api, Experiment, fmt, noticeOf, ScorerCheckResult, ScorerListing, ScorerTrial, ScorerVersion, UseCaseSettings as Settings } from "../api";
@@ -60,11 +62,11 @@ export function ScorersPanel({ useCase, onChanged, start = [] }: { useCase: stri
         </div>
         <Card className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="text-xs text-muted"><tr>{["Scorer", "Kind", "Latest version", "Approved version", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+            <thead className="text-xs text-muted"><tr>{["Scorer", "Kind", "Latest version", "Approved version", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
             <tbody>
               {page.visible.map((s) => (
                 <tr key={s.name} onClick={() => setView({ at: "scorer", name: s.name })} className="border-t border-line hover:bg-sunken cursor-pointer">
-                  <td className="px-3 py-2 font-mono text-xs">{s.name}</td><td className="px-3 py-2">{KIND[s.kind]}</td>
+                  <td className="px-3 py-2 font-mono text-xs"><RowButton>{s.name}</RowButton></td><td className="px-3 py-2">{KIND[s.kind]}</td>
                   <td className="px-3 py-2 whitespace-nowrap">v{s.latest_version} <Badge tone={tone(s.latest_status)}>{s.latest_status}</Badge></td>
                   <td className="px-3 py-2">{s.approved_version ? `v${s.approved_version}` : <span className="text-xs text-muted">none</span>}</td>
                   <td className="px-3 py-2 text-xs text-accent whitespace-nowrap">View →</td>

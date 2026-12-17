@@ -47,7 +47,7 @@ export default function TracesTab() {
           : shown.length === 0 ? <Empty>{traces.length ? "No traces match the filters." : "No traces yet. Evaluation runs, lighthouse try and handoff drafts record one trace per case."}</Empty> : (
           <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
             <thead className="text-xs text-muted"><tr><th className={th}>Time</th><th className={th}>Trace</th><th className={th}>Case</th><th className={th}>Prompt · model</th><th className={th}>State</th>
-              <th className={th}>Latency</th><th className={th}>Assessments</th><th className={th}>Evaluation run</th><th className={th}></th></tr></thead>
+              <th className={th}>Latency</th><th className={th}>Assessments</th><th className={th}>Evaluation run</th><th className={th}><span className="sr-only">Link</span></th></tr></thead>
             <tbody>{visible.map((t) => (
               <tr key={t.trace_id} className="border-t border-line">
                 <td className={`${td} text-muted`}>{fmt.when(t.time_ms)}</td>

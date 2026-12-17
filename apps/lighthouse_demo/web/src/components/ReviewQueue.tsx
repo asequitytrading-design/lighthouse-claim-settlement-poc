@@ -102,7 +102,7 @@ function Pending({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) {
       {entries.length === 0 ? <Empty>Nothing is waiting for review.</Empty> : (
         <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
           <thead className="text-xs text-muted"><tr><th className={th}>Prompt</th><th className={th}>Version</th><th className={th}>Registered</th>
-            <th className={th}>Change note</th><th className={th}>Evidence</th><th className={th}></th></tr></thead>
+            <th className={th}>Change note</th><th className={th}>Evidence</th><th className={th}><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{visible.map((e) => (
             <tr key={`${e.name}:${e.version}`} className="border-t border-line">
               <td className={`${td} whitespace-nowrap`} title={e.name}><PromptName e={e} /></td>
@@ -134,7 +134,7 @@ function Approved({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) 
       {entries.length === 0 ? <Empty>No approved version is waiting to be published.</Empty> : (
         <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
           <thead className="text-xs text-muted"><tr><th className={th}>Prompt</th><th className={th}>Version</th><th className={th}>Approved by</th>
-            <th className={th}>Approved</th><th className={th}>Evidence</th><th className={th}></th></tr></thead>
+            <th className={th}>Approved</th><th className={th}>Evidence</th><th className={th}><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{visible.map((e) => (
             <tr key={`${e.name}:${e.version}`} className="border-t border-line">
               <td className={`${td} whitespace-nowrap`} title={e.name}><PromptName e={e} /></td>
@@ -168,7 +168,7 @@ function Decided({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) {
       {entries.length === 0 ? <Empty>No decisions recorded yet.</Empty> : (
         <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
           <thead className="text-xs text-muted"><tr><th className={th}>Prompt</th><th className={th}>Version</th><th className={th}>Status</th>
-            <th className={th}>Reviewer</th><th className={th}>Decided</th><th className={th}>Rationale</th><th className={th}></th></tr></thead>
+            <th className={th}>Reviewer</th><th className={th}>Decided</th><th className={th}>Rationale</th><th className={th}><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{visible.map((e) => (
             <tr key={`${e.name}:${e.version}`} className="border-t border-line">
               <td className={`${td} whitespace-nowrap`} title={e.name}><PromptName e={e} /></td>

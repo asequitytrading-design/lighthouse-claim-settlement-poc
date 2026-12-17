@@ -195,7 +195,7 @@ export default function ModelUpgrade({ go }: { go?: Go }) {
           <div className="space-y-1">{([["Compare two evaluation runs", "evals"], ["Review & publish a prompt version", "review"],
                                         ["Model routes on the AI Gateway", "gateway"], ["Calls, latency and cost per model", "observability"]] as [string, View][])
             .map(([label, view]) => (
-              <button key={label} onClick={() => go?.(view)} className="w-full text-left text-sm text-accent hover:underline flex items-center gap-1">{label} <ArrowRight size={12} /></button>
+              <button key={label} onClick={() => go?.(view)} className="w-full text-left text-sm text-accent underline underline-offset-2 hover:no-underline flex items-center gap-1">{label} <ArrowRight size={12} /></button>
             ))}</div>
           <div className="text-xs text-muted mt-3">Today the same check is possible by hand: run <code>lighthouse eval</code> with the candidate model on each golden set, compare the runs, and record the decision with <code>lighthouse promote</code>.</div>
         </Card>

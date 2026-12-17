@@ -1,3 +1,4 @@
+import { RowButton } from "./a11y";
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { useAccess } from "./Access";
 import { ArrowLeft, CheckCircle2, ExternalLink, FilePlus2, FlaskConical, GitCompare, Loader2, Pencil, Plus, Rocket, ShieldCheck, Trash2, Wand2, XCircle } from "lucide-react";
@@ -72,7 +73,7 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
       <Card className="overflow-hidden">
         <div className="px-4 py-3 border-b border-line flex items-center justify-between gap-3">
           <div className="text-sm font-medium">Prompts</div>
-          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search prompts"
+          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search prompts" aria-label="Search prompts"
                  className="rounded-lg border border-line bg-bg px-3 py-1.5 text-sm outline-none focus:border-accent/60 w-64" />
         </div>
         <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
@@ -81,7 +82,7 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
             {prompts == null && <tr><td colSpan={7} className="px-4 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading registry…</td></tr>}
             {page.visible.map((p) => (
               <tr key={p.name} onClick={() => onOpen(p.name)} className="border-t border-line cursor-pointer hover:bg-sunken">
-                <td className="px-4 py-2.5"><div className="font-medium text-accent">{p.short_name}</div>{p.name !== p.short_name && <div className="text-xs text-muted">{p.name}</div>}{p.error && <div className="text-xs text-bad mt-0.5">{p.error}</div>}</td>
+                <td className="px-4 py-2.5"><div className="font-medium"><RowButton>{p.short_name}</RowButton></div>{p.name !== p.short_name && <div className="text-xs text-muted">{p.name}</div>}{p.error && <div className="text-xs text-bad mt-0.5">{p.error}</div>}</td>
                 <td className="px-4 py-2.5">{p.latest_version ? `v${p.latest_version}` : "–"}</td>
                 <td className="px-4 py-2.5">{p.published_version ? <Badge tone="accent">v{p.published_version}</Badge> : <span className="text-muted text-xs">not published</span>}</td>
                 <td className="px-4 py-2.5"><div className="flex gap-1 flex-wrap">{p.pending_versions.map((v) => <Badge key={v} tone="warn">v{v}</Badge>)}</div></td>
@@ -315,8 +316,8 @@ function RunsTable({ runs, onOpenRun, onReview, onRunEval }: { runs: any[]; onOp
               <td className="px-3 py-2"><Verdict value={r.verdict} /></td>
               <td className="px-3 py-2">{r.review ? <Badge tone={r.review.decision === "approved" ? "ok" : "bad"}>{r.review.decision}</Badge> : <span className="text-xs text-muted">–</span>}</td>
               <td className="px-3 py-2 whitespace-nowrap text-xs sticky right-0 bg-panel group-hover:bg-sunken shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.15)]">
-                <button onClick={() => onOpenRun(r.run_id)} className="text-accent mr-3 hover:underline">Open run</button>
-                <button onClick={() => onReview(r.run_id)} className="text-accent hover:underline">Review</button>
+                <button onClick={() => onOpenRun(r.run_id)} className="text-accent mr-3 underline underline-offset-2 hover:no-underline">Open run</button>
+                <button onClick={() => onReview(r.run_id)} className="text-accent underline underline-offset-2 hover:no-underline">Review</button>
               </td>
             </tr>))}
           </tbody>
@@ -406,7 +407,7 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
             <div className="text-sm font-medium">2. Evidence checks</div>
             <div className="flex items-center gap-3 text-xs">
               <button onClick={() => onOpenRun(runId)} className={btn.link}>Open run in Evaluations</button>
-              {run?.mlflow_url && <a href={run.mlflow_url} target="_blank" rel="noreferrer" className="text-accent inline-flex items-center gap-1">MLflow <ExternalLink size={12} /></a>}
+              {run?.mlflow_url && <a href={run.mlflow_url} target="_blank" rel="noreferrer" className="text-accent underline underline-offset-2 hover:no-underline inline-flex items-center gap-1">MLflow <ExternalLink size={12} /></a>}
             </div>
           </div>
           <div className="flex gap-2 mb-3">
@@ -770,7 +771,7 @@ export function NewPromptDialog({ useCase, inline = false, onClose, onCreated }:
                 <span className="text-xs text-muted">Use case</span>
                 {can("usecase.create") && !inline && <a href="#usecases/~new" onClick={onClose} title="Opens the same five steps as the Use cases page" className={btn.link}><Plus size={14} className="inline -mt-0.5" /> Create use case</a>}
               </div>
-              {useCases.length > 5 && <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search use cases"
+              {useCases.length > 5 && <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search use cases" aria-label="Search use cases"
                                              className="w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm outline-none focus:border-accent/60" />}
               {page.visible.map((u) => (
                 <button key={u.name} disabled={!free(u)} onClick={() => choose(u)}

@@ -1,3 +1,5 @@
+import { RowButton } from "./a11y";
+import { head } from "./a11y";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -64,8 +66,8 @@ export default function Dashboard({ route = [], onRoute, lakebase = true }: { ro
           info={<><span className="block">Click a bar or a legend entry to filter. Costs are illustrative. New calls can take a while to appear.</span><span className="block">Prompt and answer texts are never stored here.</span></>}
           actions={<div className="flex items-center gap-2">
             {loading && data && <span className="text-xs text-muted">updating…</span>}
-            <button onClick={load} className="p-2 rounded-lg border border-line hover:bg-sunken" title="Refresh">{loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}</button>
-            {data?.dashboard_url && <a href={data.dashboard_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-accent">Lakeview <ExternalLink size={13} /></a>}
+            <button onClick={load} className="p-2 rounded-lg border border-line hover:bg-sunken" title="Refresh" aria-label="Refresh">{loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}</button>
+            {data?.dashboard_url && <a href={data.dashboard_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-accent underline underline-offset-2 hover:no-underline">Lakeview <ExternalLink size={13} /></a>}
           </div>}>
       <Tabs value={page} onChange={(p) => {
         if (p === "drilldown" && filters.model_key.length !== 1 && data?.by_model?.length) setFilters({ ...filters, model_key: [data.by_model[0].model_key] });
@@ -84,16 +86,16 @@ export default function Dashboard({ route = [], onRoute, lakebase = true }: { ro
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex rounded-lg border border-line overflow-hidden">
             {PRESETS.map((p) => (
-              <button key={p.days} onClick={() => { setCustom(false); setWindow({ days: p.days }); }}
+              <button key={p.days} aria-pressed={!custom && window.days === p.days} onClick={() => { setCustom(false); setWindow({ days: p.days }); }}
                       className={`px-3 py-1.5 text-sm ${!custom && window.days === p.days ? "bg-sunken font-medium" : "text-muted hover:bg-sunken"}`}>{p.label}</button>
             ))}
-            <button onClick={() => setCustom(true)} className={`px-3 py-1.5 text-sm ${custom ? "bg-sunken font-medium" : "text-muted hover:bg-sunken"}`}>Range</button>
+            <button aria-pressed={custom} onClick={() => setCustom(true)} className={`px-3 py-1.5 text-sm ${custom ? "bg-sunken font-medium" : "text-muted hover:bg-sunken"}`}>Range</button>
           </div>
           {custom && (
             <div className="flex items-center gap-1 text-sm">
-              <input type="date" value={window.start ?? ""} onChange={(e) => setWindow({ ...window, days: null, start: e.target.value || null })} className="rounded-lg border border-line bg-bg px-2 py-1" />
+              <input type="date" aria-label="From" value={window.start ?? ""} onChange={(e) => setWindow({ ...window, days: null, start: e.target.value || null })} className="rounded-lg border border-line bg-bg px-2 py-1" />
               <span className="text-muted">to</span>
-              <input type="date" value={window.end ?? ""} onChange={(e) => setWindow({ ...window, days: null, end: e.target.value || null })} className="rounded-lg border border-line bg-bg px-2 py-1" />
+              <input type="date" aria-label="To" value={window.end ?? ""} onChange={(e) => setWindow({ ...window, days: null, end: e.target.value || null })} className="rounded-lg border border-line bg-bg px-2 py-1" />
             </div>
           )}
           {DIMS.map((d) => (
@@ -104,7 +106,7 @@ export default function Dashboard({ route = [], onRoute, lakebase = true }: { ro
         {active.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 mt-2">
             {active.map(([dim, v]) => <Chip key={`${dim}:${v}`} onRemove={() => add(dim, v)}>{DIMS.find((d) => d.key === dim)?.label}: {v}</Chip>)}
-            <button onClick={() => setFilters(EMPTY)} className="text-xs text-accent hover:underline ml-1">Clear all</button>
+            <button onClick={() => setFilters(EMPTY)} className="text-xs text-accent underline underline-offset-2 hover:no-underline ml-1">Clear all</button>
           </div>
         )}
         {data && <div className="text-xs text-muted mt-2">{fmt.int(data.rows_filtered)} of {fmt.int(data.rows_in_window)} calls{data.truncated ? " (only the latest 50,000 are counted)" : ""}</div>}
@@ -120,8 +122,25 @@ function ChartCard({ title, children, span = 1 }: { title: string; children: Rea
   return (
     <Card className={`p-4 ${span === 2 ? "md:col-span-2" : span === 3 ? "md:col-span-3" : ""}`}>
       <div className="text-sm font-medium mb-3">{title}</div>
-      <div className="h-60"><ResponsiveContainer>{children as any}</ResponsiveContainer></div>
+      <div className="h-60" role="img" aria-label={`Chart: ${title}. The numbers are in the table below.`}><ResponsiveContainer>{children as any}</ResponsiveContainer></div>
+      <ChartTable {...(children as any).props} title={title} />
     </Card>
+  );
+}
+
+// The same numbers as a table: for screen readers, for the keyboard and for whoever cannot tell the colours apart.
+function ChartTable({ title, rows = [], x, series, measure, format }: { title: string; rows?: any[]; x: string; series?: string[]; measure?: string; format?: (v: number) => string }) {
+  const columns = series ?? (measure ? [measure] : []);
+  const show = (v: any) => (v == null ? "–" : format ? format(Number(v)) : typeof v === "number" ? fmt.int(v) : v);
+  return (
+    <details className="mt-2 text-xs">
+      <summary className="cursor-pointer text-accent underline underline-offset-2 w-fit">Show as table</summary>
+      <div className="mt-2 max-h-48 overflow-auto scrollbar-thin">
+        <table className="w-full"><caption className="sr-only">{title}</caption>
+          <thead><tr className="text-left text-muted"><th className="py-1 pr-3 font-medium">{x === "model_key" ? "model" : x}</th>{columns.map((c) => <th key={c} className="py-1 pr-3 font-medium">{measure ? "value" : c}</th>)}</tr></thead>
+          <tbody>{rows.map((r, i) => <tr key={i} className="border-t border-line"><th className="py-1 pr-3 font-normal text-left whitespace-nowrap">{String(r[x]).slice(0, 40)}</th>{columns.map((c) => <td key={c} className="py-1 pr-3 tabular-nums">{show(r[c])}</td>)}</tr>)}</tbody>
+        </table></div>
+    </details>
   );
 }
 
@@ -135,7 +154,7 @@ function Lines({ rows, x, series, onSeries, format, width, height }: Sized & { r
       <XAxis dataKey={x} {...axis} tickFormatter={(v) => String(v).slice(5, 16).replace("T", " ")} />
       <YAxis {...axis} tickFormatter={format} />
       <Tooltip {...tooltip} formatter={(v: any) => (format ? format(Number(v)) : v)} />
-      <Legend wrapperStyle={{ fontSize: 11, cursor: "pointer" }} onClick={(e: any) => onSeries(e.dataKey)} />
+      <Legend wrapperStyle={{ fontSize: 12, cursor: "pointer" }} onClick={(e: any) => onSeries(e.dataKey)} />
       {series.map((s, i) => <Line key={s} type="monotone" dataKey={s} stroke={COLORS[i % COLORS.length]} strokeWidth={2} dot={rows.length < 30} isAnimationActive={false} />)}
     </LineChart>
   );
@@ -153,7 +172,7 @@ function Bars({ rows, x, measure, onX, format, series, onSeries, colors, width, 
       <Tooltip {...tooltip} formatter={(v: any) => (format ? format(Number(v)) : v)} cursor={{ fill: "rgb(var(--sunken))" }} />
       {series ? (
         <>
-          <Legend wrapperStyle={{ fontSize: 11, cursor: "pointer" }} onClick={(e: any) => onSeries?.(e.dataKey)} />
+          <Legend wrapperStyle={{ fontSize: 12, cursor: "pointer" }} onClick={(e: any) => onSeries?.(e.dataKey)} />
           {series.map((s, i) => <Bar key={s} dataKey={s} stackId="a" fill={colors?.[s] ?? COLORS[i % COLORS.length]} isAnimationActive={false}
                                      cursor="pointer" onClick={(d: any) => onX(d?.payload?.[x] ?? d?.[x])} />)}
         </>
@@ -239,11 +258,11 @@ function Table({ title, rows, cols, onRow, small, footer, paged = false }: { tit
       <div className="px-4 py-3 text-sm font-medium border-b border-line">{title}</div>
       <div className="overflow-x-auto max-h-[28rem] overflow-y-auto scrollbar-thin">
         <table className={`w-full ${small ? "text-xs" : "text-sm"}`}>
-          <thead className="text-xs text-muted sticky top-0 bg-panel"><tr>{cols.map(([, h]) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+          <thead className="text-xs text-muted sticky top-0 bg-panel"><tr>{cols.map(([, h]) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
           <tbody>
             {shown.map((r, i) => (
               <tr key={i} onClick={() => onRow?.(r)} className={`border-t border-line ${onRow ? "cursor-pointer hover:bg-sunken" : ""}`}>
-                {cols.map(([c, , f]) => <td key={c} className={`px-3 py-1.5 whitespace-nowrap ${c === "status" ? (r[c] === "ok" ? "text-ok" : "text-bad") : ""}`}>{f ? f(r[c]) : r[c] ?? "–"}</td>)}
+                {cols.map(([c, , f], j) => <td key={c} className={`px-3 py-1.5 whitespace-nowrap ${c === "status" ? (r[c] === "ok" ? "text-ok" : "text-bad") : ""}`}>{onRow && j === 0 ? <RowButton>{f ? f(r[c]) : r[c] ?? "–"}</RowButton> : f ? f(r[c]) : r[c] ?? "–"}</td>)}
               </tr>
             ))}
             {rows.length === 0 && <tr><td colSpan={cols.length}><Empty>No rows.</Empty></td></tr>}

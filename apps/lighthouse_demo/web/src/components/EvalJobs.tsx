@@ -274,7 +274,7 @@ function FinishedToast({ job, onClose }: { job: EvalJob; onClose: () => void }) 
   useEffect(() => { const t = setTimeout(onClose, 30000); return () => clearTimeout(t); }, []);
   const ok = job.status === "finished";
   return (
-    <div className={`rounded-xl border shadow-lg bg-panel p-3 ${ok ? "border-ok/40" : job.status === "blocked" ? "border-bad/40" : "border-line"}`}>
+    <div role="status" className={`rounded-xl border shadow-lg bg-panel p-3 ${ok ? "border-ok/40" : job.status === "blocked" ? "border-bad/40" : "border-line"}`}>
       <div className="flex items-start gap-2">
         {ok ? <CheckCircle2 size={16} className="text-ok mt-0.5" /> : <XCircle size={16} className={job.status === "blocked" ? "text-bad mt-0.5" : "text-muted mt-0.5"} />}
         <div className="flex-1 min-w-0">

@@ -80,7 +80,7 @@ export default function CliGuide() {
     <Page title="Developer guide" subtitle="Do the same from the command line">
       <div className="grid lg:grid-cols-[minmax(0,1fr)_20rem] gap-4">
         <div className="space-y-4 min-w-0">
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search commands (e.g. eval, diff, promote)"
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search commands (e.g. eval, diff, promote)" aria-label="Search commands (e.g. eval, diff, promote)"
                  className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent/60" />
           {shown.map((s) => (
             <Card key={s.id} className="p-4">

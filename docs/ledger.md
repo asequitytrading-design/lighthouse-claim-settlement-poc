@@ -53,7 +53,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-15 | One-command local setup after a pull (`scripts/setup_local.py`: `.env` with generated local secrets, compose stack up, Kong seeded, `lighthouse` database created, platform migrations to head, model catalog synced, sign-in organizations and group mappings written, UI rebuilt, then a readiness check); demo-pg creates the `lighthouse` database on first start; Postgres "table does not exist" shown as "Part of the platform is not set up yet" (was "Conversation storage is not available"); app logs a schema-behind-head warning at start; onboarding doc to revision 0011 | Lead | done #64 | – | 2026-12-15 | Asked by the Lead: developers who pulled `dev` could not sign in (their schema was behind head, 0009). No revision, ADR or coupling-map number needed |
 | X-16 | *Create prompt* for use cases made in the app: offered in the dialog and from the use case, variables checked against the use case's inputs, use case must belong to the active organization | Lead | done #75 | `feat/x16-prompt-for-app-use-cases` | 2026-12-15 | Asked by the Lead; follow-up to US6, before US7 |
 | X-29 | Brand rules for the web UI: colours, type, icons, wording as a rule document and as theme tokens, with a check in CI | Lead | done #104 | `feat/x29-brand-theme` | 2026-12-17 | From the client's brand guidelines (document stays out of the repository); ADR-035 |
-| X-30 | WCAG 2.1 AA: keyboard, names, focus, skip link, contrast on every page, with an automated check | Lead | claimed | `feat/x30-wcag-aa` | 2026-12-17 | After X-29 |
+| X-30 | WCAG 2.1 AA: keyboard, names, focus, skip link, contrast on every page, with an automated check | Lead | done #105 | `feat/x30-wcag-aa` | 2026-12-17 | After X-29 |
 | X-31 | The product is shown as Nebula, with its own mark; internal names (CLI, settings, tables) stay | Lead | claimed | `feat/x31-nebula-name` | 2026-12-17 | After X-29; the Lead picks the mark; name and mark need the client's brand approval before use beyond a demonstration |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
@@ -290,6 +290,12 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-17 (Lead: X-30 WCAG 2.1 AA)
+
+- Skip link, page titles, named controls, rows that open with the keyboard, focus kept in dialogs, charts as tables, full fields say so,
+  usable at 320 px. Shared parts in `web/src/components/a11y.tsx`; `npm run a11y` checks the running app.
+- Still for a person: a pass with a screen reader.
 
 ### 2026-12-17 (Lead: X-29 brand rules and theme)
 

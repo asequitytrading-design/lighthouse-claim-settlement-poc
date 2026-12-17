@@ -127,7 +127,7 @@ export default function AgentMarketplace({ route, onRoute, go, features }: {
           <div className="flex flex-wrap items-center gap-3 mb-4">
             <div className="relative w-full max-w-sm">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by agent, use case, owner or prompt"
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by agent, use case, owner or prompt" aria-label="Search by agent, use case, owner or prompt"
                      className="w-full rounded-lg border border-line bg-panel pl-8 pr-3 py-1.5 text-sm outline-none focus:border-accent/60" />
             </div>
             <div className="flex gap-1 rounded-lg border border-line p-0.5 text-sm">

@@ -64,19 +64,19 @@ Colours come only from the tokens in `web/src/index.css`; a component never hold
 | Rule | How | Status |
 |---|---|---|
 | Text 4.5:1, large text and field borders 3:1 | tokens, `tests/test_brand_rules.py` | done |
-| Colour is never the only sign | every status has a word; charts have a legend and a table or tooltip | X-30 checks each chart |
+| Colour is never the only sign | every status has a word; charts have a legend and a table or tooltip | done: charts have *Show as table* |
 | Visible focus | `:focus-visible` in `index.css`; never remove an outline without a replacement | done |
-| Links are underlined | `btn.link` | done; other links X-30 |
-| Native elements first: `button`, `a`, `nav`, `main`, `header`, `label`; a role only when no element fits | review | X-30 |
-| Everything works with the keyboard; a table row that opens something has a real link or button in its first cell | review | X-30 |
-| Disabled controls are out of the tab order | the `disabled` attribute | X-30 |
-| Every control has a name, and the name contains its visible text | `label`, `aria-label` | X-30 |
-| A skip link is the first thing on the page | app frame | X-30 |
-| Pictures with a meaning have a text alternative, others are hidden (`aria-hidden`) | review | X-30 |
-| A field with a maximum length says so when it is reached | shared field | X-30 |
-| Dialogs keep and return the focus; messages are announced | `Modal`, `ErrorNotice` | X-30 |
-| Usable at 200 % zoom and 320 px width, and with reduced motion | `index.css`, layout | motion done; rest X-30 |
-| The page title names the page | `document.title` | X-30 |
+| Links are underlined | `btn.link` | done |
+| Native elements first: `button`, `a`, `nav`, `main`, `header`, `label`; a role only when no element fits | review | done |
+| Everything works with the keyboard; a table row that opens something has a real link or button in its first cell | `RowButton` | done |
+| Disabled controls are out of the tab order | the `disabled` attribute | done |
+| Every control has a name, and the name contains its visible text | `label`, `aria-label` | done |
+| A skip link is the first thing on the page | `SkipLink` | done |
+| Pictures with a meaning have a text alternative, others are hidden (`aria-hidden`) | review | done |
+| A field with a maximum length says so when it is reached | `maxLength` on the field; the app frame says it | done |
+| Dialogs keep and return the focus; messages are announced | `Modal`, `ErrorNotice`, `announce` | done |
+| Usable at 200 % zoom and 320 px width, and with reduced motion | `index.css`, layout | done on five main pages |
+| The page title names the page | `Page`, `usePageTitle` | done |
 
 An automated check finds only part of the problems. Before a release someone also goes through the main flows with the keyboard alone and
 with a screen reader.
@@ -84,5 +84,6 @@ with a screen reader.
 ## 7. Before a UI pull request
 
 1. Colours, sizes and buttons only from the tokens and `ui.tsx`.
-2. `pytest tests/test_brand_rules.py`, `npm run lint`, `npm run build`.
+2. `pytest tests/test_brand_rules.py`, `npm run lint`, `npm run build`; with the local app running also
+   `A11Y_DIST=dist npm run a11y` (every page in both themes, 320 px width, keyboard basics; needs Google Chrome).
 3. The changed page once with the keyboard alone, in the light and the dark theme, at 1440 px and at 200 % zoom.

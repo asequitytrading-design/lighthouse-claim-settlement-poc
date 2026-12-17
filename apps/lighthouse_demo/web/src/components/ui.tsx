@@ -1,5 +1,6 @@
 // Small shared pieces for the registry, evaluations and dashboard pages.
-import { ReactNode, useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useDialog } from "./a11y";
 import { AlertCircle, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Copy, Info, X } from "lucide-react";
 import { noticeOf } from "../api";
 import { ErrorDetailsLink } from "./Access";
@@ -8,9 +9,9 @@ export function Tabs<T extends string>({ tabs, value, onChange }: {
   tabs: { id: T; label: ReactNode }[]; value: T; onChange: (t: T) => void;
 }) {
   return (
-    <div className="flex gap-1 border-b border-line mb-4">
+    <div className="flex flex-wrap gap-1 border-b border-line mb-4">
       {tabs.map((t) => (
-        <button key={t.id} onClick={() => onChange(t.id)}
+        <button key={t.id} onClick={() => onChange(t.id)} aria-current={value === t.id ? "true" : undefined}
                 className={`px-3 py-2 text-sm -mb-px border-b-2 transition ${value === t.id ? "border-accent text-ink font-medium" : "border-transparent text-muted hover:text-ink"}`}>
           {t.label}
         </button>
@@ -54,7 +55,7 @@ export function Stat({ label, value, note, tone, icon: Icon, onClick }: {
 }) {
   const color = { ok: "text-ok", warn: "text-warn", bad: "text-bad", accent: "text-accent" }[tone ?? "none" as "ok"] ?? "";
   const body = <>
-    <div className="flex items-center gap-2 text-xs text-muted">{Icon && <Icon size={14} />}{label}</div>
+    <div className="flex items-center gap-2 text-xs text-muted">{Icon && <Icon size={14} className="shrink-0" />}{label}</div>
     <div className={`text-2xl font-semibold mt-1 ${color}`}>{value}</div>
     {note != null && <div className="text-xs text-muted mt-0.5 min-h-[1rem] truncate">{note}</div>}
   </>;
@@ -85,8 +86,9 @@ export function MultiSelect({ label, options, value, onChange, single = false }:
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const close = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", close); document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
   }, []);
   const toggle = (o: string) => {
     if (single) { onChange(value[0] === o ? [] : [o]); setOpen(false); return; }
@@ -94,7 +96,7 @@ export function MultiSelect({ label, options, value, onChange, single = false }:
   };
   return (
     <div ref={ref} className="relative">
-      <button onClick={() => setOpen(!open)}
+      <button onClick={() => setOpen(!open)} aria-expanded={open}
               className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm transition ${value.length ? "border-accent/60 bg-accent/5" : "border-line hover:bg-sunken"}`}>
         <span className="text-muted">{label}</span>
         <span className="max-w-[10rem] truncate">{value.length === 0 ? "All" : value.length === 1 ? value[0] : `${value.length} selected`}</span>
@@ -104,7 +106,7 @@ export function MultiSelect({ label, options, value, onChange, single = false }:
         <div className="absolute z-20 mt-1 min-w-[14rem] max-h-72 overflow-y-auto scrollbar-thin rounded-lg border border-line bg-panel shadow-lg p-1">
           {options.length === 0 && <div className="px-2 py-1.5 text-sm text-muted">No values in this window</div>}
           {options.map((o) => (
-            <button key={o} onClick={() => toggle(o)} className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-sunken text-left">
+            <button key={o} aria-pressed={value.includes(o)} onClick={() => toggle(o)} className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-sunken text-left">
               <span className={`h-4 w-4 grid place-items-center rounded border ${value.includes(o) ? "bg-accent border-accent text-on-accent" : "border-line"}`}>
                 {value.includes(o) && <Check size={12} />}
               </span>
@@ -122,7 +124,7 @@ export function Chip({ children, onRemove }: { children: ReactNode; onRemove: ()
   return (
     <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 text-accent text-xs pl-2.5 pr-1 py-0.5">
       {children}
-      <button onClick={onRemove} className="p-0.5 rounded-full hover:bg-accent/20"><X size={12} /></button>
+      <button onClick={onRemove} aria-label="Remove this filter" className="p-0.5 rounded-full hover:bg-accent/20"><X size={12} /></button>
     </span>
   );
 }
@@ -154,12 +156,8 @@ export function Bar({ value, tone = "accent" }: { value: number | null | undefin
 export function Modal({ title, subtitle, onClose, children, footer, wide = false, inline = false }: {
   title: ReactNode; subtitle?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; inline?: boolean;
 }) {
-  useEffect(() => {
-    if (inline) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, inline]);
+  const box = useDialog(!inline, onClose);
+  const id = useId();
   if (inline) return (
     <div className="rounded-xl border border-line bg-panel">
       <div className="px-5 py-4 border-b border-line"><div className="font-semibold">{title}</div>{subtitle && <div className="text-xs text-muted mt-0.5">{subtitle}</div>}</div>
@@ -169,10 +167,10 @@ export function Modal({ title, subtitle, onClose, children, footer, wide = false
   );
   return (
     <div className="fixed inset-0 z-40 bg-black/40 grid place-items-center p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`w-full ${wide ? "max-w-6xl" : "max-w-2xl"} max-h-[92vh] flex flex-col rounded-xl border border-line bg-panel shadow-2xl`}>
+      <div ref={box} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} className={`w-full ${wide ? "max-w-6xl" : "max-w-2xl"} max-h-[92vh] flex flex-col rounded-xl border border-line bg-panel shadow-2xl`}>
         <div className="px-5 py-4 border-b border-line flex items-start justify-between gap-4">
-          <div><div className="font-semibold">{title}</div>{subtitle && <div className="text-xs text-muted mt-0.5">{subtitle}</div>}</div>
-          <button onClick={onClose} className="p-1 rounded-md text-muted hover:bg-sunken" title="Close (Esc)"><X size={16} /></button>
+          <div><h2 id={id} className="font-semibold">{title}</h2>{subtitle && <div className="text-xs text-muted mt-0.5">{subtitle}</div>}</div>
+          <button onClick={onClose} className="p-1 rounded-md text-muted hover:bg-sunken" title="Close (Esc)" aria-label="Close"><X size={16} /></button>
         </div>
         <div className="px-5 py-4 overflow-y-auto scrollbar-thin flex-1">{children}</div>
         {footer && <div className="px-5 py-3 border-t border-line flex items-center justify-end gap-2">{footer}</div>}
@@ -190,7 +188,7 @@ export function CodeBlock({ code, label }: { code: string; label?: string }) {
     <div className="relative group">
       {label && <div className="text-xs text-muted mb-1">{label}</div>}
       <pre className="bg-sunken rounded-lg p-3 pr-10 text-xs overflow-x-auto scrollbar-thin whitespace-pre font-mono">{code}</pre>
-      <button onClick={copy} title="Copy" className="absolute right-2 bottom-2 p-1.5 rounded-md bg-panel border border-line text-muted hover:text-ink opacity-70 group-hover:opacity-100">
+      <button onClick={copy} title="Copy" aria-label={copied ? "Copied" : "Copy"} className="absolute right-2 bottom-2 p-1.5 rounded-md bg-panel border border-line text-muted hover:text-ink opacity-70 group-hover:opacity-100">
         {copied ? <Check size={13} className="text-ok" /> : <Copy size={13} />}
       </button>
     </div>
