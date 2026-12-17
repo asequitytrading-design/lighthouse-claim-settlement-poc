@@ -20,7 +20,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | S3 | Send the three access requests; record answers | Lead | open | – | 2026-12-01 | Sheet in the Lead's Downloads |
 | B1 | Kong on every profile; `system.ai` as Kong upstreams | TL | open | – | 2026-12-01 | After S1; C1 waits for it |
 | B2 | `scripts/tunnel.py` (ngrok) | TL | open | – | 2026-12-01 | After S1 |
-| B3 | Kong logs → `gateway_usage` with agent and prompt version; usage collect/push | Lead | done #PRNUM | `feat/b3-kong-usage` | 2026-12-17 | Taken over from the TL (not started), the Lead's decision; now part of `docs/spec-ai-gateway.md`; revision 0023, coupling map 1.19.0; after AG2 |
+| B3 | Kong logs → `gateway_usage` with agent and prompt version; usage collect/push | Lead | done #117 | `feat/b3-kong-usage` | 2026-12-17 | Taken over from the TL (not started), the Lead's decision; now part of `docs/spec-ai-gateway.md`; revision 0023, coupling map 1.19.0; after AG2 |
 | C1 | `config/workspace.yaml` (D-7) | SDE3 | done #25 | – | 2026-12-01 | ADR-025 used; databricks gateway URL and routes follow B1 |
 | C2 | `platform doctor` + notebook 00 step 0a, notebook 07, Doctor page | SDE3 | done #25 | – | 2026-12-01 | Doctor page rendering not yet checked in a browser |
 | B10 | Access check for the three requests | SDE3 | open | – | 2026-12-01 | After C1 |
