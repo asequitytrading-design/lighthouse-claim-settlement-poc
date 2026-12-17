@@ -18,6 +18,11 @@
   --chart-1: 120 165 209; --chart-2: 71 180 188; --chart-3: 233 150 37; --chart-4: 190 210 224;
   --chart-5: 140 195 66; --chart-6: 0 166 215; --chart-7: 250 200 50; --chart-8: 211 219 106;
 }
+/* The banner of Home: the brand's dark blue in both themes. Everything inside it uses the same tokens with these values. */
+.hero {
+  --bg: 0 68 112; --panel: 0 68 112; --sunken: 38 73 95; --line: 94 136 161; --control: 137 147 164;
+  --ink: 255 255 255; --muted: 227 244 252; --accent: 255 255 255; --on-accent: 0 68 112; --rule: 0 166 215;
+}
 html, body, #root { height: 100%; }
 /* Hidden labels inside a scrolling table stay inside it and do not widen the page. */
 @layer base { .overflow-x-auto, .overflow-y-auto, .overflow-auto { position: relative; } }
