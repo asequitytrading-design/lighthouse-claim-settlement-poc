@@ -86,7 +86,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | US10 | Finalisation run with Databricks models (Lead's personal Free Edition account), compared with local drafts | Lead | done #80 | `docs/us10-databricks-drafts` | 2026-12-15 | Scorer set only: no gain, stay with the local model; record drafting not measured on Databricks |
 | US11 | Register the studio in the Agent Registry as a demo agent | Lead | done #82 | `feat/us11-studio-agents` | 2026-12-15 | Agent Registry work merged (#73); no revision, no ADR number |
 | US12 | Next phase: Python scorers written by the studio from the user's description, approved, run only in evaluation jobs | – | open | – | 2026-12-15 | Not this cycle |
-| AG0 | Plan: Nebula as the control side of the AI gateway (`docs/spec-ai-gateway.md`) | Lead | in review #PRNUM | `docs/kong-control-plane` | 2026-12-17 | Planning only |
+| AG0 | Plan: Nebula as the control side of the AI gateway (`docs/spec-ai-gateway.md`) | Lead | done #115 | `docs/kong-control-plane` | 2026-12-17 | Planning only |
 | AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | Lead | open | – | 2026-12-17 | AG5 waits for the answers |
 | AG2 | Agents and their keys written to Kong from the registry, sync status, check and repair | Lead | open | – | 2026-12-17 | ADR-039, revision 0022, coupling map 1.18.0; after AG0 |
 | AG3 | *Copy prompt* with the version header; agents on an old version are visible | Lead | open | – | 2026-12-17 | After B3 |
