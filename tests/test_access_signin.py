@@ -22,6 +22,7 @@ from lighthouse_poc.api.settings import AppSettings
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.exceptions import ConfigurationError
 from lighthouse_poc.sessions.store import SqliteSessionStore
+from tests.access_people import with_two_orgs
 
 LOG = logging.getLogger("test_access_signin")
 DIRECTORY = DevDirectory.load()
@@ -79,7 +80,7 @@ def test_dev_login_sets_a_session_and_me_reports_roles():
 
 
 def test_groups_give_roles_in_several_orgs_and_the_org_can_be_switched():
-    client = _client(_runtime())
+    client = _client(_runtime(provider=DevPersonaProvider(with_two_orgs(DIRECTORY))))
     me = _login(client, "gb-developer").json()
     assert {o["org_id"] for o in me["orgs"]} == {"agenticplatform", "group-benefits"}
     assert me["active_org"]["org_id"] == "agenticplatform" and me["roles"] == ["viewer@org"]
@@ -90,6 +91,11 @@ def test_groups_give_roles_in_several_orgs_and_the_org_can_be_switched():
     refused = client.post("/api/me/org", json={"org_id": "dental"},
                           headers={"x-lighthouse-csrf": client.cookies.get("lh_csrf")})
     assert refused.status_code == 403 and refused.json()["detail"]["code"] == "no_org_access"
+
+
+def test_the_group_benefits_developer_works_in_group_benefits_only():
+    me = _login(_client(_runtime()), "gb-developer").json()
+    assert [o["org_id"] for o in me["orgs"]] == ["group-benefits"] and me["roles"] == ["developer@org"]
 
 
 def test_superadmin_sees_every_org():
@@ -112,11 +118,11 @@ def test_logout_ends_the_session():
 
 def test_csrf_is_required_for_changes_once_access_is_on():
     client = _client(_runtime("enforce"))
-    _login(client, "gb-developer")
+    _login(client, "platform-admin")
     blocked = client.post("/api/me/org", json={"org_id": "group-benefits"})
     assert blocked.status_code == 403 and blocked.json()["detail"]["code"] == "csrf_failed"
     off = _client(_runtime("off"))
-    _login(off, "gb-developer")
+    _login(off, "platform-admin")
     assert off.post("/api/me/org", json={"org_id": "group-benefits"}).status_code == 200
 
 
