@@ -81,7 +81,7 @@ def _person(app, persona):
 
 
 def _block(admin):
-    """The org admin blocks self-approval in AgenticPlatform (AC13)."""
+    """The org admin blocks self-approval in Platform Team (AC13)."""
     done = admin.post("/api/access/orgs/agenticplatform/settings", json={"self_approval": "blocked"})
     assert done.status_code == 200 and done.json()["self_approval"] == "blocked"
 
@@ -154,6 +154,8 @@ def test_review_queue_marks_what_each_person_may_decide():
     entry = {"name": NAME, "short_name": "intake_triage", "version": "1", "status": "pending",
              "author_principal_id": pid}
     registry.review_queue = lambda: {"pending": [dict(entry)], "approved": [], "decided": [], "unavailable": []}
+    assert developer.get("/api/review/queue").json()["pending"] == []           # neither theirs nor shared (ADR-043)
+    runtime.store.assign_resource("prompt", NAME, "agenticplatform", pid)
     mine = developer.get("/api/review/queue").json()["pending"][0]
     assert mine["yours"] and mine["can_decide"]                                 # allowed: their own work too
     admin = _person(app, "ap-admin")
@@ -163,6 +165,8 @@ def test_review_queue_marks_what_each_person_may_decide():
     theirs = admin.get("/api/review/queue").json()["pending"][0]
     assert not theirs["yours"] and theirs["can_decide"]
     viewer = _person(app, "ap-viewer")
+    assert viewer.get("/api/review/queue").json()["pending"] == []
+    runtime.store.add_share("prompt", NAME, "agenticplatform", "org", "agenticplatform", "view", False, pid)
     assert not viewer.get("/api/review/queue").json()["pending"][0]["can_decide"]
 
 

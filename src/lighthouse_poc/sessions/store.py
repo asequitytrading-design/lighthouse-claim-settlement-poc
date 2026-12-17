@@ -48,7 +48,7 @@ class Session:
     messages: list[Message] = field(default_factory=list)
     agent_id: str = DEFAULT_AGENT
     principal_id: str | None = None      # who started it (ADR-028, AC10); None: before sign-in
-    org_id: str | None = None            # the organization it belongs to; None: AgenticPlatform
+    org_id: str | None = None            # the organization it belongs to; None: Platform Team
 
     def visible_to(self, principal_id: str | None, org_id: str | None) -> bool:
         """A conversation is private to the person who started it; older ones (no owner) stay with

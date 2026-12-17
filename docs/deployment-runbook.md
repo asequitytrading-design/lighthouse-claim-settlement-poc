@@ -220,7 +220,12 @@ Search endpoint and index (10-20 minutes). Every check must be `PASSED` or `SKIP
 Note the Genie space ID printed by `genie ensure`.
 
 **Upgrading an existing deployment.** When a release adds migrations (for example
-`0027_model_alias`, the table of model aliases (notebook 02 fills it from `config/model_aliases.yaml`);
+`0027_model_alias`, a table that 0029 removes again;
+`0028_default_org_name`, the default organization shown as *Platform Team*;
+`0029_model_catalog_edit`, models and prices edited in the app;
+`0030_gateway_connection`, a new table for the Kong connection entered in the app (empty: the deployment's settings count);
+`0032_prompt_scorer_studio`, the agent *Scorer Studio* shown as *Prompt Scorer Studio*;
+`0033_resource_share`, a new empty table for shared prompts. With access control enforced, developers and viewers now see only their own and shared prompts: after the upgrade run `lighthouse platform prompts assign-owner --email <a developer or org admin who has signed in>` once, so that no prompt is without an owner;
 `0022_gateway_agent`, a new table for agents in the AI gateway (empty where the gateway is managed elsewhere);
 `0023_gateway_usage_agent`, two columns on `gateway_usage` (agent and prompt name) and the views that show them;
 `0024_gateway_model`, a new table for the model behind each gateway alias and a column for the aliases an agent may call;
@@ -237,7 +242,7 @@ Note the Genie space ID printed by `genie ensure`.
 `0012_use_case_experiment`, the experiment, label and settings of a use case, no existing row changed;
 `0011_org_self_approval`, the organization setting that allows or blocks self-approval, every
 existing organization `allowed`; `0010_access_control`, organizations, roles and the access audit, with every existing row in the org
-AgenticPlatform; or `0009_agent_registry`, the Agent Registry with the Claims Copilot as its default entry), apply them with or before the bundle deploy; while the schema is
+Platform Team; or `0009_agent_registry`, the Agent Registry with the Claims Copilot as its default entry), apply them with or before the bundle deploy; while the schema is
 behind the code the app records no usage or platform rows:
 
 ```powershell
@@ -470,6 +475,11 @@ access:
 Set `LIGHTHOUSE_SESSION_SECRET` (a long random value from the secret store) for `oidc`. Jobs and CI
 use a service principal created by an org admin and set `LIGHTHOUSE_PRINCIPAL_ID`; people using the
 CLI set `LIGHTHOUSE_USER` to their sign-in address so approvals keep separation of duties.
+
+**Kong connection (profiles with `gateway.kind: kong`).** Set `LIGHTHOUSE_SECRETS_KEY` (at least 32 random characters from the
+secret store, the same for every replica and job). For a private certificate authority set `SSL_CERT_FILE`. Then a superadmin or a
+Platform Team admin opens *AI Gateway → Configure connection*, sends the list shown there to the Kong team, enters the answers,
+presses *Test connection* and *Save connection*. No restart is needed. If the secrets key changes, enter key and token again.
 
 **Checks:** sign in, open the account menu at the top right (person, roles, organization); as a developer with
 self-approval `blocked`, *Approve* is not offered on your own version; as an org admin, *Access & roles* lists members and the audit;

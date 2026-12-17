@@ -25,13 +25,13 @@ const FEATURES: Record<RoadmapView, Feature> = {
     title: "Environments & promotion", roadmap: "R9 · R10 · R5",
     summary: "Artifacts move dev → UAT → production with their versions, evidence and approvals. Dev can start from a synthetic starter use case; UAT and production hold the client's data only. When a golden set changes after an approval, the published version is flagged for re-evaluation.",
     capabilities: [
-      "Promotion bundles: use case + scorers + golden set version + approved prompt or agent version",
+      "Promotion bundles: use case + prompt scorers + golden set version + approved prompt or agent version",
       "Gates per environment: an evaluation in the target environment, then an approval there",
-      "Seeding policy: synthetic starter bundle on dev only; UAT/prod start empty (structures and common scorers)",
+      "Seeding policy: synthetic starter bundle on dev only; UAT/prod start empty (structures and common prompt scorers)",
       "Golden-set governance: a published version approved on an older golden version is flagged, with one-click re-evaluation",
       "Audit trail across environments; rollback to the previous approved version",
     ],
-    today: [{ label: "Review & publish in one environment", view: "registry" }, { label: "Dataset versions", view: "datasets" }],
+    today: [{ label: "Review & publish in one environment", view: "registry" }, { label: "Golden dataset versions", view: "datasets" }],
     preview: (
       <div className="flex flex-col md:flex-row items-stretch gap-2">
         {[{ env: "dev", items: ["claim_intake_triage · prompt v2 ✓", "golden set v3", "synthetic starter bundle"], tone: "ok" },

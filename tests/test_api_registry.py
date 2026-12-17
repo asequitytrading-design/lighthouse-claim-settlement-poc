@@ -388,6 +388,24 @@ def test_filters_combine_with_and(filters, calls):
 
 
 # ---------------------------------------------------------------- register + evaluation jobs
+def test_a_chat_prompt_stays_a_list_of_messages_when_edited():
+    from lighthouse_poc.exceptions import ConfigurationError
+    import json
+    store = Store()
+    client, _, _, _ = _client(store)
+    name, messages = "lh.claims.chat_one", [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "{{letter}}"}]
+    service = client.services.registry_service
+    store.extra[name] = {1: SimpleNamespace(version=1, template=messages, tags={}, aliases=[], commit_message="first", creation_timestamp=1)}
+    shown = service.versions(name)[0]
+    assert shown["is_chat"] and json.loads(shown["template"]) == messages
+    with pytest.raises(ConfigurationError, match="identical to version 1"):
+        service.register(name, json.dumps(messages), "no change", "1")
+    with pytest.raises(ConfigurationError, match="chat messages"):
+        service.register(name, "now plain text", "a change", "1")
+    service.register(name, shown["template"].replace("brief", "kind"), "a change", "1")
+    assert store.extra[name][2].template == [{"role": "system", "content": "Be kind."}, messages[1]]
+
+
 def test_register_new_version_from_the_app():
     store = Store()
     client, _, _, _ = _client(store)

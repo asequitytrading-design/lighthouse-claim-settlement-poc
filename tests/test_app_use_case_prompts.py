@@ -138,14 +138,14 @@ def test_only_the_use_cases_organization_creates_its_prompt():
     ap, gb = Person(app, "ap-developer"), Person(app, "gb-admin", org="group-benefits")
     assert NAME in _offered(gb) and NAME not in _offered(ap)
     assert ap.post("/api/prompts", _body()).status_code == 400
-    assert gb.post("/api/prompts", {**_body("x {{case}}"), "use_case": "intake_triage"}).status_code == 400   # AgenticPlatform's
+    assert gb.post("/api/prompts", {**_body("x {{case}}"), "use_case": "intake_triage"}).status_code == 400   # Platform Team's
     assert gb.post("/api/prompts", _body()).status_code == 200
     assert runtime.store.resource_map("prompt")[f"lh.claims.{NAME}"][0] == "group-benefits"
 
 
 def test_a_name_another_organizations_prompt_has_is_shown_as_taken():
     app, _, registry = _two_orgs()
-    registry.names.append(NAME)                                       # unassigned: AgenticPlatform's
+    registry.names.append(NAME)                                       # unassigned: Platform Team's
     mine = _offered(Person(app, "gb-admin", org="group-benefits"))[NAME]
     assert mine["registered"] and mine["name_taken"]
 
@@ -154,14 +154,14 @@ def test_a_name_another_organizations_prompt_has_is_shown_as_taken():
 def test_another_organizations_prompt_cannot_be_read_by_name(path):
     app, _, _ = _two_orgs()
     Person(app, "gb-admin", org="group-benefits").post("/api/prompts", _body())
-    assert Person(app, "ap-developer").get(f"{path}lh.claims.{NAME}").status_code == 404
+    assert Person(app, "ap-developer").get(f"{path}lh.claims.{NAME}").status_code == 403
 
 
 def test_another_organizations_prompt_cannot_be_run():
     app, _, _ = _two_orgs()
     Person(app, "gb-admin", org="group-benefits").post("/api/prompts", _body())
     run = {"model": "small", "prompt_name": f"lh.claims.{NAME}", "version": "1", "variables": {"letter": "x"}}
-    assert Person(app, "ap-developer").post("/api/playground/run", run).status_code == 404
+    assert Person(app, "ap-developer").post("/api/playground/run", run).status_code == 403
 
 
 def test_the_prompt_query_finds_short_and_qualified_names():

@@ -6,7 +6,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from test_access_enforcement import Person, _app
+from test_access_enforcement import Person, _app, give
 from test_eval import row_for, triage_output
 from test_scorer_review import _review
 from test_scorer_store import Rows
@@ -293,8 +293,15 @@ BODY = {"name": "First test", "prompt_name": PROMPT, "prompts": ["1", "2"], "mod
         "rubric_weight": 0.6, "judge_weight": 0.4, "pass_threshold": SPEC.scoring.pass_threshold}
 
 
+def _owner(app):
+    """The developer, who owns the prompt the configurations use."""
+    person = Person(app, "ap-developer")
+    give(app.state.services.access_runtime, PROMPT, person)
+    return person
+
+
 def test_developer_saves_and_runs_a_configuration(app):
-    dev = Person(app, "ap-developer")
+    dev = _owner(app)
     options = dev.get(f"{BASE}/options").json()
     assert [p["name"] for p in options["prompts"]] == [PROMPT]
     saved = dev.post(BASE, BODY).json()
@@ -307,7 +314,7 @@ def test_developer_saves_and_runs_a_configuration(app):
 
 
 def test_mistakes_come_back_as_points_to_correct(app):
-    dev = Person(app, "ap-developer")
+    dev = _owner(app)
     answer = dev.post(BASE, {**BODY, "scorers": [], "prompts": ["7"]})
     assert answer.status_code == 422 and len(answer.json()["detail"]["errors"]) == 2
     unpublished = dev.post(BASE, {**BODY, "prompts": ["@champion"]}).json()
@@ -317,7 +324,7 @@ def test_mistakes_come_back_as_points_to_correct(app):
 
 
 def test_the_newest_result_of_each_version_is_shown(app):
-    dev = Person(app, "ap-developer")
+    dev = _owner(app)
     config_id = dev.post(BASE, BODY).json()["config_id"]
     app.state.world.rows.run_rows = [{"config_id": config_id, "run_id": r, "prompt_version": v, "model_key": "mock"}
                                      for r, v in (("new", "2"), ("old", "2"), ("one", "1"))]
@@ -334,8 +341,25 @@ def test_viewers_read_and_only_the_author_or_an_editor_archives(app):
     assert Person(app, "ap-admin").post(f"{BASE}/{config_id}/archive", {}).status_code == 200
 
 
+def test_a_prompt_shared_to_view_is_not_evaluated(app):
+    """An evaluation is evidence of the prompt: only who works on it adds to it (ADR-043)."""
+    owner, viewer = Person(app, "ap-admin"), Person(app, "ap-developer")
+    store, me = app.state.services.access_runtime.store, viewer.get("/api/me").json()["principal"]["principal_id"]
+    config_id = owner.post(BASE, BODY).json()["config_id"]
+    store.assign_resource("prompt", PROMPT, ORG, "someone")
+    share = store.add_share("prompt", PROMPT, ORG, "person", me, "view", False, "someone")
+    assert viewer.get(f"{BASE}/options").json()["prompts"] == [] and viewer.post(BASE, BODY).status_code == 422
+    assert viewer.post(f"{BASE}/{config_id}/run", {}).status_code == 403
+    refused = viewer.post("/api/evals/jobs", {"prompt_name": PROMPT, "version": "1"})
+    assert refused.status_code == 403 and refused.json()["detail"]["code"] == "prompt_view_only"
+    assert app.state.started == []
+    store.revoke_share(share.share_id, "someone")
+    store.add_share("prompt", PROMPT, ORG, "person", me, "edit", False, "someone")
+    assert viewer.post(f"{BASE}/{config_id}/run", {}).status_code == 200
+
+
 def test_another_organization_sees_neither_configurations_nor_jobs(app):
-    dev, other = Person(app, "ap-developer"), Person(app, "gb-admin")
+    dev, other = _owner(app), Person(app, "gb-admin")
     config_id = dev.post(BASE, BODY).json()["config_id"]
     job = dev.post(f"{BASE}/{config_id}/run", {}).json()["jobs"][0]["job_id"]
     for path in (BASE, f"{BASE}/options"):
@@ -343,16 +367,17 @@ def test_another_organization_sees_neither_configurations_nor_jobs(app):
     assert other.post(f"{BASE}/{config_id}/run", {}).status_code in (403, 404)
     assert other.get("/api/evals/jobs").json()["jobs"] == [] and other.get(f"/api/evals/jobs/{job}").status_code == 404
     assert other.post(f"/api/evals/jobs/{job}/cancel", {}).status_code == 404
-    assert other.post("/api/evals/jobs", {"prompt_name": PROMPT, "version": "1"}).status_code == 404
+    assert other.post("/api/evals/jobs", {"prompt_name": PROMPT, "version": "1"}).status_code == 403
     assert len(dev.get("/api/evals/jobs").json()["jobs"]) == 2 and dev.get(f"/api/evals/jobs/{job}").status_code == 200
 
 
 def test_another_organizations_run_is_not_found(app):
     app.state.services.eval_run = lambda run_id: {"run": {"run_id": run_id, "prompt_name": PROMPT}}
     app.state.services._evaluations = SimpleNamespace(run_traces=lambda run_id: {"traces": []})
+    owner = _owner(app)
     for path in ("/api/evals/runs/abc", "/api/evals/runs/abc/traces"):
         assert Person(app, "gb-admin").get(path).status_code == 404
-        assert Person(app, "ap-developer").get(path).status_code == 200
+        assert owner.get(path).status_code == 200
 
 
 def test_a_job_of_a_configuration_passes_only_the_configuration():

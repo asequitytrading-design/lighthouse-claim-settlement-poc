@@ -27,6 +27,8 @@ SESSION_COLUMNS = ("session_hash, principal_id, active_org_id, provider, issued_
                    "revoked_at")
 AUDIT_COLUMNS = ("event_id, occurred_at, actor_principal_id, action, org_id, target_type, target_id, outcome, "
                  "reason, request_id")
+SHARE_COLUMNS = ("share_id, resource_type, resource_name, org_id, grantee_type, grantee_id, access, outside, "
+                 "shared_by, shared_at")
 MAX_PAGE = 500
 
 
@@ -67,6 +69,9 @@ class AccessQueries:
 
     def insert_org(self, row: Mapping[str, Any]) -> str:
         return self._insert("organization", row)
+
+    def rename_org(self, org_id: str, name: str) -> str:
+        return f"UPDATE {self.mkt}.organization SET name = {self._lit(name)} WHERE org_id = {self._lit(org_id)}"
 
     def set_org_status(self, org_id: str, status: str) -> str:
         return f"UPDATE {self.mkt}.organization SET status = {self._lit(status)} WHERE org_id = {self._lit(org_id)}"
@@ -199,6 +204,24 @@ class AccessQueries:
         """Retire (ADR-037): status retired, is_active FALSE, retired_at; the row's history is kept."""
         return self._change(resource_type, resource_name).statements(retire_values(actor, at), at,
                                                                      only_if="status <> 'retired'")
+
+    # ----------------------------------------------------------------- shares
+    def shares_for(self, resource_type: str, principal_id: str, org_ids: Iterable[str]) -> str:
+        orgs = list(org_ids)
+        everyone = f" OR (grantee_type = 'org' AND {self._in('grantee_id', orgs)})" if orgs else ""
+        return (f"SELECT {SHARE_COLUMNS} FROM {self.mkt}.resource_share WHERE resource_type = {self._lit(resource_type)} "
+                f"AND revoked_at IS NULL AND ((grantee_type = 'person' AND grantee_id = {self._lit(principal_id)}){everyone})")
+
+    def shares_of(self, resource_type: str, resource_name: str) -> str:
+        return (f"SELECT {SHARE_COLUMNS} FROM {self.mkt}.resource_share WHERE resource_type = {self._lit(resource_type)} "
+                f"AND resource_name = {self._lit(resource_name)} AND revoked_at IS NULL ORDER BY shared_at, share_id")
+
+    def insert_share(self, row: Mapping[str, Any]) -> str:
+        return self._insert("resource_share", row)
+
+    def revoke_share(self, share_id: str, by: str, at: datetime) -> str:
+        return (f"UPDATE {self.mkt}.resource_share SET revoked_at = {self._lit(at)}, revoked_by = {self._lit(by)} "
+                f"WHERE share_id = {self._lit(share_id)} AND revoked_at IS NULL")
 
     # --------------------------------------------------------------- sessions
     def session(self, session_hash: str) -> str:

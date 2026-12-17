@@ -86,7 +86,7 @@ RULES: tuple[ErrorRule, ...] = (
         "sign_in_refused", 403, "This account cannot use the platform yet",
         "You signed in successfully, but your account is disabled or no organization has given it a role "
         "yet. Nothing was changed.",
-        f"Please ask {ORG_ADMIN} (or the platform team) to add you to an organization with the role you need.",
+        f"Please ask {ORG_ADMIN} (or a platform administrator) to add you to an organization with the role you need.",
         types=("SignInRefused",)),
     ErrorRule(
         "no_org_access", 403, "You are not a member of this organization",
@@ -101,6 +101,17 @@ RULES: tuple[ErrorRule, ...] = (
         "Please ask another reviewer or an administrator of your organization to review and approve it.",
         types=("SeparationOfDutiesViolation",)),
     ErrorRule(
+        "prompt_not_shared", 403, "This prompt is not shared with you",
+        "You see the prompts you own and the ones shared with you. This one is neither, or it does not exist. "
+        "Nothing was changed.",
+        f"Please ask its owner, or {ORG_ADMIN}, to share it with you.",
+        types=("PromptNotShared",)),
+    ErrorRule(
+        "prompt_view_only", 403, "You can view this prompt, not change it",
+        "The prompt is shared with you as Can view, so nothing was changed.",
+        "Please clone it to work on a copy of your own, or ask its owner to share it as Can edit.",
+        types=("PromptViewOnly",)),
+    ErrorRule(
         "action_not_permitted", 403, "Your role does not allow this",
         "Your account is signed in, but its role in this organization does not include this action, so "
         "nothing was changed. Pages you can use keep working.",
@@ -111,7 +122,7 @@ RULES: tuple[ErrorRule, ...] = (
         "The change would break a rule that keeps the platform safe (nobody changes their own roles, every "
         "organization keeps an administrator, and roles can only be granted by someone who holds them). "
         "Nothing was changed.",
-        "Please ask another administrator of the organization or the platform team to make the change.",
+        "Please ask another administrator of the organization or a platform administrator to make the change.",
         types=("BindingChangeRefused",)),
     ErrorRule(
         "experiment_not_found", 404, "Experiment not found",
@@ -235,28 +246,28 @@ RULES: tuple[ErrorRule, ...] = (
                   r"does not have .* (privilege|permission)", r"not authori[sz]ed to"),
         categories=("permission",)),
     ErrorRule(
-        "datasets_unavailable", 409, "Evaluation datasets are not available in this environment",
+        "datasets_unavailable", 409, "Golden datasets are not available in this environment",
         "This environment keeps prompts in an open-source MLflow registry, which has no place for "
-        "versioned evaluation datasets yet. Use cases, prompts and the golden-set seed files still work; "
+        "versioned golden datasets yet. Use cases, prompts and the golden-set seed files still work; "
         "nothing was changed.",
-        "To work with evaluation datasets, use a Databricks environment. If you need them here, "
+        "To work with golden datasets, use a Databricks environment. If you need them here, "
         f"please ask {ADMIN} about the planned dataset store for this environment.",
         types=("DatasetStoreUnavailable",)),
     ErrorRule(
-        "dataset_changed", 409, "This dataset was changed in the meantime",
+        "dataset_changed", 409, "This golden dataset was changed in the meantime",
         "Someone saved another version since you opened it. Your change was not saved, so nothing of theirs is lost.",
-        "Please reload the dataset and make your change again.",
+        "Please reload the golden dataset and make your change again.",
         types=("DatasetChanged",)),
     ErrorRule(
-        "dataset_not_saved", 503, "The dataset could not be saved or read",
+        "dataset_not_saved", 503, "The golden dataset could not be saved or read",
         "The records did not reach the storage, or could not be read back. Earlier versions are unchanged.",
         f"Please try again in a moment. If it continues, please let {ADMIN} know and mention the reference below.",
         retryable=True,
         types=("DatasetNotSaved",)),
     ErrorRule(
-        "scorer_store_unavailable", 503, "Scorer storage is not available",
-        "The storage that keeps scorer files is not set up here or did not answer. Nothing was saved, and "
-        "existing scorers are unchanged.",
+        "scorer_store_unavailable", 503, "Prompt scorer storage is not available",
+        "The storage that keeps prompt scorer files is not set up here or did not answer. Nothing was saved, and "
+        "existing prompt scorers are unchanged.",
         f"Please try again in a few minutes. If it keeps happening, please ask {ADMIN} to check the scorer storage.",
         types=("ScorerStoreUnavailable",)),
     ErrorRule(
@@ -312,7 +323,7 @@ RULES: tuple[ErrorRule, ...] = (
         types=("EvalConfigNotFound",)),
     ErrorRule(
         "use_case_has_scorers", 409, "This use case cannot be moved",
-        "It has scorers, datasets or a prompt, which belong to the organization that made them and would be left behind. "
+        "It has prompt scorers, golden datasets or a prompt, which belong to the organization that made them and would be left behind. "
         "Nothing was changed.",
         "Please keep the use case in its organization, or create it again in the other one.",
         types=("UseCaseHasScorers",)),
@@ -321,7 +332,7 @@ RULES: tuple[ErrorRule, ...] = (
         "The studio works only with a prompt version that a person has approved, and none is published in this "
         "environment. Nothing was changed.",
         "Please write it by hand or start from a simple example, or ask a reviewer to evaluate, approve and publish the "
-        "studio's prompt in the Prompt Registry (studio_scorer_draft for scorers, studio_dataset_draft for records).",
+        "studio's prompt in the Prompt Registry (studio_scorer_draft for prompt scorers, studio_dataset_draft for records).",
         types=("StudioNotPublished",)),
     ErrorRule(
         "agent_unavailable", 404, "This agent cannot be opened here",

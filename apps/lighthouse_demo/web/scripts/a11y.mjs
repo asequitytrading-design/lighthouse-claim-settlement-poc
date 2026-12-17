@@ -1,15 +1,15 @@
 // WCAG 2.1 AA check of the running local app: axe-core on every page in both themes and at 320 px, plus the keyboard basics.
-//   npm run a11y                       app on http://127.0.0.1:8787, signs in as the local AgenticPlatform Admin
+//   npm run a11y                       app on http://127.0.0.1:8787, signs in as the local Platform Team Admin
 //   A11Y_URL=... A11Y_PERSONA=... A11Y_DIST=dist npm run a11y      A11Y_DIST: show this build instead of the served one
 // Needs Google Chrome. Reads only. Exit code 1 when something is found.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
 
-const url = process.env.A11Y_URL ?? "http://127.0.0.1:8787", persona = process.env.A11Y_PERSONA ?? "AgenticPlatform Admin", dist = process.env.A11Y_DIST;
+const url = process.env.A11Y_URL ?? "http://127.0.0.1:8787", persona = process.env.A11Y_PERSONA ?? "Platform Team Admin", dist = process.env.A11Y_DIST;
 const axe = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const PAGES = ["home", "marketplace", "usecases", "usecases/~new", "playground", "registry", "review", "evals", "datasets", "scorers", "scorers/~new", "models",
-  "gateway", "observability", "cli", "access", "organizations", "doctor", "environments", "agents/claims_copilot"];
+  "gateway", "gateway/connection", "observability", "cli", "access", "organizations", "doctor", "environments", "agents/claims_copilot"];
 const found = [];
 const note = (where, what, detail = "") => { found.push(where); console.log(`${where}: ${what} ${detail}`); };
 

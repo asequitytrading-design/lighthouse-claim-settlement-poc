@@ -42,16 +42,16 @@ export function ScorerLibraryPage({ route, onRoute, onOpenUseCase, onOpenRun }: 
   const select = "rounded-lg border border-line bg-bg px-2 py-1.5 text-sm";
   const useCases = Array.from(new Map(all.map((s) => [s.use_case, s.use_case_label])));
   return (
-    <Page title="Scorers" subtitle="What every answer is checked for"
-          info={<><span className="block">A <b>hard gate</b> blocks a version, a <b>rubric criterion</b> is a fixed rule with a weight, an <b>LLM judge</b> is a second model.</span><span className="block">Scorers created here need a person's approval before they count. The pass rate is from the latest run that used the scorer.</span></>}
-          actions={canOwn("scorer.create") && <button onClick={() => onRoute(["~new"])} className={btn.primary}><Plus size={14} /> Create scorer</button>}>
+    <Page title="Prompt Scorers" subtitle="What every answer is checked for"
+          info={<><span className="block">A <b>hard gate</b> blocks a version, a <b>rubric criterion</b> is a fixed rule with a weight, an <b>LLM judge</b> is a second model.</span><span className="block">Prompt scorers created here need a person's approval before they count. The pass rate is from the latest run that used the prompt scorer.</span></>}
+          actions={canOwn("scorer.create") && <button onClick={() => onRoute(["~new"])} className={btn.primary}><Plus size={14} /> Create prompt scorer</button>}>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-        {card("all", "All scorers", SlidersHorizontal)}{card("custom", "Created here", UserRound)}
+        {card("all", "All prompt scorers", SlidersHorizontal)}{card("custom", "Created here", UserRound)}
         {card("draft", "Waiting for approval", ClipboardCheck, "warn")}{card("low", "Low pass rate", AlertTriangle, "bad")}
       </div>
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <div className="relative max-w-full"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search scorers" aria-label="Search scorers" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search prompt scorers" aria-label="Search prompt scorers" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
         <select value={useCase} onChange={(e) => setUseCase(e.target.value)} aria-label="Use case" className={select}><option value="">All use cases</option>{useCases.map(([name, label]) => <option key={name} value={name}>{label}</option>)}</select>
         <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Type" className={select}><option value="">All types</option>{Object.entries(KIND).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select>
         <select value={show} onChange={(e) => setShow(e.target.value as Show)} aria-label="Show" className={select}>
@@ -60,9 +60,9 @@ export function ScorerLibraryPage({ route, onRoute, onOpenUseCase, onOpenRun }: 
       <ErrorNotice error={error ?? data?.notice} className="mb-3" />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Scorer", "Use case", "Type", "Status", "Latest pass rate", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Prompt scorer", "Use case", "Type", "Status", "Latest pass rate", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
           <tbody>
-            {!data && !error && <tr><td colSpan={6} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading scorers…</td></tr>}
+            {!data && !error && <tr><td colSpan={6} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading prompt scorers…</td></tr>}
             {page.visible.map((s) => (
               <tr key={`${s.use_case}/${s.source}/${s.kind}/${s.name}`} onClick={() => open(s)} className="border-t border-line cursor-pointer hover:bg-sunken">
                 <td className="px-3 py-2 font-mono text-xs"><RowButton>{s.name}</RowButton></td>
@@ -78,7 +78,7 @@ export function ScorerLibraryPage({ route, onRoute, onOpenUseCase, onOpenRun }: 
                   ? <button onClick={(e) => { e.stopPropagation(); onOpenUseCase(s.use_case, "scorers", s.name, "change"); }} aria-label={`Change ${s.name}`} className={btn.secondary}><Sparkles size={14} /> Change</button>
                   : <ChevronRight size={14} className="inline text-muted" />}</td>
               </tr>))}
-            {data && !rows.length && <tr><td colSpan={6}><Empty>{all.length ? "No scorers match." : "No scorers yet. Create a use case first; it starts with the ones that are always on."}</Empty></td></tr>}
+            {data && !rows.length && <tr><td colSpan={6}><Empty>{all.length ? "No prompt scorers match." : "No prompt scorers yet. Create a use case first; it starts with the ones that are always on."}</Empty></td></tr>}
           </tbody>
         </table>
         {page.control}
@@ -90,7 +90,7 @@ export function ScorerLibraryPage({ route, onRoute, onOpenUseCase, onOpenRun }: 
 function ChooseUseCase({ data, error, onBack, onChoose }: { data: ScorerLibrary | null; error: unknown; onBack: () => void; onChoose: (name: string) => void }) {
   const page = usePagination(data?.use_cases ?? [], []);
   return (
-    <Page title="Create scorer" subtitle="Which use case should it check?" actions={<button onClick={onBack} className={btn.back}><ArrowLeft size={15} /> All scorers</button>}>
+    <Page title="Create prompt scorer" subtitle="Which use case should it check?" actions={<button onClick={onBack} className={btn.back}><ArrowLeft size={15} /> All prompt scorers</button>}>
       <ErrorNotice error={error ?? data?.notice} className="mb-3" />
       <Card className="max-w-2xl">
         {!data && !error && <div className="p-4 text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</div>}

@@ -55,5 +55,5 @@ def test_dataset_operations_answer_with_the_catalogued_notice():
     response = client.get("/api/datasets/x.y.z/versions")
     assert response.status_code == 409
     body = response.json()["detail"]
-    assert body["code"] == "datasets_unavailable" and body["title"] == "Evaluation datasets are not available in this environment"
+    assert body["code"] == "datasets_unavailable" and body["title"] == "Golden datasets are not available in this environment"
     assert "Unity Catalog prompt name" not in str(body)

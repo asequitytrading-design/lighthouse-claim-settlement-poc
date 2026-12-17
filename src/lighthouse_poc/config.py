@@ -72,31 +72,12 @@ def require(value: str | None, what: str) -> str:
     return value
 
 
-
-# Model aliases (ADR-040): the app and the CLI register a resolver that reads <mkt>.model_alias; without one (no
-# platform tables) a name is used as it is.
-_MODEL_RESOLVER: list = []
-
-
-def register_model_resolver(resolver) -> None:
-    """``resolver(name) -> model key | None``; replaces any earlier one."""
-    _MODEL_RESOLVER[:] = [resolver]
-
-
-def resolve_model_alias(name: str | None) -> str | None:
-    """The model key an alias stands for, else None (also when the aliases cannot be read)."""
-    if not name or not _MODEL_RESOLVER:
-        return None
-    try:
-        return _MODEL_RESOLVER[0](name)
-    except Exception:                                  # aliases unreadable: the name stays as it is
-        return None
-
 @dataclass(frozen=True)
 class AuthConfig:
     type: str = "none"
     header: str | None = None
     env: str | None = None
+    value: str | None = field(default=None, repr=False)   # type "stored" (ADR-042); None: cannot be read
 
 
 GATEWAY_ADMIN_KINDS = {"none", "kong"}
@@ -112,6 +93,8 @@ class GatewayAdminConfig:
     environment: str = "local"                     # names this deployment's objects; unique per shared gateway
     check_seconds: float = 60.0                    # compare the gateway with the registry this often; 0 = only on request
     models: tuple[str, ...] = ()                   # models an alias may be moved to (the gateway must reach them)
+    token_stored: bool = False                     # the token was entered in the app (ADR-042)
+    token: str | None = field(default=None, repr=False)    # its value; None with token_stored: cannot be read
 
 
 @dataclass(frozen=True)
@@ -236,11 +219,11 @@ class Profile:
     trace_storage: "TraceStorageConfig | None" = None
     experiment_per_use_case: bool = False         # evaluations log to <experiment>-<use case> (ADR-030, US2)
     access: AccessConfig = field(default_factory=AccessConfig)
+    catalog: Any = field(default=None, repr=False, compare=False)   # models saved in the app (platform/live.py, ADR-041)
+    connection: Any = field(default=None, repr=False, compare=False)   # the Kong connection saved in the app (ADR-042)
 
     def model(self, alias: str | None = None) -> ModelRoute:
         alias = current_model_name(alias or self.default_app_model)
-        if alias not in self.models:                       # a model alias (ADR-040): resolved at run time
-            alias = resolve_model_alias(alias) or alias
         try:
             return self.models[alias]
         except KeyError:

@@ -25,6 +25,14 @@ class PermissionDenied(AccessError):
         self.decision = decision
 
 
+class PromptNotShared(PermissionDenied):
+    """The prompt is neither the person's nor shared with them (or does not exist: the same answer)."""
+
+
+class PromptViewOnly(PermissionDenied):
+    """The prompt is shared with the person to view, and this would change or run it."""
+
+
 class SeparationOfDutiesViolation(PermissionDenied):
     """The principal tried to approve or publish their own work."""
 

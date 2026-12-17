@@ -60,7 +60,8 @@ from pydantic import BaseModel, Field
 
 from ..exceptions import (ConfigurationError, DatasetStoreUnavailable, PromptRegistryError, PromptRetireRefused,
                           PromptVersionNotFound)
-from .org_scope import claim, locate, scope_of, short, usage_org
+from ..access.model import EDIT, FULL, OUTSIDE
+from .org_scope import claim, prompt_access, resource_names, scope_of, short, usage_org
 from .errors import CATALOG, chat_error_event, feature_disabled_error, install_error_handlers, new_reference
 from .services import AppServices
 from .settings import AppSettings
@@ -188,7 +189,8 @@ def default_services(settings: AppSettings) -> AppServices:
     for key, value in model_service_env().items():      # UNITY_GATEWAY_*_MODEL from the catalog
         os.environ.setdefault(key, value)
     from ..sessions.factory import make_store
-    profile = load_profile(settings.profile)
+    from ..platform.live import live_profile
+    profile = live_profile(load_profile(settings.profile), logger)     # follows what people save in the app (ADR-041)
     import mlflow                                        # Prompt Registry and evaluation runs
     if profile.tracking_uri:
         mlflow.set_tracking_uri(profile.tracking_uri)
@@ -314,8 +316,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     @app.post("/api/playground")
     def playground(request: PlaygroundRequest):
-        request.models = [services.resolve_model(m) or m for m in request.models]   # an alias is its model (ADR-040)
-        unknown = [m for m in request.models if m not in services.profile.models]
+        unknown = [m for m in request.models if m not in services.offered_models]
         if unknown:
             raise HTTPException(400, f"unknown models: {unknown}")
         return {"results": services.playground(request.models, request.prompt, request.system)}
@@ -366,7 +367,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         if offset is None and not (prompt or version or model or verdict):
             return {"runs": services.eval_runs(limit)}
         try:
-            return services.eval_runs_page(limit, offset or 0, prompt, version, model, verdict)
+            page = services.eval_runs_page(limit, offset or 0, prompt, version, model, verdict)
+            if scope is not None and page.get("facets"):      # the filter never names a prompt the person cannot see
+                page = {**page, "facets": {**page["facets"], "prompt": [p for p in page["facets"].get("prompt") or [] if short(p) in mine]}}
+            return page
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
@@ -377,7 +381,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         scope = scope_of(request)
-        if not found or (scope and not scope.owns("prompt", found["run"]["prompt_name"])):
+        if not found or (scope and not scope.sees_prompt(found["run"]["prompt_name"])):
             raise HTTPException(404, "run not found")
         return found
 
@@ -442,66 +446,77 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
-    def _prompt_buttons(request: Request, names: list[str]) -> dict[str, tuple[bool, bool, bool]]:
-        """(edit, retire versions, retire the prompt) per prompt for the signed-in person: the same rules as the routes, with the prompt
-        ownership map and the person's bindings read once. Without sign-in every button shows, as before."""
-        from ..access.model import DEFAULT_ORG_ID, Resource
-        from .org_scope import short_map
+    def _prompt_buttons(request: Request, names: list[str]) -> dict[str, dict]:
+        """What the signed-in person may do with each prompt: the same rules as the routes, with owners, shares and roles
+        read once. ``access``: owner | all | edit | view | outside (None without sign-in, when every button shows)."""
         from .permissions import ROUTES
-        ctx = getattr(request.state, "access", None)
+        ctx, shared = getattr(request.state, "access", None), prompt_access(request)
+        if shared is None:
+            return {n: {"can_edit": True, "can_retire": True, "can_retire_prompt": True, "can_share": False,
+                        "access": None, "from_org": None, "owner": None} for n in names}
+        routes = {"can_edit": "/api/prompts/{name}/versions", "can_retire": "/api/prompts/{name}/versions/retire",
+                  "can_retire_prompt": "/api/prompts/{name}/retire", "can_share": "/api/prompts/{name}/shares"}
+        resources = {n: shared.resource(n) for n in names}
+        allowed = iter(access.authorizer.allows_many(ctx.principal, [
+            (ROUTES[("POST", path)].permission, resources[n]) for n in names for path in routes.values()]))
+        found = {}
+        for n in names:
+            level, org = resources[n].level, shared.org(resources[n].org_id)
+            if not access.enforced:                              # audit mode records what it would refuse and hides nothing
+                found[n] = {**{button: next(allowed) for button in routes}, "access": None, "from_org": None, "owner": _person(resources[n].owner_id)}
+                continue
+            found[n] = {**{button: next(allowed) for button in routes},
+                        "access": "owner" if shared.is_owner(n) else "all" if level == FULL else level,
+                        "from_org": (org.name if org else None) if level == OUTSIDE else None, "owner": _person(resources[n].owner_id)}
+        return found
+
+    def _person(principal_id: str | None) -> str | None:
+        """A person's name for a list; a name is a help, so a store that cannot answer leaves it out."""
         runtime = getattr(services, "access_runtime", None)
-        if ctx is None or runtime is None or runtime.store is None:
-            return {n: (True, True, True) for n in names}
-        owners, orgs = short_map(runtime.store, "prompt"), {}
-        edit_perm = ROUTES[("POST", "/api/prompts/{name}/versions")].permission
-        delete_perm = ROUTES[("POST", "/api/prompts/{name}/versions/retire")].permission
-        drop_perm = ROUTES[("POST", "/api/prompts/{name}/retire")].permission
-        checks = []
-        for name in names:
-            org_id, owner = owners.get(short(name), (DEFAULT_ORG_ID, None))
-            if org_id not in orgs:
-                orgs[org_id] = runtime.store.get_org(org_id)
-            resource = Resource("prompt", name, org_id=org_id, owner_id=owner,
-                                org_active=orgs[org_id].active if orgs[org_id] else True)
-            checks += [(edit_perm, resource), (delete_perm, resource), (drop_perm, resource)]
-        allowed = runtime.authorizer.allows_many(ctx.principal, checks)
-        return {name: tuple(allowed[3 * i:3 * i + 3]) for i, name in enumerate(names)}
+        if not principal_id or runtime is None or runtime.store is None:
+            return None
+        try:
+            found = runtime.store.get_principal(principal_id)
+        except Exception:
+            return None
+        return (found.display_name or found.email) if found else None
 
     def _creators(request: Request, names: list[str]) -> dict[str, str | None]:
         """Who created each prompt: its owner in the organization (the person who created it in the app), else
         the name recorded on its first version, else None (made by a script or before sign-in existed)."""
-        from .org_scope import short_map
         runtime = getattr(services, "access_runtime", None)
-        owners = short_map(runtime.store, "prompt") if runtime is not None and runtime.store is not None else {}
+        owners = resource_names(runtime.store, "prompt") if runtime is not None and runtime.store is not None else None
         people: dict[str, str | None] = {}
         found = {}
         for name in names:
-            owner = owners.get(short(name), (None, None))[1]
+            owner = owners.get(name)[1] if owners is not None else None
             if owner and owner not in people:
-                try:
-                    p = runtime.store.get_principal(owner)
-                    people[owner] = (p.display_name or p.email) if p else None
-                except Exception:                    # a name is a help; the list still shows
-                    people[owner] = None
+                people[owner] = _person(owner)
+            if _from_outside(request, name):         # the owner's name only, never who registered a version
+                found[name] = people.get(owner)
+                continue
             try:
                 found[name] = (people.get(owner) if owner else None) or services.registry_service.created_by(name)
             except Exception:
                 found[name] = None
         return found
 
+    def _sees_all_prompts(request: Request) -> bool:
+        ctx = getattr(request.state, "access", None)
+        return scope_of(request) is None or "prompt.view.all" in access.authorizer.permissions(ctx.principal, ctx.org_id).all
+
     @app.get("/api/prompts")
     def prompts(request: Request):
         listed = _registry_call(services.registry_service.list_prompts)
         scope = scope_of(request)
-        listed = scope.keep("prompt", listed) if scope else listed
+        listed = [p for p in listed if scope.opens_prompt(p["name"])] if scope else listed
         names = [p["name"] for p in listed if not p.get("error")]
         buttons, creators = _prompt_buttons(request, names), _creators(request, names)
         return {"prompts": [p if p.get("error") else
-                            {**p, "can_edit": buttons[p["name"]][0] and not p.get("retired"),
-                             "can_retire": buttons[p["name"]][1] and not p.get("retired"),
-                             "can_retire_prompt": buttons[p["name"]][2] and not p.get("retired"),
+                            {**p, **{k: v and not p.get("retired") if k.startswith("can_") else v for k, v in buttons[p["name"]].items()},
+                             **({"retired_info": None} if buttons[p["name"]]["access"] == OUTSIDE else {}),
                              "created_by": creators[p["name"]]}
-                            for p in listed], "filters": life.filters["prompts"].as_dict()}
+                            for p in listed], "sees_all": _sees_all_prompts(request), "filters": life.filters["prompts"].as_dict()}
 
     # Agents, Models and AI Gateway pages (spec-workspace-v2 A5): configuration only, no outside calls
     @app.get("/api/agents")
@@ -549,6 +564,12 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             return {"agent_id": agent_id, "prompt": None, "error": None}
         name = resolve_prompt(services.profile, entry.version.prompt_name)
         alias = entry.version.prompt_alias
+        if scope is not None and not scope.sees_prompt(name):
+            if not services.registry_service.prompt_exists(name):
+                return {"agent_id": agent_id, "prompt": {"name": name, "alias": alias, "registered": False}, "error": None}
+            return {"agent_id": agent_id, "prompt": {"name": name, "alias": alias}, "error": {
+                "code": "prompt_not_shared", "detail": "This prompt is not shared with you. Its owner or an administrator of "
+                                                       "your organization can share it."}}
         timeout = services.settings.prompt_lookup_timeout_s
         try:
             prompt = _within(timeout, prompt_view, name, alias, services.registry_service.versions)
@@ -566,25 +587,15 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     install_marketplace_admin(app, services, log,
                               within=lambda fn: _within(services.settings.prompt_lookup_timeout_s, fn))
 
-    from .model_catalog import install_model_catalog
-    install_model_catalog(app, services, log)              # Model catalog page: aliases (ADR-040)
-    from ..config import register_model_resolver
-
-    def _alias_of(name: str):                             # Profile.model resolves aliases at run time (ADR-040)
-        store = services.model_aliases
-        return store.resolve(name) if store is not None else None
-    register_model_resolver(_alias_of)
-
-    @app.get("/api/platform/models")
-    def platform_models():
-        from .platform_view import models_view
-        services.refresh_config(background=True)
-        return {"models": models_view(services.profile, services.config)}
+    from .models_admin import install_models_admin
+    install_models_admin(app, services, log)               # Model Management, Catalog (ADR-041)
+    from .gateway_connection import can_configure, install_gateway_connection
+    install_gateway_connection(app, services, log)         # AI Gateway, Kong connection (ADR-042)
 
     @app.get("/api/platform/gateway")
-    def platform_gateway():
+    def platform_gateway(request: Request):
         from .platform_view import gateway_view
-        return gateway_view(services.profile)
+        return {**gateway_view(services.profile), "can_configure": can_configure(request, services)}
 
     # Doctor page: access you have and lack, differences from config/workspace.yaml, what to ask for.
     # Read-only on the workspace; the checks run as the account this app is signed in with.
@@ -614,16 +625,18 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         ctx = getattr(request.state, "access", None)
         runtime = getattr(services, "access_runtime", None)
         me = ctx.principal.principal_id if ctx is not None else None
+        shared = prompt_access(request)
         for key, permission in (("pending", "prompt.version.approve"), ("approved", "prompt.version.publish")):
             for entry in queue.get(key) or []:
                 author = entry.get("author_principal_id")
                 entry["yours"] = bool(me and author == me)
-                if ctx is None or runtime is None or runtime.store is None:
+                entry["can_evaluate"] = shared is None or not access.enforced or shared.level(entry["name"]) in (FULL, EDIT)
+                if shared is None:
                     entry["can_decide"] = True
                     continue
-                org_id, owner = locate(runtime.store, "prompt", entry["name"])
+                org_id, owner = shared.names.get(entry["name"])
                 resource = store_version_resource(runtime.store, entry["name"], entry["version"],
-                                                  {AUTHOR_TAG: author} if author else {}, org_id, owner)
+                                                  {AUTHOR_TAG: author} if author else {}, org_id, owner, shared.level(entry["name"]))
                 entry["can_decide"] = runtime.authorizer.allows(ctx.principal, permission, resource)
 
     def _may(request: Request, method: str, path: str, name: str) -> bool:
@@ -638,18 +651,28 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         rule = ROUTES[(method, path)]
         return runtime.authorizer.allows(ctx.principal, rule.permission, resource_for(runtime, ctx, rule, {"name": name}))
 
+    def _from_outside(request: Request, name: str) -> bool:
+        """Shared with the person from another organization: they get the text and versions only (ADR-043)."""
+        shared = prompt_access(request)
+        return access.enforced and shared is not None and shared.level(name) == OUTSIDE
+
+    def _outside_version(v: dict) -> dict:
+        """A version without what the prompt's organization recorded about it: people, reviews and run IDs."""
+        return {**v, "tags": {}, "review": None, "retired": {"by": None, "at": (v.get("retired") or {}).get("at")} if v.get("retired") else None}
+
     @app.get("/api/prompts/{name}/versions")
     def prompt_versions(name: str, request: Request):
         versions = _registry_call(lambda: services.registry_service.versions(name))
         retired = bool(versions) and all(v.get("status") == "retired" for v in versions)
+        buttons = {k: v and not retired if k.startswith("can_") else v for k, v in _prompt_buttons(request, [name])[name].items()}
+        if _from_outside(request, name):
+            return {"name": name, "versions": [_outside_version(v) for v in versions], "retired": retired, "eval_runs": [],
+                    "deleted_versions": [], "created_by": _creators(request, [name])[name], "used_by_agents": [], **buttons}
         return {"name": name, "versions": versions, "retired": retired,
                 "eval_runs": _registry_call(lambda: services.evaluations.runs_for_version(name, None)),
                 "deleted_versions": _registry_call(lambda: services.registry_service.deleted_versions(name)),
                 "created_by": _creators(request, [name])[name],
-                "used_by_agents": _agents_using(name),
-                "can_edit": not retired and _may(request, "POST", "/api/prompts/{name}/versions", name),
-                "can_retire": not retired and _may(request, "POST", "/api/prompts/{name}/versions/retire", name),
-                "can_retire_prompt": not retired and _may(request, "POST", "/api/prompts/{name}/retire", name)}
+                "used_by_agents": _agents_using(name), **buttons}
 
     def _jobs_running(prompt: str, number: str | None = None) -> bool:
         from .jobs import QUEUED, RUNNING
@@ -738,8 +761,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return {**result, "record": _record_retired(name, request), "release": services.releases.prompt_retired(name, _actor(request))}
 
     @app.get("/api/prompts/{name}/versions/{version}")
-    def prompt_version(name: str, version: str):
-        return _registry_call(lambda: services.registry_service.version_detail(name, version))
+    def prompt_version(name: str, version: str, request: Request):
+        found = _registry_call(lambda: services.registry_service.version_detail(name, version))
+        return {**_outside_version(found), "eval_runs": []} if _from_outside(request, name) else found
 
     @app.post("/api/prompts/{name}/versions/{version}/review")
     def prompt_review(name: str, version: str, body: ReviewRequest):
@@ -780,9 +804,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         runtime = getattr(services, "access_runtime", None)
         if ctx is None or runtime is None or runtime.store is None:
             return None
-        org_id, owner = locate(runtime.store, "prompt", name)
+        shared = prompt_access(request)
+        org_id, owner = resource_names(runtime.store, "prompt").get(name)
         tags = _registry_call(lambda: services.registry_service.version_tags(name, version))
-        resource = store_version_resource(runtime.store, name, version, tags, org_id, owner)
+        resource = store_version_resource(runtime.store, name, version, tags, org_id, owner, shared.level(name) if shared else None)
         if approve:
             require_decision(runtime.authorizer, ctx.principal, decision, resource, publish=publish)
         else:
@@ -793,11 +818,22 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         ctx = getattr(request.state, "access", None)
         return ctx.principal.principal_id if ctx is not None else None
 
-    def _own_prompt(name: str | None, request: Request) -> None:
-        """A prompt named in a query or body: one of another organization does not exist."""
+    def _own_prompt(name: str | None, request: Request, works_on: bool = False) -> None:
+        """A prompt named in a query or body must be one the person sees in the active organization (ADR-043), and
+        ``works_on`` it when the request adds to it (an evaluation is recorded as evidence of that prompt)."""
+        from ..access.errors import PromptNotShared, PromptViewOnly
+        from ..access.model import Decision
         scope = scope_of(request)
-        if name and scope and not scope.owns("prompt", name):
-            raise HTTPException(404, "prompt not found")
+        if not name or scope is None or (scope.works_on_prompt(name) if works_on else scope.sees_prompt(name)):
+            return
+        level = scope.prompts.level(name)
+        seen = scope.sees_prompt(name) or level == OUTSIDE
+        raise (PromptViewOnly if seen else PromptNotShared)(Decision(
+            False, "eval.run" if works_on else "registry.view", "view_only" if seen else "not_shared",
+            "a prompt named in the request", scope.prompts.principal.principal_id, scope.org_id))
+
+    from .prompt_sharing import install_prompt_sharing
+    install_prompt_sharing(app, services, log, _registry_call, _user, _author)       # share, clone, owner (ADR-043)
 
     @app.post("/api/prompts/{name}/versions")
     def prompt_register(name: str, body: RegisterRequest, request: Request):
@@ -814,10 +850,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     @app.post("/api/evals/jobs")
     def eval_job_start(body: EvalJobRequest, request: Request):
-        _own_prompt(body.prompt_name, request)
-        if body.model:
-            body.model = services.resolve_model(body.model) or body.model       # an alias is its model (ADR-040)
-        if body.model and body.model not in services.profile.models:
+        _own_prompt(body.prompt_name, request, works_on=True)
+        if body.model and body.model not in services.offered_models:
             raise HTTPException(400, f"unknown model: {body.model}")
         if not services.eval_options(body.prompt_name)["spec"]["available"]:
             raise HTTPException(400, f"no evaluation spec for {body.prompt_name}")
@@ -832,10 +866,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             use_case = short(body.prompt_name)
             found = _registry_call(lambda: services.dataset_use_case(body.dataset))
             if found is None or found["name"] != use_case:
-                raise HTTPException(400, f"dataset must be one of {use_case}'s datasets")
+                raise HTTPException(400, f"choose one of {use_case}'s golden datasets")
         check = _registry_call(lambda: services.eval_check(body.prompt_name, body.version, body.dataset))
         if not check["ok"]:
-            raise HTTPException(400, "The dataset does not fit this prompt version: " + "; ".join(check["errors"]))
+            raise HTTPException(400, "The golden dataset does not fit this prompt version: " + "; ".join(check["errors"]))
         who = _user(request)
         try:
             job = services.eval_jobs.submit(body.prompt_name, body.version, body.model, body.judges,
@@ -858,7 +892,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     def _own_job(job_id: str, request: Request):
         """The job, when its prompt belongs to the active organization (others do not exist for it)."""
         job, scope = services.eval_jobs.jobs.get(job_id), scope_of(request)
-        return None if job is None or (scope and not scope.owns("prompt", job.prompt_name)) else job
+        return None if job is None or (scope and not scope.sees_prompt(job.prompt_name)) else job
 
     @app.get("/api/evals/jobs/{job_id}")
     def eval_job(job_id: str, request: Request):
@@ -902,8 +936,16 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     def use_cases(request: Request):
         listed = _registry_call(services.use_cases)
         scope = scope_of(request)
+        if scope:            # the use case is the organization's; its prompt and the prompt's results follow the sharing
+            listed = [u if not u.get("prompt_name") or scope.sees_prompt(u["prompt_name"]) else
+                      {**u, "prompt_hidden": bool((u.get("prompt") or {}).get("registered")), "latest_run": None, "latest_version": None}
+                      for u in listed]
+            listed = [{**u, "can_evaluate": scope.works_on_prompt(u.get("prompt_name"))} for u in listed]
         body = {"use_cases": scope.keep("usecase", listed) if scope else listed,
                 **experiments_of_use_cases(services, access, request, scope)}
+        if scope and body["managed"]:                        # one made in the app has the prompt of its own name
+            hidden = {short(p["name"]) for p in _registry_call(services.registry_service.list_prompts) if not scope.sees_prompt(p["name"])}
+            body["managed"] = [{**e, "prompt_hidden": e.get("use_case_id") in hidden} for e in body["managed"]]
         names = {u.get("use_case") or u["name"] for u in body["use_cases"] if not u.get("error")} \
             | {e["use_case_id"] for e in body.get("managed") or [] if e.get("use_case_id")}
         return {**body, "filters": life.filters["use_cases"].as_dict(), **life.display(), "lifecycle": _use_case_lifecycle(request, sorted(names), {e["use_case_id"] for e in body.get("managed") or []})}
@@ -1004,6 +1046,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         """What a prompt of each use case must use and contain, and whether it has one (X-16)."""
         scope = scope_of(request)
         found, notice = _registry_call(lambda: services.prompt_use_cases(scope.owns if scope else None))
+        if scope:
+            found = [{**u, "prompt_hidden": bool(u.get("registered")) and not scope.sees_prompt(u["prompt_name"])} for u in found]
         return {"use_cases": found, "notice": notice}
 
     @app.post("/api/prompts")
@@ -1024,8 +1068,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.post("/api/playground/run")
     def playground_run(body: PromptRunRequest, request: Request):
         _own_prompt(body.prompt_name, request)
-        body.model = services.resolve_model(body.model) or body.model           # an alias is its model (ADR-040)
-        if body.model not in services.profile.models:
+        if body.model not in services.offered_models:
             raise HTTPException(400, f"unknown model: {body.model}")
         return _registry_call(lambda: services.playground_prompt(body.model, body.prompt_name, body.case_id,
                                                                  body.input, body.variables, body.version))

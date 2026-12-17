@@ -1,5 +1,5 @@
 // Access & roles and Organizations (ADR-028, item AC6). Members, group mappings and the audit of the
-// active organization, and its settings (self-approval, AC13); organizations for the platform team. Lists page on the server; every change
+// active organization, and its settings (self-approval, AC13); organizations for platform administrators. Lists page on the server; every change
 // goes through the API's rules (nobody changes their own roles, every org keeps an admin).
 import { Building2, Loader2, Plus, ShieldCheck, Trash2, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -248,17 +248,20 @@ const CAPABILITIES: { label: string; permission: string; note?: string }[] = [
   { label: "Create, suspend and reactivate organizations", permission: "org.create" },
   { label: "Add members, grant roles, map identity-provider groups", permission: "org.member.manage" },
   { label: "Organization settings (self-approval)", permission: "org.settings.manage" },
-  { label: "Create use cases, prompts, datasets and agents", permission: "prompt.create" },
-  { label: "Change prompts, datasets, scorers and agents", permission: "prompt.edit" },
+  { label: "Create use cases, prompts, golden datasets and agents", permission: "prompt.create" },
+  { label: "Change prompts, golden datasets, prompt scorers and agents", permission: "prompt.edit" },
   { label: "Label experiments and assign them to an organization", permission: "usecase.experiment.assign",
-    note: "Organization admins: only those of AgenticPlatform." },
-  { label: "Approve, reject and retire scorer versions", permission: "scorer.version.approve",
-    note: "After the scorer passed its own examples; the same self-approval setting applies." },
+    note: "Organization admins: only those of Platform Team." },
+  { label: "Approve, reject and retire prompt scorer versions", permission: "scorer.version.approve",
+    note: "After the prompt scorer passed its own examples; the same self-approval setting applies." },
   { label: "Run evaluations and the Playground", permission: "eval.run" },
   { label: "Chat with agents", permission: "agent.invoke" },
   { label: "Approve, reject and publish prompt versions", permission: "prompt.version.approve",
     note: "Approving one's own version depends on the organization's self-approval setting." },
-  { label: "See prompts, runs, datasets, dashboards and traces", permission: "registry.view" },
+  { label: "Share prompts", permission: "prompt.share", note: "Inside the organization as Can view or Can edit, outside as Can view only." },
+  { label: "Give a prompt another owner", permission: "prompt.owner.assign" },
+  { label: "See every prompt of the organization", permission: "prompt.view.all", note: "Everyone else sees the prompts they own and the ones shared with them." },
+  { label: "Open the Prompt Registry, use cases, golden datasets and dashboards", permission: "registry.view" },
   { label: "Read the access audit", permission: "access.audit.view" },
   { label: "Open error details behind a notice", permission: "error.details.view" },
 ];
@@ -369,7 +372,7 @@ function CreateOrg({ onClose, onDone }: { onClose: () => void; onDone: () => voi
            footer={<><button onClick={onClose} className={btn.secondary}>Cancel</button>
                      <button onClick={save} disabled={busy || !name.trim() || slug.length < 2} className={btn.primary}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Create organization</button></>}>
       <div className="space-y-3 text-sm">
-        <label className="block">Name<input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5" placeholder="Group Benefits" /></label>
+        <label className="block">Name<input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5" placeholder="Benefits Team" /></label>
         <label className="block">ID<input value={slug} onChange={(e) => setId(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5 font-mono" /></label>
         <ErrorNotice error={error} compact />
       </div>

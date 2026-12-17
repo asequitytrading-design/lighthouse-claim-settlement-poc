@@ -10,7 +10,7 @@ pull request into `dev`; each item is then one branch and one pull request, whic
 `in review #<pr>` when opened (as a draft) and `done #<pr>` before merge. Taking someone else's
 item or adding unplanned work (`X-<n>`) is a board-only pull request first. Owners are roles.
 Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`. Shared numbers
-(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-041, revision 0028, coupling map 1.22.0 (ADR-039, 0022-0026, 1.18.0-1.20.0 claimed by AG and B3; ADR-040, 0027, 1.21.0 by X-37).
+(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-044, revision 0034, coupling map 1.23.0 (ADR-043, 0033 by X-44; 0032 by X-43; ADR-041, 0029 by X-40; ADR-042, 0030, 1.22.0 by X-41; 0028 by X-39; ADR-039, 0022-0025, 0031, 1.18.0-1.20.0 claimed by AG and B3; ADR-040, 0027, 1.21.0 by X-37).
 
 | Item | What | Owner | Status | Branch | Updated | Notes |
 |---|---|---|---|---|---|---|
@@ -60,7 +60,15 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-34 | The test sign-in *Group Benefits Developer* belongs to Group Benefits only | Lead | done #114 | `fix/x34-gb-developer-one-org` | 2026-12-17 | After X-33; switching organizations is shown as Platform Admin |
 | X-35 | Prompt Registry: *Edit prompt* registers the next version; delete one, several or all versions; who created a prompt is shown | SDE3 | done #102 | `pras` | 2026-12-16 | ADR-034, coupling map 1.16.0; deleting is replaced by X-36 |
 | X-36 | Agents, prompts and use cases are retired, never deleted: SCD2 history on `agent`, `org_resource` and `use_case`; *Retire* instead of *Delete*; Edit and Retire, a Status column and filters on Use cases; table `prompt_release`; retire rules, filters and status looks in `config/lifecycle.yaml` | SDE3 | done #110 | `pras` | 2026-12-17 | ADR-037 and ADR-038, revisions 0019-0021, coupling map 1.17.0; local stack only, not run on Databricks |
-| X-37 | Model catalog page under Operate: alias, display name and description per model, edited by org admins; table `model_alias` (SCD2) kept in step with `config/model_aliases.yaml`; aliases accepted wherever a model is chosen; who acted is recorded as the person's e-mail (also for retire and agent records) | SDE3 | claimed | `pras` | 2026-12-17 | ADR-040, revision 0027, coupling map 1.21.0; after X-36 and AG4 (AG4's aliases are gateway routes, a different layer); not pushed yet |
+| X-37 | Model catalog page under Operate: alias, display name and description per model, edited by org admins; table `model_alias` (SCD2) kept in step with `config/model_aliases.yaml`; aliases accepted wherever a model is chosen; who acted is recorded as the person's e-mail (also for retire and agent records) | SDE3 | done #122 | `pras` | 2026-12-17 | ADR-040, revision 0027, coupling map 1.21.0; after X-36 and AG4 (AG4's aliases are gateway routes, a different layer); replaced by X-40 |
+| X-38 | Agents without a gateway key: say whether one is needed, instead of *none* | Lead | done #124 | `fix/x38-key-wording` | 2026-12-17 | |
+| X-39 | Organizations shown as *Platform Team* and *Benefits Team*; IDs unchanged | Lead | done #126 | `feat/x39-org-names` | 2026-12-17 | Revision 0028 |
+| X-40 | Add and edit models in Model Management, Catalog; the separate Model catalog page and its alias column (X-37) go away | Lead | done #128 | `feat/x40-catalog-edit` | 2026-12-17 | ADR-041, revision 0029; replaces ADR-040 |
+| X-41 | AI Gateway: configure the Kong connection in Nebula (addresses, key, Admin API, offered models) with checks and instructions | Lead | done #129 | `feat/x41-kong-connection` | 2026-12-17 | ADR-042, revision 0030, coupling map 1.22.0; after X-40 |
+| X-42 | Model Management, Catalog: edit icon instead of the link, and **Retire** with a confirmation; a retired model is no longer offered | Lead | done #131 | `feat/x42-model-retire` | 2026-12-17 | no revision; extends ADR-041 |
+| X-43 | Names: the agent *Scorer Studio* becomes **Prompt Scorer Studio**; kinds of golden datasets *Main*, *Additional*, *Seed file* | Lead | done #136 | `feat/x43-names` | 2026-12-17 | revision 0032 (data only) |
+| X-44 | Prompts belong to people: everyone sees the prompts they own or that are shared with them; share inside the organization (can view, can edit) or outside (view only); clone a shared prompt; an owner for every prompt without one | Lead | done #138 | `feat/x44-share-prompts` | 2026-12-17 | ADR-043, revision 0033 |
+| X-45 | Golden Datasets: download a template with example records (CSV, JSON, JSONL) for the chosen use case; a clone made outside the organization leaves the field descriptions behind | Lead | claimed | `feat/x45-dataset-templates` | 2026-12-17 | No shared numbers |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -94,7 +102,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AG2 | Agents and their keys written to Kong from the registry, sync status, check and repair | Lead | done #116 | `feat/ag2-gateway-agents` | 2026-12-17 | ADR-039, revision 0022, coupling map 1.18.0; after AG0 |
 | AG3 | *Copy prompt* with the version header; agents on an old version are visible | Lead | done #118 | `feat/ag3-copy-prompt` | 2026-12-17 | After B3 |
 | AG4 | Model aliases edited in Nebula, and which agents may use which | Lead | done #119 | `feat/ag4-model-aliases` | 2026-12-17 | Revision 0024, coupling map 1.20.0; after AG2 |
-| AG5 | Budgets counted by Kong, using the stop of AG7 | Lead | open | – | 2026-12-17 | Revision 0026; after AG1, AG7, B3; needs the AI Gateway Enterprise licence |
+| AG5 | Budgets counted by Kong, using the stop of AG7 | Lead | open | – | 2026-12-17 | Revision 0031; after AG1, AG7, B3; needs the AI Gateway Enterprise licence |
 | AG7 | Stop and resume an agent's model calls by an administrator (split from AG5; needs no licence) | Lead | done #121 | `feat/ag7-stop-resume` | 2026-12-17 | Revision 0025; after AG4 |
 | AG6 | Later: automated prompt delivery to agents, with the client's team | – | open | – | 2026-12-17 | Not this phase |
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
@@ -324,6 +332,49 @@ gemma4-e4b-32k (judge).
 ### 2026-12-16 (SDE3: X-35 prompt edit and delete)
 
 - *Edit prompt* registers the next version; versions or a whole prompt can be deleted (kept as history), with who created a prompt. Superseded for deleting by X-36.
+
+### 2026-12-17 (Lead: X-44 shared prompts)
+
+- **Who sees a prompt** (ADR-043, revision 0033): its owner and the people it is shared with; organization admins, reviewers and platform roles see all. *Share*: inside as Can view or Can edit (a person or everyone), outside as Can view only. *Clone*: a use case and prompt of one's own, with the golden dataset only inside the organization.
+- New: `access/sharing.py`, `api/prompt_sharing.py`, `PromptSharing.tsx`, permissions `prompt.view.all`, `prompt.share`, `prompt.owner.assign`, command `lighthouse platform prompts assign-owner`. A list or route that names a prompt filters with `scope.sees_prompt`, never `scope.owns("prompt", ...)`.
+- Fixed on the way: editing a prompt made of chat messages saved them as plain text.
+- **After pulling:** `python3 scripts/setup_local.py` (revision 0033; prompts without an owner go to the `ap-developer` persona), then restart the app.
+- Checked on a copy of the local data as five people. Not checked: Databricks, a screen reader.
+
+### 2026-12-17 (Lead: X-43 names)
+
+- *Datasets* is **Golden Datasets** and *Scorers* is **Prompt Scorers** everywhere people read it (#132-#134); `tests/test_product_names.py` keeps it so.
+- The agent *Scorer Studio* is **Prompt Scorer Studio**; the kinds of golden datasets are *Main*, *Additional* and *Seed file*.
+- **After pulling:** `python3 scripts/setup_local.py` (revision 0032), then restart the app.
+
+### 2026-12-17 (Lead: X-42 models can be retired)
+
+- *Model Management → Catalog*: a pencil and a **Retire** icon per model. Retiring asks for confirmation; default models and models an agent uses are refused with the reason.
+- A retired model is no longer offered anywhere, and can be brought back by editing its status. No migration.
+
+### 2026-12-17 (Lead: X-41 Kong connection configured in Nebula)
+
+- *AI Gateway → Configure connection*: addresses, key, Admin API, environment name and offered models, with a test and a list of what to ask the Kong team for. Only a working connection can be saved.
+- Key and token are stored encrypted (`LIGHTHOUSE_SECRETS_KEY`) and never shown again.
+- Tested by moving a copy of the app from one open-source Kong to another. Not tested: paid Kong, several nodes, Databricks.
+- **After pulling:** `python3 scripts/setup_local.py` (revision 0030, new secret in `.env`), then restart the app.
+
+### 2026-12-17 (Lead: X-40 models edited in the Catalog)
+
+- *Model Management → Catalog* has **Add model** and **Edit**. The separate *Model catalog* page and the alias per model (X-37) are gone; *alias* now only means a route in the AI Gateway.
+- A model or price saved in the app is no longer changed by `models sync`.
+- **After pulling:** `python3 scripts/setup_local.py` (revision 0029), then restart the app.
+
+### 2026-12-17 (Lead: X-39 organization names)
+
+- AgenticPlatform is shown as *Platform Team* and Group Benefits as *Benefits Team*; the test sign-ins are named after them. The IDs (`agenticplatform`, `group-benefits`) stay, so nothing moves.
+- Messages that said "platform team" for the superadmins now say "platform administrator".
+- **After pulling:** `python3 scripts/setup_local.py` (revision 0028), then restart the app.
+
+### 2026-12-17 (Lead: X-38 wording for agents without a key)
+
+- An agent without a gateway key shows *not needed (runs in Nebula)* when the app runs it with the platform's key, and *not created yet* otherwise.
+- Revision 0027 (X-37) was merged before 0026, so AG5 takes the next free number when it is built.
 
 ### 2026-12-17 (Lead: AG7 stop and resume)
 

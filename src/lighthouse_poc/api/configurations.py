@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from ..access.model import DEFAULT_ORG_ID, Resource
+from ..access.model import DEFAULT_ORG_ID, EDIT, FULL, Resource
 from ..access.runtime import AccessRuntime
 from ..eval_config import EvalConfig, EvalConfigInvalid, EvalConfigNotFound, EvalConfigOutdated
 from ..exceptions import ConfigurationError, PromptRegistryError
@@ -25,7 +25,7 @@ from ..platform.eval_configs import Selection
 from ..rubric import Scoring
 from .auth import _notice
 from .errors import CATALOG
-from .org_scope import OrgScope, locate, short
+from .org_scope import OrgScope, locate, prompt_access, short
 
 RUNS_SHOWN = 24                  # per configuration: the newest result of each version and model
 
@@ -81,7 +81,12 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
         owner = locate(runtime.store, "usecase", config.use_case_id)[1]
         return runtime.authorizer.allows(who, "usecase.edit", Resource("usecase", config.use_case_id, org_id=config.org_id, owner_id=owner))
 
-    def prompts_of(use_case: str, org_id: str) -> list[dict]:
+    def works_on(request: Request):
+        """Evaluating a prompt adds evidence to it: the person must own it, have it as "can edit", or see every prompt."""
+        shared = prompt_access(request) if runtime.enforced else None
+        return (lambda name: True) if shared is None else (lambda name: shared.level(name) in (FULL, EDIT))
+
+    def prompts_of(use_case: str, org_id: str, request: Request) -> list[dict]:
         """A use case of config/evals has one prompt, named in its spec. One made in the app may use any
         prompt of its organization; the prompt with the use case's name comes first."""
         spec, _ = configs().base(use_case)
@@ -91,6 +96,8 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
         elif runtime.store is not None:
             scope = OrgScope(runtime.store, org_id)
             listed = [p for p in listed if scope.owns("prompt", p["name"])]
+        allowed = works_on(request)
+        listed = [p for p in listed if allowed(p["name"])]
         listed.sort(key=lambda p: (short(p["name"]) != use_case, p["name"]))
         return [{"name": p["name"], "published_version": p.get("published_version"),
                  "versions": [str(v["version"]) for v in services.registry_service.versions(p["name"])
@@ -115,8 +122,8 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
     def longer_names(use_case: str) -> list[str]:
         return [u for u in configs().experiments.names() if u.startswith(f"{use_case}_")]
 
-    def options_for(use_case: str, org_id: str) -> dict:
-        return configs().options(org_id, use_case, prompts_of(use_case, org_id), datasets_of(use_case, org_id))
+    def options_for(use_case: str, org_id: str, request: Request) -> dict:
+        return configs().options(org_id, use_case, prompts_of(use_case, org_id, request), datasets_of(use_case, org_id))
 
     def shown(config: EvalConfig, request: Request, runs: list[dict]) -> dict:
         newest: dict[tuple, dict] = {}
@@ -134,8 +141,8 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
         return {"configurations": [shown(c, request, runs) for c in found]}
 
     @app.get("/api/usecases/{name}/configurations/options")
-    def options(name: str):
-        return options_for(name, org_of(name))
+    def options(name: str, request: Request):
+        return options_for(name, org_of(name), request)
 
     @app.post("/api/usecases/{name}/configurations")
     def create(name: str, body: ConfigurationRequest, request: Request):
@@ -144,7 +151,7 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
         choice = Selection(body.name, body.prompt_name, tuple(body.prompts), tuple(body.models), body.dataset_name,
                            body.dataset_version, tuple((s.source, s.kind, s.name) for s in body.scorers),
                            Scoring(body.rubric_weight, body.judge_weight, body.pass_threshold))
-        saved = configs().create(org_id, name, choice, options_for(name, org_id), who.principal_id if who else None)
+        saved = configs().create(org_id, name, choice, options_for(name, org_id, request), who.principal_id if who else None)
         return shown(saved, request, [])
 
     @app.post("/api/usecases/{name}/configurations/{config_id}/run")
@@ -153,6 +160,9 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
         from ..prompts import PromptResolver
         ready = configs().prepare(configs().get(org_of(name), name, config_id))
         config = ready.config
+        if not works_on(request)(config.prompt_name):
+            raise HTTPException(403, f"The prompt {short(config.prompt_name)} of this configuration is not shared with you as "
+                                     "Can edit, so nothing was started. Please ask its owner to share it.")
         resolver = PromptResolver(services.registry_service.registry, config.prompt_name)
         prompts = {}
         for ref in config.prompts:
@@ -165,7 +175,7 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
             try:
                 check_variables(ready.spec, prompt, ready.records)
             except ConfigurationError as exc:
-                raise EvalConfigInvalid([f"prompt and dataset: {exc}"]) from exc
+                raise EvalConfigInvalid([f"prompt and golden dataset: {exc}"]) from exc
         who = getattr(principal(request), "display_name", None)
         jobs = [services.eval_jobs.submit(config.prompt_name, label, model, True, None, who, config.dataset_name,
                                           config_id=config.config_id, config_name=config.name)

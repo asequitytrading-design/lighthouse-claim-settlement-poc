@@ -83,7 +83,7 @@ function RunEvalDialog({ preset, onClose }: { preset: DialogPreset; onClose: () 
   useEffect(() => {
     if (!preset.chooseUseCase) return;
     api.useCases().then((u) => {
-      const withPrompt = u.filter((x) => !x.error && x.prompt.registered).map((x) => ({ name: x.name, use_case: x.use_case ?? x.name, prompt_name: x.prompt_name }))
+      const withPrompt = u.filter((x) => !x.error && x.prompt.registered && x.can_evaluate !== false).map((x) => ({ name: x.name, use_case: x.use_case ?? x.name, prompt_name: x.prompt_name }))
         .sort((a, b) => `${a.use_case} ${a.name}`.localeCompare(`${b.use_case} ${b.name}`));
       setUseCases(withPrompt);
       if (!promptName && withPrompt.length) setPromptName(withPrompt[0].prompt_name);
@@ -135,7 +135,7 @@ function RunEvalDialog({ preset, onClose }: { preset: DialogPreset; onClose: () 
              <button onClick={() => { onClose(); nav.configurations(spec.configurations!); }} className={btn.primary}>Open configurations</button>
            </>}>
       {preset.note && <div className="text-sm rounded-lg bg-ok/10 text-ok px-3 py-2 mb-3">{preset.note}</div>}
-      <div className="text-sm">This use case is evaluated with a saved configuration: it fixes the dataset version, the approved scorers, the prompt versions and the models. Open its configurations to run one or create the first.</div>
+      <div className="text-sm">This use case is evaluated with a saved configuration: it fixes the golden dataset version, the approved prompt scorers, the prompt versions and the models. Open its configurations to run one or create the first.</div>
     </Modal>
   );
   return (
@@ -184,24 +184,24 @@ function RunEvalDialog({ preset, onClose }: { preset: DialogPreset; onClose: () 
               ))}
             </div>
           </div>
-          <label className="block"><div className="text-xs text-muted mb-1">Dataset</div>
+          <label className="block"><div className="text-xs text-muted mb-1">Golden dataset</div>
             <select value={dataset} onChange={(e) => setDataset(e.target.value)} className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm">
               <option value="">{spec?.golden?.adopted ? `Golden set (owned, ${spec.golden.version}, ${spec.golden.records ?? "?"} cases)` : `Golden set seed file: ${spec?.dataset} · ${spec?.cases ?? "?"} cases (not adopted yet)`}</option>
               {options.datasets.map((d) => <option key={d.name} value={d.name}>{d.short_name} ({d.version ?? "no version"}, {d.records ?? "?"} cases)</option>)}
             </select></label>
           {dataset && <div className="text-xs text-warn -mt-2">Not the golden set: the run records this dataset and its version, and reviewers see it. Approvals normally rest on the golden set.</div>}
           {check && (check.loading
-            ? <div className="text-xs text-muted -mt-1"><Loader2 size={12} className="inline animate-spin mr-1" />Checking the dataset against version {version}…</div>
+            ? <div className="text-xs text-muted -mt-1"><Loader2 size={12} className="inline animate-spin mr-1" />Checking the golden dataset against version {version}…</div>
             : <div className="-mt-1 space-y-1">
-                {check.ok && <div className="text-xs rounded-md bg-ok/10 text-ok px-2 py-1">Dataset fits version {version}: all {check.cases} records provide {check.prompt_variables.length ? check.prompt_variables.map((v) => `{{${v}}}`).join(", ") : "the inputs the use case needs"}.</div>}
+                {check.ok && <div className="text-xs rounded-md bg-ok/10 text-ok px-2 py-1">Golden dataset fits version {version}: all {check.cases} records provide {check.prompt_variables.length ? check.prompt_variables.map((v) => `{{${v}}}`).join(", ") : "the inputs the use case needs"}.</div>}
                 {check.errors.map((e) => <div key={e} className="text-xs rounded-md bg-bad/10 text-bad px-2 py-1">Cannot run: {e}</div>)}
                 {check.warnings.map((w) => <div key={w} className="text-xs rounded-md bg-warn/10 text-warn px-2 py-1">{w}</div>)}
               </div>)}
           <div className="grid md:grid-cols-2 gap-3 items-end">
-            <label className="block"><div className="text-xs text-muted mb-1">Cases (empty = the whole dataset)</div>
+            <label className="block"><div className="text-xs text-muted mb-1">Cases (empty = the whole golden dataset)</div>
               <input type="number" min={1} max={spec?.cases ?? 1000} value={limit} onChange={(e) => setLimit(e.target.value)} placeholder={`all ${spec?.cases ?? ""}`}
                      className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm" /></label>
-            <div className="text-xs text-muted">Pass threshold {fmt.pct(spec?.pass_threshold)} · the spec's gates, rubric and judges apply to any dataset</div>
+            <div className="text-xs text-muted">Pass threshold {fmt.pct(spec?.pass_threshold)} · the spec's gates, rubric and judges apply to any golden dataset</div>
           </div>
           {limit && <div className="text-xs text-warn -mt-2">A partial run ({n} cases) is fine for a quick look; base an approval on the whole golden set.</div>}
           <details className="text-xs text-muted">

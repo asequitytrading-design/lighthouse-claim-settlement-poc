@@ -75,23 +75,14 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
         return [p for p in listed if not p.get("error")], None
 
     def form_context(all_entries, prompt_names: list[str] | None) -> FormContext:
-        routed = list(services.profile.models)
         return FormContext(
             options=agent_options(),
-            app_models=frozenset(v for m in model_choices("app", routed, aliases()) for v in (m["key"], m["value"])),
-            judge_models=frozenset(v for m in model_choices("judge", routed, aliases()) for v in (m["key"], m["value"])),
+            app_models=frozenset(m["key"] for m in model_choices("app", services.profile)),
+            judge_models=frozenset(m["key"] for m in model_choices("judge", services.profile)),
             specs=frozenset(s.name for s in eval_spec_choices()),
             prompts=frozenset(prompt_names) if prompt_names is not None else None,
             prompt_owner={e.version.prompt_name: e.agent_id for e in all_entries   # a retired agent frees its prompt
                           if e.version is not None and not e.retired})
-
-    def aliases() -> dict[str, str]:
-        """model key -> alias (ADR-040); none when the aliases cannot be read."""
-        try:
-            store = services.model_aliases
-            return {k: r["alias"] for k, r in store.current().items() if r.get("alias")} if store is not None else {}
-        except Exception:
-            return {}
 
     def writer() -> AgentWriter:
         from ..platform.runtime import platform_names
@@ -102,8 +93,11 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
         from .person import person_name          # the person's e-mail for created_by / retired_by (ADR-040)
         return person_name(request, services.profile) or APP_ACTOR
 
-    def checked(body: dict, agent_id: str, team: str, all_entries, existing=None):
+    def checked(request: Request, body: dict, agent_id: str, team: str, all_entries, existing=None):
         listed, failed = prompts()
+        scope, current = scope_of(request), existing.version.prompt_name if existing is not None and existing.version else None
+        if scope is not None:                                 # only prompts the person sees, or the one the agent already runs
+            listed = [p for p in listed if scope.sees_prompt(p["name"]) or p["short_name"] == current]
         names = None if failed else [p["short_name"] for p in listed]      # registry down: not checked here
         try:
             return agent_from_form(body, agent_id, team, form_context(all_entries, names), existing)
@@ -124,7 +118,10 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
         listed, prompt_error = prompts()
         runs = {e.version.prompt_name: e.agent_id for e in all_entries if e.version is not None and not e.retired}
         listed = [p for p in listed if not p.get("retired")]                    # a retired prompt is never chosen
-        routed = list(services.profile.models)
+        scope = scope_of(request)
+        if scope is not None:                                 # the person's and shared ones, and those this organization's agents run
+            here = {e.version.prompt_name for e in all_entries if e.version is not None and e.visible_in(scope.org_id)}
+            listed = [p for p in listed if scope.sees_prompt(p["name"]) or p["short_name"] in here]
         team = owner_team(request)
         use_cases = sorted({e.use_case_id for e in all_entries if e.use_case_id}
                            | {s.name for s in eval_spec_choices()})
@@ -134,7 +131,7 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
             "owner_team": team, "owner_team_from": "active organization" if team else None,
             "runtimes": sorted(RUNTIMES), "runtime_interfaces": dict(RUNTIMES), "use_cases": use_cases,
             "tool_backend_kinds": list(BACKEND_KINDS), "tool_required_features": list(REQUIRED_FEATURES),
-            "models": model_choices("app", routed, aliases()), "judge_models": model_choices("judge", routed, aliases()),
+            "models": model_choices("app", services.profile), "judge_models": model_choices("judge", services.profile),
             "eval_specs": [s.as_dict() for s in eval_spec_choices()],
             "prompts": [{"name": p["name"], "short_name": p["short_name"], "alias": PUBLISHED_ALIAS,
                          "published_version": p.get("published_version"), "latest_version": p.get("latest_version"),
@@ -153,7 +150,7 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
         if not team:
             raise HTTPException(422, {"message": "Some fields need attention. Nothing was saved.",
                                       "fields": {"owner_team": "is required"}})
-        entry = checked(body, agent_id, team, all_entries)
+        entry = checked(request, body, agent_id, team, all_entries)
         ctx = signed_in(request)
         entry = with_owner(entry, ctx.org_id if ctx is not None else None,
                            ctx.principal.principal_id if ctx is not None else None)
@@ -172,7 +169,7 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
         except AgentChangeRefused as exc:
             raise HTTPException(409, {"message": str(exc), "code": exc.code}) from None
         _, all_entries = visible(request)
-        entry = checked(body, agent_id, existing.owner_team or owner_team(request) or "", all_entries, existing)
+        entry = checked(request, body, agent_id, existing.owner_team or owner_team(request) or "", all_entries, existing)
         try:
             new_version = plan_update(existing, entry, services.agent_version_numbers(agent_id))
         except AgentChangeRefused as exc:

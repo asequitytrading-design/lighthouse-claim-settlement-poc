@@ -89,10 +89,14 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/dashboard/calls"): _r("dashboard.view"),
     # platform pages
     ("GET", "/api/platform/models"): _r("registry.view"),
-    ("GET", "/api/models/catalog"): _r("model.catalog.view"),                        # ADR-040
-    ("PUT", "/api/models/catalog/{model_key}"): _r("model.alias.edit"),
-    ("GET", "/api/models/catalog/{model_key}/history"): _r("model.catalog.view"),
+    ("POST", "/api/platform/models"): SIGNED_IN,               # the endpoint checks model.catalog.edit in Platform Team
+    ("PUT", "/api/platform/models/{key}"): SIGNED_IN,
+    ("POST", "/api/platform/models/{key}/retire"): SIGNED_IN,
     ("GET", "/api/platform/gateway"): _r("dashboard.view"),
+    ("GET", "/api/platform/gateway/connection"): SIGNED_IN,     # the endpoints check gateway.connection.manage in Platform Team
+    ("POST", "/api/platform/gateway/connection/test"): SIGNED_IN,
+    ("PUT", "/api/platform/gateway/connection"): SIGNED_IN,
+    ("DELETE", "/api/platform/gateway/connection"): SIGNED_IN,
     ("GET", "/api/platform/gateway/agents"): _r("agent.view"),         # active organization's agents only
     ("GET", "/api/platform/gateway/models"): _r("dashboard.view"),
     ("PUT", "/api/platform/gateway/models/{route}"): _r("gateway.model.manage"),   # for every organization
@@ -110,6 +114,13 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/prompts/{name}/versions/{version}"): _r("registry.view", "prompt"),
     ("POST", "/api/prompts/{name}/versions/retire"): _r("prompt.version.retire", "prompt"),
     ("POST", "/api/prompts/{name}/retire"): _r("prompt.retire", "prompt"),
+    # sharing (ADR-043); clone: reading the source here, the endpoint also checks prompt.create in the active organization
+    ("GET", "/api/prompts/{name}/shares"): _r("prompt.share", "prompt"),
+    ("POST", "/api/prompts/{name}/shares"): _r("prompt.share", "prompt"),
+    ("DELETE", "/api/prompts/{name}/shares/{share_id}"): _r("prompt.share", "prompt"),
+    ("PUT", "/api/prompts/{name}/owner"): _r("prompt.owner.assign", "prompt"),
+    ("GET", "/api/prompts/{name}/clone"): _r("registry.view", "prompt"),
+    ("POST", "/api/prompts/{name}/clone"): _r("registry.view", "prompt"),
     ("POST", "/api/prompts/{name}/versions/{version}/review"): _r("prompt.version.review", "prompt"),
     ("POST", "/api/prompts/{name}/versions/{version}/decision"): _r("prompt.version.approve", "prompt"),
     ("POST", "/api/prompts/{name}/versions/{version}/publish"): _r("prompt.version.publish", "prompt"),
@@ -123,7 +134,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/evals/jobs"): _r("eval.view"),
     ("GET", "/api/evals/jobs/{job_id}"): _r("eval.view"),
     ("POST", "/api/evals/jobs/{job_id}/cancel"): _r("eval.run"),
-    # experiments: the endpoint checks usecase.experiment.assign in AgenticPlatform, whatever org is active (US2)
+    # experiments: the endpoint checks usecase.experiment.assign in Platform Team, whatever org is active (US2)
     ("GET", "/api/experiments"): SIGNED_IN,
     ("POST", "/api/experiments/{experiment_id}/label"): SIGNED_IN,
     ("POST", "/api/experiments/{experiment_id}/assign"): SIGNED_IN,

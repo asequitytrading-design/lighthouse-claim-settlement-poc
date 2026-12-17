@@ -827,7 +827,8 @@ ECS/EKS, platform data in Aurora). Plan: `docs/spec-access-control.md` (items AC
 **Decision.**
 1. **One deployment = one enterprise with many organizations**; row-level isolation (`org_id` on
    every org-owned record, every named query filtered by the caller's orgs). A schema or catalog per
-   org stays the enterprise option. Existing data belongs to the org **AgenticPlatform**.
+   org stays the enterprise option. Existing data belongs to the org **AgenticPlatform**
+   (shown as **Platform Team** since revision 0028; the ID `agenticplatform` stays).
 2. **Roles in config, bindings in data.** `config/access/roles.yaml` defines permissions and roles
    (superadmin and auditor at platform scope; org admin, developer, reviewer, viewer at org scope;
    `:own` permissions apply to owned or shared resources) and changes only by pull request. Who
@@ -1210,6 +1211,9 @@ an optional reason; only an administrator resumes it. The agent keeps its entry,
 - Off on the Databricks profiles; the regular check would also keep a SQL warehouse awake.
 ## ADR-040: Every model can have an alias, kept in the table model_alias and in config/model_aliases.yaml (2026-12-17)
 
+> Superseded by ADR-041: the page, the alias and its table are removed. What it decided about names in the records (a
+> person's e-mail in `created_by`, `updated_by` and `retired_by`) stays.
+
 **Context.** People asked to choose models by a stable name, so that replacing a model does not change agents,
 settings or evaluations, and to edit that name in the app. The model list itself is governed by
 `config/model_catalog.yaml` and the rate card by `config/model_pricing.yaml` (CLAUDE.md), synced into tables.
@@ -1240,3 +1244,95 @@ one and the history.
 - Replacing a model: give the new model the alias in the app (or the file); nothing that uses the alias changes.
 - The YAML sync of the catalog never touches aliases; aliases never change the catalog's record hash.
 - Not yet run on a Databricks workspace (Postgres and offline SQL only).
+
+## ADR-041: Models are added and edited in Model Management, Catalog (2026-12-17)
+
+**Context.** The model list and the prices changed only through a pull request. An administrator needs to add a model and
+change one in the app. ADR-040 answered with a page of its own and a second name per model (alias), which is not what was
+asked: a model already has a name, and *alias* already means the route agents call in the AI Gateway.
+
+**Decision.** The **Catalog** tab gets **Add model** and **Edit**: name (fixed once saved), provider model, type, use, status,
+provider, family, gateway route, price and notes.
+- `config/model_catalog.yaml` and `config/model_pricing.yaml` give a new environment its first models. A model saved in the
+  app is a new version of its `model_catalog` row with `edited_by` (revision 0029), and `lighthouse platform models sync`
+  leaves it alone from then on; the same holds for a price.
+- The gateway route is part of the model, so a model added in the app can be called at once. `profile.models` follows the
+  table (`platform/live.py`): within 15 s in every copy of the app and in evaluation jobs, without a restart.
+- A judge must name its model in Kong, so a judge never changes unnoticed. A default model cannot be retired.
+- **Retire** (X-42) asks for confirmation and sets the status `retired`: the model is no longer offered or accepted for agents,
+  evaluations and the Playground. A default model, and one an agent still uses, is refused with the reason. Unlike agents and
+  prompts, retiring a model is not final: an administrator can edit it and change the status.
+- A price counts from the day it is saved. Earlier calls keep the price they had.
+- Models are shared by all organizations: `model.catalog.edit` counts in Platform Team only (superadmin and its organization
+  admins). Every save is in the access audit.
+- The page **Model catalog**, the alias, `config/model_aliases.yaml` and the table `model_alias` are removed. An agent that
+  stored an alias gets the model's name back in the same revision.
+
+**Consequences.**
+- Adding a model does not create its route in Kong: the gateway's team does, because the route holds the provider's credentials.
+- If the tables cannot be read, models stay as last read, or as in the files after a restart.
+- Notebooks that build the workspace read the files, not what was edited in the app.
+- Not run on Databricks. There, the app reads the tables in the background every 10 minutes, so another copy of the app sees a
+  change later; the copy that saved it sees it at once.
+
+## ADR-042: The Kong connection is configured in Nebula (2026-12-17)
+
+**Context.** The addresses of Kong, the platform's key and the Admin API came from the profile and environment variables. In a
+client environment the gateway is another one, and an administrator must be able to enter and change it without a release.
+
+**Decision.** *AI Gateway → Configure connection* asks for everything Nebula needs: address for model calls, key and its header,
+Admin API address, token and workspace, environment name and the models an alias may use. It shows what is in force and lists
+what to ask the Kong team for.
+- Table `gateway_connection` (revision 0030) holds at most one row. Without a row the deployment's settings count, and the page
+  can go back to them.
+- `profile.gateway` follows the table (`LiveGateway`, `platform/live.py`): chat, judges, evaluation jobs and the agents' check use
+  a saved connection within 15 s (Postgres), without a restart.
+- **Secrets:** key and token are encrypted with `LIGHTHOUSE_SECRETS_KEY` from the deployment's secret store, never returned, logged
+  or kept in the browser. Without that variable no secret can be stored. A stored secret that cannot be read stops the calls; the
+  deployment's key is not used in its place.
+- **A key belongs to the host it was entered for.** Another host needs the key again, so nobody can send a stored key elsewhere.
+- **Nothing is saved that does not work.** `platform/gateway_probe.py` checks the address, the key, the routes, the Admin API, its
+  database and its permissions, and that a new key works at the address for model calls. It calls no model. It creates a consumer
+  for a few seconds and removes it. Missing routes are warnings, because the Kong team may add them later.
+- Every Nebula on one Kong needs its own environment name. A name that another Nebula uses there is refused, because the regular
+  check would remove its agents.
+- Link-local addresses (cloud metadata) are refused, redirects are not followed and answers are not shown.
+- `gateway.connection.manage` counts in Platform Team only (superadmin and its organization admins), because every organization
+  uses the same gateway. Every save is in the access audit.
+
+**Consequences.**
+- In another Kong every agent needs a new key. Agents and keys in the Kong used before stay there until its team removes them.
+- Tested with open-source Kong 3.9.3. Not tested: paid Kong (token, workspace), several Kong nodes, a private certificate authority.
+- Konnect and a Kong without a database are not supported for agents and keys; model calls through them work with the management
+  switched off.
+- Unity Gateway and direct serving have no connection to enter: the workspace identity is used.
+
+## ADR-043: Prompts belong to people and are shared (2026-12-17)
+
+**Context.** Everybody in an organization saw every prompt, and nobody owned the prompts that a script had registered. People
+want to work on their own prompts and decide who else sees them.
+
+**Decision.** A person sees the prompts they own and the ones shared with them. Organization admins, reviewers and the platform
+roles see every prompt (`prompt.view.all`), because they review and administer.
+- **Can view:** read the versions, try them in the Playground, clone. **Can edit:** also add versions, evaluate, and review where
+  the role and the self-approval setting allow. Retiring, sharing and changing the owner stay with the owner and administrators. A
+  share never gives more than the person's role.
+- **Inside the organization** a prompt is shared with a person or with everyone. **Outside** it is shared with one person by exact
+  e-mail, always *Can view*; the API refuses anything else. That person gets the text and versions, never runs, reviews, tags or
+  the people who registered a version, and cannot run the prompt in its own organization.
+- **Clone** creates a use case and a prompt of the person's own in their active organization, because a prompt is tested by its use
+  case. The golden dataset can come along inside the organization only; records never leave it. Prompt scorers are not copied.
+- Table `resource_share` (revision 0033): a share that ends keeps its row. A share given inside ends with the membership. Shares,
+  ends and new owners are in the access audit.
+- One place decides: `access/sharing.py` gives the level, the policy engine applies it, and lists filter with the same object.
+  A prompt that is not shared and one that does not exist get the same answer.
+- Prompts without an owner are seen by administrators and reviewers only. `lighthouse platform prompts assign-owner --email` gives
+  them to a person; the local setup gives them to the `ap-developer` persona. Administrators can change the owner in *Share*.
+
+**Consequences.**
+- Use cases, golden datasets and prompt scorers stay visible to the whole organization; a use case or agent whose prompt is hidden
+  says so.
+- MLflow's own pages are not restricted: whoever opens MLflow directly sees every prompt there.
+- In the modes `off` and `audit` nothing is hidden.
+- A prompt made of chat messages stays one when edited or cloned; before, an edit saved the messages as plain text.
+- Not run on Databricks.

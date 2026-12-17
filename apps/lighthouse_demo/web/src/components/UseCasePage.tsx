@@ -17,7 +17,7 @@ type Step = "describe" | "data" | "scorers" | "prompt" | "test";
 const STEPS: { id: Step; label: string; hint: string }[] = [
   { id: "describe", label: "Describe", hint: "What goes in, what comes out, and what each field means." },
   { id: "data", label: "Sample data", hint: "Cases with the answers you expect. The studio can propose more of them." },
-  { id: "scorers", label: "Scorers", hint: "What makes an answer good. The studio writes one from your words." },
+  { id: "scorers", label: "Prompt Scorers", hint: "What makes an answer good. The studio writes one from your words." },
   { id: "prompt", label: "Prompt", hint: "The instructions for the model. The starter text uses your fields." },
   { id: "test", label: "Test", hint: "Run the prompt on your sample data and see what to improve." },
 ];
@@ -113,6 +113,7 @@ function BuildPage({ useCase, title, step, start, onStep, onBack, onOpenPrompt, 
 function PromptStep({ prompt, onOpen, onCreated, onCancel }: { prompt: PromptUseCase; onOpen: () => void; onCreated: () => void; onCancel: () => void }) {
   const { can } = useAccess();
   if (prompt.name_taken) return <Empty>The name {prompt.name} is already in use by another prompt. Choose a prompt of your organization in the Test step.</Empty>;
+  if (prompt.prompt_hidden) return <Empty>This use case has a prompt that is not shared with you. Ask its owner or an administrator to share it.</Empty>;
   if (prompt.registered) return (
     <Card className="p-4 flex flex-wrap items-center gap-3 text-sm"><span className="font-medium">{prompt.name}</span>
       <span className="text-muted flex-1">{prompt.versions} version{prompt.versions === 1 ? "" : "s"}</span>

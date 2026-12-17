@@ -8,8 +8,8 @@
 issuer: urn:lighthouse:dev
 
 organizations:
-  - {org_id: agenticplatform, name: AgenticPlatform}          # created by revision 0010
-  - {org_id: group-benefits, name: Group Benefits}
+  - {org_id: agenticplatform, name: Platform Team}          # created by revision 0010
+  - {org_id: group-benefits, name: Benefits Team}
 
 group_mappings:
   - {group: lh-platform-admins, role: superadmin}             # platform scope (no org)
@@ -25,10 +25,10 @@ group_mappings:
 personas:
   - {key: platform-admin, name: Platform Admin, email: platform.admin@corp.example, groups: [lh-platform-admins]}
   - {key: auditor, name: Compliance Auditor, email: auditor@corp.example, groups: [lh-platform-auditors]}
-  - {key: ap-admin, name: AgenticPlatform Admin, email: ap.admin@corp.example, groups: [lh-ap-admins]}
-  - {key: ap-developer, name: AgenticPlatform Developer, email: ap.developer@corp.example, groups: [lh-ap-developers]}
-  - {key: ap-reviewer, name: AgenticPlatform Reviewer, email: ap.reviewer@corp.example, groups: [lh-ap-reviewers]}
-  - {key: ap-viewer, name: AgenticPlatform Viewer, email: ap.viewer@corp.example, groups: [lh-ap-viewers]}
-  - {key: gb-admin, name: Group Benefits Admin, email: gb.admin@corp.example, groups: [lh-gb-admins]}
-  - {key: gb-developer, name: Group Benefits Developer, email: gb.developer@corp.example, groups: [lh-gb-developers]}
+  - {key: ap-admin, name: Platform Team Admin, email: ap.admin@corp.example, groups: [lh-ap-admins]}
+  - {key: ap-developer, name: Platform Team Developer, email: ap.developer@corp.example, groups: [lh-ap-developers]}
+  - {key: ap-reviewer, name: Platform Team Reviewer, email: ap.reviewer@corp.example, groups: [lh-ap-reviewers]}
+  - {key: ap-viewer, name: Platform Team Viewer, email: ap.viewer@corp.example, groups: [lh-ap-viewers]}
+  - {key: gb-admin, name: Benefits Team Admin, email: gb.admin@corp.example, groups: [lh-gb-admins]}
+  - {key: gb-developer, name: Benefits Team Developer, email: gb.developer@corp.example, groups: [lh-gb-developers]}
   - {key: no-access, name: Unmapped Person, email: nobody@corp.example, groups: []}

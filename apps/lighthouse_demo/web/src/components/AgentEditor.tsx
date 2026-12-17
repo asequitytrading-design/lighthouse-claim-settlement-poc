@@ -24,8 +24,8 @@ function fromAgent(a: MarketplaceAgent, o: MarketplaceOptions): State {
   return { agent_id: a.id, display_name: a.name, description: a.summary ?? "", agent_type: a.agent_type, status: a.status,
            current_version: a.current_version ?? "", use_case_id: a.use_case_id ?? "", owner_team: a.owner_team ?? "",
            risk_tier: a.risk_tier ?? "", runs_in_app: o.runtimes.includes(a.runtime) ? "yes" : "no", runtime: a.runtime,
-           interface: a.interface, model_key: a.model_key ? asChoice(a.model_key, o.models) : APP_SETTING,
-           judge_model_key: a.judge_model_key ? asChoice(a.judge_model_key, o.judge_models) : "",
+           interface: a.interface, model_key: a.model_key ?? APP_SETTING,
+           judge_model_key: a.judge_model_key ?? "",
            eval_spec: a.eval_spec ?? "", prompt_name: a.prompt?.short_name ?? "", guardrails: a.guardrails,
            guardrails_text: a.guardrails.join("\n"), notes: a.version_notes ?? "", tools: a.tool_specs ?? [] };
 }
@@ -203,10 +203,10 @@ export function AgentEditor({ agent, onClose, onSaved }: {
           <Section title="Version: what it runs">
             <Field label="Model" error={errors.model_key}>
               <Select value={form.model_key} onChange={(v) => set("model_key", v)}
-                      items={[[APP_SETTING, "The app setting (default model)"], ...options.models.map((m) => [m.value ?? m.key, catalogLabel(m)] as [string, string])]} />
+                      items={[[APP_SETTING, "The app setting (default model)"], ...options.models.map((m) => [m.key, catalogLabel(m)] as [string, string])]} />
             </Field>
             <Field label="Judge model" error={errors.judge_model_key}>
-              <Select value={form.judge_model_key} onChange={(v) => set("judge_model_key", v)} items={options.judge_models.map((m) => [m.value ?? m.key, catalogLabel(m)])} />
+              <Select value={form.judge_model_key} onChange={(v) => set("judge_model_key", v)} items={options.judge_models.map((m) => [m.key, catalogLabel(m)])} />
             </Field>
             <Field label="Evaluation spec" error={errors.eval_spec}
                    hint={selectedSpec && form.prompt_name && selectedSpec.prompt_name !== form.prompt_name ? `This spec evaluates ${selectedSpec.prompt_name ?? "no prompt"}, not the chosen prompt.` : undefined}>
@@ -247,12 +247,9 @@ export function AgentEditor({ agent, onClose, onSaved }: {
   );
 }
 
-function catalogLabel(m: { key: string; status: string; routed: boolean; alias?: string | null }) {
-  return `${m.alias ? `${m.alias} · ${m.key}` : m.key}${m.status !== "approved" ? ` · ${m.status}` : ""}${m.routed ? "" : " · not routed here"}`;
+function catalogLabel(m: { key: string; status: string; routed: boolean }) {
+  return `${m.key}${m.status !== "approved" ? ` · ${m.status}` : ""}${m.routed ? "" : " · not routed here"}`;
 }
-
-/** A stored model key shown as the alias option it now has (ADR-040); anything else as it is. */
-const asChoice = (value: string, choices: { key: string; value?: string }[]) => choices.find((c) => c.key === value)?.value ?? value;
 
 /** {message, fields} from a 422 of the form API, else null. */
 function fieldErrors(e: unknown): { message: string; fields: Errors } | null {

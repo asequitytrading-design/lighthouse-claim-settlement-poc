@@ -47,7 +47,8 @@ SERVICES = ("mlflow", "kong-db", "kong", "demo-pg", "keycloak")
 OLLAMA_MODELS = ("qwen3.5-4b-32k", "qwen3.5-9b-32k", "gemma4-e4b-32k")   # kong/kong.yaml upstreams
 # .env keys generated when empty. KONG_PG_PASSWORD is left alone on purpose: its compose default is
 # baked into an existing kong-db volume, and a new value would lock Kong out of it.
-SECRETS = {"KONG_API_KEY": 24, "MLFLOW_CRYPTO_KEK_PASSPHRASE": 32, "LIGHTHOUSE_SESSION_SECRET": 32}
+SECRETS = {"KONG_API_KEY": 24, "MLFLOW_CRYPTO_KEK_PASSPHRASE": 32, "LIGHTHOUSE_SESSION_SECRET": 32,
+           "LIGHTHOUSE_SECRETS_KEY": 32}
 
 
 EARLY_FAILURES: list[str] = []                 # failed checks before the readiness step (--check)
@@ -179,7 +180,7 @@ def ensure_env_file(check: bool) -> dict[str, str]:
         env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
         say("fix", f"generated {', '.join(filled)} (local values, not shown)")
     if not EARLY_FAILURES:
-        say("ok", ".env has KONG_API_KEY, MLFLOW_CRYPTO_KEK_PASSPHRASE, LIGHTHOUSE_SESSION_SECRET")
+        say("ok", ".env has KONG_API_KEY, MLFLOW_CRYPTO_KEK_PASSPHRASE, LIGHTHOUSE_SESSION_SECRET, LIGHTHOUSE_SECRETS_KEY")
     return read_env_file(env_file)
 
 
@@ -324,6 +325,30 @@ def ensure_prompt(env: dict) -> None:
         say("fix", out[0] if out else f"prompt {name} registered")
 
 
+OWNER_PERSONA = "ap-developer"       # owns the prompts nobody owns: shipped, or registered before sign-in
+
+
+def ensure_owners(env: dict) -> None:
+    """Prompts without an owner go to the local developer persona: people see only prompts they own or that are shared
+    with them (ADR-043). Runs through the app's own sign-in, so the person and the role exist afterwards."""
+    import logging
+
+    from lighthouse_poc.access.sharing import PromptSharing
+    from lighthouse_poc.api.registry import PromptRegistryService
+    from lighthouse_poc.runtime import load_runtime_profile
+    runtime, engine = access_store(env)
+    try:
+        token, signed_in = runtime.signin.sign_in(runtime.provider.identify(OWNER_PERSONA))
+        runtime.signin.sign_out(token)
+        profile = load_runtime_profile(PROFILE, logging.getLogger("setup_local"))
+        names = PromptRegistryService(profile, logging.getLogger("setup_local")).prompt_names()
+        done = PromptSharing(runtime.store, runtime.authorizer).assign_unowned(names, signed_in.principal)
+        say("fix" if done else "ok", f"{len(done)} prompts without an owner given to the {OWNER_PERSONA} persona" if done
+            else "every prompt has an owner")
+    finally:
+        engine.dispose()
+
+
 def ensure_experiments(env: dict) -> None:
     """Each use case's MLflow experiment shows its prompt, golden set, judges and checks (X-20)."""
     out = lighthouse("platform", "experiments", "sync", env=env).splitlines()
@@ -429,6 +454,7 @@ def stage_two(args) -> int:
         ensure_database(env)
         ensure_signin(env)
         ensure_prompt(env)
+        ensure_owners(env)
         ensure_experiments(env)
         ensure_ui(args.skip_ui)
     return readiness(env)

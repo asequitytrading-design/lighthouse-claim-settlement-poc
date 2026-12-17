@@ -29,6 +29,7 @@ from ..access.errors import AccessError, NotSignedIn, PermissionDenied
 from ..access.model import AccessMode, Decision, Resource
 from ..access.providers import DevPersonaProvider, IdentityRejected
 from ..access.runtime import AccessRuntime
+from ..access.sharing import PromptAccess
 from ..access.signin import SessionContext
 from .errors import CATALOG, new_reference
 from .org_scope import locate
@@ -88,6 +89,8 @@ def match_route(app: FastAPI, scope) -> tuple[Any, dict]:
 def resource_for(runtime: AccessRuntime, ctx: SessionContext, rule: RouteRule, params: dict) -> Resource:
     """The prompt, dataset or use case named in the path (its org and owner), else the active org."""
     store = runtime.store
+    if rule.resource == "prompt" and params.get("name"):
+        return PromptAccess(store, runtime.authorizer, ctx.principal).resource(str(params["name"]))
     if rule.resource and params.get("name"):
         org_id, owner = locate(store, rule.resource, str(params["name"]))
         org = store.get_org(org_id)

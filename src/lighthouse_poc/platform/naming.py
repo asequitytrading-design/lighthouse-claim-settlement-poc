@@ -115,13 +115,14 @@ TABLE_SCHEMAS = {
     "org_resource": lambda n: n.marketplace,
     "auth_session": lambda n: n.marketplace,
     "access_audit": lambda n: n.marketplace,
+    "resource_share": lambda n: n.marketplace,               # prompts shared with people (0033, ADR-043)
     "scorer": lambda n: n.marketplace,                       # scorer files: references (0013, ADR-030)
     "scorer_version": lambda n: n.marketplace,
     "eval_config": lambda n: n.marketplace,                  # evaluation configurations (0015, ADR-030)
     "prompt_release": lambda n: n.marketplace,               # prompts released to agents (0020, ADR-038)
     "gateway_agent": lambda n: n.marketplace,                # agents in the AI gateway (0022, ADR-039)
     "gateway_model": lambda n: n.marketplace,                # the model behind each gateway alias (0024, ADR-039)
-    "model_alias": lambda n: n.marketplace,                  # model aliases (0027, ADR-040)
+    "gateway_connection": lambda n: n.marketplace,           # the Kong connection given in the app (0030, ADR-042)
     "claim_case": lambda n: n.claims,
     "claim_document": lambda n: n.claims,
 }

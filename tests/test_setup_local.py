@@ -44,7 +44,7 @@ def test_existing_values_are_never_replaced(setup, tmp_path):
 def test_check_mode_reports_missing_secrets_and_writes_nothing(setup, tmp_path):
     (tmp_path / ".env").write_text("KONG_API_KEY=mine\n", encoding="utf-8")
     setup.ensure_env_file(check=True)
-    assert setup.EARLY_FAILURES == ["MLFLOW_CRYPTO_KEK_PASSPHRASE", "LIGHTHOUSE_SESSION_SECRET"]
+    assert setup.EARLY_FAILURES == ["MLFLOW_CRYPTO_KEK_PASSPHRASE", "LIGHTHOUSE_SESSION_SECRET", "LIGHTHOUSE_SECRETS_KEY"]
     assert (tmp_path / ".env").read_text(encoding="utf-8") == "KONG_API_KEY=mine\n"
 
 

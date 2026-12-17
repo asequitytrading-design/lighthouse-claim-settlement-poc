@@ -137,6 +137,18 @@ class EnvHeaderAuth:
         return {"api_key": _PLACEHOLDER_API_KEY, "default_headers": self.headers()}
 
 
+class StoredHeaderAuth(EnvHeaderAuth):
+    """A key entered in the app (ADR-042); read again for every client, never logged."""
+    def __init__(self, value: str | None, header: str):
+        super().__init__("", header)
+        self._value = value
+
+    def _secret(self) -> str:
+        if not self._value:
+            raise ConfigurationError("The stored gateway key cannot be read: LIGHTHOUSE_SECRETS_KEY is missing or was changed")
+        return self._value
+
+
 class DatabricksSdkAuth:
     """Databricks unified auth (notebook/job identity, OAuth, PAT) via databricks-sdk."""
     def __init__(self, config_factory: Callable[[], Any] | None = None):
@@ -171,6 +183,8 @@ def build_auth(auth: AuthConfig) -> AuthProvider:
     if auth.type == "api_key_header":
         return EnvHeaderAuth(require(auth.env, "gateway.auth.env"),
                              require(auth.header, "gateway.auth.header"))
+    if auth.type == "stored":
+        return StoredHeaderAuth(auth.value, require(auth.header, "gateway.auth.header"))
     if auth.type == "bearer_env":
         return EnvHeaderAuth(require(auth.env, "gateway.auth.env"), "Authorization", "Bearer ")
     if auth.type == "databricks_sdk":

@@ -1,8 +1,8 @@
 """The model behind each gateway alias (revision 0024, ADR-039): chosen in Nebula, written to the gateway.
 
 Agents call an alias (``small``), so it can move to another model without a change in any agent. Only the model's name
-changes: its provider, address and credentials stay in the gateway. The models to choose from are the profile's
-``gateway.admin.models``, changed by pull request.
+changes: its provider, address and credentials stay in the gateway. The models to choose from are the
+connection's offered models (ADR-042), at first the profile's ``gateway.admin.models``.
 
 An alias whose model the profile names (``upstream_model``, the judges) is fixed: evaluations send that name, the
 gateway refuses any other, and scores are comparable only while the judge stays the same.
@@ -47,13 +47,24 @@ class ModelChangeRefused(Exception):
 
 
 class GatewayModels:
-    def __init__(self, admin: GatewayAdmin, aliases: tuple[GatewayAlias, ...], choices: tuple[str, ...],
+    def __init__(self, admin: GatewayAdmin, aliases: tuple[GatewayAlias, ...] | Callable[[], tuple[GatewayAlias, ...]],
+                 choices: tuple[str, ...] | Callable[[], tuple[str, ...]],
                  query: Callable[[str], list[dict]], execute: Callable[[list[str]], Any], table: Callable[[], str],
                  dialect: Callable[[], Any], logger: logging.Logger,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
-        self.admin, self.aliases, self.choices = admin, aliases, choices
+        self.admin = admin
+        self._choices = choices if callable(choices) else lambda: choices
+        self._aliases = aliases if callable(aliases) else lambda: aliases      # a model added in the app is one more
         self._query, self._execute, self._table, self._dialect = query, execute, table, dialect
         self._logger, self._clock, self._changing = logger, clock, threading.Lock()
+
+    @property
+    def aliases(self) -> tuple[GatewayAlias, ...]:
+        return self._aliases()
+
+    @property
+    def choices(self) -> tuple[str, ...]:
+        return self._choices()
 
     def chosen(self) -> dict[str, dict]:
         """The newest change of each alias."""
@@ -70,7 +81,7 @@ class GatewayModels:
             raise ModelChangeRefused("alias_unknown", f"There is no alias {route} in this environment.")
         if alias.fixed_model:
             raise ModelChangeRefused("alias_fixed", f"{route} always uses {alias.fixed_model}, because evaluations depend "
-                                                    "on it. It changes through a reviewed pull request.")
+                                                    "on it. It is set in Model Management, Catalog.")
         if model not in self.choices:
             raise ModelChangeRefused("model_not_offered", f"{model} is not one of the models this gateway offers.")
         with self._changing:

@@ -44,10 +44,10 @@ const STEPS: [string, boolean][] = [
 const CAPABILITIES = [
   "Records lifecycle notices per model (deprecation, retirement date, replacement) in the model catalog",
   "Finds every agent, published prompt, environment and owner that depends on the model through its gateway route",
-  "Runs the replacement on the same prompts, tools and golden sets, unchanged, with the same scorers",
+  "Runs the replacement on the same prompts, tools and golden sets, unchanged, with the same prompt scorers",
   "Shows the comparison per use case and per case; a single score never hides a regressed case",
   "Sends prompt adaptations through the Prompt Registry as new versions with their own evaluation",
-  "Records the decision with the evidence (model, route, prompt version, dataset, scorers, run, reviewer)",
+  "Records the decision with the evidence (model, route, prompt version, golden dataset, prompt scorers, run, reviewer)",
   "Moves traffic through Kong in steps (10% → 50% → 100%) and keeps the old route until the cutoff for rollback",
 ];
 
@@ -144,7 +144,7 @@ export default function ModelUpgrade({ go }: { go?: Go }) {
             </tr>
           ))}</tbody>
         </table></div>
-        <div className="px-4 pt-3 pb-1 text-xs text-muted">claim_settlement_review in detail: same cases, prompt, tools and scorers for both models</div>
+        <div className="px-4 pt-3 pb-1 text-xs text-muted">claim_settlement_review in detail: same cases, prompt, tools and prompt scorers for both models</div>
         <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
           <thead className="text-xs text-muted"><tr><th className={th}>Measure</th><th className={th}>Kind</th>
             <th className={th}>{CURRENT.key}</th><th className={th}>{CANDIDATE.key}</th><th className={th}>Gate / reading</th></tr></thead>
@@ -167,7 +167,7 @@ export default function ModelUpgrade({ go }: { go?: Go }) {
                 {done && <Check size={12} />}{s}</li>
             ))}</ol>
             <div className="text-muted">The owner of each affected use case approves the new model with the evidence bound to the decision:
-              model, Kong route, prompt version, golden set, scorers, evaluation run, reviewer and rationale. An author never approves their own change.</div>
+              model, Kong route, prompt version, golden set, prompt scorers, evaluation run, reviewer and rationale. An author never approves their own change.</div>
             <div className="flex flex-wrap gap-2">
               <button disabled title={soon} className={`${btn.approve} opacity-50 cursor-not-allowed`}><Lock size={14} /> Approve for canary</button>
               <button disabled title={soon} className={`${btn.secondary} opacity-50 cursor-not-allowed`}><Lock size={14} /> Request changes</button>

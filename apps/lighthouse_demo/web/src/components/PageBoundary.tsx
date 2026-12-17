@@ -16,7 +16,7 @@ export default class PageBoundary extends Component<Props, State> {
     if (!this.state.failed) return this.props.children;
     const notice = { code: "page_render_failed", title: "This page could not be shown",
       message: "Something on this page failed while it was being drawn. Your data and the rest of the app are not affected.",
-      action: "Reload this page, or open another page from the left panel. If it happens again, tell the platform team which page and what you clicked.",
+      action: "Reload this page, or open another page from the left panel. If it happens again, tell a platform administrator which page and what you clicked.",
       retryable: true };
     return <div className="p-6"><ErrorNotice error={notice} onRetry={() => this.setState({ failed: false })} /></div>;
   }

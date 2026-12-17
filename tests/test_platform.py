@@ -314,7 +314,7 @@ def test_rate_card_sync_is_one_mirroring_merge():
     sql = RateCardSync(NAMES, LOG).statement(load_rate_card())
     assert sql.startswith(f"MERGE INTO {NAMES.table('model_price')}")
     assert "t.effective_from = s.effective_from" in sql
-    assert "WHEN NOT MATCHED BY SOURCE THEN DELETE" in sql
+    assert "WHEN NOT MATCHED BY SOURCE AND t.edited_by IS NULL THEN DELETE" in sql   # ADR-041: a price given in the app stays
     assert "DATE '2026-01-01'" in sql and "CAST(0.07 AS DOUBLE)" in sql
 
 

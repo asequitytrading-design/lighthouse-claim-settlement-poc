@@ -76,13 +76,13 @@ class EvalConfigs:
         if name == seed_dataset(use_case_id):
             spec, _ = self.base(use_case_id)
             if spec.dataset_path is None or version != spec.dataset_version:
-                raise EvalConfigOutdated([f"dataset: {name} is no longer at {version}"])
+                raise EvalConfigOutdated([f"golden dataset: {name} is no longer at {version}"])
             from ..evaluation import load_golden_records
             return load_golden_records(spec.dataset_path)
         number = version[1:] if version.startswith("v") else ""
         found = self._snapshots.load(name, int(number)) if number.isdigit() else None
         if not found:
-            raise EvalConfigOutdated([f"dataset: no saved copy of {name} {version}"])
+            raise EvalConfigOutdated([f"golden dataset: no saved copy of {name} {version}"])
         return found
 
     # --------------------------------------------------------------------- choose
@@ -153,18 +153,18 @@ class EvalConfigs:
             errors.append(f"prompts and models: at most {MAX_RUNS} runs (versions x models) in one configuration")
         dataset = next((d for d in options["datasets"] if d["name"] == c.dataset_name), None)
         if dataset is None or c.dataset_version not in {v["version"] for v in dataset["versions"]}:
-            errors.append("dataset: choose a dataset and one of its versions")
+            errors.append("golden dataset: choose one and one of its versions")
         offered = {(s["source"], s["kind"], s["name"]) for s in options["scorers"]}
         if not c.scorers or set(c.scorers) - offered:
-            errors.append("scorers: choose at least one of the listed scorers")
+            errors.append("prompt scorers: choose at least one of the listed ones")
         rubric = [name for _, kind, name in set(c.scorers) if kind == "rubric"]
         for name in sorted({n for n in rubric if rubric.count(n) > 1}):
-            errors.append(f"scorers: two rubric criteria are called {name}; choose one of them")
+            errors.append(f"prompt scorers: two rubric criteria are called {name}; choose one of them")
         s = c.scoring
         if min(s.rubric_weight, s.judge_weight) < 0 or s.rubric_weight + s.judge_weight <= 0:
             errors.append("weights: must be 0 or more, and not both 0")
         elif (rubric and s.rubric_weight == 0) or (any(kind == "judge" for _, kind, _ in c.scorers) and s.judge_weight == 0):
-            errors.append("weights: a chosen scorer would count for nothing; raise its weight or leave it out")
+            errors.append("weights: a chosen prompt scorer would count for nothing; raise its weight or leave it out")
         if not options["min_threshold"] <= s.pass_threshold <= 1:
             errors.append(f"pass threshold: between {options['min_threshold']:.0%} and 100%")
         if not options["judge_model"]:
@@ -182,7 +182,7 @@ class EvalConfigs:
     def _approved(self, org_id: str, use_case_id: str, name: str, version: int):
         found = next((v for v in self._scorers.versions(org_id, use_case_id, name) if v.version == version), None)
         if found is None or found.status != APPROVED:
-            raise EvalConfigOutdated([f"scorer: {name} v{version} is not approved"])
+            raise EvalConfigOutdated([f"prompt scorer: {name} v{version} is not approved"])
         return found
 
     # ----------------------------------------------------------------------- read
@@ -236,7 +236,7 @@ class EvalConfigs:
         files = {}
         for pin in (p for p in config.scorers if p.source == CUSTOM):
             if self._approved(config.org_id, config.use_case_id, pin.name, pin.version).sha256 != pin.sha256:
-                raise EvalConfigOutdated([f"scorer: {pin} is not the file that was chosen"])
+                raise EvalConfigOutdated([f"prompt scorer: {pin} is not the file that was chosen"])
             files[pin.name] = parse(self._scorers.load(config.org_id, config.use_case_id, pin.name, pin.version))
         return base, files
 
@@ -247,7 +247,7 @@ class EvalConfigs:
             raise EvalConfigOutdated(["models: one of them is not set up in this environment any more"])
         records = self.records(config.use_case_id, config.dataset_name, config.dataset_version)
         if records_digest(records) != config.dataset_digest:
-            raise EvalConfigOutdated([f"dataset: the records of {config.dataset_name} {config.dataset_version} changed"])
+            raise EvalConfigOutdated([f"golden dataset: the records of {config.dataset_name} {config.dataset_version} changed"])
         seed = config.dataset_name == seed_dataset(config.use_case_id)
         label = base.dataset_path.name if seed else f"mlflow:{config.dataset_name}"
         return ReadyConfig(config, spec_for(config, base, files), records, label)
@@ -284,6 +284,7 @@ def current_scorer_version(params: dict[str, str], configs: Callable[[], EvalCon
 
 def build_eval_configs(profile, logger: logging.Logger, query, execute, experiments=None, scorers=None) -> EvalConfigs:
     from .dataset_versions import SqlSnapshotStore
+    from .model_admin import OfferedModels
     from .queries import queries_for
     from .runtime import platform_names
     from .scorer_repository import ScorerRepository
@@ -295,4 +296,4 @@ def build_eval_configs(profile, logger: logging.Logger, query, execute, experime
         experiments or build_use_case_experiments(profile, logger, query, execute, lambda: queries),
         scorers or ScorerRepository(build_scorer_store(profile.platform), query, execute, lambda: queries, logger),
         SqlSnapshotStore(names.table("eval_dataset_snapshot"), query, execute, logger, queries.dialect),
-        profile.models, profile.default_judge_model, logger)
+        OfferedModels(profile), profile.default_judge_model, logger)

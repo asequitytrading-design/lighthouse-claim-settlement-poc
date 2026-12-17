@@ -25,7 +25,7 @@ import secrets
 import string
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Any, Callable, Iterable
 
 import yaml
 
@@ -122,14 +122,11 @@ def eval_spec_choices(spec_dir: Path | None = None) -> tuple[SpecChoice, ...]:
     return tuple(choices)
 
 
-def model_choices(role: str, routed: Iterable[str], aliases: dict[str, str] | None = None) -> list[dict]:
-    """Catalog models with ``role`` (app | judge) that are not retired, marked when not routed here. ``value`` is
-    what the form stores: the model's alias when it has one (ADR-040), else its key."""
-    from ..platform.model_catalog import load_model_catalog
-    here, aliases = set(routed), aliases or {}
-    return [{"key": m.key, "alias": aliases.get(m.key), "value": aliases.get(m.key) or m.key, "status": m.status,
-             "family": m.family, "routed": m.key in here}
-            for m in load_model_catalog() if role in m.roles and m.status != "retired"]
+def model_choices(role: str, profile: Any) -> list[dict]:
+    """Catalog models with ``role`` (app | judge) that are not retired, marked when not routed here."""
+    from .model_admin import catalog_entries
+    return [{"key": m.key, "status": m.status, "family": m.family, "routed": m.key in profile.models}
+            for m in catalog_entries(profile) if role in m.roles and m.status != "retired"]
 
 
 # ------------------------------------------------------------------ the form
@@ -269,11 +266,7 @@ def version_changed(old: AgentEntry, new: AgentEntry) -> bool:
     if old.version is None:
         return True
     a, b = old.version, new.version
-    from ..config import resolve_model_alias
-    same_model = lambda x: (resolve_model_alias(x) or x) if x else x     # an alias and its model are the same (ADR-040)
-    differs = lambda f: (same_model(getattr(a, f)) != same_model(getattr(b, f)) if f in ("model_key", "judge_model_key")
-                         else getattr(a, f) != getattr(b, f))
-    return (any(differs(f) for f in VERSION_FIELDS)
+    return (any(getattr(a, f) != getattr(b, f) for f in VERSION_FIELDS)
             or [(t.tool_name, t.label, t.purpose, t.backend_kind, t.required_feature) for t in old.tools]
             != [(t.tool_name, t.label, t.purpose, t.backend_kind, t.required_feature) for t in new.tools])
 

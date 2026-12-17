@@ -22,7 +22,7 @@ from tests.access_people import with_two_orgs
 
 LOG = logging.getLogger("test_access_enforcement")
 DIRECTORY = DevDirectory.load()
-LEGACY = "lh.claims.claim_settlement_review"          # existed before access control: AgenticPlatform
+LEGACY = "lh.claims.claim_settlement_review"          # existed before access control: Platform Team
 
 
 class Registry:
@@ -112,6 +112,13 @@ class Person:
 
     def delete(self, path):
         return self.client.delete(path, headers={"x-lighthouse-csrf": self.client.cookies.get("lh_csrf")})
+
+
+def give(runtime, name, person, org="agenticplatform"):
+    """The person owns the prompt: developers and viewers see only their own prompts and shared ones (ADR-043)."""
+    me = person.get("/api/me").json()["principal"]["principal_id"]
+    runtime.store.assign_resource("prompt", name, org, me)
+    return me
 
 
 def _prompts(person):
@@ -206,9 +213,9 @@ def test_orgs_see_only_their_own_prompts_and_cannot_open_others():
     gb = Person(app, "gb-admin", org="group-benefits")
     assert gb.post("/api/prompts", {"use_case": "dental_triage", "template": "x {{case}}",
                                     "change_note": "n"}).status_code == 200
-    ap = Person(app, "ap-viewer")
+    ap = Person(app, "ap-reviewer")                                               # sees every prompt of the organization
     assert _prompts(ap) == ["claim_settlement_review"]                            # not the dental prompt
-    assert _prompts(gb) == ["dental_triage"]                                      # not AgenticPlatform's
+    assert _prompts(gb) == ["dental_triage"]                                      # not Platform Team's
     other = ap.get("/api/prompts/lh.claims.dental_triage/versions/1")
     assert other.status_code == 403
     queue = ap.get("/api/review/queue").json()
@@ -216,7 +223,9 @@ def test_orgs_see_only_their_own_prompts_and_cannot_open_others():
     listed = ap.get("/api/playground/prompts")                                     # reading what is published: yes
     assert listed.status_code == 200 and "lh.claims.dental_triage" not in [p["name"] for p in listed.json()["prompts"]]
     assert ap.post("/api/playground/run", {"model": "x", "prompt_name": "lh.claims.claim_settlement_review",
-                                           "input": "x"}).status_code == 403    # running a prompt: no
+                                           "input": "x"}).status_code != 403    # a reviewer may try it
+    assert Person(app, "ap-viewer").post("/api/playground/run", {"model": "x", "prompt_name": LEGACY,
+                                                                  "input": "x"}).status_code == 403    # a viewer runs nothing
     assert [p["name"] for p in gb.get("/api/playground/prompts").json()["prompts"]] == ["lh.claims.dental_triage"]
 
 
@@ -227,6 +236,11 @@ def test_member_of_two_orgs_sees_the_active_one():
         "/api/prompts", {"use_case": "dental_triage", "template": "x {{case}}", "change_note": "n"})
     runtime.provider = DevPersonaProvider(with_two_orgs(runtime.provider.directory))
     both = Person(app, "gb-developer")                                            # gb developer + ap viewer
+    assert _prompts(both) == []                                                   # nothing is shared with them yet
+    me = both.get("/api/me").json()["principal"]["principal_id"]
+    runtime.store.add_share("prompt", LEGACY, "agenticplatform", "person", me, "view", False, "x")
+    runtime.store.add_share("prompt", "lh.claims.dental_triage", "group-benefits", "org", "group-benefits", "view", False, "x")
+    both.post("/api/me/org", {"org_id": "agenticplatform"})
     assert _prompts(both) == ["claim_settlement_review"]
     both.post("/api/me/org", {"org_id": "group-benefits"})
     assert _prompts(both) == ["dental_triage"]
@@ -283,17 +297,17 @@ def test_edit_and_retire_follow_role_and_ownership_on_the_api_and_the_buttons():
     flags = lambda person, name: {k: person.get(f"/api/prompts/{name}/versions").json()[k]
                                   for k in ("can_edit", "can_retire", "can_retire_prompt")}
     assert flags(developer, own) == {"can_edit": True, "can_retire": True, "can_retire_prompt": True}
-    assert flags(developer, LEGACY) == {"can_edit": False, "can_retire": False, "can_retire_prompt": False}        # not theirs
+    assert developer.get(f"/api/prompts/{LEGACY}/versions").status_code == 403                   # not theirs, not shared
     rows = lambda person: {p["name"]: (p["can_edit"], p["can_retire"], p["can_retire_prompt"])
                            for p in person.get("/api/prompts").json()["prompts"]}
-    assert rows(developer) == {LEGACY: (False,) * 3, own: (True,) * 3}                 # the list's row buttons
+    assert rows(developer) == {own: (True,) * 3}                                       # the list's row buttons
     assert rows(Person(app, "ap-admin")) == {LEGACY: (True,) * 3, own: (True,) * 3}
     assert set(rows(Person(app, "ap-reviewer")).values()) == {(False,) * 3}
-    created = {p["name"]: p["created_by"] for p in developer.get("/api/prompts").json()["prompts"]}
-    assert created == {LEGACY: None, own: "AgenticPlatform Developer"}               # its creator in the app
+    created = {p["name"]: p["created_by"] for p in Person(app, "ap-admin").get("/api/prompts").json()["prompts"]}
+    assert created == {LEGACY: None, own: "Platform Team Developer"}               # its creator in the app
     admin = Person(app, "ap-admin")
     assert flags(admin, LEGACY) == {"can_edit": True, "can_retire": True, "can_retire_prompt": True}
-    for persona in ("ap-reviewer", "ap-viewer", "platform-admin", "auditor"):
+    for persona in ("ap-reviewer", "platform-admin", "auditor"):
         person = Person(app, persona)
         assert flags(person, LEGACY) == {"can_edit": False, "can_retire": False, "can_retire_prompt": False}, persona
         assert person.post(f"/api/prompts/{LEGACY}/versions/retire", {"versions": ["1"]}).status_code == 403, persona

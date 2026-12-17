@@ -17,7 +17,7 @@ import os
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 from urllib.parse import quote
 
 from ..config import GatewayAdminConfig
@@ -142,7 +142,11 @@ class KongGatewayAdmin(GatewayAdmin):
         if self._client is None:
             import httpx
             headers = {}
-            if self._config.token_env:
+            if self._config.token_stored:
+                if not self._config.token:
+                    raise GatewayAdminNotAllowed("the stored Admin API token cannot be read")
+                headers["Kong-Admin-Token"] = self._config.token
+            elif self._config.token_env:
                 token = self._env.get(self._config.token_env)
                 if not token:
                     raise ConfigurationError(f"Environment variable {self._config.token_env} is not set")
@@ -244,6 +248,26 @@ class KongGatewayAdmin(GatewayAdmin):
     def remove_key(self, agent_id: str, ref: str) -> None:
         self._call("DELETE", self._path("consumers", self.username(agent_id), "key-auth", ref), missing_ok=True)
 
+    # -------------------------------------------------------------- checks of a connection (platform/gateway_probe.py)
+    def about(self) -> dict:
+        """Version, edition and kind of database; nothing else of Kong's configuration."""
+        answer = self._call("GET", "/")
+        configuration = answer.get("configuration") if isinstance(answer.get("configuration"), dict) else {}
+        return {"version": answer.get("version"), "edition": answer.get("edition") or "community",
+                "database": configuration.get("database")}
+
+    def create_check(self, name: str, key: str) -> None:
+        """A consumer with a key for a few seconds. Without the environment tag: no check takes it for an agent."""
+        self._call("PUT", self._path("consumers", name), {"tags": [MANAGED_TAG]})
+        self._call("POST", self._path("consumers", name, "key-auth"), {"key": key, "tags": [MANAGED_TAG]})
+
+    def remove_check(self, name: str) -> None:
+        self._call("DELETE", self._path("consumers", name), missing_ok=True)
+
+    def global_plugins(self) -> set[str]:
+        return {str(p.get("name")) for p in self._pages("plugins") if p.get("enabled", True)
+                and not (p.get("route") or p.get("service") or p.get("consumer"))}
+
     # -------------------------------------------------------------- routes
     def _plugin(self, route: str, name: str) -> dict | None:
         return next((p for p in self._pages("routes", route, "plugins") if p.get("name") == name), None)
@@ -287,8 +311,28 @@ def _newest_first(keys: list[GatewayKey]) -> tuple[GatewayKey, ...]:
     return tuple(sorted(keys, key=lambda k: (-(k.created_at or 0), k.ref)))
 
 
+class FollowingGatewayAdmin:
+    """The admin of a connection that can change while the app runs (ADR-042): each call uses the settings in force."""
+
+    def __init__(self, config: Callable[[], GatewayAdminConfig], logger: logging.Logger,
+                 make: Callable[[GatewayAdminConfig], GatewayAdmin] | None = None):
+        self._config, self._made = config, (None, None)
+        self._make = make or (lambda c: NoGatewayAdmin() if c.kind == "none" else KongGatewayAdmin(c, logger))
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("_"):
+            raise AttributeError(name)
+        config, (known, admin) = self._config(), self._made
+        if admin is None or known != config:
+            admin = self._make(config)
+            self._made = (config, admin)
+        return getattr(admin, name)
+
+
 def gateway_admin_for(profile, logger: logging.Logger) -> GatewayAdmin:
-    """The profile's implementation (``gateway.admin.kind``)."""
+    """The profile's implementation (``gateway.admin.kind``); it follows a connection saved in the app."""
+    if getattr(profile, "connection", None) is not None:
+        return FollowingGatewayAdmin(lambda: profile.gateway.admin, logger)
     admin = getattr(getattr(profile, "gateway", None), "admin", None)
     if admin is None or admin.kind == "none":
         return NoGatewayAdmin()
