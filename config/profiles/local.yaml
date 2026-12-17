@@ -39,8 +39,8 @@ models:
     route: judge
     upstream_model: gemma4-e4b-32k:latest   # must equal ai-proxy model.name in kong/kong.yaml
     params: {temperature: 0, reasoning_effort: none}
-  judge-alt:                         # alternate judge: same route family as medium
-    route: medium
+  judge-alt:                         # alternate judge; a route of its own, so medium can move to another model
+    route: judge-alt
     upstream_model: qwen3.5-9b-32k:latest
     params: {temperature: 0, reasoning_effort: none}
   mock:

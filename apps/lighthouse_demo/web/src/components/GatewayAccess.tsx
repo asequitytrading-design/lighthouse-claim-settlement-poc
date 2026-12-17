@@ -3,7 +3,7 @@
 // Registry by itself; a person only creates, replaces or removes an agent's key. A new key is in the
 // answer of that one request: it stays in this component until the person closes it.
 import { useCallback, useEffect, useState } from "react";
-import { KeyRound, Loader2, RefreshCw, Trash2 } from "lucide-react";
+import { CirclePause, CirclePlay, KeyRound, ListChecks, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { api, fmt, GatewayAgent, GatewayAgents, NewGatewayKey } from "../api";
 import { useAccess } from "./Access";
 import { announce } from "./a11y";
@@ -19,6 +19,16 @@ function SyncBadge({ agent: a }: { agent: GatewayAgent }) {
   return <Badge tone="warn" title="Written at the next check">waiting</Badge>;
 }
 
+const halted = (a: GatewayAgent) => a.paused || !!a.stopped_at;
+
+/** Whether the agent may call models. Until the gateway has taken a stop, calls still go through: that is said. */
+function CallState({ agent: a }: { agent: GatewayAgent }) {
+  if (!halted(a)) return <Badge tone="ok">allowed</Badge>;
+  return <><Badge tone="bad">{a.stopped_at ? "stopped" : "paused"}</Badge>{a.stopped_at && <span className="text-xs text-muted"> {fmt.when(a.stopped_at)}</span>}
+    {a.stop_reason && <div className="text-xs text-muted mt-1 break-words">{a.stop_reason}</div>}
+    {a.status !== "in_sync" && <div className="text-xs text-bad mt-1">The gateway has not taken this yet: calls may still go through.</div>}</>;
+}
+
 function KeyState({ agent: a }: { agent: GatewayAgent }) {
   if (a.key === "active") return <>created {fmt.when(a.key_created_at)}</>;
   if (a.key === "lost") return <span className="text-bad">missing in the gateway</span>;
@@ -27,7 +37,7 @@ function KeyState({ agent: a }: { agent: GatewayAgent }) {
 
 function CallCount({ agent: a }: { agent: GatewayAgent }) {
   if (a.calls == null) return <span className="text-muted">–</span>;
-  return <>{fmt.int(a.calls)}{!!a.errors && <span className="text-bad"> · {a.errors} failed</span>}</>;
+  return <>{fmt.int(a.calls)}{!!a.errors && <span className="text-bad"> · {fmt.int(a.errors)} failed</span>}</>;
 }
 
 /** What the agent said it runs, and what is published when that is something else. */
@@ -48,7 +58,8 @@ function useGatewayAgents() {
 export function AgentGatewayAccess({ agentId, canEdit, published }: { agentId: string; canEdit: boolean; published?: string | null }) {
   const { data, error, load } = useGatewayAgents();
   const [busy, setBusy] = useState(false);
-  const [asking, setAsking] = useState<"replace" | "remove" | null>(null);
+  const [asking, setAsking] = useState<"replace" | "remove" | "models" | "stop" | null>(null);
+  const { can } = useAccess();
   const [fresh, setFresh] = useState<NewGatewayKey | null>(null);
   const [failed, setFailed] = useState<unknown>(null);
   const agent = data?.agents.find((a) => a.agent_id === agentId);
@@ -67,7 +78,9 @@ export function AgentGatewayAccess({ agentId, canEdit, published }: { agentId: s
     <Section>
       <KeyValues rows={[
         [data.gateway, <SyncBadge agent={agent} />],
+        ["Model calls", <CallState agent={agent} />],
         ["Key", <KeyState agent={agent} />],
+        ["Models", agent.models ? agent.models.join(", ") : "all"],
         ...(agent.calls == null ? [] : [["Calls, 7 d", <CallCount agent={agent} />] as [string, React.ReactNode]]),
         ...(agent.prompt_seen ? [["Prompt it reports", <PromptSeen agent={agent} />] as [string, React.ReactNode]] : []),
       ]} />
@@ -84,14 +97,21 @@ export function AgentGatewayAccess({ agentId, canEdit, published }: { agentId: s
       )}
       {published && data.prompt_header && <div className="mt-3">
         <CodeBlock label="Header to send with every call, so its prompt version is known" code={`${data.prompt_header}: ${published}`} /></div>}
-      {canEdit && !asking && (
+      {!asking && (canEdit || can("org.settings.manage")) && (
         <div className="flex flex-wrap gap-2 mt-3">
-          <button onClick={has ? () => setAsking("replace") : create} disabled={busy} className={btn.secondary}>
+          {canEdit && <><button onClick={has ? () => setAsking("replace") : create} disabled={busy} className={btn.secondary}>
             {busy ? <Loader2 size={14} className="animate-spin" /> : <KeyRound size={14} />} {has ? "Replace key" : "Create key"}</button>
           {has && <button onClick={() => setAsking("remove")} disabled={busy} className={`${btn.secondary} text-bad`}><Trash2 size={14} /> Remove key</button>}
+          <button onClick={() => setAsking("models")} disabled={busy} className={btn.secondary}><ListChecks size={14} /> Choose models</button></>}
+          {can("org.settings.manage") && (agent.stopped_at
+            ? <button onClick={() => act(() => api.resumeAgentCalls(agentId), "Model calls resumed")} disabled={busy} className={btn.secondary}><CirclePlay size={14} /> Resume calls</button>
+            : <button onClick={() => setAsking("stop")} disabled={busy} className={`${btn.secondary} text-bad`}><CirclePause size={14} /> Stop calls</button>)}
         </div>
       )}
-      {asking && (
+      {asking === "models" && <ModelChoice aliases={data.aliases} allowed={agent.models} onCancel={() => setAsking(null)}
+        onSave={(models) => act(() => api.allowGatewayModels(agentId, models), "The models were saved")} />}
+      {asking === "stop" && <StopForm onCancel={() => setAsking(null)} onStop={(reason) => act(() => api.stopAgentCalls(agentId, reason), "Model calls stopped")} />}
+      {(asking === "replace" || asking === "remove") && (
         <div className="rounded-lg border border-warn/40 bg-warn/10 p-3 mt-3 text-sm" role="group" aria-label={asking === "replace" ? "Replace key" : "Remove key"}>
           <p>{asking === "replace" ? "The current key stops working at once. The agent needs the new one."
             : "The agent can no longer call a model through the gateway."}</p>
@@ -102,6 +122,40 @@ export function AgentGatewayAccess({ agentId, canEdit, published }: { agentId: s
         </div>
       )}
     </Section>
+  );
+}
+
+function StopForm({ onStop, onCancel }: { onStop: (reason: string) => void; onCancel: () => void }) {
+  const [reason, setReason] = useState("");
+  return (
+    <div className="rounded-lg border border-warn/40 bg-warn/10 p-3 mt-3 text-sm" role="group" aria-label="Stop calls">
+      <p>New model calls are refused within seconds, until an administrator resumes the agent. Its key stays.</p>
+      <label className="block mt-2">Reason (optional)
+        <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} className="mt-1 block w-full max-w-md rounded-lg border border-line bg-bg px-3 py-1.5" /></label>
+      <div className="flex gap-2 mt-2">
+        <button onClick={() => onStop(reason)} className={btn.reject}>Stop calls</button>
+        <button onClick={onCancel} className={btn.secondary}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+/** Which aliases the agent may call. Every box ticked is stored as "all", so an alias added later is open too. */
+function ModelChoice({ aliases, allowed, onSave, onCancel }: { aliases: string[]; allowed: string[] | null; onSave: (models: string[] | null) => void; onCancel: () => void }) {
+  const [chosen, setChosen] = useState<string[]>(allowed ?? aliases);
+  const flip = (a: string) => setChosen((c) => (c.includes(a) ? c.filter((x) => x !== a) : [...c, a]));
+  return (
+    <fieldset className="rounded-lg border border-line p-3 mt-3 text-sm">
+      <legend className="px-1 font-medium">Models this agent may call</legend>
+      <div className="flex flex-wrap gap-x-5 gap-y-2">{aliases.map((a) => (
+        <label key={a} className="inline-flex items-center gap-2"><input type="checkbox" checked={chosen.includes(a)} onChange={() => flip(a)} /> {a}</label>
+      ))}</div>
+      <p className="text-muted mt-2">{chosen.length === 0 ? "Choose at least one model." : "Other calls are refused within seconds."}</p>
+      <div className="flex gap-2 mt-2">
+        <button onClick={() => onSave(chosen.length === aliases.length ? null : chosen)} disabled={chosen.length === 0} className={btn.primary}>Save models</button>
+        <button onClick={onCancel} className={btn.secondary}>Cancel</button>
+      </div>
+    </fieldset>
   );
 }
 
@@ -142,11 +196,12 @@ export function GatewayAgentsCard({ onOpen }: { onOpen?: (agentId: string) => vo
       {agents.length > 0 && (
         <>
           <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
-            <thead className="text-xs text-muted"><tr><th className={th}>Agent</th><th className={th}>Gateway</th><th className={th}>Key</th><th className={th}>Calls, 7 d</th><th className={th}>Prompt reported</th></tr></thead>
+            <thead className="text-xs text-muted"><tr><th className={th}>Agent</th><th className={th}>Gateway</th><th className={th}>Model calls</th><th className={th}>Key</th><th className={th}>Calls, 7 d</th><th className={th}>Prompt reported</th></tr></thead>
             <tbody>{visible.map((a) => (
               <tr key={a.agent_id} className="border-t border-line">
                 <td className={`${td} font-medium`}>{onOpen ? <button onClick={() => onOpen(a.agent_id)} className="text-left hover:underline">{a.name}</button> : a.name}</td>
                 <td className={td}><SyncBadge agent={a} />{a.reason && <div className="text-xs text-muted mt-1">{a.reason}</div>}</td>
+                <td className={td}><CallState agent={a} /></td>
                 <td className={td}><KeyState agent={a} /></td>
                 <td className={td}><CallCount agent={a} /></td>
                 <td className={td}><PromptSeen agent={a} /></td>

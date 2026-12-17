@@ -714,8 +714,7 @@ def cmd_platform_gateway(ctx: Context, args) -> int:
     """Compare the AI gateway with the Agent Registry and repair the gateway (ADR-039). The app does the same on a
     timer; keys are created in the app, where they are shown once."""
     from .platform.agent_registry import AgentRegistry
-    from .platform.gateway_admin import gateway_admin_for
-    from .platform.gateway_agents import TABLE, GatewayAgents
+    from .platform.gateway_agents import gateway_agents_for
     from .platform.queries import queries_for
     from .platform.runtime import platform_names, platform_sql
     if ctx.profile.platform is None:
@@ -723,10 +722,9 @@ def cmd_platform_gateway(ctx: Context, args) -> int:
     names = platform_names(ctx.profile)
     queries = queries_for(ctx.profile)
     query, execute = platform_sql(ctx.profile, ctx.logger)
-    gateway = GatewayAgents(gateway_admin_for(ctx.profile, ctx.logger),
-                            lambda: AgentRegistry(query, queries, ctx.logger).entries(), query,
-                            lambda statements: [execute(sql) for sql in statements],
-                            lambda: names.table(TABLE), lambda: queries.dialect, ctx.logger)
+    gateway = gateway_agents_for(ctx.profile, lambda: AgentRegistry(query, queries, ctx.logger).entries(), query,
+                                 lambda statements: [execute(sql) for sql in statements],
+                                 names.table, lambda: queries.dialect, ctx.logger)
     if not gateway.enabled:
         print("SKIPPED: this profile does not manage its gateway (gateway.admin.kind: none)", file=ctx.out)
         return 0

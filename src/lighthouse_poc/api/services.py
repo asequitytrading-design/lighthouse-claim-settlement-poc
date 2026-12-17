@@ -124,6 +124,10 @@ class AppServices:
             yield {"type": "error", "category": "agent_unavailable", "agent_id": agent_id,
                    "message": f"agent {agent_id} is not registered or cannot run in this app"}
             return
+        if self.gateway_agents.is_stopped(agent_id):
+            yield {"type": "error", "category": "agent_stopped", "agent_id": agent_id,
+                   "message": f"agent {agent_id} is stopped by an administrator"}
+            return
         session = self.store.get(session_id) if session_id else None
         if session is not None and not session.visible_to(viewer_id, viewer_org):
             yield {"type": "error", "category": "validation", "message": "conversation not found"}
@@ -745,9 +749,21 @@ class AppServices:
         found = suggest_scorer(self._records_or_none(use_case), shape.get("output_fields") or [], shape.get("decision_field"))
         return {"kind": found.kind, "content": found.content, "explanation": found.explanation} if found else None
 
+    def refuse_stopped(self, prompt_name: str) -> None:
+        """A studio agent that is stopped or paused drafts nothing (AG7). It calls with the platform's own key, so the
+        gateway cannot tell it apart."""
+        if not self.gateway_agents.enabled:
+            return
+        from ..exceptions import AgentStopped
+        agent = next((e for e in self.agent_registry.entries()[0] if not e.retired and e.version is not None
+                      and e.version.prompt_name == prompt_name), None)
+        if agent is not None and (agent.status == "paused" or self.gateway_agents.is_stopped(agent.agent_id)):
+            raise AgentStopped(f"agent {agent.agent_id} is stopped or paused")
+
     @contextmanager
     def _studio_call(self, prompt):
         from ..usage import case_scope
+        self.refuse_stopped(prompt.name.rsplit(".", 1)[-1])
         with self._lock, tracked_run(self.profile, self.logger, "studio", recorder=self._recorder(), use_case_id=STUDIO_USE_CASE), \
                 case_scope(prompt_name=prompt.name, prompt_version=prompt.label):
             yield
@@ -1052,16 +1068,14 @@ class AppServices:
         """Agents and their keys in the AI gateway (revision 0022, ADR-039); switched off without gateway.admin."""
         if getattr(self, "_gateway_agents", None) is None:
             from ..platform.agent_registry import AgentRegistry
-            from ..platform.gateway_admin import gateway_admin_for
-            from ..platform.gateway_agents import TABLE, GatewayAgents
+            from ..platform.gateway_agents import gateway_agents_for
 
             def query(sql: str) -> list[dict]:           # uncached: a save a moment ago is included
                 return (self._query_fn or self._warehouse)(sql)
 
-            self._gateway_agents = GatewayAgents(
-                gateway_admin_for(self.profile, self.logger),
-                lambda: AgentRegistry(query, self.queries, self.logger).entries(), query, self.execute_all,
-                lambda: f"{self._mkt()}.{TABLE}", lambda: self.queries.dialect, self.logger)
+            self._gateway_agents = gateway_agents_for(
+                self.profile, lambda: AgentRegistry(query, self.queries, self.logger).entries(), query, self.execute_all,
+                lambda name: f"{self._mkt()}.{name}", lambda: self.queries.dialect, self.logger)
         return self._gateway_agents
 
     def execute_all(self, statements: list[str]) -> None:

@@ -81,5 +81,9 @@ class StudioNotPublished(LighthouseError):
     """The studio has no approved prompt version to work with."""
 
 
+class AgentStopped(LighthouseError):
+    """An administrator stopped the agent, or it is paused (AG7)."""
+
+
 class EvaluationError(LighthouseError):
     """Evaluation failed."""

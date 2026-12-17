@@ -109,6 +109,22 @@ services:
               logging:
                 log_statistics: true
                 log_payloads: false
+      - name: judge-alt
+        paths: [/ai/judge-alt]
+        strip_path: true
+        tags: [lighthouse, judge-model]
+        plugins:
+          - name: ai-proxy
+            config:
+              route_type: llm/v1/chat
+              model:
+                provider: openai
+                name: qwen3.5-9b-32k:latest
+                options:
+                  upstream_url: ${{ env "DECK_OLLAMA_UPSTREAM" }}/v1/chat/completions
+              logging:
+                log_statistics: true
+                log_payloads: false
 
 consumers:
   - username: lighthouse-local-dev

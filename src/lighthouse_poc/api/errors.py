@@ -331,6 +331,12 @@ RULES: tuple[ErrorRule, ...] = (
         f"please ask {ADMIN} to check its registry entry (status and runtime).",
         categories=("agent_unavailable",)),
     ErrorRule(
+        "agent_stopped", 409, "This agent is stopped",
+        "An administrator stopped this agent, or it is paused, so it makes no model calls at the moment. Nothing was sent "
+        "to it.",
+        "Please ask an administrator of your organization to resume it (Agent Registry, the agent's Gateway access).",
+        types=("AgentStopped",), categories=("agent_stopped",)),
+    ErrorRule(
         "model_unavailable", 502, "The model service did not respond",
         "The AI model behind this feature could not be reached or returned an error, so no answer "
         "was produced. Nothing was saved from this attempt.",

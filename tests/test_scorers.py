@@ -38,7 +38,7 @@ def test_alternate_judge_uses_its_own_route(monkeypatch):
     monkeypatch.setenv("KONG_API_KEY", "k")
     binding = build_judge_binding(local_profile(), "judge-alt")
     assert binding.model_uri == "openai:/qwen3.5-9b-32k:latest"
-    assert binding.environment["OPENAI_API_BASE"].endswith("/ai/medium")
+    assert binding.environment["OPENAI_API_BASE"].endswith("/ai/judge-alt")
 
 
 def test_unity_gateway_judge_uses_bearer_token_as_api_key(monkeypatch):

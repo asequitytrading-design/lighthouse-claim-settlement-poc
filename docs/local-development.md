@@ -189,7 +189,7 @@ Findings that shaped this (MLflow 3.18, Kong 3.9.3, Ollama 0.40.16):
   contract relies on the prompt plus validation. Single Markdown code fences around
   JSON are stripped before validation; everything else is still enforced.
 - Judge: `judge` → gemma4-e4b (a different family from the Qwen app models, to
-  reduce self-preference). `judge-alt` → qwen3.5-9b. With reasoning on, gemma4
+  reduce self-preference). `judge-alt` → qwen3.5-9b, on a route of its own. With reasoning on, gemma4
   took 26 s for a trivial judgement; with `reasoning_effort: none`, 1.4 s.
 - Ollama keeps a limited number of models in memory; alternating app and judge models
   forces reloads (one request took 111 s). Raising Ollama's `OLLAMA_MAX_LOADED_MODELS`

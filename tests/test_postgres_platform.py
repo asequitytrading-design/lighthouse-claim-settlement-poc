@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0023_gateway_usage_agent"]
+    assert migrator.current() == ["0025_gateway_agent_stop"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -928,3 +928,46 @@ def test_kong_log_reaches_the_cost_view_once(pg, tmp_path):
     usage = _rows(engine, queries.gateway_agent_usage())
     assert [(u["agent_id"], u["calls"], u["errors"], u["prompt_name"]) for u in usage] == [("claims_copilot", 3, 0, "intake")]
     _rows(engine, queries.published_prompts())                 # AG3: the columns it compares with exist
+
+
+def test_model_changes_are_kept_and_the_newest_counts(pg):
+    """gateway_model and allowed_models (0024, AG4) through the real statements."""
+    from datetime import timedelta
+
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.agent_registry import DEFAULT_AGENT
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.gateway_agents import GatewayAgents
+    from lighthouse_poc.platform.gateway_models import GatewayAlias, GatewayModels
+    from tests.test_gateway_agents import FakeKong, _admin
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+
+    def execute(statements):
+        with engine.execution_options(isolation_level="READ COMMITTED").begin() as c:
+            for sql in statements:
+                c.execute(text(sql.replace(":", "\\:")))
+    kong, clock = FakeKong(), [datetime(2026, 12, 17, tzinfo=timezone.utc)]
+
+    def tick():
+        clock[0] += timedelta(seconds=1)
+        return clock[0]
+    query = lambda sql: _rows(engine, sql)   # noqa: E731
+    models = GatewayModels(_admin(kong), (GatewayAlias("small", ("small",)), GatewayAlias("medium", ("medium",))), ("m4", "m9"),
+                           query, execute, lambda: names.table("gateway_model"), PostgresDialect, LOG, clock=tick)
+    service = GatewayAgents(_admin(kong), lambda: ([DEFAULT_AGENT], {"source": "registry"}), query, execute,
+                            lambda: names.table("gateway_agent"), PostgresDialect, LOG, models=models)
+    assert [models.change("small", m, "p") for m in ("m9", "m4", "m9")] == ["in_sync"] * 3
+    assert models.chosen()["small"]["model"] == "m9" and models.chosen()["small"]["previous_model"] == "m4"
+    assert _rows(engine, f"SELECT count(*) AS n FROM {names.table('gateway_model')}")[0]["n"] == 3
+    service.set_models(DEFAULT_AGENT, ["small"], "p")
+    service.check()
+    assert service.status_of([DEFAULT_AGENT])[0]["models"] == ["small"]
+    assert kong.may_call(DEFAULT_AGENT.agent_id, "small") and not kong.may_call(DEFAULT_AGENT.agent_id, "medium")
+    assert service.stop(DEFAULT_AGENT, "p-admin", "it's: too much") == "in_sync" and service.is_stopped(DEFAULT_AGENT.agent_id)
+    assert service.status_of([DEFAULT_AGENT])[0]["stop_reason"] == "it's: too much"
+    assert not kong.may_call(DEFAULT_AGENT.agent_id, "small") and service.check().changes == 0
+    service.resume(DEFAULT_AGENT, "p-admin")                  # (AG7) back to what was allowed before
+    assert not service.is_stopped(DEFAULT_AGENT.agent_id) and kong.may_call(DEFAULT_AGENT.agent_id, "small")
+    assert not kong.may_call(DEFAULT_AGENT.agent_id, "medium")

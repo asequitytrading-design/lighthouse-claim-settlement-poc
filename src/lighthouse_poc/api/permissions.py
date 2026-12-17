@@ -70,6 +70,9 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     # the agent's key in the AI gateway (ADR-039): the endpoint checks agent.edit on the agent
     ("POST", "/api/agents/marketplace/{agent_id}/gateway-key"): SIGNED_IN,
     ("DELETE", "/api/agents/marketplace/{agent_id}/gateway-key"): SIGNED_IN,
+    ("PUT", "/api/agents/marketplace/{agent_id}/gateway-models"): SIGNED_IN,
+    ("POST", "/api/agents/marketplace/{agent_id}/gateway-stop"): _r("org.settings.manage"),     # active organization's agents
+    ("POST", "/api/agents/marketplace/{agent_id}/gateway-resume"): _r("org.settings.manage"),
     # models, playground
     ("GET", "/api/models"): _r("registry.view"),
     ("POST", "/api/playground"): _r("playground.run"),
@@ -88,6 +91,8 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/platform/models"): _r("registry.view"),
     ("GET", "/api/platform/gateway"): _r("dashboard.view"),
     ("GET", "/api/platform/gateway/agents"): _r("agent.view"),         # active organization's agents only
+    ("GET", "/api/platform/gateway/models"): _r("dashboard.view"),
+    ("PUT", "/api/platform/gateway/models/{route}"): _r("gateway.model.manage"),   # for every organization
     ("POST", "/api/platform/gateway/check"): _r("org.settings.manage"),
     ("GET", "/api/platform/doctor"): _r("doctor.run"),
     ("POST", "/api/platform/doctor/run"): _r("doctor.run"),
