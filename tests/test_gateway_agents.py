@@ -363,7 +363,7 @@ def test_api_lists_states_and_shows_a_key_once():
     body = client.get("/api/platform/gateway/agents").json()
     assert body["agents"] == [{"agent_id": "a", "name": "A", "status": "waiting", "reason": None, "key": "none",
                                "key_created_at": None, "calls": None, "errors": None, "prompt_seen": None, "prompt_behind": None, "models": None,
-                               "paused": False, "stopped_at": None, "stop_reason": None}]
+                               "runs_in_app": True, "paused": False, "stopped_at": None, "stop_reason": None}]
     assert body["base_url"] == "http://localhost:8100/ai" and body["key_header"] == "apikey"
     made = client.post("/api/agents/marketplace/a/gateway-key")
     assert made.status_code == 201 and made.headers["cache-control"] == "no-store" and kong.works(made.json()["key"])
@@ -416,3 +416,10 @@ def test_the_list_compares_the_reported_prompt_and_survives_a_missing_table():
     assert read()["agents"][0]["prompt_behind"] is None and read()["agents"][0]["calls"] == 5
     rows["usage"] = RuntimeError("no table")
     assert read()["agents"][0]["calls"] is None
+
+
+def test_the_list_says_which_agents_run_inside_the_app():
+    kong = FakeKong()
+    agents = [_agent("inside"), _agent("outside", runtime="team.agents.triage")]
+    service, _, _ = _service(kong, agents)
+    assert {a["agent_id"]: a["runs_in_app"] for a in service.status_of(agents)} == {"inside": True, "outside": False}

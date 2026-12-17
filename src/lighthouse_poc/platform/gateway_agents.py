@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Iterable
 
 from ..exceptions import GatewayAdminError, GatewayAdminOff, GatewayRegistryUnavailable
+from .agent_registry import RUNTIMES
 from .gateway_admin import GatewayAdmin, GatewayIdentity, GatewayKey
 from .gateway_models import GatewayModels
 
@@ -309,6 +310,7 @@ class GatewayAgents:
                 "reason": row.get("sync_detail"),
                 "key": "active" if row.get("key_ref") else "lost" if created else "none",
                 "key_created_at": str(created) if created else None, "models": allowed_models(row),
+                "runs_in_app": e.runtime in RUNTIMES,         # calls with the platform's key: needs none of its own
                 "paused": e.status == "paused", "stop_reason": row.get("stop_reason"),
                 "stopped_at": str(row["stopped_at"]) if row.get("stopped_at") else None})
         return listed

@@ -334,7 +334,7 @@ export type GatewayAgent = { agent_id: string; name: string; status: "in_sync" |
   calls: number | null; errors: number | null; prompt_seen: string | null;   // last 7 days, from the gateway's log
   prompt_behind: string | null;
   models: string[] | null;   // the aliases it may call; null: every one
-  paused: boolean; stopped_at: string | null; stop_reason: string | null };
+  runs_in_app: boolean; paused: boolean; stopped_at: string | null; stop_reason: string | null };
 /** The model behind each gateway alias (AG4). `wanted` differs from `model` until the gateway has taken the change. */
 export type GatewayAlias = { route: string; names: string[]; model: string | null; wanted: string | null; status: "in_sync" | "waiting" | "failed";
   reason: string | null; changeable: boolean; fixed: boolean; changed_at: string | null };
