@@ -95,6 +95,7 @@ shows each agent's calls of the last 7 days, the prompt version it reports and, 
 **Copy prompt** copies the published prompt; the header below *Gateway access* tells Kong its version.
 **Choose models** limits the agent to some aliases, and **Stop calls** stops it until an administrator presses **Resume calls**. As Platform Admin, **AI Gateway** → *Model aliases* → **Change** puts another
 model behind `small`; change it back afterwards. Afterwards press **Remove key**.
+**Configure connection** on the same page shows how Nebula reaches Kong; press **Test connection** (nothing is saved). "In your environment an administrator enters your Kong here and tests it before saving."
 
 Close: "Everything runs on Databricks as the engine (Apps, Unity Gateway, Unity Catalog, MCP, Genie,
 Vector Search, Lakebase, MLflow); the same code moves to the client's subscription with their

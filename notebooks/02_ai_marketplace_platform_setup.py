@@ -101,6 +101,7 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | 0027_model_alias | Table `model_alias`; removed again by 0029 |
 # MAGIC | 0028_default_org_name | The default organization is shown as *Platform Team* (data only; its ID `agenticplatform` stays) |
 # MAGIC | 0029_model_catalog_edit | Models and prices edited in the app: `gateway_route`, `gateway_model` and `edited_by` on `model_catalog`, `edited_by` on `model_price`; `model_alias` is dropped (ADR-041) |
+# MAGIC | 0030_gateway_connection | New table `gateway_connection` (the Kong connection entered in the app); empty until one is saved (ADR-042) |
 # MAGIC
 # MAGIC **Upgrading a workspace that is already set up** (new revisions in a release): run the cells
 # MAGIC down to *Apply pending migrations*, which applies only what is missing and prints the
@@ -190,7 +191,7 @@ display(spark.sql(f"SELECT migration_run_id, intent, count(*) AS tables, max(rec
 
 # MAGIC %md
 # MAGIC ## Optional: prove a migration round trip
-# MAGIC Downgrade the newest revision (`0029_model_catalog_edit`: drops those columns and what was edited in the app, and creates `model_alias` empty), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
+# MAGIC Downgrade the newest revision (`0030_gateway_connection`: drops the Kong connection entered in the app, so the deployment's settings count again), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
 # MAGIC since reference data comes back from its source, not from a migration.
 
 # COMMAND ----------

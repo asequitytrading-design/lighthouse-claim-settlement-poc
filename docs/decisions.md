@@ -1271,3 +1271,35 @@ provider, family, gateway route, price and notes.
 - Notebooks that build the workspace read the files, not what was edited in the app.
 - Not run on Databricks. There, the app reads the tables in the background every 10 minutes, so another copy of the app sees a
   change later; the copy that saved it sees it at once.
+
+## ADR-042: The Kong connection is configured in Nebula (2026-12-17)
+
+**Context.** The addresses of Kong, the platform's key and the Admin API came from the profile and environment variables. In a
+client environment the gateway is another one, and an administrator must be able to enter and change it without a release.
+
+**Decision.** *AI Gateway → Configure connection* asks for everything Nebula needs: address for model calls, key and its header,
+Admin API address, token and workspace, environment name and the models an alias may use. It shows what is in force and lists
+what to ask the Kong team for.
+- Table `gateway_connection` (revision 0030) holds at most one row. Without a row the deployment's settings count, and the page
+  can go back to them.
+- `profile.gateway` follows the table (`LiveGateway`, `platform/live.py`): chat, judges, evaluation jobs and the agents' check use
+  a saved connection within 15 s (Postgres), without a restart.
+- **Secrets:** key and token are encrypted with `LIGHTHOUSE_SECRETS_KEY` from the deployment's secret store, never returned, logged
+  or kept in the browser. Without that variable no secret can be stored. A stored secret that cannot be read stops the calls; the
+  deployment's key is not used in its place.
+- **A key belongs to the host it was entered for.** Another host needs the key again, so nobody can send a stored key elsewhere.
+- **Nothing is saved that does not work.** `platform/gateway_probe.py` checks the address, the key, the routes, the Admin API, its
+  database and its permissions, and that a new key works at the address for model calls. It calls no model. It creates a consumer
+  for a few seconds and removes it. Missing routes are warnings, because the Kong team may add them later.
+- Every Nebula on one Kong needs its own environment name. A name that another Nebula uses there is refused, because the regular
+  check would remove its agents.
+- Link-local addresses (cloud metadata) are refused, redirects are not followed and answers are not shown.
+- `gateway.connection.manage` counts in Platform Team only (superadmin and its organization admins), because every organization
+  uses the same gateway. Every save is in the access audit.
+
+**Consequences.**
+- In another Kong every agent needs a new key. Agents and keys in the Kong used before stay there until its team removes them.
+- Tested with open-source Kong 3.9.3. Not tested: paid Kong (token, workspace), several Kong nodes, a private certificate authority.
+- Konnect and a Kong without a database are not supported for agents and keys; model calls through them work with the management
+  switched off.
+- Unity Gateway and direct serving have no connection to enter: the workspace identity is used.

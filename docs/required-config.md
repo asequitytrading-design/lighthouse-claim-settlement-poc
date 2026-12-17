@@ -98,6 +98,7 @@ Optional, leave as shipped: 20 `secrets.scope`, 21 `secrets.key`, 23 `gateway.ba
 | `local-postgres.yaml` | `platform.dataset_store` | `platform` | evaluation datasets in our own tables with a copy in MLflow (US6). Default `unity_catalog`: MLflow datasets in Unity Catalog, needs a `catalog.schema.name` prompt name |
 | `local-postgres.yaml` | `platform.scorer_store`, `scorer_root` | `local`, `.lighthouse/scorers` | git-ignored folder; never commit scorer files |
 | `local-oidc.yaml` `access.oidc_*` | issuer, client ID, client secret env, redirect URI | local Keycloak | at the client: the Entra ID / Okta app registration's values, `LIGHTHOUSE_OIDC_CLIENT_SECRET` from the secret store, `LIGHTHOUSE_SESSION_SECRET` shared by all replicas; drop `seed_group_mappings` |
+| environment | `LIGHTHOUSE_SECRETS_KEY` | empty | at least 32 random characters from the secret store, the same for all replicas and jobs. Encrypts the gateway key and Admin API token entered on the AI Gateway page (ADR-042); without it they cannot be entered there. After a change they are entered again (`src/lighthouse_poc/platform/secret_box.py`) |
 | `databricks.yaml` `access` (not set) | `access.mode`, `access.bootstrap_superadmins` | `off`, empty | before AC12: `audit`, and the first admin as `LIGHTHOUSE_BOOTSTRAP_SUPERADMINS=email:<addr>` in the app environment, never in the repository (ADR-028, `src/lighthouse_poc/config.py` `AccessConfig`; profile `local-postgres` shows the pattern) |
 
 ## E. Notebook widgets (defaults to check)

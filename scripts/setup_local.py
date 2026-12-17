@@ -47,7 +47,8 @@ SERVICES = ("mlflow", "kong-db", "kong", "demo-pg", "keycloak")
 OLLAMA_MODELS = ("qwen3.5-4b-32k", "qwen3.5-9b-32k", "gemma4-e4b-32k")   # kong/kong.yaml upstreams
 # .env keys generated when empty. KONG_PG_PASSWORD is left alone on purpose: its compose default is
 # baked into an existing kong-db volume, and a new value would lock Kong out of it.
-SECRETS = {"KONG_API_KEY": 24, "MLFLOW_CRYPTO_KEK_PASSPHRASE": 32, "LIGHTHOUSE_SESSION_SECRET": 32}
+SECRETS = {"KONG_API_KEY": 24, "MLFLOW_CRYPTO_KEK_PASSPHRASE": 32, "LIGHTHOUSE_SESSION_SECRET": 32,
+           "LIGHTHOUSE_SECRETS_KEY": 32}
 
 
 EARLY_FAILURES: list[str] = []                 # failed checks before the readiness step (--check)
@@ -179,7 +180,7 @@ def ensure_env_file(check: bool) -> dict[str, str]:
         env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
         say("fix", f"generated {', '.join(filled)} (local values, not shown)")
     if not EARLY_FAILURES:
-        say("ok", ".env has KONG_API_KEY, MLFLOW_CRYPTO_KEK_PASSPHRASE, LIGHTHOUSE_SESSION_SECRET")
+        say("ok", ".env has KONG_API_KEY, MLFLOW_CRYPTO_KEK_PASSPHRASE, LIGHTHOUSE_SESSION_SECRET, LIGHTHOUSE_SECRETS_KEY")
     return read_env_file(env_file)
 
 

@@ -64,7 +64,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-38 | Agents without a gateway key: say whether one is needed, instead of *none* | Lead | done #124 | `fix/x38-key-wording` | 2026-12-17 | |
 | X-39 | Organizations shown as *Platform Team* and *Benefits Team*; IDs unchanged | Lead | done #126 | `feat/x39-org-names` | 2026-12-17 | Revision 0028 |
 | X-40 | Add and edit models in Model Management, Catalog; the separate Model catalog page and its alias column (X-37) go away | Lead | done #128 | `feat/x40-catalog-edit` | 2026-12-17 | ADR-041, revision 0029; replaces ADR-040 |
-| X-41 | AI Gateway: configure the Kong connection in Nebula (addresses, key, Admin API, offered models) with checks and instructions | Lead | claimed | `feat/x41-kong-connection` | 2026-12-17 | ADR-042, revision 0030, coupling map 1.22.0; after X-40 |
+| X-41 | AI Gateway: configure the Kong connection in Nebula (addresses, key, Admin API, offered models) with checks and instructions | Lead | done #129 | `feat/x41-kong-connection` | 2026-12-17 | ADR-042, revision 0030, coupling map 1.22.0; after X-40 |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -328,6 +328,13 @@ gemma4-e4b-32k (judge).
 ### 2026-12-16 (SDE3: X-35 prompt edit and delete)
 
 - *Edit prompt* registers the next version; versions or a whole prompt can be deleted (kept as history), with who created a prompt. Superseded for deleting by X-36.
+
+### 2026-12-17 (Lead: X-41 Kong connection configured in Nebula)
+
+- *AI Gateway → Configure connection*: addresses, key, Admin API, environment name and offered models, with a test and a list of what to ask the Kong team for. Only a working connection can be saved.
+- Key and token are stored encrypted (`LIGHTHOUSE_SECRETS_KEY`) and never shown again.
+- Tested by moving a copy of the app from one open-source Kong to another. Not tested: paid Kong, several nodes, Databricks.
+- **After pulling:** `python3 scripts/setup_local.py` (revision 0030, new secret in `.env`), then restart the app.
 
 ### 2026-12-17 (Lead: X-40 models edited in the Catalog)
 

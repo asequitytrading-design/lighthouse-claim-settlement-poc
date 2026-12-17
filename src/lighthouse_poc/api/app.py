@@ -568,11 +568,13 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     from .models_admin import install_models_admin
     install_models_admin(app, services, log)               # Model Management, Catalog (ADR-041)
+    from .gateway_connection import can_configure, install_gateway_connection
+    install_gateway_connection(app, services, log)         # AI Gateway, Kong connection (ADR-042)
 
     @app.get("/api/platform/gateway")
-    def platform_gateway():
+    def platform_gateway(request: Request):
         from .platform_view import gateway_view
-        return gateway_view(services.profile)
+        return {**gateway_view(services.profile), "can_configure": can_configure(request, services)}
 
     # Doctor page: access you have and lack, differences from config/workspace.yaml, what to ask for.
     # Read-only on the workspace; the checks run as the account this app is signed in with.

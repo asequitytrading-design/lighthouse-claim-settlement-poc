@@ -151,7 +151,7 @@ apps/lighthouse_demo/run_local.sh --local # serves http://localhost:8787 (rebuil
 
 Each step is safe to repeat and leaves what is already right alone: `.venv` (reinstalled when
 `pyproject.toml` changed; uses `uv` when installed), `.env` from `.env.example` with the empty local
-secrets generated (`KONG_API_KEY`, `MLFLOW_CRYPTO_KEK_PASSPHRASE`, `LIGHTHOUSE_SESSION_SECRET`; existing
+secrets generated (`KONG_API_KEY`, `MLFLOW_CRYPTO_KEK_PASSPHRASE`, `LIGHTHOUSE_SESSION_SECRET`, `LIGHTHOUSE_SECRETS_KEY`; existing
 values are never replaced), the compose stack (MLflow, Kong, `demo-pg`, Keycloak) and the Kong routes,
 the `lighthouse` database, **the platform migrations to head**, the model catalog and rate card, the
 sign-in organizations and group mappings of `config/access/dev_personas.yaml`, the starter prompt (only

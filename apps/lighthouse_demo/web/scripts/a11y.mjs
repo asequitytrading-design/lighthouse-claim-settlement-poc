@@ -9,7 +9,7 @@ import { chromium } from "playwright-core";
 const url = process.env.A11Y_URL ?? "http://127.0.0.1:8787", persona = process.env.A11Y_PERSONA ?? "Platform Team Admin", dist = process.env.A11Y_DIST;
 const axe = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const PAGES = ["home", "marketplace", "usecases", "usecases/~new", "playground", "registry", "review", "evals", "datasets", "scorers", "scorers/~new", "models",
-  "gateway", "observability", "cli", "access", "organizations", "doctor", "environments", "agents/claims_copilot"];
+  "gateway", "gateway/connection", "observability", "cli", "access", "organizations", "doctor", "environments", "agents/claims_copilot"];
 const found = [];
 const note = (where, what, detail = "") => { found.push(where); console.log(`${where}: ${what} ${detail}`); };
 

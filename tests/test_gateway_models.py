@@ -69,7 +69,7 @@ def test_the_check_repairs_chosen_aliases_only():
     for route in ("small", "medium"):
         kong.routes[route][0]["config"]["model"]["name"] = "by-hand"
     assert service.check() == (1, 0) and (kong.model("small"), kong.model("medium")) == ("m9", "by-hand")
-    service.choices = ("m4",)                                   # m9 was withdrawn: the gateway keeps what it has
+    service._choices = lambda: ("m4",)                                   # m9 was withdrawn: the gateway keeps what it has
     kong.routes["small"][0]["config"]["model"]["name"] = "m4"
     assert service.check() == (0, 0)
 

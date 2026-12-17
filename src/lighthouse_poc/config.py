@@ -77,6 +77,7 @@ class AuthConfig:
     type: str = "none"
     header: str | None = None
     env: str | None = None
+    value: str | None = field(default=None, repr=False)   # type "stored" (ADR-042); None: cannot be read
 
 
 GATEWAY_ADMIN_KINDS = {"none", "kong"}
@@ -92,6 +93,8 @@ class GatewayAdminConfig:
     environment: str = "local"                     # names this deployment's objects; unique per shared gateway
     check_seconds: float = 60.0                    # compare the gateway with the registry this often; 0 = only on request
     models: tuple[str, ...] = ()                   # models an alias may be moved to (the gateway must reach them)
+    token_stored: bool = False                     # the token was entered in the app (ADR-042)
+    token: str | None = field(default=None, repr=False)    # its value; None with token_stored: cannot be read
 
 
 @dataclass(frozen=True)
@@ -217,6 +220,7 @@ class Profile:
     experiment_per_use_case: bool = False         # evaluations log to <experiment>-<use case> (ADR-030, US2)
     access: AccessConfig = field(default_factory=AccessConfig)
     catalog: Any = field(default=None, repr=False, compare=False)   # models saved in the app (platform/live.py, ADR-041)
+    connection: Any = field(default=None, repr=False, compare=False)   # the Kong connection saved in the app (ADR-042)
 
     def model(self, alias: str | None = None) -> ModelRoute:
         alias = current_model_name(alias or self.default_app_model)

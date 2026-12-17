@@ -62,8 +62,9 @@ class GatewayAgents:
     def __init__(self, admin: GatewayAdmin, entries: Callable[[], tuple[list[Any], dict]],
                  query: Callable[[str], list[dict]], execute: Callable[[list[str]], Any], table: Callable[[], str],
                  dialect: Callable[[], Any], logger: logging.Logger,
-                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc), models: GatewayModels | None = None):
-        self.models = models
+                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc), models: GatewayModels | None = None,
+                 can_change: bool = False):
+        self.models, self.can_change = models, can_change    # can_change: a connection may be saved later (ADR-042)
         self.admin, self._entries, self._query, self._execute = admin, entries, query, execute
         self._table, self._dialect, self._logger, self._clock = table, dialect, logger, clock
         self._checking = threading.Lock()
@@ -284,14 +285,15 @@ class GatewayAgents:
 
     def run_every(self, seconds: float, stop: threading.Event | None = None) -> threading.Thread | None:
         """The regular check on a background thread; a failed check is logged and tried again."""
-        if not self.enabled or seconds <= 0:
+        if seconds <= 0 or not (self.enabled or self.can_change):
             return None
         stop = stop or threading.Event()
 
         def loop():
             while True:
                 try:
-                    self.check()
+                    if self.enabled:
+                        self.check()
                 except Exception:                  # logged by check(); the next round tries again
                     pass
                 if stop.wait(seconds):
@@ -333,9 +335,10 @@ def gateway_agents_for(profile: Any, entries: Callable[[], tuple[list[Any], dict
     from . import gateway_models as gm
     from .gateway_admin import gateway_admin_for
     admin = gateway_admin_for(profile, logger)
-    models = gm.GatewayModels(admin, lambda: gm.aliases_of(profile), profile.gateway.admin.models, query, execute,
+    models = gm.GatewayModels(admin, lambda: gm.aliases_of(profile), lambda: profile.gateway.admin.models, query, execute,
                               lambda: table(gm.TABLE), dialect, logger)
-    return GatewayAgents(admin, entries, query, execute, lambda: table(TABLE), dialect, logger, models=models)
+    return GatewayAgents(admin, entries, query, execute, lambda: table(TABLE), dialect, logger, models=models,
+                         can_change=getattr(profile, "connection", None) is not None)
 
 
 def _when(key: GatewayKey) -> datetime | None:

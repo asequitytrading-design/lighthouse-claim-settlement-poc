@@ -10,6 +10,7 @@ import { announce } from "./a11y";
 import Page, { Card } from "./Page";
 import { Badge, btn, Empty, ErrorNotice, Tabs, usePagination } from "./ui";
 import { GatewayAgentsCard } from "./GatewayAccess";
+import GatewayConnectionPage from "./GatewayConnection";
 import ModelForm from "./ModelForm";
 import ModelUpgrade from "./ModelUpgrade";
 import type { View } from "./Sidebar";
@@ -262,7 +263,11 @@ function AliasEditor({ alias: a, data, onClose, onSaved }: { alias: GatewayAlias
   );
 }
 
-export function GatewayPage({ health, go }: { health: Record<string, string> | null; go?: Go }) {
+export function GatewayPage({ route = [], ...props }: { health: Record<string, string> | null; go?: Go; route?: string[] }) {
+  return route[0] === "connection" ? <GatewayConnectionPage onBack={() => props.go?.("gateway", [])} /> : <GatewayOverview {...props} />;
+}
+
+function GatewayOverview({ health, go }: { health: Record<string, string> | null; go?: Go }) {
   const gw = useData<GatewayInfo>(() => api.gateway());
   const models = useData<ModelList>(() => api.platformModels());
   const usage = useUsage();
@@ -277,7 +282,8 @@ export function GatewayPage({ health, go }: { health: Record<string, string> | n
   const label = gw.data?.kind === "kong" ? "Kong" : gw.data?.kind === "unity_gateway" ? "Unity Gateway" : gw.data?.kind;
   return (
     <Page title="AI Gateway" subtitle="Every model call goes through here"
-          info="Agents and their keys follow the Agent Registry. Agents call an alias, so a platform administrator can put another model behind it.">
+          info="Agents and their keys follow the Agent Registry. Agents call an alias, so a platform administrator can put another model behind it."
+          actions={gw.data?.can_configure && go ? <button onClick={() => go("gateway", ["connection"])} className={btn.secondary}>Configure connection</button> : undefined}>
       <ErrorNotice error={gw.error} />
       {gw.data && (
         <div className="grid md:grid-cols-4 gap-3 mb-4">
