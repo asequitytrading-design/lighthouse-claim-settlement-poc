@@ -212,6 +212,18 @@ class PlatformQueries:
                 f"FROM {self.mkt}.agent_version v JOIN {self.mkt}.agent a "
                 f"ON a.agent_id = v.agent_id AND a.current_version = v.version")
 
+    def gateway_agent_usage(self, days: int = 7) -> str:
+        """Calls of each agent that the gateway logged (agent_id from its key), and the prompt it last reported."""
+        since = self.dialect.since("event_time", int(days), "DAYS")
+        return (f"SELECT u.agent_id, u.calls, u.errors, u.last_call_at, p.prompt_name, p.prompt_version FROM "
+                f"(SELECT agent_id, count(*) AS calls, sum(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END) AS errors, "
+                f"max(event_time) AS last_call_at FROM {self.obs}.gateway_usage "
+                f"WHERE agent_id IS NOT NULL AND {since} GROUP BY agent_id) u LEFT JOIN "
+                f"(SELECT agent_id, prompt_name, prompt_version, row_number() OVER (PARTITION BY agent_id "
+                f"ORDER BY event_time DESC, gateway_request_id) AS newest FROM {self.obs}.gateway_usage "
+                f"WHERE agent_id IS NOT NULL AND prompt_name IS NOT NULL AND {since}) p "
+                f"ON p.agent_id = u.agent_id AND p.newest = 1")
+
     def agent_tools(self) -> str:
         return (f"SELECT t.agent_id, t.version, t.tool_name, t.label, t.purpose, t.backend_kind, t.required_feature, "
                 f"t.position FROM {self.mkt}.agent_tool t JOIN {self.mkt}.agent a "

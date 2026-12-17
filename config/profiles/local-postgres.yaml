@@ -23,7 +23,8 @@ platform:
   environment: local
   # Vendor ports (R13): the non-Databricks implementations
   dialect: postgres                      # PlatformStore: migrations + queries + writers
-  usage_source: none                     # no gateway system table (Kong logs: a future UsageSource)
+  usage_source: ${LIGHTHOUSE_USAGE_SOURCE:-kong_log}             # Kong's log -> gateway_usage (B3); none switches it off
+  usage_log: ${LIGHTHOUSE_KONG_LOG:-.lighthouse/kong-logs/calls.jsonl}   # written by the kong container (git-ignored)
   tool_provider: mcp_servers             # agent tools from MCP servers listed here
   mcp_servers: {}
   dataset_store: platform                # DatasetStore: versions in our own tables, a copy in MLflow (US6)

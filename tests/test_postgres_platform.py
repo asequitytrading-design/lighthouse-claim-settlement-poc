@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0022_gateway_agent"]
+    assert migrator.current() == ["0023_gateway_usage_agent"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -885,3 +885,45 @@ def test_gateway_agent_rows_follow_the_gateway(pg):
     assert service.status_of(agents)[0]["key"] == "lost"
     service.agent_retired(DEFAULT_AGENT.agent_id)
     assert _rows(engine, f"SELECT * FROM {table}") == []
+
+
+def test_kong_log_reaches_the_cost_view_once(pg, tmp_path):
+    """B3 (0023): an outside agent's call appears with agent, prompt and use case; the app's own call is not doubled."""
+    import json
+
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.kong_usage import KongLogUsage
+    from lighthouse_poc.platform.queries import PlatformQueries
+    from tests.test_kong_usage import call
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    obs = f"{names.catalog}.{names.observability}"
+    now = int(datetime.now(timezone.utc).timestamp() * 1000)
+    with engine.begin() as c:
+        c.execute(text(f"DELETE FROM {obs}.gateway_usage"))
+        c.execute(text(f"INSERT INTO {obs}.model_invocation (event_id, event_time, environment, use_case_id, purpose, model_key, "
+                       "status, latency_ms, input_tokens, output_tokens, prompt_name) VALUES ('e-kong', now(), 'local', 'u', 'app', "
+                       "'small', 'ok', 9, 1, 1, 'mine')"))
+    own = call(2, tags=["lighthouse"], username="lighthouse-local-dev", headers={"x-lighthouse-tags": '{"lh_event_id": "e-kong"}'})
+    lines = [call(1, headers={"x-nebula-prompt": "intake\x00@3"}), call(3, headers={"x-nebula-prompt": "it's:x@3"}),
+             call(4, headers={"x-nebula-prompt": "intake@3"}), own]
+    for i, line in enumerate(lines):
+        line["started_at"] = now - 5000 + i
+    path = tmp_path / "calls.jsonl"
+    path.write_text("\n".join([json.dumps(x) for x in lines] + ["{broken", ""]))
+    for _ in range(2):                                         # a restart reads the whole file again
+        result = KongLogUsage(names, LOG, 48, str(path)).sync(engine)
+    assert result.status == "synced" and result.rows == 0
+    assert _rows(engine, f"SELECT count(*) AS n FROM {obs}.gateway_usage")[0]["n"] == 4
+    seen = _rows(engine, f"SELECT prompt_name, prompt_version, use_case_id, gateway_confirmed, app_recorded, input_tokens "
+                         f"FROM {obs}.v_model_call_cost WHERE agent_id = 'claims_copilot' AND prompt_name IS NOT NULL")
+    assert seen == [{"prompt_name": "intake", "prompt_version": "3", "use_case_id": "claims_copilot", "gateway_confirmed": True,
+                     "app_recorded": False, "input_tokens": 301}]
+    mine = _rows(engine, f"SELECT prompt_name, gateway_confirmed, app_recorded, input_tokens FROM {obs}.v_model_call_cost "
+                         "WHERE event_id = 'e-kong'")
+    assert mine == [{"prompt_name": "mine", "gateway_confirmed": True, "app_recorded": True, "input_tokens": 301}]
+    queries = PlatformQueries(obs=obs, mkt=f"{names.catalog}.{names.marketplace}", dialect=PostgresDialect())
+    usage = _rows(engine, queries.gateway_agent_usage())
+    assert [(u["agent_id"], u["calls"], u["errors"], u["prompt_name"]) for u in usage] == [("claims_copilot", 3, 0, "intake")]

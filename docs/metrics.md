@@ -214,5 +214,7 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Use cases complete in MLflow | Steps reported `done` by `lighthouse platform experiments sync` | % of steps | its output; `experiment_asset` log lines | 100 % locally; on a workspace each `skipped` has a reason | Platform owner |
 | Gateway sync delay | Time to write one saved agent to the AI gateway (AG2) | seconds | `gateway_agent_written` log lines with `kpi_name` `gateway_sync_delay` | under 1 s locally; the gateway's nodes follow within seconds | Platform owner |
 | Gateway differences repaired | Agents added, corrected or removed by the regular check because the gateway differed from the registry (AG2) | count per day | `gateway_check_repaired` log lines with `kpi_name` `gateway_differences_repaired` | 0 after the first check | Platform owner |
+| Gateway log delay | Time from a call to its row in `gateway_usage` (B3) | seconds | `gateway_usage_synced` log lines with `kpi_name` `gateway_log_delay`; `synced_at` minus `event_time` | under 60 s; measured locally 3 s | Platform owner |
+| Calls without a prompt version | Calls of registered agents whose log line names no prompt version, divided by their calls (B3, AG3) | percent | `gateway_usage` rows with `agent_id` and empty `prompt_version` | under 5 % once agents send the header | Agent owner |
 
 For each module, feature or bug fix, record KPI change, baseline, target and measurement source in its PR/commit notes. Avoid logging raw narratives, diagnoses, death details, personal identifiers or secrets.

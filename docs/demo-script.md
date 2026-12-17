@@ -89,8 +89,8 @@ as *AgenticPlatform Admin* (*Platform Admin* manages organizations and access, s
 | M4 | The new agent's row → **Retire** → **Retire agent**; then status filter **Retired**; hover **Retire** on the Claims Copilot | "Nothing is deleted: the agent becomes retired and stays as history with its versions. Retiring is final; the default agent is never retired." | the row shows *retired* under **Retired**, without Edit or Retire; the Claims Copilot's Retire is greyed out with the reason |
 
 **An agent's own key (1 min, local stack).** Open an agent you may edit → *Gateway access* → **Create key**: the key is shown once,
-and **AI Gateway** lists every agent as *in sync*. "Nebula sets this up in Kong; if Nebula stops, the agents keep working." Afterwards
-press **Remove key**.
+and **AI Gateway** lists every agent as *in sync*. "Nebula sets this up in Kong; if Nebula stops, the agents keep working." The same page
+shows each agent's calls of the last 7 days and the prompt version it reports. Afterwards press **Remove key**.
 
 Close: "Everything runs on Databricks as the engine (Apps, Unity Gateway, Unity Catalog, MCP, Genie,
 Vector Search, Lakebase, MLflow); the same code moves to the client's subscription with their

@@ -2,7 +2,7 @@
 import logging
 
 from lighthouse_poc.access.model import DEFAULT_ORG_ID
-from lighthouse_poc.gateway import ORG_HEADER, REQUEST_TAGS_HEADER, request_tag_headers
+from lighthouse_poc.gateway import CALL_TAGS_HEADER, ORG_HEADER, REQUEST_TAGS_HEADER, request_tag_headers
 from lighthouse_poc.platform.dialect import DatabricksDialect
 from lighthouse_poc.platform.gateway_usage import GatewayUsageSync
 from lighthouse_poc.platform.queries import PlatformQueries
@@ -32,7 +32,8 @@ def test_invocation_rows_hold_org_and_principal():
 
 
 def test_kong_gets_the_org_header_and_unity_gateway_the_tag():
-    assert request_tag_headers("kong", {"lh_org": "group-benefits", "lh_use_case": "x"}) == {ORG_HEADER: "group-benefits"}
+    assert request_tag_headers("kong", {"lh_org": "group-benefits", "lh_use_case": "x"}) == {
+        ORG_HEADER: "group-benefits", CALL_TAGS_HEADER: '{"lh_org": "group-benefits", "lh_use_case": "x"}'}
     assert "group-benefits" in request_tag_headers("unity_gateway", {"lh_org": "group-benefits"})[REQUEST_TAGS_HEADER]
     assert request_tag_headers("mock", {"lh_org": "x"}) == {}
 

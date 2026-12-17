@@ -1030,6 +1030,23 @@ class AppServices:
                                             lambda name: self.registry_service.versions(name), self.logger, model_of_run)
         return self._releases
 
+    def collect_usage(self):
+        """Kong's call log -> gateway_usage on a background thread (B3); nothing for other usage sources."""
+        platform = self.profile.platform
+        if platform is None or platform.usage_source != "kong_log" or platform.usage_collect_seconds <= 0:
+            return None
+        from ..platform.kong_usage import collect_every
+        from ..platform.runtime import platform_names, warehouse_engine
+        from ..platform.usage_source import usage_source_for
+        names = platform_names(self.profile)
+
+        def engine():
+            if self._engine is None:
+                self._engine = warehouse_engine(self.profile, names, self.logger)
+            return self._engine
+        return collect_every(usage_source_for(self.profile, names, self.logger), engine,
+                             platform.usage_collect_seconds, self.logger)
+
     @property
     def gateway_agents(self):
         """Agents and their keys in the AI gateway (revision 0022, ADR-039); switched off without gateway.admin."""

@@ -10,7 +10,7 @@ pull request into `dev`; each item is then one branch and one pull request, whic
 `in review #<pr>` when opened (as a draft) and `done #<pr>` before merge. Taking someone else's
 item or adding unplanned work (`X-<n>`) is a board-only pull request first. Owners are roles.
 Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`. Shared numbers
-(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-040, revision 0024, coupling map 1.20.0 (ADR-039, 0022, 0023, 1.18.0, 1.19.0 claimed by AG and B3).
+(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-040, revision 0025, coupling map 1.20.0 (ADR-039, 0022-0024, 1.18.0, 1.19.0 claimed by AG and B3).
 
 | Item | What | Owner | Status | Branch | Updated | Notes |
 |---|---|---|---|---|---|---|
@@ -20,7 +20,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | S3 | Send the three access requests; record answers | Lead | open | – | 2026-12-01 | Sheet in the Lead's Downloads |
 | B1 | Kong on every profile; `system.ai` as Kong upstreams | TL | open | – | 2026-12-01 | After S1; C1 waits for it |
 | B2 | `scripts/tunnel.py` (ngrok) | TL | open | – | 2026-12-01 | After S1 |
-| B3 | Kong logs → `gateway_usage` with agent and prompt version; usage collect/push | Lead | open | – | 2026-12-17 | Taken over from the TL (not started), the Lead's decision; now part of `docs/spec-ai-gateway.md`; coupling map 1.19.0; after AG2 |
+| B3 | Kong logs → `gateway_usage` with agent and prompt version; usage collect/push | Lead | done #PRNUM | `feat/b3-kong-usage` | 2026-12-17 | Taken over from the TL (not started), the Lead's decision; now part of `docs/spec-ai-gateway.md`; revision 0023, coupling map 1.19.0; after AG2 |
 | C1 | `config/workspace.yaml` (D-7) | SDE3 | done #25 | – | 2026-12-01 | ADR-025 used; databricks gateway URL and routes follow B1 |
 | C2 | `platform doctor` + notebook 00 step 0a, notebook 07, Doctor page | SDE3 | done #25 | – | 2026-12-01 | Doctor page rendering not yet checked in a browser |
 | B10 | Access check for the three requests | SDE3 | open | – | 2026-12-01 | After C1 |
@@ -91,7 +91,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AG2 | Agents and their keys written to Kong from the registry, sync status, check and repair | Lead | done #116 | `feat/ag2-gateway-agents` | 2026-12-17 | ADR-039, revision 0022, coupling map 1.18.0; after AG0 |
 | AG3 | *Copy prompt* with the version header; agents on an old version are visible | Lead | open | – | 2026-12-17 | After B3 |
 | AG4 | Model aliases edited in Nebula, and which agents may use which | Lead | open | – | 2026-12-17 | After AG2 |
-| AG5 | Budgets counted by Kong; stop and resume | Lead | open | – | 2026-12-17 | Revision 0023; after AG1, AG2, B3; needs the AI Gateway Enterprise licence |
+| AG5 | Budgets counted by Kong; stop and resume | Lead | open | – | 2026-12-17 | Revision 0024; after AG1, AG2, B3; needs the AI Gateway Enterprise licence |
 | AG6 | Later: automated prompt delivery to agents, with the client's team | – | open | – | 2026-12-17 | Not this phase |
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
@@ -300,6 +300,12 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-17 (Lead: B3 Kong's calls in Observability)
+
+- Every call through the local Kong lands in `gateway_usage` with its agent and the prompt version the agent reports (`X-Nebula-Prompt: <name>@<version>`). An agent's page and the AI Gateway page show its calls of the last 7 days.
+- **After pulling:** `python3 scripts/setup_local.py` (revision 0023; Kong restarts once because its log now goes to `.lighthouse/kong-logs/`). A key in the URL (`?apikey=`) is refused from now on; send it as a header.
+- Checked with an isolated database and Kong 3.9.3: calls made while the app was stopped arrived afterwards, once each; no key or text in the log or the table. Not checked: the paid edition, several nodes, Databricks.
 
 ### 2026-12-17 (Lead: AG2 agents and keys in the AI gateway)
 

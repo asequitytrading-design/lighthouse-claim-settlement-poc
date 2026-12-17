@@ -5,7 +5,8 @@ latency, requester). The views and the dashboard read only **our** copy, ``<obs>
 (revision 0004); a UsageSource fills that copy from wherever the gateway keeps its log:
 
   databricks_system_table   Unity Gateway: MERGE from ``system.ai_gateway.usage`` (GatewayUsageSync)
-  none                      no gateway log available (e.g. Kong without a log pipeline yet): SKIPPED,
+  kong_log                  Kong: one JSON line per call in a file (platform/kong_usage.py)
+  none                      no gateway log available: SKIPPED,
                             the dashboard shows app-recorded calls with ``gateway_confirmed`` false
 
 Chosen by ``platform.usage_source`` in the profile; a new gateway (Kong logs, Bedrock invocation
@@ -79,18 +80,26 @@ class NoUsageSource(UsageSource):
         return UsageSyncResult("skipped", 0, detail)
 
 
-USAGE_SOURCES: dict[str, type[UsageSource]] = {c.key: c for c in (DatabricksSystemTableUsage, NoUsageSource)}
+def _kong_log(names: PlatformNames, logger: logging.Logger, lookback_hours: int, platform: Any = None) -> UsageSource:
+    from .kong_usage import KongLogUsage
+    return KongLogUsage(names, logger, lookback_hours, getattr(platform, "usage_log", None),
+                        getattr(platform, "dialect", "postgres"))
+
+
+USAGE_SOURCES: dict[str, Any] = {c.key: c for c in (DatabricksSystemTableUsage, NoUsageSource)} | {"kong_log": _kong_log}
 
 
 def usage_source_named(key: str | None, names: PlatformNames, logger: logging.Logger,
-                       lookback_hours: int = 48) -> UsageSource:
+                       lookback_hours: int = 48, platform: Any = None) -> UsageSource:
     name = (key or "databricks_system_table").lower()
     if name not in USAGE_SOURCES:
         raise ConfigurationError(f"platform.usage_source must be one of {sorted(USAGE_SOURCES)} (got {key!r})")
+    if name == "kong_log":
+        return _kong_log(names, logger, lookback_hours, platform)
     return USAGE_SOURCES[name](names, logger, lookback_hours)
 
 
 def usage_source_for(profile, names: PlatformNames, logger: logging.Logger, lookback_hours: int = 48) -> UsageSource:
     """The profile's usage source (``platform.usage_source``; the Databricks system table when unset)."""
     platform = getattr(profile, "platform", None)
-    return usage_source_named(getattr(platform, "usage_source", None), names, logger, lookback_hours)
+    return usage_source_named(getattr(platform, "usage_source", None), names, logger, lookback_hours, platform)

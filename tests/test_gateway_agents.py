@@ -291,7 +291,7 @@ def _app(kong, agents, people=None):
     service, _, _ = _service(kong, agents, admin=None if kong else NoGatewayAdmin())
     services = SimpleNamespace(
         gateway_agents=service, agent_registry=SimpleNamespace(entries=lambda: (agents, {"source": "registry"})),
-        profile=SimpleNamespace(gateway=SimpleNamespace(base_url="http://user:pw@localhost:8100/ai?x=1",
+        logger=LOG, profile=SimpleNamespace(platform=SimpleNamespace(usage_source="none"), gateway=SimpleNamespace(base_url="http://user:pw@localhost:8100/ai?x=1",
                                                         auth=SimpleNamespace(header="apikey"))))
 
     def find(request: Request, agent_id: str):
@@ -315,7 +315,7 @@ def test_api_lists_states_and_shows_a_key_once():
     client = _app(kong, [_agent("a"), _agent("gone", status="retired")])
     body = client.get("/api/platform/gateway/agents").json()
     assert body["agents"] == [{"agent_id": "a", "name": "A", "status": "waiting", "reason": None, "key": "none",
-                               "key_created_at": None}]
+                               "key_created_at": None, "calls": None, "errors": None, "prompt_seen": None}]
     assert body["base_url"] == "http://localhost:8100/ai" and body["key_header"] == "apikey"
     made = client.post("/api/agents/marketplace/a/gateway-key")
     assert made.status_code == 201 and made.headers["cache-control"] == "no-store" and kong.works(made.json()["key"])

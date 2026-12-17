@@ -25,6 +25,11 @@ function KeyState({ agent: a }: { agent: GatewayAgent }) {
   return <span className="text-muted">none</span>;
 }
 
+function CallCount({ agent: a }: { agent: GatewayAgent }) {
+  if (a.calls == null) return <span className="text-muted">–</span>;
+  return <>{fmt.int(a.calls)}{!!a.errors && <span className="text-bad"> · {a.errors} failed</span>}</>;
+}
+
 /** The states of the active organization's agents. `data.enabled` false: the gateway is managed elsewhere. */
 function useGatewayAgents() {
   const [data, setData] = useState<GatewayAgents | null>(null);
@@ -57,6 +62,8 @@ export function AgentGatewayAccess({ agentId, canEdit }: { agentId: string; canE
       <KeyValues rows={[
         [data.gateway, <SyncBadge agent={agent} />],
         ["Key", <KeyState agent={agent} />],
+        ...(agent.calls == null ? [] : [["Calls, 7 d", <CallCount agent={agent} />] as [string, React.ReactNode]]),
+        ...(agent.prompt_seen ? [["Prompt it reports", <code className="break-all">{agent.prompt_seen}</code>] as [string, React.ReactNode]] : []),
       ]} />
       {agent.status === "failed" && agent.reason && <p className="text-sm text-bad mt-2">{agent.reason}</p>}
       <ErrorNotice error={failed} compact className="mt-3" />
@@ -127,12 +134,14 @@ export function GatewayAgentsCard({ onOpen }: { onOpen?: (agentId: string) => vo
       {agents.length > 0 && (
         <>
           <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
-            <thead className="text-xs text-muted"><tr><th className={th}>Agent</th><th className={th}>Gateway</th><th className={th}>Key</th></tr></thead>
+            <thead className="text-xs text-muted"><tr><th className={th}>Agent</th><th className={th}>Gateway</th><th className={th}>Key</th><th className={th}>Calls, 7 d</th><th className={th}>Prompt reported</th></tr></thead>
             <tbody>{visible.map((a) => (
               <tr key={a.agent_id} className="border-t border-line">
                 <td className={`${td} font-medium`}>{onOpen ? <button onClick={() => onOpen(a.agent_id)} className="text-left hover:underline">{a.name}</button> : a.name}</td>
                 <td className={td}><SyncBadge agent={a} />{a.reason && <div className="text-xs text-muted mt-1">{a.reason}</div>}</td>
                 <td className={td}><KeyState agent={a} /></td>
+                <td className={td}><CallCount agent={a} /></td>
+                <td className={`${td} break-all`}>{a.prompt_seen ?? <span className="text-muted">–</span>}</td>
               </tr>
             ))}</tbody>
           </table></div>

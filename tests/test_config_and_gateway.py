@@ -149,7 +149,8 @@ def test_gateway_request_shape_and_completion():
     assert call["temperature"] == 0
     assert call["extra_body"] == {"reasoning_effort": "none"}
     # Credentials must never be call arguments: MLflow traces record them.
-    assert call["extra_headers"] == {"X-Correlation-ID": result.correlation_id}
+    assert call["extra_headers"]["X-Correlation-ID"] == result.correlation_id
+    assert set(call["extra_headers"]) == {"X-Correlation-ID", "X-Lighthouse-Tags"}
     assert "secret" not in repr(call)
     assert result.served_model == "qwen3.5-9b-32k:latest"
     assert (result.prompt_tokens, result.completion_tokens) == (10, 5)
