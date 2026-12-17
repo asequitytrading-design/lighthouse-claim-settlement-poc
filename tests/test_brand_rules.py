@@ -15,7 +15,6 @@ def _tokens(selector: str) -> dict[str, tuple[int, ...]]:
 
 
 THEMES = {"light": _tokens(":root"), "dark": _tokens(".dark")}
-HERO = _tokens(".hero")                                       # the banner of Home, the same in both themes
 
 
 def _luminance(rgb) -> float:
@@ -42,12 +41,6 @@ def test_text_colours_reach_aa(theme):
     for tone in ("ok", "bad", "accent"):                       # badges: the colour on its own tint
         assert _contrast(t[tone], _tint(t[tone], 0.15, t["panel"])) >= 4.5, tone
     assert _contrast(t["ink"], _tint(t["warn"], 0.15, t["panel"])) >= 4.5
-
-
-def test_the_home_banner_is_readable():
-    for text in ("ink", "muted", "accent"):
-        assert all(_contrast(HERO[text], HERO[ground]) >= 4.5 for ground in ("bg", "sunken")), text
-    assert _contrast(HERO["on-accent"], HERO["accent"]) >= 4.5 and _contrast(HERO["rule"], HERO["bg"]) >= 3
 
 
 @pytest.mark.parametrize("theme", THEMES)

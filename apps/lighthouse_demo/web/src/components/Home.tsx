@@ -7,6 +7,7 @@ import { BarChart3, ClipboardCheck, Clock, DollarSign, FlaskConical, Layers, Lib
 import { access, api, DatasetInfo, fmt, forMe, PromptSummary, PublishedPrompt, QueueEntry, ReviewQueue, UseCaseList } from "../api";
 import { useAccess } from "./Access";
 import HomeHero, { Focus, Next, Persona } from "./HomeHero";
+import { Daily, DAYS, failing, Heading, Pulse, ReleaseLoop, Signal, Usage } from "./HomePulse";
 import { Card } from "./Page";
 import { Badge, btn, Empty, ErrorNotice, Stat, Verdict } from "./ui";
 import { useJobs } from "./EvalJobs";
@@ -102,7 +103,10 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
   const runs = useLoad(() => api.evalRunsPage(100, 0, {}), on("evals"));
   const published = useLoad<PublishedPrompt[]>(() => api.publishedPrompts(), on("playground"));
   const usage = useLoad<any>(() => api.usage(24), on("observability"));
-  const library = useLoad(() => api.scorerLibrary(), holds("developer") && on("scorers"));
+  const library = useLoad(() => api.scorerLibrary(), (holds("developer") || holds("admin")) && on("scorers"));
+  const week = useLoad<any>(() => api.dashboard("overview", { days: DAYS }, {}), holds("admin") && on("observability"));
+  const orgs = useLoad(() => access.orgs(100, 0), can("org.manage") && on("access"));   // platform administrators compare organizations
+  const models = useLoad(() => api.models());
   const work = useLoad(() => Promise.all([api.useCaseList(), api.prompts(), api.datasets()]), holds("developer") && on("usecases"));
   const members = useLoad(() => access.members(org!, 100, 0), holds("admin") && on("access") && !!org);
   // live agents from the Agent Registry (or the earlier list where only that is on); chat needs feature "agents"
@@ -129,8 +133,8 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
   const low = (library.data?.scorers ?? []).filter((s) => s.pass_rate != null && s.pass_rate < LOW)
     .sort((a, b) => Number(b.own) - Number(a.own) || a.pass_rate! - b.pass_rate!);
 
-  const models = (usage.data?.by_model ?? []) as { model_key: string; calls: number; errors: number; cost_usd: number }[];
-  const sum = (k: "calls" | "errors" | "cost_usd") => models.reduce((n, m) => n + (m[k] ?? 0), 0);
+  const used = (usage.data?.by_model ?? []) as { model_key: string; calls: number; errors: number; cost_usd: number }[];
+  const sum = (k: "calls" | "errors" | "cost_usd") => used.reduce((n, m) => n + (m[k] ?? 0), 0);
   const errors = sum("errors");
   const connected = health?.workspace_auth === "ok";
   const roles = Object.entries((members.data?.members ?? []).reduce<Record<string, number>>((n, m) => ({ ...n, [m.role]: (n[m.role] ?? 0) + 1 }), {}));
@@ -143,12 +147,31 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
     : u.done === 3 && can("eval.run") ? { label: "Run evaluation", open: () => openDialog({ promptName: u.prompt, version: u.version ?? undefined }) }
     : { label: "Open the prompt", open: () => go("registry", [encodeURIComponent(u.prompt)]) };
 
+  // ---------------------------------------------------------- what an administrator watches
+  const broken = failing(week.data?.by_model);
+  const unpriced = (week.data?.by_model ?? []).filter((m: any) => m.input_tokens + m.output_tokens > 0 && !m.cost_usd);
+  const admins = (members.data?.members ?? []).filter((m) => m.role === "org_admin").length;
+  const lakebase = on("lakebase") && health?.lakebase && (health.lakebase.connected || health.lakebase.requested !== "sqlite") ? health.lakebase : null;
+  const signals: Signal[] = !is("admin") ? [] : ([
+    health && (connected ? { key: "connection", level: "healthy", title: "Model connection", value: "connected", text: "Evaluations and agents can reach their models." }
+      : { key: "connection", level: "attention", title: "Model connection", value: "not connected", text: "Evaluations and agents cannot call a model until it is back.", action: "Open setup checks", open: () => go("doctor") }),
+    lakebase && (lakebase.connected ? { key: "lakebase", level: "healthy", title: "Lakebase", value: "connected", text: "Conversations are stored where they should be." }
+      : { key: "lakebase", level: "attention", title: "Lakebase", value: lakebase.fallback ? "fell back to sqlite" : "not connected", text: "Conversations are not stored where they should be.", action: "Open setup checks", open: () => go("doctor") }),
+    queue.data && (late.length ? { key: "late", level: "attention", title: `Waiting for more than ${LONG} days`, value: count(late.length, "version"), text: `The oldest, ${late[0].short_name} ${ver(late[0].version)}, came ${ago(daysSince(late[0].created_ms))}. Nobody has decided on them.`, action: "Open the queue", open: () => go("review") }
+      : { key: "late", level: "healthy", title: "Review queue", value: "up to date", text: `No version has waited longer than ${LONG} days.` }),
+    library.data && low.length > 0 && { key: "low", level: "watch", title: "Scorers below 80%", value: String(low.length), text: `${low[0].name} in ${low[0].use_case_label} passes least often.`, action: "Open Scorers", open: () => go("scorers") },
+    unpriced.length > 0 && { key: "price", level: "watch", title: "Models without a price", value: String(unpriced.length), text: `Calls to ${unpriced[0].model_key} are missing from every cost figure.`, action: "Open Observability", open: () => go("observability") },
+    members.data && admins === 1 && { key: "admins", level: "watch", title: "Organization admins", value: "only 1", text: "Nobody can manage members while this person is away.", action: "Open Access & roles", open: () => go("access") },
+    week.data && !broken && { key: "calls", level: "healthy", title: "Model calls", value: fmt.int(week.data.kpis?.calls), text: `No model fails often in the last ${DAYS} days.` },
+  ].filter(Boolean) as Signal[]).sort((a, b) => ["attention", "watch", "healthy"].indexOf(a.level) - ["attention", "watch", "healthy"].indexOf(b.level));
+  const level = (l: Signal["level"]) => signals.filter((s) => s.level === l).length;
+
   // ---------------------------------------------------------- the headline: broken, then waiting, then unfinished
   const next: Next[] = [];
   if (is("admin") && health && !connected) next.push({ key: "connection", title: "The model connection needs attention",
     detail: "Evaluations and agents cannot call a model until it is back.", action: "Open setup checks", open: () => go("doctor") });
-  if (is("admin") && errors > 0) next.push({ key: "errors", title: `${count(errors, "model call")} failed in the last 24 hours`,
-    detail: `Out of ${fmt.int(sum("calls"))} calls.`, action: "Open Observability", open: () => go("observability") });
+  if (is("admin") && broken) next.push({ key: "errors", title: `${count(broken.errors, "call")} failed on ${broken.model_key}`,
+    detail: `Out of ${fmt.int(broken.calls)} calls in the last ${DAYS} days.`, action: "Open Observability", open: () => go("observability") });
   if (is("reviewer") && ready.length) next.push({ key: "decide", title: `${count(ready.length, "version")} ${ready.length === 1 ? "waits" : "wait"} for your decision`,
     detail: `${ready[0].short_name} ${ver(ready[0].version)} has waited longest. Its evidence is ready to read.`, action: "Read the evidence", open: () => openVersion(ready[0]) });
   if (is("developer") && open?.length) next.push({ key: "continue", title: `Continue ${open[0].label}`,
@@ -161,7 +184,7 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
     reads ? { key: "read", title: "See how your AI is doing", detail: "Published prompts, test results and usage in one place.", action: "Open Evaluations", open: () => go("evals") }
     : is("developer") ? { key: "create", title: "Everything is up to date", detail: "Start something new when you are ready.", action: "Create use case", open: () => go("usecases", ["~new"]) }
     : { key: "clear", title: "Everything is up to date", detail: "Nothing needs you right now.", action: "Open Evaluations", open: () => go("evals") });
-  const loading = (is("reviewer") && (queue.loading || published.loading)) || (is("developer") && (work.loading || runs.loading)) || (is("admin") && usage.loading);
+  const loading = (is("reviewer") && (queue.loading || published.loading)) || (is("developer") && (work.loading || runs.loading)) || (is("admin") && week.loading);
 
   // ---------------------------------------------------------- score cards: at most four
   const spin = <Loader2 size={18} className="animate-spin text-muted" aria-label="Loading" />;
@@ -184,7 +207,7 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
                 value={val(queue, late.length)} note={note(queue, late.length ? `oldest ${ago(daysSince(late[0].created_ms))}` : "nothing waiting")} />,
     errors: <Stat key="errors" icon={TriangleAlert} label="Failed calls, last 24 h" onClick={() => go("observability")} tone={errors ? "bad" : undefined}
                   value={val(usage, fmt.int(errors))} note={note(usage, `of ${fmt.int(sum("calls"))} calls`)} />,
-    cost: <Stat key="cost" icon={DollarSign} label="Model cost, last 24 h" onClick={() => go("observability")} value={val(usage, fmt.usd(sum("cost_usd")))} note={note(usage, count(models.length, "model"))} />,
+    cost: <Stat key="cost" icon={DollarSign} label="Model cost, last 24 h" onClick={() => go("observability")} value={val(usage, fmt.usd(sum("cost_usd")))} note={note(usage, count(used.length, "model"))} />,
     members: <Stat key="members" icon={Users} label="Members" onClick={() => go("access")} value={val(members, members.data?.total ?? "–")} note={note(members, me?.active_org?.name)} />,
     published: <Stat key="published" icon={MessageSquare} label="Published prompts" onClick={() => go("registry")} value={val(published, published.data?.length ?? "–")} note={note(published, "in use now")} />,
     calls: <Stat key="calls" icon={BarChart3} label="Model calls, last 24 h" onClick={() => go("observability")} value={val(usage, fmt.int(sum("calls")))} note={note(usage, count(errors, "error"))} />,
@@ -242,22 +265,6 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
             {more(open.length)}
           </Rows>
         ))}
-      </Section>],
-    ["health", is("admin"),
-      <Section title="Platform health" action={on("observability") && <button onClick={() => go("observability")} className={btn.link}>Observability</button>}>
-        <ErrorNotice error={usage.error} compact className="mx-4 mb-3" />
-        <dl className="px-4 pb-3 text-sm grid grid-cols-2 gap-y-2">
-          <dt className="text-muted">Model connection</dt>
-          <dd>{health == null ? "checking…" : connected ? <Badge tone="ok">connected</Badge> : <Badge tone="bad">not connected</Badge>}</dd>
-          {on("lakebase") && health?.lakebase && (health.lakebase.connected || health.lakebase.requested !== "sqlite") && <>
-            <dt className="text-muted">Lakebase</dt>
-            <dd>{health.lakebase.connected ? <Badge tone="ok">connected</Badge> : <Badge tone="bad">{health.lakebase.fallback ? "fell back to sqlite" : "not connected"}</Badge>}</dd>
-          </>}
-          <dt className="text-muted">Environment profile</dt><dd>{health?.profile ?? "–"}</dd>
-          {models.map((m) => [
-            <dt key={`${m.model_key}t`} className="text-muted truncate">Model {m.model_key}, 24 h</dt>,
-            <dd key={m.model_key}>{fmt.int(m.calls)} calls · {count(m.errors, "error")} · {fmt.usd(m.cost_usd)}</dd>])}
-        </dl>
       </Section>],
     ["members", is("admin") && on("access"),
       <Section title="Members and roles" action={<button onClick={() => go("access")} className={btn.link}>Access & roles</button>}>
@@ -350,13 +357,32 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
   ];
 
   return (
-    <div className="flex-1 overflow-y-auto scrollbar-thin">
-      <HomeHero name={me?.principal?.display_name} org={me?.active_org?.name} personas={personas} focus={focus} onFocus={onFocus} loading={loading} next={next} />
+    <div className="flex-1 overflow-y-auto scrollbar-thin bg-sunken dark:bg-bg">
       <div className="max-w-[1680px] mx-auto px-3 sm:px-6 lg:px-8 py-6">
-        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4">{shown.map((k) => cards[k])}</div>
+      <HomeHero counts={is("admin") ? { attention: level("attention") + (broken ? 1 : 0), watch: level("watch"), healthy: level("healthy") } : null} name={me?.principal?.display_name} org={me?.active_org?.name} personas={personas} focus={focus} onFocus={onFocus} loading={loading} next={next} />
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mt-4">{shown.map((k) => cards[k])}</div>
+        {is("admin") && <>
+          <Heading eyebrow="Platform pulse" title="What changed, and why it matters" />
+          <ErrorNotice error={week.error} compact className="mb-4" />
+          {!week.loading && <Pulse data={week.data} signals={signals} go={go}><Daily data={week.data} runs={runs.data?.runs ?? []} go={go} /></Pulse>}
+          <Usage data={week.data} orgs={orgs.data?.orgs ?? null} go={go} />
+        </>}
+        <Heading eyebrow="Your work" title={reads ? "What is going on" : "Pick up where things stand"} />
         <div className="grid xl:grid-cols-2 gap-4 items-start">
-          {blocks.filter(([, show]) => show).map(([key, , block]) => <div key={key} className="min-w-0">{block}</div>)}
+          {[0, 1].map((side) => (      // two columns that each close up, whatever the lists hold
+            <div key={side} className="min-w-0 space-y-4">
+              {blocks.filter(([, show]) => show).filter((_, i) => i % 2 === side).map(([key, , block]) => <div key={key}>{block}</div>)}
+            </div>
+          ))}
         </div>
+        <Heading eyebrow="Release loop" title="How a change reaches production" />
+        <ReleaseLoop go={go} stages={[
+          { view: "models", title: "Models", text: "Choose what may answer", count: models.data && count(models.data.length, "model"), show: on("models") },
+          { view: "registry", title: "Prompts", text: "Every change is a new version", count: queue.data && `${count(waiting.length, "version")} in progress`, show: on("registry") },
+          { view: "evals", title: "Evaluation", text: "Same records, scorers and judges", count: runs.data && count(runs.data.total, "run"), show: on("evals") },
+          { view: "review", title: "Review", text: "A person reads the evidence and decides", count: queue.data && `${waiting.filter((e) => e.evidence).length} ready to decide`, show: on("review") },
+          { view: "observability", title: "In use", text: "Published prompts, watched for quality and cost", count: published.data && `${published.data.length} published`, show: on("observability") },
+        ]} />
       </div>
     </div>
   );
