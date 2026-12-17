@@ -94,7 +94,7 @@ function Report({ r }: { r: Extract<DoctorResult, { ran: true }> }) {
 
       <Card className="overflow-hidden">
         <div className="px-4 pt-3">
-          <Tabs tabs={GROUPS.map((g) => ({ id: g.id, label: <>{g.label}{count(g.id) > 0 && <span className="ml-1.5 text-[11px] text-muted">{count(g.id)}</span>}</> }))}
+          <Tabs tabs={GROUPS.map((g) => ({ id: g.id, label: <>{g.label}{count(g.id) > 0 && <span className="ml-1.5 text-xs text-muted">{count(g.id)}</span>}</> }))}
                 value={group} onChange={(g) => setGroup(g as Group)} />
           <div className="flex items-center gap-3 text-sm pb-2">
             <span className="text-muted text-xs">{spec.hint}</span>
@@ -120,8 +120,8 @@ function Report({ r }: { r: Extract<DoctorResult, { ran: true }> }) {
                 {group === "access" ? <>
                   <td className={`${td} min-w-[16rem]`}>{f.found_in_workspace || "–"}</td>
                   <td className={`${td} text-muted min-w-[16rem] break-words`}>{f.ask || "–"}</td></> : <>
-                  <td className={`${td} whitespace-nowrap`}><code className="text-[11px]">{where(f) || "–"}</code></td>
-                  <td className={`${td} break-all`}><code className="text-[11px]">{f.value_in_file || "–"}</code></td>
+                  <td className={`${td} whitespace-nowrap`}><code className="text-xs">{where(f) || "–"}</code></td>
+                  <td className={`${td} break-all`}><code className="text-xs">{f.value_in_file || "–"}</code></td>
                   {group === "config" && <td className={`${td} text-muted`}>{f.found_in_workspace || "–"}</td>}
                   <td className={`${td} break-words`}>{f.replace_with || "–"}</td></>}
               </tr>))}</tbody>

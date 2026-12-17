@@ -122,20 +122,20 @@ export default function ChatView({ agentId, agentName, intro, sessionId, models,
                     {t.error != null && <ErrorNotice error={t.error} compact />}
                     {(t.guardrails?.length ?? 0) > 0 && (
                       <div className="flex flex-wrap gap-1.5">
-                        {t.guardrails!.map((g, j) => <span key={j} className="inline-flex items-center gap-1 text-[11px] rounded-md bg-ok/10 text-ok px-1.5 py-0.5"><ShieldCheck size={12} />{g}</span>)}
+                        {t.guardrails!.map((g, j) => <span key={j} className="inline-flex items-center gap-1 text-xs rounded-md bg-ok/10 text-ok px-1.5 py-0.5"><ShieldCheck size={12} />{g}</span>)}
                       </div>
                     )}
                     {(t.citations?.length ?? 0) > 0 && (
                       <div className="flex flex-wrap gap-1.5">
                         {t.citations!.map((c: any) => (
-                          <span key={c.chunk_id ?? c.doc_id} title={c.text} className="text-[11px] rounded-md border border-line px-1.5 py-0.5 text-muted">
+                          <span key={c.chunk_id ?? c.doc_id} title={c.text} className="text-xs rounded-md border border-line px-1.5 py-0.5 text-muted">
                             <BookOpen size={11} className="inline mr-1" />{c.doc_id}
                           </span>
                         ))}
                       </div>
                     )}
                     {t.usage && !t.pending && (
-                      <div className="text-[11px] text-muted flex flex-wrap gap-x-3">
+                      <div className="text-xs text-muted flex flex-wrap gap-x-3">
                         <span>{t.usage.model}</span><span>{t.usage.model_calls} model · {t.usage.tool_calls} tool calls</span>
                         <span>{fmt.int((t.usage.input_tokens ?? 0) + (t.usage.output_tokens ?? 0))} tokens</span>
                         <span>{fmt.ms(t.usage.latency_ms)}</span><span>{fmt.usd(t.usage.cost_usd)}</span>
@@ -163,11 +163,11 @@ export default function ChatView({ agentId, agentName, intro, sessionId, models,
             {busy ? (
               <button onClick={() => abort.current?.abort()} className="h-8 w-8 rounded-full bg-ink text-bg grid place-items-center" title="Stop"><Square size={13} /></button>
             ) : (
-              <button onClick={() => send(input)} disabled={!input.trim()} className="h-8 w-8 rounded-full bg-accent text-white grid place-items-center disabled:opacity-30" title="Send"><ArrowUp size={16} /></button>
+              <button onClick={() => send(input)} disabled={!input.trim()} className="h-8 w-8 rounded-full bg-accent text-on-accent grid place-items-center disabled:opacity-30" title="Send"><ArrowUp size={16} /></button>
             )}
           </div>
         </div>
-        <div className="max-w-3xl mx-auto text-center text-[11px] text-muted mt-2">Every model call is tracked through the AI gateway · a human examiner makes all decisions</div>
+        <div className="max-w-3xl mx-auto text-center text-xs text-muted mt-2">Every model call is tracked through the AI gateway · a human examiner makes all decisions</div>
       </div>
     </div>
   );

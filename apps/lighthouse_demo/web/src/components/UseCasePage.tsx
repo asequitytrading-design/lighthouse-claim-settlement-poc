@@ -68,7 +68,7 @@ function Steps({ at, done = {}, onStep, children }: { at: Step; done?: Partial<R
         {STEPS.map((s, i) => (
           <button key={s.id} onClick={() => onStep?.(s.id)} disabled={!onStep && s.id !== at} aria-current={s.id === at ? "step" : undefined}
                   className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-left whitespace-nowrap ${s.id === at ? "bg-sunken font-medium" : "text-muted enabled:hover:bg-sunken disabled:opacity-60"}`}>
-            <span className={`grid place-items-center w-5 h-5 rounded-full text-xs shrink-0 ${done[s.id] ? "bg-ok/15 text-ok" : s.id === at ? "bg-accent text-white" : "border border-line"}`}>
+            <span className={`grid place-items-center w-5 h-5 rounded-full text-xs shrink-0 ${done[s.id] ? "bg-ok/15 text-ok" : s.id === at ? "bg-accent text-on-accent" : "border border-line"}`}>
               {done[s.id] ? <Check size={12} aria-label="done" /> : i + 1}</span>{s.label}</button>))}
       </nav>
       <section className="min-w-0 space-y-4">

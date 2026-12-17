@@ -1,0 +1,88 @@
+# Brand and accessibility rules for the web UI
+
+Every change to the web UI follows these rules. They apply the client's brand guidelines (edition September 2024) to this application,
+in our own words. The document itself, its logos and its pictures are the client's and never go into this public repository; ask the Lead
+for it. Where it says nothing (dark theme, errors, dense tables) the rule here is ours and is marked **ours**.
+
+Status: **done** in the code, **planned** with its board item, **ask** = needs the client's brand team.
+
+## 1. Name and mark
+
+| Rule | Status |
+|---|---|
+| The client's logo, monogram, tagline and product icons are used only as files supplied by the client, unchanged, and only when the Lead has their approval. Never redraw, recolour, crop, shade or combine them | done: the app contains none |
+| The platform's own name and mark need approval: new product names by the client's corporate marketing, internal identities by its corporate brand team. Until then they are for demonstrations only | ask |
+| Our mark never looks like theirs: no dots above letters, no letters in their lettering, never joined with their logo | X-31 |
+| If both ever appear together: the client's first, a vertical divider, same visual size, on one line | X-31 |
+| Minimum size 24 px for our mark next to the name (16 px as the browser tab icon); clear space around it of at least a quarter of its height (**ours**) | X-31 |
+
+## 2. Colour
+
+Colours come only from the tokens in `web/src/index.css`; a component never holds a colour value. Use the Tailwind names below.
+
+| Token | Light | Dark (**ours**) | Use |
+|---|---|---|---|
+| `accent` | blue `#015294` | light blue `#b9d4e9` | titles, links, main buttons, the selected item |
+| `ink`, `muted` | `#2e2e2e`, `#525252` | `#f6f8fa`, `#cccccc` | text, secondary text |
+| `sunken`, `selected`, `line` | `#f6f8fa`, `#e3f4fc`, `#dfe7ec` | `#26495f`, `#26495f`, `#525252` | quiet areas, selection, dividers |
+| `control` | slate `#5e88a1` | `#8993a4` | borders of form fields |
+| `rule` | sky `#00a6d7` | same | the short bar above a page title; decoration only |
+| `ok` | green `#0a6a36` | `#b6d890` | passed, ready, approved |
+| `warn` | orange `#b75d24` | `#f8d08a` | needs attention |
+| `bad` | red `#a01e21` | `#ecb2b0` | errors, blocked, rejected |
+| `chart-1` to `chart-8` | blue, teal, orange, slate, green, sky, dark slate, olive | lighter steps | series in charts, in this order |
+
+- Bright sky, teal, green, lime, orange and gold are never text: they do not reach 4.5:1 on white. Text in orange only on white.
+- Text on a coloured button is `text-on-accent`, never `text-white`.
+- **Ask:** the client's red belongs to its illustration colours. We use its dark red for errors only, because orange alone cannot tell an
+  error from a warning. The light red of the dark theme is not a brand colour.
+- Flat colours: no gradients, patterns or coloured shadows.
+
+## 3. Type
+
+- Open Sans, served by the app itself (no request to a font host); Arial only as fallback. Code uses the system's fixed-width font.
+- Weights 300 (page titles), 400 (text), 600 (emphasis), 700 (group headings in capitals).
+- Nothing smaller than 12 px (`text-xs`).
+- A page title is light, blue and has the short bar above it: `Page` does this; don't style titles by hand.
+
+## 4. Icons and pictures
+
+- Line icons with round ends and corners in the text colour or the accent. One icon set: `lucide-react`. **Ask:** the guidelines name Font
+  Awesome for utility icons; ours follow the same drawing rules, and changing the set is one board item if the client wants it.
+- An icon that stands for an insurance product is the client's own product icon or none.
+- Illustrations explain something and are flat; they are never a background. Photos need a licence and show real situations; today there are none.
+
+## 5. Words
+
+- Kind, active, concrete: say what happened, what it means and the next step. No jargon, no blame, no vague promises.
+- Labels start with a verb, in sentence case. Errors follow ADR-023.
+- Marketing or public pages carry the client's copyright line in its current wording, at 12 px or more. The app is an internal tool and
+  shows none. **Ask** before anything is shown to the public.
+
+## 6. Accessibility: WCAG 2.1, level AA
+
+| Rule | How | Status |
+|---|---|---|
+| Text 4.5:1, large text and field borders 3:1 | tokens, `tests/test_brand_rules.py` | done |
+| Colour is never the only sign | every status has a word; charts have a legend and a table or tooltip | X-30 checks each chart |
+| Visible focus | `:focus-visible` in `index.css`; never remove an outline without a replacement | done |
+| Links are underlined | `btn.link` | done; other links X-30 |
+| Native elements first: `button`, `a`, `nav`, `main`, `header`, `label`; a role only when no element fits | review | X-30 |
+| Everything works with the keyboard; a table row that opens something has a real link or button in its first cell | review | X-30 |
+| Disabled controls are out of the tab order | the `disabled` attribute | X-30 |
+| Every control has a name, and the name contains its visible text | `label`, `aria-label` | X-30 |
+| A skip link is the first thing on the page | app frame | X-30 |
+| Pictures with a meaning have a text alternative, others are hidden (`aria-hidden`) | review | X-30 |
+| A field with a maximum length says so when it is reached | shared field | X-30 |
+| Dialogs keep and return the focus; messages are announced | `Modal`, `ErrorNotice` | X-30 |
+| Usable at 200 % zoom and 320 px width, and with reduced motion | `index.css`, layout | motion done; rest X-30 |
+| The page title names the page | `document.title` | X-30 |
+
+An automated check finds only part of the problems. Before a release someone also goes through the main flows with the keyboard alone and
+with a screen reader.
+
+## 7. Before a UI pull request
+
+1. Colours, sizes and buttons only from the tokens and `ui.tsx`.
+2. `pytest tests/test_brand_rules.py`, `npm run lint`, `npm run build`.
+3. The changed page once with the keyboard alone, in the light and the dark theme, at 1440 px and at 200 % zoom.

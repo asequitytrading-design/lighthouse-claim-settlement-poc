@@ -97,7 +97,7 @@ function ExperimentsTable({ onChanged }: { onChanged: () => void }) {
             {data?.experiments.map((e) => (
               <tr key={e.experiment_id} className="border-t border-line">
                 <td className="px-3 py-2"><div className="font-medium">{e.label ?? e.name}</div>
-                  <div className="text-[11px] text-muted"><ExperimentLink url={e.url}>{e.label ? e.name : `ID ${e.experiment_id}`}</ExperimentLink></div></td>
+                  <div className="text-xs text-muted"><ExperimentLink url={e.url}>{e.label ? e.name : `ID ${e.experiment_id}`}</ExperimentLink></div></td>
                 <td className="px-3 py-2"><Badge tone={e.kind === "spec" || e.managed ? "accent" : "muted"}>{e.managed ? "use case" : KIND[e.kind]}</Badge></td>
                 <td className="px-3 py-2 whitespace-nowrap">{e.managed ? orgName(e.org_id) : <span className="text-xs text-muted">{e.kind === "external" ? "not assigned" : "–"}</span>}</td>
                 <td className="px-3 py-2 whitespace-nowrap text-xs text-muted">{e.updated_ms ? fmt.when(new Date(e.updated_ms).toISOString()) : "–"}</td>
@@ -178,7 +178,7 @@ function UseCasesTable({ onRoute, onOpenPrompt, list, loadError }: ViewProps & {
             {items == null && !loadError && <tr><td colSpan={5} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</td></tr>}
             {page.visible.map((u) => "experiment_id" in u ? (
               <tr key={u.experiment_id} onClick={() => open(u.use_case_id!)} className="border-t border-line hover:bg-sunken cursor-pointer">
-                <td className="px-3 py-2"><div className="font-medium">{u.label ?? u.use_case_id}</div><div className="text-[11px] text-muted font-mono">{u.use_case_id}</div></td>
+                <td className="px-3 py-2"><div className="font-medium">{u.label ?? u.use_case_id}</div><div className="text-xs text-muted font-mono">{u.use_case_id}</div></td>
                 <td colSpan={3} className="px-3 py-2 text-xs text-muted">Created here</td>
                 <td className="px-3 py-2 text-xs text-right whitespace-nowrap"><ExperimentLink url={u.url}>MLflow</ExperimentLink></td>
               </tr>
@@ -186,7 +186,7 @@ function UseCasesTable({ onRoute, onOpenPrompt, list, loadError }: ViewProps & {
               <tr key={p.name} className="border-t border-line"><td className="px-3 py-2 font-medium">{p.name}</td><td colSpan={4} className="px-3 py-2 text-bad text-xs">{p.error}</td></tr>
             ) : (
               <tr key={p.name} onClick={() => open(p.name)} className={`cursor-pointer hover:bg-sunken ${i ? "" : "border-t border-line"}`}>
-                <td className="px-3 py-2">{i === 0 && <><div className="font-medium">{u.name}</div>{u.prompts.length > 1 && <div className="text-[11px] text-muted">{u.prompts.length} prompts</div>}</>}</td>
+                <td className="px-3 py-2">{i === 0 && <><div className="font-medium">{u.name}</div>{u.prompts.length > 1 && <div className="text-xs text-muted">{u.prompts.length} prompts</div>}</>}</td>
                 <td className="px-3 py-2">{u.prompts.length > 1 && <div>{p.prompt_name.split(".").pop()}</div>}{p.prompt.registered
                   ? <span className="inline-flex items-center gap-1.5">v{p.latest_version ?? "?"}{p.prompt.published_version ? <Badge tone="accent">{p.prompt.published_version === p.latest_version ? "published" : `v${p.prompt.published_version} published`}</Badge> : <Badge>not published</Badge>}</span>
                   : <span className="text-xs text-muted">no prompt yet</span>}</td>
@@ -559,7 +559,7 @@ function DatasetVersions({ name }: { name: string }) {
               <tr key={v.ref ?? `${v.version}-${v.delta_version}`} className="border-t border-line">
                 <td className="px-3 py-2">{v.ref ? <input type="checkbox" checked={picked.includes(v.ref)} onChange={() => toggle(v.ref as string)} /> : <span title="No snapshot and no time travel on this platform" className="text-muted">–</span>}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{v.version ? <span className="font-medium">v{v.version}</span> : <Badge tone="warn">outside the app</Badge>}
-                  <div className="text-[11px] text-muted">{v.snapshot ? "own snapshot" : v.delta_version != null ? `Delta ${v.delta_version}` : "no snapshot"}</div></td>
+                  <div className="text-xs text-muted">{v.snapshot ? "own snapshot" : v.delta_version != null ? `Delta ${v.delta_version}` : "no snapshot"}</div></td>
                 <td className="px-3 py-2">{v.note}</td>
                 <td className="px-3 py-2 text-muted text-xs">{v.by ?? "–"}</td>
                 <td className="px-3 py-2 text-muted text-xs whitespace-nowrap">{fmt.when(v.at)}</td>
@@ -638,8 +638,8 @@ function DatasetList({ datasets, shapes, error, onOpen, onNew }: {
             {page.visible.map((d) => (
               <tr key={d.name} onClick={() => onOpen(d.name)} className="border-t border-line cursor-pointer hover:bg-sunken">
                 <td className="px-3 py-2"><div className="flex items-center gap-2 font-medium"><Database size={13} className="text-muted" />{label(d)}</div>
-                  {d.source !== "golden_set" && d.name !== d.short_name && <div className="text-[11px] text-muted truncate max-w-xs">{d.name}</div>}</td>
-                <td className="px-3 py-2 whitespace-nowrap">{groupOf(d.use_case)}{groupOf(d.use_case) !== d.use_case && <div className="text-[11px] text-muted">for {d.use_case}</div>}</td>
+                  {d.source !== "golden_set" && d.name !== d.short_name && <div className="text-xs text-muted truncate max-w-xs">{d.name}</div>}</td>
+                <td className="px-3 py-2 whitespace-nowrap">{groupOf(d.use_case)}{groupOf(d.use_case) !== d.use_case && <div className="text-xs text-muted">for {d.use_case}</div>}</td>
                 <td className="px-3 py-2"><Badge tone={d.golden && d.adopted ? "accent" : d.source === "golden_set" || d.golden ? "warn" : "ok"}>{d.source === "golden_set" || (d.golden && !d.adopted) ? "Seed file" : kind(d)}</Badge></td>
                 <td className="px-3 py-2">{d.records ?? "–"}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{d.source === "golden_set" ? "–" : d.version ?? "–"}</td>

@@ -4,7 +4,7 @@ export default {
   darkMode: "class",
   theme: {
     extend: {
-      fontFamily: { sans: ["Inter", "ui-sans-serif", "system-ui", "sans-serif"] },
+      fontFamily: { sans: ["Open Sans Variable", "Open Sans", "Arial", "sans-serif"] },
       colors: {
         bg: "rgb(var(--bg) / <alpha-value>)",
         panel: "rgb(var(--panel) / <alpha-value>)",
@@ -16,6 +16,10 @@ export default {
         ok: "rgb(var(--ok) / <alpha-value>)",
         warn: "rgb(var(--warn) / <alpha-value>)",
         bad: "rgb(var(--bad) / <alpha-value>)",
+        control: "rgb(var(--control) / <alpha-value>)",
+        "on-accent": "rgb(var(--on-accent) / <alpha-value>)",
+        rule: "rgb(var(--rule) / <alpha-value>)",
+        selected: "rgb(var(--selected) / <alpha-value>)",
       },
     },
   },

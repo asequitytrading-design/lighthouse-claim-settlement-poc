@@ -178,7 +178,7 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
           <Card className="overflow-hidden self-start">
             <div className="px-3 py-2 border-b border-line flex flex-wrap gap-1">
               {STATUS_FILTERS.map((s) => (
-                <button key={s} onClick={() => setStatus(s)} className={`text-[11px] px-2 py-0.5 rounded-full border ${status === s ? "border-accent text-accent bg-accent/10" : "border-line text-muted hover:text-ink"}`}>{s}</button>
+                <button key={s} onClick={() => setStatus(s)} className={`text-xs px-2 py-0.5 rounded-full border ${status === s ? "border-accent text-accent bg-accent/10" : "border-line text-muted hover:text-ink"}`}>{s}</button>
               ))}
             </div>
             {versionPage.visible.map((v) => (
@@ -189,12 +189,12 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
                   <Badge tone={statusTone(v.status)}>{v.status}</Badge>
                 </div>
                 <div className="text-xs text-muted mt-0.5 truncate">{v.commit_message ?? "–"}</div>
-                <div className="text-[11px] text-muted mt-0.5 flex flex-wrap gap-1.5">{fmt.when(v.created_ms)}{v.tags.lighthouse_registered_by && <span>· by {v.tags.lighthouse_registered_by}</span>}{v.latest && <span>· latest</span>}{v.aliases.map((a) => <span key={a} className="text-accent">@{a}</span>)}</div>
+                <div className="text-xs text-muted mt-0.5 flex flex-wrap gap-1.5">{fmt.when(v.created_ms)}{v.tags.lighthouse_registered_by && <span>· by {v.tags.lighthouse_registered_by}</span>}{v.latest && <span>· latest</span>}{v.aliases.map((a) => <span key={a} className="text-accent">@{a}</span>)}</div>
               </button>
             ))}
             {listed.length === 0 && <Empty>No {status} versions.</Empty>}
             {!!data.deleted_versions?.length && status === "all" && (
-              <div className="px-3 py-2 border-t border-line text-[11px] text-muted" title="Removed from the registry; their evaluation runs, decisions and usage are kept as history">
+              <div className="px-3 py-2 border-t border-line text-xs text-muted" title="Removed from the registry; their evaluation runs, decisions and usage are kept as history">
                 Deleted: {data.deleted_versions.map((d) => `v${d.version}`).join(", ")}
               </div>)}
             {listed.length > 0 && <div className="[&_[data-testid=pagination]]:justify-center [&_label]:hidden">{versionPage.control}</div>}

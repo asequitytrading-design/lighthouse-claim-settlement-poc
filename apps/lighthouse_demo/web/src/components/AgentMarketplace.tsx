@@ -209,7 +209,7 @@ function AgentRow({ agent: a, prompt, onOpen, onEdit, onDelete, deleteNote }: { 
         <button onClick={onOpen} className="flex items-start gap-2 text-left min-w-[12rem]">
           <span className="h-7 w-7 rounded-md bg-accent/15 text-accent grid place-items-center shrink-0 mt-0.5"><Icon size={14} /></span>
           <span className="min-w-0"><span className="font-medium hover:underline block">{a.name}</span>
-            <span className="text-[11px] text-muted">{[a.agent_type, a.owner_team].filter(Boolean).join(" · ")}</span></span>
+            <span className="text-xs text-muted">{[a.agent_type, a.owner_team].filter(Boolean).join(" · ")}</span></span>
         </button>
       </td>
       <td className={td}><span className="flex flex-wrap gap-1"><Badge tone={statusTone(a.status)}>{a.status}</Badge>{a.is_default && <Badge tone="accent">default</Badge>}</span></td>
@@ -241,7 +241,7 @@ function AgentTile({ agent: a, prompt, onOpen, onEdit, onDelete, deleteNote }: {
         <div className="h-10 w-10 rounded-lg bg-accent/15 text-accent grid place-items-center shrink-0"><Icon size={19} /></div>
         <div className="min-w-0 flex-1">
           <div className="font-semibold truncate" title={a.name}>{a.name}</div>
-          <code className="text-[11px] text-muted break-all">{a.id}</code>
+          <code className="text-xs text-muted break-all">{a.id}</code>
         </div>
         <div className="flex flex-col items-end gap-1">
           <Badge tone={statusTone(a.status)}>{a.status}</Badge>
@@ -256,7 +256,7 @@ function AgentTile({ agent: a, prompt, onOpen, onEdit, onDelete, deleteNote }: {
         <Badge><Wrench size={11} />{a.tools.length} {a.tools.length === 1 ? "tool" : "tools"}</Badge>
       </div>
       <div className="mt-3 rounded-lg bg-sunken/60 px-3 py-2 text-sm">
-        <div className="text-[11px] text-muted flex items-center gap-1"><FileText size={11} /> Prompt</div>
+        <div className="text-xs text-muted flex items-center gap-1"><FileText size={11} /> Prompt</div>
         {a.prompt ? (
           <div className="flex items-center gap-2 min-w-0">
             <span className="font-medium truncate" title={a.prompt.name}>{a.prompt.short_name}</span>
@@ -264,7 +264,7 @@ function AgentTile({ agent: a, prompt, onOpen, onEdit, onDelete, deleteNote }: {
             <span className="ml-auto shrink-0"><PromptBadge state={prompt} /></span>
           </div>
         ) : <div className="text-warn">No current version, so no prompt</div>}
-        {a.prompt && a.prompt.shared_with.length > 0 && <div className="text-[11px] text-bad mt-1">Also used by {a.prompt.shared_with.join(", ")}</div>}
+        {a.prompt && a.prompt.shared_with.length > 0 && <div className="text-xs text-bad mt-1">Also used by {a.prompt.shared_with.join(", ")}</div>}
       </div>
       <div className="grid grid-cols-2 gap-2 mt-2 text-xs">
         <div className="min-w-0 truncate"><span className="text-muted">Use case </span>{a.use_case_id ?? "–"}</div>
@@ -362,12 +362,12 @@ function AgentDetail({ agent: a, prompt, go, links, onClose, onEdit, onDelete, d
             <thead className="text-xs text-muted bg-sunken/60"><tr><th className={th}>Tool</th><th className={th}>What it does</th><th className={th}>Kind</th><th className={th}>Needs</th><th className={th}>State</th></tr></thead>
             <tbody>{a.tools.map((t) => (
               <tr key={t.name} className="border-t border-line">
-                <td className={`${td} whitespace-nowrap`}><div className="font-medium">{t.label}</div><code className="text-[11px] text-muted">{t.name}</code></td>
+                <td className={`${td} whitespace-nowrap`}><div className="font-medium">{t.label}</div><code className="text-xs text-muted">{t.name}</code></td>
                 <td className={td}>{t.purpose}</td>
                 <td className={`${td} text-muted whitespace-nowrap`}>{t.backend_kind}</td>
                 <td className={`${td} text-muted whitespace-nowrap`}>{t.requires}</td>
                 <td className={td}><Badge tone={t.enabled ? "ok" : "muted"}>{t.enabled ? "on" : "off"}</Badge>
-                  {t.note && <div className="text-[11px] text-muted mt-0.5 max-w-[14rem]">{t.note}</div>}</td>
+                  {t.note && <div className="text-xs text-muted mt-0.5 max-w-[14rem]">{t.note}</div>}</td>
               </tr>
             ))}</tbody>
           </table></div>

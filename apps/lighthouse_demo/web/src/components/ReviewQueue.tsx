@@ -59,7 +59,7 @@ export default function ReviewQueue({ onOpen }: { onOpen: Open }) {
 
 // The short name, plus the full registry name when it says more (two locations can hold the same short name).
 function PromptName({ e }: { e: QueueEntry }) {
-  return <div><div className="font-medium">{e.short_name}</div>{e.name !== e.short_name && <div className="text-[11px] text-muted">{e.name}</div>}</div>;
+  return <div><div className="font-medium">{e.short_name}</div>{e.name !== e.short_name && <div className="text-xs text-muted">{e.name}</div>}</div>;
 }
 
 function Evidence({ e }: { e: QueueEntry }) {
@@ -71,9 +71,9 @@ function Evidence({ e }: { e: QueueEntry }) {
       <div className="flex items-center gap-1.5">
         <Verdict value={r.verdict} />
         <span className="text-xs">{fmt.pct(r.combined_score)}</span>
-        {(e.runs ?? 0) > 1 && <span className="text-[11px] text-muted">latest of {e.runs} runs</span>}
+        {(e.runs ?? 0) > 1 && <span className="text-xs text-muted">latest of {e.runs} runs</span>}
       </div>
-      <div className="text-[11px] text-muted whitespace-nowrap">{r.model_key ?? "–"} · {fmt.when(r.finished_at)}</div>
+      <div className="text-xs text-muted whitespace-nowrap">{r.model_key ?? "–"} · {fmt.when(r.finished_at)}</div>
     </div>
   );
 }
