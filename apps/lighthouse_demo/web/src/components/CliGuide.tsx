@@ -91,7 +91,7 @@ export default function CliGuide() {
                   <div key={c.cmd}>
                     <div className="flex items-baseline justify-between gap-3 mb-1">
                       <div className="text-sm">{c.what}</div>
-                      {c.ui && <div className="text-[11px] text-accent whitespace-nowrap">In the app: {c.ui}</div>}
+                      {c.ui && <div className="text-xs text-accent whitespace-nowrap">In the app: {c.ui}</div>}
                     </div>
                     <CodeBlock code={c.cmd} />
                   </div>

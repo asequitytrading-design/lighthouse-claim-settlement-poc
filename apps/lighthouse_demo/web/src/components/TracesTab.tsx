@@ -51,7 +51,7 @@ export default function TracesTab() {
             <tbody>{visible.map((t) => (
               <tr key={t.trace_id} className="border-t border-line">
                 <td className={`${td} text-muted`}>{fmt.when(t.time_ms)}</td>
-                <td className={td}><div className="font-medium">{t.name ?? "unnamed"}</div><code className="text-[11px] text-muted">{t.trace_id.slice(0, 18)}</code></td>
+                <td className={td}><div className="font-medium">{t.name ?? "unnamed"}</div><code className="text-xs text-muted">{t.trace_id.slice(0, 18)}</code></td>
                 <td className={td}>{t.case_id ?? "–"}</td>
                 <td className={`${td} text-muted`}>{[t.prompt_version, t.model].filter(Boolean).join(" · ") || "–"}</td>
                 <td className={td}><Badge tone={stateTone(t.state)}>{t.state || "unknown"}</Badge></td>

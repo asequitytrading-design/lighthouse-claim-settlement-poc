@@ -274,7 +274,7 @@ function Field({ label, hint, error, wide, children }: { label: ReactNode; hint?
     <label className={`block min-w-0 ${wide ? "sm:col-span-2" : ""}`}>
       <span className="block text-xs text-muted mb-1">{label}</span>
       {children}
-      {error ? <span className="block text-xs text-bad mt-1">{error}</span> : hint ? <span className="block text-[11px] text-muted mt-1">{hint}</span> : null}
+      {error ? <span className="block text-xs text-bad mt-1">{error}</span> : hint ? <span className="block text-xs text-muted mt-1">{hint}</span> : null}
     </label>
   );
 }

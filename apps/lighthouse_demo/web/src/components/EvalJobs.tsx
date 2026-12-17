@@ -264,7 +264,7 @@ export function JobCard({ job, compact = false }: { job: EvalJob; compact?: bool
         {!job.done && <button onClick={() => cancel(job.job_id)} className="text-muted hover:text-bad inline-flex items-center gap-1"><Square size={11} /> Cancel</button>}
         {!compact && <button onClick={() => setShowLog(!showLog)} className="text-muted hover:text-ink inline-flex items-center gap-1 ml-auto">{showLog ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Log</button>}
       </div>
-      {showLog && <pre className="mt-2 bg-sunken rounded-lg p-2 text-[11px] max-h-48 overflow-auto scrollbar-thin whitespace-pre-wrap">{log.length ? log.join("\n") : "No output yet."}</pre>}
+      {showLog && <pre className="mt-2 bg-sunken rounded-lg p-2 text-xs max-h-48 overflow-auto scrollbar-thin whitespace-pre-wrap">{log.length ? log.join("\n") : "No output yet."}</pre>}
     </div>
   );
 }

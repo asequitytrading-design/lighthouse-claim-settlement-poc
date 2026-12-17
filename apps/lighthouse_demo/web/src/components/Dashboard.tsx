@@ -10,8 +10,8 @@ import { ErrorNotice, Chip, Empty, MultiSelect, Pagination, Tabs, usePageState, 
 // The Lakeview observability dashboard (platform/dashboard.py) in the app: same call-grain
 // dataset, same filters, click a bar or legend entry to filter every chart on the page.
 const PRESETS = [{ days: 1, label: "24 h" }, { days: 7, label: "7 d" }, { days: 30, label: "30 d" }, { days: 90, label: "90 d" }];
-const COLORS = ["#6366f1", "#14b8a6", "#f59e0b", "#ec4899", "#0ea5e9", "#84cc16", "#a855f7", "#ef4444"];
-const STATUS_COLORS: Record<string, string> = { ok: "#16a34a", error: "#dc2626" };
+const COLORS = Array.from({ length: 8 }, (_, i) => `rgb(var(--chart-${i + 1}))`);
+const STATUS_COLORS: Record<string, string> = { ok: "rgb(var(--ok))", error: "rgb(var(--bad))" };
 const DIMS: { key: string; label: string }[] = [
   { key: "model_key", label: "Model" }, { key: "use_case_id", label: "Use case" }, { key: "activity", label: "Activity" },
   { key: "purpose", label: "Purpose" }, { key: "status", label: "Status" }];
@@ -107,7 +107,7 @@ export default function Dashboard({ route = [], onRoute, lakebase = true }: { ro
             <button onClick={() => setFilters(EMPTY)} className="text-xs text-accent hover:underline ml-1">Clear all</button>
           </div>
         )}
-        {data && <div className="text-[11px] text-muted mt-2">{fmt.int(data.rows_filtered)} of {fmt.int(data.rows_in_window)} calls{data.truncated ? " (only the latest 50,000 are counted)" : ""}</div>}
+        {data && <div className="text-xs text-muted mt-2">{fmt.int(data.rows_filtered)} of {fmt.int(data.rows_in_window)} calls{data.truncated ? " (only the latest 50,000 are counted)" : ""}</div>}
       </Card>
       {shown && page === "overview" && <Overview data={shown} add={add} />}
       {shown && page === "drilldown" && <Drilldown data={shown} add={add} window={window} filters={filters} />}
@@ -157,7 +157,7 @@ function Bars({ rows, x, measure, onX, format, series, onSeries, colors, width, 
           {series.map((s, i) => <Bar key={s} dataKey={s} stackId="a" fill={colors?.[s] ?? COLORS[i % COLORS.length]} isAnimationActive={false}
                                      cursor="pointer" onClick={(d: any) => onX(d?.payload?.[x] ?? d?.[x])} />)}
         </>
-      ) : <Bar dataKey={measure!} fill="#6366f1" radius={[6, 6, 0, 0]} isAnimationActive={false} cursor="pointer" onClick={(d: any) => onX(d?.payload?.[x] ?? d?.[x])} />}
+      ) : <Bar dataKey={measure!} fill="rgb(var(--chart-1))" radius={[6, 6, 0, 0]} isAnimationActive={false} cursor="pointer" onClick={(d: any) => onX(d?.payload?.[x] ?? d?.[x])} />}
     </BarChart>
   );
 }

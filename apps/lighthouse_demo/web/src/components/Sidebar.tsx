@@ -114,16 +114,16 @@ function AdminMenu({ items, view, onOpen, collapsed }: { items: Item[]; view: Vi
     <div ref={ref} className="relative">
       <button onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} title="Admin"
               className={collapsed
-                ? `h-9 w-9 grid place-items-center rounded-lg transition ${here || open ? "bg-sunken text-ink" : "text-muted hover:bg-sunken hover:text-ink"}`
-                : `w-full flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm transition ${here || open ? "bg-sunken font-medium text-ink" : "text-muted hover:bg-sunken hover:text-ink"}`}>
+                ? `h-9 w-9 grid place-items-center rounded-lg transition ${here || open ? "bg-selected text-accent" : "text-muted hover:bg-sunken hover:text-ink"}`
+                : `w-full flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm transition ${here || open ? "bg-selected font-semibold text-accent" : "text-muted hover:bg-sunken hover:text-ink"}`}>
         <Settings size={collapsed ? 17 : 16} className="shrink-0" />{!collapsed && <>Admin<ChevronRight size={14} className="ml-auto" /></>}
       </button>
       {open && (
         <div role="menu" className="absolute left-full bottom-0 ml-2 w-56 rounded-xl border border-line bg-panel shadow-lg p-1.5 z-50">
-          <div className="px-2.5 pt-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">Admin</div>
+          <div className="px-2.5 pt-1 pb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">Admin</div>
           {items.map(({ id, label, icon: Icon }) => (
             <button key={id} role="menuitem" onClick={() => { setOpen(false); onOpen(id); }}
-                    className={`w-full flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-left ${view === id ? "bg-sunken font-medium text-ink" : "text-muted hover:bg-sunken hover:text-ink"}`}>
+                    className={`w-full flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-left ${view === id ? "bg-selected font-semibold text-accent" : "text-muted hover:bg-sunken hover:text-ink"}`}>
               <Icon size={16} className="shrink-0" /> {label}
             </button>
           ))}
@@ -153,10 +153,10 @@ export default function Sidebar(p: Props) {
   if (p.collapsed) {
     const railButton = ({ id, label, icon: Icon, soon }: Item) => (
       <button key={id} onClick={() => open(id)} title={running(id) ? `${label} (${p.runningEvals} running)` : soon ? `${label} (coming soon)` : label}
-              className={`relative h-9 w-9 grid place-items-center rounded-lg transition ${active(id) ? "bg-sunken text-ink" : "text-muted hover:bg-sunken hover:text-ink"}`}>
+              className={`relative h-9 w-9 grid place-items-center rounded-lg transition ${active(id) ? "bg-selected text-accent" : "text-muted hover:bg-sunken hover:text-ink"}`}>
         <Icon size={17} />
         {running(id) && <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-accent animate-pulse" />}
-        {count(id) > 0 && <span className="absolute top-0.5 right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-warn text-[9px] leading-[14px] text-white text-center">{count(id)}</span>}
+        {count(id) > 0 && <span className="absolute top-0.5 right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-warn text-xs leading-[14px] text-on-accent text-center">{count(id)}</span>}
         {soon && <span className="absolute bottom-1 right-1 h-1.5 w-1.5 rounded-full bg-warn" />}
       </button>
     );
@@ -181,11 +181,11 @@ export default function Sidebar(p: Props) {
   const navButton = ({ id, label, icon: Icon, soon }: Item) => (
     <button key={id} onClick={() => open(id)} aria-current={active(id) ? "page" : undefined}
             className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm transition ${
-              active(id) ? "bg-sunken font-medium text-ink" : "text-muted hover:bg-sunken hover:text-ink"}`}>
+              active(id) ? "bg-selected font-semibold text-accent" : "text-muted hover:bg-sunken hover:text-ink"}`}>
       <Icon size={16} className="shrink-0" /> <span className="truncate">{label}</span>
-      {running(id) && <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-accent whitespace-nowrap"><Loader2 size={11} className="animate-spin" />{p.runningEvals} running</span>}
-      {count(id) > 0 && <span className="ml-auto text-[11px] leading-none px-1.5 py-1 rounded-full bg-warn/15 text-warn whitespace-nowrap" title="Waiting for your decision">{count(id)}</span>}
-      {soon && <span className="ml-auto text-[10px] leading-none px-1.5 py-1 rounded bg-warn/15 text-warn">soon</span>}
+      {running(id) && <span className="ml-auto inline-flex items-center gap-1 text-xs text-accent whitespace-nowrap"><Loader2 size={11} className="animate-spin" />{p.runningEvals} running</span>}
+      {count(id) > 0 && <span className="ml-auto text-xs leading-none px-1.5 py-1 rounded-full bg-warn/15 text-warn whitespace-nowrap" title="Waiting for your decision">{count(id)}</span>}
+      {soon && <span className="ml-auto text-xs leading-none px-1.5 py-1 rounded bg-warn/15 text-warn">soon</span>}
     </button>
   );
 
@@ -195,7 +195,7 @@ export default function Sidebar(p: Props) {
         <nav className="px-3">
           {groups.map((g) => (
             <div key={g.label} className="mt-2">
-              <div className="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">{g.label}</div>
+              <div className="px-3 pt-2 pb-1 text-xs font-bold uppercase tracking-wide text-accent">{g.label}</div>
               <div className="space-y-0.5">
                 {g.items.map(navButton)}
               </div>

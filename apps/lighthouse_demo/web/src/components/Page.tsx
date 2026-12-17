@@ -10,7 +10,8 @@ export default function Page({ title, subtitle, info, actions, children }: {
       <div className="max-w-[1680px] mx-auto px-6 lg:px-8 py-8">
         <div className="flex items-end justify-between gap-4 mb-6">
           <div>
-            <div className="flex items-center gap-1.5"><h1 className="text-xl font-semibold">{title}</h1>{info && <InfoButton label={`About ${title}`}>{info}</InfoButton>}</div>
+            <div aria-hidden className="h-0.5 w-12 rounded bg-rule mb-3" />
+            <div className="flex items-center gap-1.5"><h1 className="text-2xl font-light text-accent">{title}</h1>{info && <InfoButton label={`About ${title}`}>{info}</InfoButton>}</div>
             {subtitle && <p className="text-sm text-muted mt-1">{subtitle}</p>}
           </div>
           {actions}

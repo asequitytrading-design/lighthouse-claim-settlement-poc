@@ -25,7 +25,7 @@ const TONES: Record<string, string> = {
 };
 
 export function Badge({ tone = "muted", children, title }: { tone?: keyof typeof TONES | string; children: ReactNode; title?: string }) {
-  return <span title={title} className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-md whitespace-nowrap ${TONES[tone] ?? TONES.muted}`}>{children}</span>;
+  return <span title={title} className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded-md whitespace-nowrap ${TONES[tone] ?? TONES.muted}`}>{children}</span>;
 }
 
 // Background a person reads once, not on every visit: opens on click, closes on Escape or a click elsewhere.
@@ -105,7 +105,7 @@ export function MultiSelect({ label, options, value, onChange, single = false }:
           {options.length === 0 && <div className="px-2 py-1.5 text-sm text-muted">No values in this window</div>}
           {options.map((o) => (
             <button key={o} onClick={() => toggle(o)} className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-sunken text-left">
-              <span className={`h-4 w-4 grid place-items-center rounded border ${value.includes(o) ? "bg-accent border-accent text-white" : "border-line"}`}>
+              <span className={`h-4 w-4 grid place-items-center rounded border ${value.includes(o) ? "bg-accent border-accent text-on-accent" : "border-line"}`}>
                 {value.includes(o) && <Check size={12} />}
               </span>
               <span className="truncate">{o}</span>
@@ -201,11 +201,11 @@ export function CodeBlock({ code, label }: { code: string; label?: string }) {
 // labels never wrap and buttons never shrink in a flex row.
 const BTN = "inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed";
 export const btn = {
-  primary: `${BTN} border-transparent bg-accent text-white hover:opacity-90`,
+  primary: `${BTN} border-transparent bg-accent text-on-accent hover:opacity-90`,
   secondary: `${BTN} border-line hover:bg-sunken`,
-  approve: `${BTN} border-transparent bg-ok text-white hover:opacity-90`,
-  reject: `${BTN} border-transparent bg-bad text-white hover:opacity-90`,
-  link: "text-accent hover:underline",
+  approve: `${BTN} border-transparent bg-ok text-on-accent hover:opacity-90`,
+  reject: `${BTN} border-transparent bg-bad text-on-accent hover:opacity-90`,
+  link: "text-accent underline underline-offset-2 hover:no-underline",
   back: "inline-flex items-center gap-1.5 whitespace-nowrap text-sm text-muted hover:text-ink",
 };
 

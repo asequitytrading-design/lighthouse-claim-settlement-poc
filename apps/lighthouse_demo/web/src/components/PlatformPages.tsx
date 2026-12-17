@@ -86,8 +86,8 @@ export function AgentsPage({ go }: { go: Go }) {
               </Fact>
               <Fact label="Model">
                 <button onClick={() => go("models")} className={btn.link}>{a.default_model}</button>
-                <div className="text-[11px] text-muted">{a.model_source}</div>
-                {!a.default_model_routed && <div className="text-[11px] text-warn whitespace-normal">Not routed in this environment.</div>}
+                <div className="text-xs text-muted">{a.model_source}</div>
+                {!a.default_model_routed && <div className="text-xs text-warn whitespace-normal">Not routed in this environment.</div>}
               </Fact>
               <Fact label="Judge · evaluation spec">{a.judge_model ?? "–"}{a.eval_spec ? ` · ${a.eval_spec}` : ""}</Fact>
               <Fact label="Tools served by">{a.tool_provider === "mcp_servers" ? "MCP servers in the profile" : a.tool_provider === "databricks_managed_mcp" ? "Databricks managed MCP" : a.tool_provider}</Fact>
@@ -98,12 +98,12 @@ export function AgentsPage({ go }: { go: Go }) {
                   <thead className="text-xs text-muted"><tr><th className={th}>Tool</th><th className={th}>What it does</th><th className={th}>Served by</th><th className={th}>State</th></tr></thead>
                   <tbody>{a.tools.map((t) => (
                     <tr key={t.name} className="border-t border-line">
-                      <td className={`${td} whitespace-nowrap`}><div className="font-medium">{t.label}</div><code className="text-[11px] text-muted">{t.name}</code></td>
+                      <td className={`${td} whitespace-nowrap`}><div className="font-medium">{t.label}</div><code className="text-xs text-muted">{t.name}</code></td>
                       <td className={td}>{t.purpose}</td>
                       <td className={`${td} text-muted`}>{t.backend}</td>
                       <td className={td}>
                         <Badge tone={t.enabled ? "ok" : "muted"}>{t.enabled ? "on" : "off"}</Badge>
-                        {t.note && <div className="text-[11px] text-muted mt-0.5 max-w-[14rem]">{t.note}</div>}
+                        {t.note && <div className="text-xs text-muted mt-0.5 max-w-[14rem]">{t.note}</div>}
                       </td>
                     </tr>
                   ))}</tbody>
@@ -111,7 +111,7 @@ export function AgentsPage({ go }: { go: Go }) {
                 <div className="rounded-lg border border-line p-3">
                   <div className="text-sm font-medium mb-2 flex items-center gap-1.5"><ShieldCheck size={14} /> Guardrails</div>
                   <ul className="space-y-1.5 text-sm">{a.guardrails.map((g) => <li key={g} className="flex gap-2"><Check size={14} className="text-ok shrink-0 mt-0.5" />{g}</li>)}</ul>
-                  <div className="text-[11px] text-muted mt-3">Live settings: grounding check {a.settings.grounding_check}, answer cache {a.settings.semantic_cache}, portfolio questions {a.settings.portfolio_questions}.</div>
+                  <div className="text-xs text-muted mt-3">Live settings: grounding check {a.settings.grounding_check}, answer cache {a.settings.semantic_cache}, portfolio questions {a.settings.portfolio_questions}.</div>
                 </div>
               </div>
             )}
@@ -126,7 +126,7 @@ export function AgentsPage({ go }: { go: Go }) {
 }
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="rounded-lg bg-sunken/60 px-3 py-2 min-w-0"><div className="text-[11px] text-muted">{label}</div><div className="truncate">{children}</div></div>;
+  return <div className="rounded-lg bg-sunken/60 px-3 py-2 min-w-0"><div className="text-xs text-muted">{label}</div><div className="truncate">{children}</div></div>;
 }
 
 // ------------------------------------------------------------------------------------- Models
@@ -181,12 +181,12 @@ function ModelCatalog() {
                     <td className={`${td} whitespace-nowrap`}>
                       <div className="font-medium flex items-center gap-1.5">{m.key}
                         {m.default_app && <Badge tone="accent">app default</Badge>}{m.default_judge && <Badge tone="accent">judge default</Badge>}</div>
-                      <div className="text-[11px] text-muted">{[m.family, m.provider].filter(Boolean).join(" · ") || m.task}</div>
+                      <div className="text-xs text-muted">{[m.family, m.provider].filter(Boolean).join(" · ") || m.task}</div>
                     </td>
                     <td className={td}>{m.roles.length ? m.roles.join(", ") : m.task}</td>
                     <td className={td}><Badge tone={STATUS_TONE[m.status] ?? "warn"}>{m.status}</Badge></td>
                     <td className={`${td} whitespace-nowrap`}>{m.route ?? <span className="text-muted">not routed here</span>}
-                      {m.upstream_model && <div className="text-[11px] text-muted">pinned: {m.upstream_model}</div>}</td>
+                      {m.upstream_model && <div className="text-xs text-muted">pinned: {m.upstream_model}</div>}</td>
                     <td className={`${td} whitespace-nowrap`}>{m.input_usd_per_1m == null ? <span className="text-muted">no rate</span>
                       : <span title={`${m.price_source ?? ""} from ${m.price_from ?? "–"}`}>${m.input_usd_per_1m} · ${m.output_usd_per_1m}</span>}</td>
                     <td className={`${td} whitespace-nowrap`}>{u ? <>{fmt.int(u.calls)}{u.errors > 0 && <span className="text-bad"> · {u.errors} err</span>}</> : <span className="text-muted">{usage.loaded ? "0" : "–"}</span>}</td>

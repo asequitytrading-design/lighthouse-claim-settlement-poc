@@ -1039,3 +1039,19 @@ organization, else the name recorded on its first version.
 - The prompt's ownership row stays with the history (so a deleted prompt's runs stay with its organization). A prompt created
   again under the same name belongs to its new creator (`AccessStore.reown_resource`).
 - Version numbers are not reused; a seed export reproduces a deleted version as a gap.
+
+## ADR-035: The web UI follows the client's brand guidelines and WCAG 2.1 AA (2026-12-17)
+
+**Context.** The platform is shown to a client with its own brand guidelines, which also ask for WCAG 2.1 AA. The UI had its own
+palette, a font loaded from a font host, and 113 places below the required contrast.
+
+**Decision.** The rules live in `docs/brand-guidelines.md`, in our own words; the client's document, logos and pictures stay out of
+this public repository. Colours, type and focus are tokens in `web/src/index.css`; components hold no colour values. The font is part
+of the app's build. `tests/test_brand_rules.py` computes the contrast of every token pair in both themes and refuses colours, small
+text and gradients of a component's own.
+
+**Consequences.**
+- Another client's brand is a change of the tokens, not of the components.
+- Where the guidelines are silent the rule is ours: the dark theme, dense tables, and dark red for errors (the client's red is an
+  illustration colour; their brand team is asked).
+- The app makes no request to a font host, so it also works in a closed network.

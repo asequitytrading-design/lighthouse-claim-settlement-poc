@@ -226,7 +226,7 @@ function Results({ runId, perCase, criteria }: { runId: string; perCase: any[]; 
       <table className="w-full text-sm">
         <thead className="text-xs text-muted"><tr>
           <th className="w-6" /><th className="text-left font-medium px-3 py-2">Case</th><th className="text-left font-medium px-3 py-2">Combined</th>
-          {cols.map((c) => <th key={c} className="px-2 py-2 font-medium whitespace-nowrap text-left">{c.replace(/^(gate|rubric|judge)_/, "")}<div className="text-[10px] font-normal">{c.split("_")[0]}</div></th>)}
+          {cols.map((c) => <th key={c} className="px-2 py-2 font-medium whitespace-nowrap text-left">{c.replace(/^(gate|rubric|judge)_/, "")}<div className="text-xs font-normal">{c.split("_")[0]}</div></th>)}
           <th className="text-left font-medium px-3 py-2">Response</th>
         </tr></thead>
         <tbody>
@@ -312,7 +312,7 @@ function Compare({ ids, onBack, onOpen }: { ids: string[]; onBack: () => void; o
         <Card className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead><tr className="text-xs text-muted"><th className="text-left font-medium px-4 py-2">Metric</th>
-              {runs.map((r) => <th key={r.run.run_id} className="text-left font-medium px-4 py-2"><button onClick={() => onOpen(r.run.run_id)} className={btn.link}>{ver(r.run.prompt_version)} · {r.run.model_key}</button><div className="font-mono text-[10px]">{r.run.run_id.slice(0, 8)}</div></th>)}</tr></thead>
+              {runs.map((r) => <th key={r.run.run_id} className="text-left font-medium px-4 py-2"><button onClick={() => onOpen(r.run.run_id)} className={btn.link}>{ver(r.run.prompt_version)} · {r.run.model_key}</button><div className="font-mono text-xs">{r.run.run_id.slice(0, 8)}</div></th>)}</tr></thead>
             <tbody>
               {[["Verdict", (r: any) => <Badge tone={verdictTone(r.run.verdict)}>{r.run.verdict}</Badge>], ["Cases", (r: any) => r.run.cases],
                 ["Combined", (r: any) => fmt.pct(r.run.combined_score)], ["Hard gates", (r: any) => fmt.pct(metric(r, "lighthouse/hard_gate_pass_rate"))],
@@ -332,7 +332,7 @@ function Compare({ ids, onBack, onOpen }: { ids: string[]; onBack: () => void; o
               ))}
             </tbody>
           </table>
-          {caseIds.length > 0 && <>{cases.control}<div className="px-3 pb-2 text-[11px] text-muted text-right">Pages apply to the per-case rows; summary and criteria stay on every page.</div></>}
+          {caseIds.length > 0 && <>{cases.control}<div className="px-3 pb-2 text-xs text-muted text-right">Pages apply to the per-case rows; summary and criteria stay on every page.</div></>}
         </Card>
       )}
     </Page>
