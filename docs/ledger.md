@@ -10,7 +10,7 @@ pull request into `dev`; each item is then one branch and one pull request, whic
 `in review #<pr>` when opened (as a draft) and `done #<pr>` before merge. Taking someone else's
 item or adding unplanned work (`X-<n>`) is a board-only pull request first. Owners are roles.
 Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`. Shared numbers
-(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-030, revision 0012, coupling map 1.10.0 (ADR-029 and 0011 claimed by AC13; ADR-028, 0010, 1.7.0, 1.8.0, 1.9.0 claimed by AC; #38 took ADR-027 and map 1.5.0/1.6.0 first).
+(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-040, revision 0024, coupling map 1.20.0 (ADR-039, 0022, 0023, 1.18.0, 1.19.0 claimed by AG and B3).
 
 | Item | What | Owner | Status | Branch | Updated | Notes |
 |---|---|---|---|---|---|---|
@@ -20,7 +20,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | S3 | Send the three access requests; record answers | Lead | open | – | 2026-12-01 | Sheet in the Lead's Downloads |
 | B1 | Kong on every profile; `system.ai` as Kong upstreams | TL | open | – | 2026-12-01 | After S1; C1 waits for it |
 | B2 | `scripts/tunnel.py` (ngrok) | TL | open | – | 2026-12-01 | After S1 |
-| B3 | Kong logs → `gateway_usage`; usage collect/push | TL | open | – | 2026-12-01 | |
+| B3 | Kong logs → `gateway_usage` with agent and prompt version; usage collect/push | Lead | open | – | 2026-12-17 | Taken over from the TL (not started), the Lead's decision; now part of `docs/spec-ai-gateway.md`; coupling map 1.19.0; after AG2 |
 | C1 | `config/workspace.yaml` (D-7) | SDE3 | done #25 | – | 2026-12-01 | ADR-025 used; databricks gateway URL and routes follow B1 |
 | C2 | `platform doctor` + notebook 00 step 0a, notebook 07, Doctor page | SDE3 | done #25 | – | 2026-12-01 | Doctor page rendering not yet checked in a browser |
 | B10 | Access check for the three requests | SDE3 | open | – | 2026-12-01 | After C1 |
@@ -86,6 +86,13 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | US10 | Finalisation run with Databricks models (Lead's personal Free Edition account), compared with local drafts | Lead | done #80 | `docs/us10-databricks-drafts` | 2026-12-15 | Scorer set only: no gain, stay with the local model; record drafting not measured on Databricks |
 | US11 | Register the studio in the Agent Registry as a demo agent | Lead | done #82 | `feat/us11-studio-agents` | 2026-12-15 | Agent Registry work merged (#73); no revision, no ADR number |
 | US12 | Next phase: Python scorers written by the studio from the user's description, approved, run only in evaluation jobs | – | open | – | 2026-12-15 | Not this cycle |
+| AG0 | Plan: Nebula as the control side of the AI gateway (`docs/spec-ai-gateway.md`) | Lead | in review #PRNUM | `docs/kong-control-plane` | 2026-12-17 | Planning only |
+| AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | Lead | open | – | 2026-12-17 | AG5 waits for the answers |
+| AG2 | Agents and their keys written to Kong from the registry, sync status, check and repair | Lead | open | – | 2026-12-17 | ADR-039, revision 0022, coupling map 1.18.0; after AG0 |
+| AG3 | *Copy prompt* with the version header; agents on an old version are visible | Lead | open | – | 2026-12-17 | After B3 |
+| AG4 | Model aliases edited in Nebula, and which agents may use which | Lead | open | – | 2026-12-17 | After AG2 |
+| AG5 | Budgets counted by Kong; stop and resume | Lead | open | – | 2026-12-17 | Revision 0023; after AG1, AG2, B3; needs the AI Gateway Enterprise licence |
+| AG6 | Later: automated prompt delivery to agents, with the client's team | – | open | – | 2026-12-17 | Not this phase |
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
 ## Resume here (last updated 2026-12-15)
@@ -293,6 +300,11 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-17 (Lead: AG0 plan for the AI gateway)
+
+- Nebula sets agents, keys, aliases and budgets in Kong; Kong applies them by itself, so agents keep working when Nebula is down. Prompts are copied by hand in this phase; Kong records their name and version.
+- Measured on a throwaway open-source Kong 3.9.3; the paid edition's budgets are from documentation only. B3 moved from the TL to the Lead.
 
 ### 2026-12-17 (Lead: X-34 one organization for the Group Benefits developer)
 
