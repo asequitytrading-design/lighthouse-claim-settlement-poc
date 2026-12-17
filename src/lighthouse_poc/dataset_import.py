@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Iterable
 
+from .dataset_template import holds_template_text
 from .exceptions import ConfigurationError
 from .platform.dataset_versions import record_key
 
@@ -286,6 +287,9 @@ def review(records: list[dict], variables: list[str], output_fields: list[str], 
         identifiers = personal_identifiers(record)
         if identifiers:
             warnings.append(f"may hold {' and '.join(identifiers)}; replace it with an invented one")
+        example = holds_template_text(_strings([inputs, expectations]))
+        if example:
+            warnings.append("still holds example text from the template; replace it with your own")
         expected = expectations.get("expected_fields")
         if expected is not None and not isinstance(expected, dict):
             errors.append("expected_fields must be an object")
@@ -301,7 +305,7 @@ def review(records: list[dict], variables: list[str], output_fields: list[str], 
             warnings.append(f"inputs the use case does not define: {', '.join(extra)}")
         if "�" in json.dumps(record, ensure_ascii=False, default=str):
             warnings.append("some characters could not be read; save the file as UTF-8")
-        out.append({"record": record, "errors": errors, "warnings": warnings, "picked": not errors and not identifiers})
+        out.append({"record": record, "errors": errors, "warnings": warnings, "picked": not errors and not identifiers and not example})
     return out
 
 

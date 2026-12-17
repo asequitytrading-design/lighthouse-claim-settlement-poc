@@ -739,6 +739,20 @@ class AppServices:
         with self._studio_call(prompt):
             return ScorerDrafter(self._model(self.profile.default_app_model), self.logger).draft(prompt, wanted)
 
+    def example_records(self, use_case: str) -> list[dict]:
+        """Records that show what kind of value each field holds, for the upload template; also those of a seed
+        file no scorer can be tried on. Empty when there is none."""
+        from ..exceptions import ConfigurationError
+        from ..prompt_eval import load_records
+        from ..rubric import load_spec
+        found = self._records_or_none(use_case)
+        if found or self._app_use_case(use_case) is not None:
+            return found
+        try:
+            return load_records(load_spec(use_case))[0]
+        except ConfigurationError:
+            return []
+
     def _records_or_none(self, use_case: str) -> list[dict]:
         """``known_records`` where they only help: without them the studio still works."""
         try:

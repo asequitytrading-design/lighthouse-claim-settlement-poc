@@ -71,6 +71,8 @@ use case `claim_intake_triage`, name `demo`, upload `samples/claim_intake_triage
 message with a government ID; five of the eleven golden cases). It becomes **v1**. Keep it; do not
 add the rows below before the demo. In the review, the record with the (invented) government ID is not
 picked because it looks like a personal identifier: use **Pick all without errors**, then save.
+To show how a team prepares its own file, press **CSV**, **JSON** or **JSONL** under *New to the format?* in the same
+window: the template holds two example records for the chosen use case.
 
 **Live (step 0): 3 incremental records** to paste with **Upload more records** (file
 `samples/claim_intake_triage/demo_dataset_increment.jsonl`); they become **v2**:
