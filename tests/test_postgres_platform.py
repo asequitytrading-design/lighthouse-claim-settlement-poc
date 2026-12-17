@@ -565,10 +565,11 @@ def test_dev_sign_in_round_trip_on_stored_sessions(pg):
     from lighthouse_poc.access.runtime import AccessRuntime
     from lighthouse_poc.access.admin import AccessAdmin
     from lighthouse_poc.access.signin import SignInService, hash_token
+    from tests.access_people import with_two_orgs
     engine, _, _ = pg
     store = _access(pg)
     auth = Authorizer(RoleCatalog.load(), store, mode="audit", audit=store, logger=LOG)
-    provider = DevPersonaProvider(DevDirectory.load())
+    provider = DevPersonaProvider(with_two_orgs(DevDirectory.load()))
     runtime = AccessRuntime(auth.mode, auth.catalog, auth, provider, store, SignInService(store, auth), AccessAdmin(store, auth),
                             provider.directory, provider.directory.issuer)
     runtime.ensure_directory()
