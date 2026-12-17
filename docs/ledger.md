@@ -90,7 +90,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | Lead | open | – | 2026-12-17 | AG5 waits for the answers |
 | AG2 | Agents and their keys written to Kong from the registry, sync status, check and repair | Lead | done #116 | `feat/ag2-gateway-agents` | 2026-12-17 | ADR-039, revision 0022, coupling map 1.18.0; after AG0 |
 | AG3 | *Copy prompt* with the version header; agents on an old version are visible | Lead | done #118 | `feat/ag3-copy-prompt` | 2026-12-17 | After B3 |
-| AG4 | Model aliases edited in Nebula, and which agents may use which | Lead | done #PRNUM | `feat/ag4-model-aliases` | 2026-12-17 | Revision 0024, coupling map 1.20.0; after AG2 |
+| AG4 | Model aliases edited in Nebula, and which agents may use which | Lead | done #119 | `feat/ag4-model-aliases` | 2026-12-17 | Revision 0024, coupling map 1.20.0; after AG2 |
 | AG5 | Budgets counted by Kong; stop and resume | Lead | open | – | 2026-12-17 | Revision 0025; after AG1, AG2, B3; needs the AI Gateway Enterprise licence |
 | AG6 | Later: automated prompt delivery to agents, with the client's team | – | open | – | 2026-12-17 | Not this phase |
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
