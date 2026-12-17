@@ -10,7 +10,7 @@ pull request into `dev`; each item is then one branch and one pull request, whic
 `in review #<pr>` when opened (as a draft) and `done #<pr>` before merge. Taking someone else's
 item or adding unplanned work (`X-<n>`) is a board-only pull request first. Owners are roles.
 Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`. Shared numbers
-(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-043, revision 0033, coupling map 1.23.0 (0032 by X-43; ADR-041, 0029 by X-40; ADR-042, 0030, 1.22.0 by X-41; 0028 by X-39; ADR-039, 0022-0025, 0031, 1.18.0-1.20.0 claimed by AG and B3; ADR-040, 0027, 1.21.0 by X-37).
+(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-044, revision 0034, coupling map 1.23.0 (ADR-043, 0033 by X-44; 0032 by X-43; ADR-041, 0029 by X-40; ADR-042, 0030, 1.22.0 by X-41; 0028 by X-39; ADR-039, 0022-0025, 0031, 1.18.0-1.20.0 claimed by AG and B3; ADR-040, 0027, 1.21.0 by X-37).
 
 | Item | What | Owner | Status | Branch | Updated | Notes |
 |---|---|---|---|---|---|---|
@@ -67,6 +67,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-41 | AI Gateway: configure the Kong connection in Nebula (addresses, key, Admin API, offered models) with checks and instructions | Lead | done #129 | `feat/x41-kong-connection` | 2026-12-17 | ADR-042, revision 0030, coupling map 1.22.0; after X-40 |
 | X-42 | Model Management, Catalog: edit icon instead of the link, and **Retire** with a confirmation; a retired model is no longer offered | Lead | done #131 | `feat/x42-model-retire` | 2026-12-17 | no revision; extends ADR-041 |
 | X-43 | Names: the agent *Scorer Studio* becomes **Prompt Scorer Studio**; kinds of golden datasets *Main*, *Additional*, *Seed file* | Lead | done #136 | `feat/x43-names` | 2026-12-17 | revision 0032 (data only) |
+| X-44 | Prompts belong to people: everyone sees the prompts they own or that are shared with them; share inside the organization (can view, can edit) or outside (view only); clone a shared prompt; an owner for every prompt without one | Lead | claimed | `feat/x44-share-prompts` | 2026-12-17 | ADR-043, revision 0033 |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
