@@ -313,8 +313,9 @@ export type GatewayInfo = { kind: string; base_url: string | null; auth_type: st
 // Agents in the AI gateway (ADR-039): the state of each, and a new key (only in the answer that creates it)
 export type GatewayAgent = { agent_id: string; name: string; status: "in_sync" | "failed" | "waiting"; reason: string | null;
   key: "active" | "lost" | "none"; key_created_at: string | null;
-  calls: number | null; errors: number | null; prompt_seen: string | null };   // last 7 days, from the gateway's log
-export type GatewayAgents = { enabled: boolean; gateway: string; base_url: string | null; key_header: string | null; agents: GatewayAgent[];
+  calls: number | null; errors: number | null; prompt_seen: string | null;   // last 7 days, from the gateway's log
+  prompt_behind: string | null };   // the published prompt, when the agent reports another one
+export type GatewayAgents = { enabled: boolean; gateway: string; base_url: string | null; key_header: string | null; prompt_header: string | null; agents: GatewayAgent[];
   last_check: { at: string | null; error: string | null; changes: number; failed: number } | null };
 export type NewGatewayKey = { agent_id: string; key: string; created_at: string; replaced: boolean; old_key_removed: boolean };
 export type DoctorStatus = "MISSING" | "UNKNOWN" | "OK";

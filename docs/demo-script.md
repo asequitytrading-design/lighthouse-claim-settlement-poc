@@ -90,7 +90,8 @@ as *AgenticPlatform Admin* (*Platform Admin* manages organizations and access, s
 
 **An agent's own key (1 min, local stack).** Open an agent you may edit → *Gateway access* → **Create key**: the key is shown once,
 and **AI Gateway** lists every agent as *in sync*. "Nebula sets this up in Kong; if Nebula stops, the agents keep working." The same page
-shows each agent's calls of the last 7 days and the prompt version it reports. Afterwards press **Remove key**.
+shows each agent's calls of the last 7 days, the prompt version it reports and, when that is another one, the published version.
+**Copy prompt** copies the published prompt; the header below *Gateway access* tells Kong its version. Afterwards press **Remove key**.
 
 Close: "Everything runs on Databricks as the engine (Apps, Unity Gateway, Unity Catalog, MCP, Genie,
 Vector Search, Lakebase, MLflow); the same code moves to the client's subscription with their

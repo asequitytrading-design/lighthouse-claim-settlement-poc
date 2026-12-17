@@ -12,6 +12,7 @@ import { useAccess } from "./Access";
 import { AgentEditor, RetireAgent } from "./AgentEditor";
 import { AgentGatewayAccess } from "./GatewayAccess";
 import Page, { Card } from "./Page";
+import { announce } from "./a11y";
 import { Badge, btn, Empty, ErrorNotice, KeyValues, Modal, Stat, usePagination, StatusFilter, lifecycleTone } from "./ui";
 import { featureOn, type Features, type View } from "./Sidebar";
 
@@ -366,7 +367,8 @@ function AgentDetail({ agent: a, prompt, go, links, onClose, onEdit, onRetire, r
         </section>
       </div>
 
-      {a.status !== "retired" && <AgentGatewayAccess agentId={a.id} canEdit={!!onEdit} />}
+      {a.status !== "retired" && <AgentGatewayAccess agentId={a.id} canEdit={!!onEdit}
+        published={ref && p?.published_version ? `${ref.name.split(".").pop()}@${p.published_version}` : null} />}
 
       {a.tools.length > 0 && (
         <section className="mt-5">
@@ -399,13 +401,13 @@ function AgentDetail({ agent: a, prompt, go, links, onClose, onEdit, onRetire, r
 /** A prompt template: wrapped (templates are long single paragraphs), scrolls when tall, copy button. */
 function TemplateBlock({ label, text }: { label: string; text: string }) {
   const [copied, setCopied] = useState(false);
-  const copy = () => navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {});
+  const copy = () => navigator.clipboard?.writeText(text).then(() => { setCopied(true); announce("The prompt was copied"); setTimeout(() => setCopied(false), 1500); }).catch(() => {});
   return (
     <div>
       <div className="flex items-start gap-2 mb-1">
         <div className="text-xs text-muted flex-1">{label}</div>
-        <button onClick={copy} title="Copy the template" className="p-1 rounded-md border border-line text-muted hover:text-ink shrink-0">
-          {copied ? <Check size={13} className="text-ok" /> : <Copy size={13} />}
+        <button onClick={copy} className={btn.secondary}>
+          {copied ? <Check size={14} className="text-ok" /> : <Copy size={14} />} {copied ? "Copied" : "Copy prompt"}
         </button>
       </div>
       <pre className="bg-sunken rounded-lg p-3 text-xs font-mono whitespace-pre-wrap break-words max-h-80 overflow-y-auto scrollbar-thin">{text}</pre>
