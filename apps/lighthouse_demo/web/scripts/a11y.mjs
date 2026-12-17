@@ -31,7 +31,7 @@ const theme = (dark) => page.evaluate((d) => document.documentElement.classList.
 const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim() || document.activeElement?.id || document.activeElement?.tagName);
 
 await page.goto(`${url}/signin`); await page.waitForTimeout(1500); await scan("sign-in");
-await page.getByRole("button", { name: persona, exact: true }).click(); await page.waitForURL(`${url}/`);
+await page.getByRole("button", { name: new RegExp(`(^|\\s)${persona}$`) }).click(); await page.waitForURL(`${url}/`);
 const titles = new Set();
 for (const p of PAGES) {
   await page.goto(`${url}/#${p}`); await page.waitForTimeout(1800);

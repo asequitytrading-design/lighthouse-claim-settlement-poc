@@ -5,12 +5,9 @@ import { PRODUCT } from "../brand";
 import { usePageTitle } from "./a11y";
 import { btn } from "./ui";
 
-export type Persona = "developer" | "reviewer" | "admin";
-export type Focus = Persona | "all";
 export type Next = { key: string; title: string; detail: string; action: string; open: () => void };
 export type Counts = { attention: number; watch: number; healthy: number };
 
-const NAMES: Record<Focus, string> = { all: "Everything", developer: "Developer", reviewer: "Reviewer", admin: "Admin" };
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; };
 
 // Stars around one centre; the same sky on every visit.
@@ -31,8 +28,8 @@ function Sky() {
   );
 }
 
-export default function HomeHero({ name, org, personas, focus, onFocus, loading, next, counts }: {
-  name?: string | null; org?: string | null; personas: Persona[]; focus: Focus; onFocus: (f: Focus) => void;
+export default function HomeHero({ name, org, loading, next, counts }: {
+  name?: string | null; org?: string | null;
   loading: boolean; next: Next[]; counts: Counts | null;
 }) {
   usePageTitle("Home");
@@ -42,17 +39,7 @@ export default function HomeHero({ name, org, personas, focus, onFocus, loading,
     <section aria-label="Welcome" className="relative overflow-hidden rounded-xl border border-line bg-panel">
       <Sky />
       <div className="relative px-5 sm:px-10 py-8">
-        <div className="flex flex-wrap items-center gap-3 mb-3">
-          <p className="text-xs font-semibold uppercase tracking-widest text-accent">{[PRODUCT, org].filter(Boolean).join(" · ")}</p>
-          {personas.length > 1 && (
-            <div role="group" aria-label="Show Home as" className="ml-auto flex flex-wrap rounded-lg border border-line bg-panel p-0.5 text-sm">
-              {(["all", ...personas] as Focus[]).map((f) => (
-                <button key={f} onClick={() => onFocus(f)} aria-pressed={focus === f}
-                        className={`px-3 py-1 rounded-md ${focus === f ? "bg-accent text-on-accent font-medium" : "hover:bg-sunken"}`}>{NAMES[f]}</button>
-              ))}
-            </div>
-          )}
-        </div>
+        <p className="text-xs font-semibold uppercase tracking-widest text-accent mb-3">{[PRODUCT, org].filter(Boolean).join(" · ")}</p>
         <h1 className="max-w-3xl xl:max-w-[60%] text-3xl sm:text-[2.75rem] font-light leading-tight break-words">{greeting()}{name && <>, <span className="inline-block text-accent">{name}.</span></>}{!name && "."}</h1>
         <div className="max-w-2xl xl:max-w-[58%] min-h-[7.5rem] mt-4" aria-live="polite" aria-busy={loading}>
           {loading ? <p className="text-lg text-muted">Looking at what needs you…</p> : <>

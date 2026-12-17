@@ -1,18 +1,19 @@
 // Home (docs/spec-workspace-v2.md, A4; per persona since X-32): the next step first, then the blocks of
-// each persona the person's permissions make them: developer, reviewer, admin. Several personas add up, and
-// the switch in the hero shows one of them. Built from existing endpoints only; each block loads on its own,
+// each persona the person's permissions make them: developer, reviewer, admin. Several add up; nobody
+// chooses a view (X-33). Built from existing endpoints only; each block loads on its own,
 // so one unavailable source shows its notice without hiding the rest (ADR-023).
 import { ReactNode, useEffect, useState } from "react";
 import { BarChart3, ClipboardCheck, Clock, DollarSign, FlaskConical, Layers, Library, Loader2, MessageSquare, TriangleAlert, Users } from "lucide-react";
 import { access, api, DatasetInfo, fmt, forMe, PromptSummary, PublishedPrompt, QueueEntry, ReviewQueue, UseCaseList } from "../api";
 import { useAccess } from "./Access";
-import HomeHero, { Focus, Next, Persona } from "./HomeHero";
+import HomeHero, { Next } from "./HomeHero";
 import { Daily, DAYS, failing, Heading, Pulse, ReleaseLoop, Signal, Usage } from "./HomePulse";
 import { Card } from "./Page";
 import { Badge, btn, Empty, ErrorNotice, Stat, Verdict } from "./ui";
 import { useJobs } from "./EvalJobs";
 import type { View } from "./Sidebar";
 
+type Persona = "developer" | "reviewer" | "admin";
 type Go = (view: View, parts?: string[]) => void;
 type Load<T> = { data: T | null; error: unknown; loading: boolean };
 
@@ -91,24 +92,20 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
     ...(can("prompt.version.approve") || can("prompt.version.publish") ? ["reviewer" as const] : []),
     ...(can("org.member.manage") || can("org.manage") ? ["admin" as const] : []),
   ];
-  const [chosen, setChosen] = useState<Focus>(() => { try { return (localStorage.getItem("lh-home-focus") as Focus) ?? "all"; } catch { return "all"; } });
-  const focus: Focus = personas.length > 1 && personas.includes(chosen as Persona) ? chosen : "all";
-  const onFocus = (f: Focus) => { setChosen(f); try { localStorage.setItem("lh-home-focus", f); } catch { /* ignore */ } };
-  const is = (p: Persona) => personas.includes(p) && (focus === "all" || focus === p);
   const reads = personas.length === 0;          // viewers and auditors: the state of things, nothing to do
-  const holds = (p: Persona) => personas.includes(p);
+  const is = (p: Persona) => personas.includes(p);
 
   const org = me?.active_org?.org_id;
   const queue = useLoad<ReviewQueue>(() => api.reviewQueue(), on("review"));
   const runs = useLoad(() => api.evalRunsPage(100, 0, {}), on("evals"));
   const published = useLoad<PublishedPrompt[]>(() => api.publishedPrompts(), on("playground"));
   const usage = useLoad<any>(() => api.usage(24), on("observability"));
-  const library = useLoad(() => api.scorerLibrary(), (holds("developer") || holds("admin")) && on("scorers"));
-  const week = useLoad<any>(() => api.dashboard("overview", { days: DAYS }, {}), holds("admin") && on("observability"));
+  const library = useLoad(() => api.scorerLibrary(), (is("developer") || is("admin")) && on("scorers"));
+  const week = useLoad<any>(() => api.dashboard("overview", { days: DAYS }, {}), is("admin") && on("observability"));
   const orgs = useLoad(() => access.orgs(100, 0), can("org.manage") && on("access"));   // platform administrators compare organizations
   const models = useLoad(() => api.models());
-  const work = useLoad(() => Promise.all([api.useCaseList(), api.prompts(), api.datasets()]), holds("developer") && on("usecases"));
-  const members = useLoad(() => access.members(org!, 100, 0), holds("admin") && on("access") && !!org);
+  const work = useLoad(() => Promise.all([api.useCaseList(), api.prompts(), api.datasets()]), is("developer") && on("usecases"));
+  const members = useLoad(() => access.members(org!, 100, 0), is("admin") && on("access") && !!org);
   // live agents from the Agent Registry (or the earlier list where only that is on); chat needs feature "agents"
   const agentList = on("agent_marketplace") ? api.marketplace : on("agents_old") ? api.agents : null;
   const agents = useLoad(() => agentList!() as Promise<{ agents: any[] }>, on("agents") && !!agentList);
@@ -359,7 +356,7 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
   return (
     <div className="flex-1 overflow-y-auto scrollbar-thin bg-sunken dark:bg-bg">
       <div className="max-w-[1680px] mx-auto px-3 sm:px-6 lg:px-8 py-6">
-      <HomeHero counts={is("admin") ? { attention: level("attention") + (broken ? 1 : 0), watch: level("watch"), healthy: level("healthy") } : null} name={me?.principal?.display_name} org={me?.active_org?.name} personas={personas} focus={focus} onFocus={onFocus} loading={loading} next={next} />
+      <HomeHero counts={is("admin") ? { attention: level("attention") + (broken ? 1 : 0), watch: level("watch"), healthy: level("healthy") } : null} name={me?.principal?.display_name} org={me?.active_org?.name} loading={loading} next={next} />
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mt-4">{shown.map((k) => cards[k])}</div>
         {is("admin") && <>
           <Heading eyebrow="Platform pulse" title="What changed, and why it matters" />
