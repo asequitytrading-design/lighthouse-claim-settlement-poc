@@ -107,7 +107,7 @@ function ConfigurationEditor({ useCase, from, onCancel, onSaved }: { useCase: st
   const prompt = options.prompts.find((p) => p.name === form.prompt_name);
   const dataset = options.datasets.find((d) => d.name === form.dataset_name);
   const runs = form.prompts.length * form.models.length;
-  const missing = !options.prompts.length ? "This use case has no prompt yet. Create one first." : !options.datasets.length ? "This use case has no saved dataset version yet." : null;
+  const missing = !options.prompts.length ? "This use case has no prompt yet. Create one first." : !options.datasets.length ? "This use case has no saved golden dataset version yet." : null;
   const save = async () => {
     setBusy(true); setError(null);
     try {
@@ -139,20 +139,20 @@ function ConfigurationEditor({ useCase, from, onCancel, onSaved }: { useCase: st
           <div className="max-h-52 overflow-y-auto space-y-1">
             {options.models.map((m) => <Choice key={m} checked={form.models.includes(m)} onChange={() => set({ models: toggle(form.models, m) })}>{m}</Choice>)}</div>
         </div>
-        <label className="block"><span className="text-xs text-muted">Dataset</span>
+        <label className="block"><span className="text-xs text-muted">Golden dataset</span>
           <select value={form.dataset_name} onChange={(e) => set({ dataset_name: e.target.value, dataset_version: options.datasets.find((d) => d.name === e.target.value)?.versions[0]?.version ?? "" })} className={field}>
             {options.datasets.map((d) => <option key={d.name} value={d.name}>{d.label}</option>)}</select></label>
-        <label className="block"><span className="text-xs text-muted">Dataset version</span>
+        <label className="block"><span className="text-xs text-muted">Golden dataset version</span>
           <select value={form.dataset_version} onChange={(e) => set({ dataset_version: e.target.value })} className={field}>
             {(dataset?.versions ?? []).map((v) => <option key={v.version} value={v.version}>{v.version} · {v.records ?? "?"} cases</option>)}</select></label>
       </div>
       <div className="space-y-1.5">
-        <div className="text-xs text-muted">Scorers. Always included: {options.always.join(", ")}.</div>
+        <div className="text-xs text-muted">Prompt scorers. Always included: {options.always.join(", ")}.</div>
         <div className="grid sm:grid-cols-2 gap-1">
           {options.scorers.map((s) => <Choice key={key(s)} checked={form.scorers.includes(key(s))} onChange={() => set({ scorers: toggle(form.scorers, key(s)) })}>
             <span className="font-mono text-xs">{s.name}</span> <Badge>{s.kind === "judge" ? "LLM judge" : "rubric"}</Badge> {s.source === "custom" && <Badge tone="accent">v{s.version}</Badge>}</Choice>)}
         </div>
-        {options.scorers.length === 0 && <div className="text-sm text-muted">No approved scorers yet. Create and approve one under Scorers.</div>}
+        {options.scorers.length === 0 && <div className="text-sm text-muted">No approved prompt scorers yet. Create and approve one under Prompt Scorers.</div>}
       </div>
       <div className="grid sm:grid-cols-3 gap-4">
         {percent("Rubric weight (%)", "rubric_weight")}{percent("Judge weight (%)", "judge_weight")}

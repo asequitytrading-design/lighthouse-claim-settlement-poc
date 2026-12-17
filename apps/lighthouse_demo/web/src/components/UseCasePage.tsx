@@ -17,7 +17,7 @@ type Step = "describe" | "data" | "scorers" | "prompt" | "test";
 const STEPS: { id: Step; label: string; hint: string }[] = [
   { id: "describe", label: "Describe", hint: "What goes in, what comes out, and what each field means." },
   { id: "data", label: "Sample data", hint: "Cases with the answers you expect. The studio can propose more of them." },
-  { id: "scorers", label: "Scorers", hint: "What makes an answer good. The studio writes one from your words." },
+  { id: "scorers", label: "Prompt Scorers", hint: "What makes an answer good. The studio writes one from your words." },
   { id: "prompt", label: "Prompt", hint: "The instructions for the model. The starter text uses your fields." },
   { id: "test", label: "Test", hint: "Run the prompt on your sample data and see what to improve." },
 ];

@@ -227,7 +227,7 @@ def test_drafts_not_saved_yet_are_not_repeated():
 
 @pytest.mark.parametrize("body, said", [
     ({"scenario": "typical"}, "upload a sample"), ({"scenario": "other", "records": SAMPLE}, "unknown scenario"),
-    ({"scenario": "typical", "dataset": "triage_golden"}, "unknown dataset")])
+    ({"scenario": "typical", "dataset": "triage_golden"}, "unknown golden dataset")])
 def test_requests_that_cannot_be_drafted_from(body, said):
     app, _, model = _studio_app()
     refused = Person(app, "ap-developer").post(f"{URL}/records", body)

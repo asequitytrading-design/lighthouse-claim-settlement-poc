@@ -156,7 +156,7 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
       : { key: "lakebase", level: "attention", title: "Lakebase", value: lakebase.fallback ? "fell back to sqlite" : "not connected", text: "Conversations are not stored where they should be.", action: "Open setup checks", open: () => go("doctor") }),
     queue.data && (late.length ? { key: "late", level: "attention", title: `Waiting for more than ${LONG} days`, value: count(late.length, "version"), text: `The oldest, ${late[0].short_name} ${ver(late[0].version)}, came ${ago(daysSince(late[0].created_ms))}. Nobody has decided on them.`, action: "Open the queue", open: () => go("review") }
       : { key: "late", level: "healthy", title: "Review queue", value: "up to date", text: `No version has waited longer than ${LONG} days.` }),
-    library.data && low.length > 0 && { key: "low", level: "watch", title: "Scorers below 80%", value: String(low.length), text: `${low[0].name} in ${low[0].use_case_label} passes least often.`, action: "Open Scorers", open: () => go("scorers") },
+    library.data && low.length > 0 && { key: "low", level: "watch", title: "Prompt scorers below 80%", value: String(low.length), text: `${low[0].name} in ${low[0].use_case_label} passes least often.`, action: "Open Prompt Scorers", open: () => go("scorers") },
     unpriced.length > 0 && { key: "price", level: "watch", title: "Models without a price", value: String(unpriced.length), text: `Calls to ${unpriced[0].model_key} are missing from every cost figure.`, action: "Open Observability", open: () => go("observability") },
     members.data && admins === 1 && { key: "admins", level: "watch", title: "Organization admins", value: "only 1", text: "Nobody can manage members while this person is away.", action: "Open Access & roles", open: () => go("access") },
     week.data && !broken && { key: "calls", level: "healthy", title: "Model calls", value: fmt.int(week.data.kpis?.calls), text: `No model fails often in the last ${DAYS} days.` },
@@ -198,7 +198,7 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
                 value={val(work, open?.length ?? "–")} note={note(work, open?.length ? `${open.filter((u) => u.own).length} yours` : "all published")} />,
     running: <Stat key="running" icon={FlaskConical} label="Evaluations running" onClick={() => go("evals")} tone={active.length ? "accent" : undefined}
                    value={active.length} note={active.length ? active.map((j) => `${j.prompt_name.split(".").pop()} ${ver(j.version)}`).slice(0, 2).join(", ") : "none running"} />,
-    low: <Stat key="low" icon={Library} label="Scorers below 80%" onClick={() => go("scorers")} tone={low.length ? "warn" : undefined}
+    low: <Stat key="low" icon={Library} label="Prompt scorers below 80%" onClick={() => go("scorers")} tone={low.length ? "warn" : undefined}
                value={val(library, low.length)} note={note(library, "in their latest run")} />,
     late: <Stat key="late" icon={Clock} label={`Waiting over ${LONG} days`} onClick={() => go("review")} tone={late.length ? "warn" : undefined}
                 value={val(queue, late.length)} note={note(queue, late.length ? `oldest ${ago(daysSince(late[0].created_ms))}` : "nothing waiting")} />,
@@ -297,9 +297,9 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
         ))}
       </Section>],
     ["low", is("developer") && on("scorers"),
-      <Section title="Scorers that often fail" action={<button onClick={() => go("scorers")} className={btn.link}>All scorers</button>}>
+      <Section title="Prompt scorers that often fail" action={<button onClick={() => go("scorers")} className={btn.link}>All prompt scorers</button>}>
         <ErrorNotice error={library.error} compact className="mx-4 mb-3" />
-        {library.data && (low.length === 0 ? <Empty>No scorer is below 80% in its latest run.</Empty> : (
+        {library.data && (low.length === 0 ? <Empty>No prompt scorer is below 80% in its latest run.</Empty> : (
           <Rows>
             {low.slice(0, 5).map((s) => (
               <li key={`${s.use_case}/${s.name}`}>
@@ -376,7 +376,7 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
         <ReleaseLoop go={go} stages={[
           { view: "models", title: "Models", text: "Choose what may answer", count: models.data && count(models.data.length, "model"), show: on("models") },
           { view: "registry", title: "Prompts", text: "Every change is a new version", count: queue.data && `${count(waiting.length, "version")} in progress`, show: on("registry") },
-          { view: "evals", title: "Evaluation", text: "Same records, scorers and judges", count: runs.data && count(runs.data.total, "run"), show: on("evals") },
+          { view: "evals", title: "Evaluation", text: "Same records, prompt scorers and judges", count: runs.data && count(runs.data.total, "run"), show: on("evals") },
           { view: "review", title: "Review", text: "A person reads the evidence and decides", count: queue.data && `${waiting.filter((e) => e.evidence).length} ready to decide`, show: on("review") },
           { view: "observability", title: "In use", text: "Published prompts, watched for quality and cost", count: published.data && `${published.data.length} published`, show: on("observability") },
         ]} />

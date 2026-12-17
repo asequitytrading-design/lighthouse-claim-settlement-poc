@@ -820,10 +820,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             use_case = short(body.prompt_name)
             found = _registry_call(lambda: services.dataset_use_case(body.dataset))
             if found is None or found["name"] != use_case:
-                raise HTTPException(400, f"dataset must be one of {use_case}'s datasets")
+                raise HTTPException(400, f"choose one of {use_case}'s golden datasets")
         check = _registry_call(lambda: services.eval_check(body.prompt_name, body.version, body.dataset))
         if not check["ok"]:
-            raise HTTPException(400, "The dataset does not fit this prompt version: " + "; ".join(check["errors"]))
+            raise HTTPException(400, "The golden dataset does not fit this prompt version: " + "; ".join(check["errors"]))
         who = _user(request)
         try:
             job = services.eval_jobs.submit(body.prompt_name, body.version, body.model, body.judges,

@@ -43,7 +43,7 @@ def compatibility(variables: list[str], records: list[dict], output_fields: list
     meaningless); warnings allow but explain. Shared by the API checks and the UI."""
     errors, warnings = [], []
     if not records:
-        errors.append("the dataset has no records")
+        errors.append("the golden dataset has no records")
     lacking = {}
     for index, record in enumerate(records, start=1):
         missing = [v for v in variables if v not in (record.get("inputs") or {})]
@@ -96,7 +96,7 @@ class DatasetService:
 
     def full_name(self, use_case: str, suffix: str) -> str:
         if not _SUFFIX.match(suffix or ""):
-            raise ConfigurationError("Dataset name: lowercase letters, digits and _ (e.g. demo or march_review)")
+            raise ConfigurationError("Golden dataset name: lowercase letters, digits and _ (e.g. demo or march_review)")
         return f"{self.catalog}.{self.schema}.{use_case}_{suffix}"
 
     @staticmethod
@@ -208,7 +208,7 @@ class DatasetService:
         name = self.full_name(use_case, suffix)
         check_inputs(records, variables)
         if self.exists(name, use_case):
-            raise ConfigurationError(f"A dataset named {suffix!r} already exists for {use_case}; choose another name "
+            raise ConfigurationError(f"A golden dataset named {suffix!r} already exists for {use_case}; choose another name "
                                      "or add records to the existing one")
         self._require_change_log()
         dataset = self.api.create_dataset(name=name, experiment_id=self._experiment_id())

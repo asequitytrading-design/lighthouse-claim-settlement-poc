@@ -77,8 +77,8 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
   const open = (review?.records ?? []).flatMap((r, i) => (r.errors.length ? [] : [i]));
   const vars = shape?.input_variables ?? [];
   const columns = (vars.length ? vars : Array.from(new Set((review?.records ?? []).flatMap((r) => Object.keys(r.record.inputs))))).slice(0, 3);
-  const nameProblem = dataset ? null : !name ? "Give the dataset a name" : !/^[a-z0-9][a-z0-9_]{0,40}$/.test(name) ? "Dataset name: lowercase letters, digits and _"
-    : taken(name) ? `${useCase} already has a dataset named ${name}` : null;
+  const nameProblem = dataset ? null : !name ? "Give the golden dataset a name" : !/^[a-z0-9][a-z0-9_]{0,40}$/.test(name) ? "Golden dataset name: lowercase letters, digits and _"
+    : taken(name) ? `${useCase} already has a golden dataset named ${name}` : null;
   const title = studio ? `Draft records for ${dataset!.short_name}` : dataset ? `Upload more records to ${dataset.short_name}` : "Upload sample";
 
   if (editing !== null && review) return <RecordEditor record={review.records[editing].record} variables={vars} outputFields={shape?.output_fields ?? []}
@@ -118,7 +118,7 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
                {dataset ? ` Add ${picked.size} records` : ` Save ${picked.size} records as version 1`}</button></>}>
       <div className="space-y-4 text-sm">
         <div className="grid md:grid-cols-2 gap-3">
-          {!dataset && <label className="block"><div className="text-xs text-muted mb-1">Dataset name</div>
+          {!dataset && <label className="block"><div className="text-xs text-muted mb-1">Golden dataset name</div>
             <input value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="march_review" className={`${field} font-mono`} /></label>}
           <label className="block"><div className="text-xs text-muted mb-1">Note for this version (optional)</div>
             <input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder={defaultNote(review.records.filter((_, i) => picked.has(i)).map((r) => r.record)) || "What changes and why"} className={field} /></label>
@@ -205,7 +205,7 @@ export function RecordEditor({ record, variables: defined, outputFields = [], on
           return unknown.length ? <div className="text-xs rounded-md bg-warn/10 text-warn px-2 py-1">expected_fields {unknown.join(", ")} are not fields of this use case's output ({outputFields.join(", ")}); the rubric will count them as misses.</div> : null;
         })()}
         {variables.some((v) => !inputs[v]?.trim()) && <div className="text-xs text-bad">Every input is required: {variables.filter((v) => !inputs[v]?.trim()).join(", ")}.</div>}
-        <div className="text-xs text-muted">Nothing is saved until you save the dataset as a version.</div>
+        <div className="text-xs text-muted">Nothing is saved until you save the golden dataset as a version.</div>
       </div>
     </Modal>
   );
