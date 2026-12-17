@@ -1015,6 +1015,8 @@ share one experiment, `<base>-<use case>`, and one row on the Use cases page. Th
 
 ## ADR-034: Prompt versions and whole prompts can be deleted; their history stays (2026-12-16)
 
+*Superseded by ADR-037 (2026-12-17): prompts and agents are retired, never deleted.*
+
 **Context.** People asked to edit and delete prompts in the Prompt Registry, and old prompts should not pile up. Versions
 are immutable and approvals are bound to the exact text that was evaluated (ADR-009), so changing a version in place would
 break that evidence.
@@ -1068,3 +1070,66 @@ signed with the new name; notes signed with the old one are still recognised as 
 **Consequences.**
 - Another name is one line and one drawing.
 - Name and mark are for demonstrations until the client's brand team approves them (`docs/brand-guidelines.md`, section 1).
+
+## ADR-037: Agents, prompts and use cases are retired, never deleted; their main tables keep SCD2 history (2026-12-17)
+
+**Context.** Deleting an agent or a prompt (ADR-031, ADR-034) removed it from the registry, so a past evaluation, decision or
+conversation could point at something that no longer existed, and nothing recorded when it stopped being used. People asked
+to keep everything and only mark it as no longer active.
+
+**Decision.** *Delete* becomes **Retire** on the Agent Registry and the Prompt Registry (same roles: `agent.edit`, and
+`prompt.version.retire` / `prompt.retire`, which replace `prompt.version.delete` / `prompt.delete`). Retired is final: a retired
+agent or prompt is never edited, run, evaluated, published or restored.
+- **Main tables are SCD2** (revision 0019): `agent` and `org_resource` (the prompt's organization and owner) get `is_active`,
+  `retired_at`, `retired_by`, `valid_from`, `valid_to`, `is_current` next to `created_at` / `updated_at` (`org_resource` also
+  `status` and `updated_at`); the primary keys add `valid_from`. Every change, retiring included, copies the current row with
+  its new values and closes the old one in one statement (`platform/scd2.py`), so a reader filtering `is_current` sees one row
+  at every moment, also on Databricks without transactions. No new table; nothing is deleted.
+- **Agents:** *Retire* sets `status = retired`, `is_active = FALSE`, `retired_at`, `retired_by`. The default agent is never
+  retired. A retired agent frees its prompt for another agent. The edit form no longer offers the status *retired*.
+- **Prompts:** *Retire* takes one, several or all remaining versions; all of them retires the prompt (its main row gets
+  `status = retired`). A retired version gets the tag `lighthouse_retired` (who, when) and the status *retired*; retiring the
+  published version removes `@champion`. Refused, nothing changed: while a live agent runs the prompt (retire or move the
+  agent first), a saved configuration pins it, an evaluation runs, or the app itself needs it.
+- **Use cases** (revision 0021): the main table `use_case` is SCD2 too (same columns; it never had a primary key, none
+  is added). *Edit* opens a use case made in the app at its first step (`usecase.edit`); one of `config/evals` is changed
+  in its file, so its Edit is disabled with that reason. *Retire* (`usecase.retire`: org admins, developers their own)
+  is refused while an agent that is not retired serves it, one of its prompts is not retired, an evaluation runs, or the
+  app needs it (`use_case_studio`); a use case of `config/evals` gets its first row when it is retired. Nothing under a
+  retired use case changes any more (one middleware refuses writes under `/api/usecases/<name>/`), and it gets no new
+  prompts. Retiring follows the order agent → prompt → use case.
+- **Filters:** the Agent Registry filters *All / Live / Retired*, the Prompt Registry *All / Published / Retired*, Use
+  cases *All / Active / Retired*.
+
+**Consequences.**
+- Evaluation runs, decisions, usage, conversations and agent versions keep pointing at something that still exists.
+- `lighthouse platform agents sync` never brings a retired agent back (it changes only rows that are not retired).
+- Seed packs exported before 0019 import with the SCD2 columns filled (`valid_from = created_at`, current, active).
+- Prompts deleted before this change stay listed as deleted (`lighthouse_deleted_v<n>`).
+- Not yet run on a Databricks workspace: the key change (`DROP CONSTRAINT` / `ADD CONSTRAINT ... PRIMARY KEY`) is tested
+  on Postgres only.
+
+## ADR-038: prompt_release holds the published prompt each agent runs and the one before it (2026-12-17)
+
+**Context.** The architecture page planned a table that hands the approved prompt to the application on publish, so
+the application can run it (and fall back to the previous version) without asking the Prompt Registry. Until now
+agents loaded `@champion` from the registry on start.
+
+**Decision.** Revision 0020 creates `<mkt>.prompt_release` the way every platform table is created: an Alembic
+revision (`CREATE TABLE IF NOT EXISTS`, translated per dialect) applied by `lighthouse platform db upgrade`,
+`scripts/setup_local.py` and notebook 02. Columns: `agent_id`, `prompt_name`, `slot` (`current` | `previous`),
+`prompt_version`, `template`, `model_key`, `release_decision_id`, `published_at`, and the SCD2 and retire columns of
+ADR-037 (`created_by`, `created_at`, `updated_at`, `is_active`, `retired_at`, `retired_by`, `valid_from`, `valid_to`,
+`is_current`). Key `(agent_id, prompt_name, slot, valid_from)`. The references to `agent`, `model_catalog` and
+`release_decision` are documented in column comments, not declared: those keys are SCD2 too.
+- **Written** (`platform/prompt_release.py`): on publish, to every agent that is not retired and runs the prompt
+  (`current` moves to `previous`); when an agent is created or edited (its other prompts' releases end); retired with
+  the agent or the prompt. `lighthouse platform releases sync` gives every agent its published prompt (re-runnable;
+  local setup runs it after the prompts). `model_key` is the approval's model, read from `release_decision`.
+- A failed release write is logged and reported (`"release": "failed"` in the answer); it never undoes the publish,
+  edit or retirement. The next publish or sync writes it again.
+
+**Consequences.**
+- Agents can read their prompt from the table later; today they still load `@champion` (no runtime change yet).
+- `lighthouse promote` (CLI) does not write releases itself; run `lighthouse platform releases sync` after it.
+- Not yet run on a Databricks workspace (Postgres and offline SQL only).

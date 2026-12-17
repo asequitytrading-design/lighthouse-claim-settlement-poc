@@ -55,7 +55,8 @@ class AgentOptions:
         return tuple(c.code for c in self.tiers)
 
     def as_dict(self) -> dict:
-        return {"types": [c.as_dict() for c in self.types], "statuses": [c.as_dict() for c in self.statuses],
+        return {"types": [c.as_dict() for c in self.types],
+                "statuses": [c.as_dict() for c in self.statuses if c.code != "retired"],   # the form; Retire retires
                 "risk_tiers": {"tiers": [c.as_dict() for c in self.tiers], "how_to_choose": self.how_to_choose,
                                "factors": [vars(f) for f in self.factors]},
                 "app_interfaces": list(self.app_interfaces)}

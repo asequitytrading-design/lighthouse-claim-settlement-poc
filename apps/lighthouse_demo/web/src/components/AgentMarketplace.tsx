@@ -6,23 +6,26 @@
 // and "Edit" / "Delete" on an agent (AgentEditor.tsx; the API checks agent.create / agent.edit).
 // #marketplace/<agent> opens one agent's details.
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
-import { BookMarked, Bot, Check, Copy, FileSearch, FileText, LayoutGrid, Library, List, ListChecks, Loader2, MessageSquare, Pencil, Plus,
-         Layers, Search, ShieldCheck, Store, Trash2, Workflow, Wrench } from "lucide-react";
-import { AgentPrompt, api, MarketplaceAgent } from "../api";
+import { Archive, BookMarked, Bot, Check, Copy, FileSearch, FileText, Layers, LayoutGrid, Library, List, ListChecks, Loader2, MessageSquare, Pencil, Plus, Search, ShieldCheck, Store, Workflow, Wrench } from "lucide-react";
+import { AgentPrompt, api, fmt, MarketplaceAgent } from "../api";
 import { useAccess } from "./Access";
-import { AgentEditor, DeleteAgent } from "./AgentEditor";
+import { AgentEditor, RetireAgent } from "./AgentEditor";
 import Page, { Card } from "./Page";
-import { Badge, btn, Empty, ErrorNotice, KeyValues, Modal, Stat, usePagination } from "./ui";
+import { Badge, btn, Empty, ErrorNotice, KeyValues, Modal, Stat, usePagination, StatusFilter, lifecycleTone } from "./ui";
 import { featureOn, type Features, type View } from "./Sidebar";
 
 type Go = (view: View, parts?: string[]) => void;
 type PromptState = { loading: true } | { loading: false; prompt: AgentPrompt | null; error: string | null };
 const ver = (v: string | number | null | undefined) => (v == null ? "–" : /^\d+$/.test(String(v)) ? `v${v}` : String(v));
-const statusTone = (s: string) => (s === "live" ? "ok" : s === "paused" ? "warn" : s === "retired" ? "bad" : "muted");
+// shared with the Use cases page; the colours can change in config/lifecycle.yaml (statuses), sent with the list
+let configuredStatuses: Record<string, { label: string; tone: string }> | undefined;
+const statusTone = (s: string) => lifecycleTone(s, configuredStatuses);
+const statusLabel = (s: string) => configuredStatuses?.[s]?.label ?? s;
 const riskTone = (r: string | null) => (r === "high" ? "bad" : r === "medium" ? "warn" : r === "low" ? "ok" : "muted");
 const th = "text-left font-medium px-3 py-2 whitespace-nowrap";
 const td = "px-3 py-2 align-top";
 type Layout = "list" | "tiles";
+const STATUS_VIEWS = ["all", "live", "retired"];          // used until config/lifecycle.yaml's choices arrive
 const LAYOUT_KEY = "lighthouse.marketplace.layout";                 // the person's last choice; list by default
 const savedLayout = (): Layout => { try { return localStorage.getItem(LAYOUT_KEY) === "tiles" ? "tiles" : "list"; } catch { return "list"; } };
 const TYPE_ICONS: Record<string, typeof Bot> = { assistant: Bot, workflow: Workflow, extractor: FileSearch, knowledge: Library, reviewer: ListChecks };
@@ -49,14 +52,16 @@ function usePrompts(agents: MarketplaceAgent[] | undefined) {
 export default function AgentMarketplace({ route, onRoute, go, features }: {
   route: string[]; onRoute: (parts: string[]) => void; go: Go; features?: Features | null;
 }) {
-  const [data, setData] = useState<Awaited<ReturnType<typeof api.marketplace>> | null>(null);
+  const [data, setDataState] = useState<Awaited<ReturnType<typeof api.marketplace>> | null>(null);
+  const setData = (d: Awaited<ReturnType<typeof api.marketplace>> | null) => { configuredStatuses = d?.statuses; setDataState(d); };
   const [error, setError] = useState<unknown>(null);
   const [query, setQuery] = useState("");
   const [type, setType] = useState("all");
+  const [status, setStatus] = useState<string | null>(null);    // config/lifecycle.yaml filters.agents (ADR-037)
   const [layout, setLayoutState] = useState<Layout>(savedLayout);
   const setLayout = (l: Layout) => { setLayoutState(l); try { localStorage.setItem(LAYOUT_KEY, l); } catch { /* private mode */ } };
   const [editor, setEditor] = useState<{ agent: MarketplaceAgent | null } | null>(null);   // agent null: new
-  const [deleting, setDeleting] = useState<MarketplaceAgent | null>(null);
+  const [retiring, setRetiring] = useState<MarketplaceAgent | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { me, can, canOwn } = useAccess();
   const load = useCallback(() => {
@@ -70,19 +75,21 @@ export default function AgentMarketplace({ route, onRoute, go, features }: {
   const canEdit = (a: MarketplaceAgent) => can("agent.edit") || (canOwn("agent.edit") && !!me?.principal && a.owner_principal_id === me.principal.principal_id);
   const types = ["all", ...Array.from(new Set((data?.agents ?? []).map((a) => a.agent_type)))];
   const writable = data?.registry.source === "registry";
-  /** Delete: shown wherever Edit is; disabled (with the reason) for the registry's default agent. */
-  const deleteOf = (a: MarketplaceAgent) => (canEdit(a) && writable
-    ? { onDelete: a.is_default ? undefined : () => setDeleting(a),
-        deleteNote: a.is_default ? "The default agent cannot be deleted; set its status to retired instead" : undefined }
+  const protectDefault = data?.protect_default_agent ?? true;          // config/lifecycle.yaml retire.protected.default_agent
+  /** Retire: shown wherever Edit is, never on a retired agent (final); disabled with the reason for the default agent. */
+  const retireOf = (a: MarketplaceAgent) => (canEdit(a) && writable && a.status !== "retired"
+    ? { onRetire: a.is_default && protectDefault ? undefined : () => setRetiring(a),
+        retireNote: a.is_default && protectDefault ? "The default agent cannot be retired: Home and links open it" : undefined }
     : {});
-  const saved = (message: string, open?: string) => { setEditor(null); setDeleting(null); setNotice(message); load(); onRoute(open ? [open] : []); };
+  const editOf = (a: MarketplaceAgent) => (canEdit(a) && writable && a.status !== "retired" ? () => setEditor({ agent: a }) : undefined);
+  const saved = (message: string, open?: string) => { setEditor(null); setRetiring(null); setNotice(message); load(); onRoute(open ? [open] : []); };
 
   const agents = useMemo(() => (data?.agents ?? []).filter((a) => {
     const q = query.trim().toLowerCase();
     const text = `${a.id} ${a.name} ${a.summary} ${a.use_case_id ?? ""} ${a.owner_team ?? ""} ${a.prompt?.short_name ?? ""}`.toLowerCase();
-    return (type === "all" || a.agent_type === type) && (!q || text.includes(q));
-  }), [data, query, type]);
-  const paged = usePagination(agents, [query, type]);          // ADR-022: 10 per page by default; search and type reset to page 1
+    return (type === "all" || a.agent_type === type) && (!status || status === "all" || a.status === status) && (!q || text.includes(q));
+  }), [data, query, type, status]);
+  const paged = usePagination(agents, [query, type, status]);  // ADR-022: 10 per page by default; search and filters reset to page 1
   const selected = data?.agents.find((a) => a.id === route[0]) ?? null;
   const isPublished = (a: MarketplaceAgent) => { const st = prompts[a.id]; return !!(st && !st.loading && !st.error && st.prompt?.published_version); };
   const stats = {
@@ -136,6 +143,7 @@ export default function AgentMarketplace({ route, onRoute, go, features }: {
                         className={`px-2.5 py-1 rounded-md capitalize ${type === t ? "bg-sunken font-medium text-ink" : "text-muted hover:text-ink"}`}>{t}</button>
               ))}
             </div>
+            <StatusFilter filters={data.filters} fallback={STATUS_VIEWS} value={status} onChange={setStatus} />
             <div className="ml-auto flex gap-1 rounded-lg border border-line p-0.5 text-sm" role="group" aria-label="View">
               {([["list", List, "List"], ["tiles", LayoutGrid, "Tiles"]] as const).map(([l, Icon, label]) => (
                 <button key={l} onClick={() => setLayout(l)} aria-pressed={layout === l} title={`${label} view`}
@@ -151,7 +159,7 @@ export default function AgentMarketplace({ route, onRoute, go, features }: {
         <>
           <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
             {paged.visible.map((a) => <AgentTile key={a.id} agent={a} prompt={prompts[a.id]} onOpen={() => onRoute([a.id])}
-                                          onEdit={canEdit(a) && writable ? () => setEditor({ agent: a }) : undefined} {...deleteOf(a)} />)}
+                                          onEdit={editOf(a)} {...retireOf(a)} />)}
           </div>
           {agents.length > 0 && <Card className="mt-4">{paged.control}</Card>}
         </>
@@ -164,25 +172,25 @@ export default function AgentMarketplace({ route, onRoute, go, features }: {
             </tr></thead>
             <tbody>{paged.visible.map((a) => (
               <AgentRow key={a.id} agent={a} prompt={prompts[a.id]} onOpen={() => onRoute([a.id])}
-                        onEdit={canEdit(a) && writable ? () => setEditor({ agent: a }) : undefined} {...deleteOf(a)} />
+                        onEdit={editOf(a)} {...retireOf(a)} />
             ))}</tbody>
           </table></div>
           {paged.control}
         </Card>
       )}
-      {data && data.agents.length > 0 && agents.length === 0 && <Empty>No agent matches the search.</Empty>}
+      {data && data.agents.length > 0 && agents.length === 0 && <Empty>No agent matches the search and filters.</Empty>}
       {data && data.agents.length === 0 && <Empty>No agent is registered yet.</Empty>}
       {route[0] && data && !selected && (
         <div className="rounded-xl border border-warn/40 bg-warn/10 px-4 py-2.5 mt-4 text-sm">
           No agent {route[0]} is registered. <button onClick={() => onRoute([])} className={btn.link}>Show all agents</button>
         </div>
       )}
-      {selected && !editor && !deleting && (
+      {selected && !editor && !retiring && (
         <AgentDetail agent={selected} prompt={prompts[selected.id]} go={go} links={links} onClose={() => onRoute([])}
-                     onEdit={canEdit(selected) && writable ? () => setEditor({ agent: selected }) : undefined} {...deleteOf(selected)} />
+                     onEdit={editOf(selected)} {...retireOf(selected)} />
       )}
       {editor && <AgentEditor agent={editor.agent} onClose={() => setEditor(null)} onSaved={(id, message) => saved(message, id)} />}
-      {deleting && <DeleteAgent agent={deleting} onClose={() => setDeleting(null)} onDeleted={(message) => saved(message)} />}
+      {retiring && <RetireAgent agent={retiring} onClose={() => setRetiring(null)} onRetired={(message) => saved(message)} />}
     </Page>
   );
 }
@@ -195,13 +203,14 @@ function PromptBadge({ state }: { state: PromptState | undefined }) {
   return <Badge tone="warn">not published</Badge>;
 }
 
-function DeleteButton({ onDelete, note, className = "" }: { onDelete?: () => void; note?: string; className?: string }) {
-  if (!onDelete && !note) return null;
-  return <button onClick={onDelete} disabled={!onDelete} title={note ?? "Delete this agent"} className={`${btn.secondary} text-bad ${className}`}><Trash2 size={14} /> Delete</button>;
+function RetireButton({ onRetire, note, className = "" }: { onRetire?: () => void; note?: string; className?: string }) {
+  if (!onRetire && !note) return null;
+  return <button onClick={onRetire} disabled={!onRetire} title={note ?? "Retire this agent: kept as history, never deleted"}
+                 className={`${btn.secondary} text-bad ${className}`}><Archive size={14} /> Retire</button>;
 }
 
-function AgentRow({ agent: a, prompt, onOpen, onEdit, onDelete, deleteNote }: { agent: MarketplaceAgent; prompt: PromptState | undefined;
-  onOpen: () => void; onEdit?: () => void; onDelete?: () => void; deleteNote?: string }) {
+function AgentRow({ agent: a, prompt, onOpen, onEdit, onRetire, retireNote }: { agent: MarketplaceAgent; prompt: PromptState | undefined;
+  onOpen: () => void; onEdit?: () => void; onRetire?: () => void; retireNote?: string }) {
   const Icon = TYPE_ICONS[a.agent_type] ?? Bot;
   return (
     <tr className="border-t border-line hover:bg-sunken/40">
@@ -212,7 +221,7 @@ function AgentRow({ agent: a, prompt, onOpen, onEdit, onDelete, deleteNote }: { 
             <span className="text-xs text-muted">{[a.agent_type, a.owner_team].filter(Boolean).join(" · ")}</span></span>
         </button>
       </td>
-      <td className={td}><span className="flex flex-wrap gap-1"><Badge tone={statusTone(a.status)}>{a.status}</Badge>{a.is_default && <Badge tone="accent">default</Badge>}</span></td>
+      <td className={td}><span className="flex flex-wrap gap-1"><Badge tone={statusTone(a.status)}>{statusLabel(a.status)}</Badge>{a.is_default && <Badge tone="accent">default</Badge>}</span></td>
       <td className={td}>{a.risk_tier ? <Badge tone={riskTone(a.risk_tier)}>{a.risk_tier}</Badge> : "–"}</td>
       <td className={`${td} whitespace-nowrap`}>{a.use_case_id ?? "–"}</td>
       <td className={td}>
@@ -225,15 +234,15 @@ function AgentRow({ agent: a, prompt, onOpen, onEdit, onDelete, deleteNote }: { 
         <div className="flex justify-end gap-1.5">
           <button onClick={onOpen} className={btn.secondary}>View</button>
           {onEdit && <button onClick={onEdit} className={btn.secondary}><Pencil size={14} /> Edit</button>}
-          <DeleteButton onDelete={onDelete} note={deleteNote} />
+          <RetireButton onRetire={onRetire} note={retireNote} />
         </div>
       </td>
     </tr>
   );
 }
 
-function AgentTile({ agent: a, prompt, onOpen, onEdit, onDelete, deleteNote }: { agent: MarketplaceAgent; prompt: PromptState | undefined;
-  onOpen: () => void; onEdit?: () => void; onDelete?: () => void; deleteNote?: string }) {
+function AgentTile({ agent: a, prompt, onOpen, onEdit, onRetire, retireNote }: { agent: MarketplaceAgent; prompt: PromptState | undefined;
+  onOpen: () => void; onEdit?: () => void; onRetire?: () => void; retireNote?: string }) {
   const Icon = TYPE_ICONS[a.agent_type] ?? Bot;
   return (
     <Card className="p-4 flex flex-col">
@@ -244,7 +253,7 @@ function AgentTile({ agent: a, prompt, onOpen, onEdit, onDelete, deleteNote }: {
           <code className="text-xs text-muted break-all">{a.id}</code>
         </div>
         <div className="flex flex-col items-end gap-1">
-          <Badge tone={statusTone(a.status)}>{a.status}</Badge>
+          <Badge tone={statusTone(a.status)}>{statusLabel(a.status)}</Badge>
           {a.is_default && <Badge tone="accent">default</Badge>}
         </div>
       </div>
@@ -272,7 +281,7 @@ function AgentTile({ agent: a, prompt, onOpen, onEdit, onDelete, deleteNote }: {
       </div>
       <div className="flex-1" />
       <div className="flex justify-end gap-2 mt-4">
-        <DeleteButton onDelete={onDelete} note={deleteNote} className="mr-auto" />
+        <RetireButton onRetire={onRetire} note={retireNote} className="mr-auto" />
         {onEdit && <button onClick={onEdit} className={btn.secondary}><Pencil size={14} /> Edit</button>}
         <button onClick={onOpen} className={btn.secondary}>View details</button>
       </div>
@@ -280,19 +289,19 @@ function AgentTile({ agent: a, prompt, onOpen, onEdit, onDelete, deleteNote }: {
   );
 }
 
-function AgentDetail({ agent: a, prompt, go, links, onClose, onEdit, onDelete, deleteNote }: {
+function AgentDetail({ agent: a, prompt, go, links, onClose, onEdit, onRetire, retireNote }: {
   agent: MarketplaceAgent; prompt: PromptState | undefined; go: Go; links: { agents: boolean; registry: boolean; usecases: boolean }; onClose: () => void;
-  onEdit?: () => void; onDelete?: () => void; deleteNote?: string;
+  onEdit?: () => void; onRetire?: () => void; retireNote?: string;
 }) {
   const ref = a.prompt;
   const failed = prompt && !prompt.loading ? prompt.error : null;     // registry slow or unreachable
   const p = prompt && !prompt.loading && !failed ? prompt.prompt : null;
   const openPrompt = () => ref && go("registry", [encodeURIComponent(ref.name), ...(p?.shown_version ? [p.shown_version] : [])]);
   return (
-    <Modal wide title={<span className="flex items-center gap-2">{a.name} <Badge tone={statusTone(a.status)}>{a.status}</Badge></span>}
+    <Modal wide title={<span className="flex items-center gap-2">{a.name} <Badge tone={statusTone(a.status)}>{statusLabel(a.status)}</Badge></span>}
            subtitle={<code>{a.id}</code>} onClose={onClose}
            footer={<>
-             <DeleteButton onDelete={onDelete} note={deleteNote} className="mr-auto" />
+             <RetireButton onRetire={onRetire} note={retireNote} className="mr-auto" />
              {onEdit && <button onClick={onEdit} className={btn.secondary}><Pencil size={14} /> Edit agent</button>}
              {ref && <button onClick={openPrompt} disabled={!links.registry}
                              title={links.registry ? "Open this prompt in the Prompt Registry" : "The Prompt Registry tab is switched off"}
@@ -314,6 +323,7 @@ function AgentDetail({ agent: a, prompt, go, links, onClose, onEdit, onDelete, d
             ["Name", a.name],
             ["Type", a.agent_type],
             ["Status", a.status],
+            ...(a.retired_at ? [["Retired", `${fmt.when(a.retired_at)}${a.retired_by ? ` by ${a.retired_by}` : ""}`] as [string, ReactNode]] : []),
             ["Current version", <>{ver(a.current_version)}{a.version_status ? ` (${a.version_status})` : ""}</>],
             ["Use case", a.use_case_id ?? "–"],
             ["Owner team", a.owner_team ?? "–"],

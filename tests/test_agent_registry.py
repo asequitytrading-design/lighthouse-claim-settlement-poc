@@ -41,7 +41,7 @@ def test_default_agent_comes_first_and_unknown_runtimes_are_listed_not_runnable(
 
 def test_registry_reads_named_queries_and_falls_back_to_the_default():
     agents, versions, tools = _rows_with()
-    answers = {"FROM c.mkt.agent ORDER BY": agents, "FROM c.mkt.agent_version v": versions, "FROM c.mkt.agent_tool t": tools}
+    answers = {"FROM c.mkt.agent WHERE is_current = TRUE ORDER BY": agents, "FROM c.mkt.agent_version v": versions, "FROM c.mkt.agent_tool t": tools}
     registry = AgentRegistry(lambda sql: next(v for k, v in answers.items() if k in sql), QUERIES, LOG)
     entries, status = registry.entries()
     assert status == {"source": "registry", "detail": None} and entries[0].agent_id == "claims_copilot"
@@ -57,6 +57,7 @@ def test_registry_reads_named_queries_and_falls_back_to_the_default():
 
 
 def test_named_queries_read_the_current_version_only():
+    assert "FROM c.mkt.agent WHERE is_current = TRUE" in QUERIES.agents()            # SCD2 (revision 0019)
     assert "a.current_version = v.version" in QUERIES.agent_versions()
     assert "a.current_version = t.version" in QUERIES.agent_tools() and "ORDER BY t.agent_id, t.position" in QUERIES.agent_tools()
 

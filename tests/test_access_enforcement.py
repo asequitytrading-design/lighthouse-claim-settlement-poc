@@ -64,11 +64,11 @@ class Registry:
     def deleted_versions(self, name):
         return []
 
-    def delete_versions(self, name, versions, user=None, pinned_by=None, running=None):
+    def retire_versions(self, name, versions, user=None, pinned_by=None, running=None, agents_using=None):
         self.deleted = getattr(self, "deleted", []) + [(name, tuple(versions))]
         return {"name": name, "versions": versions, "deleted": True}
 
-    def delete_prompt(self, name, user=None, **checks):
+    def retire_prompt(self, name, user=None, **checks):
         self.deleted = getattr(self, "deleted", []) + [(name, "all")]
         return {"name": name, "versions": ["1", "2"], "deleted": True}
 
@@ -268,21 +268,21 @@ def test_the_built_ui_loads_before_sign_in_when_enforced(tmp_path):
     assert client.get("/api/prompts").status_code == 401
 
 
-def test_edit_and_delete_follow_role_and_ownership_on_the_api_and_the_buttons():
-    """Org admins edit and delete versions of any prompt in their org, developers only of their own; reviewers,
+def test_edit_and_retire_follow_role_and_ownership_on_the_api_and_the_buttons():
+    """Org admins edit and retire versions of any prompt in their org, developers only of their own; reviewers,
     viewers and platform roles neither. The versions list says which buttons to show, from the same rules."""
     from types import SimpleNamespace
-    app, _, registry = _app()
+    app, runtime, registry = _app()
     app.state.services._evaluations = SimpleNamespace(runs_for_version=lambda name, version: [])   # no platform tables
     developer = Person(app, "ap-developer")
     assert developer.post("/api/prompts", {"use_case": "intake_triage", "template": "Hi {{case}}",
                                            "change_note": "first"}).status_code == 200
     own = "lh.claims.intake_triage"
     flags = lambda person, name: {k: person.get(f"/api/prompts/{name}/versions").json()[k]
-                                  for k in ("can_edit", "can_delete", "can_delete_prompt")}
-    assert flags(developer, own) == {"can_edit": True, "can_delete": True, "can_delete_prompt": True}
-    assert flags(developer, LEGACY) == {"can_edit": False, "can_delete": False, "can_delete_prompt": False}        # not theirs
-    rows = lambda person: {p["name"]: (p["can_edit"], p["can_delete"], p["can_delete_prompt"])
+                                  for k in ("can_edit", "can_retire", "can_retire_prompt")}
+    assert flags(developer, own) == {"can_edit": True, "can_retire": True, "can_retire_prompt": True}
+    assert flags(developer, LEGACY) == {"can_edit": False, "can_retire": False, "can_retire_prompt": False}        # not theirs
+    rows = lambda person: {p["name"]: (p["can_edit"], p["can_retire"], p["can_retire_prompt"])
                            for p in person.get("/api/prompts").json()["prompts"]}
     assert rows(developer) == {LEGACY: (False,) * 3, own: (True,) * 3}                 # the list's row buttons
     assert rows(Person(app, "ap-admin")) == {LEGACY: (True,) * 3, own: (True,) * 3}
@@ -290,17 +290,18 @@ def test_edit_and_delete_follow_role_and_ownership_on_the_api_and_the_buttons():
     created = {p["name"]: p["created_by"] for p in developer.get("/api/prompts").json()["prompts"]}
     assert created == {LEGACY: None, own: "AgenticPlatform Developer"}               # its creator in the app
     admin = Person(app, "ap-admin")
-    assert flags(admin, LEGACY) == {"can_edit": True, "can_delete": True, "can_delete_prompt": True}
+    assert flags(admin, LEGACY) == {"can_edit": True, "can_retire": True, "can_retire_prompt": True}
     for persona in ("ap-reviewer", "ap-viewer", "platform-admin", "auditor"):
         person = Person(app, persona)
-        assert flags(person, LEGACY) == {"can_edit": False, "can_delete": False, "can_delete_prompt": False}, persona
-        assert person.post(f"/api/prompts/{LEGACY}/versions/delete", {"versions": ["1"]}).status_code == 403, persona
-        assert person.delete(f"/api/prompts/{LEGACY}").status_code == 403, persona
-    assert developer.post(f"/api/prompts/{LEGACY}/versions/delete", {"versions": ["1"]}).status_code == 403
-    assert developer.delete(f"/api/prompts/{LEGACY}").status_code == 403
-    assert developer.post(f"/api/prompts/{own}/versions/delete", {"versions": ["1"]}).status_code == 200
-    assert developer.delete(f"/api/prompts/{own}").status_code == 200
-    assert admin.post(f"/api/prompts/{LEGACY}/versions/delete", {"versions": ["1"]}).status_code == 200
+        assert flags(person, LEGACY) == {"can_edit": False, "can_retire": False, "can_retire_prompt": False}, persona
+        assert person.post(f"/api/prompts/{LEGACY}/versions/retire", {"versions": ["1"]}).status_code == 403, persona
+        assert person.post(f"/api/prompts/{LEGACY}/retire", {}).status_code == 403, persona
+    assert developer.post(f"/api/prompts/{LEGACY}/versions/retire", {"versions": ["1"]}).status_code == 403
+    assert developer.post(f"/api/prompts/{LEGACY}/retire", {}).status_code == 403
+    assert developer.post(f"/api/prompts/{own}/versions/retire", {"versions": ["1"]}).status_code == 200
+    assert developer.post(f"/api/prompts/{own}/retire", {}).status_code == 200
+    assert runtime.store.resource_status("prompt", own)["status"] == "retired"          # its main row says so
+    assert admin.post(f"/api/prompts/{LEGACY}/versions/retire", {"versions": ["1"]}).status_code == 200
     assert registry.deleted == [(own, ("1",)), (own, "all"), (LEGACY, ("1",))]
 
 

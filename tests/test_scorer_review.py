@@ -330,6 +330,30 @@ def test_a_new_use_case_belongs_to_its_creator_and_org(app):
     assert Person(app, "ap-admin").post(f"/api/usecases/{CASE}/settings", {"output_fields": ["a"]}).status_code == 404   # a spec's
 
 
+def test_a_use_case_is_edited_and_retired_by_the_right_people_and_then_stays_read_only(app):
+    """ADR-037: Edit and Retire follow the roles; a retired use case keeps its history and changes no more."""
+    gb = Person(app, "gb-admin")
+    gb.post("/api/usecases", NEW)
+    flags = lambda person: person.get("/api/usecases").json()["lifecycle"]
+    mine = flags(gb)["dental_letters"]
+    assert (mine["status"], mine["can_edit"], mine["can_retire"]) == ("active", True, True)
+    spec = flags(Person(app, "ap-admin"))[CASE]                                     # config/evals: edited in its file
+    assert spec["can_edit"] is False and "config/evals" in spec["edit_note"] and spec["can_retire"] is True
+    reader = flags(Person(app, "ap-viewer"))
+    assert all(not (f["can_edit"] or f["can_retire"]) for f in reader.values())
+    assert Person(app, "ap-viewer").post(f"/api/usecases/{CASE}/retire", {}).status_code == 403
+
+    assert gb.post("/api/usecases/dental_letters/retire", {}).json() == {"name": "dental_letters", "retired": True}
+    after = flags(gb)["dental_letters"]
+    assert (after["status"], after["can_edit"], after["can_retire"]) == ("retired", False, False)
+    again = gb.post("/api/usecases/dental_letters/retire", {})
+    assert again.status_code == 409 and "already retired" in again.json()["detail"]
+    frozen = gb.post("/api/usecases/dental_letters/settings", {"variables": [], "output_fields": ["b"]})
+    assert frozen.status_code == 409 and "is retired" in frozen.json()["detail"]
+    assert gb.get("/api/usecases/dental_letters/scorers").status_code == 200       # reading stays possible
+    assert gb.post("/api/usecases/nobody_here/retire", {}).status_code in (403, 404)
+
+
 def test_viewers_and_bad_names_create_nothing(app):
     assert Person(app, "ap-viewer").post("/api/usecases", NEW).status_code == 403
     admin = Person(app, "ap-admin")

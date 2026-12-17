@@ -85,7 +85,7 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
         """A use case of config/evals has one prompt, named in its spec. One made in the app may use any
         prompt of its organization; the prompt with the use case's name comes first."""
         spec, _ = configs().base(use_case)
-        listed = [p for p in services.registry_service.list_prompts() if not p.get("error")]
+        listed = [p for p in services.registry_service.list_prompts() if not p.get("error") and not p.get("retired")]
         if spec.source != "platform":
             listed = [p for p in listed if short(p["name"]) == short(spec.prompt_name)]
         elif runtime.store is not None:
@@ -93,7 +93,8 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
             listed = [p for p in listed if scope.owns("prompt", p["name"])]
         listed.sort(key=lambda p: (short(p["name"]) != use_case, p["name"]))
         return [{"name": p["name"], "published_version": p.get("published_version"),
-                 "versions": [str(v["version"]) for v in services.registry_service.versions(p["name"])]} for p in listed]
+                 "versions": [str(v["version"]) for v in services.registry_service.versions(p["name"])
+                              if v.get("status") != "retired"]} for p in listed]                     # never offer a retired one
 
     def datasets_of(use_case: str, org_id: str) -> list[dict]:
         """Saved versions that have their own copy of the records."""

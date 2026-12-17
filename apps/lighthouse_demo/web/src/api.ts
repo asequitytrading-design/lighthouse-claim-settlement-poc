@@ -142,11 +142,12 @@ export const api = {
     return json<{ calls: any[]; total: number; limit: number; offset: number }>(`/api/dashboard/calls?${q}`);
   },
   prompts: () => json<{ prompts: PromptSummary[] }>("/api/prompts").then((r) => r.prompts),
+  promptsPage: () => json<{ prompts: PromptSummary[]; filters?: StatusFilters }>("/api/prompts"),
   reviewQueue: () => json<ReviewQueue>("/api/review/queue"),
   recentTraces: (refresh = false) => json<RecentTraces>(`/api/traces/recent${refresh ? "?refresh=true" : ""}`),
   agents: () => json<{ agents: AgentInfo[]; registry: AgentRegistryStatus }>("/api/agents"),
   marketplace: () => json<{ agents: MarketplaceAgent[]; registry: AgentRegistryStatus; shared_prompts: Record<string, string[]>;
-    prompt_lookup_timeout_s: number }>("/api/agents/marketplace"),
+    prompt_lookup_timeout_s: number; filters?: StatusFilters; protect_default_agent?: boolean } & StatusDisplay>("/api/agents/marketplace"),
   marketplacePrompt: (agentId: string) => json<{ agent_id: string; prompt: AgentPrompt | null;
     error: { code: string; detail: string } | null }>(`/api/agents/marketplace/${enc(agentId)}/prompt`),
   marketplaceOptions: () => json<MarketplaceOptions>("/api/agents/marketplace/options"),
@@ -154,16 +155,16 @@ export const api = {
     { method: "POST", body: JSON.stringify(form) }),
   updateAgent: (agentId: string, form: AgentForm) => json<{ agent_id: string; version: number; new_version: boolean }>(
     `/api/agents/marketplace/${enc(agentId)}`, { method: "PUT", body: JSON.stringify(form) }),
-  deleteAgent: (agentId: string) => json<{ agent_id: string; deleted: boolean; from_config: boolean }>(
-    `/api/agents/marketplace/${enc(agentId)}`, { method: "DELETE" }),
+  retireAgent: (agentId: string) => json<{ agent_id: string; retired: boolean; from_config: boolean }>(
+    `/api/agents/marketplace/${enc(agentId)}/retire`, { method: "POST" }),
   platformModels: () => json<{ models: ModelInfo[] }>("/api/platform/models").then((r) => r.models),
   gateway: () => json<GatewayInfo>("/api/platform/gateway"),
   doctor: () => json<DoctorResult>("/api/platform/doctor"),
   runDoctor: () => json<DoctorResult>("/api/platform/doctor/run", { method: "POST" }),
   promptVersions: (name: string) => json<PromptVersions>(`/api/prompts/${enc(name)}/versions`),
-  deleteVersions: (name: string, versions: string[]) =>
-    json<{ name: string; versions: string[]; deleted: boolean }>(`/api/prompts/${enc(name)}/versions/delete`, { method: "POST", body: JSON.stringify({ versions }) }),
-  deletePrompt: (name: string) => json<{ name: string; versions: string[]; deleted: boolean }>(`/api/prompts/${enc(name)}`, { method: "DELETE" }),
+  retireVersions: (name: string, versions: string[]) =>
+    json<{ name: string; versions: string[]; retired: boolean; unpublished: boolean }>(`/api/prompts/${enc(name)}/versions/retire`, { method: "POST", body: JSON.stringify({ versions }) }),
+  retirePrompt: (name: string) => json<{ name: string; versions: string[]; retired: boolean }>(`/api/prompts/${enc(name)}/retire`, { method: "POST" }),
   review: (name: string, version: string, run_id: string, decision = "approved") =>
     json<any>(`/api/prompts/${enc(name)}/versions/${version}/review`, { method: "POST", body: JSON.stringify({ run_id, decision }) }),
   decide: (name: string, version: string, body: { run_id: string; decision: string; reviewer: string; rationale: string; publish: boolean }) =>
@@ -200,6 +201,7 @@ export const api = {
   cases: (promptName?: string) => json<{ cases: { case_id: string; label: string; inputs?: Record<string, any> }[] }>(`/api/playground/cases${promptName ? `?prompt_name=${enc(promptName)}` : ""}`).then((r) => r.cases),
   useCases: () => json<{ use_cases: UseCase[] }>("/api/usecases").then((r) => r.use_cases),
   useCaseList: () => json<UseCaseList>("/api/usecases"),
+  retireUseCase: (name: string) => json<{ name: string; retired: boolean }>(`/api/usecases/${enc(name)}/retire`, { method: "POST" }),
   experiments: (q: string, limit: number, offset: number) =>
     json<ExperimentList>(`/api/experiments?${new URLSearchParams({ q, limit: String(limit), offset: String(offset) })}`),
   labelExperiment: (id: string, label: string) => json<Experiment>(`/api/experiments/${enc(id)}/label`, { method: "POST", body: JSON.stringify({ label }) }),
@@ -242,9 +244,15 @@ export type DashWindow = { days?: number | null; start?: string | null; end?: st
 export type PromptSummary = {
   name: string; short_name: string; versions: number; latest_version: string | null; updated_ms: number | null;
   published_version: string | null; approved_versions: string[]; pending_versions: string[]; configured: boolean; error?: string;
-  can_edit?: boolean; can_delete?: boolean; can_delete_prompt?: boolean;      // for the signed-in person on this prompt (buttons only)
+  can_edit?: boolean; can_retire?: boolean; can_retire_prompt?: boolean;      // for the signed-in person on this prompt (buttons only)
   created_by?: string | null;                    // its creator in the app, else the name on its first version
+  retired?: boolean; retired_info?: RetiredInfo | null;   // every version retired (ADR-037): retired is final
 };
+export type RetiredInfo = { by: string | null; at: string | null };
+// a list's status filter from config/lifecycle.yaml (ADR-037): the choices in order and the one the page opens on
+export type StatusFilters = { options: string[]; default: string };
+// how each status looks (config/lifecycle.yaml statuses): label and badge tone; columns a list shows
+export type StatusDisplay = { statuses?: Record<string, { label: string; tone: string }>; columns?: { use_cases?: { status?: boolean } } };
 export type QueueEvidence = { run_id: string; verdict: string | null; combined_score: number | null; model_key: string | null;
   dataset_name: string | null; dataset_version: string | null; cases: number | null; finished_at: string | null };
 export type QueueEntry = { name: string; short_name: string; version: string; status: PromptVersion["status"]; created_ms: number | null;
@@ -275,7 +283,7 @@ export type ToolSpec = { tool_name: string; label: string; purpose: string; back
 export type MarketplaceAgent = Omit<AgentInfo, "published_version" | "prompt_error"> & { runtime: string;
   current_version: number | null; version_status: string | null; version_notes: string | null; prompt: AgentPromptRef | null;
   model_key: string | null; judge_model_key: string | null; org_id: string | null; owner_principal_id: string | null;
-  tool_specs: ToolSpec[] };
+  retired_at?: string | null; retired_by?: string | null; tool_specs: ToolSpec[] };
 // Create / edit form (POST, PUT /api/agents/marketplace): choices come from configuration and the platform.
 export type OptionChoice = { code: string; label: string; description: string };
 export type CatalogChoice = { key: string; status: string; family: string | null; routed: boolean };
@@ -309,15 +317,15 @@ export type DoctorResult =
   | { available: true; ran: true; generated_at: string; runs_as: string; ok: boolean; counts: Record<DoctorStatus, number>;
       findings: DoctorFinding[]; asks: { status: DoctorStatus; item: string; ask: string }[]; suggested_yaml: string };
 export type PromptVersion = {
-  version: string; status: "published" | "approved" | "rejected" | "pending review"; aliases: string[];
+  version: string; status: "published" | "approved" | "rejected" | "pending review" | "retired"; aliases: string[];
   created_ms: number | null; commit_message: string | null; template: string; is_chat: boolean; variables: string[];
-  tags: Record<string, string>; review: Record<string, string> | null; latest?: boolean;
+  tags: Record<string, string>; review: Record<string, string> | null; latest?: boolean; retired?: RetiredInfo | null;
 };
-// can_edit / can_delete: what the signed-in person may do on this prompt (its org and owner), for buttons only.
-// deleted_versions: removed from the registry; their evaluation runs, decisions and usage stay as history.
+// can_edit / can_retire: what the signed-in person may do on this prompt (its org and owner), for buttons only.
+// deleted_versions: removed from the registry before retiring replaced deleting; their history stays.
 export type PromptVersions = { versions: PromptVersion[]; eval_runs: any[]; deleted_versions?: { version: string; by: string | null; at: string | null }[];
-  can_edit?: boolean; can_delete?: boolean; can_delete_prompt?: boolean; created_by?: string | null;
-  used_by_agents?: string[] };                   // agents running it: they need another prompt before it is deleted
+  can_edit?: boolean; can_retire?: boolean; can_retire_prompt?: boolean; created_by?: string | null; retired?: boolean;
+  used_by_agents?: string[] };                   // live agents running it: retire or move them before the prompt is retired
 export type EvalJob = {
   job_id: string; prompt_name: string; version: string; model: string | null; judges: boolean; limit: number | null;
   dataset?: string | null; config_id?: string | null; config_name?: string | null; status: "queued" | "running" | "finished" | "blocked" | "failed" | "cancelled"; phase: string; done: boolean;
@@ -332,7 +340,7 @@ export type UseCaseShape = { name: string; use_case: string; label: string | nul
 export type DatasetRecord = { dataset_record_id?: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> };
 // What a prompt of this use case must use and contain. name_taken: another organization has a prompt of this name.
 export type PromptUseCase = UseCaseShape & { adapter: string; prompt_name: string; registered: boolean; name_taken: boolean;
-  versions: number; gates: string[]; decision_field: string | null; field_meanings?: Record<string, string> };
+  versions: number; gates: string[]; decision_field: string | null; field_meanings?: Record<string, string>; retired?: boolean };
 export type ReviewedRecord = { record: DatasetRecord; errors: string[]; warnings: string[]; picked: boolean; reason?: string };
 export type ScorerFields = {
   format: string; name: string; kind: "rubric" | "judge"; description?: string; weight?: number; criterion?: Record<string, any> & { type: string };
@@ -410,10 +418,13 @@ export type ConfigurationOptions = {
   scoring: Scoring; min_threshold: number; max_runs: number;
 };
 export type ExperimentList = { experiments: Experiment[]; total: number; truncated: boolean; orgs: { org_id: string; name: string }[] };
+// lifecycle: per use case (ADR-037), its status and the Edit / Retire buttons for the signed-in person
+export type UseCaseLifecycle = { status: "active" | "paused" | "retired"; retired_at: string | null; retired_by: string | null;
+  can_edit: boolean; edit_note: string | null; can_retire: boolean; retire_note: string | null };
 export type UseCaseList = {
   use_cases: UseCase[]; managed: Experiment[]; spec_experiments: Record<string, { experiment_id: string; url: string | null }>;
-  can_assign: boolean; notice: Notice | null;
-};
+  can_assign: boolean; notice: Notice | null; lifecycle?: Record<string, UseCaseLifecycle>; filters?: StatusFilters;
+} & StatusDisplay;
 export type PublishedPrompt = { name: string; short_name: string; version: string; commit_message: string | null; variables: string[]; approved_by?: string };
 
 /** The notice to show for any caught error (ApiError, a chat error event, a network failure, text). */

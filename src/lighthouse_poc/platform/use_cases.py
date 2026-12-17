@@ -23,6 +23,7 @@ from typing import Any, Callable, Iterable, Protocol
 
 from ..access.model import DEFAULT_ORG_ID
 from ..exceptions import LighthouseError
+from .scd2 import new_row, retire_values
 
 CREATED_TAG = "lighthouse.use_case"   # on experiments made by the app: lets a failed creation be repeated
 MAX_EXPERIMENTS = 5000           # read from MLflow at most; the page says when the list was cut
@@ -173,6 +174,10 @@ class UseCaseExperiments:
         """Names taken by config/evals: the specs and their use cases."""
         return {name for spec in self._specs() for name in (spec, self._use_case_of(spec))}
 
+    def all_names(self) -> set[str]:
+        """Every use case name: of config/evals (specs and their use cases) and made or assigned in the app."""
+        return self.names() | self._spec_use_cases()
+
     def spec_names(self) -> list[str]:
         return sorted(self._specs())
 
@@ -255,8 +260,9 @@ class UseCaseExperiments:
     def set_settings(self, use_case_id: str, settings: dict[str, Any]) -> dict:
         if self._row(use_case_id) is None or use_case_id in self._specs():
             raise UseCaseNotFound(use_case_id)              # a spec's settings change in its file
-        self._execute(self._queries().update_use_case(
-            use_case_id, {**self._setting_columns(settings), "updated_at": datetime.now(timezone.utc)}))
+        for sql in self._queries().update_use_case(
+                use_case_id, {**self._setting_columns(settings), "updated_at": datetime.now(timezone.utc)}):
+            self._execute(sql)
         return self.use_case_row(use_case_id)
 
     def create(self, name: str, label: str, org_id: str, claim: Callable[[str], None],
@@ -318,10 +324,39 @@ class UseCaseExperiments:
     def _save(self, found: UseCaseExperiment, extra: dict[str, Any] | None = None, **changes: Any) -> UseCaseExperiment:
         now = datetime.now(timezone.utc)
         if any(str(r["experiment_id"]) == found.experiment_id for r in self._query(self._queries().linked_use_cases())):
-            self._execute(self._queries().update_use_case(found.use_case_id, {**changes, "updated_at": now}))
+            for sql in self._queries().update_use_case(found.use_case_id, {**changes, "updated_at": now}):
+                self._execute(sql)
             return replace(found, **changes)
         new = replace(found, use_case_id=found.use_case_id or self._new_id(found), **changes)
         self._execute(self._queries().insert_row("use_case", {
             "use_case_id": new.use_case_id, "name": new.use_case_id, "label": new.label, "experiment_id": new.experiment_id,
-            "managed": new.managed, "org_id": new.org_id, "status": "active", "created_at": now, "updated_at": now, **(extra or {})}))
+            "managed": new.managed, "org_id": new.org_id, "status": "active", "created_at": now, "updated_at": now,
+            **new_row(now, "active"), **(extra or {})}))
         return new
+
+    # ----------------------------------------------------------------- retire (ADR-037)
+    def states(self) -> dict[str, dict]:
+        """use case -> {status, retired_at, retired_by} for every use case with a row; others are active."""
+        try:
+            rows = self._query(self._queries().use_case_states())
+        except Exception:                          # schema behind 0021: nothing is retired yet
+            return {}
+        return {r["use_case_id"]: {"status": r.get("status") or "active", "retired_at": r.get("retired_at"),
+                                   "retired_by": r.get("retired_by")} for r in rows}
+
+    def is_retired(self, use_case_id: str) -> bool:
+        return (self.states().get(use_case_id) or {}).get("status") == "retired"
+
+    def retire(self, use_case_id: str, actor: str | None) -> None:
+        """Retire a use case in its main row: status retired, is_active FALSE, retired_at (SCD2, nothing deleted).
+        A use case of config/evals gets its first row here, retired, so the retirement is recorded too."""
+        now = datetime.now(timezone.utc)
+        if use_case_id in self.states():
+            for sql in self._queries().update_use_case(use_case_id, retire_values(actor, now), only_if="status <> 'retired'"):
+                self._execute(sql)
+        else:
+            self._execute(self._queries().insert_row("use_case", {
+                "use_case_id": use_case_id, "name": use_case_id, "experiment_id": self.spec_ids().get(use_case_id),
+                "managed": False, "org_id": DEFAULT_ORG_ID, "created_at": now, **retire_values(actor, now),
+                **{k: v for k, v in new_row(now, "retired").items() if k not in ("retired_at", "retired_by")}}))
+        self.logger.info("use_case_retired", extra={"use_case_id": use_case_id, "kpi_name": "use_cases_retired", "kpi_value": 1})

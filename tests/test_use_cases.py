@@ -33,8 +33,10 @@ class Table:
     def use_case_ids(self): return lambda: [{"use_case_id": r["use_case_id"]} for r in self.rows]
     def insert_row(self, table, row): return lambda: self.rows.append(dict(row))
 
-    def update_use_case(self, use_case_id, changes):
-        return lambda: next(r for r in self.rows if r["use_case_id"] == use_case_id).update(changes)
+    def update_use_case(self, use_case_id, changes, only_if=None):     # SCD2 in the real table: one current row here
+        return [lambda: next(r for r in self.rows if r["use_case_id"] == use_case_id).update(changes)]
+
+    def use_case_states(self): return lambda: [dict(r, status=r.get("status") or "active") for r in self.rows]
 
 
 def _index(found=FOUND):
@@ -69,6 +71,19 @@ def test_assign_makes_a_use_case_and_unassign_keeps_the_label():
     index.unassign("4", lambda *a: moves.append(a))
     assert index.get("4").label == "Dental pilot" and index.managed() == []
     assert moves == [("dental_pilot", "group-benefits"), ("dental_pilot", "agenticplatform")]
+
+
+def test_retire_records_a_made_use_case_and_a_spec_one_in_the_table():
+    index, table = _index()
+    index.assign("4", "group-benefits", lambda *a: None)
+    index.retire("dental_pilot", "p-admin")
+    index.retire("intake_triage", "p-admin")                    # config/evals: gets its first row, retired
+    states = index.states()
+    assert states["dental_pilot"]["status"] == "retired" and states["dental_pilot"]["retired_by"] == "p-admin"
+    assert states["intake_triage"]["status"] == "retired" and index.is_retired("intake_triage")
+    spec_row = next(r for r in table.rows if r["use_case_id"] == "intake_triage")
+    assert spec_row["managed"] is False and spec_row["is_active"] is False and spec_row["experiment_id"] == "2"
+    assert not index.is_retired("dental_triage") and "intake_triage" in index.all_names()
 
 
 def test_nothing_is_written_when_the_organization_cannot_be_recorded():

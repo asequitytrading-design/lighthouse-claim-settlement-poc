@@ -66,7 +66,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/agents/marketplace"): _r("agent.create"),                 # in the active organization
     # edit / delete: the endpoint checks agent.edit on the agent (its org and owner: developers own theirs)
     ("PUT", "/api/agents/marketplace/{agent_id}"): SIGNED_IN,
-    ("DELETE", "/api/agents/marketplace/{agent_id}"): SIGNED_IN,
+    ("POST", "/api/agents/marketplace/{agent_id}/retire"): SIGNED_IN,
     # models, playground
     ("GET", "/api/models"): _r("registry.view"),
     ("POST", "/api/playground"): _r("playground.run"),
@@ -95,8 +95,8 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/prompts/{name}/versions"): _r("registry.view", "prompt"),
     ("POST", "/api/prompts/{name}/versions"): _r("prompt.edit", "prompt"),
     ("GET", "/api/prompts/{name}/versions/{version}"): _r("registry.view", "prompt"),
-    ("POST", "/api/prompts/{name}/versions/delete"): _r("prompt.version.delete", "prompt"),
-    ("DELETE", "/api/prompts/{name}"): _r("prompt.delete", "prompt"),
+    ("POST", "/api/prompts/{name}/versions/retire"): _r("prompt.version.retire", "prompt"),
+    ("POST", "/api/prompts/{name}/retire"): _r("prompt.retire", "prompt"),
     ("POST", "/api/prompts/{name}/versions/{version}/review"): _r("prompt.version.review", "prompt"),
     ("POST", "/api/prompts/{name}/versions/{version}/decision"): _r("prompt.version.approve", "prompt"),
     ("POST", "/api/prompts/{name}/versions/{version}/publish"): _r("prompt.version.publish", "prompt"),
@@ -127,6 +127,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/usecases"): _r("usecase.view"),
     ("POST", "/api/usecases"): _r("usecase.create"),
     ("POST", "/api/usecases/{name}/settings"): _r("usecase.edit", "usecase"),
+    ("POST", "/api/usecases/{name}/retire"): _r("usecase.retire", "usecase"),        # ADR-037
     # scorers: the endpoints also check scorer.edit on an existing scorer, and who may approve (US4)
     ("GET", "/api/scorer-library"): _r("usecase.view"),                # filtered to the active organization
     ("GET", "/api/scorers/format"): _r("usecase.view"),

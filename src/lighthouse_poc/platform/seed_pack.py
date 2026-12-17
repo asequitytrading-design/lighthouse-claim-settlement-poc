@@ -75,6 +75,7 @@ CORE_TABLES = (
     SeedTable("agent", ("agent_id",)),                                   # Agent Registry (0009, ADR-026)
     SeedTable("agent_version", ("agent_id", "version")),
     SeedTable("agent_tool", ("agent_id", "version", "tool_name")),
+    SeedTable("prompt_release", ("agent_id", "prompt_name", "slot", "valid_from")),   # 0020 (ADR-038), SCD2
     # Access control (0010, ADR-028): organizations and their group mappings and resources. People
     # (principal, principal_identity, role_binding), sessions and the audit are never seeded: demo
     # personas come from the dev login and the local Keycloak realm.
@@ -85,6 +86,8 @@ CORE_TABLES = (
 # Tables with an org_id column (0010): rows from a pack exported before it belong to AgenticPlatform.
 ORG_SCOPED = frozenset({"use_case", "release_decision", "eval_run", "eval_dataset_change", "agent",
                         "agent_version", "model_invocation", "gateway_usage"})
+# Main tables that keep SCD2 history (revision 0019, ADR-037): a pack carries every version of their rows
+SCD2_TABLES = frozenset({"agent", "org_resource"})
 USAGE_TABLES = (
     SeedTable("model_invocation", ("event_id",), ("event_date",)),
     SeedTable("vector_query", ("event_id",), ("event_date",)),
@@ -619,6 +622,14 @@ class SeedImporter:
         if table in ORG_SCOPED and out.get("org_id") is None:
             from ..access.model import DEFAULT_ORG_ID
             out["org_id"] = DEFAULT_ORG_ID            # packs from before revision 0010 (ADR-028)
+        if table in SCD2_TABLES and out.get("valid_from") is None:   # packs from before revision 0019 (ADR-037)
+            retired = out.get("status") == "retired"
+            out.update({"valid_from": out.get("created_at"), "valid_to": None, "is_current": True,
+                        "is_active": not retired, "retired_at": out.get("updated_at") if retired else None,
+                        "retired_by": None})
+            if table == "org_resource":
+                out.setdefault("status", "active")
+                out.setdefault("updated_at", out.get("created_at"))
         return out
 
     def _insert(self, table: SeedTable, rows: list[dict]) -> int:

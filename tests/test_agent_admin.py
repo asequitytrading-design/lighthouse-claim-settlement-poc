@@ -1,4 +1,4 @@
-"""Agent Registry Marketplace: create, edit and delete agents (platform/agent_admin.py, api/marketplace_admin.py)."""
+"""Agent Registry Marketplace: create, edit and retire agents (platform/agent_admin.py, api/marketplace_admin.py)."""
 import logging
 from dataclasses import replace
 from types import SimpleNamespace
@@ -8,7 +8,7 @@ import pytest
 from lighthouse_poc.exceptions import ConfigurationError
 from lighthouse_poc.platform.agent_admin import (AgentChangeRefused, AgentFormInvalid, AgentWriter, FormContext,
                                                  agent_from_form, eval_spec_choices, model_choices, new_agent_id,
-                                                 plan_update, refuse_default_delete, spec_guardrails)
+                                                 plan_update, refuse_retire, refuse_retired_edit, spec_guardrails)
 from lighthouse_poc.platform.agent_options import agent_options, load_agent_options
 from lighthouse_poc.platform.agent_registry import DEFAULT_AGENT, marketplace_agents
 from lighthouse_poc.platform.dialect import DatabricksDialect, PostgresDialect
@@ -172,27 +172,35 @@ def test_update_rules_keep_versions_as_history():
     assert plan_update(same, replace(_entry(version=2, model_key="small"), current_version=2), [1]) is True
 
 
-def test_the_default_agent_cannot_be_deleted():
-    with pytest.raises(AgentChangeRefused, match="retire"):
-        refuse_default_delete(DEFAULT_AGENT)
-    refuse_default_delete(replace(DEFAULT_AGENT, agent_id="other", is_default=False))
+def test_the_default_agent_is_never_retired_and_retired_is_final():
+    with pytest.raises(AgentChangeRefused, match="cannot be retired"):
+        refuse_retire(DEFAULT_AGENT)
+    other = replace(DEFAULT_AGENT, agent_id="other", is_default=False)
+    refuse_retire(other)
+    with pytest.raises(AgentChangeRefused, match="already retired"):
+        refuse_retire(replace(other, status="retired"))
+    with pytest.raises(AgentChangeRefused, match="cannot be edited"):
+        refuse_retired_edit(replace(other, status="retired"))
 
 
 # ------------------------------------------------------------------ SQL
-def test_create_writes_versions_and_tools_before_the_agent_and_delete_removes_the_agent_first():
+def test_create_writes_versions_and_tools_before_the_agent_and_changes_are_new_scd2_versions():
     w = AgentWriter("cat.dev_ai_marketplace", DatabricksDialect())
     entry = replace(agent_from_form(FORM, "agt_abcdefghij", "Group Benefits", _ctx()), org_id="group-benefits",
                     owner_principal_id="p-1")
     sql = w.create(entry, "p-1")
     assert [s.split()[2] for s in sql] == ["cat.dev_ai_marketplace.agent_version", "cat.dev_ai_marketplace.agent_tool",
                                            "cat.dev_ai_marketplace.agent"]
-    assert "'group-benefits'" in sql[-1] and "'p-1'" in sql[-1] and "current_timestamp()" in sql[-1]
-    assert [s.split()[2] for s in w.delete("agt_abcdefghij")] == [
-        "cat.dev_ai_marketplace.agent", "cat.dev_ai_marketplace.agent_tool", "cat.dev_ai_marketplace.agent_version"]
+    assert "'group-benefits'" in sql[-1] and "'p-1'" in sql[-1] and "is_current" in sql[-1] and "valid_from" in sql[-1]
     update = w.update(replace(entry, display_name="It's: renamed"), new_version=False, actor="p-1")
-    assert len(update) == 1 and update[0].startswith("UPDATE") and DatabricksDialect().literal("It's: renamed") in update[0]
-    assert "is_default" not in update[0] and "org_id" not in update[0]
-    assert len(w.update(entry, new_version=True, actor="p-1")) == 3
+    copy, flip = update                                          # SCD2 (ADR-037): copy the current row, then switch
+    assert copy.startswith("INSERT INTO cat.dev_ai_marketplace.agent") and "is_current = TRUE" in copy
+    assert DatabricksDialect().literal("It's: renamed") in copy and "SELECT" in copy and "org_id" in copy
+    assert flip.startswith("UPDATE cat.dev_ai_marketplace.agent SET is_current = CASE")
+    assert len(w.update(entry, new_version=True, actor="p-1")) == 4
+    retire = w.retire("agt_abcdefghij", "p-1")
+    assert len(retire) == 2 and "'retired'" in retire[0] and "status <> 'retired'" in retire[0]
+    assert not any(s.startswith("DELETE") for s in sql + update + retire)          # nothing is ever deleted
 
 
 # ------------------------------------------------------------------ API (access control off)
@@ -271,28 +279,36 @@ def test_edit_changes_the_agent_in_place_or_registers_a_new_version():
     other = replace(agent_from_form(FORM, "agt_abcdefghij", "Group Benefits", _ctx()))
     client, agents = _api([DEFAULT_AGENT, other])
     renamed = client.put("/api/agents/marketplace/agt_abcdefghij", json={**FORM, "display_name": "Renamed"})
-    assert renamed.status_code == 200 and renamed.json()["new_version"] is False and len(agents.written[-1]) == 1
+    assert renamed.status_code == 200 and renamed.json()["new_version"] is False and len(agents.written[-1]) == 2
     refused = client.put("/api/agents/marketplace/agt_abcdefghij", json={**FORM, "model_key": "medium"})
     assert refused.status_code == 409 and refused.json()["detail"]["code"] == "version_is_history"
     bumped = client.put("/api/agents/marketplace/agt_abcdefghij", json={**FORM, "model_key": "medium", "current_version": 2})
-    assert bumped.status_code == 200 and bumped.json()["new_version"] is True and len(agents.written[-1]) == 3
+    assert bumped.status_code == 200 and bumped.json()["new_version"] is True and len(agents.written[-1]) == 4
     assert client.put("/api/agents/marketplace/nobody_here", json=FORM).status_code == 404
 
 
-def test_delete_removes_an_agent_but_never_the_default():
+def test_retire_keeps_the_agent_as_history_but_never_the_default():
     other = agent_from_form(FORM, "agt_abcdefghij", "T", _ctx())
-    client, agents = _api([DEFAULT_AGENT, other])
-    assert client.delete("/api/agents/marketplace/claims_copilot").status_code == 409
-    r = client.delete("/api/agents/marketplace/agt_abcdefghij")
-    assert r.status_code == 200 and r.json() == {"agent_id": "agt_abcdefghij", "deleted": True, "from_config": False}
-    assert agents.written[-1][0].startswith("DELETE FROM") and client.delete("/api/agents/marketplace/BAD").status_code == 422
+    client, agents = _api([DEFAULT_AGENT, other, replace(other, agent_id="agt_retiredone", status="retired")])
+    assert client.post("/api/agents/marketplace/claims_copilot/retire").status_code == 409
+    r = client.post("/api/agents/marketplace/agt_abcdefghij/retire")
+    assert r.status_code == 200 and r.json() == {"agent_id": "agt_abcdefghij", "retired": True, "from_config": False,
+                                                 "release": "written"}
+    agent_change, releases = agents.written[-2], agents.written[-1]
+    assert agent_change[0].startswith("INSERT INTO") and "'retired'" in agent_change[0]
+    assert "prompt_release" in releases[0] and "agent_id = 'agt_abcdefghij'" in releases[0]     # its releases end too
+    assert client.post("/api/agents/marketplace/agt_retiredone/retire").status_code == 409          # retired is final
+    edit = client.put("/api/agents/marketplace/agt_retiredone", json=FORM)
+    assert edit.status_code == 409 and edit.json()["detail"]["code"] == "retired"
+    assert client.post("/api/agents/marketplace/BAD/retire").status_code == 422
+    assert client.delete("/api/agents/marketplace/agt_abcdefghij").status_code in (404, 405)     # no hard delete
 
 
 def test_changes_are_refused_while_the_registry_tables_cannot_be_read():
     client, agents = _api()
     agents.entries = lambda: ([DEFAULT_AGENT], {"source": "built-in", "detail": "behind 0009"})
     assert client.post("/api/agents/marketplace", json={**FORM, "owner_team": "T"}).status_code == 503
-    assert client.delete("/api/agents/marketplace/claims_copilot").status_code == 503 and agents.written == []
+    assert client.post("/api/agents/marketplace/claims_copilot/retire").status_code == 503 and agents.written == []
 
 
 # ------------------------------------------------------------------ access control (enforce)
@@ -335,9 +351,9 @@ def test_viewers_cannot_create_and_developers_edit_only_their_own_agents():
     gb = agents.items[1]
     assert _call(developer, "PUT", f"/api/agents/marketplace/{gb.agent_id}", FORM).status_code == 403      # not theirs
     agents.items[1] = replace(gb, owner_principal_id=mine_id)
-    assert _call(developer, "DELETE", f"/api/agents/marketplace/{gb.agent_id}").status_code == 200
+    assert _call(developer, "POST", f"/api/agents/marketplace/{gb.agent_id}/retire").status_code == 200
     # another organization's agent answers like an unknown one
-    assert _call(developer, "DELETE", "/api/agents/marketplace/claims_copilot").status_code == 404
+    assert _call(developer, "POST", "/api/agents/marketplace/claims_copilot/retire").status_code == 404
 
 
 def test_admin_routes_declare_their_permissions():
@@ -345,7 +361,7 @@ def test_admin_routes_declare_their_permissions():
     assert rule_for("GET", "/api/agents/marketplace/options").permission == "agent.view"
     assert rule_for("POST", "/api/agents/marketplace").permission == "agent.create"
     assert rule_for("PUT", "/api/agents/marketplace/{agent_id}").signed_in
-    assert rule_for("DELETE", "/api/agents/marketplace/{agent_id}").signed_in
+    assert rule_for("POST", "/api/agents/marketplace/{agent_id}/retire").signed_in
 
 
 def test_shipped_postgres_sql_renders_for_the_postgres_dialect():

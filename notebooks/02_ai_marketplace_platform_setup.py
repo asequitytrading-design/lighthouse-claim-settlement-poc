@@ -91,6 +91,9 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | 0016_agent_marketplace | Agent Registry Marketplace: the agents configured in `config/evals/*.yaml` (`agent:` blocks; Claim Intake Triage and Claim Evidence Request) as rows of `agent`, `agent_version`, `agent_tool`, inserted when missing; data only, no table changed (ADR-031) |
 # MAGIC | 0017_model_names | Logical model names without the `claims-` prefix (`small`, `medium`, `judge`, ...) in every row that holds one; data only, no price, score or token count changed |
 # MAGIC | 0018_studio_use_case | The studio's two agents belong to one use case, `use_case_studio` (a use case can have several prompts); data only |
+# MAGIC | 0019_retire_scd2 | Agents and prompts are retired, never deleted: `agent` and `org_resource` keep SCD2 history (`is_active`, `retired_at`, `valid_from`, `valid_to`, `is_current`; keys add `valid_from`) (ADR-037) |
+# MAGIC | 0020_prompt_release | New table `prompt_release`: the published prompt each agent runs (slot current) and the one before it (slot previous), SCD2; filled by `lighthouse platform releases sync` and on every publish (ADR-038) |
+# MAGIC | 0021_use_case_scd2 | Use cases are retired, never deleted: `use_case` keeps SCD2 history (`is_active`, `retired_at`, `valid_from`, `valid_to`, `is_current`) (ADR-037) |
 # MAGIC
 # MAGIC **Upgrading a workspace that is already set up** (new revisions in a release): run the cells
 # MAGIC down to *Apply pending migrations*, which applies only what is missing and prints the
@@ -131,6 +134,21 @@ else:
 # COMMAND ----------
 
 # MAGIC %md
+# MAGIC Hand each agent its published prompt (`prompt_release`, revision 0020, ADR-038). Re-runnable; publishing in the
+# MAGIC app does the same for the agents of one prompt. CLI: `lighthouse --profile databricks platform releases sync`.
+
+# COMMAND ----------
+
+if migrator.current() == migrator.heads():
+    from lighthouse_poc.platform.prompt_release import sync_for_profile
+    status, count, table = sync_for_profile(profile, logger)
+    print(f"Released {count} published prompts to their agents in {table}: {status}")
+else:
+    print("Skipped: the schema is not at head yet, so prompt_release may not exist.")
+
+# COMMAND ----------
+
+# MAGIC %md
 # MAGIC ## Run all verification steps
 
 # COMMAND ----------
@@ -165,7 +183,7 @@ display(spark.sql(f"SELECT migration_run_id, intent, count(*) AS tables, max(rec
 
 # MAGIC %md
 # MAGIC ## Optional: prove a migration round trip
-# MAGIC Downgrade the newest revision (`0018_studio_use_case`: the studio's two agents get their earlier use case names back), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
+# MAGIC Downgrade the newest revision (`0021_use_case_scd2`: keeps only the current rows of `use_case` and drops its SCD2 columns), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
 # MAGIC since reference data comes back from its source, not from a migration.
 
 # COMMAND ----------

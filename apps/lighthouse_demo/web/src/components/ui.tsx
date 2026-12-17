@@ -70,7 +70,20 @@ export function Verdict({ value }: { value?: string | null }) {
 }
 
 export function statusTone(status?: string | null) {
-  return status === "published" ? "accent" : status === "approved" ? "ok" : status === "rejected" ? "bad" : "warn";
+  return status === "published" ? "accent" : status === "approved" ? "ok" : status === "rejected" ? "bad"
+    : status === "retired" ? "muted" : "warn";                     // retired: kept as history (ADR-037)
+}
+
+/** Agents and use cases: live / active green, paused amber, retired red (ADR-037); config/lifecycle.yaml can change it. */
+export function lifecycleTone(status?: string | null, statuses?: Record<string, { label: string; tone: string }>) {
+  const configured = status ? statuses?.[status]?.tone : undefined;
+  if (configured) return configured;
+  return status === "live" || status === "active" ? "ok" : status === "paused" ? "warn" : status === "retired" ? "bad" : "muted";
+}
+
+/** A status badge with its configured label and colour (config/lifecycle.yaml statuses). */
+export function LifecycleBadge({ status, statuses, title }: { status: string; statuses?: Record<string, { label: string; tone: string }>; title?: string }) {
+  return <Badge tone={lifecycleTone(status, statuses)} title={title}>{statuses?.[status]?.label ?? status}</Badge>;
 }
 
 export function verdictTone(v?: string | null) {
@@ -291,6 +304,24 @@ export function ErrorNotice({ error, className = "", compact = false, onRetry }:
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** The status filter above a list (choices and default from config/lifecycle.yaml); the segmented style of the
+ *  page's other toggles. Picks the configured default once the list has loaded. */
+export function StatusFilter({ filters, fallback, value, onChange }: {
+  filters?: { options: string[]; default: string }; fallback: string[]; value: string | null; onChange: (v: string) => void;
+}) {
+  const options = filters?.options?.length ? filters.options : fallback;
+  useEffect(() => { if (value === null && filters) onChange(filters.default); }, [filters, value, onChange]);
+  const current = value ?? filters?.default ?? options[0];
+  return (
+    <div className="flex gap-1 rounded-lg border border-line p-0.5 text-sm" role="group" aria-label="Status">
+      {options.map((o) => (
+        <button key={o} onClick={() => onChange(o)} aria-pressed={current === o}
+                className={`px-2.5 py-1 rounded-md capitalize ${current === o ? "bg-sunken font-medium text-ink" : "text-muted hover:text-ink"}`}>{o}</button>
+      ))}
     </div>
   );
 }

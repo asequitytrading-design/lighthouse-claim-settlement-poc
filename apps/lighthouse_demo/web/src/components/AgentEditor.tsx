@@ -5,7 +5,7 @@
 // organization. Choosing a prompt fills the alias it runs, its published version and the guardrails of
 // the evaluation spec that tests it. The server checks every rule again.
 import { ReactNode, useEffect, useState } from "react";
-import { Info, Loader2, Plus, Trash2, X } from "lucide-react";
+import { Archive, Info, Loader2, Plus, Trash2, X } from "lucide-react";
 import { AgentForm, ApiError, api, MarketplaceAgent, MarketplaceOptions, ToolSpec } from "../api";
 import { Badge, btn, ErrorNotice, Modal } from "./ui";
 
@@ -336,16 +336,17 @@ function ToolsEditor({ tools, options, error, onChange }: { tools: ToolSpec[]; o
   );
 }
 
-export function DeleteAgent({ agent, onClose, onDeleted }: {
-  agent: MarketplaceAgent; onClose: () => void; onDeleted: (message: string) => void;
+/** Retire, never delete (ADR-037): the agent stays listed as retired, with its versions, tools and history. */
+export function RetireAgent({ agent, onClose, onRetired }: {
+  agent: MarketplaceAgent; onClose: () => void; onRetired: (message: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const run = async () => {
     setBusy(true); setError(null);
     try {
-      const r = await api.deleteAgent(agent.id);
-      onDeleted(`Deleted ${agent.name}.${r.from_config ? " It is still configured in config/evals: remove its agent: block there, or `platform agents sync` registers it again." : ""}`);
+      await api.retireAgent(agent.id);
+      onRetired(`Retired ${agent.name}. It stays in the Agent Registry as retired; filter by Retired to see it.`);
     } catch (e) {
       let message: unknown = e;
       if (e instanceof ApiError) { try { message = JSON.parse(e.detail).message ?? e; } catch { /* plain */ } }
@@ -353,14 +354,14 @@ export function DeleteAgent({ agent, onClose, onDeleted }: {
     } finally { setBusy(false); }
   };
   return (
-    <Modal title={`Delete ${agent.name}?`} subtitle={<code>{agent.id}</code>} onClose={onClose}
+    <Modal title={`Retire ${agent.name}?`} subtitle={<code>{agent.id}</code>} onClose={onClose}
            footer={<>
              <button onClick={onClose} className={btn.secondary}>Cancel</button>
-             <button onClick={run} disabled={busy} className={btn.reject}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />} Delete agent</button>
+             <button onClick={run} disabled={busy} className={btn.reject}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Archive size={14} />} Retire agent</button>
            </>}>
       <div className="text-sm space-y-2">
-        <p>The agent, all its versions and their tools are removed from the Agent Registry. This cannot be undone.</p>
-        <p className="text-muted">Its prompt stays in the Prompt Registry, and past conversations and evaluation runs keep their records. To keep the history instead, edit the agent and set its status to retired.</p>
+        <p>The agent's status becomes <b>retired</b>: nobody can open, run or edit it any more. Retiring is final.</p>
+        <p className="text-muted">Nothing is deleted. Its versions, tools, conversations and evaluation runs are kept as history, and its prompt can be given to another agent or retired.</p>
         <ErrorNotice error={error} compact />
       </div>
     </Modal>

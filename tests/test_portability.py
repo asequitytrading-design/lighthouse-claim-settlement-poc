@@ -308,7 +308,7 @@ def test_usage_source_is_chosen_by_the_profile_and_none_is_skipped():
 def test_agent_registry_revision_is_the_head_and_renders_offline():
     from lighthouse_poc.platform.migrations import SchemaMigrator
     migrator = SchemaMigrator(NAMES, LOG)
-    assert migrator.heads() == ["0018_studio_use_case"]               # 0010 (access control) to 0018 follow it
+    assert migrator.heads() == ["0021_use_case_scd2"]                 # 0010 (access control) to 0021 follow it
     sql = migrator.offline_sql()
     assert "CREATE TABLE IF NOT EXISTS workspace.dev_alex_ai_marketplace.eval_dataset_snapshot" in sql
     for table in ("agent", "agent_version", "agent_tool"):
@@ -321,6 +321,14 @@ def test_agent_registry_revision_is_the_head_and_renders_offline():
     for agent_id in ("claim_intake_triage", "claim_evidence_request", "studio_scorers", "studio_records"):
         assert (f"WHERE NOT EXISTS (SELECT 1 FROM workspace.dev_alex_ai_marketplace.agent WHERE agent_id = '{agent_id}')"
                 in market)
+    scd2 = sql[sql.index("0019_retire_scd2"):]                               # agents and prompts are retired (ADR-037)
+    assert "ALTER TABLE workspace.dev_alex_ai_marketplace.agent ADD COLUMNS (is_active BOOLEAN" in scd2
+    assert "ALTER TABLE workspace.dev_alex_ai_marketplace.agent ADD CONSTRAINT agent_pk PRIMARY KEY (agent_id, valid_from)" in scd2
+    assert ("ALTER TABLE workspace.dev_alex_ai_marketplace.org_resource ADD CONSTRAINT org_resource_pk "
+            "PRIMARY KEY (resource_type, resource_name, valid_from)") in scd2
+    assert "DELETE FROM" not in scd2
+    assert ("CREATE TABLE IF NOT EXISTS workspace.dev_alex_ai_marketplace.prompt_release (" in sql
+            and "CONSTRAINT prompt_release_pk PRIMARY KEY (agent_id, prompt_name, slot, valid_from)" in sql)
 
 
 # ---------------------------------------------------------------- ToolProvider

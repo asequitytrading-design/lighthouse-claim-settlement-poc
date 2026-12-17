@@ -11,6 +11,11 @@ from datetime import datetime
 from typing import Any, Iterable, Mapping
 
 from .dialect import DatabricksDialect, SqlDialect
+from .scd2 import Scd2Change, retire_values
+
+# org_resource is SCD2 since revision 0019 (ADR-037): readers take the current row, changes add a version
+ORG_RESOURCE_COLUMNS = ["resource_type", "resource_name", "org_id", "owner_principal_id", "created_at", "status",
+                        "updated_at", "is_active", "retired_at", "retired_by", "valid_from", "valid_to", "is_current"]
 
 ORG_COLUMNS = "org_id, slug, name, status, self_approval, created_by, created_at"
 PRINCIPAL_COLUMNS = ("principal_id, kind, email, display_name, status, home_org_id, owner_principal_id, "
@@ -158,34 +163,42 @@ class AccessQueries:
 
     # -------------------------------------------------------- org resources
     def org_resource(self, resource_type: str, resource_name: str) -> str:
-        return (f"SELECT resource_type, resource_name, org_id, owner_principal_id, created_at "
-                f"FROM {self.mkt}.org_resource WHERE resource_type = {self._lit(resource_type)} "
-                f"AND resource_name = {self._lit(resource_name)}")
+        return (f"SELECT resource_type, resource_name, org_id, owner_principal_id, created_at, status, retired_at, "
+                f"retired_by FROM {self.mkt}.org_resource WHERE resource_type = {self._lit(resource_type)} "
+                f"AND resource_name = {self._lit(resource_name)} AND is_current = TRUE")
 
     def resource_orgs(self, resource_type: str) -> str:
         """Every assigned resource of a type with its organization (list filtering, AC5)."""
-        return (f"SELECT resource_name, org_id, owner_principal_id FROM {self.mkt}.org_resource "
-                f"WHERE resource_type = {self._lit(resource_type)}")
+        return (f"SELECT resource_name, org_id, owner_principal_id, status FROM {self.mkt}.org_resource "
+                f"WHERE resource_type = {self._lit(resource_type)} AND is_current = TRUE")
 
     def org_resources(self, resource_type: str, org_ids: Iterable[str]) -> str:
         return (f"SELECT resource_type, resource_name, org_id, owner_principal_id, created_at "
                 f"FROM {self.mkt}.org_resource WHERE resource_type = {self._lit(resource_type)} "
-                f"AND {self._in('org_id', org_ids)} ORDER BY resource_name")
+                f"AND {self._in('org_id', org_ids)} AND is_current = TRUE ORDER BY resource_name")
 
     def insert_org_resource(self, row: Mapping[str, Any]) -> str:
         return self._insert("org_resource", row)
 
-    def reown_org_resource(self, resource_type: str, resource_name: str, org_id: str, owner_principal_id: str | None,
-                           at: datetime) -> str:
-        """A deleted prompt's name used again: the new one belongs to its creator (the history keeps the row)."""
-        return (f"UPDATE {self.mkt}.org_resource SET org_id = {self._lit(org_id)}, "
-                f"owner_principal_id = {self._lit(owner_principal_id)}, created_at = {self._lit(at)} "
-                f"WHERE resource_type = {self._lit(resource_type)} AND resource_name = {self._lit(resource_name)}")
+    def _change(self, resource_type: str, resource_name: str) -> Scd2Change:
+        return Scd2Change(f"{self.mkt}.org_resource", {"resource_type": resource_type, "resource_name": resource_name},
+                          ORG_RESOURCE_COLUMNS, self._lit)
 
-    def move_org_resource(self, resource_type: str, resource_name: str, org_id: str) -> str:
-        """Another organization: the former owner does not keep the resource."""
-        return (f"UPDATE {self.mkt}.org_resource SET org_id = {self._lit(org_id)}, owner_principal_id = NULL "
-                f"WHERE resource_type = {self._lit(resource_type)} AND resource_name = {self._lit(resource_name)}")
+    def reown_org_resource(self, resource_type: str, resource_name: str, org_id: str, owner_principal_id: str | None,
+                           at: datetime) -> list[str]:
+        """A new owner for the resource, as a new SCD2 version of its row (the earlier owner stays in the history)."""
+        return self._change(resource_type, resource_name).statements(
+            {"org_id": org_id, "owner_principal_id": owner_principal_id, "updated_at": at}, at)
+
+    def move_org_resource(self, resource_type: str, resource_name: str, org_id: str, at: datetime) -> list[str]:
+        """Another organization: the former owner does not keep the resource (a new SCD2 version)."""
+        return self._change(resource_type, resource_name).statements(
+            {"org_id": org_id, "owner_principal_id": None, "updated_at": at}, at)
+
+    def retire_org_resource(self, resource_type: str, resource_name: str, actor: str | None, at: datetime) -> list[str]:
+        """Retire (ADR-037): status retired, is_active FALSE, retired_at; the row's history is kept."""
+        return self._change(resource_type, resource_name).statements(retire_values(actor, at), at,
+                                                                     only_if="status <> 'retired'")
 
     # --------------------------------------------------------------- sessions
     def session(self, session_hash: str) -> str:

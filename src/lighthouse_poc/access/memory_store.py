@@ -166,6 +166,17 @@ class MemoryAccessStore:
     def move_resource(self, resource_type, resource_name, org_id) -> None:
         self.resources[(resource_type, resource_name)] = (org_id, None)
 
+    def retire_resource(self, resource_type, resource_name, actor) -> None:
+        self.resources.setdefault((resource_type, resource_name), (DEFAULT_ORG_ID, None))
+        self.retired = {**getattr(self, "retired", {}), (resource_type, resource_name): actor}
+
+    def resource_status(self, resource_type, resource_name):
+        if (resource_type, resource_name) not in self.resources:
+            return None
+        actor = getattr(self, "retired", {}).get((resource_type, resource_name), False)
+        return {"status": "active" if actor is False else "retired", "retired_at": None,
+                "retired_by": actor or None}
+
     def resource_map(self, resource_type: str) -> dict[str, tuple[str, str | None]]:
         return {n: v for (t, n), v in self.resources.items() if t == resource_type}
 
