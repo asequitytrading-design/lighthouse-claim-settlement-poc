@@ -51,8 +51,8 @@ export const GROUPS: { label: string; items: Item[] }[] = [
     { id: "registry", label: "Prompt Registry", icon: BookMarked },
     { id: "review", label: "Review & Publish", icon: ClipboardCheck },
     { id: "evals", label: "Evaluations", icon: FlaskConical },
-    { id: "datasets", label: "Datasets", icon: Database },
-    { id: "scorers", label: "Scorers", icon: Library },
+    { id: "datasets", label: "Golden Datasets", icon: Database },
+    { id: "scorers", label: "Prompt Scorers", icon: Library },
   ] },
   { label: "Operate", items: [
     { id: "models", label: "Model Management", icon: Cpu },
