@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0027_model_alias"]
+    assert migrator.current() == ["0028_default_org_name"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -306,7 +306,7 @@ def _access(pg, clock=None):
 
 
 def test_access_revision_backfills_existing_rows_into_agenticplatform(pg):
-    """Rows written before 0010 join AgenticPlatform; their prompts and datasets become its resources."""
+    """Rows written before 0010 join Platform Team; their prompts and datasets become its resources."""
     engine, names, migrator = pg
     mkt = f"{names.catalog}.{names.marketplace}"
     migrator.downgrade("0009_agent_registry")
@@ -323,7 +323,7 @@ def test_access_revision_backfills_existing_rows_into_agenticplatform(pg):
         {"org_id": "agenticplatform"}]
     assert _rows(engine, f"SELECT org_id FROM {mkt}.agent WHERE agent_id = 'claims_copilot'") == [
         {"org_id": "agenticplatform"}]
-    assert _rows(engine, f"SELECT name, status FROM {mkt}.organization") == [{"name": "AgenticPlatform", "status": "active"}]
+    assert _rows(engine, f"SELECT name, status FROM {mkt}.organization") == [{"name": "Platform Team", "status": "active"}]
     assert _rows(engine, f"SELECT org_id FROM {mkt}.org_resource WHERE resource_type = 'prompt' "
                          "AND resource_name = 'cat.sch.p_backfill'") == [{"org_id": "agenticplatform"}]
 
@@ -472,7 +472,7 @@ def test_access_store_round_trip(pg):
     from lighthouse_poc.access import DEFAULT_ORG_ID, Scope
     from lighthouse_poc.access.store import DuplicateOrg
     store = _access(pg)
-    org = store.create_org("group-benefits", "Group Benefits", "tester")
+    org = store.create_org("group-benefits", "Benefits Team", "tester")
     with pytest.raises(DuplicateOrg):
         store.create_org("group-benefits", "Again", "tester")
     orgs, total = store.list_orgs(limit=10)
@@ -1004,3 +1004,30 @@ def test_model_aliases_keep_scd2_history_and_follow_the_file(pg, tmp_path):
         ("balanced_large", "config sync", True), ("large_balanced", "grace@example.com", False), ("large_balanced", "ada@example.com", False)]
     assert all(r["created_by"] == "ada@example.com" for r in history)                            # who created it stays
     assert len(_rows(engine, q.model_aliases_current())) == 1
+
+
+def test_the_default_organization_gets_its_new_name_and_a_chosen_name_stays(pg):
+    """X-39: a database from before revision 0028 is renamed; IDs and a name someone chose stay."""
+    engine, names, migrator = pg
+    mkt = f"{names.catalog}.{names.marketplace}"
+    store = _access(pg)
+
+    def name():
+        return store.get_org("agenticplatform").name
+    store.rename_org("agenticplatform", "Platform Team")
+    migrator.downgrade("0027_model_alias")
+    assert name() == "AgenticPlatform"
+    from sqlalchemy import text
+    with engine.begin() as c:
+        c.execute(text(f"UPDATE {mkt}.agent SET owner_team = 'AgenticPlatform' WHERE agent_id = 'claims_copilot' AND is_current"))
+    migrator.upgrade("head")
+    assert name() == "Platform Team"
+    assert _rows(engine, f"SELECT owner_team FROM {mkt}.agent WHERE agent_id = 'claims_copilot' AND is_current") == [
+        {"owner_team": "Platform Team"}]
+    with engine.begin() as c:
+        c.execute(text(f"UPDATE {mkt}.agent SET owner_team = 'Claims AI team' WHERE agent_id = 'claims_copilot' AND is_current"))
+    migrator.downgrade("0027_model_alias")
+    store.rename_org("agenticplatform", "It's ours")
+    migrator.upgrade("head")
+    assert name() == "It's ours"
+    store.rename_org("agenticplatform", "Platform Team")

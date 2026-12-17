@@ -827,7 +827,8 @@ ECS/EKS, platform data in Aurora). Plan: `docs/spec-access-control.md` (items AC
 **Decision.**
 1. **One deployment = one enterprise with many organizations**; row-level isolation (`org_id` on
    every org-owned record, every named query filtered by the caller's orgs). A schema or catalog per
-   org stays the enterprise option. Existing data belongs to the org **AgenticPlatform**.
+   org stays the enterprise option. Existing data belongs to the org **AgenticPlatform**
+   (shown as **Platform Team** since revision 0028; the ID `agenticplatform` stays).
 2. **Roles in config, bindings in data.** `config/access/roles.yaml` defines permissions and roles
    (superadmin and auditor at platform scope; org admin, developer, reviewer, viewer at org scope;
    `:own` permissions apply to owned or shared resources) and changes only by pull request. Who

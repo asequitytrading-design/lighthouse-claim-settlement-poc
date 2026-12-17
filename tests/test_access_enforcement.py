@@ -22,7 +22,7 @@ from tests.access_people import with_two_orgs
 
 LOG = logging.getLogger("test_access_enforcement")
 DIRECTORY = DevDirectory.load()
-LEGACY = "lh.claims.claim_settlement_review"          # existed before access control: AgenticPlatform
+LEGACY = "lh.claims.claim_settlement_review"          # existed before access control: Platform Team
 
 
 class Registry:
@@ -208,7 +208,7 @@ def test_orgs_see_only_their_own_prompts_and_cannot_open_others():
                                     "change_note": "n"}).status_code == 200
     ap = Person(app, "ap-viewer")
     assert _prompts(ap) == ["claim_settlement_review"]                            # not the dental prompt
-    assert _prompts(gb) == ["dental_triage"]                                      # not AgenticPlatform's
+    assert _prompts(gb) == ["dental_triage"]                                      # not Platform Team's
     other = ap.get("/api/prompts/lh.claims.dental_triage/versions/1")
     assert other.status_code == 403
     queue = ap.get("/api/review/queue").json()
@@ -290,7 +290,7 @@ def test_edit_and_retire_follow_role_and_ownership_on_the_api_and_the_buttons():
     assert rows(Person(app, "ap-admin")) == {LEGACY: (True,) * 3, own: (True,) * 3}
     assert set(rows(Person(app, "ap-reviewer")).values()) == {(False,) * 3}
     created = {p["name"]: p["created_by"] for p in developer.get("/api/prompts").json()["prompts"]}
-    assert created == {LEGACY: None, own: "AgenticPlatform Developer"}               # its creator in the app
+    assert created == {LEGACY: None, own: "Platform Team Developer"}               # its creator in the app
     admin = Person(app, "ap-admin")
     assert flags(admin, LEGACY) == {"can_edit": True, "can_retire": True, "can_retire_prompt": True}
     for persona in ("ap-reviewer", "ap-viewer", "platform-admin", "auditor"):

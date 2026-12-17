@@ -221,6 +221,7 @@ Note the Genie space ID printed by `genie ensure`.
 
 **Upgrading an existing deployment.** When a release adds migrations (for example
 `0027_model_alias`, the table of model aliases (notebook 02 fills it from `config/model_aliases.yaml`);
+`0028_default_org_name`, the default organization shown as *Platform Team*;
 `0022_gateway_agent`, a new table for agents in the AI gateway (empty where the gateway is managed elsewhere);
 `0023_gateway_usage_agent`, two columns on `gateway_usage` (agent and prompt name) and the views that show them;
 `0024_gateway_model`, a new table for the model behind each gateway alias and a column for the aliases an agent may call;
@@ -237,7 +238,7 @@ Note the Genie space ID printed by `genie ensure`.
 `0012_use_case_experiment`, the experiment, label and settings of a use case, no existing row changed;
 `0011_org_self_approval`, the organization setting that allows or blocks self-approval, every
 existing organization `allowed`; `0010_access_control`, organizations, roles and the access audit, with every existing row in the org
-AgenticPlatform; or `0009_agent_registry`, the Agent Registry with the Claims Copilot as its default entry), apply them with or before the bundle deploy; while the schema is
+Platform Team; or `0009_agent_registry`, the Agent Registry with the Claims Copilot as its default entry), apply them with or before the bundle deploy; while the schema is
 behind the code the app records no usage or platform rows:
 
 ```powershell

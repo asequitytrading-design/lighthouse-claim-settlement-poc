@@ -64,7 +64,7 @@ const ExperimentLink = ({ url, children }: { url?: string | null; children: Reac
 
 const KIND = { spec: "use case", system: "platform", external: "outside the platform" } as const;
 
-// Every experiment of the workspace, for superadmins and AgenticPlatform org admins: give one a label,
+// Every experiment of the workspace, for superadmins and Platform Team org admins: give one a label,
 // or assign it to an organization, where it becomes a use case. Paged and searched on the server.
 function ExperimentsTable({ onChanged }: { onChanged: () => void }) {
   const [q, setQ] = useState("");

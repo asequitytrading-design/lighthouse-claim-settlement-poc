@@ -4,6 +4,7 @@ import json
 import logging
 import time
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -64,7 +65,7 @@ def _login(client, persona):
 def test_providers_list_the_dev_personas():
     body = _client(_runtime()).get("/auth/providers").json()
     assert body["provider"] == "dev" and body["access_mode"] == "enforce"
-    assert {"key": "ap-reviewer", "name": "AgenticPlatform Reviewer", "title": None} in body["personas"]
+    assert {"key": "ap-reviewer", "name": "Platform Team Reviewer", "title": None} in body["personas"]
 
 
 def test_dev_login_sets_a_session_and_me_reports_roles():
@@ -76,7 +77,7 @@ def test_dev_login_sets_a_session_and_me_reports_roles():
     me = client.get("/api/me").json()
     assert me["signed_in"] and me["active_org"]["org_id"] == "agenticplatform"
     assert "prompt.version.approve" in me["permissions"]["all"] and me["roles"] == ["reviewer@org"]
-    assert me["principal"]["display_name"] == "AgenticPlatform Reviewer"
+    assert me["principal"]["display_name"] == "Platform Team Reviewer"
 
 
 def test_groups_give_roles_in_several_orgs_and_the_org_can_be_switched():
@@ -282,8 +283,8 @@ def test_local_display_names_replace_the_name_and_keep_what_the_person_is(tmp_pa
     names.write_text("ap-developer: Test Name\n", encoding="utf-8")
     people = DevDirectory.load().with_names(names)
     named, other = people.persona("ap-developer"), people.persona("ap-reviewer")
-    assert (named.name, named.title, named.groups) == ("Test Name", "AgenticPlatform Developer", ("lh-ap-developers",))
-    assert (other.name, other.title) == ("AgenticPlatform Reviewer", None)
+    assert (named.name, named.title, named.groups) == ("Test Name", "Platform Team Developer", ("lh-ap-developers",))
+    assert (other.name, other.title) == ("Platform Team Reviewer", None)
     assert DevPersonaProvider(people).identify("ap-developer").display_name == "Test Name"
 
 
@@ -294,3 +295,14 @@ def test_a_wrong_display_name_file_is_refused(tmp_path):
     names.write_text("ap-develper: Test Name\n", encoding="utf-8")
     with pytest.raises(ConfigurationError, match="ap-develper"):
         DevDirectory.load().with_names(names)
+
+
+def test_local_organizations_follow_the_name_in_the_file():
+    """X-39: renamed in the personas file -> renamed in a database that already has them; the ID stays."""
+    store = MemoryAccessStore()
+    store.create_org("group-benefits", "Old name", "dev-directory")
+    runtime = AccessRuntime.__new__(AccessRuntime)
+    runtime.__dict__.update(_seeded=False, store=store, seed_issuer="i", seed=SimpleNamespace(
+        organizations=(("group-benefits", "Benefits Team"),), group_mappings=()))
+    runtime.ensure_directory()
+    assert store.get_org("group-benefits").name == "Benefits Team"

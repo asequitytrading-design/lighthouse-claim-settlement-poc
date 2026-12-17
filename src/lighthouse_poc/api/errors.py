@@ -86,7 +86,7 @@ RULES: tuple[ErrorRule, ...] = (
         "sign_in_refused", 403, "This account cannot use the platform yet",
         "You signed in successfully, but your account is disabled or no organization has given it a role "
         "yet. Nothing was changed.",
-        f"Please ask {ORG_ADMIN} (or the platform team) to add you to an organization with the role you need.",
+        f"Please ask {ORG_ADMIN} (or a platform administrator) to add you to an organization with the role you need.",
         types=("SignInRefused",)),
     ErrorRule(
         "no_org_access", 403, "You are not a member of this organization",
@@ -111,7 +111,7 @@ RULES: tuple[ErrorRule, ...] = (
         "The change would break a rule that keeps the platform safe (nobody changes their own roles, every "
         "organization keeps an administrator, and roles can only be granted by someone who holds them). "
         "Nothing was changed.",
-        "Please ask another administrator of the organization or the platform team to make the change.",
+        "Please ask another administrator of the organization or a platform administrator to make the change.",
         types=("BindingChangeRefused",)),
     ErrorRule(
         "experiment_not_found", 404, "Experiment not found",

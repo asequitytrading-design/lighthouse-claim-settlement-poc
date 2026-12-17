@@ -4,7 +4,7 @@ Three kinds of experiment:
   spec      a use case of config/evals, found by name (``tracking.use_case_experiment``); no table row.
             One use case can have several prompts, each with its own spec (`use_case:`, ADR-033)
   system    the shared experiment and those MLflow makes for its own gateway: listed, never assigned
-  external  made outside the platform. Belongs to AgenticPlatform until an administrator assigns it to
+  external  made outside the platform. Belongs to Platform Team until an administrator assigns it to
             an organization; from then on it is a managed use case of that organization
 
 ``use_case`` (revision 0012) holds what MLflow does not: label, organization, managed or not. Which
@@ -297,7 +297,7 @@ class UseCaseExperiments:
         return self._save(replace(found, use_case_id=use_case_id), managed=True, org_id=org_id)
 
     def unassign(self, experiment_id: str, move: Callable[[str, str], None]) -> UseCaseExperiment:
-        """Back to an unmanaged experiment (AgenticPlatform, administrators only); the label stays."""
+        """Back to an unmanaged experiment (Platform Team, administrators only); the label stays."""
         found = self._external(experiment_id)
         if found.use_case_id is None:
             return found

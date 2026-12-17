@@ -10,7 +10,7 @@ Logical keys (the warehouse does not enforce them):
   role_binding.scope_id (scope org) and idp_group_mapping.org_id, org_resource.org_id -> organization
   role_binding.scope_id (scope resource) = "<resource_type>:<resource_id>"
   org_id on use_case, agent, agent_version, release_decision, eval_dataset_change, eval_run,
-  model_invocation, gateway_usage -> organization (NULL = AgenticPlatform: rows written before AC5)
+  model_invocation, gateway_usage -> organization (NULL = Platform Team: rows written before AC5)
 """
 from __future__ import annotations
 
@@ -162,6 +162,11 @@ class AccessStore:
                                          "created_at": self.clock()}))
         return org
 
+    def rename_org(self, org_id: str, name: str) -> None:
+        """The display name only; the ID and slug never change."""
+        self.require_org(org_id)
+        self._execute(self.q.rename_org(org_id, name))
+
     def set_org_status(self, org_id: str, status: str) -> None:
         if status not in ORG_STATUSES:
             raise AccessError(f"status must be one of {sorted(ORG_STATUSES)}")
@@ -262,7 +267,7 @@ class AccessStore:
 
     # ------------------------------------------------------- org resources
     def resource_org(self, resource_type: str, resource_name: str) -> tuple[str, str | None]:
-        """(org_id, owner) of a prompt, dataset or scorer; unassigned ones belong to AgenticPlatform."""
+        """(org_id, owner) of a prompt, dataset or scorer; unassigned ones belong to Platform Team."""
         row = self._one(self.q.org_resource(resource_type, resource_name))
         return (row["org_id"], row.get("owner_principal_id")) if row else (DEFAULT_ORG_ID, None)
 
@@ -295,7 +300,7 @@ class AccessStore:
 
     def retire_resource(self, resource_type: str, resource_name: str, actor: str | None) -> None:
         """Retire a prompt (or another resource) in its main row (ADR-037): a new SCD2 version with status retired.
-        An unassigned one (AgenticPlatform's) gets its first row first, so the retirement is recorded too."""
+        An unassigned one (Platform Team's) gets its first row first, so the retirement is recorded too."""
         if not self._one(self.q.org_resource(resource_type, resource_name)):
             self.assign_resource(resource_type, resource_name, DEFAULT_ORG_ID)
         for sql in self.q.retire_org_resource(resource_type, resource_name, actor, self.clock()):
@@ -307,7 +312,7 @@ class AccessStore:
         return {k: row.get(k) for k in ("status", "retired_at", "retired_by")} if row else None
 
     def resource_map(self, resource_type: str) -> dict[str, tuple[str, str | None]]:
-        """name -> (org_id, owner) of every assigned resource of a type (unlisted: AgenticPlatform)."""
+        """name -> (org_id, owner) of every assigned resource of a type (unlisted: Platform Team)."""
         return {r["resource_name"]: (r["org_id"], r.get("owner_principal_id"))
                 for r in self._query(self.q.resource_orgs(resource_type))}
 

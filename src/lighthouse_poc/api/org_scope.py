@@ -1,7 +1,7 @@
 """Organization scope of lists and new resources (ADR-028, item AC5).
 
 With ``access.mode: enforce`` a list shows only what belongs to the active organization: prompts,
-datasets and use cases by their ``org_resource`` row (unassigned ones belong to AgenticPlatform),
+datasets and use cases by their ``org_resource`` row (unassigned ones belong to Platform Team),
 evaluation runs and review entries by their prompt. Creating a prompt or dataset assigns it to the
 active organization with the creator as owner. In ``off`` and ``audit`` nothing is filtered (audit
 never changes what people see).
@@ -45,7 +45,7 @@ def short_map(store, resource_type: str) -> dict[str, tuple[str, str | None]]:
 
 
 def locate(store, resource_type: str, name: str) -> tuple[str, str | None]:
-    """(org_id, owner) of a named resource; unassigned ones belong to AgenticPlatform."""
+    """(org_id, owner) of a named resource; unassigned ones belong to Platform Team."""
     return short_map(store, resource_type).get(short(name), (DEFAULT_ORG_ID, None))
 
 

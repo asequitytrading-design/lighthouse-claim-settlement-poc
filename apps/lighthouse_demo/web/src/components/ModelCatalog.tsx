@@ -30,7 +30,7 @@ export default function ModelCatalogPage() {
   return (
     <Page title="Model catalog" subtitle="Every model and the alias it is chosen by"
           info={<><span className="block">Agents, the Playground and evaluations accept a model's alias wherever they take a model.</span>
-            <span className="block">Role, status, route and price come from the platform team's catalog; admins set the alias, name and description.</span></>}>
+            <span className="block">Role, status, route and price come from the platform administrators' catalog; admins set the alias, name and description.</span></>}>
       <ErrorNotice error={error ?? data?.notice} className="mb-3" />
       <ErrorNotice error={usage.error} compact className="mb-3" />
       {notice && <div className="rounded-xl border border-ok/40 bg-ok/10 px-4 py-2.5 mb-4 text-sm">{notice}</div>}
@@ -93,7 +93,7 @@ export default function ModelCatalogPage() {
       {editing && <EditAlias model={editing} onClose={() => setEditing(null)}
                              onSaved={(file) => { setEditing(null); load();
                                setNotice(file === "written" || file === "unchanged" ? `Saved ${editing.key}.`
-                                 : `Saved ${editing.key}. The configuration file could not be written here (${file}); ask the platform team to export it.`); }} />}
+                                 : `Saved ${editing.key}. The configuration file could not be written here (${file}); ask a platform administrator to export it.`); }} />}
       {history && <AliasHistory model={history} onClose={() => setHistory(null)} />}
     </Page>
   );
@@ -130,7 +130,7 @@ function EditAlias({ model, onClose, onSaved }: { model: CatalogModel; onClose: 
                "Lower-case letters, digits and _. Agents and evaluations can use it in place of the model.")}
         {field("Display name", "display_name", <input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} className={input} />)}
         {field("Description", "description", <textarea value={description} maxLength={1000} rows={3} onChange={(e) => setDescription(e.target.value)} className={input} />)}
-        <p className="text-xs text-muted">Each save is kept as a new version with who changed it and when. Role, status, route and price are set by the platform team.</p>
+        <p className="text-xs text-muted">Each save is kept as a new version with who changed it and when. Role, status, route and price are set by the platform administrators.</p>
       </div>
     </Modal>
   );

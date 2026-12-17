@@ -37,7 +37,7 @@ def test_revision_creates_the_tables_and_org_columns_on_databricks():
     for table in ORG_COLUMN_TABLES:
         assert f".{table} ADD COLUMNS (org_id STRING" in sql
         assert f".{table} SET org_id = 'agenticplatform' WHERE org_id IS NULL" in sql
-    assert "'agenticplatform', 'agenticplatform', 'AgenticPlatform', 'active', 'lighthouse-seed'" in sql
+    assert "'agenticplatform', 'agenticplatform', 'Platform Team', 'active', 'lighthouse-seed'" in sql
     assert "WHERE NOT EXISTS" in sql and "CAST(NULL AS STRING)" in sql
     assert "@" not in sql.split("access_audit (")[1].split(";")[0]     # no e-mail in the audit definition
 
@@ -121,7 +121,7 @@ def test_unassigned_resources_belong_to_agenticplatform():
 def test_org_slug_is_validated():
     from lighthouse_poc.access import AccessError
     with pytest.raises(AccessError, match="slug"):
-        _store(FakeDb()).create_org("Group Benefits!", "x", "tester")
+        _store(FakeDb()).create_org("Benefits Team!", "x", "tester")
 
 
 def test_audit_row_holds_ids_and_rule_only():

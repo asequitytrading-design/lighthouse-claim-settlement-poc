@@ -92,7 +92,7 @@ class AgentEntry:
     interface: str               # chat
     version: AgentVersion | None = None
     tools: tuple[AgentTool, ...] = field(default_factory=tuple)
-    org_id: str | None = None    # revision 0010 (ADR-028): the organization that owns the agent; None = AgenticPlatform
+    org_id: str | None = None    # revision 0010 (ADR-028): the organization that owns the agent; None = Platform Team
     owner_principal_id: str | None = None   # revision 0010: who registered it (agent.edit:own)
     retired_at: str | None = None           # revision 0019 (ADR-037): when it was retired; retired is final
     retired_by: str | None = None
@@ -102,7 +102,7 @@ class AgentEntry:
         return self.status == "retired"
 
     def visible_in(self, org_id: str | None) -> bool:
-        """Agents belong to one organization (unassigned ones to AgenticPlatform)."""
+        """Agents belong to one organization (unassigned ones to Platform Team)."""
         from ..access.model import DEFAULT_ORG_ID
         return org_id is None or (self.org_id or DEFAULT_ORG_ID) == org_id
 

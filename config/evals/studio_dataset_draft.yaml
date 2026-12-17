@@ -40,7 +40,7 @@ agent:
     reads, edits and picks them; nothing is picked or saved by the studio.
   agent_type: workflow
   use_case_id: use_case_studio
-  owner_team: AgenticPlatform              # a team, never a person
+  owner_team: Platform Team              # a team, never a person
   risk_tier: medium                        # low | medium | high: a person checks and uses the output
   status: live                             # draft | live | paused | retired
   runtime: lighthouse_poc.agents.use_case_studio

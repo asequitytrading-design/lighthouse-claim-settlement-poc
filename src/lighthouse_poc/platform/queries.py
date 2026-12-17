@@ -129,7 +129,7 @@ class PlatformQueries:
     def org_events(self, org_id: str) -> str:
         """Predicate on ``event_id``: the call belongs to ``org_id``. A call's org is recorded on
         model_invocation (app calls) and gateway_usage (request tag lh_org); calls recorded with no
-        org (before revision 0010) belong to AgenticPlatform."""
+        org (before revision 0010) belong to Platform Team."""
         from ..access.model import DEFAULT_ORG_ID
         org = self.dialect.string(_checked(org_id))
         tagged = (f"SELECT event_id FROM {self.obs}.model_invocation WHERE event_id IS NOT NULL AND {{cond}} "

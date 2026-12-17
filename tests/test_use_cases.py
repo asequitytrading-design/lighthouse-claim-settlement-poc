@@ -133,7 +133,7 @@ def test_an_assigned_experiment_is_a_use_case_of_that_org_only():
     assert names(Person(app, "gb-admin")) == ["dental_pilot"]
     ap = Person(app, "ap-admin")
     assert names(ap) == [] and names(Person(app, "ap-viewer")) == []
-    # given away: an AgenticPlatform admin no longer sees it and cannot take it back; the platform team can
+    # given away: an Platform Team admin no longer sees it and cannot take it back; the platform team can
     assert "4" not in [e["experiment_id"] for e in ap.get("/api/experiments?limit=100").json()["experiments"]]
     assert ap.post("/api/experiments/4/unassign", {}).status_code == 404
     assert root.post("/api/experiments/4/unassign", {}).status_code == 200

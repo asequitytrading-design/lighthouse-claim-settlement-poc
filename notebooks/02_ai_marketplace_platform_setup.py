@@ -99,6 +99,7 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | 0024_gateway_model | New table `gateway_model` (changes of the model behind a gateway alias) and column `gateway_agent.allowed_models`; no existing row changes (ADR-039) |
 # MAGIC | 0025_gateway_agent_stop | Columns `stopped_at`, `stopped_by` and `stop_reason` on `gateway_agent`; no existing row changes (ADR-039) |
 # MAGIC | 0027_model_alias | New table `model_alias`: each model's alias, display name and description with who and when, SCD2; filled from `config/model_aliases.yaml` (ADR-040) |
+# MAGIC | 0028_default_org_name | The default organization is shown as *Platform Team* (data only; its ID `agenticplatform` stays) |
 # MAGIC
 # MAGIC **Upgrading a workspace that is already set up** (new revisions in a release): run the cells
 # MAGIC down to *Apply pending migrations*, which applies only what is missing and prints the
@@ -192,7 +193,7 @@ display(spark.sql(f"SELECT migration_run_id, intent, count(*) AS tables, max(rec
 
 # MAGIC %md
 # MAGIC ## Optional: prove a migration round trip
-# MAGIC Downgrade the newest revision (`0027_model_alias`: drops the table `model_alias`), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
+# MAGIC Downgrade the newest revision (`0028_default_org_name`: gives the default organization its former name), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
 # MAGIC since reference data comes back from its source, not from a migration.
 
 # COMMAND ----------
