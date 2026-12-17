@@ -37,7 +37,6 @@ API_PREFIXES: Mapping[str, tuple[str, ...]] = {
     "agents_old": ("/api/agents",),                     # the earlier Agents page ("Agent Registry Old") and its list
     "agent_marketplace": ("/api/agents/marketplace",),   # the Agent Registry: more specific than "agents_old"
     "models": ("/api/platform/models",),
-    "model_catalog": ("/api/models/catalog",),           # Model catalog page: aliases (ADR-040)
     "gateway": ("/api/platform/gateway",),
     "doctor": ("/api/platform/doctor",),
     "cli_guide": ("/api/cli",),

@@ -188,7 +188,8 @@ def default_services(settings: AppSettings) -> AppServices:
     for key, value in model_service_env().items():      # UNITY_GATEWAY_*_MODEL from the catalog
         os.environ.setdefault(key, value)
     from ..sessions.factory import make_store
-    profile = load_profile(settings.profile)
+    from ..platform.live import live_profile
+    profile = live_profile(load_profile(settings.profile), logger)     # follows what people save in the app (ADR-041)
     import mlflow                                        # Prompt Registry and evaluation runs
     if profile.tracking_uri:
         mlflow.set_tracking_uri(profile.tracking_uri)
@@ -314,7 +315,6 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     @app.post("/api/playground")
     def playground(request: PlaygroundRequest):
-        request.models = [services.resolve_model(m) or m for m in request.models]   # an alias is its model (ADR-040)
         unknown = [m for m in request.models if m not in services.profile.models]
         if unknown:
             raise HTTPException(400, f"unknown models: {unknown}")
@@ -566,20 +566,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     install_marketplace_admin(app, services, log,
                               within=lambda fn: _within(services.settings.prompt_lookup_timeout_s, fn))
 
-    from .model_catalog import install_model_catalog
-    install_model_catalog(app, services, log)              # Model catalog page: aliases (ADR-040)
-    from ..config import register_model_resolver
-
-    def _alias_of(name: str):                             # Profile.model resolves aliases at run time (ADR-040)
-        store = services.model_aliases
-        return store.resolve(name) if store is not None else None
-    register_model_resolver(_alias_of)
-
-    @app.get("/api/platform/models")
-    def platform_models():
-        from .platform_view import models_view
-        services.refresh_config(background=True)
-        return {"models": models_view(services.profile, services.config)}
+    from .models_admin import install_models_admin
+    install_models_admin(app, services, log)               # Model Management, Catalog (ADR-041)
 
     @app.get("/api/platform/gateway")
     def platform_gateway():
@@ -815,8 +803,6 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.post("/api/evals/jobs")
     def eval_job_start(body: EvalJobRequest, request: Request):
         _own_prompt(body.prompt_name, request)
-        if body.model:
-            body.model = services.resolve_model(body.model) or body.model       # an alias is its model (ADR-040)
         if body.model and body.model not in services.profile.models:
             raise HTTPException(400, f"unknown model: {body.model}")
         if not services.eval_options(body.prompt_name)["spec"]["available"]:
@@ -1024,7 +1010,6 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.post("/api/playground/run")
     def playground_run(body: PromptRunRequest, request: Request):
         _own_prompt(body.prompt_name, request)
-        body.model = services.resolve_model(body.model) or body.model           # an alias is its model (ADR-040)
         if body.model not in services.profile.models:
             raise HTTPException(400, f"unknown model: {body.model}")
         return _registry_call(lambda: services.playground_prompt(body.model, body.prompt_name, body.case_id,

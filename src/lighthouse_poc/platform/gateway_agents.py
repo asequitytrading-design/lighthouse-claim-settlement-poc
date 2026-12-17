@@ -63,11 +63,15 @@ class GatewayAgents:
                  query: Callable[[str], list[dict]], execute: Callable[[list[str]], Any], table: Callable[[], str],
                  dialect: Callable[[], Any], logger: logging.Logger,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc), models: GatewayModels | None = None):
-        self.models, self.routes = models, tuple(a.route for a in models.aliases) if models else ()
+        self.models = models
         self.admin, self._entries, self._query, self._execute = admin, entries, query, execute
         self._table, self._dialect, self._logger, self._clock = table, dialect, logger, clock
         self._checking = threading.Lock()
         self.last = LastCheck()
+
+    @property
+    def routes(self) -> tuple[str, ...]:
+        return tuple(a.route for a in self.models.aliases) if self.models else ()
 
     @property
     def enabled(self) -> bool:
@@ -329,7 +333,7 @@ def gateway_agents_for(profile: Any, entries: Callable[[], tuple[list[Any], dict
     from . import gateway_models as gm
     from .gateway_admin import gateway_admin_for
     admin = gateway_admin_for(profile, logger)
-    models = gm.GatewayModels(admin, gm.aliases_of(profile), profile.gateway.admin.models, query, execute,
+    models = gm.GatewayModels(admin, lambda: gm.aliases_of(profile), profile.gateway.admin.models, query, execute,
                               lambda: table(gm.TABLE), dialect, logger)
     return GatewayAgents(admin, entries, query, execute, lambda: table(TABLE), dialect, logger, models=models)
 

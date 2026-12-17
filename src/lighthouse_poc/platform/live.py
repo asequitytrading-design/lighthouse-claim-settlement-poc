@@ -1,0 +1,82 @@
+"""Settings people change in the app, read from the platform tables while the app runs.
+
+A profile is loaded once and handed to agents, judges, jobs and pages. ``live_profile`` gives it parts that follow the
+tables, so a saved change applies within seconds everywhere, in every copy of the app and in evaluation jobs, without a
+restart. What the tables cannot answer stays as it was last read, or as the configuration files have it.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from dataclasses import replace
+from typing import Any, Callable
+
+from ..config import Profile
+
+
+class Live:
+    """One value with a time to live. ``wait``: the first read waits for the tables; without it (a SQL warehouse that may
+    have to start) readers get the files' value until the tables have answered in the background."""
+
+    def __init__(self, load: Callable[[], Any], start: Any, logger: logging.Logger, name: str, ttl: float = 15.0,
+                 wait: bool = True):
+        self._load, self._value, self._logger, self._name = load, start, logger, name
+        self._ttl, self._wait = ttl, wait
+        self._lock, self._busy = threading.Lock(), threading.local()
+        self._at: float | None = None
+        self.version = 0                         # counts changes: what was built from the value is built again
+
+    def get(self) -> Any:
+        fresh = self._at is not None and time.monotonic() - self._at < self._ttl
+        if fresh or getattr(self._busy, "here", False):      # the load itself may read the profile
+            return self._value
+        if not self._wait:
+            if not self._lock.locked():
+                threading.Thread(target=self._read, args=(False,), name=f"live-{self._name}", daemon=True).start()
+        else:
+            self._read(self._at is None)
+        return self._value
+
+    def refresh(self) -> Any:
+        """Read now: after a save, or before a comparison."""
+        self._at = None
+        self._read(True)
+        return self._value
+
+    def _read(self, block: bool) -> None:
+        if not self._lock.acquire(blocking=block):
+            return                               # another thread is reading; the last value is good enough
+        self._busy.here = True
+        try:
+            if self._at is not None and time.monotonic() - self._at < self._ttl:
+                return
+            value = self._load()
+            if value != self._value:
+                self._value, self.version = value, self.version + 1
+        except Exception as exc:                 # tables not there yet or not answering: the last value stays
+            self._logger.warning("live_setting_not_read", extra={"reason": self._name, "error_type": type(exc).__name__})
+        finally:
+            self._at = time.monotonic()
+            self._busy.here = False
+            self._lock.release()
+
+
+def live_profile(profile: Profile, logger: logging.Logger, sql: tuple | None = None, wait: bool | None = None) -> Profile:
+    """The profile with its models following the model catalog (ADR-041). Unchanged without platform tables."""
+    if profile.platform is None:
+        return profile
+    from .dialect import dialect_for
+    from .model_admin import LiveCatalog, LiveModels
+    from .runtime import platform_names, platform_sql
+    query = (sql or platform_sql(profile, logger))[0]
+    quick = profile.platform.dialect == "postgres"
+    options = {"ttl": 15.0 if quick else 600.0, "wait": quick if wait is None else wait}
+    names = platform_names(profile)
+    catalog = LiveCatalog(query, names.table, dialect_for(profile), logger, **options)
+    return replace(profile, catalog=catalog, models=LiveModels(profile.models, catalog))
+
+
+def live_stamp(profile: Any) -> tuple:
+    """Changes when a live part of the profile changed."""
+    return (getattr(getattr(profile, "catalog", None), "version", 0),)

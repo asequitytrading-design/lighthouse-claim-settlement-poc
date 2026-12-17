@@ -187,14 +187,3 @@ All optional: a missing file or field means the shipped default. A wrong value s
 | `releases.keep_previous` | `true` | keep slot `previous` | – |
 | `releases.slots.current` / `previous` | `current` / `previous` | slot names in `prompt_release` | start error when equal |
 | `releases.sync_actor` / `app_actor` | `lighthouse-sync` / `lighthouse-app` | `created_by` of rows written by the sync / without sign-in | start error when empty |
-
-## Model aliases (`config/model_aliases.yaml`, ADR-040)
-
-| Key | Default | Used by | If wrong |
-|---|---|---|---|
-| `rules.pattern` | `^[a-z][a-z0-9_]{2,59}$` | what an alias may look like (page and sync) | start error when not a pattern |
-| `rules.write_changed_by` | `false` | write who last changed each model (the e-mail) and when into the file; off because the file is committed to the repository | – |
-| `aliases.<model key>.updated_by` / `updated_at` | only with `rules.write_changed_by` | who last changed the model (an e-mail) and when; read on sync | – |
-| `aliases.<model key>.alias` / `display_name` / `description` | none | the Model catalog page and run-time resolution; written by the page, applied by `platform models sync` | sync refuses the entry (unknown key, taken alias) |
-
-The feature switch is `model_catalog` in `config/features.yaml`; the permissions are `model.catalog.view` and `model.alias.edit` in `config/access/roles.yaml`.

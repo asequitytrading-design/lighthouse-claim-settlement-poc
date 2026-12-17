@@ -1211,6 +1211,9 @@ an optional reason; only an administrator resumes it. The agent keeps its entry,
 - Off on the Databricks profiles; the regular check would also keep a SQL warehouse awake.
 ## ADR-040: Every model can have an alias, kept in the table model_alias and in config/model_aliases.yaml (2026-12-17)
 
+> Superseded by ADR-041: the page, the alias and its table are removed. What it decided about names in the records (a
+> person's e-mail in `created_by`, `updated_by` and `retired_by`) stays.
+
 **Context.** People asked to choose models by a stable name, so that replacing a model does not change agents,
 settings or evaluations, and to edit that name in the app. The model list itself is governed by
 `config/model_catalog.yaml` and the rate card by `config/model_pricing.yaml` (CLAUDE.md), synced into tables.
@@ -1241,3 +1244,30 @@ one and the history.
 - Replacing a model: give the new model the alias in the app (or the file); nothing that uses the alias changes.
 - The YAML sync of the catalog never touches aliases; aliases never change the catalog's record hash.
 - Not yet run on a Databricks workspace (Postgres and offline SQL only).
+
+## ADR-041: Models are added and edited in Model Management, Catalog (2026-12-17)
+
+**Context.** The model list and the prices changed only through a pull request. An administrator needs to add a model and
+change one in the app. ADR-040 answered with a page of its own and a second name per model (alias), which is not what was
+asked: a model already has a name, and *alias* already means the route agents call in the AI Gateway.
+
+**Decision.** The **Catalog** tab gets **Add model** and **Edit**: name (fixed once saved), provider model, type, use, status,
+provider, family, gateway route, price and notes.
+- `config/model_catalog.yaml` and `config/model_pricing.yaml` give a new environment its first models. A model saved in the
+  app is a new version of its `model_catalog` row with `edited_by` (revision 0029), and `lighthouse platform models sync`
+  leaves it alone from then on; the same holds for a price.
+- The gateway route is part of the model, so a model added in the app can be called at once. `profile.models` follows the
+  table (`platform/live.py`): within 15 s in every copy of the app and in evaluation jobs, without a restart.
+- A judge must name its model in Kong, so a judge never changes unnoticed. A default model cannot be retired.
+- A price counts from the day it is saved. Earlier calls keep the price they had.
+- Models are shared by all organizations: `model.catalog.edit` counts in Platform Team only (superadmin and its organization
+  admins). Every save is in the access audit.
+- The page **Model catalog**, the alias, `config/model_aliases.yaml` and the table `model_alias` are removed. An agent that
+  stored an alias gets the model's name back in the same revision.
+
+**Consequences.**
+- Adding a model does not create its route in Kong: the gateway's team does, because the route holds the provider's credentials.
+- If the tables cannot be read, models stay as last read, or as in the files after a restart.
+- Notebooks that build the workspace read the files, not what was edited in the app.
+- Not run on Databricks. There, the app reads the tables in the background every 10 minutes, so another copy of the app sees a
+  change later; the copy that saved it sees it at once.

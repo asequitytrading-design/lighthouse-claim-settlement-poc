@@ -25,7 +25,6 @@ features:
 
   # ---- Sidebar: Operate ---------------------------------------------------------------------
   models: true          # tab "Model Management"            model catalog and upgrade pages. Needs: `platform models sync` done
-  model_catalog: true   # tab "Model catalog"           every model with its alias; aliases editable by admins. Needs: revision 0027
   gateway: true         # tab "AI Gateway"          gateway usage. Empty while platform.gateway_usage_source is `none`
   observability: true   # tab "Observability"       Overview, Model drill-down, Traces, usage
   lakebase: true        # Observability > "Lakebase" tab and Home "Platform" card. Needs: a Lakebase session store

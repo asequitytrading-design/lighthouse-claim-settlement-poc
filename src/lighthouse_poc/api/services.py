@@ -73,7 +73,7 @@ class AppServices:
         self._config_read_at: float | None = None   # never read (monotonic time can be < TTL after boot)
         self.config_status = "defaults (no stored settings read yet)"
         self._copilot_factory = copilot_factory
-        self._copilot = None
+        self._copilot, self._copilot_stamp = None, None
         self._model_factory = model_factory
         self._query_fn = query
         self._engine = None
@@ -91,6 +91,10 @@ class AppServices:
 
     # ------------------------------------------------------------ chat
     def copilot(self):
+        from ..platform.live import live_stamp
+        stamp = live_stamp(self.profile)
+        if stamp != self._copilot_stamp:         # a model was saved: its route or price may be another one now
+            self._copilot, self._copilot_stamp = None, stamp
         if self._copilot is None:
             if self._copilot_factory is None:
                 from ..agents.claims_copilot.agent import build_copilot
@@ -897,10 +901,10 @@ class AppServices:
     # ------------------------------------------------------------ models
     def models(self, apply: bool = True) -> list[dict]:
         from ..agents.claims_copilot.agent import DEFAULT_MODEL, price_function
-        from ..platform.model_catalog import load_model_catalog
+        from ..platform.model_admin import catalog_entries
         price = price_function(self.profile)
         listed = []
-        for entry in load_model_catalog():
+        for entry in catalog_entries(self.profile):
             if not (set(entry.roles) & APP_ROLES) or entry.status not in LISTED_STATUSES:
                 continue
             if entry.key not in self.profile.models:
@@ -1018,28 +1022,6 @@ class AppServices:
             from ..platform.agent_registry import AgentRegistry
             self._agent_registry = AgentRegistry(lambda sql: self._query(sql, ttl=60), self.queries, self.logger)
         return self._agent_registry
-
-    @property
-    def model_aliases(self):
-        """Model aliases (ADR-040): <mkt>.model_alias, kept in step with config/model_aliases.yaml. None without
-        platform tables."""
-        if getattr(self, "_model_aliases", None) is None:
-            if self.profile.platform is None:
-                return None
-            from ..platform.model_aliases import ModelAliasStore
-            self._model_aliases = ModelAliasStore(lambda sql: (self._query_fn or self._warehouse)(sql), self.execute_all,
-                                                  self.queries, self.logger)
-        return self._model_aliases
-
-    def resolve_model(self, name: str | None) -> str | None:
-        """A model key as it is; an alias as its model key (ADR-040); None for anything else."""
-        if not name:
-            return None
-        if name in self.profile.models:
-            return name
-        from ..config import resolve_model_alias
-        key = resolve_model_alias(name)
-        return key if key in self.profile.models else None
 
     @property
     def releases(self):

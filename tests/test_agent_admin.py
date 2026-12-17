@@ -64,10 +64,10 @@ def test_a_broken_options_file_fails_with_the_file_named(tmp_path, edit, message
 
 
 def test_judge_and_app_model_lists_come_from_the_catalog():
-    judges = {m["key"]: m for m in model_choices("judge", ["judge"])}
+    judges = {m["key"]: m for m in model_choices("judge", SimpleNamespace(models={"judge": 1}))}
     assert "judge" in judges and judges["judge"]["routed"]
     assert "small" not in judges and "embed-default" not in judges
-    apps = {m["key"] for m in model_choices("app", [])}
+    apps = {m["key"] for m in model_choices("app", SimpleNamespace(models={}))}
     assert {"small", "medium"} <= apps and "judge" not in apps
 
 

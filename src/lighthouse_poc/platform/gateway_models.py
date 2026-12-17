@@ -47,13 +47,18 @@ class ModelChangeRefused(Exception):
 
 
 class GatewayModels:
-    def __init__(self, admin: GatewayAdmin, aliases: tuple[GatewayAlias, ...], choices: tuple[str, ...],
+    def __init__(self, admin: GatewayAdmin, aliases: tuple[GatewayAlias, ...] | Callable[[], tuple[GatewayAlias, ...]], choices: tuple[str, ...],
                  query: Callable[[str], list[dict]], execute: Callable[[list[str]], Any], table: Callable[[], str],
                  dialect: Callable[[], Any], logger: logging.Logger,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
-        self.admin, self.aliases, self.choices = admin, aliases, choices
+        self.admin, self.choices = admin, choices
+        self._aliases = aliases if callable(aliases) else lambda: aliases      # a model added in the app is one more
         self._query, self._execute, self._table, self._dialect = query, execute, table, dialect
         self._logger, self._clock, self._changing = logger, clock, threading.Lock()
+
+    @property
+    def aliases(self) -> tuple[GatewayAlias, ...]:
+        return self._aliases()
 
     def chosen(self) -> dict[str, dict]:
         """The newest change of each alias."""
@@ -70,7 +75,7 @@ class GatewayModels:
             raise ModelChangeRefused("alias_unknown", f"There is no alias {route} in this environment.")
         if alias.fixed_model:
             raise ModelChangeRefused("alias_fixed", f"{route} always uses {alias.fixed_model}, because evaluations depend "
-                                                    "on it. It changes through a reviewed pull request.")
+                                                    "on it. It is set in Model Management, Catalog.")
         if model not in self.choices:
             raise ModelChangeRefused("model_not_offered", f"{model} is not one of the models this gateway offers.")
         with self._changing:

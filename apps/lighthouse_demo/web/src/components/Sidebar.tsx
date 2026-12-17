@@ -1,7 +1,7 @@
 import { Mark, PRODUCT } from "../brand";
 import { useAccess, UserMenu } from "./Access";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { BarChart3, BookMarked, Bot, Building2, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, ShieldCheck, Settings, Stethoscope, Store, Sun, SquareTerminal, Tags, Wand2 } from "lucide-react";
+import { BarChart3, BookMarked, Bot, Building2, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, ShieldCheck, Settings, Stethoscope, Store, Sun, SquareTerminal, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, forMe } from "../api";
 
@@ -13,7 +13,7 @@ import { api, forMe } from "../api";
 export type View =
   | "home" | "doctor" | "agents" | "agentsold" | "marketplace" | "usecases"
   | "registry" | "playground" | "datasets" | "evals" | "review" | "scorers"
-  | "models" | "modelcatalog" | "gateway" | "observability"
+  | "models" | "gateway" | "observability"
   | "cli" | "access" | "organizations" | "environments";
 
 // Feature switches (config/features.yaml, ADR-027): the API reports them in /api/health and the
@@ -21,7 +21,7 @@ export type View =
 export type Features = Record<string, boolean>;
 export const FEATURE_OF: Record<View, string> = {
   home: "home", agents: "agents", agentsold: "agents_old", marketplace: "agent_marketplace", usecases: "usecases", registry: "registry", playground: "playground",
-  datasets: "datasets", evals: "evals", review: "review", scorers: "scorers", models: "models", modelcatalog: "model_catalog", gateway: "gateway",
+  datasets: "datasets", evals: "evals", review: "review", scorers: "scorers", models: "models", gateway: "gateway",
   observability: "observability", cli: "cli_guide", doctor: "doctor", access: "access", organizations: "access", environments: "roadmap",
 };
 export const featureOn = (features: Features | null | undefined, view: View): boolean =>
@@ -30,7 +30,6 @@ export const featureOn = (features: Features | null | undefined, view: View): bo
 // and opening them by URL falls back to Home. Admin pages need an admin permission (X-14).
 export const PERMISSION_OF: Partial<Record<View, string | string[]>> = {
   playground: "playground.run",
-  modelcatalog: "model.catalog.view",                       // config/access/roles.yaml (ADR-040)
   access: ["org.member.manage", "org.settings.manage", "access.audit.view"],
   organizations: ["org.manage", "org.create"],
   doctor: "doctor.run",
@@ -57,7 +56,6 @@ export const GROUPS: { label: string; items: Item[] }[] = [
   ] },
   { label: "Operate", items: [
     { id: "models", label: "Model Management", icon: Cpu },
-    { id: "modelcatalog", label: "Model catalog", icon: Tags },     // aliases of the models (ADR-040)
     { id: "gateway", label: "AI Gateway", icon: Network },
     { id: "observability", label: "Observability", icon: BarChart3 },
     { id: "cli", label: "Developer guide", icon: SquareTerminal },

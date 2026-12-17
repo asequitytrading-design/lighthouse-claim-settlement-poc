@@ -55,8 +55,7 @@ permissions:
   # view
   registry.view: See prompts and versions
   usecase.view: See use cases
-  model.catalog.view: See the model catalog with aliases
-  model.alias.edit: Give a model an alias, display name and description
+  model.catalog.edit: Add and edit models and their prices (checked in Platform Team)
   dataset.view: See datasets and records
   eval.view: See evaluation runs and results
   agent.view: See agents and their versions
@@ -69,21 +68,21 @@ roles:
     description: Platform administrator. Manages every organization, membership and setting; never approves.
     permissions: [org.create, org.manage, access.grant.any, org.view, org.member.manage,
                   org.settings.manage, gateway.model.manage, access.audit.view, error.details.view, doctor.run,
-                  usecase.experiment.assign, model.catalog.view, model.alias.edit,
+                  usecase.experiment.assign, model.catalog.edit,
                   registry.view, usecase.view, dataset.view, eval.view, agent.view,
                   dashboard.view, trace.view]
   auditor:
     scope: platform
     description: Read-only across every organization, including the access audit.
     permissions: [org.view, access.audit.view, registry.view, usecase.view, dataset.view,
-                  eval.view, agent.view, dashboard.view, trace.view, model.catalog.view]
+                  eval.view, agent.view, dashboard.view, trace.view]
   org_admin:
     scope: org
     description: Runs one organization; builds, runs and approves within it; sets whether authors may approve their own work.
     permissions: [org.view, org.member.manage, org.settings.manage, access.audit.view,
                   error.details.view, doctor.run,
                   usecase.create, usecase.edit, usecase.retire, usecase.experiment.assign, prompt.create, prompt.edit,
-                  prompt.version.retire, prompt.retire, dataset.create, model.catalog.view, model.alias.edit,
+                  prompt.version.retire, prompt.retire, dataset.create, model.catalog.edit,
                   dataset.record.edit, scorer.create, scorer.edit, studio.use, agent.create, agent.edit,
                   eval.run, playground.run, agent.invoke,
                   prompt.version.review, prompt.version.approve, prompt.version.reject,
@@ -94,7 +93,7 @@ roles:
     scope: org
     description: Builds use cases, prompts, datasets, scorers and agents (own or shared with them); approves and publishes versions in the org (own work only where the org allows self-approval).
     permissions: [org.view, usecase.create, usecase.edit:own, usecase.retire:own, prompt.create, prompt.edit:own, prompt.version.retire:own, prompt.retire:own,
-                  dataset.create, dataset.record.edit:own, scorer.create, scorer.edit:own, studio.use, agent.create, model.catalog.view,
+                  dataset.create, dataset.record.edit:own, scorer.create, scorer.edit:own, studio.use, agent.create,
                   agent.edit:own, eval.run, playground.run, agent.invoke, prompt.version.review,
                   prompt.version.approve, prompt.version.reject, prompt.version.publish,
                   scorer.version.approve, scorer.version.reject,

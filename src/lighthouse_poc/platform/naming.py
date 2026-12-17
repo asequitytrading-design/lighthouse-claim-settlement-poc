@@ -121,7 +121,6 @@ TABLE_SCHEMAS = {
     "prompt_release": lambda n: n.marketplace,               # prompts released to agents (0020, ADR-038)
     "gateway_agent": lambda n: n.marketplace,                # agents in the AI gateway (0022, ADR-039)
     "gateway_model": lambda n: n.marketplace,                # the model behind each gateway alias (0024, ADR-039)
-    "model_alias": lambda n: n.marketplace,                  # model aliases (0027, ADR-040)
     "claim_case": lambda n: n.claims,
     "claim_document": lambda n: n.claims,
 }

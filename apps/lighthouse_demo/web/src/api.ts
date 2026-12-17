@@ -157,11 +157,9 @@ export const api = {
     `/api/agents/marketplace/${enc(agentId)}`, { method: "PUT", body: JSON.stringify(form) }),
   retireAgent: (agentId: string) => json<{ agent_id: string; retired: boolean; from_config: boolean }>(
     `/api/agents/marketplace/${enc(agentId)}/retire`, { method: "POST" }),
-  platformModels: () => json<{ models: ModelInfo[] }>("/api/platform/models").then((r) => r.models),
-  modelCatalog: () => json<{ models: CatalogModel[]; can_edit: boolean; notice: string | null }>("/api/models/catalog"),
-  editModelAlias: (key: string, body: { alias: string | null; display_name: string | null; description: string | null }) =>
-    json<{ model_key: string; file: string }>(`/api/models/catalog/${enc(key)}`, { method: "PUT", body: JSON.stringify(body) }),
-  modelAliasHistory: (key: string) => json<{ model_key: string; versions: AliasVersion[] }>(`/api/models/catalog/${enc(key)}/history`),
+  platformModels: () => json<ModelList>("/api/platform/models"),
+  addModel: (body: ModelFields) => json<{ key: string }>("/api/platform/models", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  editModel: (key: string, body: ModelFields) => json<{ key: string }>(`/api/platform/models/${enc(key)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   gateway: () => json<GatewayInfo>("/api/platform/gateway"),
   gatewayModels: () => json<GatewayModels>("/api/platform/gateway/models"),
   changeGatewayModel: (route: string, model: string) => json<{ status: string }>(`/api/platform/gateway/models/${enc(route)}`,
@@ -302,8 +300,7 @@ export type MarketplaceAgent = Omit<AgentInfo, "published_version" | "prompt_err
   retired_at?: string | null; retired_by?: string | null; tool_specs: ToolSpec[] };
 // Create / edit form (POST, PUT /api/agents/marketplace): choices come from configuration and the platform.
 export type OptionChoice = { code: string; label: string; description: string };
-export type CatalogChoice = { key: string; status: string; family: string | null; routed: boolean;
-  alias?: string | null; value?: string };      // value: what an agent stores, the alias when the model has one (ADR-040)
+export type CatalogChoice = { key: string; status: string; family: string | null; routed: boolean };
 export type MarketplaceOptions = {
   types: OptionChoice[]; statuses: OptionChoice[];
   risk_tiers: { tiers: OptionChoice[]; how_to_choose: string; factors: { name: string; low: string; medium: string; high: string }[] };
@@ -320,12 +317,14 @@ export type AgentForm = { agent_id?: string; display_name: string; description: 
 export type ModelInfo = { key: string; task: string; roles: string[]; status: string; family: string | null; provider: string | null;
   catalog_service: string | null; embedding_dimensions: number | null; verified: string | null; notes: string | null; routed: boolean; via_gateway: boolean;
   route: string | null; upstream_model: string | null; input_usd_per_1m: number | null; output_usd_per_1m: number | null;
-  price_from: string | null; price_source: string | null; default_app: boolean; default_judge: boolean };
-// Model catalog (ADR-040): a model with its alias row (who created it, who changed it last, when)
-export type CatalogModel = ModelInfo & { alias: string | null; display_name: string | null; description: string | null;
-  created_by: string | null; created_at: string | null; updated_by: string | null; updated_at: string | null };
-export type AliasVersion = { model_key: string; alias: string | null; display_name: string | null; description: string | null;
-  created_by: string | null; updated_by: string | null; updated_at: string | null; valid_from: string | null; valid_to: string | null; is_current: string | null };
+  price_from: string | null; price_source: string | null; default_app: boolean; default_judge: boolean 
+  in_catalog: boolean; gateway_route: string | null; changed_by: string | null; changed_at: string | null };
+export type ModelOptions = { gateway: string; tasks: string[]; statuses: string[]; price_sources: string[] };
+export type ModelList = { models: ModelInfo[]; can_edit: boolean; form: ModelOptions };
+/** What the form saves (ADR-041); the prices are US dollars per 1 million tokens. */
+export type ModelFields = { key: string; model_service: string; task: string; roles: string[]; status: string; family: string | null; provider: string | null;
+  notes: string | null; gateway_route: string | null; gateway_model: string | null; embedding_dimensions: number | null;
+  input_usd_per_1m: number | null; output_usd_per_1m: number | null; price_source: string };
 export type GatewayInfo = { kind: string; base_url: string | null; auth_type: string; auth_header: string | null; timeout_seconds: number;
   max_retries: number; profile: string; environment: string };
 // Agents in the AI gateway (ADR-039): the state of each, and a new key (only in the answer that creates it)

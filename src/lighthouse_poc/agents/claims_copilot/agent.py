@@ -147,8 +147,8 @@ class CachedFactory:
 def price_function(profile: Profile) -> Callable[[str, int, int], float | None]:
     """Cost of a turn from the rate card (illustrative rates until contract rates exist)."""
     try:
-        from ...platform.pricing import load_rate_card
-        rates = {p.model_key: p for p in load_rate_card()}
+        from ...platform.model_admin import prices_in_force
+        rates = prices_in_force(profile)
     except LighthouseError:
         rates = {}
 
