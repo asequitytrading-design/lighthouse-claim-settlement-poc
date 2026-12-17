@@ -7,7 +7,7 @@ takes over its item **B3**.
 Items, owners and order are under *Work items*; their rows are on the Work board in `docs/ledger.md`.
 Shared numbers claimed here:
 - **ADR-039** (AG2)
-- **Alembic revisions 0022** (AG2), **0023** (B3), **0024** (AG4), **0025** (AG7) and **0028** (AG5)
+- **Alembic revisions 0022** (AG2), **0023** (B3), **0024** (AG4), **0025** (AG7) and **0029** (AG5)
 - **coupling map 1.18.0** (AG2), **1.19.0** (B3), **1.20.0** (AG4)
 
 ## Why

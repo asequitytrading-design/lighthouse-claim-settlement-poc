@@ -10,7 +10,7 @@ pull request into `dev`; each item is then one branch and one pull request, whic
 `in review #<pr>` when opened (as a draft) and `done #<pr>` before merge. Taking someone else's
 item or adding unplanned work (`X-<n>`) is a board-only pull request first. Owners are roles.
 Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`. Shared numbers
-(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-041, revision 0029, coupling map 1.22.0 (ADR-039, 0022-0025, 0028, 1.18.0-1.20.0 claimed by AG and B3; ADR-040, 0027, 1.21.0 by X-37).
+(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-041, revision 0030, coupling map 1.22.0 (0028 by X-39; ADR-039, 0022-0025, 0029, 1.18.0-1.20.0 claimed by AG and B3; ADR-040, 0027, 1.21.0 by X-37).
 
 | Item | What | Owner | Status | Branch | Updated | Notes |
 |---|---|---|---|---|---|---|
@@ -62,6 +62,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-36 | Agents, prompts and use cases are retired, never deleted: SCD2 history on `agent`, `org_resource` and `use_case`; *Retire* instead of *Delete*; Edit and Retire, a Status column and filters on Use cases; table `prompt_release`; retire rules, filters and status looks in `config/lifecycle.yaml` | SDE3 | done #110 | `pras` | 2026-12-17 | ADR-037 and ADR-038, revisions 0019-0021, coupling map 1.17.0; local stack only, not run on Databricks |
 | X-37 | Model catalog page under Operate: alias, display name and description per model, edited by org admins; table `model_alias` (SCD2) kept in step with `config/model_aliases.yaml`; aliases accepted wherever a model is chosen; who acted is recorded as the person's e-mail (also for retire and agent records) | SDE3 | claimed | `pras` | 2026-12-17 | ADR-040, revision 0027, coupling map 1.21.0; after X-36 and AG4 (AG4's aliases are gateway routes, a different layer); not pushed yet |
 | X-38 | Agents without a gateway key: say whether one is needed, instead of *none* | Lead | done #124 | `fix/x38-key-wording` | 2026-12-17 | |
+| X-39 | Organizations shown as *Platform Team* and *Benefits Team*; IDs unchanged | Lead | claimed | `feat/x39-org-names` | 2026-12-17 | Revision 0028 |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -95,7 +96,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AG2 | Agents and their keys written to Kong from the registry, sync status, check and repair | Lead | done #116 | `feat/ag2-gateway-agents` | 2026-12-17 | ADR-039, revision 0022, coupling map 1.18.0; after AG0 |
 | AG3 | *Copy prompt* with the version header; agents on an old version are visible | Lead | done #118 | `feat/ag3-copy-prompt` | 2026-12-17 | After B3 |
 | AG4 | Model aliases edited in Nebula, and which agents may use which | Lead | done #119 | `feat/ag4-model-aliases` | 2026-12-17 | Revision 0024, coupling map 1.20.0; after AG2 |
-| AG5 | Budgets counted by Kong, using the stop of AG7 | Lead | open | – | 2026-12-17 | Revision 0028; after AG1, AG7, B3; needs the AI Gateway Enterprise licence |
+| AG5 | Budgets counted by Kong, using the stop of AG7 | Lead | open | – | 2026-12-17 | Revision 0029; after AG1, AG7, B3; needs the AI Gateway Enterprise licence |
 | AG7 | Stop and resume an agent's model calls by an administrator (split from AG5; needs no licence) | Lead | done #121 | `feat/ag7-stop-resume` | 2026-12-17 | Revision 0025; after AG4 |
 | AG6 | Later: automated prompt delivery to agents, with the client's team | – | open | – | 2026-12-17 | Not this phase |
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
