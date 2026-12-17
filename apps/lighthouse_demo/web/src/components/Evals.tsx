@@ -33,7 +33,7 @@ export function UseCasesPage({ route, onRoute, onOpenPrompt, onOpenDataset, onOp
   if (route[0]) return <UseCaseRoute route={route} onRoute={onRoute} onOpenPrompt={onOpenPrompt} onOpenDataset={onOpenDataset} onOpenRun={onOpenRun} />;
   return (
     <Page title="Use cases" subtitle="What we build, and how each is tested"
-          info={<><span className="block">A use case holds its prompts, test data and scorers. In MLflow it is one experiment.</span><span className="block">Use cases come from this platform's configuration or are created here.</span></>}>
+          info={<><span className="block">A use case holds its prompts, golden datasets and prompt scorers. In MLflow it is one experiment.</span><span className="block">Use cases come from this platform's configuration or are created here.</span></>}>
       <UseCasesView onRoute={onRoute} onOpenPrompt={onOpenPrompt} />
     </Page>
   );
@@ -172,8 +172,8 @@ function RunView({ runId, onBack, onReview }: { runId: string; onBack: () => voi
               </Card>
               <Card className="p-4 space-y-4">
                 <div><div className="text-sm font-medium mb-2">Run</div>
-                  <KeyValues rows={[["Run ID", <span className="font-mono text-xs">{run.run_id}</span>], ["Experiment", run.experiment_id], ["Dataset", `${run.dataset_name ?? "–"} · ${run.dataset_version_label ? `${run.dataset_version_label} (${run.dataset_version})` : run.dataset_version ?? ""}`],
-                    ["Eval spec", `${run.eval_spec ?? "–"} (${run.scorer_version ?? "–"})`], ["Scorers chosen", run.scorers ? JSON.parse(run.scorers).map((s: any) => (s.version ? `${s.name} v${s.version}` : s.name)).join(", ") : "all of the spec"], ["Judge", run.judge_model_key], ["Git commit", run.git_commit],
+                  <KeyValues rows={[["Run ID", <span className="font-mono text-xs">{run.run_id}</span>], ["Experiment", run.experiment_id], ["Golden dataset", `${run.dataset_name ?? "–"} · ${run.dataset_version_label ? `${run.dataset_version_label} (${run.dataset_version})` : run.dataset_version ?? ""}`],
+                    ["Eval spec", `${run.eval_spec ?? "–"} (${run.scorer_version ?? "–"})`], ["Prompt scorers chosen", run.scorers ? JSON.parse(run.scorers).map((s: any) => (s.version ? `${s.name} v${s.version}` : s.name)).join(", ") : "all of the spec"], ["Judge", run.judge_model_key], ["Git commit", run.git_commit],
                     ["Started / finished", `${fmt.when(run.started_at)} → ${fmt.when(run.finished_at)}`]]} /></div>
                 {data.mlflow?.status === "ok" ? (
                   <>
@@ -319,7 +319,7 @@ function Compare({ ids, onBack, onOpen }: { ids: string[]; onBack: () => void; o
               {[["Verdict", (r: any) => <Badge tone={verdictTone(r.run.verdict)}>{r.run.verdict}</Badge>], ["Cases", (r: any) => r.run.cases],
                 ["Combined", (r: any) => fmt.pct(r.run.combined_score)], ["Hard gates", (r: any) => fmt.pct(metric(r, "lighthouse/hard_gate_pass_rate"))],
                 ["Rubric", (r: any) => fmt.pct(metric(r, "lighthouse/rubric_score"))], ["Judges", (r: any) => fmt.pct(metric(r, "lighthouse/judge_score"))],
-                ["Dataset", (r: any) => r.run.dataset_version], ["Eval spec", (r: any) => r.run.scorer_version]].map(([label, f]: any) => (
+                ["Golden dataset", (r: any) => r.run.dataset_version], ["Eval spec", (r: any) => r.run.scorer_version]].map(([label, f]: any) => (
                 <tr key={label} className="border-t border-line"><td className="px-4 py-2 text-muted">{label}</td>{runs.map((r) => <td key={r.run.run_id} className="px-4 py-2">{f(r)}</td>)}</tr>
               ))}
               <tr className="border-t border-line bg-sunken/50"><td colSpan={runs.length + 1} className="px-4 py-1.5 text-xs text-muted">Pass rate per criterion</td></tr>

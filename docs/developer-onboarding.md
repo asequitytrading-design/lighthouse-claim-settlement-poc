@@ -174,7 +174,7 @@ python scripts/register_prompt.py --profile local            # a prompt in the l
 
 Open http://localhost:8787. Works locally: **Playground** (local models; each call is recorded in
 Postgres), **Prompt Registry** (local MLflow), **Evaluations → Runs**, **Dashboard** (reads the
-recorded calls and the rate card from Postgres), **Use cases** and **Datasets** (versions in Postgres, a copy
+recorded calls and the rate card from Postgres), **Use cases** and **Golden Datasets** (versions in Postgres, a copy
 in MLflow), **Developer CLI**, roadmap pages. Databricks-only for now: **Claims Copilot** tools (Genie,
 Vector Search, managed MCP). UI hot reload while you edit:
 `apps/lighthouse_demo/run_local.sh --local --dev` (UI on http://localhost:5173).
@@ -242,7 +242,7 @@ lifts (the app says so politely). Then work on Track A/B. More: [developer-workf
 | Your own names on the sign-in page (optional) | write `config/access/dev_names.local.yaml` (git-ignored) with lines like `ap-developer: <name>`, set `LIGHTHOUSE_DEV_NAMES=config/access/dev_names.local.yaml` in `.env`, restart |
 | Sign-in page shows old screens or no personas | the UI build is older than the code: `python3 scripts/setup_local.py` (or restart `run_local.sh --local`, which rebuilds it) |
 | "This account cannot use the platform yet" | expected for the *Unmapped Person* persona (no role); pick another persona |
-| Datasets page says datasets are not available | the profile has no dataset store: use `local-postgres` (datasets in the platform database), or Databricks |
+| Golden Datasets page says golden datasets are not available | the profile has no dataset store: use `local-postgres` (datasets in the platform database), or Databricks |
 | Databricks: "hit your free daily limit" | Free Edition compute allowance used up; wait until it lifts, work locally meanwhile |
 | Databricks: `PERMISSION_DENIED` | missing grant: ask your admin; never use another developer's prefix |
 

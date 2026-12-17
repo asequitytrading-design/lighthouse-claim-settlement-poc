@@ -165,7 +165,7 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
             try:
                 check_variables(ready.spec, prompt, ready.records)
             except ConfigurationError as exc:
-                raise EvalConfigInvalid([f"prompt and dataset: {exc}"]) from exc
+                raise EvalConfigInvalid([f"prompt and golden dataset: {exc}"]) from exc
         who = getattr(principal(request), "display_name", None)
         jobs = [services.eval_jobs.submit(config.prompt_name, label, model, True, None, who, config.dataset_name,
                                           config_id=config.config_id, config_name=config.name)

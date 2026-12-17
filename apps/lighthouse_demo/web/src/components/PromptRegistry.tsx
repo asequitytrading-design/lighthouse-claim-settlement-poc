@@ -310,7 +310,7 @@ function RunsTable({ runs, onOpenRun, onReview, onRunEval }: { runs: any[]; onOp
         <table className="w-full text-sm">
           <thead className="text-xs text-muted"><tr>
             <th className={th}>Finished</th><th className={th}>Model</th>
-            <th className={`${th} hidden xl:table-cell`}>Judge</th><th className={`${th} hidden 2xl:table-cell`}>Dataset</th>
+            <th className={`${th} hidden xl:table-cell`}>Judge</th><th className={`${th} hidden 2xl:table-cell`}>Golden dataset</th>
             <th className={th}>Cases</th><th className={th}>Combined</th><th className={th}>Verdict</th><th className={th}>Review</th>
             <th className={`${th} sticky right-0 bg-panel shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.15)]`}><span className="sr-only">Actions</span></th>
           </tr></thead>
@@ -806,7 +806,7 @@ export function NewPromptDialog({ useCase, inline = false, onClose, onCreated }:
               <div className="rounded-lg bg-sunken p-3 text-xs space-y-2">
                 <div><span className="text-muted">Prompt name</span><div className="font-mono break-all">{uc.prompt_name}</div></div>
                 {uc.adapter === "chat_prompt"
-                  ? <div><span className="text-muted">Inputs the prompt can use</span><div className="font-mono break-words">{uc.input_variables.map((v) => `{{${v}}}`).join(" ") || "none declared: use the column names of your dataset"}</div></div>
+                  ? <div><span className="text-muted">Inputs the prompt can use</span><div className="font-mono break-words">{uc.input_variables.map((v) => `{{${v}}}`).join(" ") || "none declared: use the column names of your golden dataset"}</div></div>
                   : <div className="text-muted">The claims assistant sends the case as the user message; no variables.</div>}
                 <div><span className="text-muted">Output must contain (hard gate)</span><div className="font-mono break-words">{uc.output_fields.join(", ") || "one JSON object"}</div></div>
                 <div><span className="text-muted">Blocking gates</span><div className="break-words">{uc.gates.join(", ")}</div></div>

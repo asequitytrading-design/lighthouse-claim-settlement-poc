@@ -77,7 +77,7 @@ def dataset_of(services, use_case: str, dataset: str, request: Request) -> list[
     """Records of a saved dataset of this use case and organization; any other does not exist."""
     scope = scope_of(request)
     if (services.dataset_use_case(dataset) or {}).get("name") != use_case or (scope and not scope.owns("dataset", dataset)):
-        raise ValueError("unknown dataset")
+        raise ValueError("unknown golden dataset")
     return services.datasets_service.records(dataset)
 
 
@@ -106,7 +106,7 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
     def use_case_of(dataset: str) -> dict:
         found = services.dataset_use_case(dataset)
         if found is None:
-            raise ValueError("only a use case's saved datasets can be edited")
+            raise ValueError("only a use case's saved golden datasets can be edited")
         golden = dataset == services.datasets_service.golden_name(found["name"])
         if golden and not services.datasets_service.golden_status(found["name"])["adopted"]:
             raise ValueError("adopt the golden set first (it becomes v1 and owned in the app), then edit it")
@@ -148,7 +148,7 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
                 raise ValueError(f"{body.use_case} has a reviewed seed file: adopt it as the golden set, then add to it")
             others = [s["name"] for s in services.use_case_shapes() if s["name"].startswith(f"{body.use_case}_")]
             if any(f"{body.use_case}_{body.name}".startswith(f"{o}_") for o in others):
-                raise ValueError("this name would read as a dataset of another use case; choose another one")
+                raise ValueError("this name would read as a golden dataset of another use case; choose another one")
             picked = _parsed(body.records)
             check_unique(picked)
             return services.datasets_service.create(body.use_case, body.name, picked, shape["input_variables"],

@@ -84,7 +84,7 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
     @app.post("/api/usecases/{name}/studio/scorers")
     def draft(name: str, body: DraftBody, request: Request):
         if not body.request.strip():
-            raise HTTPException(400, "say what the scorer should check")
+            raise HTTPException(400, "say what the prompt scorer should check")
         shape = shape_of(name)
         org_id = locate(runtime.store, "usecase", name)[0] if runtime.store is not None else DEFAULT_ORG_ID
         found = services.draft_scorer(name, org_id, body.request, body.kind, body.current)
@@ -113,7 +113,7 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
             if body.dataset:
                 sample = [*dataset_of(services, name, body.dataset, request), *sample]
             if not sample:
-                raise ValueError("upload a sample or choose a dataset: the studio learns from its records")
+                raise ValueError("upload a sample or choose a golden dataset: the studio learns from its records")
             drafted = read_upload(None, body.drafted, None, shape)[0] if body.drafted else []
             return services.draft_records(name, sample, drafted, body.scenario, body.count, body.request)
         return call(build)

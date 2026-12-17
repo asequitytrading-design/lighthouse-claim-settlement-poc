@@ -148,7 +148,7 @@ class SavedDatasets:
     def _current(self, name: str) -> dict:
         rows = self._complete(self._saves(name))
         if not rows:
-            raise ConfigurationError(f"There is no dataset {name}")
+            raise ConfigurationError(f"There is no golden dataset {name}")
         return rows[0]
 
     def diff(self, name: str, from_ref, to_ref) -> dict:
@@ -159,10 +159,10 @@ class SavedDatasets:
     def create(self, use_case: str, suffix: str, records: list[dict], variables: list[str],
                user: str | None = None, note: str | None = None) -> dict:
         if not _SUFFIX.match(suffix or ""):
-            raise ConfigurationError("Dataset name: lowercase letters, digits and _ (e.g. golden or march_review)")
+            raise ConfigurationError("Golden dataset name: lowercase letters, digits and _ (e.g. golden or march_review)")
         name = f"{use_case}_{suffix}"
         if self._complete(self._saves(name)):
-            raise ConfigurationError(f"A dataset named {suffix!r} already exists for {use_case}; choose another name "
+            raise ConfigurationError(f"A golden dataset named {suffix!r} already exists for {use_case}; choose another name "
                                      "or add records to the existing one")
         check_inputs(records, variables)
         saved = self._save(name, use_case, records, (note or "").strip() or f"Created with {len(records)} records",
@@ -203,7 +203,7 @@ class SavedDatasets:
     def _save(self, name: str, use_case: str, records: list[dict], note: str, counts: tuple[int, int, int],
               user: str | None) -> dict:
         if not 1 <= len(records) <= MAX_DATASET_RECORDS:
-            raise ConfigurationError(f"A dataset has 1 to {MAX_DATASET_RECORDS} records; this would have {len(records)}")
+            raise ConfigurationError(f"A golden dataset has 1 to {MAX_DATASET_RECORDS} records; this would have {len(records)}")
         check_unique(records)
         records = [{"dataset_record_id": r.get("dataset_record_id") or uuid.uuid4().hex, "inputs": r["inputs"],
                     "expectations": r.get("expectations") or {}, "tags": r.get("tags") or {}} for r in records]

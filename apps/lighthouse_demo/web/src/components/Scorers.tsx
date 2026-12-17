@@ -51,7 +51,7 @@ export function ScorersPanel({ useCase, onChanged, start = [] }: { useCase: stri
   return (
     <div className="space-y-4">
       <ErrorNotice error={error} />
-      {!data && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading scorers…</div>}
+      {!data && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading prompt scorers…</div>}
       {data && <>
         <div className="flex flex-wrap items-center gap-2">
           <div className="text-xs text-muted flex-1 min-w-[16rem]">Your own checks. A person approves each one before it counts.</div>
@@ -62,7 +62,7 @@ export function ScorersPanel({ useCase, onChanged, start = [] }: { useCase: stri
         </div>
         <Card className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="text-xs text-muted"><tr>{["Scorer", "Kind", "Latest version", "Approved version", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
+            <thead className="text-xs text-muted"><tr>{["Prompt scorer", "Kind", "Latest version", "Approved version", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
             <tbody>
               {page.visible.map((s) => (
                 <tr key={s.name} onClick={() => setView({ at: "scorer", name: s.name })} className="border-t border-line hover:bg-sunken cursor-pointer">
@@ -71,7 +71,7 @@ export function ScorersPanel({ useCase, onChanged, start = [] }: { useCase: stri
                   <td className="px-3 py-2">{s.approved_version ? `v${s.approved_version}` : <span className="text-xs text-muted">none</span>}</td>
                   <td className="px-3 py-2 text-xs text-accent whitespace-nowrap">View →</td>
                 </tr>))}
-              {data.custom.length === 0 && <tr><td colSpan={5}><Empty>No custom scorers yet.{canOwn("scorer.create") ? " Say what to check in the studio, or start from a simple example." : ""}</Empty></td></tr>}
+              {data.custom.length === 0 && <tr><td colSpan={5}><Empty>No prompt scorers of your own yet.{canOwn("scorer.create") ? " Say what to check in the studio, or start from a simple example." : ""}</Empty></td></tr>}
             </tbody>
           </table>
           {page.control}
@@ -98,15 +98,15 @@ function ScorerEditor({ useCase, initial, name, onCancel, onSaved }: { useCase: 
     try {
       const checked = await api.validateScorer(content);
       if (!checked.valid) setProblems(checked.errors);
-      else if (name && checked.name !== name) setProblems([`name: must stay ${name}; a new name makes a new scorer, use a create button for that`]);
+      else if (name && checked.name !== name) setProblems([`name: must stay ${name}; a new name makes a new prompt scorer, use a create button for that`]);
       else { onSaved((await api.saveScorer(useCase, content, note)).name); return; }
     } catch (e) { setError(e); }
     setBusy(false);
   };
   return (
     <div className="space-y-3">
-      <div className="text-sm font-medium">{name ? `New version of ${name}` : "New scorer"}</div>
-      <textarea value={content} onChange={(e) => setContent(e.target.value)} rows={20} spellCheck={false} aria-label="Scorer file"
+      <div className="text-sm font-medium">{name ? `New version of ${name}` : "New prompt scorer"}</div>
+      <textarea value={content} onChange={(e) => setContent(e.target.value)} rows={20} spellCheck={false} aria-label="Prompt scorer file"
                 className="w-full rounded-lg border border-line bg-bg p-3 font-mono text-xs" />
       {problems.length > 0 && <div role="alert" className="rounded-lg bg-bad/10 text-bad px-3 py-2 text-sm">Please correct:<ul className="list-disc ml-5">{problems.map((p) => <li key={p}>{p}</li>)}</ul></div>}
       <ErrorNotice error={error} compact />
@@ -161,7 +161,7 @@ function ScorerDetail({ useCase, name, canEdit, onBack, onEdit, onStudio }: {
   const ready = note.trim().length >= 5 && !busy;
   return (
     <div className="space-y-3">
-      <button onClick={onBack} className={btn.back}><ArrowLeft size={15} /> All scorers</button>
+      <button onClick={onBack} className={btn.back}><ArrowLeft size={15} /> All prompt scorers</button>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-sm font-medium">{name}</span>
         {versions && <select value={number ?? ""} onChange={(e) => setNumber(Number(e.target.value))} aria-label="Version" className="rounded-lg border border-line bg-bg px-2 py-1.5 text-sm">
@@ -179,7 +179,7 @@ function ScorerDetail({ useCase, name, canEdit, onBack, onEdit, onStudio }: {
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">Check</span>
           {v.check_status ? <Badge tone={v.check_status === "passed" ? "ok" : "bad"}>{v.check_status}</Badge> : <Badge>not checked</Badge>}
-          <span className="text-xs text-muted flex-1">{v.check_status ? `${v.check_summary} · ${v.check_model ? `${v.check_model} · ` : ""}${fmt.when(v.checked_at)}` : "Runs the scorer on its own examples and on the correct answers of your dataset."}</span>
+          <span className="text-xs text-muted flex-1">{v.check_status ? `${v.check_summary} · ${v.check_model ? `${v.check_model} · ` : ""}${fmt.when(v.checked_at)}` : "Runs the prompt scorer on its own examples and on the correct answers of your golden dataset."}</span>
           {v.status === "draft" && can("eval.run") && <button onClick={check} disabled={!!busy || content == null} className={btn.secondary}>{busy === "check" ? <Busy /> : <FlaskConical size={14} />} Run check</button>}
         </div>
         {busy === "check" && <div className="text-xs text-muted">A judge can take up to a minute when its model has to load first.</div>}
