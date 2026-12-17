@@ -884,7 +884,7 @@ def test_retire_versions_keeps_them_and_refuses_what_is_relied_on():
     assert again.status_code == 409 and "already retired" in again.json()["detail"]
     own = client.post(f"/api/prompts/{NAME}/retire")                                     # the app's own prompt
     assert own.status_code == 409 and "the app's own prompt" in own.json()["detail"]
-    assert client.delete(f"/api/prompts/{NAME}").status_code == 405                      # no hard delete any more
+    assert client.delete(f"/api/prompts/{NAME}").status_code in (404, 405)    # no hard delete (405 where the UI build is served)
 
 
 def test_retire_a_whole_prompt_also_its_only_and_published_version():
