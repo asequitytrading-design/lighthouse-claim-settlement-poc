@@ -98,7 +98,7 @@ Kong 3.x documents windows in seconds (30 days); calendar months are documented 
 | AG3 | *Copy prompt* with the header; the platform's own agents name their version in the call tags; the published version shown under an older one | Lead | M | B3 | an agent on an old version is visible on its page |
 | AG4 | Model aliases edited in Nebula, and which agents may use which | Lead | M | AG2 | an alias points to another model without a change in any agent · **done (ADR-039)** |
 | AG5 | Budget per agent and per organization, warning before the limit; a spent budget uses the stop of AG7 | Lead | L | AG1, AG7, B3 | on a licensed Kong, calls are refused after the budget is spent and resume when it is raised |
-| AG7 | An administrator stops an agent's model calls and lets them resume; a paused agent is stopped too | Lead | S | AG4 | a stopped agent's calls are refused within seconds, through Kong and inside the app; only an administrator resumes it |
+| AG7 | An administrator stops an agent's model calls and lets them resume; a paused agent is stopped too | Lead | S | AG4 | a stopped agent's calls are refused within seconds, through Kong and inside the app; only an administrator resumes it · **done (ADR-039)** |
 | AG6 | Later: automated prompt delivery, with the client's team | – | – | AG3 | not this phase |
 
 AG2 to AG4 and B3 are built and tested on the local stack. AG5 needs a licence or the client's test gateway.

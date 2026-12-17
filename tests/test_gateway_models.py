@@ -170,3 +170,83 @@ def test_only_the_platform_team_moves_an_alias():
     from lighthouse_poc.config import PROJECT_ROOT
     roles = yaml.safe_load((PROJECT_ROOT / "config" / "access" / "roles.yaml").read_text(encoding="utf-8"))["roles"]
     assert [name for name, role in roles.items() if "gateway.model.manage" in role["permissions"]] == ["superadmin"]
+
+
+# ------------------------------------------------------------------ stop and resume (AG7)
+def test_a_stopped_agent_calls_nothing_until_it_is_resumed():
+    kong = FakeKong()
+    service, table, _ = _service(kong, [_agent("a"), _agent("b")], models=_models(kong)[0])
+    service.check()
+    service.set_models(_agent("a"), ["small"], "p")
+    assert service.stop(_agent("a"), "p-admin", "  ") == "in_sync" and table.rows["a"]["stop_reason"] is None
+    service.issue_key(_agent("a"), "p")                         # a new key, an edit, a wider choice: still stopped
+    service.agent_saved(_agent("a"))
+    service.set_models(_agent("a"), None, "p")
+    service.check()
+    assert not any(kong.may_call("a", r) for r in kong.routes) and all(kong.may_call("b", r) for r in kong.routes)
+    assert service.is_stopped("a") and not service.is_stopped("b")
+    assert service.resume(_agent("a"), "p-admin") == "in_sync" and all(kong.may_call("a", r) for r in kong.routes)
+
+
+def test_a_paused_agent_is_stopped_too():
+    kong, agents = FakeKong(), [_agent("a")]
+    service, _, _ = _service(kong, agents, models=_models(kong)[0])
+    service.check()
+    service.agent_saved(_agent("a", status="paused"))
+    assert not kong.may_call("a", "small")
+    agents[0] = _agent("a", status="paused")
+    assert service.check().changes == 0 and service.status_of(agents)[0]["paused"]
+    service.agent_saved(_agent("a"))
+    assert kong.may_call("a", "small")
+
+
+def test_a_stop_kong_did_not_take_says_so_and_is_written_by_the_check():
+    kong = FakeKong()
+    service, _, _ = _service(kong, [_agent("a")], models=_models(kong)[0])
+    service.check()
+    kong.fail = 503
+    assert service.stop(_agent("a"), "p") == "failed" and service.status_of([_agent("a")])[0]["status"] == "failed"
+    kong.fail = None
+    assert kong.may_call("a", "small") and service.check().corrected and not kong.may_call("a", "small")
+
+
+def test_a_stop_that_cannot_be_read_does_not_take_the_app_down():
+    kong = FakeKong()
+    service, _, _ = _service(kong, [_agent("a")], models=_models(kong)[0])
+
+    def broken(sql):
+        raise RuntimeError("database down")
+    service._query = broken
+    assert service.is_stopped("a") is False
+
+
+def test_api_stops_and_resumes_and_is_for_administrators():
+    from lighthouse_poc.api.permissions import ROUTES
+    kong = FakeKong()
+    client = _app(kong, [_agent("a"), _agent("gone", status="retired")], models=_models(kong)[0])
+    at = "/api/agents/marketplace/{}/gateway-{}"
+    assert client.post(at.format("a", "stop"), json={"reason": "budget"}).json()["status"] == "in_sync"
+    agent = client.get("/api/platform/gateway/agents").json()["agents"][0]
+    assert agent["stop_reason"] == "budget" and agent["stopped_at"] and not kong.may_call("a", "small")
+    assert client.post(at.format("a", "resume")).json()["status"] == "in_sync" and kong.may_call("a", "small")
+    assert client.post(at.format("gone", "stop"), json={}).status_code == 409
+    for action in ("stop", "resume"):
+        assert ROUTES[("POST", f"/api/agents/marketplace/{{agent_id}}/gateway-{action}")].permission == "org.settings.manage"
+
+
+def test_agents_inside_the_app_are_refused_as_well():
+    """They call with the platform's key, so Kong cannot tell them apart."""
+    from lighthouse_poc.api.errors import CATALOG
+    from lighthouse_poc.api.services import AppServices
+    from lighthouse_poc.exceptions import AgentStopped
+    agent, stopped = _agent("drafter"), {"drafter"}
+    app = SimpleNamespace(gateway_agents=SimpleNamespace(enabled=True, is_stopped=lambda a: a in stopped), agent_registry=SimpleNamespace(
+        entries=lambda: ([agent], {"source": "registry"}), get=lambda a: agent))
+    prompt = agent.version.prompt_name
+    with pytest.raises(AgentStopped) as refused:
+        AppServices.refuse_stopped(app, prompt)
+    assert CATALOG.classify(refused.value).code == "agent_stopped"
+    AppServices.refuse_stopped(app, "another_prompt")
+    assert [(e["type"], e["category"]) for e in AppServices.chat(app, "hello", agent_id="drafter")] == [("error", "agent_stopped")]
+    stopped.clear()
+    AppServices.refuse_stopped(app, prompt)

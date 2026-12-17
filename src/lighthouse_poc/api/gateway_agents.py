@@ -5,6 +5,8 @@
   POST   /api/agents/marketplace/{agent_id}/gateway-key   a new key, shown once (agent.edit on the agent)
   DELETE /api/agents/marketplace/{agent_id}/gateway-key   take the agent's access away (agent.edit on the agent)
   PUT    /api/agents/marketplace/{agent_id}/gateway-models   the aliases the agent may call (agent.edit on the agent)
+  POST   /api/agents/marketplace/{agent_id}/gateway-stop     no more model calls (org.settings.manage)
+  POST   /api/agents/marketplace/{agent_id}/gateway-resume   model calls again (org.settings.manage)
   GET    /api/platform/gateway/models                  the model behind each alias, and the models to choose from
   PUT    /api/platform/gateway/models/{route}          let an alias use another model (gateway.model.manage)
 
@@ -29,6 +31,10 @@ REFUSED_STATUS = {"alias_unknown": 404, "model_not_offered": 422}        # the o
 
 class AllowedModels(BaseModel):
     models: list[str] | None = Field(max_length=100)      # None: every alias
+
+
+class Stop(BaseModel):
+    reason: str | None = Field(default=None, max_length=200)
 
 
 class AliasModel(BaseModel):
@@ -111,6 +117,9 @@ def install_gateway_agents(app: FastAPI, services, find: Callable, authorize: Ca
     def editable(request: Request, agent_id: str):
         entry = find(request, agent_id)
         authorize(request, "agent.edit", entry)
+        return not_retired(entry)
+
+    def not_retired(entry):
         try:
             refuse_retired_edit(entry)
         except AgentChangeRefused as exc:
@@ -137,6 +146,17 @@ def install_gateway_agents(app: FastAPI, services, find: Callable, authorize: Ca
             raise HTTPException(422, {"code": "models_not_valid", "message": f"There is no model {unknown[0]} in this gateway."
                                       if unknown else "Choose at least one model, or remove the agent's key instead."})
         return {"agent_id": agent_id, "models": body.models, "status": gateway.set_models(entry, body.models, actor(request))}
+
+    # the route's own permission is an administrator's (api/permissions.py); ``find`` keeps to the active organization
+    @app.post("/api/agents/marketplace/{agent_id}/gateway-stop")
+    def gateway_stop(request: Request, body: Stop, agent_id: str = agent_path):
+        entry = not_retired(find(request, agent_id))
+        return {"agent_id": agent_id, "status": services.gateway_agents.stop(entry, actor(request), body.reason)}
+
+    @app.post("/api/agents/marketplace/{agent_id}/gateway-resume")
+    def gateway_resume(request: Request, agent_id: str = agent_path):
+        entry = not_retired(find(request, agent_id))
+        return {"agent_id": agent_id, "status": services.gateway_agents.resume(entry, actor(request))}
 
     @app.get("/api/platform/gateway/models")
     def gateway_models_list():

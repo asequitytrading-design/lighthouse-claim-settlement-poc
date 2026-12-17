@@ -24,7 +24,8 @@ from .gateway_models import GatewayModels
 TABLE = "gateway_agent"
 KEY_PREFIX = "neb_"
 IN_SYNC, FAILED, WAITING = "in_sync", "failed", "waiting"
-_VALUES = ("sync_status", "sync_detail", "key_ref", "key_created_at", "key_created_by", "allowed_models")
+_VALUES = ("sync_status", "sync_detail", "key_ref", "key_created_at", "key_created_by", "allowed_models",
+           "stopped_at", "stopped_by", "stop_reason")
 
 
 @dataclass(frozen=True)
@@ -91,10 +92,12 @@ class GatewayAgents:
             f"WHERE NOT EXISTS (SELECT 1 FROM {table} WHERE agent_id = {q(agent_id)})"])
 
     def _wanted(self, entry: Any, row: dict | None) -> GatewayIdentity:
-        """The agent as the gateway should have it. An alias added later is closed for an agent with a choice."""
+        """The agent as the gateway should have it. An alias added later is closed for an agent with a choice. An agent
+        that is stopped, or paused in the registry, keeps its entry and key and may call nothing."""
         from ..access.model import DEFAULT_ORG_ID
         allowed = allowed_models(row)
-        blocked = () if allowed is None else tuple(r for r in self.routes if r not in allowed)
+        halted = entry.status == "paused" or (row or {}).get("stopped_at") is not None
+        blocked = self.routes if halted else () if allowed is None else tuple(r for r in self.routes if r not in allowed)
         return GatewayIdentity(entry.agent_id, entry.org_id or DEFAULT_ORG_ID, blocked)
 
     def _forget(self, agent_id: str) -> None:
@@ -178,9 +181,41 @@ class GatewayAgents:
             self._write(entry.agent_id, None, sync_status=WAITING, sync_detail=None, allowed_models=text)
             self._logger.info("gateway_models_allowed", extra={"agent_id": entry.agent_id, "principal_id": actor,
                                                                "reason": "all" if text is None else text})
-            wanted = self._wanted(entry, {"allowed_models": text})
-            return self._follow(entry.agent_id, "models", lambda: self.admin.put_agent(wanted),
-                                lambda: self._write(entry.agent_id, None, sync_status=IN_SYNC, sync_detail=None))
+            return self._apply(entry, "models")
+
+    def _apply(self, entry: Any, event: str) -> str:
+        """Write the agent as its row says now."""
+        return self._follow(entry.agent_id, event,
+                            lambda: self.admin.put_agent(self._wanted(entry, self.rows().get(entry.agent_id))),
+                            lambda: self._write(entry.agent_id, None, sync_status=IN_SYNC, sync_detail=None))
+
+    # -------------------------------------------------------------- stop and resume
+    def stop(self, entry: Any, actor: str, reason: str | None = None) -> str:
+        """No more model calls until an administrator resumes the agent; its key stays. "failed": the gateway has not
+        taken it yet, so calls still go through until the regular check writes it."""
+        return self._halt(entry, actor, "stopped", self._clock(), actor, (reason or "").strip() or None)
+
+    def resume(self, entry: Any, actor: str) -> str:
+        return self._halt(entry, actor, "resumed", None, None, None)
+
+    def _halt(self, entry: Any, actor: str, event: str, at: datetime | None, by: str | None, reason: str | None) -> str:
+        self._must_be_on()
+        with self._checking:
+            self._write(entry.agent_id, None, sync_status=WAITING, sync_detail=None, stopped_at=at, stopped_by=by,
+                        stop_reason=reason)
+            self._logger.info("gateway_agent_" + event, extra={"agent_id": entry.agent_id, "principal_id": actor})
+            return self._apply(entry, event)
+
+    def is_stopped(self, agent_id: str) -> bool:
+        """For agents that run inside the app: they call with the platform's key, so the gateway cannot refuse them.
+        A row that cannot be read does not stop them; the log says so."""
+        if not self.enabled:
+            return False
+        try:
+            return (self.rows().get(agent_id) or {}).get("stopped_at") is not None
+        except Exception as exc:
+            self._logger.warning("gateway_stop_not_checked", extra={"agent_id": agent_id, "error_type": type(exc).__name__})
+            return False
 
     def _must_be_on(self) -> None:
         if not self.enabled:
@@ -273,7 +308,9 @@ class GatewayAgents:
                 "agent_id": e.agent_id, "name": e.display_name, "status": row.get("sync_status") or WAITING,
                 "reason": row.get("sync_detail"),
                 "key": "active" if row.get("key_ref") else "lost" if created else "none",
-                "key_created_at": str(created) if created else None, "models": allowed_models(row)})
+                "key_created_at": str(created) if created else None, "models": allowed_models(row),
+                "paused": e.status == "paused", "stop_reason": row.get("stop_reason"),
+                "stopped_at": str(row["stopped_at"]) if row.get("stopped_at") else None})
         return listed
 
 
