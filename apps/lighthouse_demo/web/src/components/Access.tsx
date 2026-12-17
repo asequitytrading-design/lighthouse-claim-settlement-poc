@@ -97,7 +97,7 @@ function SignInPage({ providers }: { providers: Providers | null }) {
             <div className="grid gap-2">
               {providers.personas.map((p) => (
                 <button key={p.key} onClick={() => persona(p.key)} disabled={!!busy} className={`${btn.secondary} justify-between w-full`}>
-                  <span>{p.name}</span>{busy === p.key ? <Loader2 size={14} className="animate-spin" /> : <LogIn size={14} />}
+                  <span className="text-left">{p.name}{p.title && <span className="block text-xs font-normal text-muted">{p.title}</span>}</span>{busy === p.key ? <Loader2 size={14} className="animate-spin" /> : <LogIn size={14} />}
                 </button>
               ))}
             </div>

@@ -75,7 +75,7 @@ export type Me = { signed_in: boolean; access_mode: "off" | "audit" | "enforce";
   active_org?: Org | null; orgs?: Org[]; platform_roles?: string[]; roles?: string[];
   permissions?: { all: string[]; own: string[]; roles: string[] } };
 export type Providers = { access_mode: string; provider: string | null; available: boolean; sso: boolean;
-  personas: { key: string; name: string }[] };
+  personas: { key: string; name: string; title?: string | null }[] };
 export type Member = { binding_id: string; principal_id: string; role: string; source: string; expires_at: string | null;
   email: string | null; display_name: string | null; kind: string | null; principal_status: string | null };
 export type Mapping = { mapping_id: string; issuer: string; group: string; role: string };
