@@ -63,7 +63,7 @@ def _login(client, persona):
 def test_providers_list_the_dev_personas():
     body = _client(_runtime()).get("/auth/providers").json()
     assert body["provider"] == "dev" and body["access_mode"] == "enforce"
-    assert {"key": "ap-reviewer", "name": "AgenticPlatform Reviewer"} in body["personas"]
+    assert {"key": "ap-reviewer", "name": "AgenticPlatform Reviewer", "title": None} in body["personas"]
 
 
 def test_dev_login_sets_a_session_and_me_reports_roles():
@@ -268,3 +268,23 @@ def test_access_on_without_a_store_is_a_configuration_error():
         AccessRuntime.build(profile, None, LOG)
     dev = replace(profile, access=replace(profile.access, mode="enforce", identity="dev"))
     assert AccessRuntime.build(dev, None, LOG).available                # dev sign-in in memory
+
+
+# ---------------------------------------------------------- local display names (X-33)
+def test_local_display_names_replace_the_name_and_keep_what_the_person_is(tmp_path):
+    names = tmp_path / "names.yaml"
+    names.write_text("ap-developer: Test Name\n", encoding="utf-8")
+    people = DevDirectory.load().with_names(names)
+    named, other = people.persona("ap-developer"), people.persona("ap-reviewer")
+    assert (named.name, named.title, named.groups) == ("Test Name", "AgenticPlatform Developer", ("lh-ap-developers",))
+    assert (other.name, other.title) == ("AgenticPlatform Reviewer", None)
+    assert DevPersonaProvider(people).identify("ap-developer").display_name == "Test Name"
+
+
+def test_a_wrong_display_name_file_is_refused(tmp_path):
+    with pytest.raises(ConfigurationError, match="not found"):
+        DevDirectory.load().with_names(tmp_path / "missing.yaml")
+    names = tmp_path / "names.yaml"
+    names.write_text("ap-develper: Test Name\n", encoding="utf-8")
+    with pytest.raises(ConfigurationError, match="ap-develper"):
+        DevDirectory.load().with_names(names)

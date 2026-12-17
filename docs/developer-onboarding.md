@@ -239,6 +239,7 @@ lifts (the app says so politely). Then work on Track A/B. More: [developer-workf
 | `ModuleNotFoundError` (alembic, fastapi, psycopg) | install all extras: `python -m pip install -e '.[dev,platform,app]'` |
 | `database "lighthouse" does not exist` | `python3 scripts/setup_local.py` (creates it) |
 | Sign-in fails after a pull: "Part of the platform is not set up yet", or `platform_schema_behind` in the app log | the platform schema is behind the code: `python3 scripts/setup_local.py` (applies the migrations, writes the sign-in data), then restart the app |
+| Your own names on the sign-in page (optional) | write `config/access/dev_names.local.yaml` (git-ignored) with lines like `ap-developer: <name>`, set `LIGHTHOUSE_DEV_NAMES=config/access/dev_names.local.yaml` in `.env`, restart |
 | Sign-in page shows old screens or no personas | the UI build is older than the code: `python3 scripts/setup_local.py` (or restart `run_local.sh --local`, which rebuilds it) |
 | "This account cannot use the platform yet" | expected for the *Unmapped Person* persona (no role); pick another persona |
 | Datasets page says datasets are not available | the profile has no dataset store: use `local-postgres` (datasets in the platform database), or Databricks |

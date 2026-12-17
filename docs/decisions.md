@@ -1069,6 +1069,7 @@ signed with the new name; notes signed with the old one are still recognised as 
 
 **Consequences.**
 - Another name is one line and one drawing.
+- The first mark (two orbits) was replaced by a star in a sweep of light on 2026-12-17 (X-32), the Lead's choice.
 - Name and mark are for demonstrations until the client's brand team approves them (`docs/brand-guidelines.md`, section 1).
 
 ## ADR-037: Agents, prompts and use cases are retired, never deleted; their main tables keep SCD2 history (2026-12-17)

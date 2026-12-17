@@ -186,7 +186,7 @@ def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger)
         body = {"access_mode": runtime.mode.value, "provider": provider.key if provider else None,
                 "available": runtime.available, "personas": [], "sso": False}
         if isinstance(provider, DevPersonaProvider):
-            body["personas"] = [{"key": p.key, "name": p.name} for p in provider.directory.personas]
+            body["personas"] = [{"key": p.key, "name": p.name, "title": p.title} for p in provider.directory.personas]
         elif provider is not None and provider.key == "oidc":
             body["sso"] = True
         return body

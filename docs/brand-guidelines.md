@@ -53,6 +53,7 @@ Colours come only from the tokens in `web/src/index.css`; a component never hold
 - Line icons with round ends and corners in the text colour or the accent. One icon set: `lucide-react`. **Ask:** the guidelines name Font
   Awesome for utility icons; ours follow the same drawing rules, and changing the set is one board item if the client wants it.
 - An icon that stands for an insurance product is the client's own product icon or none.
+- The star drawing in the banner of Home is our own, flat, in brand colours and beside the text, never behind it; no other page has one. **Ask** with the mark.
 - Illustrations explain something and are flat; they are never a background. Photos need a licence and show real situations; today there are none.
 
 ## 5. Words

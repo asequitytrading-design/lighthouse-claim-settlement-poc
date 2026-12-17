@@ -12,8 +12,9 @@ from the dev personas to Keycloak, Entra ID or Okta changes only the profile's `
 """
 from __future__ import annotations
 
+import os
 from abc import ABC
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -55,6 +56,7 @@ class Persona:
     name: str
     email: str
     groups: tuple[str, ...]
+    title: str | None = None         # what the person is, when ``name`` was replaced by a local display name
 
 
 @dataclass(frozen=True)
@@ -80,6 +82,20 @@ class DevDirectory:
                    tuple((str(o["org_id"]), str(o["name"])) for o in data.get("organizations") or ()),
                    tuple((str(m["group"]), (str(m["org"]) if m.get("org") else None), str(m["role"]))
                          for m in data.get("group_mappings") or ()))
+
+    def with_names(self, path: Path | str) -> "DevDirectory":
+        """The same personas under the display names of a local file (persona key: name). The repository keeps
+        neutral names; people's names stay on the computer (``LIGHTHOUSE_DEV_NAMES``, git-ignored)."""
+        source = Path(path) if Path(path).is_absolute() else PROJECT_ROOT / path
+        try:
+            names = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+        except FileNotFoundError as exc:
+            raise ConfigurationError(f"LIGHTHOUSE_DEV_NAMES: file not found: {source}") from exc
+        if not isinstance(names, dict) or (unknown := sorted(set(map(str, names)) - {p.key for p in self.personas})):
+            raise ConfigurationError(f"{source.name}: expected '<persona key>: <name>' lines with keys of dev_personas.yaml"
+                                     + (f"; unknown: {', '.join(unknown)}" if isinstance(names, dict) else ""))
+        return replace(self, personas=tuple(
+            replace(p, name=str(names[p.key]).strip(), title=p.name) if names.get(p.key) else p for p in self.personas))
 
     def persona(self, key: str) -> Persona | None:
         return next((p for p in self.personas if p.key == key), None)
@@ -189,7 +205,9 @@ def provider_for(profile, workspace: str | None = None) -> IdentityProvider | No
     if key == "dev":
         if getattr(profile, "environment", "") not in ("local", "test") and not str(profile.name).startswith("local"):
             raise ConfigurationError("platform.identity dev is for local profiles only")
-        return DevPersonaProvider(DevDirectory.load(getattr(access, "personas_file", None)))
+        directory = DevDirectory.load(getattr(access, "personas_file", None))
+        names = os.environ.get("LIGHTHOUSE_DEV_NAMES", "").strip()
+        return DevPersonaProvider(directory.with_names(names) if names else directory)
     if key == "databricks_apps":
         return DatabricksAppsProvider(workspace)
     if key == "oidc_header":

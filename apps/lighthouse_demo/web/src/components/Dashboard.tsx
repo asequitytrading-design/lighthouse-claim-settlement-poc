@@ -2,7 +2,7 @@ import { RowButton } from "./a11y";
 import { head } from "./a11y";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, DashWindow, Filters, fmt } from "../api";
 import Page, { Card } from "./Page";
 import LakebaseTab from "./LakebaseTab";
@@ -118,7 +118,7 @@ export default function Dashboard({ route = [], onRoute, lakebase = true }: { ro
   );
 }
 
-function ChartCard({ title, children, span = 1 }: { title: string; children: ReactNode; span?: number }) {
+export function ChartCard({ title, children, span = 1 }: { title: string; children: ReactNode; span?: number }) {
   return (
     <Card className={`p-4 ${span === 2 ? "md:col-span-2" : span === 3 ? "md:col-span-3" : ""}`}>
       <div className="text-sm font-medium mb-3">{title}</div>
@@ -129,7 +129,7 @@ function ChartCard({ title, children, span = 1 }: { title: string; children: Rea
 }
 
 // The same numbers as a table: for screen readers, for the keyboard and for whoever cannot tell the colours apart.
-function ChartTable({ title, rows = [], x, series, measure, format }: { title: string; rows?: any[]; x: string; series?: string[]; measure?: string; format?: (v: number) => string }) {
+export function ChartTable({ title, rows = [], x, series, measure, format }: { title: string; rows?: any[]; x: string; series?: string[]; measure?: string; format?: (v: number) => string }) {
   const columns = series ?? (measure ? [measure] : []);
   const show = (v: any) => (v == null ? "–" : format ? format(Number(v)) : typeof v === "number" ? fmt.int(v) : v);
   return (
@@ -160,14 +160,14 @@ function Lines({ rows, x, series, onSeries, format, width, height }: Sized & { r
   );
 }
 
-function Bars({ rows, x, measure, onX, format, series, onSeries, colors, width, height }: Sized & {
+export function Bars({ rows, x, measure, onX, format, series, onSeries, colors, width, height }: Sized & {
   rows: any[]; x: string; measure?: string; onX: (v: string) => void; format?: (v: number) => string;
   series?: string[]; onSeries?: (s: string) => void; colors?: Record<string, string>;
 }) {
   return (
     <BarChart data={rows} width={width} height={height}>
       <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--line))" />
-      <XAxis dataKey={x} {...axis} />
+      <XAxis dataKey={x} {...axis} interval={rows.length < 5 ? 0 : "preserveEnd"} />
       <YAxis {...axis} tickFormatter={format} />
       <Tooltip {...tooltip} formatter={(v: any) => (format ? format(Number(v)) : v)} cursor={{ fill: "rgb(var(--sunken))" }} />
       {series ? (
@@ -178,6 +178,21 @@ function Bars({ rows, x, measure, onX, format, series, onSeries, colors, width, 
         </>
       ) : <Bar dataKey={measure!} fill="rgb(var(--chart-1))" radius={[6, 6, 0, 0]} isAnimationActive={false} cursor="pointer" onClick={(d: any) => onX(d?.payload?.[x] ?? d?.[x])} />}
     </BarChart>
+  );
+}
+
+/** One measure with its values on the bars and one bar that stands out (Home). */
+export function HighlightBars({ rows, x, measure, highlight, format, label }: { rows: any[]; x: string; measure: string; highlight?: string; format: (v: number) => string; label: string }) {
+  return (
+    <div className="h-full" role="img" aria-label={label}><ResponsiveContainer>
+      <BarChart data={rows} margin={{ top: 22, right: 0, left: 0, bottom: 0 }}>
+        <XAxis dataKey={x} {...axis} tick={{ fontSize: 12, fill: "rgb(var(--muted))" }} tickLine={false} interval={0} />
+        <Bar dataKey={measure} radius={[5, 5, 0, 0]} maxBarSize={64} isAnimationActive={false}>
+          {rows.map((r) => <Cell key={r[x]} fill={r[x] === highlight ? "rgb(var(--warn))" : "rgb(var(--chart-1))"} />)}
+          <LabelList dataKey={measure} position="top" formatter={(v: any) => format(Number(v))} style={{ fontSize: 12, fontWeight: 600, fill: "rgb(var(--ink))" }} />
+        </Bar>
+      </BarChart>
+    </ResponsiveContainer></div>
   );
 }
 
