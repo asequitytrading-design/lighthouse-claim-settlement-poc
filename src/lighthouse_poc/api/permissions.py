@@ -89,9 +89,8 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/dashboard/calls"): _r("dashboard.view"),
     # platform pages
     ("GET", "/api/platform/models"): _r("registry.view"),
-    ("GET", "/api/models/catalog"): _r("model.catalog.view"),                        # ADR-040
-    ("PUT", "/api/models/catalog/{model_key}"): _r("model.alias.edit"),
-    ("GET", "/api/models/catalog/{model_key}/history"): _r("model.catalog.view"),
+    ("POST", "/api/platform/models"): SIGNED_IN,               # the endpoint checks model.catalog.edit in Platform Team
+    ("PUT", "/api/platform/models/{key}"): SIGNED_IN,
     ("GET", "/api/platform/gateway"): _r("dashboard.view"),
     ("GET", "/api/platform/gateway/agents"): _r("agent.view"),         # active organization's agents only
     ("GET", "/api/platform/gateway/models"): _r("dashboard.view"),

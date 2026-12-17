@@ -76,8 +76,8 @@ def bootstrap(args, out: TextIO) -> Context:
     if profile.registry_uri:
         mlflow.set_registry_uri(profile.registry_uri)
     prompt_name = args.prompt_name or require(profile.prompt_name, "registry.prompt_name")
-    from .platform.model_aliases import register_for_profile
-    register_for_profile(profile, logger)           # `--model <alias>` works like the model's key (ADR-040)
+    from .platform.live import live_profile
+    profile = live_profile(profile, logger, wait=True)        # models saved in the app work here too (ADR-041)
     return Context(profile, logger, MLflowPromptRegistry(logger), prompt_name, out)
 
 
@@ -648,13 +648,6 @@ def cmd_platform_models(ctx: Context, args) -> int:
     from .platform.pricing import RateCardSync, load_rate_card
     entries = load_model_catalog(args.file)
     prices = load_rate_card(args.pricing_file, models=entries)
-    if args.models_command == "aliases":                 # config/model_aliases.yaml from the table (ADR-040)
-        from .platform.model_aliases import store_for_profile
-        aliases = store_for_profile(ctx.profile, ctx.logger)
-        if aliases is None:
-            raise ConfigurationError(f"Profile '{ctx.profile.name}' has no platform tables")
-        print(f"config/model_aliases.yaml: {aliases.export()} ({len(aliases.current())} models)", file=ctx.out)
-        return 0
     if args.models_command == "list":
         latest = {p.model_key: p for p in sorted(prices, key=lambda p: p.effective_from)}
         for e in entries:
@@ -676,16 +669,6 @@ def cmd_platform_models(ctx: Context, args) -> int:
           file=ctx.out)
     print(f"Synced {len(prices)} rates into {names.table('model_price')}: {changed} rows changed",
           file=ctx.out)
-    from .platform.model_aliases import store_for_profile
-    aliases = store_for_profile(ctx.profile, ctx.logger)
-    if aliases is not None:                              # config/model_aliases.yaml -> model_alias (ADR-040)
-        try:
-            done = aliases.sync_from_file({e.key for e in entries})
-            print(f"Synced aliases into {names.table('model_alias')}: {done['changed']} changed, "
-                  f"{done['cleared']} cleared, {done['unknown']} unknown models", file=ctx.out)
-        except Exception as exc:                         # schema behind 0024: the catalog and rates are synced
-            ctx.logger.warning("model_aliases_not_synced", extra={"error_type": type(exc).__name__})
-            print(f"Aliases not synced ({type(exc).__name__}); apply the migrations and run this again", file=ctx.out)
     return 0
 
 
@@ -1097,12 +1080,8 @@ def build_parser() -> argparse.ArgumentParser:
     models = platform_commands.add_parser("models", help="Governed model catalog")
     models_commands = models.add_subparsers(dest="models_command", required=True, metavar="action")
     model_actions = [models_commands.add_parser("list", help="Models and rates from config/"),
-                     models_commands.add_parser("sync", help="Merge the model list, rate card and aliases "
-                                                             "into the catalog tables")]
-    aliases = models_commands.add_parser("aliases", help="Model aliases (ADR-040)")
-    aliases.add_subparsers(dest="aliases_command", required=True, metavar="action").add_parser(
-        "export", help="Write config/model_aliases.yaml from the table (after edits in a deployed app)")
-    model_actions.append(aliases)
+                     models_commands.add_parser("sync", help="Merge the model list and rate card into the "
+                                                             "catalog tables; models saved in the app stay")]
     for sub in model_actions:
         sub.add_argument("--file", help="Model catalog YAML (default: config/model_catalog.yaml)")
         sub.add_argument("--pricing-file", help="Rate card YAML (default: config/model_pricing.yaml)")

@@ -1,15 +1,16 @@
-// Agents, Models and AI Gateway (docs/spec-workspace-v2.md, A5): read-only views of what is
+// Agents, Models and AI Gateway (docs/spec-workspace-v2.md, A5): what is
 // configured (profile, model catalog, rate card, live settings) next to what happened (calls in the
-// last 7 days from the usage summary). Models change through a reviewed pull request; the model behind an
+// last 7 days from the usage summary). Models are added and edited in the Catalog tab (ADR-041); the model behind an
 // alias, agents and their keys are written to the gateway from here (GatewayAccess.tsx, ADR-039).
 import { ReactNode, useEffect, useMemo, useState } from "react";
-import { Check, MessageSquare, Minus, ShieldCheck } from "lucide-react";
-import { AgentInfo, api, fmt, GatewayAlias, GatewayInfo, GatewayModels, ModelInfo } from "../api";
+import { Check, MessageSquare, Minus, Plus, ShieldCheck } from "lucide-react";
+import { AgentInfo, api, fmt, GatewayAlias, GatewayInfo, GatewayModels, ModelList } from "../api";
 import { useAccess } from "./Access";
 import { announce } from "./a11y";
 import Page, { Card } from "./Page";
 import { Badge, btn, Empty, ErrorNotice, Tabs, usePagination } from "./ui";
 import { GatewayAgentsCard } from "./GatewayAccess";
+import ModelForm from "./ModelForm";
 import ModelUpgrade from "./ModelUpgrade";
 import type { View } from "./Sidebar";
 
@@ -141,21 +142,31 @@ export function ModelsPage({ route = [], onRoute, go }: { route?: string[]; onRo
   const tab: ModelsTab = route[0] === "upgrade" ? "upgrade" : "catalog";
   return (
     <Page title="Model Management" subtitle="The models you can use here"
-          info={<><span className="block">Models and prices are changed by the platform administrators. Prices are illustrative.</span><span className="block">The gateway route decides which model answers in this environment.</span></>}>
+          info={<><span className="block">Platform administrators add and edit models and prices.</span><span className="block">The gateway route decides which model answers in this environment.</span></>}>
       <Tabs<ModelsTab> value={tab} onChange={(t) => onRoute?.(t === "catalog" ? [] : [t])}
                        tabs={[{ id: "catalog", label: "Catalog" },
                               { id: "upgrade", label: <span className="inline-flex items-center gap-1.5">Upgrade readiness <Badge tone="warn">soon</Badge></span> }]} />
-      {tab === "catalog" ? <ModelCatalog /> : <ModelUpgrade go={go} />}
+      {tab === "catalog" ? <ModelCatalog route={route} onRoute={(p) => onRoute?.(p)} /> : <ModelUpgrade go={go} />}
     </Page>
   );
 }
 
-function ModelCatalog() {
-  const { data, error } = useData<ModelInfo[]>(() => api.platformModels());
+function ModelCatalog({ route, onRoute }: { route: string[]; onRoute: (parts: string[]) => void }) {
+  const [list, setList] = useState<ModelList | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const load = () => api.platformModels().then((l) => { setList(l); setError(null); }).catch(setError);
+  useEffect(() => { load(); }, []);
+  const data = list?.models;
   const usage = useUsage();
   const [show, setShow] = useState<"routed" | "all">("routed");
-  const rows = (data ?? []).filter((m) => show === "all" || m.routed);
+  const [saved, setSaved] = useState<string | null>(null);        // shown first, so a new model is seen at once
+  const rows = (data ?? []).filter((m) => show === "all" || m.routed).sort((a, b) => Number(b.key === saved) - Number(a.key === saved));
   const { visible, control } = usePagination(rows, [show]);
+  const chosen = route[0] === "edit" ? data?.find((m) => m.key === route[1] && m.in_catalog) ?? null : null;
+  if (list?.can_edit && (route[0] === "new" || chosen)) {
+    return <ModelForm key={route.join("/")} model={chosen} options={list.form} onBack={() => onRoute([])}
+                      onSaved={(key) => { load().then(() => { setShow("all"); setSaved(key); onRoute([]); announce(`${key} is in the list`); }); }} />;
+  }
   return (
     <>
       <ErrorNotice error={error} />
@@ -171,12 +182,14 @@ function ModelCatalog() {
                   {k === "routed" ? "Routed here" : "Whole catalog"}</button>
               ))}
             </div>
+            {list?.can_edit && <button onClick={() => onRoute(["new"])} className={btn.primary}><Plus size={14} /> Add model</button>}
           </div>
           {rows.length === 0 ? <Empty>No model is routed in this environment.</Empty> : (
             <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
               <thead className="text-xs text-muted"><tr>
                 <th className={th}>Model</th><th className={th}>Role</th><th className={th}>Status</th><th className={th}>Gateway route</th>
-                <th className={th}>Price per 1M tokens (in · out)</th><th className={th}>Calls, 7 d</th></tr></thead>
+                <th className={th}>Price per 1M tokens (in · out)</th><th className={th}>Calls, 7 d</th>
+                {list?.can_edit && <th className={th}><span className="sr-only">Edit</span></th>}</tr></thead>
               <tbody>{visible.map((m) => {
                 const u = usage.byModel[m.key];
                 return (
@@ -193,6 +206,7 @@ function ModelCatalog() {
                     <td className={`${td} whitespace-nowrap`}>{m.input_usd_per_1m == null ? <span className="text-muted">no rate</span>
                       : <span title={`${m.price_source ?? ""} from ${m.price_from ?? "–"}`}>${m.input_usd_per_1m} · ${m.output_usd_per_1m}</span>}</td>
                     <td className={`${td} whitespace-nowrap`}>{u ? <>{fmt.int(u.calls)}{u.errors > 0 && <span className="text-bad"> · {u.errors} err</span>}</> : <span className="text-muted">{usage.loaded ? "0" : "–"}</span>}</td>
+                    {list?.can_edit && <td className={td}>{m.in_catalog && <button onClick={() => onRoute(["edit", m.key])} className={btn.link} aria-label={`Edit ${m.key}`}>Edit</button>}</td>}
                   </tr>
                 );
               })}</tbody>
@@ -214,7 +228,7 @@ function AliasModel({ alias: a, pinned, onChange, name }: { alias?: GatewayAlias
       <span>{model ?? <span className="text-muted" title="The gateway decides the model"><Minus size={14} /></span>}</span>
       {a?.status === "waiting" && <Badge tone="warn" title="Written at the next check">changing to {a.wanted}</Badge>}
       {a?.status === "failed" && <Badge tone="bad" title={a.reason ?? undefined}>not confirmed</Badge>}
-      {a?.fixed && <Badge tone="muted" title="Evaluations depend on this model, so it changes through a reviewed pull request">fixed</Badge>}
+      {a?.fixed && <Badge tone="muted" title="Evaluations depend on this model. It is set in Model Management, Catalog">fixed</Badge>}
       {onChange && <button onClick={onChange} className={btn.link} aria-label={`Change the model of ${name}`}>Change</button>}
       {a?.changed_at && <span className="text-xs text-muted w-full">changed {fmt.when(a.changed_at)}</span>}
     </div>
@@ -250,9 +264,9 @@ function AliasEditor({ alias: a, data, onClose, onSaved }: { alias: GatewayAlias
 
 export function GatewayPage({ health, go }: { health: Record<string, string> | null; go?: Go }) {
   const gw = useData<GatewayInfo>(() => api.gateway());
-  const models = useData<ModelInfo[]>(() => api.platformModels());
+  const models = useData<ModelList>(() => api.platformModels());
   const usage = useUsage();
-  const routed = (models.data ?? []).filter((m) => m.via_gateway);   // mock makes no gateway call
+  const routed = (models.data?.models ?? []).filter((m) => m.via_gateway);   // mock makes no gateway call
   const { visible, control } = usePagination(routed);
   const { can } = useAccess();
   const aliases = useData<GatewayModels>(() => api.gatewayModels());

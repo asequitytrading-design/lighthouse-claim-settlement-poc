@@ -3,7 +3,7 @@
 Reference data changes often (a model approved, retired, re-verified); structure changes rarely.
 So the list is not an Alembic migration: it is synced. A changed entry closes its current row
 (valid_to, is_current = false) and opens a new one, so every evaluation run and invocation can be
-traced to the catalog entry that was in force at the time.
+traced to the catalog entry that was in force at the time. A model saved in the app (``edited_by``, ADR-041) is left as it is.
 """
 from __future__ import annotations
 
@@ -40,9 +40,15 @@ class ModelEntry:
     embedding_dimensions: int | None = None
     verified: str | None = None
     notes: str | None = None
+    gateway_route: str | None = None               # given in the app only (ADR-041); None: the profile's route
+    gateway_model: str | None = None
 
     def record_hash(self) -> str:
-        payload = json.dumps(asdict(self), sort_keys=True, default=list)
+        values = asdict(self)
+        for name in ("gateway_route", "gateway_model"):        # left out when empty: the files' hashes stay the same
+            if values[name] is None:
+                del values[name]
+        payload = json.dumps(values, sort_keys=True, default=list)
         return hashlib.sha256(payload.encode()).hexdigest()[:16]
 
     def allows(self, role: str) -> bool:
@@ -140,11 +146,11 @@ class ModelCatalogSync:
             # 1. close current rows whose attributes changed
             f"MERGE INTO {self._table} t USING ({incoming}) s "
             "ON t.model_key = s.model_key AND t.is_current "
-            "WHEN MATCHED AND t.record_hash <> s.record_hash THEN "
+            "WHEN MATCHED AND t.record_hash <> s.record_hash AND t.edited_by IS NULL THEN "
             "UPDATE SET is_current = false, valid_to = current_timestamp()",
             # 2. close keys removed from the YAML (kept as history)
             f"UPDATE {self._table} SET is_current = false, valid_to = current_timestamp() "
-            f"WHERE is_current AND model_key NOT IN ({keys})",
+            f"WHERE is_current AND edited_by IS NULL AND model_key NOT IN ({keys})",
             # 3. open a row for new and changed keys
             f"INSERT INTO {self._table} (model_key, model_service, task, family, provider, roles, "
             "status, embedding_dimensions, verified_on, notes, record_hash, valid_from, valid_to, "
@@ -159,9 +165,10 @@ class ModelCatalogSync:
         keys = ", ".join(d.literal(e.key) for e in entries)
         return [
             f"UPDATE {self._table} t SET is_current = false, valid_to = {d.now()} FROM ({incoming}) s "
-            "WHERE t.model_key = s.model_key AND t.is_current AND t.record_hash <> s.record_hash",
+            "WHERE t.model_key = s.model_key AND t.is_current AND t.record_hash <> s.record_hash "
+            "AND t.edited_by IS NULL",
             f"UPDATE {self._table} SET is_current = false, valid_to = {d.now()} "
-            f"WHERE is_current AND model_key NOT IN ({keys})",
+            f"WHERE is_current AND edited_by IS NULL AND model_key NOT IN ({keys})",
             f"INSERT INTO {self._table} (model_key, model_service, task, family, provider, roles, "
             "status, embedding_dimensions, verified_on, notes, record_hash, valid_from, valid_to, "
             f"is_current, synced_by) SELECT s.*, {d.now()}, NULL, true, {d.current_user()} "

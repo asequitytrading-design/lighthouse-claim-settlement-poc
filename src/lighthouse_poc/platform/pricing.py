@@ -4,7 +4,7 @@ Prices are reference data like the model list, so they are synced, not migrated.
 effective_from date; the view v_model_price derives effective_to from the next rate of the same
 model, and the cost views price every call with the rate in force on the call's date. The table is
 a mirror of the YAML (one MERGE: insert new, update changed, delete removed), because the YAML
-itself holds the history.
+itself holds the history. A price given in the app (``edited_by``, ADR-041) is left as it is.
 """
 from __future__ import annotations
 
@@ -112,10 +112,10 @@ class RateCardSync:
             "currency", "input_usd_per_1m_tokens", "output_usd_per_1m_tokens", "price_source", "notes"))
         return [
             f"DELETE FROM {self._table} t WHERE NOT EXISTS (SELECT 1 FROM ({source}) s "
-            "WHERE s.model_key = t.model_key AND s.effective_from = t.effective_from)",
+            "WHERE s.model_key = t.model_key AND s.effective_from = t.effective_from) AND t.edited_by IS NULL",
             f"MERGE INTO {self._table} t USING ({source}) s "
             "ON t.model_key = s.model_key AND t.effective_from = s.effective_from "
-            f"WHEN MATCHED AND ({changed}) THEN UPDATE SET currency = s.currency, "
+            f"WHEN MATCHED AND t.edited_by IS NULL AND ({changed}) THEN UPDATE SET currency = s.currency, "
             "input_usd_per_1m_tokens = s.input_usd_per_1m_tokens, "
             "output_usd_per_1m_tokens = s.output_usd_per_1m_tokens, "
             f"price_source = s.price_source, notes = s.notes, synced_at = {d.now()}, "
@@ -137,7 +137,7 @@ class RateCardSync:
             "currency", "input_usd_per_1m_tokens", "output_usd_per_1m_tokens", "price_source", "notes"))
         return (f"MERGE INTO {self._table} t USING ({source}) s "
                 "ON t.model_key = s.model_key AND t.effective_from = s.effective_from "
-                f"WHEN MATCHED AND ({changed}) THEN UPDATE SET currency = s.currency, "
+                f"WHEN MATCHED AND t.edited_by IS NULL AND ({changed}) THEN UPDATE SET currency = s.currency, "
                 "input_usd_per_1m_tokens = s.input_usd_per_1m_tokens, "
                 "output_usd_per_1m_tokens = s.output_usd_per_1m_tokens, "
                 "price_source = s.price_source, notes = s.notes, "
@@ -147,7 +147,7 @@ class RateCardSync:
                 "synced_by) VALUES (s.model_key, s.effective_from, s.currency, "
                 "s.input_usd_per_1m_tokens, s.output_usd_per_1m_tokens, s.price_source, s.notes, "
                 "current_timestamp(), current_user()) "
-                "WHEN NOT MATCHED BY SOURCE THEN DELETE")
+                "WHEN NOT MATCHED BY SOURCE AND t.edited_by IS NULL THEN DELETE")
 
     def sync(self, engine: Any, prices: list[ModelPrice]) -> int:
         from sqlalchemy import text

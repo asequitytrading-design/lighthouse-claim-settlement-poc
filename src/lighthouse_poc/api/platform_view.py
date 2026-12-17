@@ -47,14 +47,14 @@ def gateway_view(profile: Profile) -> dict:
 
 def models_view(profile: Profile, config: AppConfig) -> list[dict]:
     """The model catalog joined with this environment's routes and the rate card."""
-    from ..platform.model_catalog import load_model_catalog
-    from ..platform.pricing import load_rate_card
+    from ..platform.model_admin import catalog_entries, prices_in_force
     try:
-        rates = {p.model_key: p for p in load_rate_card()}
+        rates = prices_in_force(profile)
     except LighthouseError:
         rates = {}
     listed, seen = [], set()
-    for entry in load_model_catalog():
+    changed = profile.catalog.get().changed if getattr(profile, "catalog", None) is not None else {}
+    for entry in catalog_entries(profile):
         route = profile.models.get(entry.key)
         rate = rates.get(entry.key)
         seen.add(entry.key)
@@ -68,6 +68,8 @@ def models_view(profile: Profile, config: AppConfig) -> list[dict]:
             "output_usd_per_1m": rate.output_per_1m_tokens if rate else None,
             "price_from": rate.effective_from if rate else None,
             "price_source": rate.price_source if rate else None,
+            "changed_by": changed.get(entry.key, (None, None))[0], "changed_at": changed.get(entry.key, (None, None))[1],
+            "in_catalog": True, "gateway_route": route.route if route else None,
             "default_app": entry.key == config.default_model,
             "default_judge": entry.key == profile.default_judge_model})
     for key, route in profile.models.items():   # routed here but not in the catalog (e.g. mock, local judges)
@@ -77,7 +79,8 @@ def models_view(profile: Profile, config: AppConfig) -> list[dict]:
                            "notes": "Routed by this environment's profile only.", "routed": True,
                            "via_gateway": route.kind != "mock", "route": _route(route),
                            "upstream_model": route.upstream_model, "input_usd_per_1m": None, "output_usd_per_1m": None,
-                           "price_from": None, "price_source": None, "default_app": key == config.default_model,
+                           "price_from": None, "price_source": None, "changed_by": None, "changed_at": None,
+                           "in_catalog": False, "gateway_route": route.route, "default_app": key == config.default_model,
                            "default_judge": key == profile.default_judge_model})
     return listed
 

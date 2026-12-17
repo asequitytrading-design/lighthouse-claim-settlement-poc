@@ -220,8 +220,9 @@ Search endpoint and index (10-20 minutes). Every check must be `PASSED` or `SKIP
 Note the Genie space ID printed by `genie ensure`.
 
 **Upgrading an existing deployment.** When a release adds migrations (for example
-`0027_model_alias`, the table of model aliases (notebook 02 fills it from `config/model_aliases.yaml`);
+`0027_model_alias`, a table that 0029 removes again;
 `0028_default_org_name`, the default organization shown as *Platform Team*;
+`0029_model_catalog_edit`, models and prices edited in the app;
 `0022_gateway_agent`, a new table for agents in the AI gateway (empty where the gateway is managed elsewhere);
 `0023_gateway_usage_agent`, two columns on `gateway_usage` (agent and prompt name) and the views that show them;
 `0024_gateway_model`, a new table for the model behind each gateway alias and a column for the aliases an agent may call;

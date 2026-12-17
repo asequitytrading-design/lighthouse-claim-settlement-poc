@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0028_default_org_name"]
+    assert migrator.current() == ["0029_model_catalog_edit"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -973,37 +973,72 @@ def test_model_changes_are_kept_and_the_newest_counts(pg):
     assert not kong.may_call(DEFAULT_AGENT.agent_id, "medium")
 
 
-def test_model_aliases_keep_scd2_history_and_follow_the_file(pg, tmp_path):
-    """model_alias (0027, ADR-040): created by the migration; edits and the YAML file add versions; readers see one."""
+def test_a_model_saved_in_the_app_is_a_new_version_the_files_leave_alone(pg):
+    """0029 (ADR-041): add, edit and price; the file sync keeps them, and the cost view uses the new price."""
+    from dataclasses import replace
+
     from sqlalchemy import text
 
+    from lighthouse_poc.config import load_profile
     from lighthouse_poc.platform.dialect import PostgresDialect
-    from lighthouse_poc.platform.model_aliases import ModelAliasStore
-    from lighthouse_poc.platform.queries import PlatformQueries
+    from lighthouse_poc.platform.live import live_profile
+    from lighthouse_poc.platform.model_admin import catalog_entries, model_from_form, prices_in_force
+    from lighthouse_poc.platform.model_catalog import ModelCatalogSync, load_model_catalog
+    from lighthouse_poc.platform.pricing import RateCardSync, load_rate_card
     engine, names, migrator = pg
     migrator.upgrade("head")
-    mkt = f"{names.catalog}.{names.marketplace}"
-    q = PlatformQueries(obs=f"{names.catalog}.{names.observability}", mkt=mkt, dialect=PostgresDialect())
+    mkt, d = f"{names.catalog}.{names.marketplace}", PostgresDialect()
+    ModelCatalogSync(names, LOG, d).sync(engine, load_model_catalog())
+    RateCardSync(names, LOG, d).sync(engine, load_rate_card())
+    base = load_profile("local-postgres")
+    base = replace(base, platform=replace(base.platform, catalog=names.catalog, schema_prefix=names.prefix))
+    profile = live_profile(base, LOG, sql=(lambda sql: _rows(engine, sql), None))
 
-    def execute_all(statements):
+    def save(form, key=None):
+        entry, price = model_from_form(form, profile, key)
         with engine.begin() as c:
-            for sql in statements:
+            for sql in profile.catalog.statements(entry, price, "ada@example.com"):
                 c.execute(text(sql.replace(":", "\\:")))
-    path = tmp_path / "model_aliases.yaml"
-    path.write_text("rules:\n  pattern: \"^[a-z][a-z0-9_]{2,59}$\"\n  write_changed_by: true\n\naliases: {}\n")
-    store = ModelAliasStore(lambda sql: _rows(engine, sql), execute_all, q, LOG, ttl=0, path=path)
-    keys = {"small", "medium"}
-    assert store.set("medium", {"alias": "large_balanced", "display_name": "Qwen"}, "ada@example.com", keys)[1] == "written"
-    store.set("medium", {"alias": "large_balanced", "display_name": "Qwen large", "description": "Default app model"}, "grace@example.com", keys)
-    assert "display_name: Qwen large" in path.read_text() and store.resolve("large_balanced") == "medium"
-    assert "updated_by: grace@example.com" in path.read_text()                                     # the name is in the file too
-    path.write_text(path.read_text().replace("alias: large_balanced", "alias: balanced_large"))   # someone edits the file
-    assert store.sync_from_file(keys)["changed"] == 1 and store.resolve("balanced_large") == "medium"
-    history = store.history("medium")
-    assert [(r["alias"], r["updated_by"], r["is_current"]) for r in history] == [
-        ("balanced_large", "config sync", True), ("large_balanced", "grace@example.com", False), ("large_balanced", "ada@example.com", False)]
-    assert all(r["created_by"] == "ada@example.com" for r in history)                            # who created it stays
-    assert len(_rows(engine, q.model_aliases_current())) == 1
+        profile.catalog.refresh()
+    new = {"key": "fast", "model_service": "vendor/it's: new", "task": "chat", "roles": ["app", "judge"], "status": "approved",
+           "gateway_route": "fast", "gateway_model": "m1", "input_usd_per_1m": 1.5, "output_usd_per_1m": 3, "price_source": "contract"}
+    save(new)
+    save({**new, "notes": "second", "roles": ["app"], "input_usd_per_1m": 2}, "fast")
+    save({"model_service": "m", "task": "chat", "roles": ["app"], "status": "approved", "gateway_route": "other",
+          "input_usd_per_1m": 9, "output_usd_per_1m": 9, "price_source": "list"}, "small")
+    assert profile.model("fast").route == "fast" and profile.model("small").route == "other"
+    assert profile.model("small").params == base.model("small").params
+    for _ in range(2):                                       # what a deployment and every local setup run
+        ModelCatalogSync(names, LOG, d).sync(engine, load_model_catalog())
+        RateCardSync(names, LOG, d).sync(engine, load_rate_card())
+    profile.catalog.refresh()
+    models = {m.key: m for m in catalog_entries(profile)}
+    assert models["fast"].notes == "second" and models["fast"].roles == ("app",) and models["small"].model_service == "m"
+    rows = _rows(engine, f"SELECT notes, is_current, valid_to IS NULL AS open FROM {mkt}.model_catalog WHERE model_key = 'fast' ORDER BY valid_from")
+    assert rows == [{"notes": None, "is_current": False, "open": False}, {"notes": "second", "is_current": True, "open": True}]
+    assert prices_in_force(profile)["fast"].input_per_1m_tokens == 2 and prices_in_force(profile)["small"].price_source == "list"
+    assert _rows(engine, f"SELECT count(*) AS n FROM {mkt}.model_price WHERE model_key = 'fast'") == [{"n": 1}]   # one a day
+    assert _rows(engine, f"SELECT count(*) AS n FROM {mkt}.model_price WHERE model_key = 'small'") == [{"n": 2}]
+    assert _rows(engine, f"SELECT count(*) AS n FROM {mkt}.model_catalog WHERE is_current AND model_key = 'medium'") == [{"n": 1}]
+
+
+def test_an_agent_that_stored_an_alias_gets_its_model_back(pg):
+    """0029: the aliases of 0027 go away without breaking an agent that used one."""
+    from sqlalchemy import text
+    engine, names, migrator = pg
+    mkt = f"{names.catalog}.{names.marketplace}"
+    migrator.downgrade("0028_default_org_name")
+    with engine.begin() as c:
+        c.execute(text(f"INSERT INTO {mkt}.model_alias (model_key, alias, created_by, created_at, updated_by, updated_at, "
+                       "is_active, valid_from, is_current) VALUES ('medium', 'balanced', 'a', now(), 'a', now(), TRUE, now(), TRUE)"))
+        before = c.execute(text(f"SELECT judge_model_key FROM {mkt}.agent_version WHERE agent_id = 'claims_copilot'")).scalar()
+        c.execute(text(f"UPDATE {mkt}.agent_version SET model_key = 'balanced' WHERE agent_id = 'claims_copilot'"))
+    migrator.upgrade("head")
+    assert _rows(engine, f"SELECT DISTINCT model_key, judge_model_key FROM {mkt}.agent_version WHERE agent_id = 'claims_copilot'") == [
+        {"model_key": "medium", "judge_model_key": before}]
+    assert _rows(engine, f"SELECT to_regclass('{names.marketplace}.model_alias') AS t") == [{"t": None}]
+    with engine.begin() as c:
+        c.execute(text(f"UPDATE {mkt}.agent_version SET model_key = NULL WHERE agent_id = 'claims_copilot'"))
 
 
 def test_the_default_organization_gets_its_new_name_and_a_chosen_name_stays(pg):

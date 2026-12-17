@@ -61,7 +61,7 @@ export default function CliGuide() {
     },
     {
       id: "platform", title: "5 · Platform (Unity Catalog, models, usage)",
-      intro: <>Schema changes only through Alembic revisions; the model list and prices only through <code>config/model_catalog.yaml</code> and <code>config/model_pricing.yaml</code>.</>,
+      intro: <>Schema changes only through Alembic revisions; a new environment gets its models and prices from <code>config/model_catalog.yaml</code> and <code>config/model_pricing.yaml</code>; later changes are made in Model Management.</>,
       commands: [
         { cmd: `${L} platform verify --prefix ${prefix}`, what: "End-to-end check: migrations, catalog, gateway, knowledge, vectors, views." },
         { cmd: `${L} platform db current --prefix ${prefix}`, what: "Applied schema revision (history / sql / upgrade for the rest)." },

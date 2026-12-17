@@ -74,7 +74,7 @@ Platform (one enterprise deployment)
 | Retire prompt versions nothing relies on (`prompt.version.retire`), or a whole prompt no live agent, configuration or the app uses (`prompt.retire`); nothing deleted, retired is final (ADR-037) | – | – | ✓ | ✓ (own + shared with) | – | – |
 | Retire a use case nothing relies on any more (`usecase.retire`): no agent, prompt or evaluation of it left; nothing deleted (ADR-037) | – | – | ✓ | ✓ (own + shared with) | – | – |
 | See the Model catalog (`model.catalog.view`) | ✓ | ✓ | ✓ | ✓ | – | – |
-| Give a model an alias, display name and description (`model.alias.edit`) | ✓ | – | ✓ | – | – | – |
+| Add and edit models and prices (`model.catalog.edit`, ADR-041; organization admins: only those of Platform Team) | ✓ | – | ✓ | – | – | – |
 | Run evaluations, playground, chat with agents | – | – | ✓ | ✓ | ✓ | – |
 | Approve, reject or publish a prompt version (`@champion`) | – | – | ✓ (own org) | ✓ (AC13) | ✓ | – |
 | Approve or publish **own** version | – | – | only where the org's `self_approval` is `allowed` (default; recorded as self-approved) | same | same | – |
