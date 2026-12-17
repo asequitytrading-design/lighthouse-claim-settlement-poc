@@ -34,7 +34,7 @@ Three drivers:
 | Evaluation Runs | Evaluations (runs, compare, jobs) | Keep as *Evaluations* (runs, compare, jobs only). |
 | Review & Publish | *Review & publish* tab inside a prompt version | **Promote** to a page: the queue of versions waiting for review across all prompts, with their evidence run; *Review* opens the existing version page on its review tab (no second review UI). |
 | Model Management | `config/model_catalog.yaml` + prices in platform tables; no page | **Add** *Models*, read-only: logical name, gateway route, provider, role, price, status. Changes stay in config through a pull request (governed), shown with the command. |
-| AI Gateway | Kong locally; Unity Gateway on Databricks; no page | **Add** *AI Gateway* (Kong): routes ↔ logical models, health, last call seen, rate limits, tunnel status in dev. Read-only; no gateway admin from the app. |
+| AI Gateway | Kong locally; Unity Gateway on Databricks; no page | **Add** *AI Gateway* (Kong): routes ↔ logical models, health, last call seen, rate limits, tunnel status in dev. Read-only at first; since 2026-12-17 agents, keys, aliases and budgets are set from the app (`docs/spec-ai-gateway.md`). |
 | Observability & Traces | Dashboard | **Rename** to *Observability* with tabs *Usage & cost* (today's dashboard) and *Traces* (recent MLflow traces, link to the MLflow UI). No separate Traces page. |
 | — | Developer CLI | Moves to the panel footer as *Developer guide*; since X-7 it sits in the Admin group. |
 | — | Roadmap: Use case studio, Scorer library, Agents, Access & roles, Environments | *Agents* becomes real. *Scorer library* stays under Build (marked "soon"). *Use case studio* becomes an action on *Use cases* later (R11), not a page. *Access & roles* and *Environments* go into a collapsed **Admin** group (soon). |
@@ -190,7 +190,7 @@ Catalog, Vector Search) are phase 3.
 | A3 | Review & publish queue page | Lead | M | A1 | lists pending versions across prompts with evidence; opens the version review · **done (#19)** |
 | B1 | Kong on every profile (Unity Gateway path removed); `system.ai` models as optional Kong upstreams; request tags as Kong headers; key from a secret scope | TL | M | S1 | `databricks` profile calls Kong; tests offline |
 | B2 | `scripts/tunnel.py up/down` (ngrok + traffic policy), docs | TL | S | S1 | demo route documented and repeatable |
-| B3 | UsageSource `kong_log` + `platform usage collect` / `usage push`; system table shown alongside when readable | TL | M | – | Kong calls appear in `gateway_usage` locally and after a push; idempotent |
+| B3 | UsageSource `kong_log` + `platform usage collect` / `usage push`; system table shown alongside when readable | Lead (from the TL) | M | – | Kong calls appear in `gateway_usage` locally and after a push; idempotent |
 | C1 | `config/workspace.yaml` (D-7) incl. the active implementation per service; profiles, model catalog and bundle read from it | SDE3 | M | B1 | no workspace-specific value outside the file · **done (#25); gateway base URL and model routes of the databricks profile follow B1** |
 | **Phase 2** |||||
 | A4 | Home page | Lead | M | A1 | counts link to their pages · **done (#20)**; per persona with charts for admins since X-32 |
