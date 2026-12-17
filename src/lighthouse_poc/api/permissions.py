@@ -71,6 +71,8 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/agents/marketplace/{agent_id}/gateway-key"): SIGNED_IN,
     ("DELETE", "/api/agents/marketplace/{agent_id}/gateway-key"): SIGNED_IN,
     ("PUT", "/api/agents/marketplace/{agent_id}/gateway-models"): SIGNED_IN,
+    ("POST", "/api/agents/marketplace/{agent_id}/gateway-stop"): _r("org.settings.manage"),     # active organization's agents
+    ("POST", "/api/agents/marketplace/{agent_id}/gateway-resume"): _r("org.settings.manage"),
     # models, playground
     ("GET", "/api/models"): _r("registry.view"),
     ("POST", "/api/playground"): _r("playground.run"),

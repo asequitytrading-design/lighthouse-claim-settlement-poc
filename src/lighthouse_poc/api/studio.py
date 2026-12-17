@@ -24,7 +24,7 @@ from ..access.runtime import AccessRuntime
 from ..agents.use_case_studio.dataset_drafter import MAX_COUNT, SCENARIOS
 from ..agents.use_case_studio.scorer_drafter import CANNOT, DRAFT, KINDS
 from ..agents.use_case_studio.starters import starter
-from ..exceptions import StudioNotPublished
+from ..exceptions import AgentStopped, StudioNotPublished
 from ..scorer_format import parse
 from .auth import _notice
 from .dataset_routes import MAX_TEXT, dataset_of, read_upload
@@ -53,7 +53,8 @@ class RecordsBody(BaseModel):
 
 
 def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callable[[Callable[[], Any]], Any]) -> None:
-    app.add_exception_handler(StudioNotPublished, lambda request, exc: _notice(exc, services.logger))
+    for refused in (StudioNotPublished, AgentStopped):
+        app.add_exception_handler(refused, lambda request, exc: _notice(exc, services.logger))
 
     def shape_of(use_case: str) -> dict:
         if services.scorer_review is None or services.eval_configs is None:
@@ -67,8 +68,9 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
 
     def ready(prompt_name: str) -> dict:
         try:
+            services.refuse_stopped(prompt_name)
             return {"can_draft": True, "notice": None, "prompt_version": services.studio_prompt(prompt_name).label}
-        except StudioNotPublished as exc:
+        except (StudioNotPublished, AgentStopped) as exc:
             return {"can_draft": False, "notice": CATALOG.classify(exc).body()["detail"], "prompt_version": None}
 
     @app.get("/api/usecases/{name}/studio")

@@ -92,7 +92,7 @@ as *AgenticPlatform Admin* (*Platform Admin* manages organizations and access, s
 and **AI Gateway** lists every agent as *in sync*. "Nebula sets this up in Kong; if Nebula stops, the agents keep working." The same page
 shows each agent's calls of the last 7 days, the prompt version it reports and, when that is another one, the published version.
 **Copy prompt** copies the published prompt; the header below *Gateway access* tells Kong its version.
-**Choose models** limits the agent to some aliases. As Platform Admin, **AI Gateway** → *Model aliases* → **Change** puts another
+**Choose models** limits the agent to some aliases, and **Stop calls** stops it until an administrator presses **Resume calls**. As Platform Admin, **AI Gateway** → *Model aliases* → **Change** puts another
 model behind `small`; change it back afterwards. Afterwards press **Remove key**.
 
 Close: "Everything runs on Databricks as the engine (Apps, Unity Gateway, Unity Catalog, MCP, Genie,

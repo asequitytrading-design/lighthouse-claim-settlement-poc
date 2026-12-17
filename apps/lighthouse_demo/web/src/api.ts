@@ -164,6 +164,9 @@ export const api = {
     { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model }) }),
   allowGatewayModels: (agentId: string, models: string[] | null) => json<{ status: string }>(`/api/agents/marketplace/${enc(agentId)}/gateway-models`,
     { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ models }) }),
+  stopAgentCalls: (agentId: string, reason: string) => json<{ status: string }>(`/api/agents/marketplace/${enc(agentId)}/gateway-stop`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) }),
+  resumeAgentCalls: (agentId: string) => json<{ status: string }>(`/api/agents/marketplace/${enc(agentId)}/gateway-resume`, { method: "POST" }),
   gatewayAgents: () => json<GatewayAgents>("/api/platform/gateway/agents"),
   checkGateway: () => json<GatewayAgents["last_check"]>("/api/platform/gateway/check", { method: "POST" }),
   createGatewayKey: (agentId: string) => json<NewGatewayKey>(`/api/agents/marketplace/${enc(agentId)}/gateway-key`, { method: "POST" }),
@@ -320,7 +323,8 @@ export type GatewayAgent = { agent_id: string; name: string; status: "in_sync" |
   key: "active" | "lost" | "none"; key_created_at: string | null;
   calls: number | null; errors: number | null; prompt_seen: string | null;   // last 7 days, from the gateway's log
   prompt_behind: string | null;
-  models: string[] | null };   // the aliases it may call; null: every one
+  models: string[] | null;   // the aliases it may call; null: every one
+  paused: boolean; stopped_at: string | null; stop_reason: string | null };
 /** The model behind each gateway alias (AG4). `wanted` differs from `model` until the gateway has taken the change. */
 export type GatewayAlias = { route: string; names: string[]; model: string | null; wanted: string | null; status: "in_sync" | "waiting" | "failed";
   reason: string | null; changeable: boolean; fixed: boolean; changed_at: string | null };

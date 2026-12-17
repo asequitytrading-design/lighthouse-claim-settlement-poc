@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0024_gateway_model"]
+    assert migrator.current() == ["0025_gateway_agent_stop"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -965,3 +965,9 @@ def test_model_changes_are_kept_and_the_newest_counts(pg):
     service.check()
     assert service.status_of([DEFAULT_AGENT])[0]["models"] == ["small"]
     assert kong.may_call(DEFAULT_AGENT.agent_id, "small") and not kong.may_call(DEFAULT_AGENT.agent_id, "medium")
+    assert service.stop(DEFAULT_AGENT, "p-admin", "it's: too much") == "in_sync" and service.is_stopped(DEFAULT_AGENT.agent_id)
+    assert service.status_of([DEFAULT_AGENT])[0]["stop_reason"] == "it's: too much"
+    assert not kong.may_call(DEFAULT_AGENT.agent_id, "small") and service.check().changes == 0
+    service.resume(DEFAULT_AGENT, "p-admin")                  # (AG7) back to what was allowed before
+    assert not service.is_stopped(DEFAULT_AGENT.agent_id) and kong.may_call(DEFAULT_AGENT.agent_id, "small")
+    assert not kong.may_call(DEFAULT_AGENT.agent_id, "medium")

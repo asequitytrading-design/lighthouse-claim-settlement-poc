@@ -308,7 +308,7 @@ def test_usage_source_is_chosen_by_the_profile_and_none_is_skipped():
 def test_agent_registry_revision_is_the_head_and_renders_offline():
     from lighthouse_poc.platform.migrations import SchemaMigrator
     migrator = SchemaMigrator(NAMES, LOG)
-    assert migrator.heads() == ["0024_gateway_model"]                 # 0010 (access control) to 0024 follow it
+    assert migrator.heads() == ["0025_gateway_agent_stop"]                 # 0010 (access control) to 0025 follow it
     sql = migrator.offline_sql()
     assert "CREATE TABLE IF NOT EXISTS workspace.dev_alex_ai_marketplace.eval_dataset_snapshot" in sql
     for table in ("agent", "agent_version", "agent_tool"):

@@ -78,6 +78,7 @@ Platform (one enterprise deployment)
 | Approve or publish **own** version | – | – | only where the org's `self_approval` is `allowed` (default; recorded as self-approved) | same | same | – |
 | Set the org's self-approval (`org.settings.manage`) | ✓ | – | ✓ | – | – | – |
 | Choose the model behind a gateway alias (`gateway.model.manage`, AG4) | ✓ | – | – | – | – | – |
+| Stop and resume an agent's model calls (`org.settings.manage`, AG7) | ✓ | – | ✓ | – | – | – |
 | View runs, traces, dashboards, registry | ✓ | ✓ (all orgs) | ✓ | ✓ | ✓ | ✓ |
 | View error details (log lines and actual error, ADR-023) | ✓ | – | ✓ | – | – | – |
 | View the access audit | ✓ | ✓ | ✓ (own org) | – | – | – |

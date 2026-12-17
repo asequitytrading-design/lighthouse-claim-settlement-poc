@@ -1172,13 +1172,26 @@ kong_log`, `platform/kong_usage.py`). Kong never waits for Nebula: calls made wh
   `acl` plugin, which refuses the group `nebula-blocked:<alias>`. A refuse list leaves every other consumer of the same
   Kong alone; an allow list would have locked them out.
 
+**Stop and resume (item AG7, revision 0025).** An administrator (`org.settings.manage`) stops an agent's model calls with
+an optional reason; only an administrator resumes it. The agent keeps its entry, key and model choice.
+- The stop is stored on `gateway_agent` first, then Kong refuses the agent on every alias with the same access list as
+  above, before a model is reached. A new key, an edit or a wider model choice does not undo it. An agent that is
+  *paused* in the registry is refused the same way.
+- If Kong does not answer, the stop is not active yet: the page says that calls may still go through, and the regular
+  check writes it.
+- Agents that run inside the app (chat, studio) use the platform's key, so the app refuses them itself.
+- Budgets (AG5) will use this stop.
+
 **Rejected.** Kong asking Nebula before each call: it would stop every agent when Nebula stops.
 
 **Consequences.**
 - Open-source Kong has no sign-in on its Admin API and stores keys readable in its database: keep both reachable from
   the platform only. The paid edition's token and workspace settings exist (`token_env`, `workspace`), tested with a
   stand-in only.
-- An agent may call every alias until someone limits it. *Paused* does not stop calls yet (AG5).
+- An agent may call every alias until someone limits it. A stop covers the aliases in the profile: a route Nebula does not
+  know stays open to the agent's key. Calls already running finish.
+- If the platform's database cannot be read, the app does not know of a stop and lets its own agents answer (logged as
+  `gateway_stop_not_checked`); Kong keeps refusing the others.
 - Kong allows one `acl` plugin per route. A route that already has one from another team is left alone, and an agent that
   should be blocked there shows *failed*.
 - Refused calls count as errors of the agent and of the alias, so an agent that keeps trying raises the error rate.

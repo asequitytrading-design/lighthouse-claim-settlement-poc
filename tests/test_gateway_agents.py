@@ -143,7 +143,8 @@ class Table:
             real(agent_id, known, **changes)
             if not (known is not None and all(known.get(c) == v for c, v in changes.items())):
                 self.writes += 1
-                empty = dict.fromkeys(("sync_status", "sync_detail", "key_ref", "key_created_at", "key_created_by", "allowed_models"))
+                empty = dict.fromkeys(("sync_status", "sync_detail", "key_ref", "key_created_at", "key_created_by", "allowed_models",
+                                       "stopped_at", "stopped_by", "stop_reason"))
                 self.rows[agent_id] = {"agent_id": agent_id, **empty, **(before or {}), **changes}
         service._write = write
         service._forget = lambda agent_id: self.rows.pop(agent_id, None)
@@ -361,7 +362,8 @@ def test_api_lists_states_and_shows_a_key_once():
     client = _app(kong, [_agent("a"), _agent("gone", status="retired")])
     body = client.get("/api/platform/gateway/agents").json()
     assert body["agents"] == [{"agent_id": "a", "name": "A", "status": "waiting", "reason": None, "key": "none",
-                               "key_created_at": None, "calls": None, "errors": None, "prompt_seen": None, "prompt_behind": None, "models": None}]
+                               "key_created_at": None, "calls": None, "errors": None, "prompt_seen": None, "prompt_behind": None, "models": None,
+                               "paused": False, "stopped_at": None, "stop_reason": None}]
     assert body["base_url"] == "http://localhost:8100/ai" and body["key_header"] == "apikey"
     made = client.post("/api/agents/marketplace/a/gateway-key")
     assert made.status_code == 201 and made.headers["cache-control"] == "no-store" and kong.works(made.json()["key"])

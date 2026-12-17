@@ -92,7 +92,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AG3 | *Copy prompt* with the version header; agents on an old version are visible | Lead | done #118 | `feat/ag3-copy-prompt` | 2026-12-17 | After B3 |
 | AG4 | Model aliases edited in Nebula, and which agents may use which | Lead | done #119 | `feat/ag4-model-aliases` | 2026-12-17 | Revision 0024, coupling map 1.20.0; after AG2 |
 | AG5 | Budgets counted by Kong, using the stop of AG7 | Lead | open | – | 2026-12-17 | Revision 0026; after AG1, AG7, B3; needs the AI Gateway Enterprise licence |
-| AG7 | Stop and resume an agent's model calls by an administrator (split from AG5; needs no licence) | Lead | claimed | `feat/ag7-stop-resume` | 2026-12-17 | Revision 0025; after AG4 |
+| AG7 | Stop and resume an agent's model calls by an administrator (split from AG5; needs no licence) | Lead | done #PRNUM | `feat/ag7-stop-resume` | 2026-12-17 | Revision 0025; after AG4 |
 | AG6 | Later: automated prompt delivery to agents, with the client's team | – | open | – | 2026-12-17 | Not this phase |
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
@@ -301,6 +301,12 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-17 (Lead: AG7 stop and resume)
+
+- An administrator stops an agent's model calls on its *Gateway access* (**Stop calls**, optional reason) and resumes them there. Kong refuses the agent on every alias; the chat and the studio refuse it too. A *paused* agent is stopped as well.
+- **After pulling:** `python3 scripts/setup_local.py` (revision 0025).
+- Checked with an isolated database and Kong 3.9.3. Not checked: the paid edition, several nodes, Databricks.
 
 ### 2026-12-17 (Lead: AG4 model aliases)
 
