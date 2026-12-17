@@ -230,6 +230,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     services.access_runtime = access
     if started_for_real:
         _warn_if_schema_behind(services.profile, log)
+        services.gateway_agents.run_every(services.profile.gateway.admin.check_seconds)      # ADR-039
+        services.collect_usage()                                                             # Kong's call log (B3)
     install_access(app, access, log)          # sessions, CSRF, /auth and /api/me (ADR-028)
     from .experiments import experiments_of_use_cases, install_experiments
     install_experiments(app, services, access)   # use cases = MLflow experiments (ADR-030, US2)

@@ -1134,3 +1134,44 @@ ADR-037 (`created_by`, `created_at`, `updated_at`, `is_active`, `retired_at`, `r
 - Agents can read their prompt from the table later; today they still load `@champion` (no runtime change yet).
 - `lighthouse promote` (CLI) does not write releases itself; run `lighthouse platform releases sync` after it.
 - Not yet run on a Databricks workspace (Postgres and offline SQL only).
+
+## ADR-039: Nebula writes agents and their keys to the AI gateway; the gateway applies them by itself (2026-12-17)
+
+**Context.** Agents were unknown to Kong: every call used one shared key, and Kong was configured by hand, so it could
+drift from the Agent Registry. People should configure agents in one place, and agents must keep working when Nebula
+is down (`docs/spec-ai-gateway.md`).
+
+**Decision.** A `GatewayAdmin` port (`platform/gateway_admin.py`; `gateway.admin` in the profile: `kong` or `none`)
+and a sync service (`platform/gateway_agents.py`, table `gateway_agent`, revision 0022).
+- **The registry is the source of truth.** Creating, editing or retiring an agent writes Kong at once. A failed write
+  never undoes the save: the agent shows *failed* and the next check tries again. The app compares both sides every
+  `check_seconds` (60) and repairs Kong; `lighthouse platform gateway sync` does it once.
+- **Only our own objects.** Each has the tags `managed-by:nebula` and `nebula-env:<environment>`. Deployments that share
+  a gateway need different `gateway.admin.environment` values, or they would remove each other's agents.
+- **Nothing changes when the registry cannot be read.** Kong is listed before the registry is read, so an agent created
+  during a check is never taken for a leftover.
+- **Keys** are created by a person with `agent.edit` on the agent, shown once and kept only in Kong. The table holds the
+  key's ID. Replacing adds the new key first and then removes the old ones. Retiring removes the agent and its keys.
+
+**Usage (item B3, revision 0023).** Kong appends one JSON line per call to a file (`file-log`); the app reads it every
+`platform.usage_collect_seconds` (15), and `lighthouse platform usage sync` reads it once (`platform.usage_source:
+kong_log`, `platform/kong_usage.py`). Kong never waits for Nebula: calls made while Nebula is down arrive afterwards.
+- **Who called comes from the key**, through the tags on Kong's consumer. Headers attribute only the platform's own
+  calls (`X-Lighthouse-Tags`). The prompt (`X-Nebula-Prompt: <name>@<version>`) is stored as the agent reports it.
+- **No credentials in the log.** `kong/kong.yaml` removes the key, authorization and cookie headers and the query
+  string, and no longer accepts a key in the URL. Prompt and answer text were never in it.
+
+**Rejected.** Kong asking Nebula before each call: it would stop every agent when Nebula stops.
+
+**Consequences.**
+- Open-source Kong has no sign-in on its Admin API and stores keys readable in its database: keep both reachable from
+  the platform only. The paid edition's token and workspace settings exist (`token_env`, `workspace`), tested with a
+  stand-in only.
+- An agent's key opens every model route until AG4 limits agents to their aliases. *Paused* does not stop calls yet (AG5).
+- A key added to one of our agents by hand in Kong is not noticed. A key deleted in Kong is reported as missing and
+  cannot be brought back; a person creates a new one.
+- The platform's own calls still use the shared key.
+- One process should read the log at a time: two reading at the same moment could store a call twice. Lines not yet read
+  when the file is rotated are lost; rotate rarely, or run the sync first. Kong's file is not rotated for you.
+- Refused calls without a valid key are in Kong's log only: there is no agent to charge them to.
+- Off on the Databricks profiles; the regular check would also keep a SQL warehouse awake.

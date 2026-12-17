@@ -1030,6 +1030,40 @@ class AppServices:
                                             lambda name: self.registry_service.versions(name), self.logger, model_of_run)
         return self._releases
 
+    def collect_usage(self):
+        """Kong's call log -> gateway_usage on a background thread (B3); nothing for other usage sources."""
+        platform = self.profile.platform
+        if platform is None or platform.usage_source != "kong_log" or platform.usage_collect_seconds <= 0:
+            return None
+        from ..platform.kong_usage import collect_every
+        from ..platform.runtime import platform_names, warehouse_engine
+        from ..platform.usage_source import usage_source_for
+        names = platform_names(self.profile)
+
+        def engine():
+            if self._engine is None:
+                self._engine = warehouse_engine(self.profile, names, self.logger)
+            return self._engine
+        return collect_every(usage_source_for(self.profile, names, self.logger), engine,
+                             platform.usage_collect_seconds, self.logger)
+
+    @property
+    def gateway_agents(self):
+        """Agents and their keys in the AI gateway (revision 0022, ADR-039); switched off without gateway.admin."""
+        if getattr(self, "_gateway_agents", None) is None:
+            from ..platform.agent_registry import AgentRegistry
+            from ..platform.gateway_admin import gateway_admin_for
+            from ..platform.gateway_agents import TABLE, GatewayAgents
+
+            def query(sql: str) -> list[dict]:           # uncached: a save a moment ago is included
+                return (self._query_fn or self._warehouse)(sql)
+
+            self._gateway_agents = GatewayAgents(
+                gateway_admin_for(self.profile, self.logger),
+                lambda: AgentRegistry(query, self.queries, self.logger).entries(), query, self.execute_all,
+                lambda: f"{self._mkt()}.{TABLE}", lambda: self.queries.dialect, self.logger)
+        return self._gateway_agents
+
     def execute_all(self, statements: list[str]) -> None:
         """One change of several statements (agent create / edit / delete). Postgres: one transaction;
         warehouses without transactions: in the given order (callers order them so readers never see a

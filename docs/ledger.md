@@ -10,7 +10,7 @@ pull request into `dev`; each item is then one branch and one pull request, whic
 `in review #<pr>` when opened (as a draft) and `done #<pr>` before merge. Taking someone else's
 item or adding unplanned work (`X-<n>`) is a board-only pull request first. Owners are roles.
 Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`. Shared numbers
-(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-030, revision 0012, coupling map 1.10.0 (ADR-029 and 0011 claimed by AC13; ADR-028, 0010, 1.7.0, 1.8.0, 1.9.0 claimed by AC; #38 took ADR-027 and map 1.5.0/1.6.0 first).
+(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-040, revision 0025, coupling map 1.20.0 (ADR-039, 0022-0024, 1.18.0, 1.19.0 claimed by AG and B3).
 
 | Item | What | Owner | Status | Branch | Updated | Notes |
 |---|---|---|---|---|---|---|
@@ -20,7 +20,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | S3 | Send the three access requests; record answers | Lead | open | – | 2026-12-01 | Sheet in the Lead's Downloads |
 | B1 | Kong on every profile; `system.ai` as Kong upstreams | TL | open | – | 2026-12-01 | After S1; C1 waits for it |
 | B2 | `scripts/tunnel.py` (ngrok) | TL | open | – | 2026-12-01 | After S1 |
-| B3 | Kong logs → `gateway_usage`; usage collect/push | TL | open | – | 2026-12-01 | |
+| B3 | Kong logs → `gateway_usage` with agent and prompt version; usage collect/push | Lead | done #117 | `feat/b3-kong-usage` | 2026-12-17 | Taken over from the TL (not started), the Lead's decision; now part of `docs/spec-ai-gateway.md`; revision 0023, coupling map 1.19.0; after AG2 |
 | C1 | `config/workspace.yaml` (D-7) | SDE3 | done #25 | – | 2026-12-01 | ADR-025 used; databricks gateway URL and routes follow B1 |
 | C2 | `platform doctor` + notebook 00 step 0a, notebook 07, Doctor page | SDE3 | done #25 | – | 2026-12-01 | Doctor page rendering not yet checked in a browser |
 | B10 | Access check for the three requests | SDE3 | open | – | 2026-12-01 | After C1 |
@@ -57,6 +57,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-31 | The product is shown as Nebula, with its own mark; internal names (CLI, settings, tables) stay | Lead | done #106 | `feat/x31-nebula-name` | 2026-12-17 | After X-29; ADR-036; the Lead picks the mark; name and mark need the client's brand approval before use beyond a demonstration |
 | X-32 | Home page as a hero page per persona: developer, reviewer and admin each see their own next step; several roles add their blocks together | Lead | done #109 | `feat/x32-persona-home` | 2026-12-17 | After X-31; a clickable preview first, the Lead confirms it before it is merged; follows permissions, not role names |
 | X-33 | Home shows what a person's access allows, without a switch; test sign-ins can carry local display names from a git-ignored file | Lead | done #112 | `feat/x33-home-by-access` | 2026-12-17 | After X-32; names never in the repository |
+| X-34 | The test sign-in *Group Benefits Developer* belongs to Group Benefits only | Lead | done #114 | `fix/x34-gb-developer-one-org` | 2026-12-17 | After X-33; switching organizations is shown as Platform Admin |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -85,6 +86,13 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | US10 | Finalisation run with Databricks models (Lead's personal Free Edition account), compared with local drafts | Lead | done #80 | `docs/us10-databricks-drafts` | 2026-12-15 | Scorer set only: no gain, stay with the local model; record drafting not measured on Databricks |
 | US11 | Register the studio in the Agent Registry as a demo agent | Lead | done #82 | `feat/us11-studio-agents` | 2026-12-15 | Agent Registry work merged (#73); no revision, no ADR number |
 | US12 | Next phase: Python scorers written by the studio from the user's description, approved, run only in evaluation jobs | – | open | – | 2026-12-15 | Not this cycle |
+| AG0 | Plan: Nebula as the control side of the AI gateway (`docs/spec-ai-gateway.md`) | Lead | done #115 | `docs/kong-control-plane` | 2026-12-17 | Planning only |
+| AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | Lead | open | – | 2026-12-17 | AG5 waits for the answers |
+| AG2 | Agents and their keys written to Kong from the registry, sync status, check and repair | Lead | done #116 | `feat/ag2-gateway-agents` | 2026-12-17 | ADR-039, revision 0022, coupling map 1.18.0; after AG0 |
+| AG3 | *Copy prompt* with the version header; agents on an old version are visible | Lead | done #118 | `feat/ag3-copy-prompt` | 2026-12-17 | After B3 |
+| AG4 | Model aliases edited in Nebula, and which agents may use which | Lead | open | – | 2026-12-17 | After AG2 |
+| AG5 | Budgets counted by Kong; stop and resume | Lead | open | – | 2026-12-17 | Revision 0024; after AG1, AG2, B3; needs the AI Gateway Enterprise licence |
+| AG6 | Later: automated prompt delivery to agents, with the client's team | – | open | – | 2026-12-17 | Not this phase |
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
 ## Resume here (last updated 2026-12-15)
@@ -292,6 +300,33 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-17 (Lead: AG3 copy prompt, agents on another version)
+
+- An agent's details have **Copy prompt** and the header to send (`X-Nebula-Prompt: <name>@<version>`). When an agent reports another prompt than the published one, its details and the AI Gateway page show the published one under it.
+- The platform's own agents already name their prompt version through the call tags, so they need no header.
+
+### 2026-12-17 (Lead: B3 Kong's calls in Observability)
+
+- Every call through the local Kong lands in `gateway_usage` with its agent and the prompt version the agent reports (`X-Nebula-Prompt: <name>@<version>`). An agent's page and the AI Gateway page show its calls of the last 7 days.
+- **After pulling:** `python3 scripts/setup_local.py` (revision 0023; Kong restarts once because its log now goes to `.lighthouse/kong-logs/`). A key in the URL (`?apikey=`) is refused from now on; send it as a header.
+- Checked with an isolated database and Kong 3.9.3: calls made while the app was stopped arrived afterwards, once each; no key or text in the log or the table. Not checked: the paid edition, several nodes, Databricks.
+
+### 2026-12-17 (Lead: AG2 agents and keys in the AI gateway)
+
+- Saving or retiring an agent writes Kong at once; a check every 60 s repairs differences. *Gateway access* on an agent creates, replaces and removes its key (shown once); the AI Gateway page lists every agent's state.
+- **After pulling:** `python3 scripts/setup_local.py` (revision 0022). The app then adds your agents to the local Kong by itself; `LIGHTHOUSE_GATEWAY_ADMIN=none` in `.env` switches it off.
+- Checked with an isolated database and open-source Kong 3.9.3. Not checked: the paid edition, several Kong nodes, Databricks.
+
+### 2026-12-17 (Lead: AG0 plan for the AI gateway)
+
+- Nebula sets agents, keys, aliases and budgets in Kong; Kong applies them by itself, so agents keep working when Nebula is down. Prompts are copied by hand in this phase; Kong records their name and version.
+- Measured on a throwaway open-source Kong 3.9.3; the paid edition's budgets are from documentation only. B3 moved from the TL to the Lead.
+
+### 2026-12-17 (Lead: X-34 one organization for the Group Benefits developer)
+
+- The test person is no longer a viewer in AgenticPlatform; the role goes at the next sign-in (group sync). Tests of a person in several organizations bring their own (`tests/access_people.py`).
+- Profile `local-oidc`: an already imported Keycloak realm keeps the old group until it is imported again.
 
 ### 2026-12-17 (Lead: X-33 home by access, local sign-in names)
 

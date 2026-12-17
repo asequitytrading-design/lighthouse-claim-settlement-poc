@@ -94,6 +94,8 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | 0019_retire_scd2 | Agents and prompts are retired, never deleted: `agent` and `org_resource` keep SCD2 history (`is_active`, `retired_at`, `valid_from`, `valid_to`, `is_current`; keys add `valid_from`) (ADR-037) |
 # MAGIC | 0020_prompt_release | New table `prompt_release`: the published prompt each agent runs (slot current) and the one before it (slot previous), SCD2; filled by `lighthouse platform releases sync` and on every publish (ADR-038) |
 # MAGIC | 0021_use_case_scd2 | Use cases are retired, never deleted: `use_case` keeps SCD2 history (`is_active`, `retired_at`, `valid_from`, `valid_to`, `is_current`) (ADR-037) |
+# MAGIC | 0022_gateway_agent | New table `gateway_agent`: what was set up in the AI gateway for each agent, and the ID of its key (never the key); empty where the gateway is managed elsewhere (ADR-039) |
+# MAGIC | 0023_gateway_usage_agent | Columns `agent_id` and `prompt_name` on `gateway_usage`, shown by `v_gateway_usage` and `v_model_call_cost`; no existing row changes (ADR-039) |
 # MAGIC
 # MAGIC **Upgrading a workspace that is already set up** (new revisions in a release): run the cells
 # MAGIC down to *Apply pending migrations*, which applies only what is missing and prints the
@@ -183,7 +185,7 @@ display(spark.sql(f"SELECT migration_run_id, intent, count(*) AS tables, max(rec
 
 # MAGIC %md
 # MAGIC ## Optional: prove a migration round trip
-# MAGIC Downgrade the newest revision (`0021_use_case_scd2`: keeps only the current rows of `use_case` and drops its SCD2 columns), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
+# MAGIC Downgrade the newest revision (`0023_gateway_usage_agent`: drops the columns `agent_id` and `prompt_name` of `gateway_usage`), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
 # MAGIC since reference data comes back from its source, not from a migration.
 
 # COMMAND ----------

@@ -18,6 +18,7 @@ from lighthouse_poc.api.services import AppServices
 from lighthouse_poc.api.settings import AppSettings
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.sessions.store import SqliteSessionStore
+from tests.access_people import with_two_orgs
 
 LOG = logging.getLogger("test_access_enforcement")
 DIRECTORY = DevDirectory.load()
@@ -224,6 +225,7 @@ def test_member_of_two_orgs_sees_the_active_one():
     runtime.store.assign_resource("usecase", "dental_triage", "group-benefits")
     Person(app, "gb-admin", org="group-benefits").post(
         "/api/prompts", {"use_case": "dental_triage", "template": "x {{case}}", "change_note": "n"})
+    runtime.provider = DevPersonaProvider(with_two_orgs(runtime.provider.directory))
     both = Person(app, "gb-developer")                                            # gb developer + ap viewer
     assert _prompts(both) == ["claim_settlement_review"]
     both.post("/api/me/org", {"org_id": "group-benefits"})

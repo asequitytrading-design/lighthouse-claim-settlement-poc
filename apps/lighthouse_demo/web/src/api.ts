@@ -159,6 +159,10 @@ export const api = {
     `/api/agents/marketplace/${enc(agentId)}/retire`, { method: "POST" }),
   platformModels: () => json<{ models: ModelInfo[] }>("/api/platform/models").then((r) => r.models),
   gateway: () => json<GatewayInfo>("/api/platform/gateway"),
+  gatewayAgents: () => json<GatewayAgents>("/api/platform/gateway/agents"),
+  checkGateway: () => json<GatewayAgents["last_check"]>("/api/platform/gateway/check", { method: "POST" }),
+  createGatewayKey: (agentId: string) => json<NewGatewayKey>(`/api/agents/marketplace/${enc(agentId)}/gateway-key`, { method: "POST" }),
+  removeGatewayKey: (agentId: string) => json<{ removed: boolean }>(`/api/agents/marketplace/${enc(agentId)}/gateway-key`, { method: "DELETE" }),
   doctor: () => json<DoctorResult>("/api/platform/doctor"),
   runDoctor: () => json<DoctorResult>("/api/platform/doctor/run", { method: "POST" }),
   promptVersions: (name: string) => json<PromptVersions>(`/api/prompts/${enc(name)}/versions`),
@@ -306,6 +310,14 @@ export type ModelInfo = { key: string; task: string; roles: string[]; status: st
   price_from: string | null; price_source: string | null; default_app: boolean; default_judge: boolean };
 export type GatewayInfo = { kind: string; base_url: string | null; auth_type: string; auth_header: string | null; timeout_seconds: number;
   max_retries: number; profile: string; environment: string };
+// Agents in the AI gateway (ADR-039): the state of each, and a new key (only in the answer that creates it)
+export type GatewayAgent = { agent_id: string; name: string; status: "in_sync" | "failed" | "waiting"; reason: string | null;
+  key: "active" | "lost" | "none"; key_created_at: string | null;
+  calls: number | null; errors: number | null; prompt_seen: string | null;   // last 7 days, from the gateway's log
+  prompt_behind: string | null };   // the published prompt, when the agent reports another one
+export type GatewayAgents = { enabled: boolean; gateway: string; base_url: string | null; key_header: string | null; prompt_header: string | null; agents: GatewayAgent[];
+  last_check: { at: string | null; error: string | null; changes: number; failed: number } | null };
+export type NewGatewayKey = { agent_id: string; key: string; created_at: string; replaced: boolean; old_key_removed: boolean };
 export type DoctorStatus = "MISSING" | "UNKNOWN" | "OK";
 export type DoctorFinding = {
   status: DoctorStatus; item: string; group: "access" | "config" | "code"; file: string; line: number | null;

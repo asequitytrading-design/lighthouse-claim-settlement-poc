@@ -30,5 +30,5 @@ personas:
   - {key: ap-reviewer, name: AgenticPlatform Reviewer, email: ap.reviewer@corp.example, groups: [lh-ap-reviewers]}
   - {key: ap-viewer, name: AgenticPlatform Viewer, email: ap.viewer@corp.example, groups: [lh-ap-viewers]}
   - {key: gb-admin, name: Group Benefits Admin, email: gb.admin@corp.example, groups: [lh-gb-admins]}
-  - {key: gb-developer, name: Group Benefits Developer, email: gb.developer@corp.example, groups: [lh-gb-developers, lh-ap-viewers]}
+  - {key: gb-developer, name: Group Benefits Developer, email: gb.developer@corp.example, groups: [lh-gb-developers]}
   - {key: no-access, name: Unmapped Person, email: nobody@corp.example, groups: []}

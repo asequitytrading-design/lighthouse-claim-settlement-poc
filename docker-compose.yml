@@ -95,6 +95,8 @@ services:
       - "127.0.0.1:8102:8002"   # Kong Manager OSS UI
     extra_hosts:
       - "host.docker.internal:host-gateway"   # reach Ollama on the host (Linux; implicit on Docker Desktop)
+    volumes:
+      - ./.lighthouse/kong-logs:/var/log/nebula   # one line per model call, read by Nebula (B3); setup_local.py creates it
     depends_on:
       kong-migrations:
         condition: service_completed_successfully

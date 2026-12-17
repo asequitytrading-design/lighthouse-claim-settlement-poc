@@ -7,6 +7,14 @@
 # Local only: the password is the compose default, never a shared credential.
 extends: local
 
+# Nebula writes agents and their keys into Kong (ADR-039, docs/spec-ai-gateway.md); none switches it off
+gateway:
+  admin:
+    kind: ${LIGHTHOUSE_GATEWAY_ADMIN:-kong}
+    url: ${KONG_ADMIN_URL:-http://localhost:8101}
+    environment: ${LIGHTHOUSE_GATEWAY_ENVIRONMENT:-local}   # unique per deployment when several share one gateway
+    check_seconds: ${LIGHTHOUSE_GATEWAY_CHECK_SECONDS:-60}
+
 platform:
   catalog: lighthouse                    # = the Postgres database (catalog.schema.table resolves there)
   schema_prefix: ${LIGHTHOUSE_PLATFORM_PREFIX:-}
@@ -15,7 +23,8 @@ platform:
   environment: local
   # Vendor ports (R13): the non-Databricks implementations
   dialect: postgres                      # PlatformStore: migrations + queries + writers
-  usage_source: none                     # no gateway system table (Kong logs: a future UsageSource)
+  usage_source: ${LIGHTHOUSE_USAGE_SOURCE:-kong_log}             # Kong's log -> gateway_usage (B3); none switches it off
+  usage_log: ${LIGHTHOUSE_KONG_LOG:-.lighthouse/kong-logs/calls.jsonl}   # written by the kong container (git-ignored)
   tool_provider: mcp_servers             # agent tools from MCP servers listed here
   mcp_servers: {}
   dataset_store: platform                # DatasetStore: versions in our own tables, a copy in MLflow (US6)

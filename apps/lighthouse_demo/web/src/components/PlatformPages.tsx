@@ -1,12 +1,13 @@
 // Agents, Models and AI Gateway (docs/spec-workspace-v2.md, A5): read-only views of what is
 // configured (profile, model catalog, rate card, live settings) next to what happened (calls in the
-// last 7 days from the usage summary). Nothing here changes configuration: models and routes change
-// through a reviewed pull request, gateway administration stays with the gateway's owners.
+// last 7 days from the usage summary). Models and routes change through a reviewed pull request; agents and
+// their keys are written to the gateway from the Agent Registry (GatewayAccess.tsx, ADR-039).
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { Check, MessageSquare, Minus, ShieldCheck } from "lucide-react";
 import { AgentInfo, api, fmt, GatewayInfo, ModelInfo } from "../api";
 import Page, { Card } from "./Page";
 import { Badge, btn, Empty, ErrorNotice, Tabs, usePagination } from "./ui";
+import { GatewayAgentsCard } from "./GatewayAccess";
 import ModelUpgrade from "./ModelUpgrade";
 import type { View } from "./Sidebar";
 
@@ -203,7 +204,7 @@ function ModelCatalog() {
 }
 
 // ------------------------------------------------------------------------------------- AI Gateway
-export function GatewayPage({ health }: { health: Record<string, string> | null }) {
+export function GatewayPage({ health, go }: { health: Record<string, string> | null; go?: Go }) {
   const gw = useData<GatewayInfo>(() => api.gateway());
   const models = useData<ModelInfo[]>(() => api.platformModels());
   const usage = useUsage();
@@ -213,7 +214,7 @@ export function GatewayPage({ health }: { health: Record<string, string> | null 
   const label = gw.data?.kind === "kong" ? "Kong" : gw.data?.kind === "unity_gateway" ? "Unity Gateway" : gw.data?.kind;
   return (
     <Page title="AI Gateway" subtitle="Every model call goes through here"
-          info="Read-only. The gateway's owners change its routes.">
+          info="Agents and their keys follow the Agent Registry. The gateway's owners change its routes.">
       <ErrorNotice error={gw.error} />
       {gw.data && (
         <div className="grid md:grid-cols-4 gap-3 mb-4">
@@ -223,6 +224,7 @@ export function GatewayPage({ health }: { health: Record<string, string> | null 
           <Fact label="Credentials">{health == null ? "checking…" : connected ? <span className="text-ok">available</span> : <span className="text-bad">{health.workspace_auth}</span>}</Fact>
         </div>
       )}
+      <GatewayAgentsCard onOpen={go && ((id) => go("marketplace", [id]))} />
       <ErrorNotice error={models.error} compact className="mb-3" />
       <ErrorNotice error={usage.error} compact className="mb-3" />
       <Card className="overflow-hidden">

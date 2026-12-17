@@ -150,7 +150,7 @@ function Shell() {
         {view === "agentsold" && <AgentsPage go={go} />}
         {view === "marketplace" && <AgentMarketplace route={sub} go={go} onRoute={(p) => go("marketplace", p)} features={features} />}
         {view === "models" && <ModelsPage route={sub} onRoute={(p) => go("models", p)} go={go} />}
-        {view === "gateway" && <GatewayPage health={health} />}
+        {view === "gateway" && <GatewayPage health={health} go={go} />}
         {view === "review" && <ReviewQueue onOpen={(name, version, run) => go("registry", [encodeURIComponent(name), version, ...(run ? [run] : [])])} />}
         {view === "observability" && <Dashboard route={sub} onRoute={(p) => go("observability", p)} lakebase={features?.lakebase !== false} />}
         {view === "cli" && <CliGuide />}

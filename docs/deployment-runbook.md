@@ -220,6 +220,8 @@ Search endpoint and index (10-20 minutes). Every check must be `PASSED` or `SKIP
 Note the Genie space ID printed by `genie ensure`.
 
 **Upgrading an existing deployment.** When a release adds migrations (for example
+`0022_gateway_agent`, a new table for agents in the AI gateway (empty where the gateway is managed elsewhere);
+`0023_gateway_usage_agent`, two columns on `gateway_usage` (agent and prompt name) and the views that show them;
 `0021_use_case_scd2`, use cases are retired instead of deleted: `use_case` keeps SCD2 history (new columns only);
 `0020_prompt_release`, the table of prompts released to agents (notebook 02 fills it right after the migrations; CLI: `lighthouse platform releases sync`);
 `0019_retire_scd2`, agents and prompts are retired instead of deleted: `agent` and `org_resource` keep SCD2 history (new columns, keys add `valid_from`);

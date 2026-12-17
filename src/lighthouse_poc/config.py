@@ -79,6 +79,20 @@ class AuthConfig:
     env: str | None = None
 
 
+GATEWAY_ADMIN_KINDS = {"none", "kong"}
+
+
+@dataclass(frozen=True)
+class GatewayAdminConfig:
+    """How Nebula changes the gateway's settings (GatewayAdmin port, ADR-039). ``none``: it does not."""
+    kind: str = "none"                             # none | kong (Admin API)
+    url: str | None = None                         # Admin API, reachable from the platform only
+    token_env: str | None = None                   # name of the env var with the Admin API token (paid Kong)
+    workspace: str | None = None                   # Kong workspace (paid Kong); None = default
+    environment: str = "local"                     # names this deployment's objects; unique per shared gateway
+    check_seconds: float = 60.0                    # compare the gateway with the registry this often; 0 = only on request
+
+
 @dataclass(frozen=True)
 class GatewayConfig:
     kind: str
@@ -86,6 +100,7 @@ class GatewayConfig:
     auth: AuthConfig
     timeout_seconds: float = 120.0
     max_retries: int = 1
+    admin: GatewayAdminConfig = field(default_factory=GatewayAdminConfig)
 
 
 @dataclass(frozen=True)
@@ -138,6 +153,8 @@ class PlatformConfig:
     # Vendor ports (R13, ADR-021, docs/portability.md): chosen here, never in code.
     dialect: str = "databricks"                    # PlatformStore SQL dialect (platform/dialect.py)
     usage_source: str = "databricks_system_table"  # UsageSource (platform/usage_source.py)
+    usage_log: str | None = None                   # usage_source kong_log: the file Kong writes one line per call to
+    usage_collect_seconds: float = 15.0            # usage_source kong_log: the app reads it this often; 0 = only on request
     tool_provider: str = "databricks_managed_mcp"  # ToolProvider (agents/tools/providers.py)
     mcp_servers: Mapping[str, str] = field(default_factory=dict)   # tool -> MCP URL (tool_provider mcp_servers)
     identity: str = "databricks_apps"              # Identity (api/identity.py): who pressed the button
@@ -252,6 +269,29 @@ def _section(data: Mapping, key: str, source: Path) -> Mapping:
     return value
 
 
+def _gateway_admin(raw: Any, environment: str) -> GatewayAdminConfig:
+    raw = raw or {}
+    if not isinstance(raw, Mapping):
+        raise ConfigurationError("gateway.admin must be a mapping")
+    kind = str(raw.get("kind") or "none")
+    if kind not in GATEWAY_ADMIN_KINDS:
+        raise ConfigurationError(f"gateway.admin.kind must be one of {sorted(GATEWAY_ADMIN_KINDS)}")
+    if kind != "none" and not raw.get("url"):
+        raise ConfigurationError("gateway.admin.url is required when gateway.admin.kind is not 'none'")
+    named = str(raw.get("environment") or environment).lower()
+    if not re.match(r"^[a-z0-9][a-z0-9-]{0,39}$", named):
+        raise ConfigurationError("gateway.admin.environment must be lowercase letters, digits and '-' (at most 40)")
+    try:
+        check = float(raw.get("check_seconds", 60))
+    except (TypeError, ValueError) as exc:
+        raise ConfigurationError("gateway.admin.check_seconds must be a number") from exc
+    if check != 0 and not 5 <= check < float("inf"):
+        raise ConfigurationError("gateway.admin.check_seconds must be 0 (off) or at least 5")
+    return GatewayAdminConfig(kind=kind, url=str(raw["url"]).rstrip("/") if raw.get("url") else None,
+                              token_env=raw.get("token_env") or None, workspace=raw.get("workspace") or None,
+                              environment=named, check_seconds=check)
+
+
 def _parse(name: str, data: Mapping, source: Path) -> Profile:
     mlflow_cfg = _section(data, "mlflow", source)
     registry = _section(data, "registry", source)
@@ -299,6 +339,8 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
             genie_space_id=str(platform.get("genie_space_id") or "") or None,
             dialect=str(platform.get("dialect") or "databricks"),
             usage_source=str(platform.get("usage_source") or "databricks_system_table"),
+            usage_log=platform.get("usage_log") or None,
+            usage_collect_seconds=float(platform.get("usage_collect_seconds", 15)),
             tool_provider=str(platform.get("tool_provider") or "databricks_managed_mcp"),
             mcp_servers={str(k): str(v) for k, v in dict(platform.get("mcp_servers") or {}).items() if v},
             identity=str(platform.get("identity") or "databricks_apps"),
@@ -331,7 +373,8 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
             kind=gateway_kind, base_url=gateway.get("base_url"),
             auth=AuthConfig(type=auth["type"], header=auth.get("header"), env=auth.get("env")),
             timeout_seconds=float(gateway.get("timeout_seconds", 120)),
-            max_retries=int(gateway.get("max_retries", 1))),
+            max_retries=int(gateway.get("max_retries", 1)),
+            admin=_gateway_admin(gateway.get("admin"), str(data.get("environment") or name))),
         models=models,
         default_app_model=defaults.get("app_model", "mock"),
         default_judge_model=defaults.get("judge_model", ""),

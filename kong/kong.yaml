@@ -18,6 +18,7 @@ services:
       - name: key-auth
         config:
           key_names: [apikey]
+          key_in_query: false      # URLs end up in logs
           hide_credentials: true
       # Provider capability shims (second block below): Ollama answers `response_format` (JSON mode) with
       # HTTP 501, which MLflow judges only retry without JSON mode after HTTP 400.
@@ -121,8 +122,18 @@ plugins:
       header_name: X-Correlation-ID
       generator: uuid
       echo_downstream: true
-  # Token/latency statistics per request, without prompt or response payloads.
+  # One line per call: who called, tokens, latency and status, without prompt or response payloads.
+  # Nebula reads the file into Observability (platform/kong_usage.py); Kong never waits for Nebula.
+  # `return nil` removes a field: credentials must never be in the log.
   - name: file-log
     config:
-      path: /dev/stdout
-      reopen: false
+      path: /var/log/nebula/calls.jsonl
+      reopen: true
+      custom_fields_by_lua:
+        request.headers.authorization: return nil
+        request.headers.apikey: return nil
+        request.headers.cookie: return nil
+        request.querystring: return nil
+        request.url: return nil
+        upstream_uri: return nil
+        request.uri: return kong.request.get_path()
