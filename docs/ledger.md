@@ -92,7 +92,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AG3 | *Copy prompt* with the version header; agents on an old version are visible | Lead | done #118 | `feat/ag3-copy-prompt` | 2026-12-17 | After B3 |
 | AG4 | Model aliases edited in Nebula, and which agents may use which | Lead | done #119 | `feat/ag4-model-aliases` | 2026-12-17 | Revision 0024, coupling map 1.20.0; after AG2 |
 | AG5 | Budgets counted by Kong, using the stop of AG7 | Lead | open | – | 2026-12-17 | Revision 0026; after AG1, AG7, B3; needs the AI Gateway Enterprise licence |
-| AG7 | Stop and resume an agent's model calls by an administrator (split from AG5; needs no licence) | Lead | done #PRNUM | `feat/ag7-stop-resume` | 2026-12-17 | Revision 0025; after AG4 |
+| AG7 | Stop and resume an agent's model calls by an administrator (split from AG5; needs no licence) | Lead | done #121 | `feat/ag7-stop-resume` | 2026-12-17 | Revision 0025; after AG4 |
 | AG6 | Later: automated prompt delivery to agents, with the client's team | – | open | – | 2026-12-17 | Not this phase |
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
