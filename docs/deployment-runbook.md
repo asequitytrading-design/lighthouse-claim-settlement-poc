@@ -220,6 +220,7 @@ Search endpoint and index (10-20 minutes). Every check must be `PASSED` or `SKIP
 Note the Genie space ID printed by `genie ensure`.
 
 **Upgrading an existing deployment.** When a release adds migrations (for example
+`0027_model_alias`, the table of model aliases (notebook 02 fills it from `config/model_aliases.yaml`);
 `0022_gateway_agent`, a new table for agents in the AI gateway (empty where the gateway is managed elsewhere);
 `0023_gateway_usage_agent`, two columns on `gateway_usage` (agent and prompt name) and the views that show them;
 `0024_gateway_model`, a new table for the model behind each gateway alias and a column for the aliases an agent may call;
@@ -424,7 +425,7 @@ ledger, CI workflows and local-only experiments.
 
 Access control is **off** in the shipped Databricks profiles. Turn it on in two steps, first
 `audit` (every check is recorded in `access_audit`, nothing is blocked), then `enforce` once the
-audit shows no unexpected refusals. Migrations must be at head (revision 0021 or later) first.
+audit shows no unexpected refusals. Migrations must be at head (revision 0027 or later) first.
 
 **1. Choose how people sign in** (`platform.identity` in the profile):
 

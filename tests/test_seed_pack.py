@@ -335,3 +335,12 @@ def test_without_people_replaces_person_fields_at_any_depth():
     clean = without_people(pack)
     assert clean["reviewer"] == clean["tags"]["lighthouse_approval_reviewer"] == clean["rows"][0]["changed_by"] == USER
     assert clean["rows"][0]["updated_by"] is None and clean["tags"]["x"] == "Jane"   # only person fields
+
+
+def test_who_retired_or_changed_something_never_reaches_a_pack():
+    """ADR-037 / ADR-040: created_by, updated_by and retired_by hold e-mails; a pack and the hand-over zip replace them."""
+    from lighthouse_poc.platform.seed_pack import USER, without_people
+    row = {"model_key": "medium", "alias": "large_balanced", "created_by": "ada@example.com", "updated_by": "ada@example.com",
+           "retired_by": "grace@example.com", "status": "retired"}
+    assert without_people(row) == {**row, "created_by": USER, "updated_by": USER, "retired_by": USER}
+    assert "example.com" not in str(without_people({"rows": [row]}))

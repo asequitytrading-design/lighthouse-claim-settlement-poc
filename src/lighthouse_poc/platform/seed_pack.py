@@ -44,6 +44,8 @@ SOURCE_RUN_TAG = "lighthouse_seed_source_run"
 # the client hand-over zip replaces them with the seed user (scripts/build_handover.py, without_people).
 PERSON_FIELDS = frozenset({"reviewer", "updated_by", "changed_by", "recorded_by", "requester", "owner",
                            "table_owner", "created_by", "published_by", "decided_by", "user",
+                           # who retired an agent, prompt or use case and who changed a model alias: e-mails (ADR-037, ADR-040)
+                           "retired_by",
                            "lighthouse_approval_reviewer", "lighthouse_approval_published_by",
                            "lighthouse_approval_decided_by", "mlflow.user",
                            # who registered a prompt version (shown as "Registered by" / "Created by", ADR-034)
@@ -76,6 +78,7 @@ CORE_TABLES = (
     SeedTable("agent_version", ("agent_id", "version")),
     SeedTable("agent_tool", ("agent_id", "version", "tool_name")),
     SeedTable("prompt_release", ("agent_id", "prompt_name", "slot", "valid_from")),   # 0020 (ADR-038), SCD2
+    SeedTable("model_alias", ("model_key", "valid_from")),                             # 0024 (ADR-040), SCD2
     # Access control (0010, ADR-028): organizations and their group mappings and resources. People
     # (principal, principal_identity, role_binding), sessions and the audit are never seeded: demo
     # personas come from the dev login and the local Keycloak realm.

@@ -31,7 +31,7 @@ function useData<T>(fetcher: () => Promise<T>) {
 }
 
 /** Calls per logical model over the last 7 days (the gateway's and the app's records). */
-function useUsage() {
+export function useUsage() {
   const { data, error } = useData<any>(() => api.usage(168));
   const byModel = useMemo<Usage>(() => Object.fromEntries(((data?.by_model ?? []) as any[]).map((m) =>
     [m.model_key, { calls: m.calls ?? 0, errors: m.errors ?? 0, p95_ms: m.p95_ms ?? null }])), [data]);
@@ -133,7 +133,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 // ------------------------------------------------------------------------------------- Models
-const STATUS_TONE: Record<string, string> = { approved: "ok", candidate: "accent", unavailable: "muted", retired: "muted" };
+export const STATUS_TONE: Record<string, string> = { approved: "ok", candidate: "accent", unavailable: "muted", retired: "muted" };
 
 type ModelsTab = "catalog" | "upgrade";
 

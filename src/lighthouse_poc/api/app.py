@@ -314,6 +314,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     @app.post("/api/playground")
     def playground(request: PlaygroundRequest):
+        request.models = [services.resolve_model(m) or m for m in request.models]   # an alias is its model (ADR-040)
         unknown = [m for m in request.models if m not in services.profile.models]
         if unknown:
             raise HTTPException(400, f"unknown models: {unknown}")
@@ -565,6 +566,15 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     install_marketplace_admin(app, services, log,
                               within=lambda fn: _within(services.settings.prompt_lookup_timeout_s, fn))
 
+    from .model_catalog import install_model_catalog
+    install_model_catalog(app, services, log)              # Model catalog page: aliases (ADR-040)
+    from ..config import register_model_resolver
+
+    def _alias_of(name: str):                             # Profile.model resolves aliases at run time (ADR-040)
+        store = services.model_aliases
+        return store.resolve(name) if store is not None else None
+    register_model_resolver(_alias_of)
+
     @app.get("/api/platform/models")
     def platform_models():
         from .platform_view import models_view
@@ -699,9 +709,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         if runtime is None or runtime.store is None:
             log.warning("prompt_retire_not_recorded", extra={"prompt_name": name, "reason": "no access store"})
             return "skipped"
-        ctx = getattr(request.state, "access", None)
         try:
-            runtime.store.retire_resource("prompt", name, ctx.principal.principal_id if ctx is not None else None)
+            runtime.store.retire_resource("prompt", name, _actor(request))
         except Exception as exc:                        # the registry already shows it retired; say what is missing
             log.error("prompt_retire_not_recorded", extra={"prompt_name": name, "error_type": type(exc).__name__})
             return "failed"
@@ -757,12 +766,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return {**result, "release": services.releases.published(name, _actor(request))}
 
     def _actor(request: Request) -> str | None:
-        """Who changed it, for created_by / retired_by: the signed-in principal, else the forwarded user."""
-        ctx = getattr(request.state, "access", None)
-        if ctx is not None:
-            return ctx.principal.principal_id
-        who = _user(request)
-        return who() if who else None
+        """Who did it, for created_by / retired_by (ADR-040): the person's e-mail, not their sign-in ID."""
+        from .person import person_name
+        return person_name(request, services.profile)
 
     def _separation_of_duties(request: Request, name: str, version: str, decision: str, publish: bool,
                               approve: bool = True) -> dict | None:
@@ -809,6 +815,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.post("/api/evals/jobs")
     def eval_job_start(body: EvalJobRequest, request: Request):
         _own_prompt(body.prompt_name, request)
+        if body.model:
+            body.model = services.resolve_model(body.model) or body.model       # an alias is its model (ADR-040)
         if body.model and body.model not in services.profile.models:
             raise HTTPException(400, f"unknown model: {body.model}")
         if not services.eval_options(body.prompt_name)["spec"]["available"]:
@@ -1016,6 +1024,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.post("/api/playground/run")
     def playground_run(body: PromptRunRequest, request: Request):
         _own_prompt(body.prompt_name, request)
+        body.model = services.resolve_model(body.model) or body.model           # an alias is its model (ADR-040)
         if body.model not in services.profile.models:
             raise HTTPException(400, f"unknown model: {body.model}")
         return _registry_call(lambda: services.playground_prompt(body.model, body.prompt_name, body.case_id,

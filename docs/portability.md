@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.20.0 · 2026-12-17 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.21.0 · 2026-12-17 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -267,3 +267,4 @@ data-classification and retention checks before anything is copied.
 | 1.19.0 | 2026-12-17 | `UsageSource` `kong_log` (B3, ADR-039, Alembic 0023): `platform/kong_usage.py` reads Kong's call log from a file into `gateway_usage` through the dialect; new columns `agent_id` and `prompt_name`, also in `v_gateway_usage` and `v_model_call_cost`; call tags reach Kong in `X-Lighthouse-Tags`. Tested on Postgres; on Databricks the SQL is built, not run |
 | 1.20.0 | 2026-12-17 | `GatewayAdmin` port (AG4, ADR-039, Alembic 0024): the model behind an alias (`model_of`, `set_model`) and agents refused per alias (`guard`, `GatewayIdentity.blocked`); Kong: `ai-proxy` model name and the `acl` plugin. `platform/gateway_models.py` writes `gateway_model` with plain INSERTs |
 | 1.17.0 | 2026-12-17 | Agents, prompts and use cases are retired, not deleted (ADR-037, Alembic 0019 and 0021: `use_case` SCD2, plain ALTER/UPDATE), the new table `prompt_release` (ADR-038, Alembic 0020, plain CREATE TABLE translated per dialect; writes through `platform/prompt_release.py`, the model read from `release_decision` in a subquery): SCD2 changes on `agent` and `org_resource` as one INSERT ... SELECT and one UPDATE with CASE (`platform/scd2.py`, the same on both dialects); the key change uses `per_dialect` (`DROP CONSTRAINT IF EXISTS`, `ALTER COLUMN ... SET NOT NULL`, `ADD CONSTRAINT ... PRIMARY KEY`); MLflow `set_prompt_version_tag` for retired versions (port 6); tested on Postgres and a local MLflow server, not yet on a workspace |
+| 1.21.0 | 2026-12-17 | Model aliases (ADR-040, Alembic 0027, plain CREATE TABLE): table `model_alias` (SCD2) kept in step with `config/model_aliases.yaml`; resolved at run time through `config.register_model_resolver`; no vendor call; tested on Postgres, not yet on a workspace |

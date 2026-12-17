@@ -10,7 +10,7 @@ pull request into `dev`; each item is then one branch and one pull request, whic
 `in review #<pr>` when opened (as a draft) and `done #<pr>` before merge. Taking someone else's
 item or adding unplanned work (`X-<n>`) is a board-only pull request first. Owners are roles.
 Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`. Shared numbers
-(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-040, revision 0027, coupling map 1.21.0 (ADR-039, 0022-0026, 1.18.0-1.20.0 claimed by AG and B3).
+(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-041, revision 0028, coupling map 1.22.0 (ADR-039, 0022-0026, 1.18.0-1.20.0 claimed by AG and B3; ADR-040, 0027, 1.21.0 by X-37).
 
 | Item | What | Owner | Status | Branch | Updated | Notes |
 |---|---|---|---|---|---|---|
@@ -58,6 +58,9 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-32 | Home page as a hero page per persona: developer, reviewer and admin each see their own next step; several roles add their blocks together | Lead | done #109 | `feat/x32-persona-home` | 2026-12-17 | After X-31; a clickable preview first, the Lead confirms it before it is merged; follows permissions, not role names |
 | X-33 | Home shows what a person's access allows, without a switch; test sign-ins can carry local display names from a git-ignored file | Lead | done #112 | `feat/x33-home-by-access` | 2026-12-17 | After X-32; names never in the repository |
 | X-34 | The test sign-in *Group Benefits Developer* belongs to Group Benefits only | Lead | done #114 | `fix/x34-gb-developer-one-org` | 2026-12-17 | After X-33; switching organizations is shown as Platform Admin |
+| X-35 | Prompt Registry: *Edit prompt* registers the next version; delete one, several or all versions; who created a prompt is shown | SDE3 | done #102 | `pras` | 2026-12-16 | ADR-034, coupling map 1.16.0; deleting is replaced by X-36 |
+| X-36 | Agents, prompts and use cases are retired, never deleted: SCD2 history on `agent`, `org_resource` and `use_case`; *Retire* instead of *Delete*; Edit and Retire, a Status column and filters on Use cases; table `prompt_release`; retire rules, filters and status looks in `config/lifecycle.yaml` | SDE3 | done #110 | `pras` | 2026-12-17 | ADR-037 and ADR-038, revisions 0019-0021, coupling map 1.17.0; local stack only, not run on Databricks |
+| X-37 | Model catalog page under Operate: alias, display name and description per model, edited by org admins; table `model_alias` (SCD2) kept in step with `config/model_aliases.yaml`; aliases accepted wherever a model is chosen; who acted is recorded as the person's e-mail (also for retire and agent records) | SDE3 | claimed | `pras` | 2026-12-17 | ADR-040, revision 0027, coupling map 1.21.0; after X-36 and AG4 (AG4's aliases are gateway routes, a different layer); not pushed yet |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -301,6 +304,26 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-17 (SDE3: X-37 model catalog)
+
+- **Model catalog** (Operate, below Model Management): every model with its role, status, gateway route, price and calls, and an **alias**, display name and description that org admins edit (*Edit*, *History*). Developers and the superadmin read; reviewers and viewers do not see the page. Switch: feature `model_catalog`.
+- The table `model_alias` (SCD2) holds every version with who and when; the newest is shown. `config/model_aliases.yaml` follows the table: a save writes both, an edit of the file is applied by `lighthouse platform models sync`, `models aliases export` writes the file from the table. `Profile.model` resolves an alias at run time, so agents, the Playground, evaluations, chat and `lighthouse eval --model <alias>` accept it.
+- Who acted is the person's e-mail in `created_by`, `updated_by` and `retired_by` (models, agents, prompts, use cases, prompt releases); ownership checks keep the principal ID. The e-mail is not written to the YAML file unless `rules.write_changed_by` is true (the repository holds no e-mails).
+- **After pulling:** `python3 scripts/setup_local.py` (revision 0027).
+- Checked on the local stack and Postgres. Not checked: Databricks (migrations 0019-0021 and 0027, the primary-key changes), the page in a browser by a second person.
+
+### 2026-12-17 (SDE3: X-36 retire instead of delete, prompt releases)
+
+- *Delete* is *Retire* on the Agent Registry, the Prompt Registry (versions or the whole prompt) and Use cases; retired is final, nothing is deleted. Refused while something relies on it (agent → prompt → use case); nothing under a retired use case changes. Use cases get *Edit* (made in the app) and *Retire*, a Status column and a status filter; every list has one.
+- `agent`, `org_resource` (a prompt's row) and `use_case` keep SCD2 history (`is_active`, `retired_at`, `retired_by`, `valid_from`, `valid_to`, `is_current`). New table `prompt_release`: the published prompt each agent runs and the one before it, written on publish and agent changes, filled by `lighthouse platform releases sync` (local setup and notebook 02 run it).
+- Rules, filters, status labels and colours, release slots and actors are in `config/lifecycle.yaml`.
+- **After pulling:** `python3 scripts/setup_local.py` (revisions 0019-0021).
+- Checked on the local stack and Postgres. Not checked: Databricks.
+
+### 2026-12-16 (SDE3: X-35 prompt edit and delete)
+
+- *Edit prompt* registers the next version; versions or a whole prompt can be deleted (kept as history), with who created a prompt. Superseded for deleting by X-36.
 
 ### 2026-12-17 (Lead: AG7 stop and resume)
 

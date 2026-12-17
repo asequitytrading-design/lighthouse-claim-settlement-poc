@@ -345,6 +345,7 @@ def test_a_use_case_is_edited_and_retired_by_the_right_people_and_then_stays_rea
 
     assert gb.post("/api/usecases/dental_letters/retire", {}).json() == {"name": "dental_letters", "retired": True}
     after = flags(gb)["dental_letters"]
+    assert after["retired_by"] == "gb.admin@corp.example"                           # the e-mail of who retired it (ADR-040)
     assert (after["status"], after["can_edit"], after["can_retire"]) == ("retired", False, False)
     again = gb.post("/api/usecases/dental_letters/retire", {})
     assert again.status_code == 409 and "already retired" in again.json()["detail"]

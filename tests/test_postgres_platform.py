@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0025_gateway_agent_stop"]
+    assert migrator.current() == ["0027_model_alias"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -971,3 +971,36 @@ def test_model_changes_are_kept_and_the_newest_counts(pg):
     service.resume(DEFAULT_AGENT, "p-admin")                  # (AG7) back to what was allowed before
     assert not service.is_stopped(DEFAULT_AGENT.agent_id) and kong.may_call(DEFAULT_AGENT.agent_id, "small")
     assert not kong.may_call(DEFAULT_AGENT.agent_id, "medium")
+
+
+def test_model_aliases_keep_scd2_history_and_follow_the_file(pg, tmp_path):
+    """model_alias (0027, ADR-040): created by the migration; edits and the YAML file add versions; readers see one."""
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_aliases import ModelAliasStore
+    from lighthouse_poc.platform.queries import PlatformQueries
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    mkt = f"{names.catalog}.{names.marketplace}"
+    q = PlatformQueries(obs=f"{names.catalog}.{names.observability}", mkt=mkt, dialect=PostgresDialect())
+
+    def execute_all(statements):
+        with engine.begin() as c:
+            for sql in statements:
+                c.execute(text(sql.replace(":", "\\:")))
+    path = tmp_path / "model_aliases.yaml"
+    path.write_text("rules:\n  pattern: \"^[a-z][a-z0-9_]{2,59}$\"\n  write_changed_by: true\n\naliases: {}\n")
+    store = ModelAliasStore(lambda sql: _rows(engine, sql), execute_all, q, LOG, ttl=0, path=path)
+    keys = {"small", "medium"}
+    assert store.set("medium", {"alias": "large_balanced", "display_name": "Qwen"}, "ada@example.com", keys)[1] == "written"
+    store.set("medium", {"alias": "large_balanced", "display_name": "Qwen large", "description": "Default app model"}, "grace@example.com", keys)
+    assert "display_name: Qwen large" in path.read_text() and store.resolve("large_balanced") == "medium"
+    assert "updated_by: grace@example.com" in path.read_text()                                     # the name is in the file too
+    path.write_text(path.read_text().replace("alias: large_balanced", "alias: balanced_large"))   # someone edits the file
+    assert store.sync_from_file(keys)["changed"] == 1 and store.resolve("balanced_large") == "medium"
+    history = store.history("medium")
+    assert [(r["alias"], r["updated_by"], r["is_current"]) for r in history] == [
+        ("balanced_large", "config sync", True), ("large_balanced", "grace@example.com", False), ("large_balanced", "ada@example.com", False)]
+    assert all(r["created_by"] == "ada@example.com" for r in history)                            # who created it stays
+    assert len(_rows(engine, q.model_aliases_current())) == 1
