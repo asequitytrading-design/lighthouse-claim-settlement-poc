@@ -1321,7 +1321,8 @@ roles see every prompt (`prompt.view.all`), because they review and administer.
   e-mail, always *Can view*; the API refuses anything else. That person gets the text and versions, never runs, reviews, tags or
   the people who registered a version, and cannot run the prompt in its own organization.
 - **Clone** creates a use case and a prompt of the person's own in their active organization, because a prompt is tested by its use
-  case. The golden dataset can come along inside the organization only; records never leave it. Prompt scorers are not copied.
+  case. The golden dataset can come along inside the organization only; records never leave it, and neither do the field descriptions (X-45): outside, only the text and the names of the
+  inputs and output fields are copied. Prompt scorers are not copied.
 - Table `resource_share` (revision 0033): a share that ends keeps its row. A share given inside ends with the membership. Shares,
   ends and new owners are in the access audit.
 - One place decides: `access/sharing.py` gives the level, the policy engine applies it, and lists filter with the same object.

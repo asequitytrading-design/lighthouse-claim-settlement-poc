@@ -174,6 +174,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/usecases/{name}/configurations/{config_id}/run"): _r("eval.run", "usecase"),
     ("POST", "/api/usecases/{name}/configurations/{config_id}/archive"): _r("eval.run", "usecase"),
     ("GET", "/api/usecases/{name}/dataset"): _r("usecase.view", "usecase"),
+    ("GET", "/api/usecases/{name}/dataset-template"): _r("usecase.view", "usecase"),
     ("POST", "/api/usecases/{name}/golden/adopt"): _r("usecase.edit", "usecase"),
 }
 

@@ -72,12 +72,13 @@ class PromptCloner:
             raise HTTPException(409, f"Version {version} is retired; please clone a version that is not retired.")
         return found
 
-    def settings(self, name: str, template: str) -> dict[str, Any]:
-        """The copy accepts the same inputs, plus any variable the text uses, so the text is valid as it is."""
+    def settings(self, name: str, template: str, inside: bool) -> dict[str, Any]:
+        """The copy accepts the same inputs, plus any variable the text uses, so the text is valid as it is.
+        What the team wrote about its fields stays in the organization, like its records."""
         shape = self.shape_of(name)
         variables = list(dict.fromkeys([*shape["input_variables"], *re.findall(r"{{\s*(\w+)\s*}}", template)]))
         return {"variables": variables, "output_fields": list(shape.get("output_fields") or []),
-                "decision_field": shape.get("decision_field"), "field_meanings": shape.get("field_meanings") or {}}
+                "decision_field": shape.get("decision_field"), "field_meanings": (shape.get("field_meanings") or {}) if inside else {}}
 
 
 def install_prompt_sharing(app: FastAPI, services, log: logging.Logger, call: Callable, user, author) -> None:
@@ -137,14 +138,18 @@ def install_prompt_sharing(app: FastAPI, services, log: logging.Logger, call: Ca
 
     def may_copy_records(name: str, request: Request) -> bool:
         """Records are the organization's: they never leave it with a clone, and need the right to see datasets."""
-        if not services.datasets_available():
+        if not services.datasets_available() or not stays_inside(name, request):
             return False
+        scope, runtime = scope_of(request), getattr(services, "access_runtime", None)
+        return scope is None or runtime is None or runtime.authorizer.allows(person(request), "dataset.view", Resource.org(scope.org_id))
+
+    def stays_inside(name: str, request: Request) -> bool:
+        """The copy is made in the organization the prompt and its use case belong to."""
         scope, shared, runtime = scope_of(request), prompt_access(request), getattr(services, "access_runtime", None)
         if scope is None or shared is None:
             return True
         here = shared.names.get(name)[0] == scope.org_id and locate(runtime.store, "usecase", short(name))[0] == scope.org_id
-        return here and shared.level(name) != OUTSIDE and runtime.authorizer.allows(
-            person(request), "dataset.view", Resource.org(scope.org_id))
+        return here and shared.level(name) != OUTSIDE
 
     @app.post("/api/prompts/{name}/clone")
     def clone(name: str, body: CloneRequest, request: Request):
@@ -169,7 +174,7 @@ def install_prompt_sharing(app: FastAPI, services, log: logging.Logger, call: Ca
         def claimed(use_case_id: str) -> None:
             if runtime is not None and runtime.store is not None:
                 runtime.store.assign_resource("usecase", use_case_id, org_id, who.principal_id if who else None)
-        settings = cloner.settings(name, found["template"])
+        settings = cloner.settings(name, found["template"], stays_inside(name, request))
         services.experiments.create(body.name, body.label or body.name, org_id, claimed, settings=settings)
         name_of_user = user(request)
         by = name_of_user() if name_of_user else None

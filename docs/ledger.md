@@ -333,6 +333,12 @@ gemma4-e4b-32k (judge).
 
 - *Edit prompt* registers the next version; versions or a whole prompt can be deleted (kept as history), with who created a prompt. Superseded for deleting by X-36.
 
+### 2026-12-17 (Lead: X-45 dataset templates)
+
+- *Upload sample* offers a template per format (CSV, JSON, JSONL) with two example records made for the chosen use case: its inputs, output fields, guidelines, facts and case ID (`dataset_template.py`). Records that still hold the example text are not picked in the review.
+- A clone made outside the organization no longer takes the field descriptions along; names of inputs and output fields still come, because the prompt is tested by them (ADR-043). Prompt scorers are not copied, inside or outside.
+- **After pulling:** `python3 scripts/setup_local.py` (UI build), then restart the app. No revision.
+
 ### 2026-12-17 (Lead: X-44 shared prompts)
 
 - **Who sees a prompt** (ADR-043, revision 0033): its owner and the people it is shared with; organization admins, reviewers and platform roles see all. *Share*: inside as Can view or Can edit (a person or everyone), outside as Can view only. *Clone*: a use case and prompt of one's own, with the golden dataset only inside the organization.

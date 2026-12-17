@@ -2,7 +2,7 @@
 // sample (api/datasets/preview) and stores nothing; only the picked records are saved, as version 1 of a new
 // dataset or as the next version of an existing one.
 import { useState } from "react";
-import { ArrowLeft, Loader2, Pencil, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, Download, Loader2, Pencil, Trash2, Upload } from "lucide-react";
 import { api, DatasetInfo, DatasetRecord, ReviewedRecord, SampleReview, UseCaseShape } from "../api";
 import { useAccess } from "./Access";
 import { Advice } from "./Guidance";
@@ -10,6 +10,13 @@ import { RecordStudio } from "./RecordStudio";
 import { Badge, btn, Empty, ErrorNotice, Modal, usePagination } from "./ui";
 
 const field = "w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm";
+const TEMPLATES = ["csv", "json", "jsonl"] as const;
+const saveFile = (filename: string, content: string) => {
+  const url = URL.createObjectURL(new Blob([content], { type: "text/plain;charset=utf-8" }));
+  const link = Object.assign(document.createElement("a"), { href: url, download: filename });
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
 const shown = (v: any) => (typeof v === "string" ? v : JSON.stringify(v));
 
 export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, records, defaultName, existing, studio = false, inline = false, onClose, onDone }: {
@@ -42,6 +49,10 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
     const found = await api.previewDataset({ use_case: useCase, text, roles, dataset: dataset?.name });
     setReview(found); setPicked(new Set(found.records.flatMap((r, i) => (r.picked ? [i] : []))));
     if (!roles) setName(suggested());
+  });
+  const template = (format: (typeof TEMPLATES)[number]) => run(async () => {
+    const file = await api.datasetTemplate(useCase, format);
+    saveFile(file.filename, file.content);
   });
   // an edited record is checked again together with the others; what was picked by hand stays picked
   const replace = (index: number, record: DatasetRecord) => run(async () => {
@@ -96,10 +107,15 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
               {useCases.map((u) => <option key={u.name} value={u.name}>{u.label ?? u.name}</option>)}</select></label>
           <label className={`${btn.secondary} cursor-pointer w-full justify-center`}><Upload size={14} /> Choose file (.csv, .jsonl, .json)
             <input type="file" accept=".csv,.tsv,.jsonl,.json,.txt" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) run(async () => setText(await f.text())); }} /></label>
+          <div className="rounded-lg border border-line p-3 space-y-2">
+            <div className="text-xs text-muted">New to the format? Download a template with two example records for this use case and replace them with your own.</div>
+            <div className="flex flex-wrap gap-2">{TEMPLATES.map((f) => (
+              <button key={f} onClick={() => template(f)} disabled={busy || !shape} aria-label={`Download ${f.toUpperCase()} template`} className={btn.secondary}><Download size={14} /> {f.toUpperCase()}</button>))}</div>
+          </div>
           <div className="rounded-lg bg-sunken p-3 text-xs space-y-2">
             <div><span className="text-muted">Inputs each record needs: </span><span className="font-mono">{vars.join(", ") || "any (this use case defines none)"}</span></div>
             {!!shape?.output_fields.length && <div><span className="text-muted">Answers you can expect: </span><span className="font-mono">{shape.output_fields.join(", ")}</span></div>}
-            <div className="text-muted">A CSV needs a header row; you choose what each column is in the next step. Up to 500 records per upload.</div>
+            <div className="text-muted">A CSV needs a header row; you choose what each column is in the next step. Separate several guidelines or facts in one cell with |. Up to 500 records per upload.</div>
           </div>
           <div className="rounded-lg bg-warn/10 text-warn p-3 text-xs">Use invented cases only. Never upload real policyholder or client data.</div>
         </div>
