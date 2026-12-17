@@ -19,6 +19,8 @@
   --chart-5: 140 195 66; --chart-6: 0 166 215; --chart-7: 250 200 50; --chart-8: 211 219 106;
 }
 html, body, #root { height: 100%; }
+/* Hidden labels inside a scrolling table stay inside it and do not widen the page. */
+@layer base { .overflow-x-auto, .overflow-y-auto, .overflow-auto { position: relative; } }
 body { @apply bg-bg text-ink font-sans antialiased; }
 .prose-chat { @apply text-[15px] leading-7; }
 .prose-chat p { @apply my-2; }
@@ -37,6 +39,7 @@ body { @apply bg-bg text-ink font-sans antialiased; }
 @keyframes pulse-dot { 0%, 100% { opacity: .3 } 50% { opacity: 1 } }
 .dot { animation: pulse-dot 1.2s infinite; }
 
+input, select, textarea { max-width: 100%; }
 /* Borders of form fields carry meaning, so they need 3:1 against the page (WCAG 1.4.11). */
 input:not([type="checkbox"]):not([type="radio"]), select, textarea { border-color: rgb(var(--control)) !important; }
 input[type="checkbox"], input[type="radio"] { accent-color: rgb(var(--accent)); }

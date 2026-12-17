@@ -1,3 +1,5 @@
+import { RowButton } from "./a11y";
+import { head } from "./a11y";
 import type React from "react";
 import { useAccess } from "./Access";
 import { Advice } from "./Guidance";
@@ -103,14 +105,14 @@ function RunsList({ onOpen, onCompare }: { onOpen: (id: string) => void; onCompa
       )}
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["", "Finished", "Prompt", "Version", "Model", "Cases", "Score", "Verdict", "Decision", ""].map((h, i) => <th key={i} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["", "Finished", "Prompt", "Version", "Model", "Cases", "Score", "Verdict", "Decision", ""].map((h, i) => <th key={i} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
           <tbody>
             {runs == null && <tr><td className="px-4 py-3 text-muted" colSpan={10}><Loader2 size={14} className="inline animate-spin mr-2" />Loading…</td></tr>}
             {shown.map((r) => (
               <tr key={r.run_id} onClick={() => onOpen(r.run_id)} className="border-t border-line cursor-pointer hover:bg-sunken">
-                <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={picked.includes(r.run_id)} onChange={() => toggle(r.run_id)} /></td>
+                <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Compare the run of ${short(r.prompt_name)} ${ver(r.prompt_version)}, ${fmt.when(r.finished_at)}`} checked={picked.includes(r.run_id)} onChange={() => toggle(r.run_id)} /></td>
                 <td className="px-3 py-2 text-muted whitespace-nowrap">{fmt.when(r.finished_at)}</td>
-                <td className="px-3 py-2">{short(r.prompt_name)}</td><td className="px-3 py-2">{ver(r.prompt_version)}</td>
+                <td className="px-3 py-2"><RowButton>{short(r.prompt_name)}</RowButton></td><td className="px-3 py-2">{ver(r.prompt_version)}</td>
                 <td className="px-3 py-2 max-w-[14rem] truncate" title={`${r.model_key} · judge ${r.judge_model_key ?? "–"}`}>{r.model_key}</td>
                 <td title={`${r.dataset_name ?? "–"} ${r.dataset_version ?? ""}`} className="px-3 py-2">{r.cases}</td>
                 <td className="px-3 py-2 w-28"><div>{fmt.pct(r.combined_score)}</div><Bar value={r.combined_score} tone={verdictTone(r.verdict)} /></td>
@@ -139,7 +141,7 @@ function RunView({ runId, onBack, onReview }: { runId: string; onBack: () => voi
   return (
     <Page title={data?.mlflow?.run_name ?? `Run ${runId.slice(0, 8)}`} subtitle={run ? `${run.prompt_name} · version ${run.prompt_version} · ${run.model_key}` : runId}
           actions={<div className="flex items-center gap-3">
-            {run?.mlflow_url && <a href={run.mlflow_url} target="_blank" rel="noreferrer" className="text-sm text-accent inline-flex items-center gap-1">Open in MLflow <ExternalLink size={13} /></a>}
+            {run?.mlflow_url && <a href={run.mlflow_url} target="_blank" rel="noreferrer" className="text-sm text-accent underline underline-offset-2 hover:no-underline inline-flex items-center gap-1">Open in MLflow <ExternalLink size={13} /></a>}
             <button onClick={onBack} className={btn.back}><ArrowLeft size={15} /> All runs</button></div>}>
       <ErrorNotice error={error} className="mb-4" />
       {!data && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading run…</div>}
@@ -237,12 +239,12 @@ function Results({ runId, perCase, criteria }: { runId: string; perCase: any[]; 
               <Fragment key={row.case_id}>
                 <tr onClick={() => setOpen(isOpen ? null : row.case_id)} className="border-t border-line cursor-pointer hover:bg-sunken">
                   <td className="pl-3 text-muted">{isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
-                  <td className="px-3 py-2 font-medium whitespace-nowrap">{row.case_id}</td>
+                  <td className="px-3 py-2 font-medium whitespace-nowrap"><RowButton expanded={isOpen}>{row.case_id}</RowButton></td>
                   <td className="px-3 py-2">{row.combined == null ? "–" : fmt.pct(row.combined)}{row.hard_pass === false && <Badge tone="bad">gate failed</Badge>}</td>
                   {cols.map((c) => {
                     const s = row.scores?.[c];
                     return <td key={c} className="px-2 py-2" title={s ? `${c}: ${s.value ?? s.score}` : ""}>
-                      {s == null ? "" : s.passed == null ? <span className="text-muted">{s.score != null ? fmt.pct(s.score) : "–"}</span> : s.passed ? <Check size={14} className="text-ok" /> : <X size={14} className="text-bad" />}
+                      {s == null ? "" : s.passed == null ? <span className="text-muted">{s.score != null ? fmt.pct(s.score) : "–"}</span> : s.passed ? <Check size={14} className="text-ok" role="img" aria-label="passed" /> : <X size={14} className="text-bad" role="img" aria-label="failed" />}
                     </td>;
                   })}
                   <td className="px-3 py-2 text-xs text-muted max-w-xs truncate">{t ? (typeof t.response === "object" ? t.response?.summary ?? JSON.stringify(t.response) : String(t.response)) : ""}</td>

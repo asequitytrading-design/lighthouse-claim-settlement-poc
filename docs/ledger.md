@@ -291,6 +291,12 @@ gemma4-e4b-32k (judge).
 
 ## Progress log
 
+### 2026-12-17 (Lead: X-30 WCAG 2.1 AA)
+
+- Skip link, page titles, named controls, rows that open with the keyboard, focus kept in dialogs, charts as tables, full fields say so,
+  usable at 320 px. Shared parts in `web/src/components/a11y.tsx`; `npm run a11y` checks the running app.
+- Still for a person: a pass with a screen reader.
+
 ### 2026-12-17 (Lead: X-29 brand rules and theme)
 
 - Rules from the client's brand guidelines in `docs/brand-guidelines.md`; tokens, font and focus in the web UI; a test keeps them (ADR-035).

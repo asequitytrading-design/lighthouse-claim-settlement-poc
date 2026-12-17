@@ -1,5 +1,7 @@
 // Scorers (X-27): every check of the organization with its use case, status and latest pass rate. Creating and
 // changing happen in the studio on the use case's page; here one picks the use case first (#scorers/~new).
+import { RowButton } from "./a11y";
+import { head } from "./a11y";
 import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowLeft, ChevronRight, ClipboardCheck, Loader2, Plus, Search, SlidersHorizontal, Sparkles, UserRound } from "lucide-react";
 import { api, fmt, LibraryScorer, ScorerLibrary } from "../api";
@@ -48,8 +50,8 @@ export function ScorerLibraryPage({ route, onRoute, onOpenUseCase, onOpenRun }: 
         {card("draft", "Waiting for approval", ClipboardCheck, "warn")}{card("low", "Low pass rate", AlertTriangle, "bad")}
       </div>
       <div className="flex flex-wrap items-center gap-2 mb-3">
-        <div className="relative"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search scorers" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
+        <div className="relative max-w-full"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search scorers" aria-label="Search scorers" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
         <select value={useCase} onChange={(e) => setUseCase(e.target.value)} aria-label="Use case" className={select}><option value="">All use cases</option>{useCases.map(([name, label]) => <option key={name} value={name}>{label}</option>)}</select>
         <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Type" className={select}><option value="">All types</option>{Object.entries(KIND).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select>
         <select value={show} onChange={(e) => setShow(e.target.value as Show)} aria-label="Show" className={select}>
@@ -58,22 +60,22 @@ export function ScorerLibraryPage({ route, onRoute, onOpenUseCase, onOpenRun }: 
       <ErrorNotice error={error ?? data?.notice} className="mb-3" />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Scorer", "Use case", "Type", "Status", "Latest pass rate", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Scorer", "Use case", "Type", "Status", "Latest pass rate", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
           <tbody>
             {!data && !error && <tr><td colSpan={6} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading scorers…</td></tr>}
             {page.visible.map((s) => (
               <tr key={`${s.use_case}/${s.source}/${s.kind}/${s.name}`} onClick={() => open(s)} className="border-t border-line cursor-pointer hover:bg-sunken">
-                <td className="px-3 py-2 font-mono text-xs">{s.name}</td>
+                <td className="px-3 py-2 font-mono text-xs"><RowButton>{s.name}</RowButton></td>
                 <td className="px-3 py-2">{s.use_case_label}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{KIND[s.kind]}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{s.source === "custom"
                   ? <span className="inline-flex items-center gap-1.5">v{s.latest_version} <Badge tone={TONE[s.status]}>{s.status}</Badge>{s.approved_version && s.approved_version !== s.latest_version ? <span className="text-xs text-muted">v{s.approved_version} approved</span> : null}</span>
                   : <span className="text-xs text-muted">{SOURCE[s.source]}</span>}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{s.pass_rate == null ? <span className="text-xs text-muted">not run yet</span>
-                  : <button onClick={(e) => { e.stopPropagation(); onOpenRun(s.run_id!); }} title={`Open the run of ${fmt.when(s.run_at)}`} className="inline-flex items-center gap-1.5 hover:underline">
+                  : <button onClick={(e) => { e.stopPropagation(); onOpenRun(s.run_id!); }} title={`Open the run of ${fmt.when(s.run_at)}`} className="inline-flex items-center gap-1.5 underline underline-offset-2 hover:no-underline">
                       <span className={isLow(s) ? "text-bad font-medium" : ""}>{fmt.pct(s.pass_rate)}</span><span className="text-xs text-muted">{s.cases} records</span></button>}</td>
                 <td className="px-3 py-1.5 text-right whitespace-nowrap">{s.source === "custom" && (can("scorer.edit") || (s.own && canOwn("scorer.edit"))) && canOwn("studio.use")
-                  ? <button onClick={(e) => { e.stopPropagation(); onOpenUseCase(s.use_case, "scorers", s.name, "change"); }} className={btn.secondary}><Sparkles size={14} /> Change</button>
+                  ? <button onClick={(e) => { e.stopPropagation(); onOpenUseCase(s.use_case, "scorers", s.name, "change"); }} aria-label={`Change ${s.name}`} className={btn.secondary}><Sparkles size={14} /> Change</button>
                   : <ChevronRight size={14} className="inline text-muted" />}</td>
               </tr>))}
             {data && !rows.length && <tr><td colSpan={6}><Empty>{all.length ? "No scorers match." : "No scorers yet. Create a use case first; it starts with the ones that are always on."}</Empty></td></tr>}

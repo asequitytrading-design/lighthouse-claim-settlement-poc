@@ -71,7 +71,7 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
               {pending.slice(0, 5).map((e) => (
                 <li key={`${e.name}:${e.version}`}>
                   <button onClick={() => go("registry", [encodeURIComponent(e.name), e.version, ...((e.review?.run_id ?? e.evidence?.run_id) ? [(e.review?.run_id ?? e.evidence?.run_id)!] : [])])}
-                          className="w-full text-left px-4 py-2 hover:bg-sunken flex items-center gap-2">
+                          className="w-full text-left px-4 py-2 hover:bg-sunken flex max-sm:flex-wrap items-center gap-2">
                     <span className="font-medium truncate" title={e.name}>{e.short_name}</span><span className="text-muted">{ver(e.version)}</span>
                     {decides && <Badge tone={e.status === "approved" ? "accent" : "warn"}>{e.status === "approved" ? "to publish" : "to approve"}</Badge>}
                     {e.yours && <Badge tone="muted">yours</Badge>}
@@ -115,7 +115,7 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
             <ul className="divide-y divide-line border-t border-line text-sm">
               {runs.data.runs.map((r: any) => (
                 <li key={r.run_id}>
-                  <button onClick={() => go("evals", [r.run_id])} className="w-full text-left px-4 py-2 hover:bg-sunken flex items-center gap-2">
+                  <button onClick={() => go("evals", [r.run_id])} className="w-full text-left px-4 py-2 hover:bg-sunken flex max-sm:flex-wrap items-center gap-2">
                     <span className="font-medium truncate">{String(r.prompt_name ?? "").split(".").pop()}</span>
                     <span className="text-muted">{ver(String(r.prompt_version ?? ""))}</span>
                     <span className="ml-auto flex items-center gap-2 shrink-0">

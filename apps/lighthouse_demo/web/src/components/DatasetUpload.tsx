@@ -95,7 +95,7 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
             <select value={useCase} disabled={!!fixed} onChange={(e) => setUseCase(e.target.value)} className={field}>
               {useCases.map((u) => <option key={u.name} value={u.name}>{u.label ?? u.name}</option>)}</select></label>
           <label className={`${btn.secondary} cursor-pointer w-full justify-center`}><Upload size={14} /> Choose file (.csv, .jsonl, .json)
-            <input type="file" accept=".csv,.tsv,.jsonl,.json,.txt" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) run(async () => setText(await f.text())); }} /></label>
+            <input type="file" accept=".csv,.tsv,.jsonl,.json,.txt" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) run(async () => setText(await f.text())); }} /></label>
           <div className="rounded-lg bg-sunken p-3 text-xs space-y-2">
             <div><span className="text-muted">Inputs each record needs: </span><span className="font-mono">{vars.join(", ") || "any (this use case defines none)"}</span></div>
             {!!shape?.output_fields.length && <div><span className="text-muted">Answers you can expect: </span><span className="font-mono">{shape.output_fields.join(", ")}</span></div>}
@@ -140,15 +140,15 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
           sample={review.records.filter((r) => !r.errors.length && !isDraft(r.record)).map((r) => r.record)} drafted={review.records.filter((r) => isDraft(r.record)).map((r) => r.record)} />}
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <span><b>{picked.size}</b> of {review.records.length} picked</span>
-          <button onClick={() => setPicked(new Set(open))} className="text-accent hover:underline">Pick all without errors ({open.length})</button>
-          <button onClick={() => setPicked(new Set())} className="text-accent hover:underline">Pick none</button>
+          <button onClick={() => setPicked(new Set(open))} className="text-accent underline underline-offset-2 hover:no-underline">Pick all without errors ({open.length})</button>
+          <button onClick={() => setPicked(new Set())} className="text-accent underline underline-offset-2 hover:no-underline">Pick none</button>
           <label className="flex items-center gap-1 ml-auto"><input type="checkbox" checked={onlyIssues} onChange={(e) => setOnlyIssues(e.target.checked)} /> Only records with a remark</label>
         </div>
         <div className="rounded-lg border border-line overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="text-xs text-muted"><tr><th className="w-8" /><th className="text-left font-medium px-3 py-2">Case</th>
+            <thead className="text-xs text-muted"><tr><th className="w-8"><span className="sr-only">Pick</span></th><th className="text-left font-medium px-3 py-2">Case</th>
               {columns.map((c) => <th key={c} className="text-left font-medium px-3 py-2 font-mono">{c}</th>)}
-              <th className="text-left font-medium px-3 py-2">Expected</th><th className="text-left font-medium px-3 py-2">Remarks</th><th /></tr></thead>
+              <th className="text-left font-medium px-3 py-2">Expected</th><th className="text-left font-medium px-3 py-2">Remarks</th><th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>{page.visible.map((r) => (
               <tr key={r.i} className="border-t border-line align-top">
                 <td className="pl-3 pt-2.5"><input type="checkbox" aria-label={`Pick ${r.record.tags.case_id}`} checked={picked.has(r.i)} disabled={!!r.errors.length}
@@ -158,7 +158,7 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
                 <td className="px-3 py-2 max-w-xs"><div className="line-clamp-3 text-xs">{Object.entries(r.record.expectations.expected_fields ?? {}).map(([k, v]) => `${k}: ${shown(v)}`).join(", ")}</div>
                   {Object.keys(r.record.expectations).filter((k) => k !== "expected_fields").map((k) => isDraft(r.record) && k === "guidelines" ? <ul key={k} className="list-disc ml-4 text-xs text-muted">{(r.record.expectations[k] ?? []).map((g: string) => <li key={g}>{g}</li>)}</ul> : <Badge key={k}>{k}</Badge>)}</td>
                 <td className="px-3 py-2 text-xs max-w-xs">{reasons[r.record.tags.case_id] && <div className="text-muted">{reasons[r.record.tags.case_id]}</div>}{r.errors.map((e) => <div key={e} className="text-bad">{e}</div>)}{r.warnings.map((w) => <div key={w} className="text-warn">{w}</div>)}</td>
-                <td className="px-2 py-2 whitespace-nowrap">{isDraft(r.record) && <button title="Remove" aria-label={`Remove ${r.record.tags.case_id}`} disabled={busy || drafting} onClick={() => remove(r.i)} className="p-1.5 text-muted hover:text-bad"><Trash2 size={14} /></button>}<button title="Edit" disabled={busy || drafting} onClick={() => setEditing(r.i)} className="p-1.5 text-muted hover:text-ink"><Pencil size={14} /></button></td>
+                <td className="px-2 py-2 whitespace-nowrap">{isDraft(r.record) && <button title="Remove" aria-label={`Remove ${r.record.tags.case_id}`} disabled={busy || drafting} onClick={() => remove(r.i)} className="p-1.5 text-muted hover:text-bad"><Trash2 size={14} /></button>}<button title="Edit" aria-label={`Edit ${r.record.tags.case_id}`} disabled={busy || drafting} onClick={() => setEditing(r.i)} className="p-1.5 text-muted hover:text-ink"><Pencil size={14} /></button></td>
               </tr>))}
               {!rows.length && <tr><td colSpan={columns.length + 5}><Empty>{onlyIssues ? "No records with a remark." : "No records yet. Choose what the studio should propose."}</Empty></td></tr>}</tbody>
           </table>

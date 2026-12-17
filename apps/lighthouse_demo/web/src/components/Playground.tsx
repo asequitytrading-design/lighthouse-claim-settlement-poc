@@ -113,7 +113,7 @@ export default function Playground({ models, route, onRoute, onOpenRegistry }: {
               </button>
             ))}
           </div>
-          <button onClick={loadPrompts} className="ml-auto text-muted hover:text-ink" title="Reload prompts"><RefreshCw size={13} /></button>
+          <button onClick={loadPrompts} className="ml-auto text-muted hover:text-ink" title="Reload prompts" aria-label="Reload prompts"><RefreshCw size={13} /></button>
         </div>
         <div className="grid md:grid-cols-2 gap-4">
           <label className="block"><div className="text-xs text-muted mb-1">Prompt</div>
@@ -136,7 +136,7 @@ export default function Playground({ models, route, onRoute, onOpenRegistry }: {
               {choice.status === "published" ? <Badge tone="accent">published</Badge> : <Badge tone="warn">not approved yet</Badge>}
               {choice.approved_by && <span>approved by {choice.approved_by}</span>}
               {choice.commit_message && <span className="truncate max-w-xl">· {choice.commit_message}</span>}
-              <button onClick={() => onOpenRegistry(choice.name, choice.version ?? undefined)} className="inline-flex items-center gap-1 text-accent hover:underline">Open in Prompt Registry <ExternalLink size={11} /></button>
+              <button onClick={() => onOpenRegistry(choice.name, choice.version ?? undefined)} className="inline-flex items-center gap-1 text-accent underline underline-offset-2 hover:no-underline">Open in Prompt Registry <ExternalLink size={11} /></button>
             </>}
           {selectedModel && <span>· {fmt.usd(selectedModel.input_usd_per_1m)} / {fmt.usd(selectedModel.output_usd_per_1m)} per 1M tokens</span>}
         </div>

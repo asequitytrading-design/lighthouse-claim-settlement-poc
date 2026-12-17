@@ -2,6 +2,8 @@
 // org switch; useAccess().can(permission) hides buttons a role does not allow (the API enforces
 // the same rules; the UI only avoids offering what would be refused). With access control off,
 // or nobody signed in while it only audits, everything is shown as before.
+import { PRODUCT } from "../brand";
+import { usePageTitle } from "./a11y";
 import { Building2, Check, ChevronDown, Loader2, LogIn, LogOut, ShieldCheck } from "lucide-react";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { access, ErrorDetail, Me, Providers } from "../api";
@@ -65,17 +67,18 @@ function SignInPage({ providers }: { providers: Providers | null }) {
   const reference = params.get("reference");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
+  usePageTitle("Sign in");
   const done = () => window.location.assign("/");
   const persona = async (key: string) => {
     setBusy(key); setError(null);
     try { await access.devLogin(key); done(); } catch (e) { setError(e); setBusy(null); }
   };
   return (
-    <div className="h-full grid place-items-center bg-bg p-6">
+    <main className="h-full grid place-items-center bg-bg p-6">
       <div className="w-full max-w-md rounded-2xl border border-line bg-panel p-6 space-y-5">
         <div className="flex items-center gap-2">
           <ShieldCheck size={20} className="text-accent" />
-          <h1 className="text-lg font-semibold">Sign in to Lighthouse</h1>
+          <h1 className="text-lg font-semibold">Sign in to {PRODUCT}</h1>
         </div>
         {code && (
           <div role="alert" className="rounded-xl border border-bad/40 bg-bad/10 px-4 py-3 text-sm">
@@ -103,7 +106,7 @@ function SignInPage({ providers }: { providers: Providers | null }) {
           <p className="text-sm text-muted">Sign-in is not set up in this environment. Please contact your workspace administrator.</p>
         )}
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -115,8 +118,9 @@ export function UserMenu({ collapsed, placement = "sidebar" }: { collapsed: bool
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const close = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", close); document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
   }, []);
   if (!me?.signed_in || !me.principal) {
     if (!me || me.access_mode === "off") return null;
@@ -129,11 +133,11 @@ export function UserMenu({ collapsed, placement = "sidebar" }: { collapsed: bool
   const roles = [...(me.platform_roles ?? []), ...(me.roles ?? []).map((r) => r.replace("@org", ""))];
   return (
     <div ref={ref} className="relative">
-      <button onClick={() => setOpen((o) => !o)} title={`${name} · ${me.active_org?.name ?? ""}`} aria-label="Account and organization"
+      <button onClick={() => setOpen((o) => !o)} title={`${name} · ${me.active_org?.name ?? ""}`} aria-expanded={open}
               className={`${header ? "max-w-xs" : "w-full"} flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-sunken text-left`}>
         <span className="h-7 w-7 shrink-0 rounded-full bg-accent/15 text-accent grid place-items-center text-xs font-semibold">{initials}</span>
         {!collapsed && (
-          <span className="min-w-0 flex-1">
+          <span className="min-w-0 flex-1 max-sm:sr-only">
             <span className="block text-sm truncate">{name}</span>
             <span className="block text-xs text-muted truncate">{me.active_org?.name ?? "No organization"}</span>
           </span>

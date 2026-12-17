@@ -68,7 +68,7 @@ function Members({ org, roles, manage, me }: { org: Org; roles: RoleInfo[]; mana
       {rows === null ? <div className="p-6 grid place-items-center text-muted"><Loader2 size={16} className="animate-spin" /></div>
         : rows.length === 0 ? <Empty>No members yet.</Empty> : (
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted border-b border-line"><tr><th className={th}>Name</th><th className={th}>Role</th><th className={th}>From</th><th className={th}>Status</th><th className={th} /></tr></thead>
+          <thead className="text-xs text-muted border-b border-line"><tr><th className={th}>Name</th><th className={th}>Role</th><th className={th}>From</th><th className={th}>Status</th><th className={th}><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {rows.map((m) => (
               <tr key={m.binding_id} className="border-b border-line last:border-0">
@@ -149,7 +149,7 @@ function Groups({ org, roles, manage }: { org: Org; roles: RoleInfo[]; manage: b
       {rows === null ? <div className="p-6 grid place-items-center text-muted"><Loader2 size={16} className="animate-spin" /></div>
         : rows.length === 0 ? <Empty>No groups are mapped to {org.name} yet.</Empty> : (
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted border-b border-line"><tr><th className={th}>Group</th><th className={th}>Role</th><th className={th}>Identity provider</th><th className={th} /></tr></thead>
+          <thead className="text-xs text-muted border-b border-line"><tr><th className={th}>Group</th><th className={th}>Role</th><th className={th}>Identity provider</th><th className={th}><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {visible.map((m) => (
               <tr key={m.mapping_id} className="border-b border-line last:border-0">
@@ -332,7 +332,7 @@ export function OrganizationsPage() {
         {rows === null ? <div className="p-6 grid place-items-center text-muted"><Loader2 size={16} className="animate-spin" /></div>
           : rows.length === 0 ? <Empty>No organizations.</Empty> : (
           <table className="w-full text-sm">
-            <thead className="text-xs text-muted border-b border-line"><tr><th className={th}>Organization</th><th className={th}>ID</th><th className={th}>Status</th><th className={th}>Self-approval</th><th className={th} /></tr></thead>
+            <thead className="text-xs text-muted border-b border-line"><tr><th className={th}>Organization</th><th className={th}>ID</th><th className={th}>Status</th><th className={th}>Self-approval</th><th className={th}><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {rows.map((o) => (
                 <tr key={o.org_id} className="border-b border-line last:border-0">

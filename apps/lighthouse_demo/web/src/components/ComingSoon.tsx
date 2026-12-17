@@ -73,7 +73,7 @@ export default function ComingSoon({ view, onView }: { view: RoadmapView; onView
           <Card className="p-4">
             <div className="text-sm font-medium mb-2">Available today</div>
             <div className="space-y-1">{f.today.map((l) => (
-              <button key={l.label} onClick={() => onView(l.view)} className="w-full text-left text-sm text-accent hover:underline flex items-center gap-1">{l.label} <ArrowRight size={12} /></button>
+              <button key={l.label} onClick={() => onView(l.view)} className="w-full text-left text-sm text-accent underline underline-offset-2 hover:no-underline flex items-center gap-1">{l.label} <ArrowRight size={12} /></button>
             ))}</div>
           </Card>
         </div>

@@ -54,7 +54,7 @@ export function AgentsPage({ go }: { go: Go }) {
       )}
       {data && (
         <div className="flex items-center gap-3 mb-3">
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search agents by name, use case or owner"
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search agents by name, use case or owner" aria-label="Search agents by name, use case or owner"
                  className="w-full max-w-sm rounded-lg border border-line bg-panel px-3 py-1.5 text-sm outline-none focus:border-accent/60" />
           <span className="text-sm text-muted">{agents.length} of {data.agents.length} agents</span>
         </div>

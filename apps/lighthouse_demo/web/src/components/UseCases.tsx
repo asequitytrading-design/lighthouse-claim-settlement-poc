@@ -3,6 +3,8 @@
 // Specs are reviewed config (config/evals/*.yaml); prompt authors cannot weaken them from the app.
 // A use case is an MLflow experiment (ADR-030): experiments assigned to the organization list here too,
 // and administrators get a second tab with every experiment (label, assign to an organization).
+import { RowButton } from "./a11y";
+import { head } from "./a11y";
 import { Fragment, ReactNode, useEffect, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, Copy, Database, ExternalLink, FlaskConical, GitCompare, History, Loader2, Pencil, Plus, RotateCcw, Search, Sparkles, Trash2, Upload } from "lucide-react";
 import { api, DatasetInfo, DatasetRecord, DatasetVersion, errorText, Experiment, ExperimentList, fmt, UseCase, UseCaseList, UseCaseShape } from "../api";
@@ -57,7 +59,7 @@ export function UseCasesView(props: ViewProps) {
 }
 
 const ExperimentLink = ({ url, children }: { url?: string | null; children: ReactNode }) => url
-  ? <a href={url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 text-accent hover:underline">{children} <ExternalLink size={12} /></a>
+  ? <a href={url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 text-accent underline underline-offset-2 hover:no-underline">{children} <ExternalLink size={12} /></a>
   : <>{children}</>;
 
 const KIND = { spec: "use case", system: "platform", external: "outside the platform" } as const;
@@ -84,14 +86,14 @@ function ExperimentsTable({ onChanged }: { onChanged: () => void }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search experiments" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
+        <div className="relative max-w-full"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search experiments" aria-label="Search experiments" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
         <InfoButton label="About experiments">Every MLflow experiment in the workspace. Assign one to an organization to make it a use case there.</InfoButton>
       </div>
       <ErrorNotice error={error} />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Experiment", "Type", "Organization", "Last change", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Experiment", "Type", "Organization", "Last change", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
           <tbody>
             {data == null && !error && <tr><td colSpan={5} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading experiments…</td></tr>}
             {data?.experiments.map((e) => (
@@ -164,8 +166,8 @@ function UseCasesTable({ onRoute, onOpenPrompt, list, loadError }: ViewProps & {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search use cases" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
+        <div className="relative max-w-full"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search use cases" aria-label="Search use cases" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
         <div className="flex-1" />
         {can("prompt.create") && <button onClick={() => setPrompting(true)} className={btn.secondary}><Plus size={14} /> Create prompt</button>}
         {can("usecase.create") && <button onClick={() => onRoute(["~new"])} className={btn.primary}><Plus size={14} /> Create use case</button>}
@@ -173,12 +175,12 @@ function UseCasesTable({ onRoute, onOpenPrompt, list, loadError }: ViewProps & {
       <ErrorNotice error={loadError ?? list?.notice} />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Use case", "Prompt", "Golden set", "Latest result", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Use case", "Prompt", "Golden set", "Latest result", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
           <tbody>
             {items == null && !loadError && <tr><td colSpan={5} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</td></tr>}
             {page.visible.map((u) => "experiment_id" in u ? (
               <tr key={u.experiment_id} onClick={() => open(u.use_case_id!)} className="border-t border-line hover:bg-sunken cursor-pointer">
-                <td className="px-3 py-2"><div className="font-medium">{u.label ?? u.use_case_id}</div><div className="text-xs text-muted font-mono">{u.use_case_id}</div></td>
+                <td className="px-3 py-2"><div className="font-medium"><RowButton>{u.label ?? u.use_case_id}</RowButton></div><div className="text-xs text-muted font-mono">{u.use_case_id}</div></td>
                 <td colSpan={3} className="px-3 py-2 text-xs text-muted">Created here</td>
                 <td className="px-3 py-2 text-xs text-right whitespace-nowrap"><ExperimentLink url={u.url}>MLflow</ExperimentLink></td>
               </tr>
@@ -186,8 +188,8 @@ function UseCasesTable({ onRoute, onOpenPrompt, list, loadError }: ViewProps & {
               <tr key={p.name} className="border-t border-line"><td className="px-3 py-2 font-medium">{p.name}</td><td colSpan={4} className="px-3 py-2 text-bad text-xs">{p.error}</td></tr>
             ) : (
               <tr key={p.name} onClick={() => open(p.name)} className={`cursor-pointer hover:bg-sunken ${i ? "" : "border-t border-line"}`}>
-                <td className="px-3 py-2">{i === 0 && <><div className="font-medium">{u.name}</div>{u.prompts.length > 1 && <div className="text-xs text-muted">{u.prompts.length} prompts</div>}</>}</td>
-                <td className="px-3 py-2">{u.prompts.length > 1 && <div>{p.prompt_name.split(".").pop()}</div>}{p.prompt.registered
+                <td className="px-3 py-2">{i === 0 && <><div className="font-medium">{u.prompts.length > 1 ? u.name : <RowButton>{u.name}</RowButton>}</div>{u.prompts.length > 1 && <div className="text-xs text-muted">{u.prompts.length} prompts</div>}</>}</td>
+                <td className="px-3 py-2">{u.prompts.length > 1 && <div><RowButton>{p.prompt_name.split(".").pop()}</RowButton></div>}{p.prompt.registered
                   ? <span className="inline-flex items-center gap-1.5">v{p.latest_version ?? "?"}{p.prompt.published_version ? <Badge tone="accent">{p.prompt.published_version === p.latest_version ? "published" : `v${p.prompt.published_version} published`}</Badge> : <Badge>not published</Badge>}</span>
                   : <span className="text-xs text-muted">no prompt yet</span>}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{p.golden?.available === false
@@ -230,12 +232,12 @@ export function DatasetsPanel({ useCase, onOpen, onChanged }: { useCase: string;
       <ErrorNotice error={error} />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Dataset", "Version", "Records", "Last change", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2">{h}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Dataset", "Version", "Records", "Last change", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2">{head(h)}</th>)}</tr></thead>
           <tbody>
             {!listing && !error && <tr><td colSpan={5} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading datasets…</td></tr>}
             {page.visible.map((d) => (
               <tr key={d.name} onClick={() => onOpen(d.name)} className="border-t border-line cursor-pointer hover:bg-sunken">
-                <td className="px-3 py-2 font-medium">{d.source === "golden_set" ? "golden set seed file" : d.golden ? "golden set" : d.short_name.slice(d.use_case.length + 1)}</td>
+                <td className="px-3 py-2 font-medium"><RowButton>{d.source === "golden_set" ? "golden set seed file" : d.golden ? "golden set" : d.short_name.slice(d.use_case.length + 1)}</RowButton></td>
                 <td className="px-3 py-2">{d.source === "golden_set" ? "seed" : d.version ?? "–"}</td>
                 <td className="px-3 py-2">{d.records ?? "–"}</td>
                 <td className="px-3 py-2 text-xs text-muted">{d.updated ? fmt.when(d.updated) : "–"}</td>
@@ -310,7 +312,7 @@ export function UseCaseDetail({ u, startTab = "overview", startScorer, prompts, 
                     <div className="text-2xl font-semibold">{fmt.pct(run.run.combined_score)}</div>
                     <div className="text-xs text-muted">{run.run.cases} cases · {run.run.model_key} · {String(run.run.dataset_name ?? "").split(/[./:]/).pop()} {run.run.dataset_version_label ?? ""}</div>
                     <div className="text-xs text-muted">{fmt.when(run.run.finished_at)}</div>
-                    {onOpenRun && <button onClick={() => { onOpenRun(run.run.run_id); }} className="text-xs text-accent hover:underline">Open the run (traces, rationales) →</button>}
+                    {onOpenRun && <button onClick={() => { onOpenRun(run.run.run_id); }} className="text-xs text-accent underline underline-offset-2 hover:no-underline">Open the run (traces, rationales) →</button>}
                   </div>
                   <div className="space-y-1.5">
                     {run.criteria.map((c: any) => (
@@ -355,7 +357,7 @@ export function UseCaseDetail({ u, startTab = "overview", startScorer, prompts, 
           <span>Verdict: <b className="text-bad">BLOCKED</b> if any gate fails · <b className="text-warn">NEEDS WORK</b> below {fmt.pct(u.scoring.pass_threshold)} · otherwise <b className="text-ok">READY FOR HUMAN REVIEW</b></span>
           {u.golden?.available === false
             ? <span className="text-muted">Golden set: seed file, {u.dataset.cases} cases (evaluation datasets are not available in this environment)</span>
-            : <button onClick={() => { onOpenDataset(u.golden?.adopted && u.golden.name ? u.golden.name : `golden:${u.name}`); }} className="text-accent hover:underline">
+            : <button onClick={() => { onOpenDataset(u.golden?.adopted && u.golden.name ? u.golden.name : `golden:${u.name}`); }} className="text-accent underline underline-offset-2 hover:no-underline">
             Golden set: {u.golden?.adopted ? `${u.golden.version}, ${u.golden.records ?? "?"} cases` : `not adopted (${u.dataset.cases} seed cases)`} →</button>}
         </div>
       </div>}
@@ -462,7 +464,7 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
               <span className="text-sm font-medium">Editing</span>
               <Badge tone="ok">+{staged.add.length} new</Badge><Badge tone="accent">~{Object.keys(staged.update).length} changed</Badge><Badge tone="bad">−{staged.delete.length} deleted</Badge>
               <button onClick={() => setRecordEditor({})} className={btn.secondary}><Plus size={14} /> Add record</button>
-              <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Change note (required): what changed and why"
+              <input aria-label="Change note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Change note (required): what changed and why"
                      className="flex-1 min-w-[16rem] rounded-lg border border-line bg-bg px-3 py-1.5 text-sm" />
               <button onClick={save} disabled={saving || !pending || note.trim().length < 5} className={btn.primary}>{saving ? <Loader2 size={14} className="animate-spin" /> : null} Save as new version</button>
               <button onClick={() => { setEditing(false); setStaged({ add: [], update: {}, delete: [] }); setNote(""); }} className={btn.secondary}>Discard</button>
@@ -473,30 +475,30 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
         {tab === "versions" && saved && current ? <DatasetVersions name={current.name} /> : <>
         <div className="flex items-center gap-2">
           {data && <span className="text-xs text-muted">{data.records.length} cases</span>}
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search cases" className="ml-auto rounded-lg border border-line bg-bg px-3 py-1.5 text-sm w-56" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search cases" aria-label="Search cases" className="ml-auto rounded-lg border border-line bg-bg px-3 py-1.5 text-sm w-56" />
         </div>
         <ErrorNotice error={error} />
         {current && !data && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading records{current.source === "unity_catalog" ? " from Unity Catalog (first load ~20 s)" : ""}…</div>}
         {data && (
           <Card className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="text-xs text-muted"><tr><th className="w-6" /><th className="text-left font-medium px-3 py-2">Case</th>
+              <thead className="text-xs text-muted"><tr><th className="w-6"><span className="sr-only">Open</span></th><th className="text-left font-medium px-3 py-2">Case</th>
                 {inputKeys.slice(0, 3).map((k) => <th key={k} className="text-left font-medium px-3 py-2 font-mono">{k}</th>)}
-                <th className="text-left font-medium px-3 py-2">Expectations</th>{editing && <th className="px-3 py-2" />}</tr></thead>
+                <th className="text-left font-medium px-3 py-2">Expectations</th>{editing && <th className="px-3 py-2"><span className="sr-only">Actions</span></th>}</tr></thead>
               <tbody>
                 {recordPage.visible.map((r: any, j: number) => { const i = (recordPage.page - 1) * recordPage.size + j; return (
                   <Fragment key={`${r.case_id}-${i}`}>
                     <tr onClick={() => setOpen(open === `${r.case_id}-${i}` ? null : `${r.case_id}-${i}`)} className="border-t border-line cursor-pointer hover:bg-sunken align-top">
                       <td className="pl-3 pt-2.5 text-muted">{open === `${r.case_id}-${i}` ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
-                      <td className="px-3 py-2 font-medium whitespace-nowrap">{r.case_id}</td>
+                      <td className="px-3 py-2 font-medium whitespace-nowrap"><RowButton expanded={open === `${r.case_id}-${i}`}>{r.case_id}</RowButton></td>
                       {inputKeys.slice(0, 3).map((k) => <td key={k} className="px-3 py-2 max-w-xs"><div className="line-clamp-2 text-xs">{typeof r.inputs[k] === "string" ? r.inputs[k] : JSON.stringify(r.inputs[k])}</div></td>)}
                       <td className="px-3 py-2"><div className="flex flex-wrap gap-1">{Object.keys(r.expectations).map((e) => <Badge key={e}>{e}{Array.isArray(r.expectations[e]) ? ` (${r.expectations[e].length})` : ""}</Badge>)}
                         {staged.update[r.dataset_record_id] && <Badge tone="accent">edited</Badge>}{staged.delete.includes(r.dataset_record_id) && <Badge tone="bad">will be deleted</Badge>}</div></td>
                       {editing && <td className="px-3 py-2 whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
-                        <button title="Edit" onClick={() => setRecordEditor({ record: staged.update[r.dataset_record_id] ?? r })} className="p-1.5 text-muted hover:text-ink"><Pencil size={14} /></button>
+                        <button title="Edit" aria-label={`Edit ${r.case_id}`} onClick={() => setRecordEditor({ record: staged.update[r.dataset_record_id] ?? r })} className="p-1.5 text-muted hover:text-ink"><Pencil size={14} /></button>
                         {staged.delete.includes(r.dataset_record_id)
-                          ? <button title="Undo delete" onClick={() => setStaged({ ...staged, delete: staged.delete.filter((x) => x !== r.dataset_record_id) })} className="p-1.5 text-muted hover:text-ink"><RotateCcw size={14} /></button>
-                          : <button title="Delete" onClick={() => setStaged({ ...staged, delete: [...staged.delete, r.dataset_record_id] })} className="p-1.5 text-muted hover:text-bad"><Trash2 size={14} /></button>}
+                          ? <button title="Undo delete" aria-label={`Undo delete of ${r.case_id}`} onClick={() => setStaged({ ...staged, delete: staged.delete.filter((x) => x !== r.dataset_record_id) })} className="p-1.5 text-muted hover:text-ink"><RotateCcw size={14} /></button>
+                          : <button title="Delete" aria-label={`Delete ${r.case_id}`} onClick={() => setStaged({ ...staged, delete: [...staged.delete, r.dataset_record_id] })} className="p-1.5 text-muted hover:text-bad"><Trash2 size={14} /></button>}
                       </td>}
                     </tr>
                     {open === `${r.case_id}-${i}` && (
@@ -553,11 +555,11 @@ function DatasetVersions({ name }: { name: string }) {
     <div className="space-y-3">
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["", "Version", "Change note", "By", "When", "Changes", "Records", "Digest"].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["", "Version", "Change note", "By", "When", "Changes", "Records", "Digest"].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
           <tbody>
             {page.visible.map((v) => (
               <tr key={v.ref ?? `${v.version}-${v.delta_version}`} className="border-t border-line">
-                <td className="px-3 py-2">{v.ref ? <input type="checkbox" checked={picked.includes(v.ref)} onChange={() => toggle(v.ref as string)} /> : <span title="No snapshot and no time travel on this platform" className="text-muted">–</span>}</td>
+                <td className="px-3 py-2">{v.ref ? <input type="checkbox" aria-label={`Compare version ${v.version ?? v.delta_version}`} checked={picked.includes(v.ref)} onChange={() => toggle(v.ref as string)} /> : <span title="No snapshot and no time travel on this platform" className="text-muted">–</span>}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{v.version ? <span className="font-medium">v{v.version}</span> : <Badge tone="warn">outside the app</Badge>}
                   <div className="text-xs text-muted">{v.snapshot ? "own snapshot" : v.delta_version != null ? `Delta ${v.delta_version}` : "no snapshot"}</div></td>
                 <td className="px-3 py-2">{v.note}</td>
@@ -619,11 +621,11 @@ function DatasetList({ datasets, shapes, error, onOpen, onNew }: {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search datasets" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
+        <div className="relative max-w-full"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search datasets" aria-label="Search datasets" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
         <MultiSelect label="Use case" options={useCaseNames} value={cases} onChange={setCases} />
         <MultiSelect label="Kind" options={["Golden set", "Dataset", "Seed file"]} value={kinds} onChange={setKinds} />
-        <select value={sort} onChange={(e) => setSort(e.target.value as any)} className="rounded-lg border border-line bg-bg px-2 py-1.5 text-sm">
+        <select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as any)} className="rounded-lg border border-line bg-bg px-2 py-1.5 text-sm">
           <option value="use_case">Sort: use case</option><option value="updated">Sort: last changed</option>
         </select>
         <div className="flex-1" />
@@ -632,12 +634,12 @@ function DatasetList({ datasets, shapes, error, onOpen, onNew }: {
       <ErrorNotice error={error} />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Dataset", "Use case", "Kind", "Records", "Version", "Last change", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Dataset", "Use case", "Kind", "Records", "Version", "Last change", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
           <tbody>
             {datasets == null && <tr><td colSpan={7} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading datasets…</td></tr>}
             {page.visible.map((d) => (
               <tr key={d.name} onClick={() => onOpen(d.name)} className="border-t border-line cursor-pointer hover:bg-sunken">
-                <td className="px-3 py-2"><div className="flex items-center gap-2 font-medium"><Database size={13} className="text-muted" />{label(d)}</div>
+                <td className="px-3 py-2"><div className="flex items-center gap-2 font-medium"><Database size={13} className="text-muted" /><RowButton>{label(d)}</RowButton></div>
                   {d.source !== "golden_set" && d.name !== d.short_name && <div className="text-xs text-muted truncate max-w-xs">{d.name}</div>}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{groupOf(d.use_case)}{groupOf(d.use_case) !== d.use_case && <div className="text-xs text-muted">for {d.use_case}</div>}</td>
                 <td className="px-3 py-2"><Badge tone={d.golden && d.adopted ? "accent" : d.source === "golden_set" || d.golden ? "warn" : "ok"}>{d.source === "golden_set" || (d.golden && !d.adopted) ? "Seed file" : kind(d)}</Badge></td>

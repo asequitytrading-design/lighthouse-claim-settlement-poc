@@ -151,12 +151,12 @@ export default function ChatView({ agentId, agentName, intro, sessionId, models,
       </div>
       <div className="px-6 pb-5">
         <div className="max-w-3xl mx-auto rounded-2xl border border-line bg-panel shadow-sm focus-within:border-accent/60 transition">
-          <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={1}
+          <textarea aria-label="Message" value={input} onChange={(e) => setInput(e.target.value)} rows={1}
                     onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
                     placeholder={agentId === "claims_copilot" ? "Ask about a claim, the guidance or the portfolio…" : `Message ${agentName}…`}
                     className="w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] outline-none max-h-40" />
           <div className="flex items-center justify-between px-3 pb-2.5">
-            <select value={model} onChange={(e) => setModel(e.target.value)}
+            <select aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)}
                     className="text-xs bg-sunken rounded-lg px-2 py-1.5 border border-line outline-none w-auto max-w-[60%]">
               {models.map((m) => <option key={m.key} value={m.key}>{m.key} · {m.model_service.replace("system.ai.", "")}</option>)}
             </select>

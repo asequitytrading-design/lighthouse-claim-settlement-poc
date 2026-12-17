@@ -1,3 +1,4 @@
+import { PRODUCT } from "../brand";
 import { useAccess, UserMenu } from "./Access";
 import { PanelLeftClose, PanelLeftOpen, Sparkles } from "lucide-react";
 import { BarChart3, BookMarked, Bot, Building2, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, ShieldCheck, Settings, Stethoscope, Store, Sun, SquareTerminal, Wand2 } from "lucide-react";
@@ -112,17 +113,17 @@ function AdminMenu({ items, view, onOpen, collapsed }: { items: Item[]; view: Vi
   const here = items.some((i) => i.id === view);
   return (
     <div ref={ref} className="relative">
-      <button onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} title="Admin"
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Admin"
               className={collapsed
                 ? `h-9 w-9 grid place-items-center rounded-lg transition ${here || open ? "bg-selected text-accent" : "text-muted hover:bg-sunken hover:text-ink"}`
                 : `w-full flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm transition ${here || open ? "bg-selected font-semibold text-accent" : "text-muted hover:bg-sunken hover:text-ink"}`}>
         <Settings size={collapsed ? 17 : 16} className="shrink-0" />{!collapsed && <>Admin<ChevronRight size={14} className="ml-auto" /></>}
       </button>
       {open && (
-        <div role="menu" className="absolute left-full bottom-0 ml-2 w-56 rounded-xl border border-line bg-panel shadow-lg p-1.5 z-50">
+        <div className="absolute left-full bottom-0 ml-2 w-56 rounded-xl border border-line bg-panel shadow-lg p-1.5 z-50">
           <div className="px-2.5 pt-1 pb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">Admin</div>
           {items.map(({ id, label, icon: Icon }) => (
-            <button key={id} role="menuitem" onClick={() => { setOpen(false); onOpen(id); }}
+            <button key={id} onClick={() => { setOpen(false); onOpen(id); }}
                     className={`w-full flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-left ${view === id ? "bg-selected font-semibold text-accent" : "text-muted hover:bg-sunken hover:text-ink"}`}>
               <Icon size={16} className="shrink-0" /> {label}
             </button>
@@ -152,7 +153,7 @@ export default function Sidebar(p: Props) {
 
   if (p.collapsed) {
     const railButton = ({ id, label, icon: Icon, soon }: Item) => (
-      <button key={id} onClick={() => open(id)} title={running(id) ? `${label} (${p.runningEvals} running)` : soon ? `${label} (coming soon)` : label}
+      <button key={id} onClick={() => open(id)} aria-current={active(id) ? "page" : undefined} aria-label={count(id) > 0 ? `${label}, ${count(id)} waiting for you` : label} title={running(id) ? `${label} (${p.runningEvals} running)` : soon ? `${label} (coming soon)` : label}
               className={`relative h-9 w-9 grid place-items-center rounded-lg transition ${active(id) ? "bg-selected text-accent" : "text-muted hover:bg-sunken hover:text-ink"}`}>
         <Icon size={17} />
         {running(id) && <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-accent animate-pulse" />}
@@ -161,17 +162,17 @@ export default function Sidebar(p: Props) {
       </button>
     );
     return (
-      <aside className="w-14 shrink-0 border-r border-line bg-panel flex flex-col items-center py-3 gap-1 transition-all overflow-y-auto scrollbar-thin">
-        {groups.map((g) => (
+      <aside aria-label="Navigation" className="w-14 shrink-0 border-r border-line bg-panel flex flex-col items-center py-3 gap-1 transition-all overflow-y-auto scrollbar-thin">
+        <nav aria-label="Pages">{groups.map((g) => (
           <div key={g.label} className="flex flex-col items-center gap-1" title={g.label}>
             <div className="h-px w-8 bg-line my-1" />
             {g.items.map(railButton)}
           </div>
-        ))}
+        ))}</nav>
         <div className="flex-1" />
         {admin.length > 0 && <><div className="h-px w-8 bg-line my-1" /><AdminMenu items={admin} view={p.view} onOpen={open} collapsed /></>}
-        <span title={healthTitle} className="h-9 w-9 grid place-items-center">{dot}</span>
-        <button onClick={p.onTheme} className="h-9 w-9 grid place-items-center rounded-lg text-muted hover:bg-sunken" title="Toggle theme">
+        <span title={healthTitle} role="img" aria-label={ok ? "Connected" : "Not connected"} className="h-9 w-9 grid place-items-center">{dot}</span>
+        <button onClick={p.onTheme} className="h-9 w-9 grid place-items-center rounded-lg text-muted hover:bg-sunken" title="Toggle theme" aria-label="Toggle theme">
           {p.theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
         </button>
       </aside>
@@ -190,9 +191,9 @@ export default function Sidebar(p: Props) {
   );
 
   return (
-    <aside className="w-64 shrink-0 border-r border-line bg-panel flex flex-col transition-all">
+    <aside aria-label="Navigation" className="w-64 shrink-0 max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:left-0 max-[900px]:z-30 max-[900px]:shadow-2xl border-r border-line bg-panel flex flex-col transition-all">
       <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pt-1">
-        <nav className="px-3">
+        <nav aria-label="Pages" className="px-3">
           {groups.map((g) => (
             <div key={g.label} className="mt-2">
               <div className="px-3 pt-2 pb-1 text-xs font-bold uppercase tracking-wide text-accent">{g.label}</div>
@@ -211,7 +212,7 @@ export default function Sidebar(p: Props) {
           {dot}
           {p.health == null ? "Checking…" : ok ? (local ? "Local stack connected" : "Databricks connected") : "Not connected"}
         </span>
-        <button onClick={p.onTheme} className="p-1.5 rounded-md hover:bg-sunken" title="Toggle theme">
+        <button onClick={p.onTheme} className="p-1.5 rounded-md hover:bg-sunken" title="Toggle theme" aria-label="Toggle theme">
           {p.theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
         </button>
       </div>
@@ -230,7 +231,7 @@ export function TopBar({ collapsed, onCollapse }: { collapsed: boolean; onCollap
       </button>
       <div className="h-8 w-8 rounded-lg bg-accent/15 text-accent grid place-items-center"><Sparkles size={16} /></div>
       <div className="min-w-0">
-        <div className="font-semibold leading-tight">Lighthouse</div>
+        <div className="font-semibold leading-tight">{PRODUCT}</div>
         <div className="text-xs text-muted leading-tight">Agentic Platform</div>
       </div>
       <div className="ml-auto"><UserMenu collapsed={false} placement="header" /></div>

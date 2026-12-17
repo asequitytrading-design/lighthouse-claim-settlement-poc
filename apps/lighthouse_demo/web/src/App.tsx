@@ -1,3 +1,4 @@
+import { FrameA11y, SkipLink } from "./components/a11y";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { api, Model } from "./api";
@@ -50,8 +51,10 @@ const subFromHash = (): string[] => window.location.hash.split("/").slice(1).fil
 
 // The sign-in gate comes first, so no page data is requested before someone has signed in.
 export default function App() {
-  return <AccessProvider><SignInGate><Shell /></SignInGate></AccessProvider>;
+  return <AccessProvider><FrameA11y /><SignInGate><Shell /></SignInGate></AccessProvider>;
 }
+
+const narrow = window.matchMedia("(max-width: 900px)");
 
 function Shell() {
   const { can } = useAccess();
@@ -61,7 +64,7 @@ function Shell() {
     setViewState(v); setSub(parts);
     window.history.pushState(null, "", `#${[v, ...parts].join("/")}`);
   };
-  const setView = (v: View) => go(v);
+  const setView = (v: View) => { go(v); if (narrow.matches) setCollapsed(true); };
   useEffect(() => {
     const onPop = () => { redirectOldHash(); setViewState(viewFromHash()); setSub(subFromHash()); };
     window.addEventListener("popstate", onPop);
@@ -77,11 +80,16 @@ function Shell() {
   const requested: View = requestedView === "agents" && !sub[0] ? "marketplace" : requestedView;
   const permitted = permits(can, requested);
   const view: View = featureOn(features, requested) && permitted ? requested : "home";
-  const [collapsed, setCollapsed] = useState<boolean>(() => { try { return localStorage.getItem("lh-sidebar") === "collapsed"; } catch { return false; } });
+  const [collapsed, setCollapsed] = useState<boolean>(() => { if (narrow.matches) return true; try { return localStorage.getItem("lh-sidebar") === "collapsed"; } catch { return false; } });
   const toggleSidebar = useCallback(() => setCollapsed((c) => {
-    try { localStorage.setItem("lh-sidebar", c ? "open" : "collapsed"); } catch { /* ignore */ }
+    if (!narrow.matches) try { localStorage.setItem("lh-sidebar", c ? "open" : "collapsed"); } catch { /* ignore */ }
     return !c;
   }), []);
+  useEffect(() => {   // on a narrow screen or a strong zoom the panel lies over the page, closed at first
+    const onChange = () => { if (narrow.matches) setCollapsed(true); };
+    narrow.addEventListener("change", onChange);
+    return () => narrow.removeEventListener("change", onChange);
+  }, []);
   useEffect(() => {   // "[" toggles the sidebar (not while typing)
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
@@ -110,14 +118,15 @@ function Shell() {
     <JobsProvider nav={{ openRun: (id) => go("evals", id ? [id] : []), review: (name, version, run) => go("registry", [encodeURIComponent(name), version, run]),
                          configurations: (useCase) => go("usecases", [encodeURIComponent(useCase), "configurations"]) }}>
     <div className="flex flex-col h-full">
+    <SkipLink />
     <TopBar collapsed={collapsed} onCollapse={toggleSidebar} />
-    <div className="flex flex-1 min-h-0">
+    <div className="relative flex flex-1 min-h-0">
       <SidebarWithJobs
         view={view} onView={setView}
         theme={theme} onTheme={() => setTheme(theme === "dark" ? "light" : "dark")} health={health}
         collapsed={collapsed} onCollapse={toggleSidebar}
       />
-      <main className="flex-1 min-w-0 flex flex-col">
+      <main id="main" tabIndex={-1} className="flex-1 min-w-0 flex flex-col">
         <PageBoundary resetKey={view === "agents" ? `agents/${sub[0] ?? ""}` : `${view}/${sub.join("/")}`}>
         {view === "agents" && sub[0] && (
           <AgentWorkspace agentId={sub[0]} sessionId={sub[1] ?? null} models={models}
