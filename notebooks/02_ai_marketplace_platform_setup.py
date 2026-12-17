@@ -103,6 +103,7 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | 0029_model_catalog_edit | Models and prices edited in the app: `gateway_route`, `gateway_model` and `edited_by` on `model_catalog`, `edited_by` on `model_price`; `model_alias` is dropped (ADR-041) |
 # MAGIC | 0030_gateway_connection | New table `gateway_connection` (the Kong connection entered in the app); empty until one is saved (ADR-042) |
 # MAGIC | 0032_prompt_scorer_studio | The agent *Scorer Studio* is shown as *Prompt Scorer Studio* (data only; its ID `studio_scorers` stays) |
+# MAGIC | 0033_resource_share | New table `resource_share`: who a prompt is shared with; empty until somebody shares one (ADR-043) |
 # MAGIC
 # MAGIC **Upgrading a workspace that is already set up** (new revisions in a release): run the cells
 # MAGIC down to *Apply pending migrations*, which applies only what is missing and prints the
@@ -192,7 +193,7 @@ display(spark.sql(f"SELECT migration_run_id, intent, count(*) AS tables, max(rec
 
 # MAGIC %md
 # MAGIC ## Optional: prove a migration round trip
-# MAGIC Downgrade the newest revision (`0032_prompt_scorer_studio`: the agent is shown as *Scorer Studio* again), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
+# MAGIC Downgrade the newest revision (`0033_resource_share`: drops the list of who prompts are shared with, so run this only on a fresh setup), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
 # MAGIC since reference data comes back from its source, not from a migration.
 
 # COMMAND ----------

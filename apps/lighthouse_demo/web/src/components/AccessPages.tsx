@@ -258,7 +258,10 @@ const CAPABILITIES: { label: string; permission: string; note?: string }[] = [
   { label: "Chat with agents", permission: "agent.invoke" },
   { label: "Approve, reject and publish prompt versions", permission: "prompt.version.approve",
     note: "Approving one's own version depends on the organization's self-approval setting." },
-  { label: "See prompts, runs, golden datasets, dashboards and traces", permission: "registry.view" },
+  { label: "Share prompts", permission: "prompt.share", note: "Inside the organization as Can view or Can edit, outside as Can view only." },
+  { label: "Give a prompt another owner", permission: "prompt.owner.assign" },
+  { label: "See every prompt of the organization", permission: "prompt.view.all", note: "Everyone else sees the prompts they own and the ones shared with them." },
+  { label: "Open the Prompt Registry, use cases, golden datasets and dashboards", permission: "registry.view" },
   { label: "Read the access audit", permission: "access.audit.view" },
   { label: "Open error details behind a notice", permission: "error.details.view" },
 ];

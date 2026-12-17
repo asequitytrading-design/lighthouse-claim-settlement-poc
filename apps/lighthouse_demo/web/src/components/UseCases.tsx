@@ -202,7 +202,7 @@ function UseCasesTable({ onRoute, onOpenPrompt, list, loadError, onChanged }: Vi
               <tr key={p.name} onClick={() => open(p.name)} className={`cursor-pointer hover:bg-sunken ${i ? "" : "border-t border-line"}`}>
                 <td className="px-3 py-2">{i === 0 && <><div className="font-medium flex items-center gap-2">{u.prompts.length > 1 ? u.name : <RowButton>{u.name}</RowButton>}</div>{u.prompts.length > 1 && <div className="text-xs text-muted">{u.prompts.length} prompts</div>}</>}</td>
                 {statusColumn && <td className="px-3 py-2">{i === 0 && <StatusBadge life={life(u.name)} statuses={list?.statuses} />}</td>}
-                <td className="px-3 py-2">{u.prompts.length > 1 && <div><RowButton>{p.prompt_name.split(".").pop()}</RowButton></div>}{p.prompt.registered
+                <td className="px-3 py-2">{u.prompts.length > 1 && <div><RowButton>{p.prompt_name.split(".").pop()}</RowButton></div>}{p.prompt_hidden ? <span className="text-xs text-muted" title="Its owner or an administrator can share it">not shared with you</span> : p.prompt.registered
                   ? <span className="inline-flex items-center gap-1.5">v{p.latest_version ?? "?"}{p.prompt.published_version ? <Badge tone="accent">{p.prompt.published_version === p.latest_version ? "published" : `v${p.prompt.published_version} published`}</Badge> : <Badge>not published</Badge>}</span>
                   : <span className="text-xs text-muted">no prompt yet</span>}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{p.golden?.available === false
@@ -210,7 +210,7 @@ function UseCasesTable({ onRoute, onOpenPrompt, list, loadError, onChanged }: Vi
                   : p.golden?.adopted ? <>{p.golden.version} · {p.golden.records ?? "?"} cases</> : <>{p.dataset.cases} cases <Badge tone="warn" title="The seed file is used until you adopt it on the Golden Datasets page">not adopted</Badge></>}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{p.latest_run
                   ? <><span title={`${p.latest_run.prompt_version} · ${fmt.when(p.latest_run.finished_at)}`} className="inline-flex items-center gap-2"><Verdict value={p.latest_run.verdict} />{fmt.pct(p.latest_run.combined_score)}</span></>
-                  : <span className="text-xs text-muted">no runs</span>}</td>
+                  : <span className="text-xs text-muted">{p.prompt_hidden ? "–" : "no runs"}</span>}</td>
                 <td className="px-3 py-2 text-xs text-right whitespace-nowrap" onClick={(e) => i === 0 && e.stopPropagation()}>{i === 0 && <div className="inline-flex items-center gap-2">
                   {actions(u.name)}{list?.spec_experiments[p.name] && <ExperimentLink url={list.spec_experiments[p.name].url}>MLflow</ExperimentLink>}</div>}</td>
               </tr>
@@ -322,7 +322,7 @@ export function UseCaseDetail({ u, startTab = "overview", startScorer, prompts, 
   const { openDialog } = useJobs();
   const [tab, setTab] = useState<"overview" | "scorers" | "datasets" | "configurations">(startTab);
   useEffect(() => {
-    if (!u.prompt.registered) return;
+    if (!u.prompt.registered || u.prompt_hidden) return;
     api.promptVersions(u.prompt_name).then((d) => { setData(d); setVersion(d.versions[0]?.version ?? ""); }).catch(() => setData({ versions: [], eval_runs: [] }));
   }, [u.name]);
   const runs = (data?.eval_runs ?? []).filter((r) => String(r.prompt_version) === version);
@@ -345,7 +345,9 @@ export function UseCaseDetail({ u, startTab = "overview", startScorer, prompts, 
       )}
       <Tabs tabs={[{ id: "overview", label: "Overview" }, { id: "scorers", label: "Prompt Scorers" }, { id: "datasets", label: "Golden Datasets" }, { id: "configurations", label: "Configurations" }]} value={tab} onChange={setTab} />
       {tab === "scorers" ? <ScorersPanel useCase={u.name} start={startScorer} /> : tab === "datasets" ? <DatasetsPanel useCase={u.name} onOpen={onOpenDataset} /> : tab === "configurations" ? <ConfigurationsPanel useCase={u.name} onOpenRun={onOpenRun} /> : <div className="space-y-4">
-        {u.prompt.registered ? (
+        {u.prompt_hidden ? (
+          <div className="rounded-lg bg-sunken px-3 py-2 text-sm">The prompt of this use case is not shared with you. Ask its owner or an administrator to share it.</div>
+        ) : u.prompt.registered ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm text-muted">Version</span>
             <select value={version} onChange={(e) => setVersion(e.target.value)} className="rounded-lg border border-line bg-bg px-2 py-1.5 text-sm">
@@ -354,12 +356,12 @@ export function UseCaseDetail({ u, startTab = "overview", startScorer, prompts, 
             {v && <Badge tone={statusTone(v.status)}>{v.status}</Badge>}
             <div className="flex-1" />
             <button onClick={() => onOpenPrompt(u.prompt_name)} className={btn.secondary}>Open prompt</button>
-            {version && <button onClick={() => { openDialog({ promptName: u.prompt_name, version, versions: (data?.versions ?? []).map((x: any) => x.version) }); }} className={btn.primary}><FlaskConical size={14} /> Run evaluation</button>}
+            {version && u.can_evaluate !== false && can("eval.run") && <button onClick={() => { openDialog({ promptName: u.prompt_name, version, versions: (data?.versions ?? []).map((x: any) => x.version) }); }} className={btn.primary}><FlaskConical size={14} /> Run evaluation</button>}
           </div>
         ) : (
           <div className="rounded-lg bg-sunken px-3 py-2 text-sm">No prompt yet for this use case.{can("prompt.create") && <> <button onClick={() => { onNewPrompt(); }} className="text-accent underline">Create one</button>.</>}</div>
         )}
-        {u.prompt.registered && (
+        {u.prompt.registered && !u.prompt_hidden && (
           <Card className="p-4">
             <div className="text-sm font-medium mb-2">Latest result for version {version || "–"}</div>
             {!data || loadingRun ? <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading…</div>
@@ -511,7 +513,7 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
               {editable && !editing && <button onClick={() => { setEditing(true); setTab("records"); }} className={btn.secondary}><Pencil size={14} /> Edit records</button>}
               {editable && <button onClick={() => setDialog({ dataset: current })} className={btn.secondary}><Upload size={14} /> Upload more records</button>}
               {editable && canOwn("studio.use") && <button onClick={() => setDialog({ dataset: current, studio: true })} className={btn.secondary}><Sparkles size={14} /> Draft records with the studio</button>}
-              {uc?.prompt.registered && <button onClick={() => onRunEval(uc.prompt_name, saved && !current.golden ? current.name : "")} className={btn.secondary}><FlaskConical size={14} /> Evaluate on this golden dataset</button>}
+              {uc?.prompt.registered && uc.can_evaluate !== false && can("eval.run") && <button onClick={() => onRunEval(uc.prompt_name, saved && !current.golden ? current.name : "")} className={btn.secondary}><FlaskConical size={14} /> Evaluate on this golden dataset</button>}
             </div>
           </Card>
         )}

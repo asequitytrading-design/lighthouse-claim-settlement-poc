@@ -32,7 +32,7 @@ from ..approval import (APPROVE, PUBLISHED_ALIAS, REJECT, TAG, ApprovalService, 
 from ..config import Profile
 from ..exceptions import ConfigurationError, PromptRegistryError, PromptRetireRefused, PromptVersionNotFound
 from ..model_names import current_model_name
-from ..prompts import PromptResolver, from_prompt_version
+from ..prompts import PromptResolver, ResolvedPrompt, chat_template, from_prompt_version
 
 PUBLISHED, APPROVED, REJECTED, PENDING, RETIRED = "published", "approved", "rejected", "pending review", "retired"
 RETIRED_TAG = "lighthouse_retired"           # version tag: who retired it and when (ADR-037); retired is final
@@ -269,7 +269,7 @@ class PromptRegistryService:
         return items
 
     def create_prompt(self, short: str, template: str, change_note: str, user: str | None = None,
-                      author_principal: str | None = None) -> dict:
+                      author_principal: str | None = None, chat: bool = False) -> dict:
         """First version of a new prompt for a use case (an evaluation spec without a prompt yet).
         The name is qualified like the profile's prompt (catalog.schema.<spec prompt_name>), so
         `lighthouse eval` finds its spec."""
@@ -277,7 +277,7 @@ class PromptRegistryService:
         name = qualify_prompt_name(self.profile.prompt_name, short)
         if self.prompt_exists(name):
             raise ConfigurationError(f"{name} already exists; create a new version of it instead")
-        result = self.register(name, template, change_note, None, user, author_principal)
+        result = self.register(name, template, change_note, None, user, author_principal, chat)
         self.logger.info("prompt_created_from_app", extra={"prompt_name": name, "kpi_name": "prompts_created_from_app", "kpi_value": 1})
         return result
 
@@ -288,10 +288,10 @@ class PromptRegistryService:
 
     # ------------------------------------------------------------ new versions
     def register(self, name: str, template: str, change_note: str, base_version: str | None = None,
-                 user: str | None = None, author_principal: str | None = None) -> dict:
+                 user: str | None = None, author_principal: str | None = None, chat: bool = False) -> dict:
         """Register edited text as the next version (immutable). Refuses empty text, a missing
         change note and text identical to an existing version (that version can be evaluated
-        as it is)."""
+        as it is). A version made from a chat prompt stays one: its text is the JSON list of messages."""
         template = (template or "").replace("\r\n", "\n")
         if not template.strip():
             raise ConfigurationError("The template is empty")
@@ -302,6 +302,11 @@ class PromptRegistryService:
         existing = self.versions(name) if self.prompt_exists(name) else []
         if existing and all(v["status"] == RETIRED for v in existing):
             raise ConfigurationError(f"{short_name(name)} is retired, and retired prompts stay retired; create a new prompt instead")
+        base = next((v for v in existing if v["version"] == str(base_version)), existing[0] if existing else {})
+        content: str | list = template
+        if chat or base.get("is_chat"):
+            content = chat_template(template, "This prompt is a list of chat messages. Its text")
+            template = ResolvedPrompt(name, "", content, "registry", "").text         # written the one way, to compare
         same = next((v for v in existing if v["template"] == template), None)
         if same:
             raise ConfigurationError(f"The text is identical to version {same['version']}; evaluate that version instead")
@@ -312,7 +317,7 @@ class PromptRegistryService:
             tags["lighthouse_registered_by"] = user[:200]
         from ..access.sod import author_tags
         tags.update(author_tags(author_principal))           # separation of duties (ADR-028, AC8)
-        ref = self.registry.register(name, template, change_note.strip(), tags)
+        ref = self.registry.register(name, content, change_note.strip(), tags)
         self.invalidate()
         self._registered(name)
         self.logger.info("prompt_registered_from_app", extra={

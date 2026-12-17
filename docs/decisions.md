@@ -1306,3 +1306,33 @@ what to ask the Kong team for.
 - Konnect and a Kong without a database are not supported for agents and keys; model calls through them work with the management
   switched off.
 - Unity Gateway and direct serving have no connection to enter: the workspace identity is used.
+
+## ADR-043: Prompts belong to people and are shared (2026-12-17)
+
+**Context.** Everybody in an organization saw every prompt, and nobody owned the prompts that a script had registered. People
+want to work on their own prompts and decide who else sees them.
+
+**Decision.** A person sees the prompts they own and the ones shared with them. Organization admins, reviewers and the platform
+roles see every prompt (`prompt.view.all`), because they review and administer.
+- **Can view:** read the versions, try them in the Playground, clone. **Can edit:** also add versions, evaluate, and review where
+  the role and the self-approval setting allow. Retiring, sharing and changing the owner stay with the owner and administrators. A
+  share never gives more than the person's role.
+- **Inside the organization** a prompt is shared with a person or with everyone. **Outside** it is shared with one person by exact
+  e-mail, always *Can view*; the API refuses anything else. That person gets the text and versions, never runs, reviews, tags or
+  the people who registered a version, and cannot run the prompt in its own organization.
+- **Clone** creates a use case and a prompt of the person's own in their active organization, because a prompt is tested by its use
+  case. The golden dataset can come along inside the organization only; records never leave it. Prompt scorers are not copied.
+- Table `resource_share` (revision 0033): a share that ends keeps its row. A share given inside ends with the membership. Shares,
+  ends and new owners are in the access audit.
+- One place decides: `access/sharing.py` gives the level, the policy engine applies it, and lists filter with the same object.
+  A prompt that is not shared and one that does not exist get the same answer.
+- Prompts without an owner are seen by administrators and reviewers only. `lighthouse platform prompts assign-owner --email` gives
+  them to a person; the local setup gives them to the `ap-developer` persona. Administrators can change the owner in *Share*.
+
+**Consequences.**
+- Use cases, golden datasets and prompt scorers stay visible to the whole organization; a use case or agent whose prompt is hidden
+  says so.
+- MLflow's own pages are not restricted: whoever opens MLflow directly sees every prompt there.
+- In the modes `off` and `audit` nothing is hidden.
+- A prompt made of chat messages stays one when edited or cloned; before, an edit saved the messages as plain text.
+- Not run on Databricks.

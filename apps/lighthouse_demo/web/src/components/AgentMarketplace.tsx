@@ -17,7 +17,7 @@ import { Badge, btn, Empty, ErrorNotice, KeyValues, Modal, Stat, usePagination, 
 import { featureOn, type Features, type View } from "./Sidebar";
 
 type Go = (view: View, parts?: string[]) => void;
-type PromptState = { loading: true } | { loading: false; prompt: AgentPrompt | null; error: string | null };
+type PromptState = { loading: true } | { loading: false; prompt: AgentPrompt | null; error: string | null; hidden?: boolean };
 const ver = (v: string | number | null | undefined) => (v == null ? "–" : /^\d+$/.test(String(v)) ? `v${v}` : String(v));
 // shared with the Use cases page; the colours can change in config/lifecycle.yaml (statuses), sent with the list
 let configuredStatuses: Record<string, { label: string; tone: string }> | undefined;
@@ -42,7 +42,7 @@ function usePrompts(agents: MarketplaceAgent[] | undefined) {
     setPrompts(Object.fromEntries(pending.map((a) => [a.id, { loading: true } as PromptState])));
     for (const a of pending) {
       api.marketplacePrompt(a.id)
-        .then((r) => ({ loading: false as const, prompt: r.prompt, error: r.error?.detail ?? null }))
+        .then((r) => ({ loading: false as const, prompt: r.prompt, error: r.error?.detail ?? null, hidden: r.error?.code === "prompt_not_shared" }))
         .catch(() => ({ loading: false as const, prompt: null, error: "The prompt could not be loaded." }))
         .then((state) => { if (live) setPrompts((p) => ({ ...p, [a.id]: state })); });
     }
@@ -199,6 +199,7 @@ export default function AgentMarketplace({ route, onRoute, go, features }: {
 
 function PromptBadge({ state }: { state: PromptState | undefined }) {
   if (!state || state.loading) return <Badge><Loader2 size={11} className="animate-spin" /> checking</Badge>;
+  if (state.hidden) return <Badge title={state.error ?? undefined}>prompt not shared</Badge>;
   if (state.error) return <Badge tone="warn" title={state.error}>registry unavailable</Badge>;
   if (state.prompt && state.prompt.registered === false) return <Badge tone="warn">not registered here</Badge>;
   if (state.prompt?.published_version) return <Badge tone="accent">published {ver(state.prompt.published_version)}</Badge>;
@@ -296,6 +297,7 @@ function AgentDetail({ agent: a, prompt, go, links, onClose, onEdit, onRetire, r
   onEdit?: () => void; onRetire?: () => void; retireNote?: string;
 }) {
   const ref = a.prompt;
+  const hidden = !!prompt && !prompt.loading && !!prompt.hidden;
   const failed = prompt && !prompt.loading ? prompt.error : null;     // registry slow or unreachable
   const p = prompt && !prompt.loading && !failed ? prompt.prompt : null;
   const openPrompt = () => ref && go("registry", [encodeURIComponent(ref.name), ...(p?.shown_version ? [p.shown_version] : [])]);
@@ -305,8 +307,8 @@ function AgentDetail({ agent: a, prompt, go, links, onClose, onEdit, onRetire, r
            footer={<>
              <RetireButton onRetire={onRetire} note={retireNote} className="mr-auto" />
              {onEdit && <button onClick={onEdit} className={btn.secondary}><Pencil size={14} /> Edit agent</button>}
-             {ref && <button onClick={openPrompt} disabled={!links.registry}
-                             title={links.registry ? "Open this prompt in the Prompt Registry" : "The Prompt Registry tab is switched off"}
+             {ref && <button onClick={openPrompt} disabled={!links.registry || hidden}
+                             title={hidden ? "This prompt is not shared with you" : links.registry ? "Open this prompt in the Prompt Registry" : "The Prompt Registry tab is switched off"}
                              className={btn.secondary}><BookMarked size={14} /> Open in Prompt Registry</button>}
              {a.opens_in === "use_case"
                ? <button onClick={() => go("usecases")} disabled={!links.usecases}

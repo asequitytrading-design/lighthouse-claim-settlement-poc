@@ -33,6 +33,8 @@ permissions:
   usecase.experiment.assign: Label experiments made outside the platform and assign them to an organization (checked in Platform Team)
   prompt.create: Create a prompt
   prompt.edit: Register a new prompt version
+  prompt.share: Share a prompt with people, inside the organization (can view, can edit) or outside (view only)
+  prompt.owner.assign: Give a prompt to another owner in its organization
   prompt.version.retire: Retire prompt versions nothing relies on (not pinned, being evaluated or published for a live agent)
   prompt.retire: Retire a whole prompt with every version (not while the app, a live agent or a configuration uses it)
   dataset.create: Create a golden dataset
@@ -54,7 +56,8 @@ permissions:
   scorer.version.reject: Reject or retire a prompt scorer version
   prompt.version.publish: Move @champion to an approved version
   # view
-  registry.view: See prompts and versions
+  registry.view: Open the Prompt Registry (own prompts and shared ones; every prompt with prompt.view.all)
+  prompt.view.all: See every prompt of the organization with its evaluations
   usecase.view: See use cases
   model.catalog.edit: Add and edit models and their prices (checked in Platform Team)
   dataset.view: See golden datasets and records
@@ -70,12 +73,12 @@ roles:
     permissions: [org.create, org.manage, access.grant.any, org.view, org.member.manage,
                   org.settings.manage, gateway.model.manage, access.audit.view, error.details.view, doctor.run,
                   usecase.experiment.assign, model.catalog.edit, gateway.connection.manage,
-                  registry.view, usecase.view, dataset.view, eval.view, agent.view,
+                  registry.view, prompt.view.all, prompt.share, prompt.owner.assign, usecase.view, dataset.view, eval.view, agent.view,
                   dashboard.view, trace.view]
   auditor:
     scope: platform
     description: Read-only across every organization, including the access audit.
-    permissions: [org.view, access.audit.view, registry.view, usecase.view, dataset.view,
+    permissions: [org.view, access.audit.view, registry.view, prompt.view.all, usecase.view, dataset.view,
                   eval.view, agent.view, dashboard.view, trace.view]
   org_admin:
     scope: org
@@ -88,12 +91,12 @@ roles:
                   eval.run, playground.run, agent.invoke,
                   prompt.version.review, prompt.version.approve, prompt.version.reject,
                   prompt.version.publish, scorer.version.approve, scorer.version.reject,
-                  registry.view, usecase.view, dataset.view, eval.view, agent.view,
+                  registry.view, prompt.view.all, prompt.share, prompt.owner.assign, usecase.view, dataset.view, eval.view, agent.view,
                   dashboard.view, trace.view]
   developer:
     scope: org
     description: Builds use cases, prompts, golden datasets, prompt scorers and agents (own or shared with them); approves and publishes versions in the org (own work only where the org allows self-approval).
-    permissions: [org.view, usecase.create, usecase.edit:own, usecase.retire:own, prompt.create, prompt.edit:own, prompt.version.retire:own, prompt.retire:own,
+    permissions: [org.view, usecase.create, usecase.edit:own, usecase.retire:own, prompt.create, prompt.edit:own, prompt.share:own, prompt.version.retire:own, prompt.retire:own,
                   dataset.create, dataset.record.edit:own, scorer.create, scorer.edit:own, studio.use, agent.create,
                   agent.edit:own, eval.run, playground.run, agent.invoke, prompt.version.review,
                   prompt.version.approve, prompt.version.reject, prompt.version.publish,
@@ -106,10 +109,10 @@ roles:
     permissions: [org.view, eval.run, playground.run, agent.invoke,
                   prompt.version.approve, prompt.version.reject, prompt.version.publish,
                   scorer.version.approve, scorer.version.reject,
-                  registry.view, usecase.view, dataset.view, eval.view, agent.view,
+                  registry.view, prompt.view.all, usecase.view, dataset.view, eval.view, agent.view,
                   dashboard.view, trace.view]
   viewer:
     scope: org
-    description: Read-only. Reads runs, dashboards and the registry; changes and runs nothing.
+    description: Read-only. Reads what is shared with them, dashboards and the rest of the organization's work; changes and runs nothing.
     permissions: [org.view, registry.view, usecase.view, dataset.view, eval.view, agent.view,
                   dashboard.view, trace.view]

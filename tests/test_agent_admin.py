@@ -335,6 +335,9 @@ def test_owner_team_is_the_active_organization_and_the_agent_belongs_to_it():
     app, agents = _enforced()
     admin = Person(app, "gb-admin", org="group-benefits")
     assert admin.get("/api/agents/marketplace/options").json()["owner_team"] == "Benefits Team"
+    refused = _call(admin, "POST", "/api/agents/marketplace", {**FORM})           # another organization's prompt
+    assert refused.status_code == 422 and "prompt_name" in refused.json()["detail"]["fields"]
+    app.state.services.access_runtime.store.assign_resource("prompt", "doc_check", "group-benefits")
     made = _call(admin, "POST", "/api/agents/marketplace", {**FORM, "owner_team": "Somebody else"})
     assert made.status_code == 201, made.text
     insert = agents.written[-1][-1]

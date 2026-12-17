@@ -94,14 +94,15 @@ def draft_label(template: str | list) -> str:
     return "draft-" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
 
 
-def _chat_template(text: str, path: Path) -> list:
+def chat_template(text: str, what: str) -> list:
+    """The messages of a chat prompt from its text (``ResolvedPrompt.text``); ``what`` names it in an error."""
     try:
         messages = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise ConfigurationError(f"Chat draft {path} is not valid JSON") from exc
+        raise ConfigurationError(f"{what} is not valid JSON") from exc
     if not (isinstance(messages, list) and messages and all(
             isinstance(m, dict) and {"role", "content"} <= set(m) for m in messages)):
-        raise ConfigurationError(f"Chat draft {path} must be a list of {{role, content}} messages")
+        raise ConfigurationError(f"{what} must be a list of {{role, content}} messages")
     return messages
 
 
@@ -124,7 +125,7 @@ class PromptResolver:
             if not template.strip():
                 raise ConfigurationError(f"Draft prompt {path} is empty")
             if path.suffix.lower() == ".json":
-                template = _chat_template(template, path)
+                template = chat_template(template, f"Chat draft {path}")
             return ResolvedPrompt(self._name, draft_label(template), template, "file",
                                   f"file:{ref.value}", path=str(path))
         if ref.kind == "latest":

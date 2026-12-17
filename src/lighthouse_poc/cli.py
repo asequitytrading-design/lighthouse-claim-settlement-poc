@@ -570,13 +570,14 @@ def _promote_access(ctx: Context, prompt, decision: str, publish: bool) -> dict 
     record and whether it is a self-approval (None: access control off)."""
     from .access.cli import cli_access
     from .access.sod import decision_principals, require_decision, store_version_resource
-    from .api.org_scope import locate
+    from .access.sharing import PromptAccess
     access = cli_access(ctx.profile, ctx.logger, runtime=getattr(ctx, "access_runtime", None))
     if access is None:
         return None
     store = access.runtime.store
-    org_id, owner = locate(store, "prompt", prompt.name)
-    resource = store_version_resource(store, prompt.name, prompt.label, prompt.tags, org_id, owner)
+    shared = PromptAccess(store, access.runtime.authorizer, access.principal)        # the same rules as the app (ADR-043)
+    org_id, owner = shared.names.get(prompt.name)
+    resource = store_version_resource(store, prompt.name, prompt.label, prompt.tags, org_id, owner, shared.level(prompt.name))
     require_decision(access.runtime.authorizer, access.principal, decision, resource, publish=publish)
     return decision_principals(resource, access.principal.principal_id, decision)
 
@@ -698,6 +699,26 @@ def cmd_platform_agents(ctx: Context, args) -> int:
     print(f"Synced {len(entries)} agents into {names.marketplace}: {counts.get('agent_inserted', 0)} new, "
           f"{counts.get('updated', 0)} updated, {counts.get('agent_version_inserted', 0)} new versions, "
           f"{counts.get('agent_tool_inserted', 0)} new tools (existing versions are never rewritten)", file=ctx.out)
+    return 0
+
+
+def cmd_platform_prompts(ctx: Context, args) -> int:
+    """Prompts without an owner (registered by a script, or before sign-in existed) are seen by administrators and
+    reviewers only (ADR-043). This gives them to one person of their organization."""
+    from .access.cli import cli_runtime
+    from .access.sharing import PromptSharing
+    from .api.registry import PromptRegistryService
+    runtime = cli_runtime(ctx.profile, ctx.logger)
+    if runtime.store is None:
+        raise ConfigurationError(f"profile {ctx.profile.name} has no sign-in, so prompts have no owners")
+    people = [p for p in runtime.store.find_by_email(args.email) if p.active]
+    if len(people) != 1:
+        raise ConfigurationError("no single active person with this e-mail has signed in yet; sign in to the app once first")
+    listed = PromptRegistryService(ctx.profile, ctx.logger, registry=ctx.registry).prompt_names()
+    done = PromptSharing(runtime.store, runtime.authorizer).assign_unowned(
+        listed, people[0], report=lambda name: print(f"  {name}", file=ctx.out))
+    print(f"{len(done)} of {len(listed)} prompts got an owner; the others have one, or belong to an organization where this "
+          "person does not change prompts", file=ctx.out)
     return 0
 
 
@@ -1147,6 +1168,11 @@ def build_parser() -> argparse.ArgumentParser:
         sub.set_defaults(handler=cmd_platform_agents)
     agent_actions[1].add_argument("--new-only", action="store_true",
                                   help="Only agents that are not registered yet; registered ones stay as they are")
+    owners = platform_commands.add_parser("prompts", help="Owners of prompts (ADR-043)")
+    assign = owners.add_subparsers(dest="prompts_command", required=True, metavar="action").add_parser(
+        "assign-owner", help="Give every prompt without an owner to one person of its organization")
+    assign.add_argument("--email", required=True, help="E-mail of a developer or org admin who has signed in to the app")
+    assign.set_defaults(handler=cmd_platform_prompts)
     releases = platform_commands.add_parser("releases", help="Prompts released to agents (prompt_release, ADR-038)")
     releases.add_subparsers(dest="releases_command", required=True, metavar="action").add_parser(
         "sync", help="Give every agent that is not retired its published prompt as its current release").set_defaults(

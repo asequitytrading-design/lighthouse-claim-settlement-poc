@@ -114,7 +114,7 @@ function Pending({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) {
                 {e.evidence
                   ? <button onClick={() => onOpen(e.name, e.version, e.evidence!.run_id)} className={btn.primary}><ClipboardCheck size={14} /> Review</button>
                   : <span className="inline-flex gap-2">
-                      {can("eval.run") && <button onClick={() => evaluate(e)} className={btn.secondary}><FlaskConical size={14} /> Run evaluation</button>}
+                      {can("eval.run") && e.can_evaluate !== false && <button onClick={() => evaluate(e)} className={btn.secondary}><FlaskConical size={14} /> Run evaluation</button>}
                       <button onClick={() => onOpen(e.name, e.version)} className={btn.link}>Open version</button>
                     </span>}
               </td>

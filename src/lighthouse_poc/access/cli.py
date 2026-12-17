@@ -26,6 +26,23 @@ class CliAccess:
     principal: Principal
 
 
+def cli_runtime(profile, logger: logging.Logger) -> AccessRuntime:
+    """The app's access runtime on the profile's platform database."""
+    from ..platform.runtime import platform_names, warehouse_engine
+    engine = warehouse_engine(profile, platform_names(profile), logger)
+
+    def query(sql):
+        from sqlalchemy import text
+        with engine.connect() as connection:
+            return [dict(r._mapping) for r in connection.execute(text(sql))]
+
+    def execute(sql):
+        from sqlalchemy import text
+        with engine.begin() as connection:
+            connection.execute(text(sql))
+    return AccessRuntime.build(profile, lambda: (query, execute), logger)
+
+
 def cli_access(profile, logger: logging.Logger, env: Mapping[str, str] | None = None,
                runtime: AccessRuntime | None = None) -> CliAccess | None:
     """None when access control is off; else the runtime and the CLI's principal (or NotSignedIn)."""
@@ -33,19 +50,7 @@ def cli_access(profile, logger: logging.Logger, env: Mapping[str, str] | None = 
         return None
     env = os.environ if env is None else env
     if runtime is None:
-        from ..platform.runtime import platform_names, warehouse_engine
-        engine = warehouse_engine(profile, platform_names(profile), logger)
-
-        def query(sql):
-            from sqlalchemy import text
-            with engine.connect() as connection:
-                return [dict(r._mapping) for r in connection.execute(text(sql))]
-
-        def execute(sql):
-            from sqlalchemy import text
-            with engine.begin() as connection:
-                connection.execute(text(sql))
-        runtime = AccessRuntime.build(profile, lambda: (query, execute), logger)
+        runtime = cli_runtime(profile, logger)
     service_id = (env.get(SERVICE_ENV) or "").strip()
     if service_id:
         found = runtime.store.get_principal(service_id)
