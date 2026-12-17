@@ -191,6 +191,7 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Studio drafts usable at once | Scorer drafts valid without a repair (US7) | % of drafts | `studio_scorer_drafted` log lines (`kpi_name` `studio_draft_attempts` = 1) | baseline from first use | Product owner |
 | Studio drafts given up | Drafts still wrong after two repairs | % of drafts | `studio_scorer_drafted` log lines, `status` `invalid` | below 5 % | Product owner |
 | Studio records drafted | Golden records the studio offered, of those asked for (US8) | records per request, by scenario | `studio_records_drafted` log lines (`kpi_value`, `scenario`, `attempts`) | baseline from first use | Product owner |
+| Old product name in the UI | Visible texts of the web UI that still say Lighthouse (X-31) | count | `tests/test_brand_rules.py` | 0 | Lead |
 | Accessibility findings | Findings of `npm run a11y`: axe-core (WCAG 2.1 A and AA, best practice) on 21 pages in both themes, width at 320 px, keyboard basics (X-30) | count | `web/scripts/a11y.mjs` on the local app | 0 | Lead |
 | Places below the required contrast | Findings `color-contrast` of axe-core over 18 pages and sign-in, light and dark (X-29) | count | a browser check with axe-core; token pairs in `tests/test_brand_rules.py` | 113 before, 0 expected | Lead |
 | Scorers with a low pass rate | Scorers below 80 % (hard gates below 100 %) in the latest run that used them (X-27) | count per org | card *Low pass rate* on Scorers (`eval_case_result`, `eval_run`) | looked at before an approval | Product owner |

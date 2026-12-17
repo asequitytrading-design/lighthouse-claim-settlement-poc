@@ -59,7 +59,7 @@ def _criterion_text(criterion: Criterion) -> str:
 
 
 _FOOTER = ["", "Prompt: **Prompts** tab. Golden set: **Datasets** tab. LLM judges: **Judges** (or Scorers) tab. "
-               "Results: **Evaluation runs** tab.", "", f"{NOTE_MARK} Change scorers in Lighthouse, not here."]
+               "Results: **Evaluation runs** tab.", "", f"{NOTE_MARK} Change scorers in Nebula, not here."]
 
 
 def _fitted(head: list[str], rows: list[str], more: str) -> str:
@@ -80,7 +80,7 @@ def shared_description(use_cases: list[tuple], title: str = "") -> str:
                  ("approved scorers", [f"{s['name']} v{s['version']}" for s in approved])]
         rows.append(f"- **{_cell(name)}**: " + "; ".join(f"{label} {', '.join(names)}" for label, names in parts if names))
     title = title or f"**Checks of {len(use_cases)} use cases** that share this experiment"
-    return _fitted([f"{title}. Open this note for the list.", ""], rows, "- and {} more in Lighthouse")
+    return _fitted([f"{title}. Open this note for the list.", ""], rows, "- and {} more in Nebula")
 
 
 def description(use_case: str, gates, rubric, judges, approved: list[dict]) -> str:
@@ -94,7 +94,7 @@ def description(use_case: str, gates, rubric, judges, approved: list[dict]) -> s
     head = [f"**Checks of use case {_cell(use_case)}**: {len(rows)} in total. Open this note for the list.", "",
             "| Check | Kind | What it looks at |", "|---|---|---|"]
     return _fitted(head, [f"| {_cell(n)} | {_cell(k)} | {_cell(d)} |" for n, k, d in rows],
-                   "| and {} more | | listed in Lighthouse |")
+                   "| and {} more | | listed in Nebula |")
 
 
 class ExperimentView:

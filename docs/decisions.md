@@ -1055,3 +1055,16 @@ text and gradients of a component's own.
 - Where the guidelines are silent the rule is ours: the dark theme, dense tables, and dark red for errors (the client's red is an
   illustration colour; their brand team is asked).
 - The app makes no request to a font host, so it also works in a closed network.
+
+## ADR-036: The product is shown as Nebula; internal names stay lighthouse (2026-12-17)
+
+**Context.** The Lead's management named the platform Nebula for demonstrations. *lighthouse* is in about 3,000 places: the command, the
+package, environment variables, request headers, database and MLflow tags.
+
+**Decision.** What people read says Nebula, from one place (`web/src/brand.tsx`), with its own mark. Internal names stay, because renaming them
+would break deployed settings, recorded tags and the prompts' history without anyone seeing a benefit. Notes in MLflow experiments are
+signed with the new name; notes signed with the old one are still recognised as ours and updated.
+
+**Consequences.**
+- Another name is one line and one drawing.
+- Name and mark are for demonstrations until the client's brand team approves them (`docs/brand-guidelines.md`, section 1).

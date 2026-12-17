@@ -85,3 +85,10 @@ def test_a_table_row_that_opens_something_has_a_button_for_the_keyboard():
 def test_components_work_without_a_mouse(pattern, why):
     found = [f"{f.name}:{i}" for f in SOURCES for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1) if re.search(pattern, line)]
     assert found == [], why
+
+
+def test_people_read_the_product_name_from_one_place():
+    files = [*SOURCES, *(WEB / "src").rglob("*.ts"), WEB / "index.html"]
+    said = [f"{f.name}: {line.strip()[:80]}" for f in files for line in f.read_text(encoding="utf-8").splitlines()
+            if re.search(r"(?<!X-)Lighthouse", line) and not line.strip().startswith(("//", "*", "/*"))]
+    assert said == []

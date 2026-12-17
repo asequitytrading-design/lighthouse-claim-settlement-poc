@@ -12,9 +12,12 @@ Status: **done** in the code, **planned** with its board item, **ask** = needs t
 |---|---|
 | The client's logo, monogram, tagline and product icons are used only as files supplied by the client, unchanged, and only when the Lead has their approval. Never redraw, recolour, crop, shade or combine them | done: the app contains none |
 | The platform's own name and mark need approval: new product names by the client's corporate marketing, internal identities by its corporate brand team. Until then they are for demonstrations only | ask |
-| Our mark never looks like theirs: no dots above letters, no letters in their lettering, never joined with their logo | X-31 |
-| If both ever appear together: the client's first, a vertical divider, same visual size, on one line | X-31 |
-| Minimum size 24 px for our mark next to the name (16 px as the browser tab icon); clear space around it of at least a quarter of its height (**ours**) | X-31 |
+| Our mark never looks like theirs: no dots above letters, no letters in their lettering, never joined with their logo | done |
+| If both ever appear together: the client's first, a vertical divider, same visual size, on one line | done |
+| Minimum size 24 px for our mark next to the name (16 px as the browser tab icon); clear space around it of at least a quarter of its height (**ours**) | done |
+
+The name and mark come from `web/src/brand.tsx` (`PRODUCT`, `Mark`); the browser tab uses `web/src/assets/nebula.svg`. People read *Nebula*;
+commands, settings, tables, headers and packages keep *lighthouse*.
 
 ## 2. Colour
 

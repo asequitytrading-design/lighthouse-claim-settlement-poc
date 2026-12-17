@@ -1,6 +1,6 @@
-import { PRODUCT } from "../brand";
+import { Mark, PRODUCT } from "../brand";
 import { useAccess, UserMenu } from "./Access";
-import { PanelLeftClose, PanelLeftOpen, Sparkles } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { BarChart3, BookMarked, Bot, Building2, ChevronRight, ClipboardCheck, Cpu, Database, FlaskConical, GitBranch, Home, Layers, Library, Loader2, Moon, Network, ShieldCheck, Settings, Stethoscope, Store, Sun, SquareTerminal, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, forMe } from "../api";
@@ -220,7 +220,7 @@ export default function Sidebar(p: Props) {
   );
 }
 
-/** Fixed top header (X-13): sidebar toggle, Lighthouse logo and caption on the left, the signed-in
+/** Fixed top header (X-13): sidebar toggle, the product's mark and name on the left, the signed-in
  *  person and organization (account menu) on the right. Pages scroll below it. */
 export function TopBar({ collapsed, onCollapse }: { collapsed: boolean; onCollapse: () => void }) {
   return (
@@ -229,9 +229,9 @@ export function TopBar({ collapsed, onCollapse }: { collapsed: boolean; onCollap
               className="h-9 w-9 grid place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink">
         {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
       </button>
-      <div className="h-8 w-8 rounded-lg bg-accent/15 text-accent grid place-items-center"><Sparkles size={16} /></div>
+      <Mark className="h-8 w-8 shrink-0" />
       <div className="min-w-0">
-        <div className="font-semibold leading-tight">{PRODUCT}</div>
+        <div className="font-semibold leading-tight text-accent">{PRODUCT}</div>
         <div className="text-xs text-muted leading-tight">Agentic Platform</div>
       </div>
       <div className="ml-auto"><UserMenu collapsed={false} placement="header" /></div>

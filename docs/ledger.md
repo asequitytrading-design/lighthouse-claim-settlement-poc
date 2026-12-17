@@ -54,7 +54,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-16 | *Create prompt* for use cases made in the app: offered in the dialog and from the use case, variables checked against the use case's inputs, use case must belong to the active organization | Lead | done #75 | `feat/x16-prompt-for-app-use-cases` | 2026-12-15 | Asked by the Lead; follow-up to US6, before US7 |
 | X-29 | Brand rules for the web UI: colours, type, icons, wording as a rule document and as theme tokens, with a check in CI | Lead | done #104 | `feat/x29-brand-theme` | 2026-12-17 | From the client's brand guidelines (document stays out of the repository); ADR-035 |
 | X-30 | WCAG 2.1 AA: keyboard, names, focus, skip link, contrast on every page, with an automated check | Lead | done #105 | `feat/x30-wcag-aa` | 2026-12-17 | After X-29 |
-| X-31 | The product is shown as Nebula, with its own mark; internal names (CLI, settings, tables) stay | Lead | claimed | `feat/x31-nebula-name` | 2026-12-17 | After X-29; the Lead picks the mark; name and mark need the client's brand approval before use beyond a demonstration |
+| X-31 | The product is shown as Nebula, with its own mark; internal names (CLI, settings, tables) stay | Lead | done #106 | `feat/x31-nebula-name` | 2026-12-17 | After X-29; ADR-036; the Lead picks the mark; name and mark need the client's brand approval before use beyond a demonstration |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -290,6 +290,11 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-17 (Lead: X-31 the product is shown as Nebula)
+
+- Name and the Orbit mark in the app, the browser tab and the notes in MLflow; commands, settings and tables stay *lighthouse* (ADR-036).
+- Open: approval of name and mark by the client's brand team.
 
 ### 2026-12-17 (Lead: X-30 WCAG 2.1 AA)
 

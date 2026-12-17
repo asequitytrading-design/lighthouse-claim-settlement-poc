@@ -218,7 +218,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     settings = settings or (services.settings if services else AppSettings.from_env())
     started_for_real = services is None          # tests inject their services: no database check
     services = services or default_services(settings)
-    app = FastAPI(title="Lighthouse demo API", version="1.0")
+    app = FastAPI(title="Nebula API", version="1.0")
     log = services.logger if services else logging.getLogger(__name__)
     install_error_handlers(app, log)          # every failure answers with a polite, catalogued notice
     from ..access.runtime import AccessRuntime
