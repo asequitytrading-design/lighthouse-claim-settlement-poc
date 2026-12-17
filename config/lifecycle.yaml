@@ -17,9 +17,11 @@ retire:
   #             running_evaluation
   #   use_case: live_agent (an agent that is not retired serves it), open_prompt (one of its prompts is not
   #             retired), running_evaluation
+  #   scorer:   saved_configuration (chose this version and cannot run without it)
   refuse_while:
     prompt: [live_agent, saved_configuration, running_evaluation]
     use_case: [live_agent, open_prompt, running_evaluation]
+    scorer: [saved_configuration]
 
   # Nothing under a retired use case changes any more (its settings, scorers, datasets, configurations, studio).
   freeze_retired_use_cases: true

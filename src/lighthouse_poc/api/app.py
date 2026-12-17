@@ -60,8 +60,9 @@ from pydantic import BaseModel, Field
 
 from ..exceptions import (ConfigurationError, DatasetStoreUnavailable, PromptRegistryError, PromptRetireRefused,
                           PromptVersionNotFound)
-from ..access.model import EDIT, FULL, OUTSIDE
-from .org_scope import claim, prompt_access, resource_names, scope_of, short, usage_org
+from ..access.model import DEFAULT_ORG_ID, EDIT, FULL, OUTSIDE
+from ..impact import Impact, count, named
+from .org_scope import claim, locate, prompt_access, resource_names, scope_of, short, usage_org
 from .errors import CATALOG, chat_error_event, feature_disabled_error, install_error_handlers, new_reference
 from .services import AppServices
 from .settings import AppSettings
@@ -711,15 +712,45 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return [e.display_name for e in entries
                 if e.version is not None and not e.retired and short(e.version.prompt_name) == short(prompt)]
 
+    def _retire_versions(name: str, versions: list[str], user: str | None = None, check: bool = False) -> dict:
+        configs = services.eval_configs
+        return services.registry_service.retire_versions(
+            name, versions, user=user, check=check,
+            pinned_by=configs.pinning if configs is not None and life.checks("prompt", "saved_configuration") else (lambda prompt, number: []),
+            running=_jobs_running if life.checks("prompt", "running_evaluation") else (lambda prompt, number: False),
+            agents_using=_agents_using if life.checks("prompt", "live_agent") else (lambda prompt: []))
+
+    @app.get("/api/prompts/{name}/impact")
+    def prompt_impact(name: str, versions: str | None = Query(default=None, max_length=2000, pattern=r"^\d+(,\d+)*$")):
+        """What retiring these versions (``versions=1,2``), or the whole prompt, needs first and changes."""
+        found = Impact()
+        try:
+            would = _registry_call(lambda: _retire_prompt(name, check=True) if versions is None
+                                   else _retire_versions(name, versions.split(","), check=True))
+        except PromptVersionNotFound as exc:
+            raise HTTPException(404, "That prompt or version was not found. Please reload the page.") from exc
+        except PromptRetireRefused as exc:
+            return Impact(exc.reasons, exc.steps).as_dict()
+        configs = services.eval_configs
+        if versions is not None and would["unpublished"] and configs is not None:
+            waiting = configs.pinning(name, "@champion")
+            if waiting:
+                found.effects.append("Saved configurations that run the published version cannot start until another version is "
+                                     f"published: {named(waiting)}.")
+        runtime = getattr(services, "access_runtime", None)
+        if versions is None and runtime is not None and runtime.store is not None:
+            shares = runtime.store.shares_of("prompt", resource_names(runtime.store, "prompt").key(name) or name)
+            if shares:
+                everyone = any(s.grantee_type == "org" for s in shares)
+                found.effects.append(f"It is shared with {'everyone in the organization' if everyone else count(len(shares), 'person', 'people')}; "
+                                     "they can no longer use it either.")
+        return found.as_dict()
+
     @app.post("/api/prompts/{name}/versions/retire")
     def prompt_versions_retire(name: str, body: RetireVersionsRequest, request: Request):
         """Retire the chosen versions (not every remaining one: that is retiring the prompt). Nothing is deleted."""
-        who, configs = _user(request), services.eval_configs
-        result = _refused(lambda: services.registry_service.retire_versions(
-            name, body.versions, user=who() if who else None,
-            pinned_by=configs.pinning if configs is not None and life.checks("prompt", "saved_configuration") else (lambda prompt, number: []),
-            running=_jobs_running if life.checks("prompt", "running_evaluation") else (lambda prompt, number: False),
-            agents_using=_agents_using if life.checks("prompt", "live_agent") else (lambda prompt: [])))
+        who = _user(request)
+        result = _refused(lambda: _retire_versions(name, body.versions, who() if who else None))
         if result.get("unpublished"):
             services.prompt_published()                 # the published version went: the copilot reloads
             result["release"] = services.releases.prompt_retired(name, _actor(request))
@@ -743,7 +774,13 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     def prompt_retire(name: str, request: Request):
         """Retire the whole prompt, also its only or published version, unless the app, a live agent, a saved
         configuration or a running evaluation needs it. Nothing is deleted; retired is final."""
-        who, configs = _user(request), services.eval_configs
+        who = _user(request)
+        result = _refused(lambda: _retire_prompt(name, who() if who else None))
+        services.prompt_published()                     # the copilot reloads prompts on its next turn
+        return {**result, "record": _record_retired(name, request), "release": services.releases.prompt_retired(name, _actor(request))}
+
+    def _retire_prompt(name: str, user: str | None = None, check: bool = False) -> dict:
+        configs = services.eval_configs
 
         def protected(prompt: str) -> str | None:          # config/lifecycle.yaml retire.protected.prompts
             if short(prompt) == short(services.profile.prompt_name or ""):
@@ -752,13 +789,11 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
                 return "the app needs it (config/lifecycle.yaml)"
             return None
 
-        result = _refused(lambda: services.registry_service.retire_prompt(
-            name, user=who() if who else None, protected=protected,
+        return services.registry_service.retire_prompt(
+            name, user=user, protected=protected, check=check,
             agents_using=_agents_using if life.checks("prompt", "live_agent") else (lambda prompt: []),
             configs_using=configs.using if configs is not None and life.checks("prompt", "saved_configuration") else (lambda prompt: []),
-            running=(lambda prompt: _jobs_running(prompt)) if life.checks("prompt", "running_evaluation") else (lambda prompt: False)))
-        services.prompt_published()                     # the copilot reloads prompts on its next turn
-        return {**result, "record": _record_retired(name, request), "release": services.releases.prompt_retired(name, _actor(request))}
+            running=(lambda prompt: _jobs_running(prompt)) if life.checks("prompt", "running_evaluation") else (lambda prompt: False))
 
     @app.get("/api/prompts/{name}/versions/{version}")
     def prompt_version(name: str, version: str, request: Request):
@@ -976,10 +1011,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         except Exception:
             return False
 
-    @app.post("/api/usecases/{name}/retire")
-    def use_case_retire(name: str, request: Request):
-        """Retire a use case (ADR-037): never deleted, its main row keeps SCD2 history. Refused while the app needs it,
-        an agent that is not retired serves it, one of its prompts is not retired, or an evaluation of them runs."""
+    def _use_case_blockers(name: str) -> Impact:
+        """Why a use case cannot be retired yet: the app needs it, an agent that is not retired serves it, one of its
+        prompts is not retired, or an evaluation of them runs."""
         from ..rubric import load_spec
         experiments = services.experiments
         if experiments is None:
@@ -987,7 +1021,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         known = experiments.all_names()
         if name not in known:
             raise HTTPException(404, f"There is no use case called {name}.")
-        reasons, steps = [], []
+        found = Impact()
+        reasons, steps = found.blockers, found.next
         if experiments.is_retired(name):
             reasons.append("it is already retired")
             steps.append("leave it; retired use cases stay retired")
@@ -998,17 +1033,40 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             if life.checks("use_case", "live_agent") else []
         if agents:
             reasons.append(f"the agent{'' if len(agents) == 1 else 's'} {', '.join(agents)} serve{'s' if len(agents) == 1 else ''} it")
-            steps.append("retire those agents first (Agent Registry)")
+            steps.append(f"retire {'that agent' if len(agents) == 1 else 'those agents'} first (Agent Registry)")
         shorts = {name} | {load_spec(s).prompt_name for s in experiments.specs_of(name)}
         prompts = [p for p in _registry_call(services.registry_service.list_prompts)
                    if not p.get("error") and short(p["name"]) in shorts and not p.get("retired")]
         if prompts and life.checks("use_case", "open_prompt"):
             reasons.append(f"its prompt{'' if len(prompts) == 1 else 's'} {', '.join(short(p['name']) for p in prompts)} "
                            f"{'is' if len(prompts) == 1 else 'are'} not retired")
-            steps.append("retire them first (Prompt Registry → the prompt → Retire)")
+            steps.append(f"retire its prompt{'' if len(prompts) == 1 else 's'} (Prompt Registry → the prompt → Retire)")
         if life.checks("use_case", "running_evaluation") and any(_jobs_running(p["name"]) for p in prompts):
             reasons.append("an evaluation of it is queued or running")
             steps.append("wait for it to finish or cancel it")
+        return found
+
+    @app.get("/api/usecases/{name}/impact")
+    def use_case_impact(name: str):
+        """What retiring the use case needs first and what becomes read-only with it."""
+        found = _use_case_blockers(name)
+        configs = services.eval_configs
+        runtime = getattr(services, "access_runtime", None)
+        if not found.blockers and configs is not None:
+            org_id = locate(runtime.store, "usecase", name)[0] if runtime is not None and runtime.store is not None else DEFAULT_ORG_ID
+            saved = configs.list(org_id, name)
+            if saved:
+                found.effects.append(f"{count(len(saved), 'saved configuration')} can no longer run: {named(c.name for c in saved)}.")
+            scorers = services.scorer_review.repository.list(org_id, name) if services.scorer_review is not None else []
+            if scorers:
+                found.effects.append(f"{count(len(scorers), 'prompt scorer')} can no longer change: {named(s['name'] for s in scorers)}.")
+        return found.as_dict()
+
+    @app.post("/api/usecases/{name}/retire")
+    def use_case_retire(name: str, request: Request):
+        """Retire a use case (ADR-037): never deleted, its main row keeps SCD2 history; refused while something relies on it."""
+        found, experiments = _use_case_blockers(name), services.experiments
+        reasons, steps = found.blockers, found.next
         if reasons:
             log.info("use_case_retire_refused", extra={"use_case_id": name, "reasons": len(reasons)})
             raise HTTPException(409, f"The use case {name} was not retired because {'; '.join(reasons)}. Nothing was "

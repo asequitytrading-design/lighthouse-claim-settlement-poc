@@ -207,6 +207,22 @@ class EvalConfigs:
                 found.append(f"{row['name']} ({row['use_case_id']})")
         return found
 
+    def using_scorer(self, org_id: str, use_case_id: str, name: str, version: int) -> list[str]:
+        """Names of the use case's configurations (not archived) that chose this version of a custom scorer."""
+        return [c.name for c in self.list(org_id, use_case_id)
+                if any((p.source, p.name, p.version) == (CUSTOM, name, version) for p in c.scorers)]
+
+    def using_model(self, key: str) -> int:
+        """How many configurations (not archived), in every organization, run or judge with this model."""
+        found = 0
+        for row in self._query(self._queries().eval_config_models()):
+            try:
+                models = json.loads(row["models"] or "[]")
+            except ValueError:
+                models = []
+            found += key == row["judge_model"] or key in models
+        return found
+
     def runs(self, config_ids: list[str]) -> list[dict]:
         """Their evaluation runs, newest first."""
         return self._query(self._queries().runs_of_configs(config_ids)) if config_ids else []

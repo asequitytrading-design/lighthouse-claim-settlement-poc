@@ -334,6 +334,14 @@ gemma4-e4b-32k (judge).
 
 - *Edit prompt* registers the next version; versions or a whole prompt can be deleted (kept as history), with who created a prompt. Superseded for deleting by X-36.
 
+### 2026-12-18 (Lead: X-46 icon actions and confirmations)
+
+- Edit, share, clone, retire, archive, delete, remove and revoke are icon buttons everywhere (`IconButton`), named on hover, on focus and for screen readers. The words stay inside dialogs.
+- Every retire, archive, delete, remove and revoke asks first (`ConfirmDialog`) and shows what stands in the way and what else changes (`GET .../impact`, `impact.py`). Before, revoking a role, removing a group mapping, suspending an organization, deleting a conversation and ending a share happened at the first click.
+- A prompt scorer version that a saved configuration uses is no longer retired; before, the configuration silently stopped working.
+- **New pages follow the same rule**: CLAUDE.md, `docs/brand-guidelines.md` and `tests/test_brand_rules.py`, which fails otherwise.
+- **After pulling:** `python3 scripts/setup_local.py` (UI build), then restart the app. No revision.
+
 ### 2026-12-17 (Lead: X-45 dataset templates)
 
 - *Upload sample* offers a template per format (CSV, JSON, JSONL) with two example records made for the chosen use case: its inputs, output fields, guidelines, facts and case ID (`dataset_template.py`). Records that still hold the example text are not picked in the review.

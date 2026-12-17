@@ -1,12 +1,13 @@
 // Access & roles and Organizations (ADR-028, item AC6). Members, group mappings and the audit of the
 // active organization, and its settings (self-approval, AC13); organizations for platform administrators. Lists page on the server; every change
 // goes through the API's rules (nobody changes their own roles, every org keeps an admin).
-import { Building2, Loader2, Plus, ShieldCheck, Trash2, UserPlus } from "lucide-react";
+import { Ban, Building2, Loader2, Plus, ShieldCheck, Trash2, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { access, AuditEvent, Mapping, Member, Org, RoleInfo } from "../api";
 import { useAccess } from "./Access";
+import { ConfirmDialog } from "./Confirm";
 import Page, { Card } from "./Page";
-import { Badge, btn, Empty, ErrorNotice, Modal, Pagination, Tabs, usePageState } from "./ui";
+import { Badge, btn, Empty, ErrorNotice, IconButton, Modal, Pagination, Tabs, usePageState } from "./ui";
 
 const th = "text-left font-medium px-3 py-2";
 const td = "px-3 py-2 align-top";
@@ -54,10 +55,7 @@ function Members({ org, roles, manage, me }: { org: Org; roles: RoleInfo[]; mana
     access.members(org.org_id, pager.size, pager.offset).then((r) => { setRows(r.members); setTotal(r.total); }).catch((e) => { setError(e); setRows([]); });
   }, [org.org_id, pager.size, pager.offset]);
   useEffect(load, [load]);
-  const revoke = async (m: Member) => {
-    setError(null);
-    try { await access.revoke(m.binding_id); load(); } catch (e) { setError(e); }
-  };
+  const [revoking, setRevoking] = useState<Member | null>(null);
   return (
     <Card>
       <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-line">
@@ -79,7 +77,7 @@ function Members({ org, roles, manage, me }: { org: Org; roles: RoleInfo[]; mana
                 <td className={td}>{m.principal_status === "active" ? <Badge tone="ok">active</Badge> : <Badge tone="warn">{m.principal_status ?? "unknown"}</Badge>}</td>
                 <td className={`${td} text-right`}>
                   {manage && m.source !== "idp_group" && m.principal_id !== me &&
-                    <button onClick={() => revoke(m)} className={btn.secondary} title="Revoke this role"><Trash2 size={14} /> Revoke</button>}
+                    <IconButton icon={Trash2} danger label={`Revoke the role ${m.role.replace("_", " ")} of ${m.display_name || m.email || m.principal_id}`} tip="Revoke this role" onClick={() => setRevoking(m)} />}
                 </td>
               </tr>
             ))}
@@ -87,6 +85,11 @@ function Members({ org, roles, manage, me }: { org: Org; roles: RoleInfo[]; mana
         </table>
       )}
       <Pagination total={total} page={pager.page} size={pager.size} onPage={pager.setPage} onSize={pager.setSize} />
+      {revoking && (
+        <ConfirmDialog title="Revoke this role?" subtitle={org.name} action="Revoke role" icon={Trash2} check={() => access.bindingImpact(revoking.binding_id)} onClose={() => setRevoking(null)}
+                       onConfirm={() => access.revoke(revoking.binding_id).then(() => { setRevoking(null); load(); })}>
+          <p><b>{revoking.display_name || revoking.email || revoking.principal_id}</b> loses the role <b>{revoking.role.replace("_", " ")}</b> at once. You can give it again with Add member.</p>
+        </ConfirmDialog>)}
       {adding && <AddMember org={org} roles={roles} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
     </Card>
   );
@@ -129,10 +132,7 @@ function Groups({ org, roles, manage }: { org: Org; roles: RoleInfo[]; manage: b
     setError(null);
     try { await access.addMapping(org.org_id, group.trim(), role); setGroup(""); load(); } catch (e) { setError(e); }
   };
-  const remove = async (m: Mapping) => {
-    setError(null);
-    try { await access.removeMapping(org.org_id, m.mapping_id); load(); } catch (e) { setError(e); }
-  };
+  const [removing, setRemoving] = useState<Mapping | null>(null);
   return (
     <Card>
       <div className="px-3 py-2 border-b border-line text-sm text-muted">Members of these identity-provider groups get the role in {org.name} when they sign in, and lose it when they leave the group.</div>
@@ -156,13 +156,20 @@ function Groups({ org, roles, manage }: { org: Org; roles: RoleInfo[]; manage: b
                 <td className={`${td} font-mono text-xs`}>{m.group}</td>
                 <td className={td}><Badge tone="accent">{m.role.replace("_", " ")}</Badge></td>
                 <td className={`${td} text-xs text-muted`}>{m.issuer}</td>
-                <td className={`${td} text-right`}>{manage && <button onClick={() => remove(m)} className={btn.secondary}><Trash2 size={14} /> Remove</button>}</td>
+                <td className={`${td} text-right`}>{manage && <IconButton icon={Trash2} danger label={`Remove the mapping of ${m.group}`} tip="Remove this mapping" onClick={() => setRemoving(m)} />}</td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
       <Pagination total={rows?.length ?? 0} page={pager.page} size={pager.size} onPage={pager.setPage} onSize={pager.setSize} />
+      {removing && (
+        <ConfirmDialog title="Remove this group mapping?" subtitle={org.name} action="Remove mapping" icon={Trash2} onClose={() => setRemoving(null)}
+                       onConfirm={() => access.removeMapping(org.org_id, removing.mapping_id).then(() => { setRemoving(null); load(); })}>
+          <p>Everybody who has the role <b>{removing.role.replace("_", " ")}</b> only through the group <code>{removing.group}</code> loses it at their next sign-in. The group itself stays in the identity provider.</p>
+          {removing.role === "org_admin" && rows?.filter((m) => m.role === "org_admin").length === 1 && (
+            <p><b>This is the only group that makes administrators here.</b> Unless somebody has the role by name, {org.name} is left without one, and only a platform administrator can change that.</p>)}
+        </ConfirmDialog>)}
     </Card>
   );
 }
@@ -318,14 +325,15 @@ export function OrganizationsPage() {
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<unknown>(null);
   const [creating, setCreating] = useState(false);
+  const [suspending, setSuspending] = useState<Org | null>(null);
   const load = useCallback(() => {
     access.orgs(pager.size, pager.offset).then((r) => { setRows(r.orgs); setTotal(r.total); }).catch((e) => { setError(e); setRows([]); });
   }, [pager.size, pager.offset]);
   useEffect(() => { if (me?.signed_in) load(); }, [load, me?.signed_in]);
   if (!me?.signed_in) return <NotSignedIn />;
-  const status = async (o: Org) => {
+  const reactivate = async (o: Org) => {
     setError(null);
-    try { await access.setOrgStatus(o.org_id, o.status === "active" ? "suspended" : "active"); load(); } catch (e) { setError(e); }
+    try { await access.setOrgStatus(o.org_id, "active"); load(); } catch (e) { setError(e); }
   };
   return (
     <Page title="Organizations" subtitle="Each has its own members, prompts, data and costs"
@@ -344,7 +352,7 @@ export function OrganizationsPage() {
                   <td className={`${td} font-mono text-xs`}>{o.org_id}</td>
                   <td className={td}><Badge tone={o.status === "active" ? "ok" : "warn"}>{o.status}</Badge></td>
                   <td className={td}><Badge tone={o.self_approval === "blocked" ? "muted" : "accent"}>{o.self_approval === "blocked" ? "another person approves" : "allowed"}</Badge></td>
-                  <td className={`${td} text-right`}>{can("org.manage") && <button onClick={() => status(o)} className={btn.secondary}>{o.status === "active" ? "Suspend" : "Reactivate"}</button>}</td>
+                  <td className={`${td} text-right`}>{can("org.manage") && <button onClick={() => (o.status === "active" ? setSuspending(o) : reactivate(o))} className={btn.secondary}>{o.status === "active" ? "Suspend" : "Reactivate"}</button>}</td>
                 </tr>
               ))}
             </tbody>
@@ -352,6 +360,11 @@ export function OrganizationsPage() {
         )}
         <Pagination total={total} page={pager.page} size={pager.size} onPage={pager.setPage} onSize={pager.setSize} />
       </Card>
+      {suspending && (
+        <ConfirmDialog title={`Suspend ${suspending.name}?`} subtitle="Organization" action="Suspend organization" icon={Ban} check={() => access.orgImpact(suspending.org_id)} onClose={() => setSuspending(null)}
+                       onConfirm={() => access.setOrgStatus(suspending.org_id, "suspended").then(() => { setSuspending(null); load(); })}>
+          <p>Nobody but a platform administrator can work in <b>{suspending.name}</b> while it is suspended. Nothing is deleted, and you can reactivate it at any time.</p>
+        </ConfirmDialog>)}
       {creating && <CreateOrg onClose={() => setCreating(false)} onDone={() => { setCreating(false); load(); }} />}
     </Page>
   );

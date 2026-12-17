@@ -2,6 +2,7 @@
 import logging
 import threading
 import time
+from types import SimpleNamespace
 from dataclasses import replace
 from datetime import date
 
@@ -212,6 +213,10 @@ def test_the_list_says_why_a_model_stays_and_the_server_checks_again(monkeypatch
     profile.catalog.refresh()
     notes = {m["key"]: m["retire_note"] for m in person.get(path).json()["models"]}
     assert notes["fast"] is None and "used by" in notes["small"] and "default" in notes["judge"]
+    assert "used by" in person.get(f"{path}/small/impact").json()["blockers"][0] and person.get(f"{path}/fast/impact").json()["blockers"] == []
+    services._eval_configs = SimpleNamespace(using_model=lambda key: 2)                                  # X-46: a warning, not a refusal
+    assert person.get(f"{path}/fast/impact").json()["effects"] == ["2 saved configurations use it and can no longer run."]
+    assert Person(application, "ap-developer").get(f"{path}/fast/impact").status_code == 403 and done == []
     for key, status in (("small", 409), ("judge", 409), ("nothing", 404), ("fast", 200)):
         assert person.post(f"{path}/{key}/retire", {}).status_code == status, key
     assert len(done) == 1 and "'retired'" in "".join(done[0]) and "model_price" not in "".join(done[0])

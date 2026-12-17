@@ -28,9 +28,9 @@ class PromptRetireRefused(LighthouseError):
     configuration that pins it, an evaluation queued or running, the app itself; or it is retired already
     (retired is final, ADR-037). ``reasons`` name each of them; the message says what to do first."""
 
-    def __init__(self, message: str, reasons: list[str]):
+    def __init__(self, message: str, reasons: list[str], steps: list[str] | None = None):
         super().__init__(message)
-        self.reasons = reasons
+        self.reasons, self.steps = reasons, steps or []
 
 
 class ModelInvocationError(LighthouseError):

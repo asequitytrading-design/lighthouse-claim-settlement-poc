@@ -73,18 +73,31 @@ class AccessAdmin:
         return binding
 
     def revoke(self, actor: Principal | None, binding_id: str, resource: Resource | None = None) -> None:
-        binding = self.store.get_binding(binding_id)
-        if binding is None or binding.revoked_at is not None:
-            raise BindingChangeRefused("not_found", "this role binding does not exist or is already revoked")
+        binding = self._live_binding(binding_id)
         org_id = self._org_of(binding.scope, resource)
         try:
-            self.rules.check_revoke(actor, self._actor_bindings(actor), binding,
-                                    self.store.bindings_in_scope(binding.scope), self.store.clock(), resource)
+            self._check_revoke(actor, binding, resource)
         except BindingChangeRefused as exc:
             self._audit("revoke", actor, org_id, "role_binding", binding_id, "deny", exc.rule)
             raise
         self.store.revoke_binding(binding_id, actor.principal_id)
         self._audit("revoke", actor, org_id, "role_binding", binding_id, "allow", binding.role)
+
+    def revocable(self, actor: Principal | None, binding_id: str) -> Binding:
+        """The binding when ``actor`` may revoke it; else ``BindingChangeRefused``, as ``revoke`` would. Changes nothing."""
+        binding = self._live_binding(binding_id)
+        self._check_revoke(actor, binding, None)
+        return binding
+
+    def _live_binding(self, binding_id: str) -> Binding:
+        binding = self.store.get_binding(binding_id)
+        if binding is None or binding.revoked_at is not None:
+            raise BindingChangeRefused("not_found", "this role binding does not exist or is already revoked")
+        return binding
+
+    def _check_revoke(self, actor: Principal | None, binding: Binding, resource: Resource | None) -> None:
+        self.rules.check_revoke(actor, self._actor_bindings(actor), binding,
+                                self.store.bindings_in_scope(binding.scope), self.store.clock(), resource)
 
     def create_service_principal(self, actor: Principal | None, org_id: str, name: str,
                                  role: str = "developer") -> tuple[Principal, Binding]:

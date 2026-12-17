@@ -347,7 +347,7 @@ class PromptRegistryService:
     def _refuse(what: str, reasons: list[str], steps: list[str]) -> None:
         if reasons:
             raise PromptRetireRefused(
-                f"{what} not retired because {'; '.join(reasons)}. Nothing was changed. Please {', and '.join(steps)}.", reasons)
+                f"{what} not retired because {'; '.join(reasons)}. Nothing was changed. Please {', and '.join(steps)}.", reasons, steps)
 
     def _mark_retired(self, name: str, versions: list[str], user: str | None) -> None:
         record = json.dumps({"by": (user or "")[:200] or None, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
@@ -357,12 +357,12 @@ class PromptRegistryService:
     def retire_versions(self, name: str, versions: list[str], user: str | None = None,
                         pinned_by: Callable[[str, str], list[str]] = lambda name, version: [],
                         running: Callable[[str, str], bool] = lambda name, version: False,
-                        agents_using: Callable[[str], list[str]] = lambda name: []) -> dict:
+                        agents_using: Callable[[str], list[str]] = lambda name: [], check: bool = False) -> dict:
         """Retire some of a prompt's versions, all or none (ADR-037): they stay in the registry with status retired
         and are never offered again. Refused (``PromptRetireRefused``, nothing changed) for a version already retired,
         one a saved configuration pins, one with an evaluation queued or running, and the published version while an
         agent runs the prompt. Retiring the published version otherwise unpublishes the prompt (its alias goes).
-        Every remaining version at once is ``retire_prompt``."""
+        Every remaining version at once is ``retire_prompt``. ``check``: only whether it would be refused."""
         wanted = list(dict.fromkeys(str(v) for v in versions))
         rows = self._versions(name)                                  # fresh: never decide on a cached list
         by_number = {r["version"]: r for r in rows}
@@ -393,9 +393,11 @@ class PromptRegistryService:
         if busy:
             reasons.append(f"an evaluation of version {', '.join(busy)} is queued or running")
             steps.append("wait for it to finish or cancel it")
-        if reasons:
+        if reasons and not check:
             self.logger.info("prompt_version_retire_refused", extra={"prompt_name": name, "reasons": len(reasons)})
         self._refuse(label, reasons, steps)
+        if check:
+            return {"name": name, "versions": wanted, "unpublished": bool(published)}
         try:
             for version in published:                      # retired is never published
                 for alias in by_number[version]["aliases"]:
@@ -412,11 +414,12 @@ class PromptRegistryService:
     def retire_prompt(self, name: str, user: str | None = None, protected: Callable[[str], str | None] = lambda name: None,
                       agents_using: Callable[[str], list[str]] = lambda name: [],
                       configs_using: Callable[[str], list[str]] = lambda name: [],
-                      running: Callable[[str], bool] = lambda name: False) -> dict:
+                      running: Callable[[str], bool] = lambda name: False, check: bool = False) -> dict:
         """Retire the whole prompt, also its only or published version (ADR-037): every version gets status retired,
         its aliases go (so it is no longer published) and nothing is deleted. Refused (nothing changed) when it is
         retired already, the app itself needs it (``protected`` says why), an agent runs it, a saved configuration uses
-        it or an evaluation of it is queued or running. The caller records the retirement in the prompt's main row."""
+        it or an evaluation of it is queued or running. The caller records the retirement in the prompt's main row.
+        ``check``: only whether it would be refused."""
         rows = self._versions(name)
         if not rows:
             raise PromptVersionNotFound(f"{name} has no versions")
@@ -442,9 +445,12 @@ class PromptRegistryService:
         if running(name):
             reasons.append("an evaluation of it is queued or running")
             steps.append("wait for it to finish or cancel it")
-        if reasons:
+        if reasons and not check:
             self.logger.info("prompt_retire_refused", extra={"prompt_name": name, "reasons": len(reasons)})
         self._refuse(f"The prompt {name.rsplit('.', 1)[-1]} was", reasons, steps)
+        if check:
+            return {"name": name, "versions": [r["version"] for r in rows if r["status"] != RETIRED],
+                    "unpublished": any(r["aliases"] for r in rows)}
         try:
             for alias in sorted({a for r in rows for a in r["aliases"]}):
                 self.registry.delete_alias(name, alias)

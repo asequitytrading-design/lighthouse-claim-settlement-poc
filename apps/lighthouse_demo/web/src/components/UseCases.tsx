@@ -11,11 +11,12 @@ import { api, DatasetInfo, DatasetRecord, DatasetVersion, errorText, Experiment,
 import { useJobs } from "./EvalJobs";
 import { useAccess } from "./Access";
 import { Card } from "./Page";
+import { ConfirmDialog } from "./Confirm";
 import { ConfigurationsPanel } from "./Configurations";
 import { DatasetUpload, RecordEditor } from "./DatasetUpload";
 import { NewPromptDialog } from "./PromptRegistry";
 import { ScorersPanel } from "./Scorers";
-import { ErrorNotice, Badge, btn, Empty, InfoButton, JsonView, Modal, MultiSelect, Pagination, statusTone, Tabs, usePageState, usePagination, Verdict, verdictTone, StatusFilter, LifecycleBadge } from "./ui";
+import { ErrorNotice, Badge, btn, Empty, IconButton, InfoButton, JsonView, Modal, MultiSelect, Pagination, statusTone, Tabs, usePageState, usePagination, Verdict, verdictTone, StatusFilter, LifecycleBadge } from "./ui";
 
 const describe = (c: Record<string, any>) => {
   switch (c.type) {
@@ -103,7 +104,7 @@ function ExperimentsTable({ onChanged }: { onChanged: () => void }) {
                 <td className="px-3 py-2"><Badge tone={e.kind === "spec" || e.managed ? "accent" : "muted"}>{e.managed ? "use case" : KIND[e.kind]}</Badge></td>
                 <td className="px-3 py-2 whitespace-nowrap">{e.managed ? orgName(e.org_id) : <span className="text-xs text-muted">{e.kind === "external" ? "not assigned" : "–"}</span>}</td>
                 <td className="px-3 py-2 whitespace-nowrap text-xs text-muted">{e.updated_ms ? fmt.when(new Date(e.updated_ms).toISOString()) : "–"}</td>
-                <td className="px-3 py-2 text-right">{e.assignable && <button onClick={() => setEditing(e)} className={btn.secondary}><Pencil size={14} /> Label or assign</button>}</td>
+                <td className="px-3 py-2 text-right">{e.assignable && <IconButton icon={Pencil} label={`Edit the label or organization of ${e.label ?? e.name}`} tip="Edit label or organization" onClick={() => setEditing(e)} />}</td>
               </tr>
             ))}
             {data && data.total === 0 && <tr><td colSpan={5}><Empty>No experiments match.</Empty></td></tr>}
@@ -233,40 +234,26 @@ const StatusBadge = ({ life, statuses }: { life?: UseCaseLifecycle; statuses?: R
     ? `Retired ${fmt.when(life.retired_at)}${life.retired_by ? ` by ${life.retired_by}` : ""}` : undefined} />;
 };
 
-/** Edit and Retire of one use case, shown by role (the server decides, ADR-028); a disabled button says why. */
+/** Edit and Retire of one use case, shown by role (the server decides, ADR-028); a blocked button says why. */
 function UseCaseActions({ name, life, onEdit, onRetire }: { name: string; life?: UseCaseLifecycle; onEdit: () => void; onRetire: () => void }) {
   const { canOwn } = useAccess();
   if (!life || life.status === "retired") return null;
   const mayEdit = canOwn("usecase.edit") && (life.can_edit || !!life.edit_note);
   const mayRetire = canOwn("usecase.retire") && (life.can_retire || !!life.retire_note);
   return (<>
-    {mayEdit && <button onClick={onEdit} disabled={!life.can_edit} title={life.edit_note ?? `Change what ${name} takes in and gives back`}
-                        className={btn.secondary}><Pencil size={14} /> Edit</button>}
-    {mayRetire && <button onClick={onRetire} disabled={!life.can_retire} title={life.retire_note ?? "Retire this use case: kept as history, never deleted"}
-                          className={`${btn.secondary} text-bad`}><Archive size={14} /> Retire</button>}
+    {mayEdit && <IconButton icon={Pencil} label={`Edit ${name}`} tip="Edit what it takes in and gives back" onClick={onEdit} blocked={life.can_edit ? null : life.edit_note ?? "It cannot be edited here"} />}
+    {mayRetire && <IconButton icon={Archive} danger label={`Retire ${name}`} tip="Retire" onClick={onRetire} blocked={life.can_retire ? null : life.retire_note ?? "It cannot be retired"} />}
   </>);
 }
 
 // Retire, never delete (ADR-037): the use case stays listed as retired, with its experiment, datasets and runs.
 function RetireUseCase({ name, onClose, onRetired }: { name: string; onClose: () => void; onRetired: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const run = async () => {
-    setBusy(true); setError(null);
-    try { await api.retireUseCase(name); onRetired(); } catch (e) { setError(e); setBusy(false); }
-  };
   return (
-    <Modal title={`Retire ${name}?`} subtitle="Use case" onClose={onClose}
-           footer={<>
-             <button onClick={onClose} className={btn.secondary}>Cancel</button>
-             <button onClick={run} disabled={busy} className={btn.reject}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Archive size={14} />} Retire use case</button>
-           </>}>
-      <div className="text-sm space-y-2">
-        <ErrorNotice error={error} compact />
-        <p>The use case's status becomes <b>retired</b>: its settings, prompt scorers, golden datasets and configurations can no longer change, and it gets no new prompts. Retiring is final.</p>
-        <p className="text-muted">Nothing is deleted: its experiment, evaluation runs and decisions stay as history. Its agents and prompts must be retired first.</p>
-      </div>
-    </Modal>
+    <ConfirmDialog title={`Retire ${name}?`} subtitle="Use case" action="Retire use case" check={() => api.useCaseImpact(name)}
+                   onClose={onClose} onConfirm={() => api.retireUseCase(name).then(onRetired)}>
+      <p>The use case's status becomes <b>retired</b>: its settings, prompt scorers, golden datasets and configurations can no longer change, and it gets no new prompts. Retiring is final.</p>
+      <p className="text-muted">Nothing is deleted: its experiment, evaluation runs and decisions stay as history.</p>
+    </ConfirmDialog>
   );
 }
 
@@ -509,8 +496,8 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
                   : "Created from the app and versioned. Evaluations can run on it, and a configuration can fix one of its versions."}</div>
               </div>
               {needsAdoption && can("usecase.edit") && <button onClick={adopt} disabled={adopting} className={btn.primary}>{adopting ? <Loader2 size={14} className="animate-spin" /> : null} Adopt as owned golden set</button>}
-              {current.source === "golden_set" && can("dataset.create") && <button onClick={copyGolden} disabled={!data} className={btn.secondary}><Copy size={14} /> Copy to a new golden dataset</button>}
-              {editable && !editing && <button onClick={() => { setEditing(true); setTab("records"); }} className={btn.secondary}><Pencil size={14} /> Edit records</button>}
+              {current.source === "golden_set" && can("dataset.create") && <IconButton icon={Copy} label="Copy to a new golden dataset" onClick={copyGolden} disabled={!data} />}
+              {editable && !editing && <IconButton icon={Pencil} label="Edit records" onClick={() => { setEditing(true); setTab("records"); }} />}
               {editable && <button onClick={() => setDialog({ dataset: current })} className={btn.secondary}><Upload size={14} /> Upload more records</button>}
               {editable && canOwn("studio.use") && <button onClick={() => setDialog({ dataset: current, studio: true })} className={btn.secondary}><Sparkles size={14} /> Draft records with the studio</button>}
               {uc?.prompt.registered && uc.can_evaluate !== false && can("eval.run") && <button onClick={() => onRunEval(uc.prompt_name, saved && !current.golden ? current.name : "")} className={btn.secondary}><FlaskConical size={14} /> Evaluate on this golden dataset</button>}
@@ -556,10 +543,10 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
                       <td className="px-3 py-2"><div className="flex flex-wrap gap-1">{Object.keys(r.expectations).map((e) => <Badge key={e}>{e}{Array.isArray(r.expectations[e]) ? ` (${r.expectations[e].length})` : ""}</Badge>)}
                         {staged.update[r.dataset_record_id] && <Badge tone="accent">edited</Badge>}{staged.delete.includes(r.dataset_record_id) && <Badge tone="bad">will be deleted</Badge>}</div></td>
                       {editing && <td className="px-3 py-2 whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
-                        <button title="Edit" aria-label={`Edit ${r.case_id}`} onClick={() => setRecordEditor({ record: staged.update[r.dataset_record_id] ?? r })} className="p-1.5 text-muted hover:text-ink"><Pencil size={14} /></button>
+                        <IconButton icon={Pencil} label={`Edit ${r.case_id}`} tip="Edit" onClick={() => setRecordEditor({ record: staged.update[r.dataset_record_id] ?? r })} />
                         {staged.delete.includes(r.dataset_record_id)
-                          ? <button title="Undo delete" aria-label={`Undo delete of ${r.case_id}`} onClick={() => setStaged({ ...staged, delete: staged.delete.filter((x) => x !== r.dataset_record_id) })} className="p-1.5 text-muted hover:text-ink"><RotateCcw size={14} /></button>
-                          : <button title="Delete" aria-label={`Delete ${r.case_id}`} onClick={() => setStaged({ ...staged, delete: [...staged.delete, r.dataset_record_id] })} className="p-1.5 text-muted hover:text-bad"><Trash2 size={14} /></button>}
+                          ? <IconButton icon={RotateCcw} label={`Undo delete of ${r.case_id}`} tip="Undo delete" onClick={() => setStaged({ ...staged, delete: staged.delete.filter((x) => x !== r.dataset_record_id) })} />
+                          : <IconButton icon={Trash2} danger label={`Delete ${r.case_id}`} tip="Delete: takes effect when you save the new version" onClick={() => setStaged({ ...staged, delete: [...staged.delete, r.dataset_record_id] })} />}
                       </td>}
                     </tr>
                     {open === `${r.case_id}-${i}` && (

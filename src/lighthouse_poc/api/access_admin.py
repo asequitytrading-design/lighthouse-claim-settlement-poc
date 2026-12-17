@@ -3,11 +3,11 @@
     GET    /api/access/roles                                 role catalogue (names, scope, description)
     GET    /api/access/orgs?limit&offset                     organizations the person may see
     POST   /api/access/orgs                                  {org_id, name}: create (superadmin)
-    POST   /api/access/orgs/{org_id}/status                  {status}: suspend or reactivate (superadmin)
+    POST   /api/access/orgs/{org_id}/status                  {status}: suspend or reactivate (superadmin); GET .../impact
     POST   /api/access/orgs/{org_id}/settings                {self_approval}: allowed | blocked (org admin, AC13)
     GET    /api/access/orgs/{org_id}/members?limit&offset    role bindings in the org
     POST   /api/access/orgs/{org_id}/members                 {email, role}: grant (the person signed in once)
-    DELETE /api/access/bindings/{binding_id}                 revoke
+    DELETE /api/access/bindings/{binding_id}                 revoke; GET .../impact: what it changes
     GET    /api/access/orgs/{org_id}/mappings                identity-provider group -> role
     POST   /api/access/orgs/{org_id}/mappings                {group, role, issuer?}
     DELETE /api/access/orgs/{org_id}/mappings/{mapping_id}
@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from ..access.errors import AccessError, BindingChangeRefused, NotSignedIn
 from ..access.model import Resource, Scope
 from ..access.runtime import AccessRuntime
+from ..impact import Impact, count, named
 
 ORG_ID = r"^[a-z0-9][a-z0-9-]{1,62}$"
 ROLE = r"^[a-z_]{2,40}$"
@@ -127,6 +128,40 @@ def install_access_admin(app: FastAPI, runtime: AccessRuntime) -> None:
                                                          "they appear here after their first sign-in")
         binding = runtime.admin.grant(ctx.principal, people[0].principal_id, body.role, Scope.org(org_id))
         return {"binding_id": binding.binding_id, "principal_id": binding.principal_id, "role": binding.role}
+
+    @app.get("/api/access/bindings/{binding_id}/impact")
+    def binding_impact(binding_id: str, request: Request):
+        """What revoking this role changes: whether the person keeps another role here, and the prompts they own."""
+        ctx = ready(request)
+        try:
+            binding = runtime.admin.revocable(ctx.principal, binding_id)
+        except BindingChangeRefused as exc:
+            if exc.rule not in ("last_admin", "self_change"):
+                raise
+            return Impact([exc.reason], ["give another person the administrator role first"] if exc.rule == "last_admin" else []).as_dict()
+        found, store, org_id = Impact(), runtime.store, binding.scope.id
+        now = store.clock()
+        others = [b.role.replace("_", " ") for b in store.bindings_for(binding.principal_id)
+                  if b.binding_id != binding_id and b.scope == binding.scope and b.effective(now)]
+        if others:
+            found.effects.append(f"They keep the role {named(sorted(others))} in this organization.")
+            return found.as_dict()
+        found.effects.append("They can no longer open this organization. Prompts shared with them here are no longer visible to them.")
+        owned = sorted(name.rsplit(".", 1)[-1] for name, (org, owner) in store.resource_map("prompt").items()
+                       if (org, owner) == (org_id, binding.principal_id))
+        if owned:
+            found.effects.append(f"They own {count(len(owned), 'prompt')}: {named(owned)}. Only administrators can manage "
+                                 f"{'it' if len(owned) == 1 else 'them'} until Share gives {'it' if len(owned) == 1 else 'them'} another owner.")
+        return found.as_dict()
+
+    @app.get("/api/access/orgs/{org_id}/impact")
+    def org_impact(org_id: str, request: Request):
+        """What suspending the organization changes."""
+        ctx = ready(request)
+        runtime.authorizer.require(ctx.principal, "org.manage", org_resource(org_id))
+        people = runtime.store.members(org_id, 1, 0)[1]
+        return Impact(effects=[f"{count(people, 'role')} in it stop{'s' if people == 1 else ''} working at once, until you reactivate it."]
+                      if people else []).as_dict()
 
     @app.delete("/api/access/bindings/{binding_id}")
     def revoke(binding_id: str, request: Request):
