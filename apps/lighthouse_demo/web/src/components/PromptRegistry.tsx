@@ -77,7 +77,7 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
                  className="rounded-lg border border-line bg-bg px-3 py-1.5 text-sm outline-none focus:border-accent/60 w-64" />
         </div>
         <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Name", "Latest version", "Published", "Awaiting review", "Created by", "Last updated", ...(showActions ? [""] : [])].map((h) => <th key={h || "actions"} className="text-left font-medium px-4 py-2">{h}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Name", "Latest version", "Published", "Awaiting review", "Created by", "Last updated", ...(showActions ? ["Actions"] : [])].map((h) => <th key={h || "actions"} className="text-left font-medium px-4 py-2">{h}</th>)}</tr></thead>
           <tbody>
             {prompts == null && <tr><td colSpan={7} className="px-4 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading registry…</td></tr>}
             {page.visible.map((p) => (
