@@ -3,12 +3,12 @@
 // last 7 days from the usage summary). Models are added and edited in the Catalog tab (ADR-041); the model behind an
 // alias, agents and their keys are written to the gateway from here (GatewayAccess.tsx, ADR-039).
 import { ReactNode, useEffect, useMemo, useState } from "react";
-import { Check, MessageSquare, Minus, Plus, ShieldCheck } from "lucide-react";
-import { AgentInfo, api, fmt, GatewayAlias, GatewayInfo, GatewayModels, ModelList } from "../api";
+import { Archive, Check, Loader2, MessageSquare, Minus, Pencil, Plus, ShieldCheck } from "lucide-react";
+import { AgentInfo, api, fmt, GatewayAlias, GatewayInfo, GatewayModels, ModelInfo, ModelList } from "../api";
 import { useAccess } from "./Access";
 import { announce } from "./a11y";
 import Page, { Card } from "./Page";
-import { Badge, btn, Empty, ErrorNotice, Tabs, usePagination } from "./ui";
+import { Badge, btn, Empty, ErrorNotice, Modal, Tabs, usePagination } from "./ui";
 import { GatewayAgentsCard } from "./GatewayAccess";
 import GatewayConnectionPage from "./GatewayConnection";
 import ModelForm from "./ModelForm";
@@ -152,6 +152,30 @@ export function ModelsPage({ route = [], onRoute, go }: { route?: string[]; onRo
   );
 }
 
+function RetireModel({ model, onClose, onRetired }: { model: ModelInfo; onClose: () => void; onRetired: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const run = async () => {
+    setBusy(true); setError(null);
+    try { await api.retireModel(model.key); onRetired(); } catch (e) { setError(e); setBusy(false); }
+  };
+  return (
+    <Modal title={model.retire_note ? `${model.key} cannot be retired yet` : `Retire ${model.key}?`} subtitle="Model" onClose={onClose}
+           footer={<>
+             <button onClick={onClose} className={btn.secondary}>{model.retire_note ? "Close" : "Cancel"}</button>
+             {!model.retire_note && <button onClick={run} disabled={busy} className={btn.reject}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Archive size={14} />} Retire model</button>}
+           </>}>
+      <div className="text-sm space-y-2">
+        <ErrorNotice error={error} compact />
+        {model.retire_note ? <p>{model.retire_note}</p> : <>
+          <p>The model's status becomes <b>retired</b>. It can no longer be chosen for agents, evaluations or the Playground, in any organization.</p>
+          <p className="text-muted">Nothing is deleted: its calls, prices and evaluation runs stay. To use it again, edit it and change the status.</p>
+          <p className="text-muted">Its route in the gateway stays open. Ask the gateway's team to remove it if nobody may call it any more.</p></>}
+      </div>
+    </Modal>
+  );
+}
+
 function ModelCatalog({ route, onRoute }: { route: string[]; onRoute: (parts: string[]) => void }) {
   const [list, setList] = useState<ModelList | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -160,6 +184,7 @@ function ModelCatalog({ route, onRoute }: { route: string[]; onRoute: (parts: st
   const data = list?.models;
   const usage = useUsage();
   const [show, setShow] = useState<"routed" | "all">("routed");
+  const [retiring, setRetiring] = useState<ModelInfo | null>(null);
   const [saved, setSaved] = useState<string | null>(null);        // shown first, so a new model is seen at once
   const rows = (data ?? []).filter((m) => show === "all" || m.routed).sort((a, b) => Number(b.key === saved) - Number(a.key === saved));
   const { visible, control } = usePagination(rows, [show]);
@@ -173,6 +198,8 @@ function ModelCatalog({ route, onRoute }: { route: string[]; onRoute: (parts: st
       <ErrorNotice error={error} />
       <ErrorNotice error={usage.error} compact className="mb-3" />
       {data == null && error == null && <Loading what="models" />}
+      {retiring && <RetireModel model={retiring} onClose={() => setRetiring(null)}
+                                onRetired={() => { const key = retiring.key; setRetiring(null); load().then(() => announce(`${key} is retired`)); }} />}
       {data && (
         <Card className="overflow-hidden">
           <div className="px-4 pt-3 pb-2 flex items-center gap-3 text-sm">
@@ -190,7 +217,7 @@ function ModelCatalog({ route, onRoute }: { route: string[]; onRoute: (parts: st
               <thead className="text-xs text-muted"><tr>
                 <th className={th}>Model</th><th className={th}>Role</th><th className={th}>Status</th><th className={th}>Gateway route</th>
                 <th className={th}>Price per 1M tokens (in · out)</th><th className={th}>Calls, 7 d</th>
-                {list?.can_edit && <th className={th}><span className="sr-only">Edit</span></th>}</tr></thead>
+                {list?.can_edit && <th className={th}><span className="sr-only">Actions</span></th>}</tr></thead>
               <tbody>{visible.map((m) => {
                 const u = usage.byModel[m.key];
                 return (
@@ -207,7 +234,9 @@ function ModelCatalog({ route, onRoute }: { route: string[]; onRoute: (parts: st
                     <td className={`${td} whitespace-nowrap`}>{m.input_usd_per_1m == null ? <span className="text-muted">no rate</span>
                       : <span title={`${m.price_source ?? ""} from ${m.price_from ?? "–"}`}>${m.input_usd_per_1m} · ${m.output_usd_per_1m}</span>}</td>
                     <td className={`${td} whitespace-nowrap`}>{u ? <>{fmt.int(u.calls)}{u.errors > 0 && <span className="text-bad"> · {u.errors} err</span>}</> : <span className="text-muted">{usage.loaded ? "0" : "–"}</span>}</td>
-                    {list?.can_edit && <td className={td}>{m.in_catalog && <button onClick={() => onRoute(["edit", m.key])} className={btn.link} aria-label={`Edit ${m.key}`}>Edit</button>}</td>}
+                    {list?.can_edit && <td className={`${td} whitespace-nowrap text-right`}>{m.in_catalog && <>
+                      <button onClick={() => onRoute(["edit", m.key])} title="Edit" aria-label={`Edit ${m.key}`} className="p-1.5 text-muted hover:text-ink"><Pencil size={16} /></button>
+                      {m.status !== "retired" && <button onClick={() => setRetiring(m)} title="Retire" aria-label={`Retire ${m.key}`} className="p-1.5 text-muted hover:text-bad"><Archive size={16} /></button>}</>}</td>}
                   </tr>
                 );
               })}</tbody>

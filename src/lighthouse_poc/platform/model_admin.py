@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Any, Callable
@@ -26,6 +26,7 @@ KEY = re.compile(r"[a-z][a-z0-9._-]{1,59}")
 ROUTE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 LIMITS = {"model_service": 200, "family": 60, "provider": 60, "notes": 1000, "gateway_model": 200}
 IN_USE = {"approved", "candidate"}
+RETIRED = "retired"
 COLUMNS = ["model_key", "model_service", "task", "family", "provider", "roles", "status", "embedding_dimensions",
            "verified_on", "notes", "record_hash", "valid_from", "valid_to", "is_current", "synced_by", "gateway_route",
            "gateway_model", "edited_by"]
@@ -156,6 +157,39 @@ def catalog_entries(profile: Any) -> list[ModelEntry]:
     edited = live.get().models if live is not None else {}
     known = {e.key for e in entries}
     return [edited.get(e.key, e) for e in entries] + [edited[k] for k in sorted(set(edited) - known)]
+
+
+class OfferedModels(Mapping):
+    """The routes of models that are not retired: what people may choose and start. ``profile.models`` keeps retired
+    ones, because the gateway still has their routes and the rules about who may call them."""
+
+    def __init__(self, profile: Any):
+        self._profile = profile
+
+    def _now(self) -> dict[str, ModelRoute]:
+        retired = {e.key for e in catalog_entries(self._profile) if e.status == RETIRED}
+        return {k: m for k, m in self._profile.models.items() if k not in retired}
+
+    def __getitem__(self, key: str) -> ModelRoute:
+        return self._now()[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._now())
+
+    def __len__(self) -> int:
+        return len(self._now())
+
+
+def why_not_retire(key: str, defaults: Iterable[str], agents: Iterable[Any]) -> str | None:
+    """Why the model has to stay, or None. ``agents``: registry entries; a retired agent uses nothing."""
+    if key in defaults:
+        return f"{key} is a default model. Choose another default first."
+    users = sorted({a.display_name for a in agents if not a.retired and a.version is not None
+                    and key in (a.version.model_key, a.version.judge_model_key)})
+    if users:
+        more = f" and {len(users) - 3} more" if len(users) > 3 else ""
+        return f"{key} is used by {', '.join(users[:3])}{more}. Give these agents another model first."
+    return None
 
 
 def prices_in_force(profile: Any, today: date | None = None) -> dict[str, ModelPrice]:
