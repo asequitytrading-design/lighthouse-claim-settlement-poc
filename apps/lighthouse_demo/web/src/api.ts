@@ -159,6 +159,11 @@ export const api = {
     `/api/agents/marketplace/${enc(agentId)}/retire`, { method: "POST" }),
   platformModels: () => json<{ models: ModelInfo[] }>("/api/platform/models").then((r) => r.models),
   gateway: () => json<GatewayInfo>("/api/platform/gateway"),
+  gatewayModels: () => json<GatewayModels>("/api/platform/gateway/models"),
+  changeGatewayModel: (route: string, model: string) => json<{ status: string }>(`/api/platform/gateway/models/${enc(route)}`,
+    { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model }) }),
+  allowGatewayModels: (agentId: string, models: string[] | null) => json<{ status: string }>(`/api/agents/marketplace/${enc(agentId)}/gateway-models`,
+    { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ models }) }),
   gatewayAgents: () => json<GatewayAgents>("/api/platform/gateway/agents"),
   checkGateway: () => json<GatewayAgents["last_check"]>("/api/platform/gateway/check", { method: "POST" }),
   createGatewayKey: (agentId: string) => json<NewGatewayKey>(`/api/agents/marketplace/${enc(agentId)}/gateway-key`, { method: "POST" }),
@@ -314,8 +319,13 @@ export type GatewayInfo = { kind: string; base_url: string | null; auth_type: st
 export type GatewayAgent = { agent_id: string; name: string; status: "in_sync" | "failed" | "waiting"; reason: string | null;
   key: "active" | "lost" | "none"; key_created_at: string | null;
   calls: number | null; errors: number | null; prompt_seen: string | null;   // last 7 days, from the gateway's log
-  prompt_behind: string | null };   // the published prompt, when the agent reports another one
-export type GatewayAgents = { enabled: boolean; gateway: string; base_url: string | null; key_header: string | null; prompt_header: string | null; agents: GatewayAgent[];
+  prompt_behind: string | null;
+  models: string[] | null };   // the aliases it may call; null: every one
+/** The model behind each gateway alias (AG4). `wanted` differs from `model` until the gateway has taken the change. */
+export type GatewayAlias = { route: string; names: string[]; model: string | null; wanted: string | null; status: "in_sync" | "waiting" | "failed";
+  reason: string | null; changeable: boolean; fixed: boolean; changed_at: string | null };
+export type GatewayModels = { enabled: boolean; aliases: GatewayAlias[]; choices: string[]; judges: string[] };   // the published prompt, when the agent reports another one
+export type GatewayAgents = { enabled: boolean; gateway: string; base_url: string | null; key_header: string | null; prompt_header: string | null; aliases: string[]; agents: GatewayAgent[];
   last_check: { at: string | null; error: string | null; changes: number; failed: number } | null };
 export type NewGatewayKey = { agent_id: string; key: string; created_at: string; replaced: boolean; old_key_removed: boolean };
 export type DoctorStatus = "MISSING" | "UNKNOWN" | "OK";

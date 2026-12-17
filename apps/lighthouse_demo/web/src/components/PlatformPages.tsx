@@ -1,10 +1,12 @@
 // Agents, Models and AI Gateway (docs/spec-workspace-v2.md, A5): read-only views of what is
 // configured (profile, model catalog, rate card, live settings) next to what happened (calls in the
-// last 7 days from the usage summary). Models and routes change through a reviewed pull request; agents and
-// their keys are written to the gateway from the Agent Registry (GatewayAccess.tsx, ADR-039).
+// last 7 days from the usage summary). Models change through a reviewed pull request; the model behind an
+// alias, agents and their keys are written to the gateway from here (GatewayAccess.tsx, ADR-039).
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { Check, MessageSquare, Minus, ShieldCheck } from "lucide-react";
-import { AgentInfo, api, fmt, GatewayInfo, ModelInfo } from "../api";
+import { AgentInfo, api, fmt, GatewayAlias, GatewayInfo, GatewayModels, ModelInfo } from "../api";
+import { useAccess } from "./Access";
+import { announce } from "./a11y";
 import Page, { Card } from "./Page";
 import { Badge, btn, Empty, ErrorNotice, Tabs, usePagination } from "./ui";
 import { GatewayAgentsCard } from "./GatewayAccess";
@@ -204,17 +206,64 @@ function ModelCatalog() {
 }
 
 // ------------------------------------------------------------------------------------- AI Gateway
+/** The model the gateway has behind an alias; a change on its way shows both. */
+function AliasModel({ alias: a, pinned, onChange, name }: { alias?: GatewayAlias; pinned: string | null; onChange?: () => void; name: string }) {
+  const model = a?.model ?? a?.wanted ?? pinned;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span>{model ?? <span className="text-muted" title="The gateway decides the model"><Minus size={14} /></span>}</span>
+      {a?.status === "waiting" && <Badge tone="warn" title="Written at the next check">changing to {a.wanted}</Badge>}
+      {a?.status === "failed" && <Badge tone="bad" title={a.reason ?? undefined}>not confirmed</Badge>}
+      {a?.fixed && <Badge tone="muted" title="Evaluations depend on this model, so it changes through a reviewed pull request">fixed</Badge>}
+      {onChange && <button onClick={onChange} className={btn.link} aria-label={`Change the model of ${name}`}>Change</button>}
+      {a?.changed_at && <span className="text-xs text-muted w-full">changed {fmt.when(a.changed_at)}</span>}
+    </div>
+  );
+}
+
+function AliasEditor({ alias: a, data, onClose, onSaved }: { alias: GatewayAlias; data: GatewayModels; onClose: () => void; onSaved: () => void }) {
+  const now = a.wanted ?? a.model ?? "";
+  const [model, setModel] = useState(now);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<unknown>(null);
+  const options = data.choices.includes(now) || !now ? data.choices : [now, ...data.choices];
+  const save = async () => {
+    setBusy(true); setFailed(null);
+    try { await api.changeGatewayModel(a.route, model); announce("The model was changed"); onSaved(); }
+    catch (e) { setFailed(e); setBusy(false); }
+  };
+  return (
+    <div className="space-y-2 min-w-64 max-w-md">
+      <select value={model} onChange={(e) => setModel(e.target.value)} aria-label={`Model behind ${a.route}`} className="w-full rounded-lg border border-line bg-panel px-2 py-1.5 text-sm">
+        {options.map((m) => <option key={m} value={m}>{m}</option>)}
+      </select>
+      {model !== now && <p className="text-sm">Every agent that calls {a.route} gets this model within seconds. Please evaluate the published prompts again with it.</p>}
+      {model !== now && data.judges.includes(model) && <p className="text-sm text-warn">This is also a judge's model, so it would score its own answers.</p>}
+      <ErrorNotice error={failed} compact />
+      <div className="flex gap-2">
+        <button onClick={save} disabled={busy || model === now} className={btn.primary}>Change model</button>
+        <button onClick={onClose} className={btn.secondary}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
 export function GatewayPage({ health, go }: { health: Record<string, string> | null; go?: Go }) {
   const gw = useData<GatewayInfo>(() => api.gateway());
   const models = useData<ModelInfo[]>(() => api.platformModels());
   const usage = useUsage();
   const routed = (models.data ?? []).filter((m) => m.via_gateway);   // mock makes no gateway call
   const { visible, control } = usePagination(routed);
+  const { can } = useAccess();
+  const aliases = useData<GatewayModels>(() => api.gatewayModels());
+  const [changed, setChanged] = useState<GatewayModels | null>(null);
+  const live = changed ?? aliases.data;
+  const [editing, setEditing] = useState<string | null>(null);
   const connected = health?.workspace_auth === "ok";
   const label = gw.data?.kind === "kong" ? "Kong" : gw.data?.kind === "unity_gateway" ? "Unity Gateway" : gw.data?.kind;
   return (
     <Page title="AI Gateway" subtitle="Every model call goes through here"
-          info="Agents and their keys follow the Agent Registry. The gateway's owners change its routes.">
+          info="Agents and their keys follow the Agent Registry. Agents call an alias, so the platform team can put another model behind it.">
       <ErrorNotice error={gw.error} />
       {gw.data && (
         <div className="grid md:grid-cols-4 gap-3 mb-4">
@@ -228,19 +277,21 @@ export function GatewayPage({ health, go }: { health: Record<string, string> | n
       <ErrorNotice error={models.error} compact className="mb-3" />
       <ErrorNotice error={usage.error} compact className="mb-3" />
       <Card className="overflow-hidden">
-        <div className="px-4 pt-3 pb-2 font-medium">Routes</div>
+        <h2 className="px-4 pt-3 pb-2 font-medium">Model aliases</h2>
         {models.data == null && models.error == null ? <div className="px-4 pb-3 text-sm text-muted">Loading routes…</div>
           : routed.length === 0 ? <Empty>No routes configured.</Empty> : (
           <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
-            <thead className="text-xs text-muted"><tr><th className={th}>Model</th><th className={th}>Route</th><th className={th}>Pinned upstream model</th>
+            <thead className="text-xs text-muted"><tr><th className={th}>Alias</th><th className={th}>Route</th><th className={th}>Model behind it</th>
               <th className={th}>Calls, 7 d</th><th className={th}>Errors</th><th className={th}>p95 latency</th></tr></thead>
             <tbody>{visible.map((m) => {
-              const u = usage.byModel[m.key];
+              const u = usage.byModel[m.key], alias = live?.aliases.find((a) => a.route === m.route);
               return (
                 <tr key={m.key} className="border-t border-line">
                   <td className={`${td} font-medium whitespace-nowrap`}>{m.key}</td>
                   <td className={`${td} whitespace-nowrap`}><code className="text-xs">{m.route}</code></td>
-                  <td className={`${td} text-muted`}>{m.upstream_model ?? <span title="The gateway route decides the model"><Minus size={14} /></span>}</td>
+                  <td className={td}>{alias && live && editing === m.key
+                    ? <AliasEditor alias={alias} data={live} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); api.gatewayModels().then(setChanged).catch(() => {}); }} />
+                    : <AliasModel alias={alias} pinned={m.upstream_model} onChange={alias?.changeable && can("gateway.model.manage") ? () => setEditing(m.key) : undefined} name={m.key} />}</td>
                   <td className={td}>{u ? fmt.int(u.calls) : usage.loaded ? "0" : "–"}</td>
                   <td className={td}>{u && u.errors > 0 ? <span className="text-bad">{u.errors}</span> : u ? "0" : "–"}</td>
                   <td className={td}>{u ? fmt.ms(u.p95_ms) : "–"}</td>

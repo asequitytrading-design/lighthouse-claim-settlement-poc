@@ -26,10 +26,51 @@ class FakeKong:
 
     def __init__(self):
         self.consumers, self.keys, self.calls, self.fail, self.ids = {}, {}, [], None, 0
+        self.acls = {}                                            # id -> {group, consumer, tags}
+        self.routes = {r: [{"id": f"ai-{r}", "name": "ai-proxy", "tags": None, "config": {"model": {
+            "name": m, "options": {"upstream_url": "http://up"}}}}] for r, m in (("small", "m4"), ("medium", "m9"), ("judge", "g4"))}
 
     def _id(self):
         self.ids += 1
         return f"id-{self.ids}"
+
+    def route(self, method, route, plugin, body):
+        """GET / POST / PATCH of a route's plugins; Kong merges a PATCH and allows one plugin of a kind."""
+        if route not in self.routes:
+            return httpx.Response(404, json={"message": "Not found"})
+        if method == "GET":
+            return httpx.Response(200, json={"data": self.routes[route]})
+        if method == "POST":
+            if any(p["name"] == body["name"] for p in self.routes[route]):
+                return httpx.Response(409, json={"message": "unique"})
+            self.routes[route].append({"id": self._id(), "enabled": True, **body})
+            return httpx.Response(201, json=self.routes[route][-1])
+        row = next(p for p in self.routes[route] if p["id"] == plugin[0])
+
+        def merge(old, new):
+            for k, v in new.items():
+                old[k] = merge(old[k], v) if isinstance(v, dict) and isinstance(old.get(k), dict) else v
+            return old
+        return httpx.Response(200, json=merge(row, body))
+
+    def group(self, method, consumer, ref, body):
+        if method == "GET":
+            return httpx.Response(200, json={"data": [g for g in self.acls.values() if g["consumer"]["id"] == consumer]})
+        if method == "POST":
+            row = {"id": self._id(), "consumer": {"id": consumer}, **body}
+            self.acls[row["id"]] = row
+            return httpx.Response(201, json=row)
+        return httpx.Response(204 if self.acls.pop(ref[0], None) else 404)
+
+    def may_call(self, agent_id, route):
+        """What Kong decides: the route's deny list against the consumer's groups."""
+        consumer = self.consumers[f"nebula:local:{agent_id}"]["id"]
+        groups = {g["group"] for g in self.acls.values() if g["consumer"]["id"] == consumer}
+        acl = next((p for p in self.routes[route] if p["name"] == "acl"), None)
+        return not (acl and acl["enabled"] and groups & set(acl["config"]["deny"]))
+
+    def model(self, route):
+        return self.routes[route][0]["config"]["model"]["name"]
 
     def client(self, **kw):
         return httpx.Client(base_url="http://kong.test", transport=httpx.MockTransport(self.handle), **kw)
@@ -43,8 +84,10 @@ class FakeKong:
                 raise self.fail
             return httpx.Response(self.fail, json={"message": "no"})
         body = json.loads(request.content) if request.content else {}
+        if parts[0] == "routes":
+            return self.route(request.method, parts[1], parts[3:], body)
         if len(parts) == 1:
-            store = self.consumers if parts[0] == "consumers" else self.keys
+            store = {"consumers": self.consumers, "key-auths": self.keys, "acls": self.acls}[parts[0]]
             wanted = set(request.url.params["tags"].split(","))
             rows = [r for r in store.values() if wanted <= set(r["tags"] or [])]
             at = int(request.url.params.get("offset", 0))
@@ -59,7 +102,10 @@ class FakeKong:
         if len(parts) == 2 and request.method == "DELETE":
             del self.consumers[name]
             self.keys = {k: v for k, v in self.keys.items() if v["consumer"]["id"] != found["id"]}
+            self.acls = {k: v for k, v in self.acls.items() if v["consumer"]["id"] != found["id"]}
             return httpx.Response(204)
+        if parts[2] == "acls":
+            return self.group(request.method, found["id"], parts[3:], body)
         if request.method == "POST":
             row = {"id": self._id(), "created_at": 1797500000 + self.ids, "consumer": {"id": found["id"]}, **body}
             self.keys[row["id"]] = row
@@ -97,7 +143,7 @@ class Table:
             real(agent_id, known, **changes)
             if not (known is not None and all(known.get(c) == v for c, v in changes.items())):
                 self.writes += 1
-                empty = dict.fromkeys(("sync_status", "sync_detail", "key_ref", "key_created_at", "key_created_by"))
+                empty = dict.fromkeys(("sync_status", "sync_detail", "key_ref", "key_created_at", "key_created_by", "allowed_models"))
                 self.rows[agent_id] = {"agent_id": agent_id, **empty, **(before or {}), **changes}
         service._write = write
         service._forget = lambda agent_id: self.rows.pop(agent_id, None)
@@ -107,10 +153,10 @@ def _agent(agent_id, **kw):
     return replace(DEFAULT_AGENT, agent_id=agent_id, display_name=agent_id.title(), is_default=False, **kw)
 
 
-def _service(kong, agents, admin=None, source="registry"):
+def _service(kong, agents, admin=None, source="registry", models=None):
     table, sql = Table(), []
     service = GatewayAgents(admin or _admin(kong), lambda: (list(agents), {"source": source}), table.query, sql.extend,
-                            lambda: "c.mkt.gateway_agent", PostgresDialect, LOG, clock=lambda: NOW)
+                            lambda: "c.mkt.gateway_agent", PostgresDialect, LOG, clock=lambda: NOW, models=models)
     table.record(service)
     return service, table, sql
 
@@ -280,7 +326,7 @@ def test_writes_are_two_plain_statements_every_dialect_runs():
 
 
 # ------------------------------------------------------------------ API
-def _app(kong, agents, people=None, usage_source="none", **more):
+def _app(kong, agents, people=None, usage_source="none", models=None, **more):
     """The routes alone, with the registry's own find / authorize / actor replaced by simple ones."""
     from fastapi import FastAPI, HTTPException, Request
     from fastapi import Path as PathParam
@@ -288,7 +334,7 @@ def _app(kong, agents, people=None, usage_source="none", **more):
 
     from lighthouse_poc.api.errors import install_error_handlers
     from lighthouse_poc.api.gateway_agents import install_gateway_agents
-    service, _, _ = _service(kong, agents, admin=None if kong else NoGatewayAdmin())
+    service, _, _ = _service(kong, agents, admin=None if kong else NoGatewayAdmin(), models=models)
     services = SimpleNamespace(
         gateway_agents=service, agent_registry=SimpleNamespace(entries=lambda: (agents, {"source": "registry"})),
         logger=LOG, profile=SimpleNamespace(platform=SimpleNamespace(usage_source=usage_source), gateway=SimpleNamespace(base_url="http://user:pw@localhost:8100/ai?x=1",
@@ -315,7 +361,7 @@ def test_api_lists_states_and_shows_a_key_once():
     client = _app(kong, [_agent("a"), _agent("gone", status="retired")])
     body = client.get("/api/platform/gateway/agents").json()
     assert body["agents"] == [{"agent_id": "a", "name": "A", "status": "waiting", "reason": None, "key": "none",
-                               "key_created_at": None, "calls": None, "errors": None, "prompt_seen": None, "prompt_behind": None}]
+                               "key_created_at": None, "calls": None, "errors": None, "prompt_seen": None, "prompt_behind": None, "models": None}]
     assert body["base_url"] == "http://localhost:8100/ai" and body["key_header"] == "apikey"
     made = client.post("/api/agents/marketplace/a/gateway-key")
     assert made.status_code == 201 and made.headers["cache-control"] == "no-store" and kong.works(made.json()["key"])

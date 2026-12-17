@@ -14,6 +14,7 @@ gateway:
     url: ${KONG_ADMIN_URL:-http://localhost:8101}
     environment: ${LIGHTHOUSE_GATEWAY_ENVIRONMENT:-local}   # unique per deployment when several share one gateway
     check_seconds: ${LIGHTHOUSE_GATEWAY_CHECK_SECONDS:-60}
+    models: ["qwen3.5-4b-32k:latest", "qwen3.5-9b-32k:latest", "gemma4-e4b-32k:latest"]   # what an alias may use (AG4)
 
 platform:
   catalog: lighthouse                    # = the Postgres database (catalog.schema.table resolves there)

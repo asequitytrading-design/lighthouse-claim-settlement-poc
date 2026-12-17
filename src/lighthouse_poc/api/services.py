@@ -1052,16 +1052,14 @@ class AppServices:
         """Agents and their keys in the AI gateway (revision 0022, ADR-039); switched off without gateway.admin."""
         if getattr(self, "_gateway_agents", None) is None:
             from ..platform.agent_registry import AgentRegistry
-            from ..platform.gateway_admin import gateway_admin_for
-            from ..platform.gateway_agents import TABLE, GatewayAgents
+            from ..platform.gateway_agents import gateway_agents_for
 
             def query(sql: str) -> list[dict]:           # uncached: a save a moment ago is included
                 return (self._query_fn or self._warehouse)(sql)
 
-            self._gateway_agents = GatewayAgents(
-                gateway_admin_for(self.profile, self.logger),
-                lambda: AgentRegistry(query, self.queries, self.logger).entries(), query, self.execute_all,
-                lambda: f"{self._mkt()}.{TABLE}", lambda: self.queries.dialect, self.logger)
+            self._gateway_agents = gateway_agents_for(
+                self.profile, lambda: AgentRegistry(query, self.queries, self.logger).entries(), query, self.execute_all,
+                lambda name: f"{self._mkt()}.{name}", lambda: self.queries.dialect, self.logger)
         return self._gateway_agents
 
     def execute_all(self, statements: list[str]) -> None:
