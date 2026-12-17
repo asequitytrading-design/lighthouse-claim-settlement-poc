@@ -293,7 +293,7 @@ def test_retire_keeps_the_agent_as_history_but_never_the_default():
     assert client.post("/api/agents/marketplace/claims_copilot/retire").status_code == 409
     r = client.post("/api/agents/marketplace/agt_abcdefghij/retire")
     assert r.status_code == 200 and r.json() == {"agent_id": "agt_abcdefghij", "retired": True, "from_config": False,
-                                                 "release": "written"}
+                                                 "release": "written", "gateway": "off"}
     agent_change, releases = agents.written[-2], agents.written[-1]
     assert agent_change[0].startswith("INSERT INTO") and "'retired'" in agent_change[0]
     assert "prompt_release" in releases[0] and "agent_id = 'agt_abcdefghij'" in releases[0]     # its releases end too
@@ -316,7 +316,7 @@ def _enforced():
     from tests.test_access_agents import GB_AGENT, _agents_app
     from lighthouse_poc.config import load_profile
     app, runtime, services = _agents_app()
-    services.profile = load_profile("local-postgres", env={})          # a profile with platform tables
+    services.profile = load_profile("local-postgres", env={"LIGHTHOUSE_GATEWAY_ADMIN": "none"})   # with platform tables
     agents = Agents([DEFAULT_AGENT, GB_AGENT])
     services._agent_registry = agents
     services.execute_all = agents.written.append

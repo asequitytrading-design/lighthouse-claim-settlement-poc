@@ -119,6 +119,7 @@ TABLE_SCHEMAS = {
     "scorer_version": lambda n: n.marketplace,
     "eval_config": lambda n: n.marketplace,                  # evaluation configurations (0015, ADR-030)
     "prompt_release": lambda n: n.marketplace,               # prompts released to agents (0020, ADR-038)
+    "gateway_agent": lambda n: n.marketplace,                # agents in the AI gateway (0022, ADR-039)
     "claim_case": lambda n: n.claims,
     "claim_document": lambda n: n.claims,
 }

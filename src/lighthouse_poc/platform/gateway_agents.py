@@ -1,0 +1,268 @@
+"""Agents in the AI gateway (revision 0022, ADR-039): the Agent Registry is the source of truth, the gateway follows.
+
+Every agent that is not retired exists in the gateway with its organization; a person creates its key. A save writes
+the gateway at once and never fails because of it: the row says *failed* and the regular check tries again.
+
+``check`` compares both sides and repairs the gateway. It lists the gateway **before** it reads the registry: an agent
+is always saved in the registry first, so whatever the gateway already has must be in a registry read afterwards, and
+an agent created during the check is never taken for a leftover. It changes nothing when the registry cannot be read.
+"""
+from __future__ import annotations
+
+import logging
+import secrets
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Callable, Iterable
+
+from ..exceptions import GatewayAdminError, GatewayAdminOff, GatewayRegistryUnavailable
+from .gateway_admin import GatewayAdmin, GatewayIdentity, GatewayKey
+
+TABLE = "gateway_agent"
+KEY_PREFIX = "neb_"
+IN_SYNC, FAILED, WAITING = "in_sync", "failed", "waiting"
+_VALUES = ("sync_status", "sync_detail", "key_ref", "key_created_at", "key_created_by")
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    agents: int
+    added: int = 0
+    corrected: int = 0
+    removed: int = 0
+    failed: int = 0
+
+    @property
+    def changes(self) -> int:
+        return self.added + self.corrected + self.removed
+
+
+@dataclass
+class LastCheck:
+    """The last check of this app process; the pages show it."""
+    at: datetime | None = None
+    result: CheckResult | None = None
+    error: str | None = None                     # GatewayAdminError.code
+
+
+@dataclass(frozen=True)
+class IssuedKey:
+    key: str = field(repr=False)                 # shown once, never stored or logged
+    created_at: datetime = None
+    replaced: bool = False
+    old_key_removed: bool = True
+
+
+class GatewayAgents:
+    def __init__(self, admin: GatewayAdmin, entries: Callable[[], tuple[list[Any], dict]],
+                 query: Callable[[str], list[dict]], execute: Callable[[list[str]], Any], table: Callable[[], str],
+                 dialect: Callable[[], Any], logger: logging.Logger,
+                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+        self.admin, self._entries, self._query, self._execute = admin, entries, query, execute
+        self._table, self._dialect, self._logger, self._clock = table, dialect, logger, clock
+        self._checking = threading.Lock()
+        self.last = LastCheck()
+
+    @property
+    def enabled(self) -> bool:
+        return self.admin.enabled
+
+    # -------------------------------------------------------------- rows
+    def rows(self) -> dict[str, dict]:
+        return {r["agent_id"]: r for r in self._query(
+            f"SELECT agent_id, {', '.join(_VALUES)} FROM {self._table()}")}
+
+    def _write(self, agent_id: str, known: dict | None, **changes: Any) -> None:
+        """Update in place, or insert; nothing is written when nothing changed."""
+        if known is not None and all(known.get(c) == v for c, v in changes.items()):
+            return
+        table, q, now = self._table(), self._dialect().literal, self._clock()
+        values = {c: (known or {}).get(c) for c in _VALUES} | changes
+        sets = ", ".join(f"{c} = {q(v)}" for c, v in changes.items())
+        columns = ["agent_id", *_VALUES, "created_at", "updated_at"]
+        row = [agent_id, *(values[c] for c in _VALUES), now, now]
+        self._execute([
+            f"UPDATE {table} SET {sets}, updated_at = {q(now)} WHERE agent_id = {q(agent_id)}",
+            f"INSERT INTO {table} ({', '.join(columns)})\nSELECT {', '.join(q(v) for v in row)}\n"
+            f"WHERE NOT EXISTS (SELECT 1 FROM {table} WHERE agent_id = {q(agent_id)})"])
+
+    def _forget(self, agent_id: str) -> None:
+        self._execute([f"DELETE FROM {self._table()} WHERE agent_id = {self._dialect().literal(agent_id)}"])
+
+    # -------------------------------------------------------------- changes in the registry
+    def agent_saved(self, entry: Any) -> str:
+        """The agent was created or edited. "in_sync", "failed" (tried again by the check) or "off"."""
+        return self._follow(entry.agent_id, "saved", lambda: self.admin.put_agent(identity(entry)),
+                            lambda: self._write(entry.agent_id, None, sync_status=IN_SYNC, sync_detail=None))
+
+    def agent_retired(self, agent_id: str) -> str:
+        """The agent was retired: its access and its keys go."""
+        return self._follow(agent_id, "retired", lambda: self.admin.remove_agent(agent_id), lambda: self._forget(agent_id))
+
+    def _follow(self, agent_id: str, event: str, change: Callable[[], None], record: Callable[[], None]) -> str:
+        if not self.enabled:
+            return "off"
+        started = time.monotonic()
+        try:
+            change()
+        except Exception as exc:                  # the save stands; the check tries again
+            code = getattr(exc, "code", "refused")
+            self._logger.warning("gateway_agent_not_written", extra={
+                "agent_id": agent_id, "event": event, "reason": code, "error_type": type(exc).__name__})
+            self._quietly(agent_id, lambda: self._write(agent_id, None, sync_status=FAILED, sync_detail=code))
+            return FAILED
+        self._quietly(agent_id, record)
+        self._logger.info("gateway_agent_written", extra={
+            "agent_id": agent_id, "event": event, "kpi_name": "gateway_sync_delay",
+            "kpi_value": round(time.monotonic() - started, 3)})
+        return IN_SYNC
+
+    def _quietly(self, agent_id: str, write: Callable[[], None]) -> None:
+        """The gateway was changed; a row that cannot be written is corrected by the next check."""
+        try:
+            write()
+        except Exception as exc:
+            self._logger.warning("gateway_agent_row_not_written", extra={"agent_id": agent_id,
+                                                                         "error_type": type(exc).__name__})
+
+    # -------------------------------------------------------------- keys
+    def issue_key(self, entry: Any, actor: str) -> IssuedKey:
+        """A new key for the agent; the ones it had stop working. The value is returned once and kept nowhere."""
+        self._must_be_on()
+        with self._checking:                       # a check that listed the old keys must not overwrite this
+            agent_id, value = entry.agent_id, KEY_PREFIX + secrets.token_urlsafe(32)
+            self.admin.put_agent(identity(entry))
+            old = self.admin.keys(agent_id)
+            new = self.admin.add_key(agent_id, value)
+            removed = True
+            for key in old:                           # after the new one works: a failure leaves the agent running
+                try:
+                    self.admin.remove_key(agent_id, key.ref)
+                except GatewayAdminError as exc:
+                    removed = False
+                    self._logger.warning("gateway_old_key_not_removed", extra={"agent_id": agent_id, "reason": exc.code})
+            created = _when(new) or self._clock()
+            self._quietly(agent_id, lambda: self._write(agent_id, None, sync_status=IN_SYNC, sync_detail=None,
+                                                        key_ref=new.ref, key_created_at=created, key_created_by=actor))
+            self._logger.info("gateway_key_created", extra={"agent_id": agent_id, "principal_id": actor, "replaced": bool(old)})
+            return IssuedKey(value, created, bool(old), removed)
+
+    def remove_keys(self, entry: Any, actor: str) -> None:
+        """The agent keeps its entry and loses its access."""
+        self._must_be_on()
+        with self._checking:
+            for key in self.admin.keys(entry.agent_id):
+                self.admin.remove_key(entry.agent_id, key.ref)
+            self._quietly(entry.agent_id, lambda: self._write(entry.agent_id, None, sync_status=IN_SYNC, sync_detail=None,
+                                                              key_ref=None, key_created_at=None, key_created_by=None))
+            self._logger.info("gateway_key_removed", extra={"agent_id": entry.agent_id, "principal_id": actor})
+
+    def _must_be_on(self) -> None:
+        if not self.enabled:
+            raise GatewayAdminOff("gateway.admin.kind is none")
+
+    # -------------------------------------------------------------- compare and repair
+    def check(self) -> CheckResult:
+        """Make the gateway match the registry (one check at a time). Raises when either side cannot be read."""
+        self._must_be_on()
+        with self._checking:
+            try:
+                result = self._check()
+            except Exception as exc:
+                self.last = LastCheck(self._clock(), None, getattr(exc, "code", "refused"))
+                self._logger.warning("gateway_check_failed", extra={"reason": self.last.error,
+                                                                    "error_type": type(exc).__name__})
+                raise
+            self.last = LastCheck(self._clock(), result, None)
+            if result.changes or result.failed:
+                self._logger.info("gateway_check_repaired", extra={
+                    "agents": result.agents, "added": result.added, "corrected": result.corrected,
+                    "removed": result.removed, "failed": result.failed,
+                    "kpi_name": "gateway_differences_repaired", "kpi_value": result.changes})
+            return result
+
+    def _check(self) -> CheckResult:
+        present = self.admin.agents()                                   # first: see the module doc
+        entries, registry = self._entries()
+        if registry.get("source") != "registry":
+            raise GatewayRegistryUnavailable("the agent registry cannot be read")
+        wanted = {e.agent_id: e for e in entries if not e.retired}
+        rows = self.rows()
+        added = corrected = removed = failed = 0
+        for agent_id, entry in wanted.items():
+            state = present.get(agent_id)
+            try:
+                if state is None or not self.admin.matches(state, identity(entry)):
+                    self.admin.put_agent(identity(entry))
+                    added, corrected = added + (state is None), corrected + (state is not None)
+            except GatewayAdminError as exc:
+                failed += 1
+                self._write(agent_id, rows.get(agent_id), sync_status=FAILED, sync_detail=exc.code)
+                continue
+            self._write(agent_id, rows.get(agent_id), sync_status=IN_SYNC, sync_detail=None,
+                        **_key_changes(rows.get(agent_id), state.keys if state else ()))
+        for agent_id in sorted(set(present) - set(wanted)):
+            try:
+                self.admin.remove_agent(agent_id)
+                removed += 1
+            except GatewayAdminError:
+                failed += 1
+        for agent_id in sorted(set(rows) - set(wanted)):
+            self._forget(agent_id)
+        return CheckResult(len(wanted), added, corrected, removed, failed)
+
+    def run_every(self, seconds: float, stop: threading.Event | None = None) -> threading.Thread | None:
+        """The regular check on a background thread; a failed check is logged and tried again."""
+        if not self.enabled or seconds <= 0:
+            return None
+        stop = stop or threading.Event()
+
+        def loop():
+            while True:
+                try:
+                    self.check()
+                except Exception:                  # logged by check(); the next round tries again
+                    pass
+                if stop.wait(seconds):
+                    return
+        thread = threading.Thread(target=loop, name="gateway-check", daemon=True)
+        thread.start()
+        return thread
+
+    # -------------------------------------------------------------- for the pages
+    def status_of(self, entries: Iterable[Any]) -> list[dict]:
+        rows = self.rows()
+        listed = []
+        for e in entries:
+            if e.retired:
+                continue
+            row = rows.get(e.agent_id) or {}
+            created = row.get("key_created_at")
+            listed.append({
+                "agent_id": e.agent_id, "name": e.display_name, "status": row.get("sync_status") or WAITING,
+                "reason": row.get("sync_detail"),
+                "key": "active" if row.get("key_ref") else "lost" if created else "none",
+                "key_created_at": str(created) if created else None})
+        return listed
+
+
+def identity(entry: Any) -> GatewayIdentity:
+    from ..access.model import DEFAULT_ORG_ID
+    return GatewayIdentity(entry.agent_id, entry.org_id or DEFAULT_ORG_ID)
+
+
+def _when(key: GatewayKey) -> datetime | None:
+    return datetime.fromtimestamp(key.created_at, timezone.utc) if key.created_at is not None else None
+
+
+def _key_changes(row: dict | None, keys: tuple[GatewayKey, ...]) -> dict:
+    """What the gateway's keys mean for the row: unchanged, a key we did not record, or a key that is gone
+    (``key_ref`` empties and ``key_created_at`` stays, so the page can say that it was lost)."""
+    known = (row or {}).get("key_ref")
+    if any(k.ref == known for k in keys):
+        return {}
+    if keys:
+        return {"key_ref": keys[0].ref, "key_created_at": _when(keys[0]), "key_created_by": None}
+    return {"key_ref": None} if known else {}

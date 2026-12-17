@@ -152,7 +152,8 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
         services.execute_all(writer().create(entry, actor(request)))
         log.info("marketplace_agent_created", extra={"agent_id": agent_id, "version": entry.current_version})
         return {"agent_id": agent_id, "version": entry.current_version,
-                "release": services.releases.agent_saved(agent_id, actor(request))}
+                "release": services.releases.agent_saved(agent_id, actor(request)),
+                "gateway": services.gateway_agents.agent_saved(entry)}
 
     @app.put("/api/agents/marketplace/{agent_id}")
     def marketplace_update(request: Request, agent_id: str = AGENT_PATH, body: dict = Body(...)):
@@ -172,7 +173,8 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
         log.info("marketplace_agent_updated", extra={"agent_id": agent_id, "version": entry.current_version,
                                                      "new_version": new_version})
         return {"agent_id": agent_id, "version": entry.current_version, "new_version": new_version,
-                "release": services.releases.agent_saved(agent_id, actor(request))}
+                "release": services.releases.agent_saved(agent_id, actor(request)),
+                "gateway": services.gateway_agents.agent_saved(with_owner(entry, existing.org_id, existing.owner_principal_id))}
 
     @app.post("/api/agents/marketplace/{agent_id}/retire")
     def marketplace_retire(request: Request, agent_id: str = AGENT_PATH):
@@ -187,4 +189,8 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
         services.execute_all(writer().retire(agent_id, actor(request)))
         log.info("marketplace_agent_retired", extra={"agent_id": agent_id, "kpi_name": "agents_retired", "kpi_value": 1})
         return {"agent_id": agent_id, "retired": True, "from_config": agent_id in config_ids(),
-                "release": services.releases.agent_retired(agent_id, actor(request))}
+                "release": services.releases.agent_retired(agent_id, actor(request)),
+                "gateway": services.gateway_agents.agent_retired(agent_id)}
+
+    from .gateway_agents import install_gateway_agents          # the agent's entry and key in the AI gateway (ADR-039)
+    install_gateway_agents(app, services, find, authorize, actor, AGENT_PATH)

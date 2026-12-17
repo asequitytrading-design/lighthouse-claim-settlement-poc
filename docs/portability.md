@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.17.0 · 2026-12-17 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.18.0 · 2026-12-17 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -44,6 +44,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | 14 | **Dashboards** | observability dashboard | Lakeview (`platform/dashboard.py`) + the app's Dashboard | the app's Dashboard (portable) / QuickSight | the app's Dashboard / Snowsight | app Dashboard portable once `v_model_call_cost` exists |
 | 15 | **HumanReview** | labeling sessions | MLflow Review App (Databricks) | in-app review (Prompt Registry) | in-app review | O: capability-checked |
 | 16 | **ScorerStore** | scorer files: write once, read | Unity Catalog volume through the Files API (`uc_volume`) | S3 (`s3`, create-only `IfNoneMatch`) | a stage, or S3 | **exists**: `platform/scorer_store.py`, chosen by `platform.scorer_store` / `scorer_root`; a local folder for development. Local tested for real, S3 and volume with fakes only |
+| 17 | **GatewayAdmin** | agents and their keys in the gateway, set from the Agent Registry | none (Unity Gateway is managed in the workspace) | Kong Admin API (open source or paid) | Kong Admin API | **exists**: `platform/gateway_admin.py` (`gateway.admin.kind`: `kong` \| `none`, ADR-039) |
 
 ## Module map
 
@@ -262,4 +263,5 @@ data-classification and retention checks before anything is copied.
 | 1.14.0 | 2026-12-16 | Logical model names without `claims-` (X-22, Alembic 0017, data only: UPDATE with SUBSTRING / CONCAT / REPLACE, the same on both dialects) |
 | 1.15.0 | 2026-12-16 | Several prompts per use case (X-25, ADR-033, Alembic 0018, data only): experiments are renamed through `ExperimentSource`; a golden set is added to a second experiment with MLflow's `add_dataset_to_experiments`, which Databricks refuses (reported as skipped) |
 | 1.16.0 | 2026-12-16 | Prompt versions and whole prompts can be deleted (ADR-034): `MlflowClient.delete_prompt_version`, `delete_prompt_alias`, `delete_prompt`, `get_prompt` and `set_prompt_tag` behind `MLflowPromptRegistry` (port 6); named queries `eval_configs_of_prompt` and `reown_org_resource` (port 4, plain SQL, same on both dialects); tested on a local MLflow server and Postgres, not yet on a workspace; no migration |
+| 1.18.0 | 2026-12-17 | `GatewayAdmin` port (AG2, ADR-039, Alembic 0022): `platform/gateway_admin.py` (`gateway.admin.kind`: `kong` \| `none`), agents and keys through Kong's Admin API; `platform/gateway_agents.py` writes `gateway_agent` with plain UPDATE and INSERT ... WHERE NOT EXISTS (port 4); tested on Postgres and open-source Kong 3.9.3, not on the paid edition or a workspace |
 | 1.17.0 | 2026-12-17 | Agents, prompts and use cases are retired, not deleted (ADR-037, Alembic 0019 and 0021: `use_case` SCD2, plain ALTER/UPDATE), the new table `prompt_release` (ADR-038, Alembic 0020, plain CREATE TABLE translated per dialect; writes through `platform/prompt_release.py`, the model read from `release_decision` in a subquery): SCD2 changes on `agent` and `org_resource` as one INSERT ... SELECT and one UPDATE with CASE (`platform/scd2.py`, the same on both dialects); the key change uses `per_dialect` (`DROP CONSTRAINT IF EXISTS`, `ALTER COLUMN ... SET NOT NULL`, `ADD CONSTRAINT ... PRIMARY KEY`); MLflow `set_prompt_version_tag` for retired versions (port 6); tested on Postgres and a local MLflow server, not yet on a workspace |

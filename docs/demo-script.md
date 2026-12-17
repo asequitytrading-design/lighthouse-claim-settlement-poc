@@ -79,6 +79,10 @@ access enforced (`LIGHTHOUSE_ACCESS_MODE=enforce`, profile `local-postgres`; sin
 **Agent Registry (2-3 min, local stack or once revision 0016 has run on the workspace).** Signed in
 as *AgenticPlatform Admin* (*Platform Admin* manages organizations and access, so it sees no create or edit buttons):
 
+**An agent's own key (1 min, local stack).** Open an agent you may edit → *Gateway access* → **Create key**: the key is shown once,
+and **AI Gateway** lists every agent as *in sync*. "Nebula sets this up in Kong; if Nebula stops, the agents keep working." Afterwards
+press **Remove key**.
+
 | # | Page / action | Say | Expect |
 |---|---|---|---|
 | M1 | **Agent Registry** (left panel, below Home; opens in the **List** view, **Tiles** shows cards) → an agent → **View** | "Every agent in one catalog: who owns it, its risk tier, what it runs on, and the one prompt it runs, read live from the Prompt Registry." | rows for Claims Copilot, Claim Intake Triage and Claim Evidence Request, 10 per page; the detail shows the prompt's alias, published version and template |

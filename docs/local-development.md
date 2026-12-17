@@ -118,6 +118,11 @@ docker compose up -d mlflow
 
 ## Managing Kong configuration
 
+With profile `local-postgres` the app adds your registered agents to this Kong by itself (tags `managed-by:nebula`,
+`nebula-env:local`) and corrects them every minute (ADR-039). Create an agent's key under **Agent Registry → an agent →
+Gateway access**; `lighthouse --profile local-postgres platform gateway sync` compares once. Two copies of the app on one
+Kong need different `LIGHTHOUSE_GATEWAY_ENVIRONMENT` values. `LIGHTHOUSE_GATEWAY_ADMIN=none` switches it off.
+
 `kong/kong.yaml` is the **seed**; Postgres holds the **live** configuration.
 
 - Edit routes/plugins in Kong Manager or via the Admin API; changes persist in the

@@ -134,6 +134,37 @@ RULES: tuple[ErrorRule, ...] = (
         "wrong format, or one that already exists). Nothing was changed.",
         "Please correct the request and try again.",
         types=("DuplicateOrg", "AccessError")),
+    # ---- the AI gateway's settings (ADR-039)
+    ErrorRule(
+        "gateway_admin_off", 409, "The gateway is managed elsewhere",
+        "This environment does not change the AI gateway's settings, so agents get their keys from the gateway's own "
+        "team. Nothing was changed.",
+        f"Please ask {ADMIN} who manages the gateway.",
+        types=("GatewayAdminOff",)),
+    ErrorRule(
+        "gateway_admin_unreachable", 503, "The AI gateway did not answer",
+        "The gateway's settings cannot be changed at the moment. Agents that already have a key keep working, as long "
+        "as the gateway itself is running.",
+        f"Please try again in a minute. If it keeps happening, please contact {ADMIN} and mention the reference below.",
+        retryable=True, types=("GatewayAdminUnreachable",)),
+    ErrorRule(
+        "gateway_admin_not_allowed", 502, "The AI gateway refused the change",
+        "The platform's account is not allowed to change the gateway's settings. Agents that already have a key keep "
+        "working.",
+        f"Please ask {ADMIN} to check the platform's access to the gateway, and mention the reference below.",
+        types=("GatewayAdminNotAllowed",)),
+    ErrorRule(
+        "gateway_registry_unavailable", 503, "The agent list could not be read",
+        "The gateway is compared with the Agent Registry, which cannot be read right now. Nothing was changed in the "
+        "gateway.",
+        f"Please try again later, or ask {ADMIN} to check the platform's database.",
+        retryable=True, types=("GatewayRegistryUnavailable",)),
+    ErrorRule(
+        "gateway_admin_refused", 502, "The AI gateway did not accept the change",
+        "The gateway answered in a way the platform did not expect, so the change may not be complete.",
+        f"Please check the agent's state on the AI Gateway page. If it is not in sync, contact {ADMIN} and mention the "
+        "reference below.",
+        types=("GatewayAdminError",)),
     ErrorRule(
         "daily_compute_limit", 503, "Daily compute limit reached",
         "The Databricks workspace behind this app has used its compute allowance for today, so data "

@@ -2,6 +2,7 @@
 
 The real-database proof is tests/test_postgres_platform.py (local Postgres)."""
 import logging
+from dataclasses import replace
 
 import pytest
 
@@ -120,7 +121,8 @@ def test_local_postgres_profile_extends_local(tmp_path):
     from lighthouse_poc.config import load_profile
     profile = load_profile("local-postgres", env={})
     local = load_profile("local", env={})
-    assert profile.gateway == local.gateway and set(profile.models) == set(local.models)
+    assert replace(profile.gateway, admin=local.gateway.admin) == local.gateway and set(profile.models) == set(local.models)
+    assert (profile.gateway.admin.kind, local.gateway.admin.kind) == ("kong", "none")       # ADR-039: needs the platform tables
     assert (profile.platform.dialect, profile.platform.catalog) == ("postgres", "lighthouse")
     assert profile.platform.database_url.endswith("/lighthouse") and local.platform is None
     (tmp_path / "a.yaml").write_text("extends: missing\n")
