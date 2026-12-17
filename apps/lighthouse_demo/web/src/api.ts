@@ -161,6 +161,12 @@ export const api = {
   addModel: (body: ModelFields) => json<{ key: string }>("/api/platform/models", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   editModel: (key: string, body: ModelFields) => json<{ key: string }>(`/api/platform/models/${enc(key)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   gateway: () => json<GatewayInfo>("/api/platform/gateway"),
+  gatewayConnection: () => json<GatewayConnection>("/api/platform/gateway/connection"),
+  testGatewayConnection: (body: ConnectionFields) => json<{ passed: boolean; checks: ConnectionCheck[] }>("/api/platform/gateway/connection/test",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  saveGatewayConnection: (body: ConnectionFields) => json<GatewayConnection>("/api/platform/gateway/connection",
+    { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  resetGatewayConnection: () => json<GatewayConnection>("/api/platform/gateway/connection", { method: "DELETE" }),
   gatewayModels: () => json<GatewayModels>("/api/platform/gateway/models"),
   changeGatewayModel: (route: string, model: string) => json<{ status: string }>(`/api/platform/gateway/models/${enc(route)}`,
     { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model }) }),
@@ -326,7 +332,15 @@ export type ModelFields = { key: string; model_service: string; task: string; ro
   notes: string | null; gateway_route: string | null; gateway_model: string | null; embedding_dimensions: number | null;
   input_usd_per_1m: number | null; output_usd_per_1m: number | null; price_source: string };
 export type GatewayInfo = { kind: string; base_url: string | null; auth_type: string; auth_header: string | null; timeout_seconds: number;
-  max_retries: number; profile: string; environment: string };
+  max_retries: number; profile: string; environment: string; can_configure: boolean };
+/** The connection to Kong (ADR-042). A secret's state, never its value. */
+type SecretState = "stored" | "deployment" | "missing" | "unreadable" | "none";
+export type ConnectionCheck = { name: string; status: "ok" | "warning" | "failed" | "skipped"; detail: string };
+export type GatewayConnection = { source: "app" | "deployment"; updated_by: string | null; updated_at: string | null; base_url: string | null; key_header: string;
+  key_state: SecretState; managed: boolean; admin_url: string | null; token_state: SecretState; workspace: string | null; environment: string; models: string[];
+  agents: number; can_store_secrets: boolean; checks?: ConnectionCheck[]; written?: { agents: number; failed: number | null } | null };
+export type ConnectionFields = { base_url: string; key_header: string; key: string; managed: boolean; admin_url: string; token: string; no_token: boolean;
+  workspace: string; environment: string; models: string };
 // Agents in the AI gateway (ADR-039): the state of each, and a new key (only in the answer that creates it)
 export type GatewayAgent = { agent_id: string; name: string; status: "in_sync" | "failed" | "waiting"; reason: string | null;
   key: "active" | "lost" | "none"; key_created_at: string | null;

@@ -92,6 +92,10 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/platform/models"): SIGNED_IN,               # the endpoint checks model.catalog.edit in Platform Team
     ("PUT", "/api/platform/models/{key}"): SIGNED_IN,
     ("GET", "/api/platform/gateway"): _r("dashboard.view"),
+    ("GET", "/api/platform/gateway/connection"): SIGNED_IN,     # the endpoints check gateway.connection.manage in Platform Team
+    ("POST", "/api/platform/gateway/connection/test"): SIGNED_IN,
+    ("PUT", "/api/platform/gateway/connection"): SIGNED_IN,
+    ("DELETE", "/api/platform/gateway/connection"): SIGNED_IN,
     ("GET", "/api/platform/gateway/agents"): _r("agent.view"),         # active organization's agents only
     ("GET", "/api/platform/gateway/models"): _r("dashboard.view"),
     ("PUT", "/api/platform/gateway/models/{route}"): _r("gateway.model.manage"),   # for every organization

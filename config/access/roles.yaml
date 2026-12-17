@@ -17,6 +17,7 @@ permissions:
   org.create: Create an organization
   org.manage: Rename, suspend or reactivate an organization
   access.grant.any: Grant or revoke any role in any organization (superadmins)
+  gateway.connection.manage: Enter the connection to the AI gateway (for every organization; organization admins - Platform Team only)
   gateway.model.manage: Choose the model behind a gateway alias (every organization uses the same aliases)
   # organization administration
   org.view: See the organization and its members
@@ -68,7 +69,7 @@ roles:
     description: Platform administrator. Manages every organization, membership and setting; never approves.
     permissions: [org.create, org.manage, access.grant.any, org.view, org.member.manage,
                   org.settings.manage, gateway.model.manage, access.audit.view, error.details.view, doctor.run,
-                  usecase.experiment.assign, model.catalog.edit,
+                  usecase.experiment.assign, model.catalog.edit, gateway.connection.manage,
                   registry.view, usecase.view, dataset.view, eval.view, agent.view,
                   dashboard.view, trace.view]
   auditor:
@@ -82,7 +83,7 @@ roles:
     permissions: [org.view, org.member.manage, org.settings.manage, access.audit.view,
                   error.details.view, doctor.run,
                   usecase.create, usecase.edit, usecase.retire, usecase.experiment.assign, prompt.create, prompt.edit,
-                  prompt.version.retire, prompt.retire, dataset.create, model.catalog.edit,
+                  prompt.version.retire, prompt.retire, dataset.create, model.catalog.edit, gateway.connection.manage,
                   dataset.record.edit, scorer.create, scorer.edit, studio.use, agent.create, agent.edit,
                   eval.run, playground.run, agent.invoke,
                   prompt.version.review, prompt.version.approve, prompt.version.reject,

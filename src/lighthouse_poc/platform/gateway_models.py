@@ -1,8 +1,8 @@
 """The model behind each gateway alias (revision 0024, ADR-039): chosen in Nebula, written to the gateway.
 
 Agents call an alias (``small``), so it can move to another model without a change in any agent. Only the model's name
-changes: its provider, address and credentials stay in the gateway. The models to choose from are the profile's
-``gateway.admin.models``, changed by pull request.
+changes: its provider, address and credentials stay in the gateway. The models to choose from are the
+connection's offered models (ADR-042), at first the profile's ``gateway.admin.models``.
 
 An alias whose model the profile names (``upstream_model``, the judges) is fixed: evaluations send that name, the
 gateway refuses any other, and scores are comparable only while the judge stays the same.
@@ -47,11 +47,13 @@ class ModelChangeRefused(Exception):
 
 
 class GatewayModels:
-    def __init__(self, admin: GatewayAdmin, aliases: tuple[GatewayAlias, ...] | Callable[[], tuple[GatewayAlias, ...]], choices: tuple[str, ...],
+    def __init__(self, admin: GatewayAdmin, aliases: tuple[GatewayAlias, ...] | Callable[[], tuple[GatewayAlias, ...]],
+                 choices: tuple[str, ...] | Callable[[], tuple[str, ...]],
                  query: Callable[[str], list[dict]], execute: Callable[[list[str]], Any], table: Callable[[], str],
                  dialect: Callable[[], Any], logger: logging.Logger,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
-        self.admin, self.choices = admin, choices
+        self.admin = admin
+        self._choices = choices if callable(choices) else lambda: choices
         self._aliases = aliases if callable(aliases) else lambda: aliases      # a model added in the app is one more
         self._query, self._execute, self._table, self._dialect = query, execute, table, dialect
         self._logger, self._clock, self._changing = logger, clock, threading.Lock()
@@ -59,6 +61,10 @@ class GatewayModels:
     @property
     def aliases(self) -> tuple[GatewayAlias, ...]:
         return self._aliases()
+
+    @property
+    def choices(self) -> tuple[str, ...]:
+        return self._choices()
 
     def chosen(self) -> dict[str, dict]:
         """The newest change of each alias."""

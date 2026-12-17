@@ -63,7 +63,8 @@ class Live:
 
 
 def live_profile(profile: Profile, logger: logging.Logger, sql: tuple | None = None, wait: bool | None = None) -> Profile:
-    """The profile with its models following the model catalog (ADR-041). Unchanged without platform tables."""
+    """The profile with its models (ADR-041) and its Kong connection (ADR-042) following the platform tables. Unchanged
+    without platform tables."""
     if profile.platform is None:
         return profile
     from .dialect import dialect_for
@@ -74,9 +75,14 @@ def live_profile(profile: Profile, logger: logging.Logger, sql: tuple | None = N
     options = {"ttl": 15.0 if quick else 600.0, "wait": quick if wait is None else wait}
     names = platform_names(profile)
     catalog = LiveCatalog(query, names.table, dialect_for(profile), logger, **options)
-    return replace(profile, catalog=catalog, models=LiveModels(profile.models, catalog))
+    profile = replace(profile, catalog=catalog, models=LiveModels(profile.models, catalog))
+    if profile.gateway.kind != "kong":                       # the only gateway with a connection to enter (ADR-042)
+        return profile
+    from .gateway_connection import LiveConnection, LiveGateway
+    connection = LiveConnection(profile.gateway, query, names.table, dialect_for(profile), logger, **options)
+    return replace(profile, connection=connection, gateway=LiveGateway(connection))
 
 
 def live_stamp(profile: Any) -> tuple:
     """Changes when a live part of the profile changed."""
-    return (getattr(getattr(profile, "catalog", None), "version", 0),)
+    return tuple(getattr(getattr(profile, part, None), "version", 0) for part in ("catalog", "connection"))
