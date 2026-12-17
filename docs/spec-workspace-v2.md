@@ -193,7 +193,7 @@ Catalog, Vector Search) are phase 3.
 | B3 | UsageSource `kong_log` + `platform usage collect` / `usage push`; system table shown alongside when readable | TL | M | – | Kong calls appear in `gateway_usage` locally and after a push; idempotent |
 | C1 | `config/workspace.yaml` (D-7) incl. the active implementation per service; profiles, model catalog and bundle read from it | SDE3 | M | B1 | no workspace-specific value outside the file · **done (#25); gateway base URL and model routes of the databricks profile follow B1** |
 | **Phase 2** |||||
-| A4 | Home page | Lead | M | A1 | counts link to their pages · **done (#20)** |
+| A4 | Home page | Lead | M | A1 | counts link to their pages · **done (#20)**; per persona with charts for admins since X-32 |
 | A5 | Agents catalogue; Models page; AI Gateway page (shows the active implementation per service) | Lead | M | A1, B1, C1 | read-only pages from config + gateway status · **done (#21) from today's config; the per-service active implementation follows B1/C1** |
 | A6 | Observability with Usage & cost and Traces tabs | Lead | S | A1 | traces listed from the experiment or UC · **done (#22): Traces is a third tab next to Overview and Model drill-down** |
 | B7a | Vector Search index with Kong embeddings (self-managed vectors) | TL | S | B1 | copilot guidance answers with quotes, no Databricks model |

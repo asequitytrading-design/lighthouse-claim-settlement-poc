@@ -46,12 +46,13 @@ export function AccessProvider({ children }: { children: ReactNode }) {
 /** Wraps the app: the sign-in page when access control asks for a person and nobody is signed in. */
 export function SignInGate({ children }: { children: ReactNode }) {
   const { me, loading } = useAccess();
-  const [providers, setProviders] = useState<Providers | null>(null);
+  const [providers, setProviders] = useState<Providers | null | undefined>(undefined);   // undefined: not known yet
   useEffect(() => { access.providers().then(setProviders).catch(() => setProviders(null)); }, []);
   const onSignInPage = window.location.pathname === "/signin";
-  if (loading) return <div className="h-full grid place-items-center text-muted"><Loader2 className="animate-spin" size={20} /></div>;
+  // nobody signed in: wait for the sign-in options, or the app would open for a moment and be refused everywhere
+  if (loading || (providers === undefined && !me?.signed_in)) return <div className="h-full grid place-items-center text-muted"><Loader2 className="animate-spin" size={20} /></div>;
   const needed = !!me && !me.signed_in && !!providers?.available && (me.access_mode === "enforce" || onSignInPage);
-  if (needed || onSignInPage) return <SignInPage providers={providers} />;
+  if (needed || onSignInPage) return <SignInPage providers={providers ?? null} />;
   return <>{children}</>;
 }
 

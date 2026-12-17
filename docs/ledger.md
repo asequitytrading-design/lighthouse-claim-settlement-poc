@@ -55,7 +55,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-29 | Brand rules for the web UI: colours, type, icons, wording as a rule document and as theme tokens, with a check in CI | Lead | done #104 | `feat/x29-brand-theme` | 2026-12-17 | From the client's brand guidelines (document stays out of the repository); ADR-035 |
 | X-30 | WCAG 2.1 AA: keyboard, names, focus, skip link, contrast on every page, with an automated check | Lead | done #105 | `feat/x30-wcag-aa` | 2026-12-17 | After X-29 |
 | X-31 | The product is shown as Nebula, with its own mark; internal names (CLI, settings, tables) stay | Lead | done #106 | `feat/x31-nebula-name` | 2026-12-17 | After X-29; ADR-036; the Lead picks the mark; name and mark need the client's brand approval before use beyond a demonstration |
-| X-32 | Home page as a hero page per persona: developer, reviewer and admin each see their own next step; several roles add their blocks together | Lead | claimed | `feat/x32-persona-home` | 2026-12-17 | After X-31; a clickable preview first, the Lead confirms it before it is merged; follows permissions, not role names |
+| X-32 | Home page as a hero page per persona: developer, reviewer and admin each see their own next step; several roles add their blocks together | Lead | done #109 | `feat/x32-persona-home` | 2026-12-17 | After X-31; a clickable preview first, the Lead confirms it before it is merged; follows permissions, not role names |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -291,6 +291,14 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-17 (Lead: X-32 home page per persona)
+
+- Home opens with a greeting and the most urgent next step; developers, reviewers and admins get their own cards and lists, several personas add up, and a switch shows one of them. Permissions decide, not role names.
+- Admins also see *Platform pulse* (what needs attention, what to watch, what is healthy) and charts: cost per day, evaluation results, tokens and response time by model; platform admins also tokens by organization. Existing endpoints only.
+- New mark (a star in a sweep of light) in place of the Orbit mark; same approval still open.
+- Fixed: the app opened for a moment before the sign-in page and every request of that moment was refused (401).
+- Not shown because the platform does not measure them yet: token budgets, model retirement dates, groundedness over time.
 
 ### 2026-12-17 (Lead: X-31 the product is shown as Nebula)
 
