@@ -4,9 +4,10 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import { Archive, Copy, Loader2, Play, Plus } from "lucide-react";
 import { api, ConfigurationOptions, EvalConfiguration, fmt, NewConfiguration } from "../api";
 import { useAccess } from "./Access";
+import { ConfirmDialog } from "./Confirm";
 import { useJobs } from "./EvalJobs";
 import { Card } from "./Page";
-import { Badge, btn, Empty, ErrorNotice, usePagination, verdictTone } from "./ui";
+import { Badge, btn, Empty, ErrorNotice, IconButton, usePagination, verdictTone } from "./ui";
 
 const field = "mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm";
 const Busy = () => <Loader2 size={14} className="animate-spin" />;
@@ -23,6 +24,7 @@ export function ConfigurationsPanel({ useCase, onOpenRun }: { useCase: string; o
   const [error, setError] = useState<unknown>(null);
   const [editing, setEditing] = useState<null | { from?: EvalConfiguration }>(null);
   const [busy, setBusy] = useState("");
+  const [archiving, setArchiving] = useState<EvalConfiguration | null>(null);
   const load = () => { api.configurations(useCase).then((d) => { setList(d.configurations); }).catch(setError); };
   useEffect(() => { setEditing(null); setList(null); setError(null); load(); }, [useCase]);
   const finished = jobs.filter((j) => j.config_id && j.done).length;
@@ -44,6 +46,12 @@ export function ConfigurationsPanel({ useCase, onOpenRun }: { useCase: string; o
       <ErrorNotice error={error} />
       {!list && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading configurations…</div>}
       {list?.length === 0 && <Empty>No configurations yet.</Empty>}
+      {archiving && (
+        <ConfirmDialog title={`Archive ${archiving.name}?`} subtitle="Evaluation configuration" action="Archive configuration" onClose={() => setArchiving(null)}
+                       onConfirm={() => api.archiveConfiguration(useCase, archiving.config_id).then(() => { setArchiving(null); refresh(); load(); })}>
+          <p>It cannot be run again, and it leaves this list. Archiving is final; to keep the setup, copy it first.</p>
+          {archiving.runs.length > 0 && <p><b>Its evaluation runs stay, but no longer count as evidence for approving a prompt version.</b> A version waiting for approval then needs a new evaluation.</p>}
+        </ConfirmDialog>)}
       {page.visible.map((c) => {
         const running = jobs.filter((j) => j.config_id === c.config_id && !j.done);
         return (
@@ -51,9 +59,8 @@ export function ConfigurationsPanel({ useCase, onOpenRun }: { useCase: string; o
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-medium">{c.name}</span>
               <span className="text-xs text-muted flex-1">{fmt.when(c.created_at)} · <span className="font-mono">{c.config_id}</span></span>
-              {can("eval.run") && <button onClick={() => setEditing({ from: c })} className={btn.secondary}><Copy size={14} /> Copy</button>}
-              {c.can_archive && can("eval.run") && <button disabled={!!busy || running.length > 0} className={btn.secondary} title="No new runs; its runs no longer count as evidence for an approval"
-                onClick={() => { if (window.confirm(`Archive "${c.name}"? It cannot be run again, and its runs no longer count as evidence for an approval.`)) act(c.config_id, () => api.archiveConfiguration(useCase, c.config_id)); }}><Archive size={14} /> Archive</button>}
+              {can("eval.run") && <IconButton icon={Copy} label={`Copy ${c.name}`} tip="Copy to a new configuration" onClick={() => setEditing({ from: c })} />}
+              {c.can_archive && can("eval.run") && <IconButton icon={Archive} danger label={`Archive ${c.name}`} tip="Archive" onClick={() => setArchiving(c)} disabled={!!busy} blocked={running.length ? "An evaluation of it is running" : null} />}
               {can("eval.run") && <button disabled={!!busy || running.length > 0} onClick={() => act(c.config_id, () => api.runConfiguration(useCase, c.config_id))} className={btn.primary}>
                 {busy === c.config_id ? <Busy /> : <Play size={14} />} Run evaluation</button>}
             </div>

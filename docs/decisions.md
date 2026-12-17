@@ -1337,3 +1337,11 @@ roles see every prompt (`prompt.view.all`), because they review and administer.
 - In the modes `off` and `audit` nothing is hidden.
 - A prompt made of chat messages stays one when edited or cloned; before, an edit saved the messages as plain text.
 - Not run on Databricks.
+
+### Addition to ADR-037: ask first, and say what depends on it (X-46, 2026-12-18)
+
+Retiring, archiving, deleting and revoking always ask, with the answer of `GET <thing>/impact`. That route runs the checks of the action
+itself (`check=True`, or the same function), so the dialog and the action cannot disagree; the server still checks again when the action
+runs. New refusal: an approved prompt scorer version that a saved configuration chose is not retired, because the configuration could no
+longer run (`refuse_while.scorer` in `config/lifecycle.yaml`). Retiring a model does not stop for configurations, which may belong to
+other organizations: it says how many will no longer run, without naming them.

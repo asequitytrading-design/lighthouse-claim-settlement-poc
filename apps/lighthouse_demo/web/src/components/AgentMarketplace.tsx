@@ -13,7 +13,7 @@ import { AgentEditor, RetireAgent } from "./AgentEditor";
 import { AgentGatewayAccess } from "./GatewayAccess";
 import Page, { Card } from "./Page";
 import { announce } from "./a11y";
-import { Badge, btn, Empty, ErrorNotice, KeyValues, Modal, Stat, usePagination, StatusFilter, lifecycleTone } from "./ui";
+import { Badge, btn, Empty, ErrorNotice, IconButton, KeyValues, Modal, Stat, usePagination, StatusFilter, lifecycleTone } from "./ui";
 import { featureOn, type Features, type View } from "./Sidebar";
 
 type Go = (view: View, parts?: string[]) => void;
@@ -206,10 +206,11 @@ function PromptBadge({ state }: { state: PromptState | undefined }) {
   return <Badge tone="warn">not published</Badge>;
 }
 
-function RetireButton({ onRetire, note, className = "" }: { onRetire?: () => void; note?: string; className?: string }) {
-  if (!onRetire && !note) return null;
-  return <button onClick={onRetire} disabled={!onRetire} title={note ?? "Retire this agent: kept as history, never deleted"}
-                 className={`${btn.secondary} text-bad ${className}`}><Archive size={14} /> Retire</button>;
+function EditAndRetire({ name, onEdit, onRetire, note }: { name: string; onEdit?: () => void; onRetire?: () => void; note?: string }) {
+  return <>
+    {onEdit && <IconButton icon={Pencil} label={`Edit ${name}`} tip="Edit" onClick={onEdit} />}
+    {(onRetire || note) && <IconButton icon={Archive} danger label={`Retire ${name}`} tip="Retire" onClick={onRetire} blocked={onRetire ? null : note} />}
+  </>;
 }
 
 function AgentRow({ agent: a, prompt, onOpen, onEdit, onRetire, retireNote }: { agent: MarketplaceAgent; prompt: PromptState | undefined;
@@ -236,8 +237,7 @@ function AgentRow({ agent: a, prompt, onOpen, onEdit, onRetire, retireNote }: { 
       <td className={td}>
         <div className="flex justify-end gap-1.5">
           <button onClick={onOpen} className={btn.secondary}>View</button>
-          {onEdit && <button onClick={onEdit} className={btn.secondary}><Pencil size={14} /> Edit</button>}
-          <RetireButton onRetire={onRetire} note={retireNote} />
+          <EditAndRetire name={a.name} onEdit={onEdit} onRetire={onRetire} note={retireNote} />
         </div>
       </td>
     </tr>
@@ -284,8 +284,7 @@ function AgentTile({ agent: a, prompt, onOpen, onEdit, onRetire, retireNote }: {
       </div>
       <div className="flex-1" />
       <div className="flex justify-end gap-2 mt-4">
-        <RetireButton onRetire={onRetire} note={retireNote} className="mr-auto" />
-        {onEdit && <button onClick={onEdit} className={btn.secondary}><Pencil size={14} /> Edit</button>}
+        <span className="mr-auto inline-flex gap-1"><EditAndRetire name={a.name} onEdit={onEdit} onRetire={onRetire} note={retireNote} /></span>
         <button onClick={onOpen} className={btn.secondary}>View details</button>
       </div>
     </Card>
@@ -305,8 +304,7 @@ function AgentDetail({ agent: a, prompt, go, links, onClose, onEdit, onRetire, r
     <Modal wide title={<span className="flex items-center gap-2">{a.name} <Badge tone={statusTone(a.status)}>{statusLabel(a.status)}</Badge></span>}
            subtitle={<code>{a.id}</code>} onClose={onClose}
            footer={<>
-             <RetireButton onRetire={onRetire} note={retireNote} className="mr-auto" />
-             {onEdit && <button onClick={onEdit} className={btn.secondary}><Pencil size={14} /> Edit agent</button>}
+             <span className="mr-auto inline-flex gap-1"><EditAndRetire name={a.name} onEdit={onEdit} onRetire={onRetire} note={retireNote} /></span>
              {ref && <button onClick={openPrompt} disabled={!links.registry || hidden}
                              title={hidden ? "This prompt is not shared with you" : links.registry ? "Open this prompt in the Prompt Registry" : "The Prompt Registry tab is switched off"}
                              className={btn.secondary}><BookMarked size={14} /> Open in Prompt Registry</button>}

@@ -7,7 +7,8 @@ import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, MessageSquarePlus, Trash2 } from "lucide-react";
 import { AgentInfo, api, Model, SessionSummary } from "../api";
 import ChatView from "./ChatView";
-import { Badge, ErrorNotice } from "./ui";
+import { ConfirmDialog } from "./Confirm";
+import { Badge, ErrorNotice, IconButton } from "./ui";
 
 export default function AgentWorkspace({ agentId, sessionId, models, onRoute, onBack }: {
   agentId: string; sessionId: string | null; models: Model[];
@@ -40,8 +41,9 @@ export default function AgentWorkspace({ agentId, sessionId, models, onRoute, on
   }, [agentId]);
   useEffect(() => { refresh(); }, [refresh]);
 
-  async function remove(id: string) {
-    await api.deleteSession(id);
+  const [deleting, setDeleting] = useState<SessionSummary | null>(null);
+  function deleted(id: string) {
+    setDeleting(null);
     if (id === sessionId) { setChatKey((k) => k + 1); onRoute(null, true); }
     refresh();
   }
@@ -69,11 +71,15 @@ export default function AgentWorkspace({ agentId, sessionId, models, onRoute, on
           {sessions.map((s) => (
             <div key={s.session_id} className={`group flex items-center rounded-lg ${sessionId === s.session_id ? "bg-sunken" : "hover:bg-sunken"}`}>
               <button onClick={() => pick(s.session_id)} title={s.title} className="flex-1 min-w-0 text-left px-2 py-1.5 text-xs truncate">{s.title}</button>
-              <button onClick={() => remove(s.session_id)} title="Delete conversation"
-                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 text-muted hover:text-bad"><Trash2 size={12} /></button>
+              <span className="opacity-0 group-hover:opacity-100 focus-within:opacity-100"><IconButton icon={Trash2} danger label={`Delete the conversation ${s.title}`} tip="Delete" onClick={() => setDeleting(s)} /></span>
             </div>
           ))}
         </div>
+        {deleting && (
+          <ConfirmDialog title="Delete this conversation?" subtitle={deleting.title} action="Delete conversation" icon={Trash2} onClose={() => setDeleting(null)}
+                         onConfirm={() => api.deleteSession(deleting.session_id).then(() => deleted(deleting.session_id))}>
+            <p>Its messages are deleted for good and cannot be brought back. Nothing else uses them.</p>
+          </ConfirmDialog>)}
       </aside>
       <div className="flex-1 min-w-0 flex flex-col">
         {agentError != null && <div className="p-6"><ErrorNotice error={agentError} /></div>}

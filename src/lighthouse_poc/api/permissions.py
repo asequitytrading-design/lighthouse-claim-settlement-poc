@@ -44,6 +44,8 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/access/roles"): SIGNED_IN,
     ("GET", "/api/access/orgs"): SIGNED_IN,
     ("POST", "/api/access/orgs"): SIGNED_IN,
+    ("GET", "/api/access/orgs/{org_id}/impact"): SIGNED_IN,
+    ("GET", "/api/access/bindings/{binding_id}/impact"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/status"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/settings"): SIGNED_IN,
     ("GET", "/api/access/orgs/{org_id}/members"): SIGNED_IN,
@@ -66,6 +68,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/agents/marketplace"): _r("agent.create"),                 # in the active organization
     # edit / delete: the endpoint checks agent.edit on the agent (its org and owner: developers own theirs)
     ("PUT", "/api/agents/marketplace/{agent_id}"): SIGNED_IN,
+    ("GET", "/api/agents/marketplace/{agent_id}/impact"): SIGNED_IN,
     ("POST", "/api/agents/marketplace/{agent_id}/retire"): SIGNED_IN,
     # the agent's key in the AI gateway (ADR-039): the endpoint checks agent.edit on the agent
     ("POST", "/api/agents/marketplace/{agent_id}/gateway-key"): SIGNED_IN,
@@ -91,6 +94,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/platform/models"): _r("registry.view"),
     ("POST", "/api/platform/models"): SIGNED_IN,               # the endpoint checks model.catalog.edit in Platform Team
     ("PUT", "/api/platform/models/{key}"): SIGNED_IN,
+    ("GET", "/api/platform/models/{key}/impact"): SIGNED_IN,
     ("POST", "/api/platform/models/{key}/retire"): SIGNED_IN,
     ("GET", "/api/platform/gateway"): _r("dashboard.view"),
     ("GET", "/api/platform/gateway/connection"): SIGNED_IN,     # the endpoints check gateway.connection.manage in Platform Team
@@ -112,6 +116,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/prompts/{name}/versions"): _r("registry.view", "prompt"),
     ("POST", "/api/prompts/{name}/versions"): _r("prompt.edit", "prompt"),
     ("GET", "/api/prompts/{name}/versions/{version}"): _r("registry.view", "prompt"),
+    ("GET", "/api/prompts/{name}/impact"): _r("prompt.version.retire", "prompt"),        # asked before retiring (X-46)
     ("POST", "/api/prompts/{name}/versions/retire"): _r("prompt.version.retire", "prompt"),
     ("POST", "/api/prompts/{name}/retire"): _r("prompt.retire", "prompt"),
     # sharing (ADR-043); clone: reading the source here, the endpoint also checks prompt.create in the active organization
@@ -151,6 +156,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/usecases"): _r("usecase.view"),
     ("POST", "/api/usecases"): _r("usecase.create"),
     ("POST", "/api/usecases/{name}/settings"): _r("usecase.edit", "usecase"),
+    ("GET", "/api/usecases/{name}/impact"): _r("usecase.retire", "usecase"),
     ("POST", "/api/usecases/{name}/retire"): _r("usecase.retire", "usecase"),        # ADR-037
     # scorers: the endpoints also check scorer.edit on an existing scorer, and who may approve (US4)
     ("GET", "/api/scorer-library"): _r("usecase.view"),                # filtered to the active organization
@@ -162,6 +168,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/usecases/{name}/scorers/{scorer}"): _r("usecase.view", "usecase"),
     ("GET", "/api/usecases/{name}/scorers/{scorer}/versions/{version}"): _r("usecase.view", "usecase"),
     ("POST", "/api/usecases/{name}/scorers/{scorer}/versions/{version}/check"): _r("eval.run", "usecase"),
+    ("GET", "/api/usecases/{name}/scorers/{scorer}/versions/{version}/impact"): _r("usecase.view", "usecase"),
     ("POST", "/api/usecases/{name}/scorers/{scorer}/versions/{version}/decision"): _r("scorer.version.reject", "usecase"),
     # evaluation configurations: saving one chooses what counts as a test, like starting an evaluation (US5);
     # the endpoint lets only its author or someone with usecase.edit archive it

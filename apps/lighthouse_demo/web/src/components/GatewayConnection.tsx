@@ -1,9 +1,10 @@
 // AI Gateway, connection to Kong (ADR-042): what to ask for, the settings in force, a test, and save.
 // A key or token is only ever sent to the server; the page learns whether one is there, never its value.
 import { ReactNode, useEffect, useState } from "react";
-import { ArrowLeft, Check, Loader2, Minus, TriangleAlert, X } from "lucide-react";
+import { ArrowLeft, Check, Loader2, Minus, Trash2, TriangleAlert, X } from "lucide-react";
 import { api, ApiError, ConnectionCheck, ConnectionFields, fmt, GatewayConnection as Connection } from "../api";
 import { announce } from "./a11y";
+import { ConfirmDialog } from "./Confirm";
 import Page, { Card } from "./Page";
 import { Badge, btn, CodeBlock, ErrorNotice } from "./ui";
 
@@ -153,8 +154,11 @@ export default function GatewayConnectionPage({ onBack }: { onBack: () => void }
               <button onClick={() => run("test")} disabled={busy != null} className={btn.secondary}>{busy === "test" && <Loader2 size={14} className="animate-spin" />}Test connection</button>
               {saved.source === "app" && !asking && <button onClick={() => setAsking(true)} disabled={busy != null} className={btn.link}>Use the deployment's settings</button>}
             </div>
-            {asking && <div className="mt-3 text-sm"><p>The connection saved here, with its key and token, is removed.</p>
-              <div className="flex gap-2 mt-2"><button onClick={() => run("reset")} className={btn.reject}>Remove connection</button><button onClick={() => setAsking(false)} className={btn.secondary}>Cancel</button></div></div>}
+            {asking && (
+              <ConfirmDialog title="Remove this connection?" subtitle="AI gateway" action="Remove connection" icon={Trash2} onClose={() => setAsking(false)} onConfirm={() => run("reset")}>
+                <p>The connection saved here, with its key and token, is deleted, and the deployment's own settings are used instead. This is for every organization.</p>
+                <p>If they point at another Kong, every agent needs a new key there.</p>
+              </ConfirmDialog>)}
             {note && <p className={`text-sm mt-3 ${note.ok ? "text-ok" : "text-bad"}`}>{note.text}</p>}
             {checks && <Checks rows={checks} />}
             <ErrorNotice error={error} className="mt-4" />

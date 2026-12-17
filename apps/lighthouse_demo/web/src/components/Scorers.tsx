@@ -4,13 +4,14 @@
 import { RowButton } from "./a11y";
 import { head } from "./a11y";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Check, FlaskConical, Loader2, Pencil, Plus, Sparkles, X } from "lucide-react";
+import { Archive, ArrowLeft, Check, FlaskConical, Loader2, Pencil, Plus, Sparkles, X } from "lucide-react";
 import { api, Experiment, fmt, noticeOf, ScorerCheckResult, ScorerListing, ScorerTrial, ScorerVersion, UseCaseSettings as Settings } from "../api";
 import { useAccess } from "./Access";
+import { ConfirmDialog } from "./Confirm";
 import { TrialResult } from "./Guidance";
 import { Card } from "./Page";
 import { ScorerStudio } from "./ScorerStudio";
-import { Badge, btn, CodeBlock, Empty, ErrorNotice, usePagination } from "./ui";
+import { Badge, btn, CodeBlock, Empty, ErrorNotice, IconButton, usePagination } from "./ui";
 
 const KIND: Record<string, string> = { rubric: "rubric criterion", judge: "LLM judge" };
 const tone = (status: string) => (status === "approved" ? "ok" : status === "rejected" ? "bad" : status === "retired" ? "muted" : "warn");
@@ -154,6 +155,7 @@ function ScorerDetail({ useCase, name, canEdit, onBack, onEdit, onStudio }: {
     setResults((await api.checkScorer(useCase, name, number!)).results);
     setTrial(await api.tryScorer(useCase, content!));
   });
+  const [retiring, setRetiring] = useState(false);
   const decide = (decision: string) => run(decision, async () => {
     const done = await api.decideScorer(useCase, name, number!, decision, note.trim());
     setNote(""); setMirror(done.mlflow?.status === "done" ? `Also registered in MLflow as ${done.mlflow.name}.` : done.mlflow && v?.check_model ? `Not registered in MLflow: ${done.mlflow.detail}.` : null);
@@ -170,7 +172,8 @@ function ScorerDetail({ useCase, name, canEdit, onBack, onEdit, onStudio }: {
         {v?.ai_drafted && v.status === "draft" && <Badge tone="accent">AI-drafted</Badge>}
         <div className="flex-1" />
         {canEdit && content && onStudio && <button onClick={() => onStudio(content)} className={btn.secondary}><Sparkles size={14} /> Change with the studio</button>}
-        {canEdit && content && <button onClick={() => onEdit(content)} className={btn.secondary}><Pencil size={14} /> Edit as new version</button>}
+        {canEdit && content && <IconButton icon={Pencil} label="Edit" tip="Edit: saving makes a new version" onClick={() => onEdit(content)} />}
+        {v?.status === "approved" && v.can_reject && <IconButton icon={Archive} danger label={`Retire version ${v.version}`} onClick={() => setRetiring(true)} disabled={!!busy} />}
       </div>
       {!versions && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading…</div>}
       <ErrorNotice error={error} />
@@ -189,7 +192,14 @@ function ScorerDetail({ useCase, name, canEdit, onBack, onEdit, onStudio }: {
       </div>}
       {mirror && <div className="text-xs text-muted">{mirror}</div>}
       {v && v.status !== "draft" && v.decided_at && <div className="text-xs text-muted">{v.status} {fmt.when(v.decided_at)}{v.self_approved ? " by its author (self-approved)" : ""}: {v.decision_note}</div>}
-      {v && ((v.status === "draft" && (v.can_approve || v.can_reject)) || (v.status === "approved" && v.can_reject)) && (
+      {retiring && v && (
+        <ConfirmDialog title={`Retire ${name} version ${v.version}?`} subtitle={useCase} action="Retire version" check={() => api.scorerImpact(useCase, name, v.version)}
+                       reason={{ label: "Reason (at least 5 characters)", min: 5, max: 1000 }} onClose={() => setRetiring(false)}
+                       onConfirm={(why) => api.decideScorer(useCase, name, v.version, "retired", why).then(async () => { setRetiring(false); await load(); })}>
+          <p>This version is no longer offered for new evaluations. Retiring is final; other versions stay as they are.</p>
+          <p className="text-muted">Nothing is deleted: the evaluation runs that used it stay as history.</p>
+        </ConfirmDialog>)}
+      {v && v.status === "draft" && (v.can_approve || v.can_reject) && (
         <div className="rounded-lg border border-line p-3 space-y-2">
           <label className="block"><span className="text-xs text-muted">Reason for the decision (at least 5 characters)</span>
             <input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} className={field} /></label>
@@ -197,7 +207,6 @@ function ScorerDetail({ useCase, name, canEdit, onBack, onEdit, onStudio }: {
             {v.status === "draft" && v.check_status !== "passed" && <span className="text-xs text-muted flex-1">Approving needs a passed check.</span>}
             {v.status === "draft" && v.can_reject && <button onClick={() => decide("rejected")} disabled={!ready} className={btn.reject}>{busy === "rejected" && <Busy />} Reject</button>}
             {v.status === "draft" && v.can_approve && <button onClick={() => decide("approved")} disabled={!ready || v.check_status !== "passed"} className={btn.approve}>{busy === "approved" && <Busy />} Approve{v.own ? " (self-approval)" : ""}</button>}
-            {v.status === "approved" && <button onClick={() => decide("retired")} disabled={!ready} className={btn.secondary}>{busy === "retired" && <Busy />} Retire</button>}
           </div>
         </div>)}
     </div>

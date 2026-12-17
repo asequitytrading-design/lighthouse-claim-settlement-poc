@@ -19,6 +19,7 @@ from fastapi import Path as PathParam
 
 from ..access.model import DEFAULT_ORG_ID, Resource
 from ..exceptions import LighthouseError
+from ..impact import Impact
 from ..platform.agent_admin import (AgentChangeRefused, AgentFormInvalid, AgentWriter, FormContext, PUBLISHED_ALIAS,
                                     agent_from_form, eval_spec_choices, model_choices, new_agent_id, plan_update,
                                     refuse_retire, refuse_retired_edit, with_owner)
@@ -180,6 +181,20 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
         return {"agent_id": agent_id, "version": entry.current_version, "new_version": new_version,
                 "release": services.releases.agent_saved(agent_id, actor(request)),
                 "gateway": services.gateway_agents.agent_saved(with_owner(entry, existing.org_id, existing.owner_principal_id))}
+
+    @app.get("/api/agents/marketplace/{agent_id}/impact")
+    def marketplace_impact(request: Request, agent_id: str = AGENT_PATH):
+        """What retiring the agent changes. Nothing relies on an agent, so only a protected or retired one is refused."""
+        from ..lifecycle import load_lifecycle
+        existing, found = find(request, agent_id), Impact()
+        authorize(request, "agent.edit", existing)
+        try:
+            refuse_retire(existing, protect_default=load_lifecycle().protect_default_agent)
+        except AgentChangeRefused as exc:
+            return Impact([str(exc).rstrip(".")], []).as_dict()
+        if services.gateway_agents.enabled:
+            found.effects.append("Its access to the AI gateway and its key are removed, so a program that uses the key stops working.")
+        return found.as_dict()
 
     @app.post("/api/agents/marketplace/{agent_id}/retire")
     def marketplace_retire(request: Request, agent_id: str = AGENT_PATH):

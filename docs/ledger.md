@@ -69,7 +69,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-43 | Names: the agent *Scorer Studio* becomes **Prompt Scorer Studio**; kinds of golden datasets *Main*, *Additional*, *Seed file* | Lead | done #136 | `feat/x43-names` | 2026-12-17 | revision 0032 (data only) |
 | X-44 | Prompts belong to people: everyone sees the prompts they own or that are shared with them; share inside the organization (can view, can edit) or outside (view only); clone a shared prompt; an owner for every prompt without one | Lead | done #138 | `feat/x44-share-prompts` | 2026-12-17 | ADR-043, revision 0033 |
 | X-45 | Golden Datasets: download a template with example records (CSV, JSON, JSONL) for the chosen use case; a clone made outside the organization leaves the field descriptions behind | Lead | done #140 | `feat/x45-dataset-templates` | 2026-12-17 | No shared numbers |
-| X-46 | Edit, share, clone, retire and delete are icon buttons everywhere; every retire, delete, archive or revoke asks first and shows what depends on it; a prompt scorer a saved configuration uses is not retired | Lead | claimed | `feat/x46-icon-actions` | 2026-12-17 | No shared numbers (extends ADR-037) |
+| X-46 | Edit, share, clone, retire and delete are icon buttons everywhere; every retire, delete, archive or revoke asks first and shows what depends on it; a prompt scorer a saved configuration uses is not retired | Lead | done #143 | `feat/x46-icon-actions` | 2026-12-17 | No shared numbers (extends ADR-037) |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -333,6 +333,14 @@ gemma4-e4b-32k (judge).
 ### 2026-12-16 (SDE3: X-35 prompt edit and delete)
 
 - *Edit prompt* registers the next version; versions or a whole prompt can be deleted (kept as history), with who created a prompt. Superseded for deleting by X-36.
+
+### 2026-12-18 (Lead: X-46 icon actions and confirmations)
+
+- Edit, share, clone, retire, archive, delete, remove and revoke are icon buttons everywhere (`IconButton`), named on hover, on focus and for screen readers. The words stay inside dialogs.
+- Every retire, archive, delete, remove and revoke asks first (`ConfirmDialog`) and shows what stands in the way and what else changes (`GET .../impact`, `impact.py`). Before, revoking a role, removing a group mapping, suspending an organization, deleting a conversation and ending a share happened at the first click.
+- A prompt scorer version that a saved configuration uses is no longer retired; before, the configuration silently stopped working.
+- **New pages follow the same rule**: CLAUDE.md, `docs/brand-guidelines.md` and `tests/test_brand_rules.py`, which fails otherwise.
+- **After pulling:** `python3 scripts/setup_local.py` (UI build), then restart the app. No revision.
 
 ### 2026-12-17 (Lead: X-45 dataset templates)
 

@@ -92,3 +92,63 @@ def test_people_read_the_product_name_from_one_place():
     said = [f"{f.name}: {line.strip()[:80]}" for f in files for line in f.read_text(encoding="utf-8").splitlines()
             if re.search(r"(?<!X-)Lighthouse", line) and not line.strip().startswith(("//", "*", "/*"))]
     assert said == []
+
+
+# ---------------------------------------------------- actions on one thing, and what they ask first (X-46)
+ACTIONS = r"(?:Edit|Share|Clone|Copy to|Retire|Archive|Delete|Remove|Revoke)"
+API_TS = (WEB / "src" / "api.ts").read_text(encoding="utf-8")
+
+
+def test_actions_on_one_thing_are_icon_buttons():
+    """Edit, share, clone, retire, archive, delete, remove and revoke: ``IconButton`` with a name, never a text button
+    of its own. The words stay on the buttons inside a dialog: its submit and its confirmation (``btn.reject``)."""
+    found = []
+    for f in SOURCES:
+        for button in re.findall(r"<button\b(?:(?!</button>).)*</button>", f.read_text(encoding="utf-8"), re.S):
+            text = re.sub(r"\s+", " ", button)
+            dialog = "btn.reject" in text or (f.name == "PromptSharing.tsx" and re.search(r"Share</button>|Clone prompt</button>", text))
+            if not dialog and (re.search(rf"> ?{ACTIONS}\b[^<{{]*</button>", text) or re.search(r"<(?:Pencil|Archive|Trash2)\b", text)):
+                found.append(f"{f.name}: {text[-90:]}")
+    assert found == [], "use IconButton (ui.tsx)"
+
+
+def test_retiring_deleting_and_revoking_ask_first():
+    """Every call that retires, archives, deletes or revokes sits in the ``onConfirm`` of a ``ConfirmDialog``."""
+    calls = re.findall(r"^  (\w+): [^\n]*(?:\n(?!  \w+: )[^\n]*)*?(?:method: \"DELETE\"|/(?:retire|archive)`)", API_TS, re.M)
+    assert {"retirePrompt", "retireVersions", "retireAgent", "retireModel", "retireUseCase", "archiveConfiguration", "deleteSession",
+            "stopSharing", "revoke", "removeMapping", "removeGatewayKey", "resetGatewayConnection"} <= set(calls)
+    own_dialog = {("PromptRegistry.tsx", "retirePrompt"), ("PromptRegistry.tsx", "retireVersions"),        # RetireVersionsDialog, with useImpact
+                  ("GatewayConnection.tsx", "resetGatewayConnection")}                                      # onConfirm={() => run("reset")}
+    found = []
+    for f in SOURCES:
+        for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            for name in re.findall(r"\b(?:api|access)\.(\w+)\(", line):
+                asks = name in calls or (name == "setOrgStatus" and "suspended" in line) or (name == "decideScorer" and '"retired"' in line)
+                if asks and "onConfirm=" not in line and (f.name, name) not in own_dialog:
+                    found.append(f"{f.name}:{i} {name}")
+            if re.search(r"\b(?:window\.)?confirm\(", line):
+                found.append(f"{f.name}:{i} the browser's own question; use ConfirmDialog")
+    assert found == []
+    assert "useImpact(" in (WEB / "src/components/PromptRegistry.tsx").read_text(encoding="utf-8")
+
+
+def test_the_server_says_what_depends_on_a_thing_before_it_goes():
+    """A route that retires, archives, deletes or revokes has ``GET <thing>/impact``, or is listed here with the reason."""
+    from lighthouse_poc.api.permissions import ROUTES
+    nothing_depends_on_it = {
+        "/api/cache": "saved answers are made again when needed",
+        "/api/sessions/{session_id}": "a conversation is used by nothing else",
+        "/api/prompts/{name}/shares/{share_id}": "ends one person's access; the dialog says so",
+        "/api/access/orgs/{org_id}/mappings/{mapping_id}": "works at the next sign-in; the dialog says so",
+        "/api/agents/marketplace/{agent_id}/gateway-key": "the dialog says which programs stop",
+        "/api/platform/gateway/connection": "the dialog says what is used instead",
+        "/api/usecases/{name}/configurations/{config_id}/archive": "the page already has its runs",
+    }
+    missing = []
+    for method, path in ROUTES:
+        if method != "DELETE" and not re.search(r"/(?:retire|archive|revoke)$", path):
+            continue
+        thing = re.sub(r"(?:/versions)?/(?:retire|archive|revoke)$", "", path)
+        if path not in nothing_depends_on_it and ("GET", f"{thing}/impact") not in ROUTES:
+            missing.append(f"{method} {path}")
+    assert missing == []
