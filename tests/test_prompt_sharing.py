@@ -270,6 +270,24 @@ def test_from_outside_the_copy_is_in_ones_own_organization_and_records_stay(clon
     assert cloning.store.resource_map("prompt")[made["name"]] == (GB, _id(guest))
 
 
+@pytest.mark.parametrize("inside", [True, False])
+def test_field_descriptions_are_copied_inside_the_organization_only(cloning, inside):
+    services, shapes = cloning.app.state.services, cloning.app.state.services.use_case_shapes
+    services.use_case_shapes = lambda: [{**s, "field_meanings": {"summary": "Our internal wording"}} for s in shapes()]
+    kept, create = [], cloning.index.create
+    cloning.index.create = lambda *args, settings=None, **kw: kept.append(settings) or create(*args, settings=settings, **kw)
+    if inside:
+        person = _second_developer(cloning)
+        _share(cloning, person)
+    else:
+        person = Person(cloning.app, "gb-developer")
+        cloning.owner.post(SHARES, {"access": "view", "email": "gb.developer@corp.example"})
+    made = person.post(f"/api/prompts/{MINE}/clone", CLONE)
+    assert made.status_code == 200, made.text
+    assert kept[0]["field_meanings"] == ({"summary": "Our internal wording"} if inside else {})
+    assert kept[0]["variables"] == ["letter", "product"] and kept[0]["output_fields"] == ["summary"]
+
+
 def test_who_may_not_build_or_see_the_prompt_makes_no_copy(cloning):
     viewer, reviewer = Person(cloning.app, "ap-viewer"), Person(cloning.app, "ap-reviewer")
     assert viewer.post(f"/api/prompts/{MINE}/clone", CLONE).json()["detail"]["code"] == "prompt_not_shared"

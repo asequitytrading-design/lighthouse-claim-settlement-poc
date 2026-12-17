@@ -182,6 +182,8 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
 - **Upload sample** (`dataset_import.py`, `api/dataset_routes.py`; *Use cases → Datasets* and the Datasets page):
   CSV, JSONL or JSON, up to 500 records. For a table the person confirms what each column is: an input, an
   expected output field, guidelines, expected facts, the case ID, or not used.
+- **Templates (X-45):** step 1 offers a CSV, JSON and JSONL file with two example records for the chosen use case
+  (`dataset_template.py`). The review does not pick records that still hold the example text.
 - **Review and pick:** the server checks the sample and stores nothing. Records with an error (missing input,
   same case ID or inputs as another) cannot be picked. Records that may hold a personal identifier (e-mail,
   phone, social security, government ID or card number) are not picked unless the person does so. It is a help for the

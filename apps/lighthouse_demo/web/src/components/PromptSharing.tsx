@@ -172,7 +172,7 @@ export function CloneDialog({ name, version, outside, onClose, onCloned }: {
         <label className="block">Name<input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} className={`mt-1 w-full ${field}`} /></label>
         <div className="text-xs text-muted">{id.length < 3 ? "At least three letters or digits, starting with a letter." : <>Creates the use case <code>{id}</code> with this text as version 1, ready to try, evaluate and publish.</>}</div>
         {records > 0 && <label className="flex items-center gap-2"><input type="checkbox" checked={withRecords} onChange={(e) => setWithRecords(e.target.checked)} /> Copy the golden dataset too ({records} records)</label>}
-        {outside && <div className="text-muted">Only the text is copied. Upload your own records to evaluate it.</div>}
+        {outside && <div className="text-muted">The text and the names of its inputs and output fields are copied. Field descriptions and records are not; upload your own records to evaluate it.</div>}
         <ErrorNotice error={error} compact />
       </div>
     </Modal>

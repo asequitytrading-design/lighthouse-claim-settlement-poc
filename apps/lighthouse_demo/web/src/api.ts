@@ -212,6 +212,8 @@ export const api = {
   datasets: () => json<{ datasets: DatasetInfo[] }>("/api/datasets").then((r) => r.datasets),
   /** datasets plus a notice when the Unity Catalog part could not be read (seed files still listed). */
   datasetsListing: () => json<{ datasets: DatasetInfo[]; use_cases: UseCaseShape[]; notice: Notice | null }>("/api/datasets"),
+  /** A file with example records in the format the upload reads, for this use case. */
+  datasetTemplate: (useCase: string, format: "csv" | "json" | "jsonl") => json<{ filename: string; content: string }>(`/api/usecases/${enc(useCase)}/dataset-template?format=${format}`),
   /** A sample (or edited records) as records with what is wrong or worth a look; nothing is stored. */
   previewDataset: (body: { use_case: string; text?: string; records?: DatasetRecord[]; roles?: Record<string, string>; dataset?: string }) =>
     json<SampleReview>("/api/datasets/preview", { method: "POST", body: JSON.stringify(body) }),

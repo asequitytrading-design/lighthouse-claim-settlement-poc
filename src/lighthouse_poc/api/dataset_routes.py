@@ -2,6 +2,7 @@
 
     GET  /api/datasets                       seed files and saved datasets, with the use cases they can be made for
     GET  /api/datasets/{name}                records of the current version
+    GET  /api/usecases/{name}/dataset-template   a file with example records in the format the upload reads (?format=)
     POST /api/datasets/preview               a sample as records with what is wrong or worth a look; stores nothing
     POST /api/datasets                       the picked records become version 1
     POST /api/datasets/{name}/records        more records -> the next version
@@ -15,12 +16,13 @@ checked here; one of another organization does not exist.
 from __future__ import annotations
 
 import json
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from fastapi import FastAPI, Query, Request
 from pydantic import BaseModel, Field
 
 from ..dataset_import import build_records, check_unique, parse_records, read_sample, review, suggest_roles
+from ..dataset_template import template_file
 from ..guidance import sample_advice
 from ..platform.saved_datasets import DatasetChanged
 from .auth import _notice
@@ -125,6 +127,16 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
     @app.get("/api/datasets/{name}")
     def records(name: str):
         return call(lambda: services.dataset_records(name))
+
+    @app.get("/api/usecases/{name}/dataset-template")
+    def template(name: str, request: Request, kind: Literal["csv", "json", "jsonl"] = Query(default="csv", alias="format")):
+        def build() -> dict:
+            shape = use_case(name, request)
+            return {"filename": f"{name}_template.{kind}", "content": template_file(shape, kind, services.example_records(name))}
+        made = call(build)
+        services.logger.info("dataset_template_downloaded", extra={
+            "kpi_name": "dataset_templates_downloaded", "use_case": name, "format": kind})
+        return made
 
     @app.post("/api/datasets/preview")
     def preview(body: PreviewRequest, request: Request):
