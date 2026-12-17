@@ -1259,6 +1259,9 @@ provider, family, gateway route, price and notes.
 - The gateway route is part of the model, so a model added in the app can be called at once. `profile.models` follows the
   table (`platform/live.py`): within 15 s in every copy of the app and in evaluation jobs, without a restart.
 - A judge must name its model in Kong, so a judge never changes unnoticed. A default model cannot be retired.
+- **Retire** (X-42) asks for confirmation and sets the status `retired`: the model is no longer offered or accepted for agents,
+  evaluations and the Playground. A default model, and one an agent still uses, is refused with the reason. Unlike agents and
+  prompts, retiring a model is not final: an administrator can edit it and change the status.
 - A price counts from the day it is saved. Earlier calls keep the price they had.
 - Models are shared by all organizations: `model.catalog.edit` counts in Platform Team only (superadmin and its organization
   admins). Every save is in the access audit.

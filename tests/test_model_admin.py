@@ -8,10 +8,11 @@ from datetime import date
 import pytest
 
 from lighthouse_poc.config import load_profile
+from lighthouse_poc.platform.agent_registry import DEFAULT_AGENT
 from lighthouse_poc.platform.dialect import DatabricksDialect, PostgresDialect
 from lighthouse_poc.platform.live import Live, live_profile, live_stamp
-from lighthouse_poc.platform.model_admin import (LiveCatalog, LiveModels, ModelInvalid, catalog_entries, model_from_form,
-                                                 prices_in_force)
+from lighthouse_poc.platform.model_admin import (LiveCatalog, LiveModels, ModelInvalid, OfferedModels, catalog_entries,
+                                                 model_from_form, prices_in_force, why_not_retire)
 
 LOG = logging.getLogger("test")
 DAY = date(2026, 12, 17)
@@ -162,6 +163,27 @@ def test_values_are_quoted_in_both_dialects(dialect):
     assert dialect.literal("it's") in sql and dialect.literal("o'neil@example.com") in sql and "DELETE" not in sql
 
 
+def test_a_retired_model_is_not_offered_and_keeps_its_route():
+    profile, tables = _profile()
+    small = next(e for e in catalog_entries(profile) if e.key == "small")
+    offered = OfferedModels(profile)
+    assert "small" in offered and "mock" in offered
+    tables.put(replace(small, status="retired"))
+    profile.catalog.refresh()
+    assert "small" not in offered and "small" not in dict(offered) and len(offered) == len(profile.models) - 1
+    assert profile.model("small").route == "small"           # the gateway's rules about the route stay
+
+
+def test_a_default_or_used_model_is_not_retired():
+    agent = lambda name, model=None, judge=None, retired=False: replace(
+        DEFAULT_AGENT, display_name=name, status="retired" if retired else "live",
+        version=replace(DEFAULT_AGENT.version, model_key=model, judge_model_key=judge))
+    assert "default model" in why_not_retire("small", ("small",), [])
+    assert "Helper" in why_not_retire("fast", (), [agent("Helper", judge="fast")])
+    assert "and 1 more" in why_not_retire("fast", (), [agent(f"A{i}", "fast") for i in range(4)])
+    assert why_not_retire("fast", ("small",), [agent("Old", "fast", retired=True), agent("Other", "medium")]) is None
+
+
 # ------------------------------------------------------------------ the API
 def test_only_platform_administrators_add_and_edit(monkeypatch):
     from test_access_enforcement import Person
@@ -171,3 +193,35 @@ def test_only_platform_administrators_add_and_edit(monkeypatch):
     for who, status in (("gb-admin", 403), ("ap-developer", 403), ("ap-viewer", 403), ("auditor", 403), ("ap-admin", 409), ("platform-admin", 409)):
         person = Person(application, who)
         assert person.post("/api/platform/models", FORM).status_code == status, who       # 409: this test app has no tables
+        assert person.post("/api/platform/models/small/retire", {}).status_code == status, who
+
+
+def test_the_list_says_why_a_model_stays_and_the_server_checks_again(monkeypatch):
+    from test_access_enforcement import Person
+    from test_access_enforcement import _app as app
+    application, _, _ = app()
+    services, (profile, tables) = application.state.services, _profile()
+    services.profile, done = profile, []
+    used = replace(DEFAULT_AGENT, version=replace(DEFAULT_AGENT.version, model_key="small"))
+    monkeypatch.setattr(type(services), "agent_registry", SimpleRegistry([used]))
+    source = {"source": "registry"}
+    monkeypatch.setattr(type(services), "fresh_agents", lambda self: ([used], source))
+    monkeypatch.setattr(services, "execute_all", done.append)
+    person, path = Person(application, "ap-admin"), "/api/platform/models"
+    tables.put(model_from_form(FORM, profile, today=DAY)[0])
+    profile.catalog.refresh()
+    notes = {m["key"]: m["retire_note"] for m in person.get(path).json()["models"]}
+    assert notes["fast"] is None and "used by" in notes["small"] and "default" in notes["judge"]
+    for key, status in (("small", 409), ("judge", 409), ("nothing", 404), ("fast", 200)):
+        assert person.post(f"{path}/{key}/retire", {}).status_code == status, key
+    assert len(done) == 1 and "'retired'" in "".join(done[0]) and "model_price" not in "".join(done[0])
+    source["source"] = "built-in"                             # who uses it is not known: nothing is retired
+    assert person.post(f"{path}/fast/retire", {}).status_code == 503 and len(done) == 1
+
+
+class SimpleRegistry:
+    def __init__(self, agents):
+        self._agents = agents
+
+    def entries(self):
+        return self._agents, {"source": "registry"}

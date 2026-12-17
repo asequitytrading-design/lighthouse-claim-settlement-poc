@@ -899,6 +899,12 @@ class AppServices:
         return build_chat_model(self.profile, key, self.logger)
 
     # ------------------------------------------------------------ models
+    @property
+    def offered_models(self):
+        """Models a person may start something with: routed here and not retired."""
+        from ..platform.model_admin import OfferedModels
+        return OfferedModels(self.profile)
+
     def models(self, apply: bool = True) -> list[dict]:
         from ..agents.claims_copilot.agent import DEFAULT_MODEL, price_function
         from ..platform.model_admin import catalog_entries
@@ -1022,6 +1028,11 @@ class AppServices:
             from ..platform.agent_registry import AgentRegistry
             self._agent_registry = AgentRegistry(lambda sql: self._query(sql, ttl=60), self.queries, self.logger)
         return self._agent_registry
+
+    def fresh_agents(self) -> tuple[list, dict]:
+        """The registry read now: before a change that depends on who uses something."""
+        from ..platform.agent_registry import AgentRegistry
+        return AgentRegistry(lambda sql: (self._query_fn or self._warehouse)(sql), self.queries, self.logger).entries()
 
     @property
     def releases(self):

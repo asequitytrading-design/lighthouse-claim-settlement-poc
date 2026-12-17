@@ -284,6 +284,7 @@ def current_scorer_version(params: dict[str, str], configs: Callable[[], EvalCon
 
 def build_eval_configs(profile, logger: logging.Logger, query, execute, experiments=None, scorers=None) -> EvalConfigs:
     from .dataset_versions import SqlSnapshotStore
+    from .model_admin import OfferedModels
     from .queries import queries_for
     from .runtime import platform_names
     from .scorer_repository import ScorerRepository
@@ -295,4 +296,4 @@ def build_eval_configs(profile, logger: logging.Logger, query, execute, experime
         experiments or build_use_case_experiments(profile, logger, query, execute, lambda: queries),
         scorers or ScorerRepository(build_scorer_store(profile.platform), query, execute, lambda: queries, logger),
         SqlSnapshotStore(names.table("eval_dataset_snapshot"), query, execute, logger, queries.dialect),
-        profile.models, profile.default_judge_model, logger)
+        OfferedModels(profile), profile.default_judge_model, logger)

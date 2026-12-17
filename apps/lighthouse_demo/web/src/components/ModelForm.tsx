@@ -77,7 +77,7 @@ export default function ModelForm({ model, options, onBack, onSaved }: {
           {text("Provider", "provider")}
           {text("Family", "family", "Models of one family should not judge each other.")}
           {choice("Type", "task", options.tasks)}
-          {choice("Status", "status", options.statuses, STATUS_HELP[form.status])}
+          {choice("Status", "status", options.statuses.filter((s) => s !== "retired" || model?.status === "retired"), STATUS_HELP[form.status])}
           {embeddings ? text("Dimensions", "embedding_dimensions", "Length of the vectors it returns.", { numeric: true }) : (
             <fieldset>
               <legend className="text-sm font-medium">Used for</legend>

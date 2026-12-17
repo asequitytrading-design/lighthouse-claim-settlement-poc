@@ -160,6 +160,7 @@ export const api = {
   platformModels: () => json<ModelList>("/api/platform/models"),
   addModel: (body: ModelFields) => json<{ key: string }>("/api/platform/models", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   editModel: (key: string, body: ModelFields) => json<{ key: string }>(`/api/platform/models/${enc(key)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  retireModel: (key: string) => json<{ key: string }>(`/api/platform/models/${enc(key)}/retire`, { method: "POST" }),
   gateway: () => json<GatewayInfo>("/api/platform/gateway"),
   gatewayConnection: () => json<GatewayConnection>("/api/platform/gateway/connection"),
   testGatewayConnection: (body: ConnectionFields) => json<{ passed: boolean; checks: ConnectionCheck[] }>("/api/platform/gateway/connection/test",
@@ -324,7 +325,8 @@ export type ModelInfo = { key: string; task: string; roles: string[]; status: st
   catalog_service: string | null; embedding_dimensions: number | null; verified: string | null; notes: string | null; routed: boolean; via_gateway: boolean;
   route: string | null; upstream_model: string | null; input_usd_per_1m: number | null; output_usd_per_1m: number | null;
   price_from: string | null; price_source: string | null; default_app: boolean; default_judge: boolean 
-  in_catalog: boolean; gateway_route: string | null; changed_by: string | null; changed_at: string | null };
+  in_catalog: boolean; gateway_route: string | null; changed_by: string | null; changed_at: string | null;
+  retire_note: string | null };      // why it cannot be retired now
 export type ModelOptions = { gateway: string; tasks: string[]; statuses: string[]; price_sources: string[] };
 export type ModelList = { models: ModelInfo[]; can_edit: boolean; form: ModelOptions };
 /** What the form saves (ADR-041); the prices are US dollars per 1 million tokens. */

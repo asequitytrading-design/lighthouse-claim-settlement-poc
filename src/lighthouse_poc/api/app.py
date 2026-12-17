@@ -315,7 +315,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     @app.post("/api/playground")
     def playground(request: PlaygroundRequest):
-        unknown = [m for m in request.models if m not in services.profile.models]
+        unknown = [m for m in request.models if m not in services.offered_models]
         if unknown:
             raise HTTPException(400, f"unknown models: {unknown}")
         return {"results": services.playground(request.models, request.prompt, request.system)}
@@ -805,7 +805,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.post("/api/evals/jobs")
     def eval_job_start(body: EvalJobRequest, request: Request):
         _own_prompt(body.prompt_name, request)
-        if body.model and body.model not in services.profile.models:
+        if body.model and body.model not in services.offered_models:
             raise HTTPException(400, f"unknown model: {body.model}")
         if not services.eval_options(body.prompt_name)["spec"]["available"]:
             raise HTTPException(400, f"no evaluation spec for {body.prompt_name}")
@@ -1012,7 +1012,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.post("/api/playground/run")
     def playground_run(body: PromptRunRequest, request: Request):
         _own_prompt(body.prompt_name, request)
-        if body.model not in services.profile.models:
+        if body.model not in services.offered_models:
             raise HTTPException(400, f"unknown model: {body.model}")
         return _registry_call(lambda: services.playground_prompt(body.model, body.prompt_name, body.case_id,
                                                                  body.input, body.variables, body.version))
