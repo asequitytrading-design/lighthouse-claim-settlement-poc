@@ -224,6 +224,7 @@ Note the Genie space ID printed by `genie ensure`.
 `0028_default_org_name`, the default organization shown as *Platform Team*;
 `0029_model_catalog_edit`, models and prices edited in the app;
 `0030_gateway_connection`, a new table for the Kong connection entered in the app (empty: the deployment's settings count);
+`0032_prompt_scorer_studio`, the agent *Scorer Studio* shown as *Prompt Scorer Studio*;
 `0022_gateway_agent`, a new table for agents in the AI gateway (empty where the gateway is managed elsewhere);
 `0023_gateway_usage_agent`, two columns on `gateway_usage` (agent and prompt name) and the views that show them;
 `0024_gateway_model`, a new table for the model behind each gateway alias and a column for the aliases an agent may call;

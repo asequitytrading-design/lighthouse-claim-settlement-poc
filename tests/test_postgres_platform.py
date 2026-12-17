@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0030_gateway_connection"]
+    assert migrator.current() == ["0032_prompt_scorer_studio"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -1066,3 +1066,24 @@ def test_the_default_organization_gets_its_new_name_and_a_chosen_name_stays(pg):
     migrator.upgrade("head")
     assert name() == "It's ours"
     store.rename_org("agenticplatform", "Platform Team")
+
+
+def test_the_scorer_studio_gets_its_new_name_and_a_chosen_one_stays(pg):
+    """0032: display name and description; a name an administrator chose is kept."""
+    from sqlalchemy import text
+    engine, names, migrator = pg
+    agent = f"{names.catalog}.{names.marketplace}.agent"
+    read = lambda: _rows(engine, f"SELECT display_name, description FROM {agent} WHERE agent_id = 'studio_scorers' AND is_current")[0]
+    migrator.downgrade("0030_gateway_connection")
+    old = read()
+    assert old["display_name"] == "Scorer Studio" and old["description"].startswith("Writes a scorer (")
+    migrator.upgrade("head")
+    new = read()
+    assert new["display_name"] == "Prompt Scorer Studio" and new["description"].startswith("Writes a prompt scorer (")
+    with engine.begin() as c:
+        c.execute(text(f"UPDATE {agent} SET display_name = 'Ours' WHERE agent_id = 'studio_scorers' AND is_current"))
+    migrator.downgrade("0030_gateway_connection")
+    migrator.upgrade("head")
+    assert read()["display_name"] == "Ours"
+    with engine.begin() as c:
+        c.execute(text(f"UPDATE {agent} SET display_name = 'Prompt Scorer Studio' WHERE agent_id = 'studio_scorers' AND is_current"))

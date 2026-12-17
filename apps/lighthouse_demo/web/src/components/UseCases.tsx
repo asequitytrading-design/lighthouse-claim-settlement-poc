@@ -669,7 +669,7 @@ function DatasetList({ datasets, shapes, error, onOpen, onNew }: {
   const [kinds, setKinds] = useState<string[]>([]);
   const [sort, setSort] = useState<"use_case" | "updated">("use_case");
   const groupOf = (spec: string) => shapes.find((s) => s.name === spec)?.use_case ?? spec;
-  const kind = (d: DatasetInfo) => d.source === "golden_set" ? "Seed file" : d.golden ? "Golden set" : "Dataset";
+  const kind = (d: DatasetInfo) => d.source === "golden_set" ? "Seed file" : d.golden ? "Main" : "Additional";
   const label = (d: DatasetInfo) => d.source === "golden_set" ? "golden set" : d.golden ? "golden set" : d.short_name.slice(d.use_case.length + 1);
   const rows = (datasets ?? [])
     .filter((d) => (!cases.length || cases.includes(groupOf(d.use_case))) && (!kinds.length || kinds.includes(kind(d))))
@@ -683,7 +683,7 @@ function DatasetList({ datasets, shapes, error, onOpen, onNew }: {
         <div className="relative max-w-full"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search golden datasets" aria-label="Search golden datasets" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
         <MultiSelect label="Use case" options={useCaseNames} value={cases} onChange={setCases} />
-        <MultiSelect label="Kind" options={["Golden set", "Dataset", "Seed file"]} value={kinds} onChange={setKinds} />
+        <MultiSelect label="Kind" options={["Main", "Additional", "Seed file"]} value={kinds} onChange={setKinds} />
         <select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as any)} className="rounded-lg border border-line bg-bg px-2 py-1.5 text-sm">
           <option value="use_case">Sort: use case</option><option value="updated">Sort: last changed</option>
         </select>

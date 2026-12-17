@@ -43,7 +43,7 @@ export function DatasetsPage({ spec, onRoute }: { spec?: string; onRoute: (p: st
   const { openDialog } = useJobs();
   return (
     <Page title="Golden Datasets" subtitle="The cases evaluations run on"
-          info={<><span className="block">A <b>golden set</b> is a use case's main test set. Each use case has one; adopt its seed file once, then edit it here.</span><span className="block">Every change makes a new version, and every run keeps the version it used.</span></>}>
+          info={<><span className="block">Each use case has one <b>main</b> golden dataset, its golden set, and can have <b>additional</b> ones. A <b>seed file</b> is the main one before you adopt it; adopt it once, then edit it here.</span><span className="block">Every change makes a new version, and every run keeps the version it used.</span></>}>
       <DatasetView selected={spec ? decodeURIComponent(spec) : undefined} onPick={(n) => onRoute(n ? [encodeURIComponent(n)] : [])}
                    onRunEval={async (promptName, dataset) => {
                      const { versions } = await api.promptVersions(promptName);

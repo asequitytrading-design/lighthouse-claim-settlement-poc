@@ -1,5 +1,5 @@
 """The pages "Golden Datasets" and "Prompt Scorers" have one name everywhere a person reads it: headings, tabs, table
-headers, buttons, tooltips. The kind *Dataset* next to *Golden set* in the list of golden datasets is a value, not the page."""
+headers, buttons, tooltips. The kinds of golden datasets are *Main*, *Additional* and *Seed file*."""
 import re
 from pathlib import Path
 
