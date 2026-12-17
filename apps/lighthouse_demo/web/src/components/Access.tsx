@@ -2,9 +2,9 @@
 // org switch; useAccess().can(permission) hides buttons a role does not allow (the API enforces
 // the same rules; the UI only avoids offering what would be refused). With access control off,
 // or nobody signed in while it only audits, everything is shown as before.
-import { PRODUCT } from "../brand";
+import { Mark, PRODUCT } from "../brand";
 import { usePageTitle } from "./a11y";
-import { Building2, Check, ChevronDown, Loader2, LogIn, LogOut, ShieldCheck } from "lucide-react";
+import { Building2, Check, ChevronDown, Loader2, LogIn, LogOut } from "lucide-react";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { access, ErrorDetail, Me, Providers } from "../api";
 import { btn, ErrorNotice, Modal } from "./ui";
@@ -77,7 +77,7 @@ function SignInPage({ providers }: { providers: Providers | null }) {
     <main className="h-full grid place-items-center bg-bg p-6">
       <div className="w-full max-w-md rounded-2xl border border-line bg-panel p-6 space-y-5">
         <div className="flex items-center gap-2">
-          <ShieldCheck size={20} className="text-accent" />
+          <Mark className="h-9 w-9 shrink-0" />
           <h1 className="text-lg font-semibold">Sign in to {PRODUCT}</h1>
         </div>
         {code && (

@@ -114,7 +114,7 @@ def test_a_shared_experiment_lists_every_use_case():
 def test_the_description_fits_what_mlflow_accepts():
     many = [{"name": f"scorer_{i}", "kind": "rubric", "version": 1, "description": "long words " * 40} for i in range(40)]
     text = description("uc", (), (), (), many)
-    assert len(text.encode()) <= NOTE_LIMIT and "40 in total" in text and "more | | listed in Lighthouse" in text and NOTE_MARK in text
+    assert len(text.encode()) <= NOTE_LIMIT and "40 in total" in text and "more | | listed in Nebula" in text and NOTE_MARK in text
 
 
 def test_on_databricks_the_experiment_names_the_prompt_schema():
@@ -237,3 +237,13 @@ def test_databricks_gets_the_judge_model_as_its_endpoint(monkeypatch, served, re
     assert model == registered
     result = ExperimentAssets(LOG, Client()).register_judges("7", judges, model) if model is None else None
     assert result is None or (result.status == SKIPPED and "databricks:/" in result.detail)
+
+
+def test_a_note_signed_with_the_old_product_name_is_still_ours():
+    from types import SimpleNamespace
+    saved = {}
+    client = SimpleNamespace(get_experiment=lambda i: SimpleNamespace(tags={NOTE_TAG: "Checks\n\nLighthouse writes this note. Change scorers there."}),
+                             set_experiment_tag=lambda i, key, text: saved.update({key: text}))
+    assets = ExperimentAssets.__new__(ExperimentAssets)
+    assets._client, assets._logger = client, LOG
+    assert assets.describe("1", f"new text\n\n{NOTE_MARK}").status == DONE and NOTE_MARK in saved[NOTE_TAG]

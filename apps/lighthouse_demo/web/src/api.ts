@@ -1,4 +1,5 @@
 // Client for lighthouse-api (/api/*). Chat streams Server-Sent Events from a POST request.
+import { PRODUCT } from "./brand";
 export type AgentEvent = { type: string; [key: string]: any };
 
 export type Model = {
@@ -22,13 +23,13 @@ const ADMIN = "your workspace administrator";
 /** Shown when the response has no catalogued notice (proxy pages, the app being stopped, offline). */
 function clientNotice(status: number): Notice | null {
   if (status === 0) return { code: "offline", title: "The app cannot be reached", retryable: true,
-    message: "Your browser could not connect to the Lighthouse service. It may be restarting, stopped, or your network may be offline. Nothing was changed.",
+    message: `Your browser could not connect to ${PRODUCT}. It may be restarting, stopped, or your network may be offline. Nothing was changed.`,
     action: `Please check your connection and try again in a minute. If the app stays unavailable, please contact ${ADMIN}.` };
   if (status === 401 || status === 403) return { code: "signed_out", title: "Your session needs to be renewed", retryable: false,
     message: "The workspace did not accept this request for your session, so nothing was loaded or changed.",
     action: `Please refresh the page to sign in again. If it keeps happening, please contact ${ADMIN}.` };
   if (status === 502 || status === 503 || status === 504) return { code: "app_unavailable", title: "The app is not available right now", retryable: true,
-    message: "The Lighthouse service is starting, stopped or busy and could not answer this request. Nothing was changed.",
+    message: `${PRODUCT} is starting, stopped or busy and could not answer this request. Nothing was changed.`,
     action: `Please try again in a minute or two. If it does not come back, please ask ${ADMIN} to check that the app is running.` };
   if (status >= 500) return { code: "unexpected", title: "Something went wrong on our side", retryable: true,
     message: "The app ran into an unexpected problem while handling your request. Nothing was changed.",

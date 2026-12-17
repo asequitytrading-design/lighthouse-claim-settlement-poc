@@ -1,4 +1,4 @@
-# Lighthouse demo script (Monday 2026-11-30 evening, ~14 minutes)
+# Nebula demo script (Monday 2026-11-30 evening, ~14 minutes)
 
 What the engagement lead asked for (planning meeting,
 2026-11-27): an agent that stitches 2-3 tools through MCP, connects to the Lakehouse (Unity
@@ -69,7 +69,7 @@ access enforced (`LIGHTHOUSE_ACCESS_MODE=enforce`, profile `local-postgres`; sin
 
 | # | Page / action | Say | Expect |
 |---|---|---|---|
-| A1 | Open the app → **Sign in to Lighthouse** → *AgenticPlatform Developer* | "Everyone signs in with the company identity provider; here we pick a test person. Roles come from their groups." | Home; the account menu at the top right shows the name and *AgenticPlatform* |
+| A1 | Open the app → **Sign in to Nebula** → *AgenticPlatform Developer* | "Everyone signs in with the company identity provider; here we pick a test person. Roles come from their groups." | Home; the account menu at the top right shows the name and *AgenticPlatform* |
 | A2 | **Home** → *Waiting for your review* → a version → **Review & Publish** | "Whoever may approve sees their queue first. A developer builds, evaluates and approves; on their own version the decision is recorded as self-approved, because this organization allows it." | The score cards first on Home, then *Waiting for your review*; a count next to **Review & Publish**; on your own version a note "recorded as self-approved"; after approving, a *Self-approved* badge |
 | A3 | Account menu → **Sign out** → sign in as *AgenticPlatform Admin* → **Admin → Access & roles** → **Settings** → *Another person approves* | "Org admins manage their own organization: members and roles, identity-provider groups, the audit, and whether authors may approve their own work. For production work, another person approves." | *Members*, *Identity-provider groups*, *Settings*, *Audit* tabs, and below them the *Roles* and *What each role can do* tables; the setting shows *current*; back as the developer, *Approve* is not offered on their own version |
 | A4 | **Add member** → `ap.viewer@corp.example`, role *reviewer* → **Add member**; then **Revoke** | "Nobody changes their own roles, and every organization keeps an administrator." | the row appears and goes; both show in *Audit* |

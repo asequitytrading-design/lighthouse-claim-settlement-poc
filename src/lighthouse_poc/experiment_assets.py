@@ -35,7 +35,8 @@ DONE, SKIPPED = "done", "skipped"
 NOTE_TAG = "mlflow.note.content"                    # the experiment's description in MLflow
 NOTE_LIMIT = 4900                                   # MLflow takes 20,000 characters; a workspace may take fewer
 PROMPT_SCHEMA_TAG = "mlflow.promptRegistryLocation"  # Databricks: the schema the Prompts tab lists
-NOTE_MARK = "Lighthouse writes this note."          # in every description of ours
+NOTE_MARK = "Nebula writes this note."              # in every description of ours
+NOTE_MARKS = (NOTE_MARK, "Lighthouse writes this note.")     # also ours: notes written before the platform's name changed (X-31)
 REVIEW_LABEL_SCHEMA = "lighthouse_release_review"
 REVIEW_LABEL_OPTIONS = ["ready", "needs_work", "reject"]
 REVIEW_INSTRUCTION = ("Is this output ready for a human claims examiner? It must only summarise "
@@ -235,7 +236,7 @@ class ExperimentAssets:
         """The experiment's description. One that a person wrote is left alone."""
         def run() -> str:
             current = self._client.get_experiment(experiment_id).tags.get(NOTE_TAG) or ""
-            if current.strip() and NOTE_MARK not in current:
+            if current.strip() and not any(mark in current for mark in NOTE_MARKS):
                 raise _Skip("the experiment has a description of its own")
             if current == text:
                 return "the description is up to date"
