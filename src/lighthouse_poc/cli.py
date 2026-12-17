@@ -1088,7 +1088,7 @@ def build_parser() -> argparse.ArgumentParser:
     usage = platform_commands.add_parser("usage", help="Gateway usage copy for the dashboard")
     usage_commands = usage.add_subparsers(dest="usage_command", required=True, metavar="action")
     usage_sync = usage_commands.add_parser(
-        "sync", help="Copy new gateway usage rows (platform.usage_source; Databricks: system.ai_gateway.usage) into <obs>.gateway_usage")
+        "sync", help="Copy new gateway usage rows (platform.usage_source; Databricks: system.ai_gateway.usage, Kong: its call log) into <obs>.gateway_usage")
     usage_sync.add_argument("--lookback-hours", type=int, default=48,
                             help="Re-scan this many hours before the newest copied row (default 48)")
     usage_sync.set_defaults(handler=cmd_platform_usage)

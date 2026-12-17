@@ -13,6 +13,7 @@ os.environ["LIGHTHOUSE_WORKSPACE_FILE"] = str(Path(__file__).parent / "fixtures"
 os.environ["LIGHTHOUSE_DEV_NAMES"] = ""
 # No test reaches a real gateway's Admin API (ADR-039).
 os.environ["LIGHTHOUSE_GATEWAY_ADMIN"] = "none"
+os.environ["LIGHTHOUSE_USAGE_SOURCE"] = "none"
 os.environ["MLFLOW_TRACKING_URI"] = f"sqlite:///{_TMP}/mlflow.db"
 
 import mlflow  # noqa: E402

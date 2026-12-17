@@ -36,6 +36,16 @@ def install_gateway_agents(app: FastAPI, services, find: Callable, authorize: Ca
         return {"at": last.at.isoformat(), "error": REASONS.get(last.error, REASONS["refused"]) if last.error else None,
                 "changes": last.result.changes if last.result else 0, "failed": last.result.failed if last.result else 0}
 
+    def usage() -> dict[str, dict] | None:
+        """Each agent's logged calls of the last 7 days; None where the gateway's log is not read."""
+        if getattr(services.profile.platform, "usage_source", "none") == "none":
+            return None
+        try:
+            return {r["agent_id"]: r for r in services._query(services.queries.gateway_agent_usage(), ttl=15)}
+        except Exception as exc:                  # the list still shows; the calls stay empty
+            services.logger.warning("gateway_agent_usage_unavailable", extra={"error_type": type(exc).__name__})
+            return None
+
     @app.get("/api/platform/gateway/agents")
     def gateway_agents_list(request: Request):
         gateway = services.gateway_agents
@@ -48,7 +58,12 @@ def install_gateway_agents(app: FastAPI, services, find: Callable, authorize: Ca
             return {**body, "last_check": {"at": None, "error": REASONS["registry_unavailable"], "changes": 0, "failed": 0}}
         scope = scope_of(request)
         listed = gateway.status_of(e for e in entries if scope is None or e.visible_in(scope.org_id))
+        calls = usage()
         for row in listed:
+            seen = (calls or {}).get(row["agent_id"]) or {}
+            row["calls"] = int(seen.get("calls") or 0) if calls is not None else None      # None: not measured here
+            row["errors"] = int(seen.get("errors") or 0) if calls is not None else None
+            row["prompt_seen"] = f"{seen['prompt_name']}@{seen['prompt_version']}" if seen.get("prompt_name") else None
             row["reason"] = REASONS.get(row["reason"], REASONS["refused"]) if row["status"] == "failed" else None
         return {**body, "agents": listed, "last_check": last_check()}
 

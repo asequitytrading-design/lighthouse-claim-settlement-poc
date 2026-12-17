@@ -7,7 +7,7 @@ takes over its item **B3**.
 Items, owners and order are under *Work items*; their rows are on the Work board in `docs/ledger.md`.
 Shared numbers claimed here:
 - **ADR-039** (AG2)
-- **Alembic revisions 0022** (AG2) and **0023** (AG5)
+- **Alembic revisions 0022** (AG2), **0023** (B3) and **0024** (AG5)
 - **coupling map 1.18.0** (AG2), **1.19.0** (B3)
 
 ## Why
@@ -94,7 +94,7 @@ Kong 3.x documents windows in seconds (30 days); calendar months are documented 
 | AG0 | This plan | Lead | S | – | merged |
 | AG1 | Ask the client's Kong team the six questions; record the answers | Lead | S | – | answers in the ledger |
 | AG2 | `GatewayAdmin` port with the Kong Admin API: agent identity, key (create, replace, remove), sync status, regular check and repair; Agents and AI Gateway pages | Lead | L | AG0 | an agent made in Nebula calls a model through local Kong with its own key; a change made by hand in Kong is repaired; retiring ends its access · **done (ADR-039)**; its model aliases follow in AG4 |
-| B3 | Kong logs → `gateway_usage` (`UsageSource` `kong_log`), with agent and prompt version; `platform usage collect` / `usage push` | Lead (from the TL) | M | AG2 | calls appear in Observability within a minute, once each; no keys or prompt text |
+| B3 | Kong logs → `gateway_usage` (`UsageSource` `kong_log`), with agent and prompt version; read by the app and by `platform usage sync` (other places for the log, such as a queue or S3, after question 5) | Lead (from the TL) | M | AG2 | calls appear in Observability within a minute, once each; no keys or prompt text |
 | AG3 | *Copy prompt* with the header; the platform's own agents send it; *Running version 3, version 4 is published* | Lead | M | B3 | an agent on an old version is visible on its page |
 | AG4 | Model aliases edited in Nebula, and which agents may use which | Lead | M | AG2 | an alias points to another model without a change in any agent |
 | AG5 | Budget per agent and per organization, warning before the limit, stop and resume by an admin | Lead | L | AG1, AG2, B3 | on a licensed Kong, calls are refused after the budget is spent and resume when it is raised |

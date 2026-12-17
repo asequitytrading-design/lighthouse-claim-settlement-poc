@@ -123,6 +123,10 @@ With profile `local-postgres` the app adds your registered agents to this Kong b
 Gateway access**; `lighthouse --profile local-postgres platform gateway sync` compares once. Two copies of the app on one
 Kong need different `LIGHTHOUSE_GATEWAY_ENVIRONMENT` values. `LIGHTHOUSE_GATEWAY_ADMIN=none` switches it off.
 
+The app also reads Kong's call log every 15 s into Observability: an agent's calls appear with its name, and with the
+prompt it runs when it sends the header `X-Nebula-Prompt: <prompt name>@<version>`.
+`lighthouse --profile local-postgres platform usage sync` reads it once; `LIGHTHOUSE_USAGE_SOURCE=none` switches it off.
+
 `kong/kong.yaml` is the **seed**; Postgres holds the **live** configuration.
 
 - Edit routes/plugins in Kong Manager or via the Admin API; changes persist in the
@@ -145,7 +149,7 @@ Behaviours verified on Kong 3.9.3 + Ollama 0.40.16:
   instead of minutes).
 - `file-log` records tokens, latency, provider and model per request; with
   `log_payloads: false` no prompt/response text and no API key appear in the logs.
-  View with `docker compose logs kong`.
+  View with `tail -1 .lighthouse/kong-logs/calls.jsonl | python3 -m json.tool` (the file grows; delete it when it is large).
 
 ## LLM judges via Kong
 

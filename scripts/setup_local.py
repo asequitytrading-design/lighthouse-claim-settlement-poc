@@ -216,6 +216,9 @@ def ensure_stack(env: dict) -> None:
     step("3. Local stack (docker compose)")
     if run(["docker", "info"], quiet=True, check=False).returncode != 0:
         raise SetupFailed("Docker is not running: start Docker Desktop and run this again")
+    logs = ROOT / ".lighthouse" / "kong-logs"                 # Kong writes its call log here as its own user (B3)
+    logs.mkdir(parents=True, exist_ok=True)
+    logs.chmod(0o777)
     compose("up", "-d", *SERVICES, env=env, quiet=False)
     wait_for("demo-pg", lambda: compose("exec", "-T", "demo-pg", "pg_isready", "-U", "lighthouse", "-d",
                                         "lighthouse_demo", env=env, check=False).returncode == 0)

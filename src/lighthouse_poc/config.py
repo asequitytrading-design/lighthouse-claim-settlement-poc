@@ -153,6 +153,8 @@ class PlatformConfig:
     # Vendor ports (R13, ADR-021, docs/portability.md): chosen here, never in code.
     dialect: str = "databricks"                    # PlatformStore SQL dialect (platform/dialect.py)
     usage_source: str = "databricks_system_table"  # UsageSource (platform/usage_source.py)
+    usage_log: str | None = None                   # usage_source kong_log: the file Kong writes one line per call to
+    usage_collect_seconds: float = 15.0            # usage_source kong_log: the app reads it this often; 0 = only on request
     tool_provider: str = "databricks_managed_mcp"  # ToolProvider (agents/tools/providers.py)
     mcp_servers: Mapping[str, str] = field(default_factory=dict)   # tool -> MCP URL (tool_provider mcp_servers)
     identity: str = "databricks_apps"              # Identity (api/identity.py): who pressed the button
@@ -337,6 +339,8 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
             genie_space_id=str(platform.get("genie_space_id") or "") or None,
             dialect=str(platform.get("dialect") or "databricks"),
             usage_source=str(platform.get("usage_source") or "databricks_system_table"),
+            usage_log=platform.get("usage_log") or None,
+            usage_collect_seconds=float(platform.get("usage_collect_seconds", 15)),
             tool_provider=str(platform.get("tool_provider") or "databricks_managed_mcp"),
             mcp_servers={str(k): str(v) for k, v in dict(platform.get("mcp_servers") or {}).items() if v},
             identity=str(platform.get("identity") or "databricks_apps"),

@@ -184,7 +184,7 @@ def test_request_tags_go_only_to_unity_gateway():
     tags = {"lh_event_id": "e1", "lh_use_case": "uc", "empty": ""}
     header = request_tag_headers("unity_gateway", tags)
     assert json.loads(header[REQUEST_TAGS_HEADER]) == {"lh_event_id": "e1", "lh_use_case": "uc"}
-    assert request_tag_headers("kong", tags) == {}
+    assert "X-Lighthouse-Tags" in request_tag_headers("kong", tags) and "X-Lighthouse-Org" not in request_tag_headers("kong", tags)
 
 
 class FakeEmbeddings:

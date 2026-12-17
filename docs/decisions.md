@@ -1153,6 +1153,14 @@ and a sync service (`platform/gateway_agents.py`, table `gateway_agent`, revisio
 - **Keys** are created by a person with `agent.edit` on the agent, shown once and kept only in Kong. The table holds the
   key's ID. Replacing adds the new key first and then removes the old ones. Retiring removes the agent and its keys.
 
+**Usage (item B3, revision 0023).** Kong appends one JSON line per call to a file (`file-log`); the app reads it every
+`platform.usage_collect_seconds` (15), and `lighthouse platform usage sync` reads it once (`platform.usage_source:
+kong_log`, `platform/kong_usage.py`). Kong never waits for Nebula: calls made while Nebula is down arrive afterwards.
+- **Who called comes from the key**, through the tags on Kong's consumer. Headers attribute only the platform's own
+  calls (`X-Lighthouse-Tags`). The prompt (`X-Nebula-Prompt: <name>@<version>`) is stored as the agent reports it.
+- **No credentials in the log.** `kong/kong.yaml` removes the key, authorization and cookie headers and the query
+  string, and no longer accepts a key in the URL. Prompt and answer text were never in it.
+
 **Rejected.** Kong asking Nebula before each call: it would stop every agent when Nebula stops.
 
 **Consequences.**
@@ -1163,4 +1171,7 @@ and a sync service (`platform/gateway_agents.py`, table `gateway_agent`, revisio
 - A key added to one of our agents by hand in Kong is not noticed. A key deleted in Kong is reported as missing and
   cannot be brought back; a person creates a new one.
 - The platform's own calls still use the shared key.
+- One process should read the log at a time: two reading at the same moment could store a call twice. Lines not yet read
+  when the file is rotated are lost; rotate rarely, or run the sync first. Kong's file is not rotated for you.
+- Refused calls without a valid key are in Kong's log only: there is no agent to charge them to.
 - Off on the Databricks profiles; the regular check would also keep a SQL warehouse awake.
