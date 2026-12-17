@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CirclePause, CirclePlay, KeyRound, ListChecks, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { api, fmt, GatewayAgent, GatewayAgents, NewGatewayKey } from "../api";
 import { useAccess } from "./Access";
+import { PRODUCT } from "../brand";
 import { announce } from "./a11y";
 import { Card } from "./Page";
 import { Badge, btn, CodeBlock, Empty, ErrorNotice, KeyValues, usePagination } from "./ui";
@@ -32,7 +33,7 @@ function CallState({ agent: a }: { agent: GatewayAgent }) {
 function KeyState({ agent: a }: { agent: GatewayAgent }) {
   if (a.key === "active") return <>created {fmt.when(a.key_created_at)}</>;
   if (a.key === "lost") return <span className="text-bad">missing in the gateway</span>;
-  return <span className="text-muted">none</span>;
+  return <span className="text-muted">{a.runs_in_app ? `not needed (runs in ${PRODUCT})` : "not created yet"}</span>;
 }
 
 function CallCount({ agent: a }: { agent: GatewayAgent }) {
