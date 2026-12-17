@@ -10,7 +10,8 @@ import { Badge, btn, CodeBlock, ErrorNotice } from "./ui";
 const input = "mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm";
 const ASK = `1. The address for model calls, for example https://kong.example.com/ai
 2. A key for the platform itself, and the name of the header that carries it (usually apikey)
-3. One route per model below that address, for example /ai/small with the route name "small", with the plugins key-auth and ai-proxy
+3. One route per model below that address, for example /ai/small
+   with the route name "small" and the plugins key-auth and ai-proxy
 4. The Admin API address, reachable from the platform's servers only
 5. An Admin API token (paid Kong) whose role may
    - read services, routes and plugins

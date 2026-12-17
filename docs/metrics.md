@@ -219,5 +219,6 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Calls without a prompt version | Calls of registered agents whose log line names no prompt version, divided by their calls (B3, AG3) | percent | `gateway_usage` rows with `agent_id` and empty `prompt_version` | under 5 % once agents send the header | Agent owner |
 | Alias changes without a new evaluation | Aliases moved to another model whose published prompts have no evaluation run after the change (AG4) | count | `gateway_model.changed_at` against `eval_run.finished_at` per model | 0 | Platform owner |
 | Stop delay | Time from an administrator's stop to the last answered call of the agent (AG7) | seconds | `gateway_agent_stopped` log time against the newest `gateway_usage` row of the agent with status 200 | under 30 s | Platform owner |
+| Gateway connection saves | Connections to the AI gateway saved in the app (X-41) | count per month | `gateway_connection_saved` log lines (`kpi_name` `gateway_connection_saves`) and the access audit | trend; no target | Platform owner |
 
 For each module, feature or bug fix, record KPI change, baseline, target and measurement source in its PR/commit notes. Avoid logging raw narratives, diagnoses, death details, personal identifiers or secrets.

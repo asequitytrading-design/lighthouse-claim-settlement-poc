@@ -26,8 +26,7 @@ def setup(tmp_path, monkeypatch):
 def test_env_is_created_and_empty_secrets_are_generated(setup, tmp_path, capsys):
     values = setup.ensure_env_file(check=False)
     assert len(values["KONG_API_KEY"]) == 48 and len(values["MLFLOW_CRYPTO_KEK_PASSPHRASE"]) == 64
-    assert len(values["LIGHTHOUSE_SESSION_SECRET",
-                               "LIGHTHOUSE_SECRETS_KEY"]) == 64          # appended: not in this .env.example
+    assert len(values["LIGHTHOUSE_SESSION_SECRET"]) == 64          # appended: not in this .env.example
     assert values["KONG_PG_PASSWORD"] == ""                         # left to the compose default (kong-db volume)
     assert values["LIGHTHOUSE_PROFILE"] == "local"
     printed = capsys.readouterr().out
@@ -38,16 +37,14 @@ def test_existing_values_are_never_replaced(setup, tmp_path):
     (tmp_path / ".env").write_text("KONG_API_KEY=mine\nMLFLOW_CRYPTO_KEK_PASSPHRASE=kept\n", encoding="utf-8")
     values = setup.ensure_env_file(check=False)
     assert values["KONG_API_KEY"] == "mine" and values["MLFLOW_CRYPTO_KEK_PASSPHRASE"] == "kept"
-    assert values["LIGHTHOUSE_SESSION_SECRET",
-                               "LIGHTHOUSE_SECRETS_KEY"]
+    assert values["LIGHTHOUSE_SESSION_SECRET"]
     assert setup.ensure_env_file(check=False) == values             # a second run changes nothing
 
 
 def test_check_mode_reports_missing_secrets_and_writes_nothing(setup, tmp_path):
     (tmp_path / ".env").write_text("KONG_API_KEY=mine\n", encoding="utf-8")
     setup.ensure_env_file(check=True)
-    assert setup.EARLY_FAILURES == ["MLFLOW_CRYPTO_KEK_PASSPHRASE", "LIGHTHOUSE_SESSION_SECRET",
-                               "LIGHTHOUSE_SECRETS_KEY"]
+    assert setup.EARLY_FAILURES == ["MLFLOW_CRYPTO_KEK_PASSPHRASE", "LIGHTHOUSE_SESSION_SECRET", "LIGHTHOUSE_SECRETS_KEY"]
     assert (tmp_path / ".env").read_text(encoding="utf-8") == "KONG_API_KEY=mine\n"
 
 
