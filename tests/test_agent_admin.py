@@ -352,6 +352,8 @@ def test_viewers_cannot_create_and_developers_edit_only_their_own_agents():
     assert _call(developer, "PUT", f"/api/agents/marketplace/{gb.agent_id}", FORM).status_code == 403      # not theirs
     agents.items[1] = replace(gb, owner_principal_id=mine_id)
     assert _call(developer, "POST", f"/api/agents/marketplace/{gb.agent_id}/retire").status_code == 200
+    recorded = " ".join(" ".join(batch) for batch in agents.written[-2:])
+    assert "'gb.developer@corp.example'" in recorded and f"'{mine_id}'" not in recorded   # who retired it: the e-mail (ADR-040)
     # another organization's agent answers like an unknown one
     assert _call(developer, "POST", "/api/agents/marketplace/claims_copilot/retire").status_code == 404
 

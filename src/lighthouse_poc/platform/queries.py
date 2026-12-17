@@ -244,6 +244,17 @@ class PlatformQueries:
     def use_case_ids(self) -> str:
         return f"SELECT DISTINCT use_case_id FROM {self.mkt}.use_case"          # every name ever taken
 
+    def model_aliases_current(self) -> str:
+        """The current alias, display name and description of every model (revision 0027, ADR-040)."""
+        return (f"SELECT model_key, alias, display_name, description, created_by, created_at, updated_by, updated_at, "
+                f"is_active FROM {self.mkt}.model_alias WHERE is_current = TRUE ORDER BY model_key")
+
+    def model_alias_history(self, model_key: str) -> str:
+        """Every version of one model's row, newest first: who changed what, and when."""
+        return (f"SELECT model_key, alias, display_name, description, created_by, created_at, updated_by, updated_at, "
+                f"valid_from, valid_to, is_current FROM {self.mkt}.model_alias "
+                f"WHERE model_key = {self.dialect.literal(model_key)} ORDER BY valid_from DESC")
+
     def use_case_states(self) -> str:
         """status, retired_at, retired_by of every use case with a row (SCD2, revision 0021)."""
         return (f"SELECT use_case_id, status, is_active, retired_at, retired_by FROM {self.mkt}.use_case "

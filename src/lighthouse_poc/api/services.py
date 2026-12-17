@@ -1020,6 +1020,28 @@ class AppServices:
         return self._agent_registry
 
     @property
+    def model_aliases(self):
+        """Model aliases (ADR-040): <mkt>.model_alias, kept in step with config/model_aliases.yaml. None without
+        platform tables."""
+        if getattr(self, "_model_aliases", None) is None:
+            if self.profile.platform is None:
+                return None
+            from ..platform.model_aliases import ModelAliasStore
+            self._model_aliases = ModelAliasStore(lambda sql: (self._query_fn or self._warehouse)(sql), self.execute_all,
+                                                  self.queries, self.logger)
+        return self._model_aliases
+
+    def resolve_model(self, name: str | None) -> str | None:
+        """A model key as it is; an alias as its model key (ADR-040); None for anything else."""
+        if not name:
+            return None
+        if name in self.profile.models:
+            return name
+        from ..config import resolve_model_alias
+        key = resolve_model_alias(name)
+        return key if key in self.profile.models else None
+
+    @property
     def releases(self):
         """prompt_release (revision 0020, ADR-038): written on publish, agent changes and retirements."""
         if getattr(self, "_releases", None) is None:

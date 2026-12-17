@@ -15,6 +15,7 @@ import Home from "./components/Home";
 import DoctorPage from "./components/DoctorPage";
 import PageBoundary from "./components/PageBoundary";
 import { AgentsPage, GatewayPage, ModelsPage } from "./components/PlatformPages";
+import ModelCatalogPage from "./components/ModelCatalog";
 import { ScorerLibraryPage } from "./components/ScorerLibrary";
 import ComingSoon, { ROADMAP_VIEWS, RoadmapView } from "./components/ComingSoon";
 import { AccessProvider, SignInGate, useAccess } from "./components/Access";
@@ -150,6 +151,7 @@ function Shell() {
         {view === "agentsold" && <AgentsPage go={go} />}
         {view === "marketplace" && <AgentMarketplace route={sub} go={go} onRoute={(p) => go("marketplace", p)} features={features} />}
         {view === "models" && <ModelsPage route={sub} onRoute={(p) => go("models", p)} go={go} />}
+        {view === "modelcatalog" && <ModelCatalogPage />}
         {view === "gateway" && <GatewayPage health={health} go={go} />}
         {view === "review" && <ReviewQueue onOpen={(name, version, run) => go("registry", [encodeURIComponent(name), version, ...(run ? [run] : [])])} />}
         {view === "observability" && <Dashboard route={sub} onRoute={(p) => go("observability", p)} lakebase={features?.lakebase !== false} />}

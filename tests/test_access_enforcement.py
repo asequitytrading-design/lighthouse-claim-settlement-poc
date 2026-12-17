@@ -303,6 +303,7 @@ def test_edit_and_retire_follow_role_and_ownership_on_the_api_and_the_buttons():
     assert developer.post(f"/api/prompts/{own}/versions/retire", {"versions": ["1"]}).status_code == 200
     assert developer.post(f"/api/prompts/{own}/retire", {}).status_code == 200
     assert runtime.store.resource_status("prompt", own)["status"] == "retired"          # its main row says so
+    assert runtime.store.resource_status("prompt", own)["retired_by"] == "ap.developer@corp.example"   # the e-mail, not an ID
     assert admin.post(f"/api/prompts/{LEGACY}/versions/retire", {"versions": ["1"]}).status_code == 200
     assert registry.deleted == [(own, ("1",)), (own, "all"), (LEGACY, ("1",))]
 

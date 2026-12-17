@@ -78,12 +78,20 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
         routed = list(services.profile.models)
         return FormContext(
             options=agent_options(),
-            app_models=frozenset(m["key"] for m in model_choices("app", routed)),
-            judge_models=frozenset(m["key"] for m in model_choices("judge", routed)),
+            app_models=frozenset(v for m in model_choices("app", routed, aliases()) for v in (m["key"], m["value"])),
+            judge_models=frozenset(v for m in model_choices("judge", routed, aliases()) for v in (m["key"], m["value"])),
             specs=frozenset(s.name for s in eval_spec_choices()),
             prompts=frozenset(prompt_names) if prompt_names is not None else None,
             prompt_owner={e.version.prompt_name: e.agent_id for e in all_entries   # a retired agent frees its prompt
                           if e.version is not None and not e.retired})
+
+    def aliases() -> dict[str, str]:
+        """model key -> alias (ADR-040); none when the aliases cannot be read."""
+        try:
+            store = services.model_aliases
+            return {k: r["alias"] for k, r in store.current().items() if r.get("alias")} if store is not None else {}
+        except Exception:
+            return {}
 
     def writer() -> AgentWriter:
         from ..platform.runtime import platform_names
@@ -91,8 +99,8 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
         return AgentWriter(f"{names.catalog}.{names.marketplace}", services.queries.dialect)
 
     def actor(request: Request) -> str:
-        ctx = signed_in(request)
-        return ctx.principal.principal_id if ctx is not None else APP_ACTOR
+        from .person import person_name          # the person's e-mail for created_by / retired_by (ADR-040)
+        return person_name(request, services.profile) or APP_ACTOR
 
     def checked(body: dict, agent_id: str, team: str, all_entries, existing=None):
         listed, failed = prompts()
@@ -126,7 +134,7 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
             "owner_team": team, "owner_team_from": "active organization" if team else None,
             "runtimes": sorted(RUNTIMES), "runtime_interfaces": dict(RUNTIMES), "use_cases": use_cases,
             "tool_backend_kinds": list(BACKEND_KINDS), "tool_required_features": list(REQUIRED_FEATURES),
-            "models": model_choices("app", routed), "judge_models": model_choices("judge", routed),
+            "models": model_choices("app", routed, aliases()), "judge_models": model_choices("judge", routed, aliases()),
             "eval_specs": [s.as_dict() for s in eval_spec_choices()],
             "prompts": [{"name": p["name"], "short_name": p["short_name"], "alias": PUBLISHED_ALIAS,
                          "published_version": p.get("published_version"), "latest_version": p.get("latest_version"),

@@ -72,6 +72,26 @@ def require(value: str | None, what: str) -> str:
     return value
 
 
+
+# Model aliases (ADR-040): the app and the CLI register a resolver that reads <mkt>.model_alias; without one (no
+# platform tables) a name is used as it is.
+_MODEL_RESOLVER: list = []
+
+
+def register_model_resolver(resolver) -> None:
+    """``resolver(name) -> model key | None``; replaces any earlier one."""
+    _MODEL_RESOLVER[:] = [resolver]
+
+
+def resolve_model_alias(name: str | None) -> str | None:
+    """The model key an alias stands for, else None (also when the aliases cannot be read)."""
+    if not name or not _MODEL_RESOLVER:
+        return None
+    try:
+        return _MODEL_RESOLVER[0](name)
+    except Exception:                                  # aliases unreadable: the name stays as it is
+        return None
+
 @dataclass(frozen=True)
 class AuthConfig:
     type: str = "none"
@@ -219,6 +239,8 @@ class Profile:
 
     def model(self, alias: str | None = None) -> ModelRoute:
         alias = current_model_name(alias or self.default_app_model)
+        if alias not in self.models:                       # a model alias (ADR-040): resolved at run time
+            alias = resolve_model_alias(alias) or alias
         try:
             return self.models[alias]
         except KeyError:

@@ -98,6 +98,7 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | 0023_gateway_usage_agent | Columns `agent_id` and `prompt_name` on `gateway_usage`, shown by `v_gateway_usage` and `v_model_call_cost`; no existing row changes (ADR-039) |
 # MAGIC | 0024_gateway_model | New table `gateway_model` (changes of the model behind a gateway alias) and column `gateway_agent.allowed_models`; no existing row changes (ADR-039) |
 # MAGIC | 0025_gateway_agent_stop | Columns `stopped_at`, `stopped_by` and `stop_reason` on `gateway_agent`; no existing row changes (ADR-039) |
+# MAGIC | 0027_model_alias | New table `model_alias`: each model's alias, display name and description with who and when, SCD2; filled from `config/model_aliases.yaml` (ADR-040) |
 # MAGIC
 # MAGIC **Upgrading a workspace that is already set up** (new revisions in a release): run the cells
 # MAGIC down to *Apply pending migrations*, which applies only what is missing and prints the
@@ -138,12 +139,16 @@ else:
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC Hand each agent its published prompt (`prompt_release`, revision 0020, ADR-038). Re-runnable; publishing in the
-# MAGIC app does the same for the agents of one prompt. CLI: `lighthouse --profile databricks platform releases sync`.
+# MAGIC Model aliases from `config/model_aliases.yaml` into `model_alias` (revision 0027, ADR-040), then each agent's
+# MAGIC published prompt (`prompt_release`, revision 0020, ADR-038). Both re-runnable. CLI: `lighthouse --profile databricks
+# MAGIC platform models sync` and `platform releases sync`.
 
 # COMMAND ----------
 
 if migrator.current() == migrator.heads():
+    from lighthouse_poc.platform.model_aliases import store_for_profile
+    from lighthouse_poc.platform.model_catalog import load_model_catalog
+    print("Model aliases:", store_for_profile(profile, logger).sync_from_file({e.key for e in load_model_catalog()}))
     from lighthouse_poc.platform.prompt_release import sync_for_profile
     status, count, table = sync_for_profile(profile, logger)
     print(f"Released {count} published prompts to their agents in {table}: {status}")
@@ -187,7 +192,7 @@ display(spark.sql(f"SELECT migration_run_id, intent, count(*) AS tables, max(rec
 
 # MAGIC %md
 # MAGIC ## Optional: prove a migration round trip
-# MAGIC Downgrade the newest revision (`0025_gateway_agent_stop`: drops the columns `stopped_at`, `stopped_by` and `stop_reason` of `gateway_agent`), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
+# MAGIC Downgrade the newest revision (`0027_model_alias`: drops the table `model_alias`), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
 # MAGIC since reference data comes back from its source, not from a migration.
 
 # COMMAND ----------

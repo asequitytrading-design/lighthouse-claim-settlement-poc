@@ -1099,6 +1099,10 @@ agent or prompt is never edited, run, evaluated, published or restored.
   app needs it (`use_case_studio`); a use case of `config/evals` gets its first row when it is retired. Nothing under a
   retired use case changes any more (one middleware refuses writes under `/api/usecases/<name>/`), and it gets no new
   prompts. Retiring follows the order agent → prompt → use case.
+- **Who is a person's e-mail** (ADR-040): `retired_by`, `created_by` and `updated_by` of agents, prompts, use cases and
+  prompt releases hold the signed-in person's e-mail, not their sign-in ID (`api/person.py`; without an e-mail the display
+  name, without sign-in the forwarded user or the machine's login name). Ownership and separation-of-duties checks keep
+  using the principal ID.
 - **Filters:** the Agent Registry filters *All / Live / Retired*, the Prompt Registry *All / Published / Retired*, Use
   cases *All / Active / Retired*.
 
@@ -1204,3 +1208,35 @@ an optional reason; only an administrator resumes it. The agent keeps its entry,
   when the file is rotated are lost; rotate rarely, or run the sync first. Kong's file is not rotated for you.
 - Refused calls without a valid key are in Kong's log only: there is no agent to charge them to.
 - Off on the Databricks profiles; the regular check would also keep a SQL warehouse awake.
+## ADR-040: Every model can have an alias, kept in the table model_alias and in config/model_aliases.yaml (2026-12-17)
+
+**Context.** People asked to choose models by a stable name, so that replacing a model does not change agents,
+settings or evaluations, and to edit that name in the app. The model list itself is governed by
+`config/model_catalog.yaml` and the rate card by `config/model_pricing.yaml` (CLAUDE.md), synced into tables.
+
+**Decision.** A new page **Model catalog** (Operate, below Model Management; feature `model_catalog`) lists every model
+with its role, status, gateway route, price and calls (read-only, from the catalog and rate card) and its **alias,
+display name and description**, which org admins and the platform superadmin edit (`model.alias.edit`; the page needs
+`model.catalog.view`: superadmin, auditor, org admins, developers). They live in a new table `<mkt>.model_alias`
+(revision 0026), SCD2 like `agent` (ADR-037): every save adds a version with who and when; the page shows the current
+one and the history.
+- **Kept in step with a file:** a save writes the table and then `config/model_aliases.yaml`; an edit of the file is
+  applied by `lighthouse platform models sync` (local setup) and notebook 02. The newest change is in both places. A
+  deployed app cannot write the file: the table still changes, the page says so, and `lighthouse platform models
+  aliases export` writes the file for Git. A model the file no longer lists loses its alias (a new version).
+- **Used at run time:** `Profile.model` resolves an alias to its model (a resolver the app and the CLI register, reading
+  the table), so agents, the Playground, evaluations, chat and `lighthouse eval --model <alias>` accept it. The agent
+  form offers models by alias; an agent that stored the key keeps working, and alias or key count as the same model.
+  Records of what ran (calls, usage, runs, decisions) keep the model key.
+- Rules for an alias (`rules.pattern` in the file): lower case, unique, never another model's key.
+- **Who changed it is the person's e-mail** (their login, not the sign-in label): it goes into `created_by` and
+  `updated_by` of the table, so History shows it for every version; without an e-mail the display name, without
+  sign-in the user the host forwards, else the machine's login name. The file is committed to the repository, which
+  holds no e-mails (CLAUDE.md), so `updated_by` and `updated_at` are written to it only where `rules.write_changed_by`
+  is true (a deployment whose copy stays private). Sync records a hand edit of the values as `config sync`, and keeps
+  a new name found in the file (a change made in another copy of the app).
+
+**Consequences.**
+- Replacing a model: give the new model the alias in the app (or the file); nothing that uses the alias changes.
+- The YAML sync of the catalog never touches aliases; aliases never change the catalog's record hash.
+- Not yet run on a Databricks workspace (Postgres and offline SQL only).
