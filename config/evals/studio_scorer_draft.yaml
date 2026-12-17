@@ -33,9 +33,9 @@ scoring:
 # agent. `lighthouse platform agents sync` writes it (revision 0016 does on a new database).
 agent:
   agent_id: studio_scorers
-  display_name: Scorer Studio
+  display_name: Prompt Scorer Studio
   description: >-
-    Writes a scorer (a fixed rule or an LLM judge) from a developer's own words and changes it on request.
+    Writes a prompt scorer (a fixed rule or an LLM judge) from a developer's own words and changes it on request.
     The developer edits it, checks it and saves it as a draft; a person approves it.
   agent_type: assistant
   use_case_id: use_case_studio

@@ -259,7 +259,7 @@ Datasets reuse 0007/0008. Every new table is org-scoped (`org_id`, `org_scope.cl
 
 ### Built in US11 (2026-12-15)
 
-- The studio is in the Agent Registry as **Scorer Studio** (`studio_scorers`) and **Golden Record Studio**
+- The studio is in the Agent Registry as **Prompt Scorer Studio** (`studio_scorers`) and **Golden Record Studio**
   (`studio_records`): an agent runs one prompt (ADR-031) and the studio has two. The entries are the `agent:` blocks of
   `config/evals/studio_scorer_draft.yaml` and `studio_dataset_draft.yaml`.
 - **View → Open use cases** leads to the page where the studio works; it has no chat of its own.

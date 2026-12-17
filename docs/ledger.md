@@ -66,7 +66,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-40 | Add and edit models in Model Management, Catalog; the separate Model catalog page and its alias column (X-37) go away | Lead | done #128 | `feat/x40-catalog-edit` | 2026-12-17 | ADR-041, revision 0029; replaces ADR-040 |
 | X-41 | AI Gateway: configure the Kong connection in Nebula (addresses, key, Admin API, offered models) with checks and instructions | Lead | done #129 | `feat/x41-kong-connection` | 2026-12-17 | ADR-042, revision 0030, coupling map 1.22.0; after X-40 |
 | X-42 | Model Management, Catalog: edit icon instead of the link, and **Retire** with a confirmation; a retired model is no longer offered | Lead | done #131 | `feat/x42-model-retire` | 2026-12-17 | no revision; extends ADR-041 |
-| X-43 | Names: the agent *Scorer Studio* becomes **Prompt Scorer Studio**; kinds of golden datasets *Main*, *Additional*, *Seed file* | Lead | claimed | `feat/x43-names` | 2026-12-17 | revision 0032 (data only) |
+| X-43 | Names: the agent *Scorer Studio* becomes **Prompt Scorer Studio**; kinds of golden datasets *Main*, *Additional*, *Seed file* | Lead | done #136 | `feat/x43-names` | 2026-12-17 | revision 0032 (data only) |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -330,6 +330,12 @@ gemma4-e4b-32k (judge).
 ### 2026-12-16 (SDE3: X-35 prompt edit and delete)
 
 - *Edit prompt* registers the next version; versions or a whole prompt can be deleted (kept as history), with who created a prompt. Superseded for deleting by X-36.
+
+### 2026-12-17 (Lead: X-43 names)
+
+- *Datasets* is **Golden Datasets** and *Scorers* is **Prompt Scorers** everywhere people read it (#132-#134); `tests/test_product_names.py` keeps it so.
+- The agent *Scorer Studio* is **Prompt Scorer Studio**; the kinds of golden datasets are *Main*, *Additional* and *Seed file*.
+- **After pulling:** `python3 scripts/setup_local.py` (revision 0032), then restart the app.
 
 ### 2026-12-17 (Lead: X-42 models can be retired)
 
