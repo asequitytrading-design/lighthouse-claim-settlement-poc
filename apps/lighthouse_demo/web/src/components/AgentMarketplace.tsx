@@ -10,6 +10,7 @@ import { Archive, BookMarked, Bot, Check, Copy, FileSearch, FileText, Layers, La
 import { AgentPrompt, api, fmt, MarketplaceAgent } from "../api";
 import { useAccess } from "./Access";
 import { AgentEditor, RetireAgent } from "./AgentEditor";
+import { AgentGatewayAccess } from "./GatewayAccess";
 import Page, { Card } from "./Page";
 import { Badge, btn, Empty, ErrorNotice, KeyValues, Modal, Stat, usePagination, StatusFilter, lifecycleTone } from "./ui";
 import { featureOn, type Features, type View } from "./Sidebar";
@@ -364,6 +365,8 @@ function AgentDetail({ agent: a, prompt, go, links, onClose, onEdit, onRetire, r
           )}
         </section>
       </div>
+
+      {a.status !== "retired" && <AgentGatewayAccess agentId={a.id} canEdit={!!onEdit} />}
 
       {a.tools.length > 0 && (
         <section className="mt-5">

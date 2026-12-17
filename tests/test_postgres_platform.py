@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0021_use_case_scd2"]
+    assert migrator.current() == ["0022_gateway_agent"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -853,3 +853,35 @@ def test_use_case_changes_and_retirement_keep_scd2_history(pg):
     assert [(r["status"], r["output_fields"], r["is_current"]) for r in history] == [
         ("active", '["a"]', False), ("active", '["a", "b"]', False), ("retired", '["a", "b"]', True)]
     assert [r["use_case_id"] for r in _rows(engine, q.linked_use_cases())].count("dental_letters") == 1   # one current row
+
+
+def test_gateway_agent_rows_follow_the_gateway(pg):
+    """gateway_agent (0022, ADR-039): written in place through the real statements, and forgotten on retirement."""
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.agent_registry import DEFAULT_AGENT
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.gateway_agents import GatewayAgents
+    from tests.test_gateway_agents import FakeKong, _admin
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    table = f"{names.catalog}.{names.marketplace}.gateway_agent"
+
+    def execute(statements):
+        with engine.execution_options(isolation_level="READ COMMITTED").begin() as c:
+            for sql in statements:
+                c.execute(text(sql.replace(":", "\\:")))
+    agents, kong = [DEFAULT_AGENT], FakeKong()
+    service = GatewayAgents(_admin(kong), lambda: (agents, {"source": "registry"}), lambda sql: _rows(engine, sql), execute,
+                            lambda: table, PostgresDialect, LOG)
+    service.check()
+    service.issue_key(DEFAULT_AGENT, "p-dev")
+    row = _rows(engine, f"SELECT * FROM {table}")[0]
+    assert (row["sync_status"], row["key_created_by"]) == ("in_sync", "p-dev") and row["key_ref"] in kong.keys
+    service.check()
+    assert _rows(engine, f"SELECT * FROM {table}")[0] == row                    # nothing changed: nothing written
+    kong.keys.clear()
+    service.check()
+    assert service.status_of(agents)[0]["key"] == "lost"
+    service.agent_retired(DEFAULT_AGENT.agent_id)
+    assert _rows(engine, f"SELECT * FROM {table}") == []

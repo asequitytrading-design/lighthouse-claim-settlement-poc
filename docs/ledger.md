@@ -88,7 +88,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | US12 | Next phase: Python scorers written by the studio from the user's description, approved, run only in evaluation jobs | – | open | – | 2026-12-15 | Not this cycle |
 | AG0 | Plan: Nebula as the control side of the AI gateway (`docs/spec-ai-gateway.md`) | Lead | done #115 | `docs/kong-control-plane` | 2026-12-17 | Planning only |
 | AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | Lead | open | – | 2026-12-17 | AG5 waits for the answers |
-| AG2 | Agents and their keys written to Kong from the registry, sync status, check and repair | Lead | open | – | 2026-12-17 | ADR-039, revision 0022, coupling map 1.18.0; after AG0 |
+| AG2 | Agents and their keys written to Kong from the registry, sync status, check and repair | Lead | done #116 | `feat/ag2-gateway-agents` | 2026-12-17 | ADR-039, revision 0022, coupling map 1.18.0; after AG0 |
 | AG3 | *Copy prompt* with the version header; agents on an old version are visible | Lead | open | – | 2026-12-17 | After B3 |
 | AG4 | Model aliases edited in Nebula, and which agents may use which | Lead | open | – | 2026-12-17 | After AG2 |
 | AG5 | Budgets counted by Kong; stop and resume | Lead | open | – | 2026-12-17 | Revision 0023; after AG1, AG2, B3; needs the AI Gateway Enterprise licence |
@@ -300,6 +300,12 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-17 (Lead: AG2 agents and keys in the AI gateway)
+
+- Saving or retiring an agent writes Kong at once; a check every 60 s repairs differences. *Gateway access* on an agent creates, replaces and removes its key (shown once); the AI Gateway page lists every agent's state.
+- **After pulling:** `python3 scripts/setup_local.py` (revision 0022). The app then adds your agents to the local Kong by itself; `LIGHTHOUSE_GATEWAY_ADMIN=none` in `.env` switches it off.
+- Checked with an isolated database and open-source Kong 3.9.3. Not checked: the paid edition, several Kong nodes, Databricks.
 
 ### 2026-12-17 (Lead: AG0 plan for the AI gateway)
 

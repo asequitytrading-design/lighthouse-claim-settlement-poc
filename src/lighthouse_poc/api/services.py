@@ -1030,6 +1030,23 @@ class AppServices:
                                             lambda name: self.registry_service.versions(name), self.logger, model_of_run)
         return self._releases
 
+    @property
+    def gateway_agents(self):
+        """Agents and their keys in the AI gateway (revision 0022, ADR-039); switched off without gateway.admin."""
+        if getattr(self, "_gateway_agents", None) is None:
+            from ..platform.agent_registry import AgentRegistry
+            from ..platform.gateway_admin import gateway_admin_for
+            from ..platform.gateway_agents import TABLE, GatewayAgents
+
+            def query(sql: str) -> list[dict]:           # uncached: a save a moment ago is included
+                return (self._query_fn or self._warehouse)(sql)
+
+            self._gateway_agents = GatewayAgents(
+                gateway_admin_for(self.profile, self.logger),
+                lambda: AgentRegistry(query, self.queries, self.logger).entries(), query, self.execute_all,
+                lambda: f"{self._mkt()}.{TABLE}", lambda: self.queries.dialect, self.logger)
+        return self._gateway_agents
+
     def execute_all(self, statements: list[str]) -> None:
         """One change of several statements (agent create / edit / delete). Postgres: one transaction;
         warehouses without transactions: in the given order (callers order them so readers never see a

@@ -93,7 +93,7 @@ Kong 3.x documents windows in seconds (30 days); calendar months are documented 
 |---|---|---|---|---|---|
 | AG0 | This plan | Lead | S | – | merged |
 | AG1 | Ask the client's Kong team the six questions; record the answers | Lead | S | – | answers in the ledger |
-| AG2 | `GatewayAdmin` port with the Kong Admin API: agent identity, key (create, replace, remove), sync status, regular check and repair; Agents and AI Gateway pages | Lead | L | AG0 | an agent made in Nebula calls a model through local Kong with its own key; a change made by hand in Kong is repaired; retiring ends its access |
+| AG2 | `GatewayAdmin` port with the Kong Admin API: agent identity, key (create, replace, remove), sync status, regular check and repair; Agents and AI Gateway pages | Lead | L | AG0 | an agent made in Nebula calls a model through local Kong with its own key; a change made by hand in Kong is repaired; retiring ends its access · **done (ADR-039)**; its model aliases follow in AG4 |
 | B3 | Kong logs → `gateway_usage` (`UsageSource` `kong_log`), with agent and prompt version; `platform usage collect` / `usage push` | Lead (from the TL) | M | AG2 | calls appear in Observability within a minute, once each; no keys or prompt text |
 | AG3 | *Copy prompt* with the header; the platform's own agents send it; *Running version 3, version 4 is published* | Lead | M | B3 | an agent on an old version is visible on its page |
 | AG4 | Model aliases edited in Nebula, and which agents may use which | Lead | M | AG2 | an alias points to another model without a change in any agent |

@@ -1,0 +1,79 @@
+"""Agents in the AI gateway (ADR-039, docs/spec-ai-gateway.md).
+
+  GET    /api/platform/gateway/agents                  each agent's state in the gateway (active organization)
+  POST   /api/platform/gateway/check                   compare the gateway with the registry now and repair it
+  POST   /api/agents/marketplace/{agent_id}/gateway-key   a new key, shown once (agent.edit on the agent)
+  DELETE /api/agents/marketplace/{agent_id}/gateway-key   take the agent's access away (agent.edit on the agent)
+
+The rules live in :mod:`lighthouse_poc.platform.gateway_agents`. A key leaves the server in the answer of the POST
+only; the answer is never cached and never logged.
+"""
+from __future__ import annotations
+
+from typing import Callable
+
+from fastapi import FastAPI, HTTPException, Request, Response
+
+from ..platform.agent_admin import AgentChangeRefused, refuse_retired_edit
+from .org_scope import scope_of
+from .platform_view import safe_url
+
+REASONS = {
+    "unreachable": "The gateway did not answer. It is tried again automatically.",
+    "not_allowed": "The gateway refused the platform's account. An administrator needs to check its access.",
+    "refused": "The gateway did not accept the change. An administrator can find the cause in the log.",
+    "registry_unavailable": "The Agent Registry could not be read, so the gateway was not compared.",
+}
+
+
+def install_gateway_agents(app: FastAPI, services, find: Callable, authorize: Callable, actor: Callable, agent_path) -> None:
+    """``find``, ``authorize`` and ``actor`` are the Agent Registry's own (api/marketplace_admin.py)."""
+
+    def last_check() -> dict | None:
+        last = services.gateway_agents.last
+        if last.at is None:
+            return None
+        return {"at": last.at.isoformat(), "error": REASONS.get(last.error, REASONS["refused"]) if last.error else None,
+                "changes": last.result.changes if last.result else 0, "failed": last.result.failed if last.result else 0}
+
+    @app.get("/api/platform/gateway/agents")
+    def gateway_agents_list(request: Request):
+        gateway = services.gateway_agents
+        body = {"enabled": gateway.enabled, "gateway": gateway.admin.label, "agents": [], "last_check": None,
+                "base_url": safe_url(services.profile.gateway.base_url), "key_header": services.profile.gateway.auth.header}
+        if not gateway.enabled:
+            return body
+        entries, registry = services.agent_registry.entries()
+        if registry.get("source") != "registry":
+            return {**body, "last_check": {"at": None, "error": REASONS["registry_unavailable"], "changes": 0, "failed": 0}}
+        scope = scope_of(request)
+        listed = gateway.status_of(e for e in entries if scope is None or e.visible_in(scope.org_id))
+        for row in listed:
+            row["reason"] = REASONS.get(row["reason"], REASONS["refused"]) if row["status"] == "failed" else None
+        return {**body, "agents": listed, "last_check": last_check()}
+
+    @app.post("/api/platform/gateway/check")
+    def gateway_check():
+        services.gateway_agents.check()
+        return last_check()
+
+    def editable(request: Request, agent_id: str):
+        entry = find(request, agent_id)
+        authorize(request, "agent.edit", entry)
+        try:
+            refuse_retired_edit(entry)
+        except AgentChangeRefused as exc:
+            raise HTTPException(409, {"message": str(exc), "code": exc.code}) from None
+        return entry
+
+    @app.post("/api/agents/marketplace/{agent_id}/gateway-key", status_code=201)
+    def gateway_key_create(request: Request, response: Response, agent_id: str = agent_path):
+        issued = services.gateway_agents.issue_key(editable(request, agent_id), actor(request))
+        response.headers["Cache-Control"] = "no-store"
+        return {"agent_id": agent_id, "key": issued.key, "created_at": issued.created_at.isoformat(),
+                "replaced": issued.replaced, "old_key_removed": issued.old_key_removed}
+
+    @app.delete("/api/agents/marketplace/{agent_id}/gateway-key")
+    def gateway_key_remove(request: Request, agent_id: str = agent_path):
+        services.gateway_agents.remove_keys(editable(request, agent_id), actor(request))
+        return {"agent_id": agent_id, "removed": True}

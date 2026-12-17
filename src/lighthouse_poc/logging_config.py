@@ -14,7 +14,7 @@ class JsonFormatter(logging.Formatter):
               "judge_model_uri", "judge_base_url",
               "reason",                    # a sentence the code builds (revisions, the fix); never user data
               # access control (ADR-028): ids and labels only, never e-mail or tokens
-              "principal_id", "org_id", "permission", "access_rule", "access_mode", "access_outcome")
+              "principal_id", "org_id", "agent_id", "permission", "access_rule", "access_mode", "access_outcome")
 
     def format(self, record):
         event = {

@@ -710,6 +710,32 @@ def cmd_platform_releases(ctx: Context, args) -> int:
     return 0 if status != "failed" else 1
 
 
+def cmd_platform_gateway(ctx: Context, args) -> int:
+    """Compare the AI gateway with the Agent Registry and repair the gateway (ADR-039). The app does the same on a
+    timer; keys are created in the app, where they are shown once."""
+    from .platform.agent_registry import AgentRegistry
+    from .platform.gateway_admin import gateway_admin_for
+    from .platform.gateway_agents import TABLE, GatewayAgents
+    from .platform.queries import queries_for
+    from .platform.runtime import platform_names, platform_sql
+    if ctx.profile.platform is None:
+        raise ConfigurationError(f"Profile '{ctx.profile.name}' has no platform tables")
+    names = platform_names(ctx.profile)
+    queries = queries_for(ctx.profile)
+    query, execute = platform_sql(ctx.profile, ctx.logger)
+    gateway = GatewayAgents(gateway_admin_for(ctx.profile, ctx.logger),
+                            lambda: AgentRegistry(query, queries, ctx.logger).entries(), query,
+                            lambda statements: [execute(sql) for sql in statements],
+                            lambda: names.table(TABLE), lambda: queries.dialect, ctx.logger)
+    if not gateway.enabled:
+        print("SKIPPED: this profile does not manage its gateway (gateway.admin.kind: none)", file=ctx.out)
+        return 0
+    r = gateway.check()
+    print(f"{r.agents} agents in {gateway.admin.label}: {r.added} added, {r.corrected} corrected, {r.removed} removed, "
+          f"{r.failed} failed", file=ctx.out)
+    return 1 if r.failed else 0
+
+
 def cmd_platform_experiments(ctx: Context, args) -> int:
     """Show each use case's prompt, golden set, judges and checks in its MLflow experiment (X-20). Adds what is
     missing; prompts, datasets and descriptions written by people are not changed."""
@@ -1125,6 +1151,10 @@ def build_parser() -> argparse.ArgumentParser:
     releases.add_subparsers(dest="releases_command", required=True, metavar="action").add_parser(
         "sync", help="Give every agent that is not retired its published prompt as its current release").set_defaults(
         handler=cmd_platform_releases)
+    gateway = platform_commands.add_parser("gateway", help="Agents in the AI gateway (ADR-039)")
+    gateway.add_subparsers(dest="gateway_command", required=True, metavar="action").add_parser(
+        "sync", help="Compare the gateway with the Agent Registry and repair the gateway").set_defaults(
+        handler=cmd_platform_gateway)
     shown = platform_commands.add_parser("experiments", help="What each use case's MLflow experiment shows")
     shown_sync = shown.add_subparsers(dest="experiments_command", required=True, metavar="action").add_parser(
         "sync", help="Add the prompt, golden set, judges and list of checks where they are missing")
