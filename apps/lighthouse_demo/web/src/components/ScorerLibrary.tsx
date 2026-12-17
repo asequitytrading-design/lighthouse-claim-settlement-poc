@@ -42,7 +42,7 @@ export function ScorerLibraryPage({ route, onRoute, onOpenUseCase, onOpenRun }: 
   const select = "rounded-lg border border-line bg-bg px-2 py-1.5 text-sm";
   const useCases = Array.from(new Map(all.map((s) => [s.use_case, s.use_case_label])));
   return (
-    <Page title="Scorers" subtitle="What every answer is checked for"
+    <Page title="Prompt Scorers" subtitle="What every answer is checked for"
           info={<><span className="block">A <b>hard gate</b> blocks a version, a <b>rubric criterion</b> is a fixed rule with a weight, an <b>LLM judge</b> is a second model.</span><span className="block">Scorers created here need a person's approval before they count. The pass rate is from the latest run that used the scorer.</span></>}
           actions={canOwn("scorer.create") && <button onClick={() => onRoute(["~new"])} className={btn.primary}><Plus size={14} /> Create scorer</button>}>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
