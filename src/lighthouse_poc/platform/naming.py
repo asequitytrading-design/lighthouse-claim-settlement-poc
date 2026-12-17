@@ -118,6 +118,7 @@ TABLE_SCHEMAS = {
     "scorer": lambda n: n.marketplace,                       # scorer files: references (0013, ADR-030)
     "scorer_version": lambda n: n.marketplace,
     "eval_config": lambda n: n.marketplace,                  # evaluation configurations (0015, ADR-030)
+    "prompt_release": lambda n: n.marketplace,               # prompts released to agents (0020, ADR-038)
     "claim_case": lambda n: n.claims,
     "claim_document": lambda n: n.claims,
 }

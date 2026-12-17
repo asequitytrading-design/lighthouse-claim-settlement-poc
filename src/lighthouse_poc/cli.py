@@ -699,6 +699,17 @@ def cmd_platform_agents(ctx: Context, args) -> int:
     return 0
 
 
+def cmd_platform_releases(ctx: Context, args) -> int:
+    """prompt_release (revision 0020, ADR-038): every agent that is not retired gets its published prompt as its
+    current release. Re-runnable; publishing in the app does the same for the agents of one prompt."""
+    from .platform.prompt_release import sync_for_profile
+    if ctx.profile.platform is None:
+        raise ConfigurationError(f"Profile '{ctx.profile.name}' has no platform tables")
+    status, count, table = sync_for_profile(ctx.profile, ctx.logger)
+    print(f"Released {count} published prompts to their agents in {table}: {status}", file=ctx.out)
+    return 0 if status != "failed" else 1
+
+
 def cmd_platform_experiments(ctx: Context, args) -> int:
     """Show each use case's prompt, golden set, judges and checks in its MLflow experiment (X-20). Adds what is
     missing; prompts, datasets and descriptions written by people are not changed."""
@@ -1110,6 +1121,10 @@ def build_parser() -> argparse.ArgumentParser:
         sub.set_defaults(handler=cmd_platform_agents)
     agent_actions[1].add_argument("--new-only", action="store_true",
                                   help="Only agents that are not registered yet; registered ones stay as they are")
+    releases = platform_commands.add_parser("releases", help="Prompts released to agents (prompt_release, ADR-038)")
+    releases.add_subparsers(dest="releases_command", required=True, metavar="action").add_parser(
+        "sync", help="Give every agent that is not retired its published prompt as its current release").set_defaults(
+        handler=cmd_platform_releases)
     shown = platform_commands.add_parser("experiments", help="What each use case's MLflow experiment shows")
     shown_sync = shown.add_subparsers(dest="experiments_command", required=True, metavar="action").add_parser(
         "sync", help="Add the prompt, golden set, judges and list of checks where they are missing")

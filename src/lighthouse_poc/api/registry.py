@@ -30,12 +30,24 @@ from ..access.sod import AUTHOR_TAG
 from ..approval import (APPROVE, PUBLISHED_ALIAS, REJECT, TAG, ApprovalService, evidence_checks,
                         record_decision)
 from ..config import Profile
-from ..exceptions import ConfigurationError, PromptRegistryError, PromptVersionDeleteRefused, PromptVersionNotFound
+from ..exceptions import ConfigurationError, PromptRegistryError, PromptRetireRefused, PromptVersionNotFound
 from ..model_names import current_model_name
 from ..prompts import PromptResolver, from_prompt_version
 
-PUBLISHED, APPROVED, REJECTED, PENDING = "published", "approved", "rejected", "pending review"
+PUBLISHED, APPROVED, REJECTED, PENDING, RETIRED = "published", "approved", "rejected", "pending review", "retired"
+RETIRED_TAG = "lighthouse_retired"           # version tag: who retired it and when (ADR-037); retired is final
 DELETED_TAG = "lighthouse_deleted_v"        # prompt tag per deleted version: who and when (the history stays)
+
+
+def _record(value: str | None) -> dict | None:
+    """A {by, at} tag value (retired, deleted); a value that is not JSON still counts as set."""
+    if value is None:
+        return None
+    try:
+        record = json.loads(value)
+    except ValueError:
+        return {"by": None, "at": None}
+    return record if isinstance(record, dict) else {"by": None, "at": None}
 
 
 def _millis(timestamp) -> int | None:
@@ -140,8 +152,9 @@ class PromptRegistryService:
             tags = dict(getattr(v, "tags", None) or {})
             review = {k[len(TAG):]: val for k, val in tags.items() if k.startswith(TAG)}
             decision = review.get("decision")
-            status = (PUBLISHED if version == champion else APPROVED if decision == APPROVE
-                      else REJECTED if decision == REJECT else PENDING)
+            retired = _record(tags.get(RETIRED_TAG))
+            status = (RETIRED if retired is not None else PUBLISHED if version == champion
+                      else APPROVED if decision == APPROVE else REJECTED if decision == REJECT else PENDING)
             aliases = set(getattr(v, "aliases", None) or []) | ({PUBLISHED_ALIAS} if version == champion else set())
             resolved = from_prompt_version(v, name, version)
             rows.append({
@@ -151,7 +164,7 @@ class PromptRegistryService:
                 "template": resolved.text, "is_chat": resolved.is_chat,
                 "variables": sorted(resolved.variables),
                 "tags": {k: val for k, val in tags.items() if not k.startswith(("mlflow.", TAG))},
-                "review": review or None})
+                "review": review or None, "retired": retired})
         if rows:
             rows[0]["latest"] = True
         return rows
@@ -176,6 +189,8 @@ class PromptRegistryService:
                 "published_version": published["version"] if published else None,
                 "approved_versions": approved,
                 "pending_versions": [v["version"] for v in versions if v["status"] == PENDING],
+                "retired": bool(versions) and all(v["status"] == RETIRED for v in versions),
+                "retired_info": versions[0]["retired"] if versions and all(v["status"] == RETIRED for v in versions) else None,
                 "configured": name == self.profile.prompt_name})
         return listed
 
@@ -284,7 +299,10 @@ class PromptRegistryService:
             raise ConfigurationError("Describe the change (at least 5 characters); it is the version's commit message")
         if len(template) > 50000:
             raise ConfigurationError("The template is longer than 50,000 characters")
-        same = next((v for v in self.versions(name) if v["template"] == template), None) if self.prompt_exists(name) else None
+        existing = self.versions(name) if self.prompt_exists(name) else []
+        if existing and all(v["status"] == RETIRED for v in existing):
+            raise ConfigurationError(f"{short_name(name)} is retired, and retired prompts stay retired; create a new prompt instead")
+        same = next((v for v in existing if v["template"] == template), None)
         if same:
             raise ConfigurationError(f"The text is identical to version {same['version']}; evaluate that version instead")
         tags = {"lighthouse_source": "demo-app"}
@@ -302,10 +320,10 @@ class PromptRegistryService:
             "kpi_name": "prompt_versions_registered_from_app", "kpi_value": 1})
         return {"name": name, "version": ref.version, "uri": ref.uri, "base_version": base_version}
 
-    # ------------------------------------------------------------ delete versions or the whole prompt
+    # ------------------------------------------------------------ retire versions or the whole prompt (ADR-037)
     def deleted_versions(self, name: str) -> list[dict]:
-        """Versions deleted from the app, newest first: {version, by, at}. Their evaluation runs, release
-        decisions and usage rows stay as history; this is how pages mark them as deleted."""
+        """Versions deleted from the app before prompts were retired instead (ADR-034), newest first: {version, by, at}.
+        Their evaluation runs, release decisions and usage rows stay as history; pages mark them as deleted."""
         def read() -> list[dict]:
             tags = self.registry.prompt_tags(name) if hasattr(self.registry, "prompt_tags") else {}
             found = []
@@ -323,16 +341,23 @@ class PromptRegistryService:
     @staticmethod
     def _refuse(what: str, reasons: list[str], steps: list[str]) -> None:
         if reasons:
-            raise PromptVersionDeleteRefused(
-                f"{what} not deleted because {'; '.join(reasons)}. Nothing was changed. Please {', and '.join(steps)}.", reasons)
+            raise PromptRetireRefused(
+                f"{what} not retired because {'; '.join(reasons)}. Nothing was changed. Please {', and '.join(steps)}.", reasons)
 
-    def delete_versions(self, name: str, versions: list[str], user: str | None = None,
+    def _mark_retired(self, name: str, versions: list[str], user: str | None) -> None:
+        record = json.dumps({"by": (user or "")[:200] or None, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+        for version in versions:
+            self.client.set_prompt_version_tag(name, version, RETIRED_TAG, record)
+
+    def retire_versions(self, name: str, versions: list[str], user: str | None = None,
                         pinned_by: Callable[[str, str], list[str]] = lambda name, version: [],
-                        running: Callable[[str, str], bool] = lambda name, version: False) -> dict:
-        """Delete some of a prompt's versions, all or none: refused (``PromptVersionDeleteRefused``, nothing
-        changed) when one is published (has an alias), is pinned by a saved configuration (``pinned_by`` returns
-        their names) or has an evaluation queued or running. Every version at once is ``delete_prompt``.
-        Evaluation runs, release decisions and usage rows are kept; the prompt records who deleted each and when."""
+                        running: Callable[[str, str], bool] = lambda name, version: False,
+                        agents_using: Callable[[str], list[str]] = lambda name: []) -> dict:
+        """Retire some of a prompt's versions, all or none (ADR-037): they stay in the registry with status retired
+        and are never offered again. Refused (``PromptRetireRefused``, nothing changed) for a version already retired,
+        one a saved configuration pins, one with an evaluation queued or running, and the published version while an
+        agent runs the prompt. Retiring the published version otherwise unpublishes the prompt (its alias goes).
+        Every remaining version at once is ``retire_prompt``."""
         wanted = list(dict.fromkeys(str(v) for v in versions))
         rows = self._versions(name)                                  # fresh: never decide on a cached list
         by_number = {r["version"]: r for r in rows}
@@ -341,14 +366,20 @@ class PromptRegistryService:
             raise PromptVersionNotFound(f"{name} has no version {', '.join(missing) or '(none chosen)'}")
         short = name.rsplit(".", 1)[-1]
         label = f"Version {wanted[0]} of {short} was" if len(wanted) == 1 else f"Versions {', '.join(wanted)} of {short} were"
-        if len(wanted) == len(rows):
-            self._refuse(label, ["that would be every version of the prompt"], ["delete the whole prompt instead"])
+        active = [r["version"] for r in rows if r["status"] != RETIRED]
+        if active and set(active) <= set(wanted):
+            self._refuse(label, ["that would be every remaining version of the prompt"], ["retire the whole prompt instead"])
         reasons, steps = [], []
+        done = [v for v in wanted if by_number[v]["status"] == RETIRED]
+        if done:
+            reasons.append(f"version {', '.join(done)} {'is' if len(done) == 1 else 'are'} already retired")
+            steps.append("choose versions that are not retired")
         published = [v for v in wanted if by_number[v]["aliases"]]
-        if published:
-            reasons.append(", ".join(f"version {v} is published as " + ", ".join(f"@{a}" for a in by_number[v]["aliases"])
-                                     for v in published))
-            steps.append("publish another version first")
+        agents = agents_using(name) if published else []
+        if agents:
+            reasons.append(f"version {', '.join(published)} is published and the agent{'' if len(agents) == 1 else 's'} "
+                           f"{', '.join(agents)} run{'s' if len(agents) == 1 else ''} it")
+            steps.append("retire that agent or move it to another prompt first (Agent Registry), or publish another version")
         pinned = {v: pinned_by(name, v) for v in wanted}
         if any(pinned.values()):
             reasons.append("; ".join(f"saved configurations use version {v} ({', '.join(c)})" for v, c in pinned.items() if c))
@@ -358,45 +389,47 @@ class PromptRegistryService:
             reasons.append(f"an evaluation of version {', '.join(busy)} is queued or running")
             steps.append("wait for it to finish or cancel it")
         if reasons:
-            self.logger.info("prompt_version_delete_refused", extra={"prompt_name": name, "reasons": len(reasons)})
+            self.logger.info("prompt_version_retire_refused", extra={"prompt_name": name, "reasons": len(reasons)})
         self._refuse(label, reasons, steps)
-        record = json.dumps({"by": (user or "")[:200] or None, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
         try:
-            for version in wanted:
-                self.registry.delete_version(name, version)
-                try:
-                    self.registry.set_prompt_tag(name, f"{DELETED_TAG}{version}", record)
-                except PromptRegistryError:          # the version is gone; only the "deleted" mark is missing
-                    self.logger.warning("prompt_version_delete_not_marked", extra={"prompt_name": name, "prompt_version": version})
-                self.logger.info("prompt_version_deleted_from_app", extra={
-                    "prompt_name": name, "prompt_version": version, "status": by_number[version]["status"],
-                    "kpi_name": "prompt_versions_deleted_from_app", "kpi_value": 1})
+            for version in published:                      # retired is never published
+                for alias in by_number[version]["aliases"]:
+                    self.registry.delete_alias(name, alias)
+            self._mark_retired(name, wanted, user)
         finally:
-            self.invalidate()                         # also after a partial failure: show what is left
-        return {"name": name, "versions": wanted, "deleted": True}
+            self.invalidate()                              # also after a partial failure: show what is left
+        for version in wanted:
+            self.logger.info("prompt_version_retired_from_app", extra={
+                "prompt_name": name, "prompt_version": version, "status": by_number[version]["status"],
+                "kpi_name": "prompt_versions_retired_from_app", "kpi_value": 1})
+        return {"name": name, "versions": wanted, "retired": True, "unpublished": bool(published)}
 
-    def delete_prompt(self, name: str, user: str | None = None, protected: Callable[[str], str | None] = lambda name: None,
+    def retire_prompt(self, name: str, user: str | None = None, protected: Callable[[str], str | None] = lambda name: None,
                       agents_using: Callable[[str], list[str]] = lambda name: [],
                       configs_using: Callable[[str], list[str]] = lambda name: [],
                       running: Callable[[str], bool] = lambda name: False) -> dict:
-        """Delete the whole prompt with every version, also its only one and a published one. Refused (nothing
-        changed) while the app itself needs it (``protected`` says why), an agent runs it, a saved configuration
-        uses it or an evaluation of it is queued or running. Its evaluation runs, release decisions and usage rows
-        are kept as history; the name can be used again for a new prompt."""
+        """Retire the whole prompt, also its only or published version (ADR-037): every version gets status retired,
+        its aliases go (so it is no longer published) and nothing is deleted. Refused (nothing changed) when it is
+        retired already, the app itself needs it (``protected`` says why), an agent runs it, a saved configuration uses
+        it or an evaluation of it is queued or running. The caller records the retirement in the prompt's main row."""
         rows = self._versions(name)
         if not rows:
             raise PromptVersionNotFound(f"{name} has no versions")
         reasons, steps = [], []
+        if all(r["status"] == RETIRED for r in rows):
+            reasons.append("it is already retired")
+            steps.append("leave it; retired prompts stay retired")
         why = protected(name)
         if why:
             reasons.append(why)
-            steps.append("keep it; delete single versions instead")
+            steps.append("keep it; retire single versions instead")
         agents = agents_using(name)
         if agents:
             one = len(agents) == 1
             reasons.append(f"it is attached to the agent{'' if one else 's'} {', '.join(agents)}")
-            steps.append(f"detach it from {'that agent' if one else 'those agents'} first (Agent Registry → the agent → "
-                         f"Edit → choose another prompt) or delete {'it' if one else 'them'}; only then can the prompt be deleted")
+            steps.append(f"retire {'that agent' if one else 'those agents'} or move {'it' if one else 'them'} to another "
+                         "prompt first (Agent Registry → the agent → Retire, or Edit → choose another prompt); only then "
+                         "can the prompt be retired")
         configs = configs_using(name)
         if configs:
             reasons.append(f"saved configurations use it ({', '.join(configs)})")
@@ -405,19 +438,17 @@ class PromptRegistryService:
             reasons.append("an evaluation of it is queued or running")
             steps.append("wait for it to finish or cancel it")
         if reasons:
-            self.logger.info("prompt_delete_refused", extra={"prompt_name": name, "reasons": len(reasons)})
+            self.logger.info("prompt_retire_refused", extra={"prompt_name": name, "reasons": len(reasons)})
         self._refuse(f"The prompt {name.rsplit('.', 1)[-1]} was", reasons, steps)
         try:
             for alias in sorted({a for r in rows for a in r["aliases"]}):
                 self.registry.delete_alias(name, alias)
-            for row in rows:
-                self.registry.delete_version(name, row["version"])
-            self.registry.delete_prompt(name)
+            self._mark_retired(name, [r["version"] for r in rows if r["status"] != RETIRED], user)
         finally:
             self.invalidate()
-        self.logger.info("prompt_deleted_from_app", extra={
-            "prompt_name": name, "versions": len(rows), "kpi_name": "prompts_deleted_from_app", "kpi_value": 1})
-        return {"name": name, "versions": [r["version"] for r in rows], "deleted": True, "by": (user or "")[:200] or None}
+        self.logger.info("prompt_retired_from_app", extra={
+            "prompt_name": name, "versions": len(rows), "kpi_name": "prompts_retired_from_app", "kpi_value": 1})
+        return {"name": name, "versions": [r["version"] for r in rows], "retired": True, "by": (user or "")[:200] or None}
 
     def created_by(self, name: str) -> str | None:
         """Who registered the prompt's first version, as recorded on it (``lighthouse_registered_by``)."""

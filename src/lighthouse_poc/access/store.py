@@ -270,23 +270,41 @@ class AccessStore:
                         owner_principal_id: str | None = None) -> None:
         if self._one(self.q.org_resource(resource_type, resource_name)):
             raise AccessError(f"{resource_type} {resource_name!r} already belongs to an organization")
+        from ..platform.scd2 import new_row
+        at = self.clock()
         self._execute(self.q.insert_org_resource({"resource_type": resource_type, "resource_name": resource_name,
                                                   "org_id": org_id, "owner_principal_id": owner_principal_id,
-                                                  "created_at": self.clock()}))
+                                                  "created_at": at, "status": "active", "updated_at": at,
+                                                  **new_row(at, "active")}))
 
     def reown_resource(self, resource_type: str, resource_name: str, org_id: str, owner_principal_id: str | None) -> None:
         """Assign a resource to a new owner, whoever had it before (a prompt created again under a deleted name)."""
         if self._one(self.q.org_resource(resource_type, resource_name)):
-            self._execute(self.q.reown_org_resource(resource_type, resource_name, org_id, owner_principal_id, self.clock()))
+            for sql in self.q.reown_org_resource(resource_type, resource_name, org_id, owner_principal_id, self.clock()):
+                self._execute(sql)
         else:
             self.assign_resource(resource_type, resource_name, org_id, owner_principal_id)
 
     def move_resource(self, resource_type: str, resource_name: str, org_id: str) -> None:
         """Assign a resource, or move it to another organization (US2: experiments)."""
         if self._one(self.q.org_resource(resource_type, resource_name)):
-            self._execute(self.q.move_org_resource(resource_type, resource_name, org_id))
+            for sql in self.q.move_org_resource(resource_type, resource_name, org_id, self.clock()):
+                self._execute(sql)
         else:
             self.assign_resource(resource_type, resource_name, org_id)
+
+    def retire_resource(self, resource_type: str, resource_name: str, actor: str | None) -> None:
+        """Retire a prompt (or another resource) in its main row (ADR-037): a new SCD2 version with status retired.
+        An unassigned one (AgenticPlatform's) gets its first row first, so the retirement is recorded too."""
+        if not self._one(self.q.org_resource(resource_type, resource_name)):
+            self.assign_resource(resource_type, resource_name, DEFAULT_ORG_ID)
+        for sql in self.q.retire_org_resource(resource_type, resource_name, actor, self.clock()):
+            self._execute(sql)
+
+    def resource_status(self, resource_type: str, resource_name: str) -> dict | None:
+        """status, retired_at, retired_by of the current row, None when the resource has no row."""
+        row = self._one(self.q.org_resource(resource_type, resource_name))
+        return {k: row.get(k) for k in ("status", "retired_at", "retired_by")} if row else None
 
     def resource_map(self, resource_type: str) -> dict[str, tuple[str, str | None]]:
         """name -> (org_id, owner) of every assigned resource of a type (unlisted: AgenticPlatform)."""

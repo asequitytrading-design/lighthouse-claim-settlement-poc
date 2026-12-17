@@ -154,8 +154,12 @@ def test_sync_statements_update_the_agent_and_insert_missing_versions_and_tools(
         sql = AgentRegistrySync("c.mkt", LOG, dialect).statements(entries)
         labels = [label for label, _ in sql]
         assert labels.count("updated") == 4 and labels.count("agent_tool_inserted") == 6
-        update = dict(sql)["updated"]
-        assert "IS DISTINCT FROM" in update and "updated_at" in update and "created_at" not in update
+        update = dict(sql)["updated"]                         # SCD2 (ADR-037): a new version of the row when it differs
+        assert update.startswith("INSERT INTO c.mkt.agent (") and "IS DISTINCT FROM" in update
+        assert "status <> 'retired'" in update and "is_current = TRUE" in update     # a retired agent stays retired
+        assert labels.count("") == 4 and all(s.startswith("UPDATE c.mkt.agent SET is_current") for label, s in sql if label == "")
+        new_agents = [s for label, s in sql if label == "agent_inserted"]
+        assert all("valid_from" in s and "is_current" in s for s in new_agents)
         inserts = [s for label, s in sql if label.endswith("_inserted")]
         assert all("WHERE NOT EXISTS (SELECT 1 FROM c.mkt." in s for s in inserts)
         assert not any("UPDATE c.mkt.agent_version" in s or "UPDATE c.mkt.agent_tool" in s for _, s in sql)

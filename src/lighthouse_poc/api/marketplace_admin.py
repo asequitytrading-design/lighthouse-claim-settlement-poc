@@ -1,13 +1,13 @@
-"""Agent Registry Marketplace: create, edit and delete agents (feature agent_marketplace).
+"""Agent Registry Marketplace: create, edit and retire agents (feature agent_marketplace).
 
   GET    /api/agents/marketplace/options      the form's choices (configuration, catalog, Prompt Registry)
   POST   /api/agents/marketplace              create an agent (agent.create in the active organization)
   PUT    /api/agents/marketplace/{agent_id}   change an agent / register a new version (agent.edit)
-  DELETE /api/agents/marketplace/{agent_id}   delete an agent with its versions and tools (agent.edit)
+  POST   /api/agents/marketplace/{agent_id}/retire   retire an agent: never deleted, kept as SCD2 history (agent.edit)
 
 The rules live in :mod:`lighthouse_poc.platform.agent_admin`; this module collects what a request is
 checked against and enforces access: the owner team is the signed-in person's active organization, an
-agent of another organization answers like an unknown one, and edit / delete check ``agent.edit`` on
+agent of another organization answers like an unknown one, and edit / retire check ``agent.edit`` on
 the agent itself (developers hold it for their own agents only).
 """
 from __future__ import annotations
@@ -21,7 +21,7 @@ from ..access.model import DEFAULT_ORG_ID, Resource
 from ..exceptions import LighthouseError
 from ..platform.agent_admin import (AgentChangeRefused, AgentFormInvalid, AgentWriter, FormContext, PUBLISHED_ALIAS,
                                     agent_from_form, eval_spec_choices, model_choices, new_agent_id, plan_update,
-                                    refuse_default_delete, with_owner)
+                                    refuse_retire, refuse_retired_edit, with_owner)
 from ..platform.agent_options import agent_options
 from ..platform.agent_registry import BACKEND_KINDS, REQUIRED_FEATURES, RUNTIMES, marketplace_agents
 from .org_scope import scope_of
@@ -82,7 +82,8 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
             judge_models=frozenset(m["key"] for m in model_choices("judge", routed)),
             specs=frozenset(s.name for s in eval_spec_choices()),
             prompts=frozenset(prompt_names) if prompt_names is not None else None,
-            prompt_owner={e.version.prompt_name: e.agent_id for e in all_entries if e.version is not None})
+            prompt_owner={e.version.prompt_name: e.agent_id for e in all_entries   # a retired agent frees its prompt
+                          if e.version is not None and not e.retired})
 
     def writer() -> AgentWriter:
         from ..platform.runtime import platform_names
@@ -113,7 +114,8 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
         """The form's choices; prompts are marked with the agent that already runs them (one prompt per agent)."""
         all_entries, _ = services.agent_registry.entries()
         listed, prompt_error = prompts()
-        runs = {e.version.prompt_name: e.agent_id for e in all_entries if e.version is not None}
+        runs = {e.version.prompt_name: e.agent_id for e in all_entries if e.version is not None and not e.retired}
+        listed = [p for p in listed if not p.get("retired")]                    # a retired prompt is never chosen
         routed = list(services.profile.models)
         team = owner_team(request)
         use_cases = sorted({e.use_case_id for e in all_entries if e.use_case_id}
@@ -149,12 +151,17 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
                            ctx.principal.principal_id if ctx is not None else None)
         services.execute_all(writer().create(entry, actor(request)))
         log.info("marketplace_agent_created", extra={"agent_id": agent_id, "version": entry.current_version})
-        return {"agent_id": agent_id, "version": entry.current_version}
+        return {"agent_id": agent_id, "version": entry.current_version,
+                "release": services.releases.agent_saved(agent_id, actor(request))}
 
     @app.put("/api/agents/marketplace/{agent_id}")
     def marketplace_update(request: Request, agent_id: str = AGENT_PATH, body: dict = Body(...)):
         existing = find(request, agent_id)
         authorize(request, "agent.edit", existing)
+        try:
+            refuse_retired_edit(existing)
+        except AgentChangeRefused as exc:
+            raise HTTPException(409, {"message": str(exc), "code": exc.code}) from None
         _, all_entries = visible(request)
         entry = checked(body, agent_id, existing.owner_team or owner_team(request) or "", all_entries, existing)
         try:
@@ -164,17 +171,20 @@ def install_marketplace_admin(app: FastAPI, services, log: logging.Logger, withi
         services.execute_all(writer().update(entry, new_version, actor(request)))
         log.info("marketplace_agent_updated", extra={"agent_id": agent_id, "version": entry.current_version,
                                                      "new_version": new_version})
-        return {"agent_id": agent_id, "version": entry.current_version, "new_version": new_version}
+        return {"agent_id": agent_id, "version": entry.current_version, "new_version": new_version,
+                "release": services.releases.agent_saved(agent_id, actor(request))}
 
-    @app.delete("/api/agents/marketplace/{agent_id}")
-    def marketplace_delete(request: Request, agent_id: str = AGENT_PATH):
+    @app.post("/api/agents/marketplace/{agent_id}/retire")
+    def marketplace_retire(request: Request, agent_id: str = AGENT_PATH):
+        """Retire, never delete (ADR-037): the agent stays listed as retired with its versions, tools and history."""
         existing = find(request, agent_id)
         authorize(request, "agent.edit", existing)
         try:
-            refuse_default_delete(existing)
+            from ..lifecycle import load_lifecycle
+            refuse_retire(existing, protect_default=load_lifecycle().protect_default_agent)
         except AgentChangeRefused as exc:
             raise HTTPException(409, {"message": str(exc), "code": exc.code}) from None
-        services.execute_all(writer().delete(agent_id))
-        log.info("marketplace_agent_deleted", extra={"agent_id": agent_id})
-        return {"agent_id": agent_id, "deleted": True,
-                "from_config": agent_id in config_ids()}
+        services.execute_all(writer().retire(agent_id, actor(request)))
+        log.info("marketplace_agent_retired", extra={"agent_id": agent_id, "kpi_name": "agents_retired", "kpi_value": 1})
+        return {"agent_id": agent_id, "retired": True, "from_config": agent_id in config_ids(),
+                "release": services.releases.agent_retired(agent_id, actor(request))}

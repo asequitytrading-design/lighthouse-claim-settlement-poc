@@ -1,4 +1,4 @@
-"""Create, edit and delete agents from the Agent Registry Marketplace (tables of revision 0009).
+"""Create, edit and retire agents from the Agent Registry Marketplace (tables of revision 0009, SCD2 since 0019).
 
 The form's choices come from configuration and the platform, never from code lists:
   type, risk tier        config/agent_options.yaml (with how to choose a risk tier)
@@ -13,9 +13,10 @@ Rules (checked here, whatever the client sends):
   * an agent and its prompt are one to one: a prompt another agent runs cannot be chosen;
   * a version is history: changing what it is made of (prompt, model, judge, spec, guardrails, tools,
     notes) needs a higher version number; the agent's own fields (name, status, ...) change in place;
-  * the built-in default agent (Claims Copilot) cannot be deleted.
-SQL is built through the profile's dialect; versions and tools are written before the agent row and
-removed after it, so a reader never sees an agent pointing at a version that is not there.
+  * agents are retired, never deleted (ADR-037): every change to the agent row is a new SCD2 version of it;
+    retired is final (no edit, no second retire) and the built-in default agent (Claims Copilot) is not retired.
+SQL is built through the profile's dialect; versions and tools are written before the agent row, so a
+reader never sees an agent pointing at a version that is not there.
 """
 from __future__ import annotations
 
@@ -30,8 +31,9 @@ import yaml
 
 from ..exceptions import ConfigurationError, LighthouseError
 from .agent_options import AgentOptions
-from .agent_registry import (AGENT_COLUMNS, AGENT_ID, AGENT_STATUSES, DEFAULT_AGENT_ID, RUNTIMES, TOOL_COLUMNS,
-                             VERSION_COLUMNS, AgentEntry, AgentVersion, _rows, parse_tools)
+from .agent_registry import (AGENT_COLUMNS, AGENT_ID, AGENT_STATUSES, AGENT_TABLE_COLUMNS, DEFAULT_AGENT_ID,
+                             RUNTIMES, TOOL_COLUMNS, VERSION_COLUMNS, AgentEntry, AgentVersion, _rows, parse_tools)
+from .scd2 import Scd2Change, change_time, new_row, retire_values
 
 PUBLISHED_ALIAS = "champion"                 # the alias an agent runs: the released prompt version (ADR-010)
 NEW_ID = re.compile(r"^agt_[a-z0-9]{10}$")
@@ -179,7 +181,7 @@ def agent_from_form(raw: object, agent_id: str, owner_team: str, ctx: FormContex
     name = text("display_name", LIMITS["display_name"])
     description = text("description", LIMITS["description"])
     agent_type = choice("agent_type", ctx.options.type_codes, "types")
-    status = choice("status", AGENT_STATUSES, "statuses")
+    status = choice("status", [s for s in AGENT_STATUSES if s != "retired"], "statuses")   # retire with Retire (ADR-037)
     risk_tier = choice("risk_tier", ctx.options.tier_codes, "risk tiers")
     use_case = _s(raw, "use_case_id")
     if not use_case:
@@ -297,8 +299,8 @@ def plan_update(old: AgentEntry, new: AgentEntry, versions: list[int]) -> bool:
 class AgentWriter:
     """Statements for one change, in a safe order for warehouses without transactions."""
 
-    def __init__(self, schema: str, dialect):
-        self.schema, self.q, self.now = schema, dialect.literal, dialect.now()
+    def __init__(self, schema: str, dialect, clock=change_time):
+        self.schema, self.q, self.now, self.clock = schema, dialect.literal, dialect.now(), clock
 
     def _insert(self, table: str, row: dict, extra: dict) -> str:
         cols = list(row) + list(extra)
@@ -311,27 +313,47 @@ class AgentWriter:
         return ([self._insert("agent_version", {c: r[c] for c in VERSION_COLUMNS}, made) for r in rows["agent_version"]]
                 + [self._insert("agent_tool", {c: r[c] for c in TOOL_COLUMNS}, made) for r in rows["agent_tool"]])
 
+    def _change(self, agent_id: str) -> Scd2Change:
+        return Scd2Change(f"{self.schema}.agent", {"agent_id": agent_id}, AGENT_TABLE_COLUMNS, self.q)
+
     def create(self, entry: AgentEntry, actor: str) -> list[str]:
+        at = self.clock()
         row = {c: getattr(entry, c) for c in AGENT_COLUMNS}
-        agent = self._insert("agent", {**row, "org_id": entry.org_id, "owner_principal_id": entry.owner_principal_id},
-                             {"created_by": self.q(actor), "created_at": self.now, "updated_at": self.now})
+        agent = self._insert("agent", {**row, "org_id": entry.org_id, "owner_principal_id": entry.owner_principal_id,
+                                       **new_row(at, entry.status)},
+                             {"created_by": self.q(actor), "created_at": self.q(at), "updated_at": self.q(at)})
         return self._version_rows(entry, actor) + [agent]
 
     def update(self, entry: AgentEntry, new_version: bool, actor: str) -> list[str]:
-        changes = [c for c in AGENT_COLUMNS if c not in ("agent_id", "is_default")]
-        update = (f"UPDATE {self.schema}.agent SET {', '.join(f'{c} = {self.q(getattr(entry, c))}' for c in changes)}, "
-                  f"updated_at = {self.now} WHERE agent_id = {self.q(entry.agent_id)}")
-        return (self._version_rows(entry, actor) if new_version else []) + [update]
+        """The agent's own fields as a new SCD2 version of its row (the previous one is closed, never rewritten)."""
+        at = self.clock()
+        changes = {c: getattr(entry, c) for c in AGENT_COLUMNS if c not in ("agent_id", "is_default")}
+        values = {**changes, "updated_at": at, "is_active": entry.status != "retired",
+                  **({"retired_at": at, "retired_by": actor[:200] or None} if entry.status == "retired" else {})}
+        return (self._version_rows(entry, actor) if new_version else []) + self._change(entry.agent_id).statements(values, at)
 
-    def delete(self, agent_id: str) -> list[str]:
-        key = f"agent_id = {self.q(agent_id)}"
-        return [f"DELETE FROM {self.schema}.{t} WHERE {key}" for t in ("agent", "agent_tool", "agent_version")]
+    def retire(self, agent_id: str, actor: str) -> list[str]:
+        """Retire: a new current version with status retired, is_active FALSE and retired_at (ADR-037); its versions
+        and tools stay as they are. Nothing is deleted."""
+        at = self.clock()
+        return self._change(agent_id).statements(retire_values(actor, at), at, only_if="status <> 'retired'")
 
 
-def refuse_default_delete(entry: AgentEntry) -> None:
-    if entry.is_default or entry.agent_id == DEFAULT_AGENT_ID:
+def refuse_retire(entry: AgentEntry, protect_default: bool = True) -> None:
+    """Retired is final, and the registry's default agent is never retired (Home and links open it) unless
+    config/lifecycle.yaml says otherwise (retire.protected.default_agent)."""
+    if entry.retired:
+        raise AgentChangeRefused("already_retired", f"{entry.display_name} is already retired. Retired agents stay "
+                                 "retired and are kept for history.")
+    if protect_default and (entry.is_default or entry.agent_id == DEFAULT_AGENT_ID):
         raise AgentChangeRefused("default_agent", f"{entry.display_name} is the registry's default agent and cannot "
-                                 "be deleted. Retire it instead by setting its status to retired.")
+                                 "be retired: Home and links without an agent open it.")
+
+
+def refuse_retired_edit(entry: AgentEntry) -> None:
+    if entry.retired:
+        raise AgentChangeRefused("retired", f"{entry.display_name} is retired. Retired agents stay retired and cannot "
+                                 "be edited; create a new agent instead.")
 
 
 def with_owner(entry: AgentEntry, org_id: str | None, principal_id: str | None) -> AgentEntry:

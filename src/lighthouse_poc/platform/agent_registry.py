@@ -47,6 +47,9 @@ VERSION_COLUMNS = ["agent_id", "version", "prompt_name", "prompt_alias", "model_
                    "eval_spec", "guardrails_json", "status", "release_decision_id", "notes"]
 TOOL_COLUMNS = ["agent_id", "version", "tool_name", "label", "purpose", "backend_kind", "required_feature",
                 "position"]
+# every column of the agent table since revision 0019 (SCD2, ADR-037); AGENT_COLUMNS stays as revisions 0009/0016 use it
+AGENT_TABLE_COLUMNS = [*AGENT_COLUMNS, "created_by", "created_at", "updated_at", "org_id", "owner_principal_id",
+                       "is_active", "retired_at", "retired_by", "valid_from", "valid_to", "is_current"]
 
 
 @dataclass(frozen=True)
@@ -91,6 +94,12 @@ class AgentEntry:
     tools: tuple[AgentTool, ...] = field(default_factory=tuple)
     org_id: str | None = None    # revision 0010 (ADR-028): the organization that owns the agent; None = AgenticPlatform
     owner_principal_id: str | None = None   # revision 0010: who registered it (agent.edit:own)
+    retired_at: str | None = None           # revision 0019 (ADR-037): when it was retired; retired is final
+    retired_by: str | None = None
+
+    @property
+    def retired(self) -> bool:
+        return self.status == "retired"
 
     def visible_in(self, org_id: str | None) -> bool:
         """Agents belong to one organization (unassigned ones to AgenticPlatform)."""
@@ -317,12 +326,25 @@ def insert_missing_sql(table: str, row: dict, schema: str, quote: Callable[[obje
             f"WHERE NOT EXISTS (SELECT 1 FROM {schema}.{table} WHERE {key})")
 
 
-def update_agent_sql(row: dict, schema: str, quote: Callable[[object], str], now: str) -> str:
-    """The agent row follows its configuration (versions and their tools are history: never rewritten)."""
+def update_agent_sql(row: dict, schema: str, quote: Callable[[object], str], at) -> list[str]:
+    """The agent row follows its configuration as a new SCD2 version, only when something differs (ADR-037;
+    versions and their tools are history: never rewritten). A retired agent stays retired."""
+    from .scd2 import Scd2Change
     changes = [c for c in AGENT_COLUMNS if c != "agent_id"]
     differs = " OR ".join(f"{c} IS DISTINCT FROM {quote(row[c])}" for c in changes)
-    return (f"UPDATE {schema}.agent SET {', '.join(f'{c} = {quote(row[c])}' for c in changes)}, updated_at = {now}\n"
-            f"WHERE agent_id = {quote(row['agent_id'])} AND ({differs})")
+    values = {c: row[c] for c in changes} | {"updated_at": at, "is_active": row["status"] != "retired"}
+    change = Scd2Change(f"{schema}.agent", {"agent_id": row["agent_id"]}, AGENT_TABLE_COLUMNS, quote)
+    return change.statements(values, at, only_if=f"status <> 'retired' AND ({differs})")
+
+
+def insert_agent_sql(row: dict, schema: str, quote: Callable[[object], str], at) -> str:
+    """A configured agent not registered yet, as its first SCD2 version (``insert_missing_sql`` is revision 0016's)."""
+    from .scd2 import new_row
+    values = {c: row[c] for c in AGENT_COLUMNS} | {"created_by": SEED_USER, "created_at": at, "updated_at": at,
+                                                   **new_row(at, row["status"])}
+    columns = list(values)
+    return (f"INSERT INTO {schema}.agent ({', '.join(columns)})\nSELECT {', '.join(quote(values[c]) for c in columns)}\n"
+            f"WHERE NOT EXISTS (SELECT 1 FROM {schema}.agent WHERE agent_id = {quote(row['agent_id'])})")
 
 
 class AgentRegistrySync:
@@ -337,11 +359,16 @@ class AgentRegistrySync:
     def statements(self, entries: tuple[AgentEntry, ...]) -> list[tuple[str, str]]:
         """Versions and tools first, the agent rows last: a reader never sees current_version pointing at a
         version that is not there yet (Databricks has no transaction around them)."""
-        rows, q, now = _rows(entries), self.dialect.literal, self.dialect.now()
+        from .scd2 import change_time
+        rows, q, now, at = _rows(entries), self.dialect.literal, self.dialect.now(), change_time()
         listed = []
-        for table in ("agent_version", "agent_tool", "agent"):
+        for table in ("agent_version", "agent_tool"):
             listed += [(f"{table}_inserted", insert_missing_sql(table, r, self.schema, q, now)) for r in rows[table]]
-        return listed + [("updated", update_agent_sql(r, self.schema, q, now)) for r in rows["agent"]]
+        listed += [("agent_inserted", insert_agent_sql(r, self.schema, q, at)) for r in rows["agent"]]
+        for r in rows["agent"]:                       # copy (counted as "updated"), then make it current (not counted)
+            copy, flip = update_agent_sql(r, self.schema, q, at)
+            listed += [("updated", copy), ("", flip)]
+        return listed
 
     def missing(self, engine, entries: tuple[AgentEntry, ...]) -> tuple[AgentEntry, ...]:
         """The configured agents that are not registered yet."""
@@ -358,7 +385,8 @@ class AgentRegistrySync:
         with engine.begin() as connection:              # Databricks: statement by statement (re-runnable)
             for label, sql in self.statements(entries):
                 result = connection.execute(text(sql.replace(":", "\\:")))   # ':' in text is not a bind parameter
-                counts[label] = counts.get(label, 0) + max(int(getattr(result, "rowcount", 0) or 0), 0)
+                if label:
+                    counts[label] = counts.get(label, 0) + max(int(getattr(result, "rowcount", 0) or 0), 0)
         self.logger.info("agent_registry_synced", extra={"agents": len(entries), **counts})
         return counts
 
@@ -396,7 +424,8 @@ def entries_from_rows(agents: list[dict], versions: list[dict], tools: list[dict
             a.get("use_case_id"), a.get("owner_team"), a.get("risk_tier"), a.get("status") or "draft", current,
             bool(a.get("is_default")), a.get("runtime") or "", a.get("interface") or "chat", version,
             tuple(sorted(tools_of.get((a["agent_id"], current), []), key=lambda t: t.position)),
-            org_id=a.get("org_id"), owner_principal_id=a.get("owner_principal_id")))
+            org_id=a.get("org_id"), owner_principal_id=a.get("owner_principal_id"),
+            retired_at=str(a["retired_at"]) if a.get("retired_at") else None, retired_by=a.get("retired_by")))
     return sorted(entries, key=lambda e: (not e.is_default, e.display_name.lower()))
 
 

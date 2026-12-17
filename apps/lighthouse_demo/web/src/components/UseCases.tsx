@@ -6,8 +6,8 @@
 import { RowButton } from "./a11y";
 import { head } from "./a11y";
 import { Fragment, ReactNode, useEffect, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronRight, Copy, Database, ExternalLink, FlaskConical, GitCompare, History, Loader2, Pencil, Plus, RotateCcw, Search, Sparkles, Trash2, Upload } from "lucide-react";
-import { api, DatasetInfo, DatasetRecord, DatasetVersion, errorText, Experiment, ExperimentList, fmt, UseCase, UseCaseList, UseCaseShape } from "../api";
+import { Archive, ArrowLeft, ChevronDown, ChevronRight, Copy, Database, ExternalLink, FlaskConical, GitCompare, History, Loader2, Pencil, Plus, RotateCcw, Search, Sparkles, Trash2, Upload } from "lucide-react";
+import { api, DatasetInfo, DatasetRecord, DatasetVersion, errorText, Experiment, ExperimentList, fmt, UseCase, UseCaseLifecycle, UseCaseList, UseCaseShape } from "../api";
 import { useJobs } from "./EvalJobs";
 import { useAccess } from "./Access";
 import { Card } from "./Page";
@@ -15,7 +15,7 @@ import { ConfigurationsPanel } from "./Configurations";
 import { DatasetUpload, RecordEditor } from "./DatasetUpload";
 import { NewPromptDialog } from "./PromptRegistry";
 import { ScorersPanel } from "./Scorers";
-import { ErrorNotice, Badge, btn, Empty, InfoButton, JsonView, Modal, MultiSelect, Pagination, statusTone, Tabs, usePageState, usePagination, Verdict, verdictTone } from "./ui";
+import { ErrorNotice, Badge, btn, Empty, InfoButton, JsonView, Modal, MultiSelect, Pagination, statusTone, Tabs, usePageState, usePagination, Verdict, verdictTone, StatusFilter, LifecycleBadge } from "./ui";
 
 const describe = (c: Record<string, any>) => {
   switch (c.type) {
@@ -53,7 +53,7 @@ export function UseCasesView(props: ViewProps) {
   return (
     <div>
       {list?.can_assign && <Tabs tabs={[{ id: "usecases", label: "Use cases" }, { id: "experiments", label: "All experiments" }]} value={tab} onChange={setTab} />}
-      {tab === "experiments" ? <ExperimentsTable onChanged={load} /> : <UseCasesTable {...props} list={list} loadError={error} />}
+      {tab === "experiments" ? <ExperimentsTable onChanged={load} /> : <UseCasesTable {...props} list={list} loadError={error} onChanged={load} />}
     </div>
   );
 }
@@ -152,22 +152,32 @@ function AssignExperiment({ experiment: e, orgs, onClose, onDone }: { experiment
   );
 }
 
-function UseCasesTable({ onRoute, onOpenPrompt, list, loadError }: ViewProps & { list: UseCaseList | null; loadError: unknown }) {
+const STATUS_VIEWS = ["all", "active", "retired"];        // used until config/lifecycle.yaml's choices arrive (ADR-037)
+
+function UseCasesTable({ onRoute, onOpenPrompt, list, loadError, onChanged }: ViewProps & { list: UseCaseList | null; loadError: unknown; onChanged: () => void }) {
   const items = list?.use_cases ?? null;
   const [q, setQ] = useState("");
+  const [view, setView] = useState<string | null>(null);
   const [prompting, setPrompting] = useState(false);   // the Create prompt dialog
+  const [retiring, setRetiring] = useState<string | null>(null);
   const { can } = useAccess();
   const open = (name: string) => onRoute([encodeURIComponent(name)]);
+  const life = (name?: string | null): UseCaseLifecycle | undefined => (name ? list?.lifecycle?.[name] : undefined);
+  const statusColumn = list?.columns?.use_cases?.status ?? true;         // config/lifecycle.yaml columns.use_cases.status
+  const cols = statusColumn ? 6 : 5;
+  const shows = (name?: string | null) => !view || view === "all" || (life(name)?.status ?? "active") === view;
   const needle = q.toLowerCase();
   const rows: (UseCaseGroup | Experiment)[] = [
-    ...byUseCase(items ?? []).filter((u) => [u.name, ...u.prompts.map((p) => p.name)].join(" ").toLowerCase().includes(needle)),
-    ...(list?.managed ?? []).filter((e) => `${e.label ?? ""} ${e.name}`.toLowerCase().includes(needle))];
-  const page = usePagination(rows, [q]);
+    ...byUseCase(items ?? []).filter((u) => shows(u.name) && [u.name, ...u.prompts.map((p) => p.name)].join(" ").toLowerCase().includes(needle)),
+    ...(list?.managed ?? []).filter((e) => shows(e.use_case_id) && `${e.label ?? ""} ${e.name}`.toLowerCase().includes(needle))];
+  const page = usePagination(rows, [q, view]);
+  const actions = (name: string) => <UseCaseActions name={name} life={life(name)} onEdit={() => onRoute([encodeURIComponent(name), "describe"])} onRetire={() => setRetiring(name)} />;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative max-w-full"><Search size={14} className="absolute left-2.5 top-2.5 text-muted" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search use cases" aria-label="Search use cases" className="rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm w-64" /></div>
+        <StatusFilter filters={list?.filters} fallback={STATUS_VIEWS} value={view} onChange={setView} />
         <div className="flex-1" />
         {can("prompt.create") && <button onClick={() => setPrompting(true)} className={btn.secondary}><Plus size={14} /> Create prompt</button>}
         {can("usecase.create") && <button onClick={() => onRoute(["~new"])} className={btn.primary}><Plus size={14} /> Create use case</button>}
@@ -175,20 +185,23 @@ function UseCasesTable({ onRoute, onOpenPrompt, list, loadError }: ViewProps & {
       <ErrorNotice error={loadError ?? list?.notice} />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Use case", "Prompt", "Golden set", "Latest result", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Use case", ...(statusColumn ? ["Status"] : []), "Prompt", "Golden set", "Latest result", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
           <tbody>
-            {items == null && !loadError && <tr><td colSpan={5} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</td></tr>}
+            {items == null && !loadError && <tr><td colSpan={cols} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</td></tr>}
             {page.visible.map((u) => "experiment_id" in u ? (
               <tr key={u.experiment_id} onClick={() => open(u.use_case_id!)} className="border-t border-line hover:bg-sunken cursor-pointer">
-                <td className="px-3 py-2"><div className="font-medium"><RowButton>{u.label ?? u.use_case_id}</RowButton></div><div className="text-xs text-muted font-mono">{u.use_case_id}</div></td>
+                <td className="px-3 py-2"><div className="font-medium flex items-center gap-2"><RowButton>{u.label ?? u.use_case_id}</RowButton></div><div className="text-xs text-muted font-mono">{u.use_case_id}</div></td>
+                {statusColumn && <td className="px-3 py-2"><StatusBadge life={life(u.use_case_id)} statuses={list?.statuses} /></td>}
                 <td colSpan={3} className="px-3 py-2 text-xs text-muted">Created here</td>
-                <td className="px-3 py-2 text-xs text-right whitespace-nowrap"><ExperimentLink url={u.url}>MLflow</ExperimentLink></td>
+                <td className="px-3 py-2 text-xs text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                  <div className="inline-flex items-center gap-2">{u.use_case_id && actions(u.use_case_id)}<ExperimentLink url={u.url}>MLflow</ExperimentLink></div></td>
               </tr>
             ) : u.prompts.map((p, i) => p.error ? (
-              <tr key={p.name} className="border-t border-line"><td className="px-3 py-2 font-medium">{p.name}</td><td colSpan={4} className="px-3 py-2 text-bad text-xs">{p.error}</td></tr>
+              <tr key={p.name} className="border-t border-line"><td className="px-3 py-2 font-medium">{p.name}</td><td colSpan={cols - 1} className="px-3 py-2 text-bad text-xs">{p.error}</td></tr>
             ) : (
               <tr key={p.name} onClick={() => open(p.name)} className={`cursor-pointer hover:bg-sunken ${i ? "" : "border-t border-line"}`}>
-                <td className="px-3 py-2">{i === 0 && <><div className="font-medium">{u.prompts.length > 1 ? u.name : <RowButton>{u.name}</RowButton>}</div>{u.prompts.length > 1 && <div className="text-xs text-muted">{u.prompts.length} prompts</div>}</>}</td>
+                <td className="px-3 py-2">{i === 0 && <><div className="font-medium flex items-center gap-2">{u.prompts.length > 1 ? u.name : <RowButton>{u.name}</RowButton>}</div>{u.prompts.length > 1 && <div className="text-xs text-muted">{u.prompts.length} prompts</div>}</>}</td>
+                {statusColumn && <td className="px-3 py-2">{i === 0 && <StatusBadge life={life(u.name)} statuses={list?.statuses} />}</td>}
                 <td className="px-3 py-2">{u.prompts.length > 1 && <div><RowButton>{p.prompt_name.split(".").pop()}</RowButton></div>}{p.prompt.registered
                   ? <span className="inline-flex items-center gap-1.5">v{p.latest_version ?? "?"}{p.prompt.published_version ? <Badge tone="accent">{p.prompt.published_version === p.latest_version ? "published" : `v${p.prompt.published_version} published`}</Badge> : <Badge>not published</Badge>}</span>
                   : <span className="text-xs text-muted">no prompt yet</span>}</td>
@@ -198,16 +211,62 @@ function UseCasesTable({ onRoute, onOpenPrompt, list, loadError }: ViewProps & {
                 <td className="px-3 py-2 whitespace-nowrap">{p.latest_run
                   ? <><span title={`${p.latest_run.prompt_version} · ${fmt.when(p.latest_run.finished_at)}`} className="inline-flex items-center gap-2"><Verdict value={p.latest_run.verdict} />{fmt.pct(p.latest_run.combined_score)}</span></>
                   : <span className="text-xs text-muted">no runs</span>}</td>
-                <td className="px-3 py-2 text-xs text-right whitespace-nowrap">{i === 0 && list?.spec_experiments[p.name] && <ExperimentLink url={list.spec_experiments[p.name].url}>MLflow</ExperimentLink>}</td>
+                <td className="px-3 py-2 text-xs text-right whitespace-nowrap" onClick={(e) => i === 0 && e.stopPropagation()}>{i === 0 && <div className="inline-flex items-center gap-2">
+                  {actions(u.name)}{list?.spec_experiments[p.name] && <ExperimentLink url={list.spec_experiments[p.name].url}>MLflow</ExperimentLink>}</div>}</td>
               </tr>
             )))}
-            {items && rows.length === 0 && <tr><td colSpan={5}><Empty>No use cases match.</Empty></td></tr>}
+            {items && rows.length === 0 && <tr><td colSpan={cols}><Empty>{!view || view === "all" ? "No use cases match." : `No ${view} use cases match.`}</Empty></td></tr>}
           </tbody>
         </table>
         {page.control}
       </Card>
       {prompting && <NewPromptDialog onClose={() => setPrompting(false)} onCreated={(n) => { setPrompting(false); onOpenPrompt(n); }} />}
+      {retiring && <RetireUseCase name={retiring} onClose={() => setRetiring(null)} onRetired={() => { setRetiring(null); onChanged(); }} />}
     </div>
+  );
+}
+
+/** The use case's status in the same badge as an agent's (active green, retired red); a retired one says when. */
+const StatusBadge = ({ life, statuses }: { life?: UseCaseLifecycle; statuses?: Record<string, { label: string; tone: string }> }) => {
+  const status = life?.status ?? "active";
+  return <LifecycleBadge status={status} statuses={statuses} title={status === "retired" && life?.retired_at
+    ? `Retired ${fmt.when(life.retired_at)}${life.retired_by ? ` by ${life.retired_by}` : ""}` : undefined} />;
+};
+
+/** Edit and Retire of one use case, shown by role (the server decides, ADR-028); a disabled button says why. */
+function UseCaseActions({ name, life, onEdit, onRetire }: { name: string; life?: UseCaseLifecycle; onEdit: () => void; onRetire: () => void }) {
+  const { canOwn } = useAccess();
+  if (!life || life.status === "retired") return null;
+  const mayEdit = canOwn("usecase.edit") && (life.can_edit || !!life.edit_note);
+  const mayRetire = canOwn("usecase.retire") && (life.can_retire || !!life.retire_note);
+  return (<>
+    {mayEdit && <button onClick={onEdit} disabled={!life.can_edit} title={life.edit_note ?? `Change what ${name} takes in and gives back`}
+                        className={btn.secondary}><Pencil size={14} /> Edit</button>}
+    {mayRetire && <button onClick={onRetire} disabled={!life.can_retire} title={life.retire_note ?? "Retire this use case: kept as history, never deleted"}
+                          className={`${btn.secondary} text-bad`}><Archive size={14} /> Retire</button>}
+  </>);
+}
+
+// Retire, never delete (ADR-037): the use case stays listed as retired, with its experiment, datasets and runs.
+function RetireUseCase({ name, onClose, onRetired }: { name: string; onClose: () => void; onRetired: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const run = async () => {
+    setBusy(true); setError(null);
+    try { await api.retireUseCase(name); onRetired(); } catch (e) { setError(e); setBusy(false); }
+  };
+  return (
+    <Modal title={`Retire ${name}?`} subtitle="Use case" onClose={onClose}
+           footer={<>
+             <button onClick={onClose} className={btn.secondary}>Cancel</button>
+             <button onClick={run} disabled={busy} className={btn.reject}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Archive size={14} />} Retire use case</button>
+           </>}>
+      <div className="text-sm space-y-2">
+        <ErrorNotice error={error} compact />
+        <p>The use case's status becomes <b>retired</b>: its settings, scorers, datasets and configurations can no longer change, and it gets no new prompts. Retiring is final.</p>
+        <p className="text-muted">Nothing is deleted: its experiment, evaluation runs and decisions stay as history. Its agents and prompts must be retired first.</p>
+      </div>
+    </Modal>
   );
 }
 

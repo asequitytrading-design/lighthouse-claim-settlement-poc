@@ -71,7 +71,8 @@ Platform (one enterprise deployment)
 | Org settings: model routes allowed, budget, defaults | ✓ | – | ✓ | – | – | – |
 | Create and edit use cases, prompts, datasets, scorers, agents | – | – | ✓ | ✓ (own + shared with) | – | – |
 | Edit golden set (dataset records) | – | – | ✓ | ✓ (own + shared with) | – | – |
-| Delete prompt versions nothing relies on (`prompt.version.delete`), or a whole prompt no agent, configuration or the app uses (`prompt.delete`); history kept (ADR-034) | – | – | ✓ | ✓ (own + shared with) | – | – |
+| Retire prompt versions nothing relies on (`prompt.version.retire`), or a whole prompt no live agent, configuration or the app uses (`prompt.retire`); nothing deleted, retired is final (ADR-037) | – | – | ✓ | ✓ (own + shared with) | – | – |
+| Retire a use case nothing relies on any more (`usecase.retire`): no agent, prompt or evaluation of it left; nothing deleted (ADR-037) | – | – | ✓ | ✓ (own + shared with) | – | – |
 | Run evaluations, playground, chat with agents | – | – | ✓ | ✓ | ✓ | – |
 | Approve, reject or publish a prompt version (`@champion`) | – | – | ✓ (own org) | ✓ (AC13) | ✓ | – |
 | Approve or publish **own** version | – | – | only where the org's `self_approval` is `allowed` (default; recorded as self-approved) | same | same | – |

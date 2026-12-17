@@ -31,6 +31,13 @@ def _checked(value: str) -> str:
     return text
 
 
+# every column of use_case: 0001, 0010 (org), 0012 (experiment and settings), 0021 (SCD2)
+USE_CASE_COLUMNS = ["use_case_id", "name", "description", "owner", "risk_tier", "data_classification", "status",
+                    "created_at", "updated_at", "org_id", "owner_principal_id", "experiment_id", "managed", "label",
+                    "variables", "output_fields", "gate_settings", "is_active", "retired_at", "retired_by",
+                    "valid_from", "valid_to", "is_current"]
+
+
 @dataclass(frozen=True)
 class RunFilters:
     """Evaluation runs table filters (applied before paging). ``prompt`` matches the full name or
@@ -190,7 +197,8 @@ class PlatformQueries:
     def agents(self) -> str:
         return (f"SELECT agent_id, display_name, description, agent_type, use_case_id, owner_team, risk_tier, status, "
                 f"current_version, is_default, runtime, interface, created_by, created_at, updated_at, org_id, "
-                f"owner_principal_id FROM {self.mkt}.agent ORDER BY agent_id")
+                f"owner_principal_id, retired_at, retired_by FROM {self.mkt}.agent WHERE is_current = TRUE "
+                f"ORDER BY agent_id")                       # SCD2 (revision 0019): the current version of each agent
 
     def agent_version_numbers(self, agent_id: str) -> str:
         """Every registered version of one agent (a new version must be higher than all of them)."""
@@ -214,19 +222,27 @@ class PlatformQueries:
         """Experiments that carry a label or belong to an organization as a managed use case."""
         return (f"SELECT use_case_id, name, label, experiment_id, managed, org_id, updated_at, "
                 f"variables, output_fields, gate_settings "
-                f"FROM {self.mkt}.use_case WHERE experiment_id IS NOT NULL ORDER BY use_case_id")
+                f"FROM {self.mkt}.use_case WHERE experiment_id IS NOT NULL AND is_current = TRUE ORDER BY use_case_id")
 
     def use_case_ids(self) -> str:
-        return f"SELECT use_case_id FROM {self.mkt}.use_case"
+        return f"SELECT DISTINCT use_case_id FROM {self.mkt}.use_case"          # every name ever taken
+
+    def use_case_states(self) -> str:
+        """status, retired_at, retired_by of every use case with a row (SCD2, revision 0021)."""
+        return (f"SELECT use_case_id, status, is_active, retired_at, retired_by FROM {self.mkt}.use_case "
+                f"WHERE is_current = TRUE")
 
     def insert_row(self, table: str, row: Mapping[str, Any]) -> str:
         """One row into a marketplace table (``table`` and the columns come from code, never from input)."""
         return (f"INSERT INTO {self.mkt}.{table} ({', '.join(row)}) "
                 f"VALUES ({', '.join(self.dialect.literal(v) for v in row.values())})")
 
-    def update_use_case(self, use_case_id: str, changes: Mapping[str, Any]) -> str:
-        sets = ", ".join(f"{column} = {self.dialect.literal(value)}" for column, value in changes.items())
-        return f"UPDATE {self.mkt}.use_case SET {sets} WHERE use_case_id = {self.dialect.literal(use_case_id)}"
+    def update_use_case(self, use_case_id: str, changes: Mapping[str, Any], only_if: str | None = None) -> list[str]:
+        """A change to a use case as a new SCD2 version of its row (revision 0021, ADR-037): copy, then switch."""
+        from .scd2 import Scd2Change, change_time
+        at = changes.get("updated_at") or change_time()
+        return Scd2Change(f"{self.mkt}.use_case", {"use_case_id": use_case_id}, USE_CASE_COLUMNS,
+                          self.dialect.literal).statements({**changes, "updated_at": at}, at, only_if=only_if)
 
     # ------------------------------------------------------------ scorers (revision 0013, ADR-030)
     def scorers(self, org_id: str, use_case_id: str | None = None) -> str:
@@ -321,7 +337,7 @@ class PlatformQueries:
 
     def prompts_of_use_case(self, use_case_id: str) -> str:
         """The use case's own prompt (same short name), when an organization owns it."""
-        return (f"SELECT resource_name FROM {self.mkt}.org_resource WHERE resource_type = 'prompt' "
+        return (f"SELECT resource_name FROM {self.mkt}.org_resource WHERE resource_type = 'prompt' AND is_current = TRUE "
                 f"AND (resource_name = {self.dialect.string(use_case_id)} "
                 f"OR resource_name LIKE {self.dialect.string('%.' + use_case_id)})")
 

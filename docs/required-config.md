@@ -167,3 +167,23 @@ signed-in person's active organization. Creating needs `agent.create`, editing a
 `gateway.base_url`, `secrets.*`, `services.*` (workspace.yaml 20-34), `genie_space_id`,
 `LIGHTHOUSE_VS_ENDPOINT`, `UNITY_GATEWAY_*`, `small/medium/judge_model_service`, `KONG_*`,
 `docker-compose.yml`, `kong/`, `.env.example`, the optional usage-sync job.
+
+## Retiring and prompt releases (`config/lifecycle.yaml`, ADR-037, ADR-038)
+
+All optional: a missing file or field means the shipped default. A wrong value stops the app at start with the field named.
+
+| Key | Default | Used by | If wrong |
+|---|---|---|---|
+| `retire.protected.use_cases` | `[use_case_studio]` | use cases never retired (the app needs them) | start error |
+| `retire.protected.prompts` | the two studio prompts | prompts never retired as a whole; the profile's own prompt always is | start error |
+| `retire.protected.default_agent` | `true` | the default agent cannot be retired | – |
+| `retire.refuse_while.prompt` | `live_agent, saved_configuration, running_evaluation` | what blocks retiring a prompt or its versions | start error (unknown check) |
+| `retire.refuse_while.use_case` | `live_agent, open_prompt, running_evaluation` | what blocks retiring a use case | start error |
+| `retire.freeze_retired_use_cases` | `true` | refuse every change under a retired use case | – |
+| `statuses.<code>.label` / `.tone` | `live`, `active` green (`ok`); `paused` amber; `retired` red; `draft` grey | how a status badge reads and its colour (brand tones only: ok, warn, bad, accent, muted) | start error |
+| `columns.use_cases.status` | `true` | the Status column of the Use cases list | – |
+| `filters.agents` / `prompts` / `use_cases` | `all / live / retired`, `all / published / retired`, `all / active / retired`; default `all` | the status filter of each list and where it opens | start error |
+| `releases.enabled` | `true` | write `prompt_release` on publish, agent changes and retirements | – |
+| `releases.keep_previous` | `true` | keep slot `previous` | – |
+| `releases.slots.current` / `previous` | `current` / `previous` | slot names in `prompt_release` | start error when equal |
+| `releases.sync_actor` / `app_actor` | `lighthouse-sync` / `lighthouse-app` | `created_by` of rows written by the sync / without sign-in | start error when empty |

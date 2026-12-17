@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0018_studio_use_case"]
+    assert migrator.current() == ["0021_use_case_scd2"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -680,8 +680,12 @@ def test_marketplace_agents_sync_and_downgrade(pg):
     rows = _rows(engine, f"SELECT version, model_key FROM {mkt}.agent_version WHERE agent_id = 'claim_intake_triage' "
                          "ORDER BY version")
     assert rows == [{"version": 1, "model_key": "small"}, {"version": 2, "model_key": "medium"}]
-    assert _rows(engine, f"SELECT display_name FROM {mkt}.agent WHERE agent_id = 'claim_intake_triage'") == [
-        {"display_name": "Claim Intake Triage: v2"}]                                     # ':' kept as text
+    assert _rows(engine, f"SELECT display_name FROM {mkt}.agent WHERE agent_id = 'claim_intake_triage' "
+                         "AND is_current = TRUE") == [{"display_name": "Claim Intake Triage: v2"}]   # ':' kept as text
+    history = _rows(engine, f"SELECT display_name, is_current, valid_to FROM {mkt}.agent "
+                            "WHERE agent_id = 'claim_intake_triage' ORDER BY valid_from")
+    assert [(r["display_name"], r["is_current"], r["valid_to"] is None) for r in history] == [
+        ("Claim Intake Triage", False, False), ("Claim Intake Triage: v2", True, True)]     # SCD2 (ADR-037)
     migrator.downgrade("0015_eval_config")
     left = _rows(engine, f"SELECT agent_id FROM {mkt}.agent")
     assert left == [{"agent_id": "claims_copilot"}]
@@ -689,7 +693,7 @@ def test_marketplace_agents_sync_and_downgrade(pg):
     migrator.upgrade("head")
 
 
-def test_marketplace_agent_create_edit_delete_round_trip(pg):
+def test_marketplace_agent_create_edit_retire_round_trip(pg):
     """Agent Registry Marketplace form writes (AgentWriter) on the real tables, read back by the registry."""
     from dataclasses import replace
 
@@ -733,7 +737,118 @@ def test_marketplace_agent_create_edit_delete_round_trip(pg):
         "Doc checker", "paused", 2, "medium", ())
     assert _rows(engine, queries.agent_version_numbers("agt_pgroundtrp")) == [{"version": 1}, {"version": 2}]
 
-    run(writer.delete("agt_pgroundtrp"))
-    assert registry.get("agt_pgroundtrp") is None
-    for table in ("agent", "agent_version", "agent_tool"):
-        assert _rows(engine, f"SELECT count(*) AS n FROM {mkt}.{table} WHERE agent_id = 'agt_pgroundtrp'") == [{"n": 0}]
+    run(writer.retire("agt_pgroundtrp", "p-admin"))
+    read = registry.get("agt_pgroundtrp")
+    assert read.status == "retired" and read.retired and read.retired_by == "p-admin" and read.retired_at
+    run(writer.retire("agt_pgroundtrp", "p-admin"))                    # retired is final: a second retire changes nothing
+    rows = _rows(engine, f"SELECT status, is_active, is_current, valid_to, retired_at FROM {mkt}.agent "
+                         "WHERE agent_id = 'agt_pgroundtrp' ORDER BY valid_from")
+    assert [r["status"] for r in rows] == ["draft", "paused", "paused", "retired"]          # create, rename, v2, retire
+    assert [r["is_current"] for r in rows] == [False, False, False, True]
+    assert all(r["valid_to"] is not None for r in rows[:-1]) and rows[-1]["valid_to"] is None
+    assert rows[-1]["is_active"] is False and rows[-1]["retired_at"] is not None and rows[0]["is_active"] is True
+    assert _rows(engine, queries.agent_version_numbers("agt_pgroundtrp")) == [{"version": 1}, {"version": 2}]  # kept
+
+
+def test_prompt_main_row_keeps_scd2_history_when_moved_and_retired(pg):
+    """org_resource is the prompt's main row (ADR-037): ownership changes and retiring add versions, none is lost."""
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    store = _access(pg)
+    name = "lh.claims.retire_me"
+    store.assign_resource("prompt", name, "agenticplatform", "p-dev")
+    store.move_resource("prompt", name, "group-benefits")
+    assert store.resource_org("prompt", name) == ("group-benefits", None)
+    store.retire_resource("prompt", name, "p-admin")
+    store.retire_resource("prompt", name, "p-admin")                    # final: nothing changes the second time
+    assert store.resource_status("prompt", name)["status"] == "retired"
+    assert store.resource_status("prompt", name)["retired_by"] == "p-admin"
+    assert store.resource_map("prompt")[name] == ("group-benefits", None)          # still visible to its organization
+    rows = _rows(engine, f"SELECT org_id, status, is_active, is_current FROM {names.catalog}.{names.marketplace}.org_resource "
+                         f"WHERE resource_name = '{name}' ORDER BY valid_from")
+    assert [(r["org_id"], r["status"], r["is_active"], r["is_current"]) for r in rows] == [
+        ("agenticplatform", "active", True, False), ("group-benefits", "active", True, False),
+        ("group-benefits", "retired", False, True)]
+    store.retire_resource("prompt", "lh.claims.never_assigned", None)            # unassigned: recorded all the same
+    assert store.resource_status("prompt", "lh.claims.never_assigned")["status"] == "retired"
+
+
+def test_prompt_release_hands_over_on_publish_and_ends_with_the_agent(pg):
+    """prompt_release (0020, ADR-038): current and previous per agent and prompt, SCD2, created by the migration."""
+    from datetime import datetime, timezone
+
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.prompt_release import PromptReleaseWriter, Release
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    mkt = f"{names.catalog}.{names.marketplace}"
+    with engine.begin() as c:
+        c.execute(text(f"INSERT INTO {mkt}.release_decision (decision_id, use_case_id, prompt_name, prompt_version, decision, "
+                       "reviewer, decided_at, model_key) VALUES ('d-2', 'intake', 'lh.p', '2', 'approved', 'r', now(), 'qwen35-122b')"))
+    writer = PromptReleaseWriter(f"{mkt}.prompt_release", PostgresDialect(), decisions=f"{mkt}.release_decision")
+
+    def run(statements):
+        with engine.execution_options(isolation_level="READ COMMITTED").begin() as c:
+            for sql in statements:
+                c.execute(text(sql.replace(":", "\\:")))
+
+    def release(version, decision=None, model=None):
+        return Release("agt_x", "lh.p", version, f"Text {version}: {{{{case}}}}", model, decision,
+                       datetime(2026, 12, 17, tzinfo=timezone.utc))
+
+    current = lambda: _rows(engine, f"SELECT slot, prompt_version, model_key, release_decision_id, is_active FROM {mkt}.prompt_release "
+                                    "WHERE is_current = TRUE ORDER BY slot")
+    run(writer.release(release("1", model="gpt-oss-20b"), "p-dev"))
+    assert current() == [{"slot": "current", "prompt_version": "1", "model_key": "gpt-oss-20b", "release_decision_id": None,
+                          "is_active": True}]
+    run(writer.release(release("1", model="gpt-oss-20b"), "p-dev"))                  # the same version again: no change
+    run(writer.release(release("2", decision="d-2"), "p-dev"))                       # model read from the decision
+    assert current() == [{"slot": "current", "prompt_version": "2", "model_key": "qwen35-122b", "release_decision_id": "d-2",
+                          "is_active": True},
+                         {"slot": "previous", "prompt_version": "1", "model_key": "gpt-oss-20b", "release_decision_id": None,
+                          "is_active": True}]
+    assert _rows(engine, f"SELECT count(*) AS n FROM {mkt}.prompt_release")[0]["n"] == 3     # v1 current, v2 current, v1 previous
+    run(writer.retire("p-admin", agent_id="agt_x"))
+    rows = current()
+    assert [r["is_active"] for r in rows] == [False, False] and len(rows) == 2             # history kept, nothing deleted
+    assert _rows(engine, f"SELECT count(*) AS n FROM {mkt}.prompt_release")[0]["n"] == 5
+    migrator.downgrade("0019_retire_scd2")
+    assert not _rows(engine, "SELECT 1 FROM information_schema.tables WHERE table_name = 'prompt_release' "
+                             f"AND table_schema = '{names.marketplace}'")
+    migrator.upgrade("head")
+
+
+def test_use_case_changes_and_retirement_keep_scd2_history(pg):
+    """use_case is SCD2 since 0021 (ADR-037): a settings change and a retirement add versions; readers see one."""
+    from datetime import datetime, timezone
+
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.queries import PlatformQueries
+    from lighthouse_poc.platform.scd2 import new_row, retire_values
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    mkt = f"{names.catalog}.{names.marketplace}"
+    q = PlatformQueries(obs=f"{names.catalog}.{names.observability}", mkt=mkt, dialect=PostgresDialect())
+
+    def run(*statements):
+        with engine.begin() as c:
+            for sql in statements:
+                c.execute(text(sql.replace(":", "\\:")))
+    at = datetime.now(timezone.utc)
+    run(q.insert_row("use_case", {"use_case_id": "dental_letters", "name": "dental_letters", "experiment_id": "42",
+                                  "managed": True, "org_id": "group-benefits", "status": "active", "created_at": at,
+                                  "updated_at": at, "output_fields": '["a"]', **new_row(at, "active")}))
+    run(*q.update_use_case("dental_letters", {"output_fields": '["a", "b"]'}))
+    run(*q.update_use_case("dental_letters", retire_values("p-admin", datetime.now(timezone.utc)), only_if="status <> 'retired'"))
+    run(*q.update_use_case("dental_letters", retire_values("p-admin", datetime.now(timezone.utc)), only_if="status <> 'retired'"))
+    state = next(r for r in _rows(engine, q.use_case_states()) if r["use_case_id"] == "dental_letters")
+    assert (state["status"], state["is_active"], state["retired_by"]) == ("retired", False, "p-admin") and state["retired_at"]
+    history = _rows(engine, f"SELECT status, output_fields, is_current FROM {mkt}.use_case "
+                            "WHERE use_case_id = 'dental_letters' ORDER BY valid_from")
+    assert [(r["status"], r["output_fields"], r["is_current"]) for r in history] == [
+        ("active", '["a"]', False), ("active", '["a", "b"]', False), ("retired", '["a", "b"]', True)]
+    assert [r["use_case_id"] for r in _rows(engine, q.linked_use_cases())].count("dental_letters") == 1   # one current row

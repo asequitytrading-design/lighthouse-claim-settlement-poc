@@ -325,6 +325,10 @@ def ensure_experiments(env: dict) -> None:
     """Each use case's MLflow experiment shows its prompt, golden set, judges and checks (X-20)."""
     out = lighthouse("platform", "experiments", "sync", env=env).splitlines()
     say("ok", f"{sum(1 for line in out if line and not line.startswith(' '))} use cases shown in their MLflow experiments")
+    try:                                                                # prompt_release (ADR-038), after the prompts
+        say("ok", lighthouse("platform", "releases", "sync", env=env))
+    except SetupFailed as exc:                                          # releases are written again on every publish
+        say("warn", f"prompt releases not written: {str(exc).splitlines()[-1]}")
 
 
 def ensure_ui(skip: bool) -> None:

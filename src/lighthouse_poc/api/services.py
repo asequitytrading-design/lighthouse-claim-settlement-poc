@@ -508,8 +508,14 @@ class AppServices:
             gates = builtin_gates(GateSettings(tuple(u["output_fields"]), u["decision_field"]))
             found.append({**u, "adapter": "chat_prompt", "prompt_name": name, "registered": name in registered,
                           "versions": registered.get(name, {}).get("versions") or 0, "gates": [g.name for g in gates]})
+        try:
+            states = self.experiments.states() if self.experiments is not None else {}
+        except Exception:                        # an index without states (or the tables behind 0021): none retired
+            states = {}
         for u in found:                          # a prompt of this name that another organization owns
             u["name_taken"] = u["registered"] and not mine("prompt", u["prompt_name"])
+            group = u.get("use_case") or u["name"]
+            u["retired"] = any((states.get(n) or {}).get("status") == "retired" for n in {u["name"], group})   # ADR-037
         return found, notice
 
     def check_template(self, use_case: str, template: str) -> bool:
@@ -996,6 +1002,33 @@ class AppServices:
             from ..platform.agent_registry import AgentRegistry
             self._agent_registry = AgentRegistry(lambda sql: self._query(sql, ttl=60), self.queries, self.logger)
         return self._agent_registry
+
+    @property
+    def releases(self):
+        """prompt_release (revision 0020, ADR-038): written on publish, agent changes and retirements."""
+        if getattr(self, "_releases", None) is None:
+            from ..platform.agent_registry import AgentRegistry
+            from ..platform.prompt_release import TABLE, PromptReleases, PromptReleaseWriter
+            from ..platform.runtime import platform_names
+            from .platform_view import resolve_prompt
+
+            def writer():
+                names = platform_names(self.profile)
+                mkt = f"{names.catalog}.{names.marketplace}"
+                return PromptReleaseWriter(f"{mkt}.{TABLE}", self.queries.dialect, decisions=f"{mkt}.release_decision")
+
+            def entries():                       # uncached: an agent saved a moment ago is included
+                return AgentRegistry(lambda sql: (self._query_fn or self._warehouse)(sql), self.queries, self.logger).entries()[0]
+
+            def model_of_run(prompt: str, run_id: str | None) -> str | None:
+                if not run_id:
+                    return None
+                return next((r.get("model_key") for r in self.evaluations.runs_for_version(prompt, None)
+                             if r.get("run_id") == run_id), None)
+
+            self._releases = PromptReleases(writer, self.execute_all, entries, lambda short: resolve_prompt(self.profile, short),
+                                            lambda name: self.registry_service.versions(name), self.logger, model_of_run)
+        return self._releases
 
     def execute_all(self, statements: list[str]) -> None:
         """One change of several statements (agent create / edit / delete). Postgres: one transaction;

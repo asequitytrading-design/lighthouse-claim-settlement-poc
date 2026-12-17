@@ -20,13 +20,13 @@ class PromptRegistryError(LighthouseError):
 
 
 class PromptVersionNotFound(LighthouseError):
-    """The prompt has no version with this number (never registered, or already deleted)."""
+    """The prompt has no version with this number (never registered, or deleted before retiring existed)."""
 
 
-class PromptVersionDeleteRefused(LighthouseError):
-    """A prompt version that something still relies on is kept: the prompt's only version, a published
-    (aliased) one, one a saved configuration pins, or one an evaluation is queued or running for.
-    ``reasons`` name each of them; the message says what to do first."""
+class PromptRetireRefused(LighthouseError):
+    """A prompt or version is not retired while something relies on it: an agent that runs it, a saved
+    configuration that pins it, an evaluation queued or running, the app itself; or it is retired already
+    (retired is final, ADR-037). ``reasons`` name each of them; the message says what to do first."""
 
     def __init__(self, message: str, reasons: list[str]):
         super().__init__(message)

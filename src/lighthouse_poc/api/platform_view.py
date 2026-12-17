@@ -173,6 +173,7 @@ def marketplace_view(profile: Profile, config: AppConfig, entries) -> list[dict]
                        # what the edit form starts from (raw keys, not the resolved display values)
                        "model_key": v.model_key if v else None, "judge_model_key": v.judge_model_key if v else None,
                        "org_id": entry.org_id, "owner_principal_id": entry.owner_principal_id,
+                       "retired_at": entry.retired_at, "retired_by": entry.retired_by,          # ADR-037
                        "tool_specs": [{"tool_name": t.tool_name, "label": t.label, "purpose": t.purpose,
                                        "backend_kind": t.backend_kind, "required_feature": t.required_feature}
                                       for t in entry.tools]})

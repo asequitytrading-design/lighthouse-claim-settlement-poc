@@ -117,7 +117,7 @@ class Client:
         return self.s.versions[int(version)]
 
     def set_prompt_version_tag(self, name, version, key, value):
-        self.s.versions[int(version)].tags[key] = value
+        (self.s.versions if name == NAME else self.s.extra[name])[int(version)].tags[key] = value
 
     def set_prompt_alias(self, name, alias, version):
         self.s.alias[alias] = int(version)
@@ -183,7 +183,8 @@ def _client(store=None):
         if ".agent_tool" in sql:
             return []
         if ".agent" in sql:
-            return [{"agent_id": a, "display_name": a.title(), "current_version": 1, "status": "live"} for a in store.agents]
+            return [{"agent_id": a, "display_name": a.title(), "current_version": 1,
+                     "status": getattr(store, "agent_status", {}).get(a, "live")} for a in store.agents]
         if "v_model_call_cost" in sql:
             return [dict(r) for r in CALLS]
         if "eval_case_result" in sql:
@@ -852,36 +853,41 @@ def test_gateway_view_never_shows_secrets():
     assert safe_url("https://user:secret@kong.example.com:8443/ai?apikey=abc#x") == "https://kong.example.com:8443/ai"
 
 
-def test_delete_versions_keeps_their_history_and_refuses_what_is_relied_on():
+def test_retire_versions_keeps_them_and_refuses_what_is_relied_on():
     from lighthouse_poc.api.jobs import QUEUED, EvalJob
     client, store, _, _ = _client()
     store.versions[3] = SimpleNamespace(version=3, template="System prompt v3. Return JSON only.", tags={}, aliases=[],
                                         commit_message="change 3", creation_timestamp=1_700_000_000_003)
     store.alias["champion"] = 1
-    delete = lambda *versions: client.post(f"/api/prompts/{NAME}/versions/delete", json={"versions": list(versions)})
+    store.agents = {"claims_copilot": "claim_settlement_review"}
+    retire = lambda *versions: client.post(f"/api/prompts/{NAME}/versions/retire", json={"versions": list(versions)})
 
-    published = delete("1")
-    assert published.status_code == 409 and "published as @champion" in published.json()["detail"]
-    assert "publish another version first" in published.json()["detail"]
+    published = retire("1")                          # published and a live agent runs the prompt
+    assert published.status_code == 409 and "Claims_Copilot" in published.json()["detail"]
+    assert "retire that agent or move it to another prompt first" in published.json()["detail"]
     client.services.eval_jobs.jobs["j1"] = EvalJob("j1", NAME, "3", None, True, None, None, status=QUEUED)
-    busy = delete("3")
-    assert busy.status_code == 409 and "queued or running" in busy.json()["detail"] and 3 in store.versions
+    busy = retire("3")
+    assert busy.status_code == 409 and "queued or running" in busy.json()["detail"]
+    assert "lighthouse_retired" not in store.versions[3].tags
     client.services.eval_jobs.jobs.clear()
-    assert delete("9").status_code == 404
-    every = delete("1", "2", "3")
-    assert every.status_code == 409 and "delete the whole prompt instead" in every.json()["detail"]
+    assert retire("9").status_code == 404
+    every = retire("1", "2", "3")
+    assert every.status_code == 409 and "retire the whole prompt instead" in every.json()["detail"]
 
-    assert delete("2", "3").json() == {"name": NAME, "versions": ["2", "3"], "deleted": True}   # v2 has an eval run
+    assert retire("2", "3").json() == {"name": NAME, "versions": ["2", "3"], "retired": True, "unpublished": False}
     body = client.get(f"/api/prompts/{NAME}/versions").json()
-    assert [v["version"] for v in body["versions"]] == ["1"]
-    assert {d["version"] for d in body["deleted_versions"]} == {"2", "3"}
-    assert any(r["prompt_version"] == "2" for r in body["eval_runs"])                  # history kept
-    assert body["can_edit"] and body["can_delete"] and body["can_delete_prompt"]       # access control off
-    own = client.delete(f"/api/prompts/{NAME}")                                         # the app's own prompt
-    assert own.status_code == 409 and "the app's own prompt" in own.json()["detail"] and 1 in store.versions
+    assert [(v["version"], v["status"]) for v in body["versions"]] == [("3", "retired"), ("2", "retired"), ("1", "published")]
+    assert body["versions"][0]["retired"]["at"] and set(store.versions) == {1, 2, 3}           # nothing deleted
+    assert any(r["prompt_version"] == "2" for r in body["eval_runs"])                           # history kept
+    assert body["can_edit"] and body["can_retire"] and body["can_retire_prompt"] and not body["retired"]
+    again = retire("2")
+    assert again.status_code == 409 and "already retired" in again.json()["detail"]
+    own = client.post(f"/api/prompts/{NAME}/retire")                                     # the app's own prompt
+    assert own.status_code == 409 and "the app's own prompt" in own.json()["detail"]
+    assert client.delete(f"/api/prompts/{NAME}").status_code in (404, 405)    # no hard delete (405 where the UI build is served)
 
 
-def test_delete_a_whole_prompt_also_its_only_and_published_version():
+def test_retire_a_whole_prompt_also_its_only_and_published_version():
     from lighthouse_poc.api.jobs import RUNNING, EvalJob
     client, store, _, _ = _client()
     other = "workspace.dev_alex_lighthouse.intake_notes"
@@ -889,14 +895,20 @@ def test_delete_a_whole_prompt_also_its_only_and_published_version():
                                              aliases=["champion"], commit_message="first", creation_timestamp=1)}
     assert client.get(f"/api/prompts/{other}/versions").json()["created_by"] == "Dev One"
     client.services.eval_jobs.jobs["j1"] = EvalJob("j1", other, "1", None, True, None, None, status=RUNNING)
-    busy = client.delete(f"/api/prompts/{other}")
-    assert busy.status_code == 409 and "queued or running" in busy.json()["detail"] and other in store.extra
+    busy = client.post(f"/api/prompts/{other}/retire")
+    assert busy.status_code == 409 and "queued or running" in busy.json()["detail"]
     client.services.eval_jobs.jobs.clear()
 
-    assert client.delete(f"/api/prompts/{other}").json()["versions"] == ["1"]
-    assert other not in store.extra and (other, "champion") in store.deleted_aliases
-    assert client.get(f"/api/prompts/{other}/versions").json()["versions"] == []
-    assert client.delete(f"/api/prompts/{other}").status_code == 404
+    done = client.post(f"/api/prompts/{other}/retire").json()
+    assert done["versions"] == ["1"] and done["retired"] and done["record"] == "recorded"   # the main row (org_resource)
+    assert other in store.extra and (other, "champion") in store.deleted_aliases               # kept, no longer published
+    body = client.get(f"/api/prompts/{other}/versions").json()
+    assert body["retired"] and [v["status"] for v in body["versions"]] == ["retired"]
+    assert not (body["can_edit"] or body["can_retire"] or body["can_retire_prompt"])
+    again = client.post(f"/api/prompts/{other}/retire")
+    assert again.status_code == 409 and "already retired" in again.json()["detail"]
+    edit = client.post(f"/api/prompts/{other}/versions", json={"template": "Hi again {{x}}", "change_note": "one more"})
+    assert edit.status_code == 400 and "retired prompts stay retired" in edit.json()["detail"]
 
 
 def test_a_version_pinned_by_a_saved_configuration_is_kept():
@@ -913,28 +925,28 @@ def test_a_version_pinned_by_a_saved_configuration_is_kept():
 def test_a_prompt_an_agent_runs_or_a_configuration_uses_is_kept():
     from lighthouse_poc.platform.agent_registry import DEFAULT_AGENT
     from lighthouse_poc.api.registry import PromptRegistryService
-    from lighthouse_poc.exceptions import PromptVersionDeleteRefused
+    from lighthouse_poc.exceptions import PromptRetireRefused
     store = Store()
     service = PromptRegistryService(load_profile("local", env={}), LOG, registry=Registry(store), client=Client(store),
                                     background=False, ttl=0)
-    with pytest.raises(PromptVersionDeleteRefused) as refused:
-        service.delete_prompt(NAME, agents_using=lambda name: [DEFAULT_AGENT.display_name],
+    with pytest.raises(PromptRetireRefused) as refused:
+        service.retire_prompt(NAME, agents_using=lambda name: [DEFAULT_AGENT.display_name],
                               configs_using=lambda name: ["Weekly (intake)"])
     assert "attached to the agent Claims Copilot" in str(refused.value) and "Weekly (intake)" in str(refused.value)
-    assert len(refused.value.reasons) == 2 and set(store.versions) == {1, 2}
+    assert len(refused.value.reasons) == 2 and not any("lighthouse_retired" in v.tags for v in store.versions.values())
 
 
-def test_a_prompt_an_agent_runs_is_deleted_only_after_the_agent_runs_another():
+def test_a_prompt_a_live_agent_runs_is_retired_only_after_the_agent_is_retired_or_moved():
     client, store, _, _ = _client()
     other = "workspace.dev_alex_lighthouse.intake_notes"
     store.extra[other] = {1: SimpleNamespace(version=1, template="Hi {{x}}", tags={}, aliases=[], commit_message="first",
                                              creation_timestamp=1)}
     store.agents = {"notes_helper": "intake_notes"}
     assert client.get(f"/api/prompts/{other}/versions").json()["used_by_agents"] == ["Notes_Helper"]
-    refused = client.delete(f"/api/prompts/{other}")
+    refused = client.post(f"/api/prompts/{other}/retire")
     assert refused.status_code == 409 and "it is attached to the agent Notes_Helper" in refused.json()["detail"]
-    assert "detach it from that agent first" in refused.json()["detail"] and other in store.extra
-    assert "only then can the prompt be deleted" in refused.json()["detail"]
-    store.agents = {"notes_helper": "claim_intake_triage"}                       # the agent was given another prompt
+    assert "retire that agent or move it to another prompt first" in refused.json()["detail"]
+    assert "only then can the prompt be retired" in refused.json()["detail"]
+    store.agent_status = {"notes_helper": "retired"}                              # a retired agent frees its prompt
     assert client.get(f"/api/prompts/{other}/versions").json()["used_by_agents"] == []
-    assert client.delete(f"/api/prompts/{other}").status_code == 200 and other not in store.extra
+    assert client.post(f"/api/prompts/{other}/retire").status_code == 200
