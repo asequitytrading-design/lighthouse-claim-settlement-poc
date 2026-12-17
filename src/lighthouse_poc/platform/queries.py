@@ -224,6 +224,11 @@ class PlatformQueries:
                 f"WHERE agent_id IS NOT NULL AND prompt_name IS NOT NULL AND {since}) p "
                 f"ON p.agent_id = u.agent_id AND p.newest = 1")
 
+    def published_prompts(self) -> str:
+        """The published prompt version of each agent (prompt_release, written on publish)."""
+        return (f"SELECT agent_id, prompt_name, prompt_version FROM {self.mkt}.prompt_release "
+                f"WHERE slot = 'current' AND is_active = TRUE AND is_current = TRUE")
+
     def agent_tools(self) -> str:
         return (f"SELECT t.agent_id, t.version, t.tool_name, t.label, t.purpose, t.backend_kind, t.required_feature, "
                 f"t.position FROM {self.mkt}.agent_tool t JOIN {self.mkt}.agent a "

@@ -89,7 +89,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AG0 | Plan: Nebula as the control side of the AI gateway (`docs/spec-ai-gateway.md`) | Lead | done #115 | `docs/kong-control-plane` | 2026-12-17 | Planning only |
 | AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | Lead | open | – | 2026-12-17 | AG5 waits for the answers |
 | AG2 | Agents and their keys written to Kong from the registry, sync status, check and repair | Lead | done #116 | `feat/ag2-gateway-agents` | 2026-12-17 | ADR-039, revision 0022, coupling map 1.18.0; after AG0 |
-| AG3 | *Copy prompt* with the version header; agents on an old version are visible | Lead | open | – | 2026-12-17 | After B3 |
+| AG3 | *Copy prompt* with the version header; agents on an old version are visible | Lead | done #PRNUM | `feat/ag3-copy-prompt` | 2026-12-17 | After B3 |
 | AG4 | Model aliases edited in Nebula, and which agents may use which | Lead | open | – | 2026-12-17 | After AG2 |
 | AG5 | Budgets counted by Kong; stop and resume | Lead | open | – | 2026-12-17 | Revision 0024; after AG1, AG2, B3; needs the AI Gateway Enterprise licence |
 | AG6 | Later: automated prompt delivery to agents, with the client's team | – | open | – | 2026-12-17 | Not this phase |
@@ -300,6 +300,11 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-17 (Lead: AG3 copy prompt, agents on another version)
+
+- An agent's details have **Copy prompt** and the header to send (`X-Nebula-Prompt: <name>@<version>`). When an agent reports another prompt than the published one, its details and the AI Gateway page show the published one under it.
+- The platform's own agents already name their prompt version through the call tags, so they need no header.
 
 ### 2026-12-17 (Lead: B3 Kong's calls in Observability)
 

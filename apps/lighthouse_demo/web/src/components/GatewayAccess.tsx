@@ -30,6 +30,12 @@ function CallCount({ agent: a }: { agent: GatewayAgent }) {
   return <>{fmt.int(a.calls)}{!!a.errors && <span className="text-bad"> · {a.errors} failed</span>}</>;
 }
 
+/** What the agent said it runs, and what is published when that is something else. */
+function PromptSeen({ agent: a }: { agent: GatewayAgent }) {
+  if (!a.prompt_seen) return <span className="text-muted">–</span>;
+  return <><code className="break-all">{a.prompt_seen}</code>{a.prompt_behind && <div className="text-xs text-warn mt-0.5 break-all">published: {a.prompt_behind}</div>}</>;
+}
+
 /** The states of the active organization's agents. `data.enabled` false: the gateway is managed elsewhere. */
 function useGatewayAgents() {
   const [data, setData] = useState<GatewayAgents | null>(null);
@@ -39,7 +45,7 @@ function useGatewayAgents() {
   return { data, error, load };
 }
 
-export function AgentGatewayAccess({ agentId, canEdit }: { agentId: string; canEdit: boolean }) {
+export function AgentGatewayAccess({ agentId, canEdit, published }: { agentId: string; canEdit: boolean; published?: string | null }) {
   const { data, error, load } = useGatewayAgents();
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<"replace" | "remove" | null>(null);
@@ -63,7 +69,7 @@ export function AgentGatewayAccess({ agentId, canEdit }: { agentId: string; canE
         [data.gateway, <SyncBadge agent={agent} />],
         ["Key", <KeyState agent={agent} />],
         ...(agent.calls == null ? [] : [["Calls, 7 d", <CallCount agent={agent} />] as [string, React.ReactNode]]),
-        ...(agent.prompt_seen ? [["Prompt it reports", <code className="break-all">{agent.prompt_seen}</code>] as [string, React.ReactNode]] : []),
+        ...(agent.prompt_seen ? [["Prompt it reports", <PromptSeen agent={agent} />] as [string, React.ReactNode]] : []),
       ]} />
       {agent.status === "failed" && agent.reason && <p className="text-sm text-bad mt-2">{agent.reason}</p>}
       <ErrorNotice error={failed} compact className="mt-3" />
@@ -76,6 +82,8 @@ export function AgentGatewayAccess({ agentId, canEdit }: { agentId: string; canE
           <button onClick={() => setFresh(null)} className={`${btn.secondary} mt-3`}>Hide key</button>
         </div>
       )}
+      {published && data.prompt_header && <div className="mt-3">
+        <CodeBlock label="Header to send with every call, so its prompt version is known" code={`${data.prompt_header}: ${published}`} /></div>}
       {canEdit && !asking && (
         <div className="flex flex-wrap gap-2 mt-3">
           <button onClick={has ? () => setAsking("replace") : create} disabled={busy} className={btn.secondary}>
@@ -141,7 +149,7 @@ export function GatewayAgentsCard({ onOpen }: { onOpen?: (agentId: string) => vo
                 <td className={td}><SyncBadge agent={a} />{a.reason && <div className="text-xs text-muted mt-1">{a.reason}</div>}</td>
                 <td className={td}><KeyState agent={a} /></td>
                 <td className={td}><CallCount agent={a} /></td>
-                <td className={`${td} break-all`}>{a.prompt_seen ?? <span className="text-muted">–</span>}</td>
+                <td className={td}><PromptSeen agent={a} /></td>
               </tr>
             ))}</tbody>
           </table></div>

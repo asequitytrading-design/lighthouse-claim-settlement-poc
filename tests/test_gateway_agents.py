@@ -280,7 +280,7 @@ def test_writes_are_two_plain_statements_every_dialect_runs():
 
 
 # ------------------------------------------------------------------ API
-def _app(kong, agents, people=None):
+def _app(kong, agents, people=None, usage_source="none", **more):
     """The routes alone, with the registry's own find / authorize / actor replaced by simple ones."""
     from fastapi import FastAPI, HTTPException, Request
     from fastapi import Path as PathParam
@@ -291,8 +291,8 @@ def _app(kong, agents, people=None):
     service, _, _ = _service(kong, agents, admin=None if kong else NoGatewayAdmin())
     services = SimpleNamespace(
         gateway_agents=service, agent_registry=SimpleNamespace(entries=lambda: (agents, {"source": "registry"})),
-        logger=LOG, profile=SimpleNamespace(platform=SimpleNamespace(usage_source="none"), gateway=SimpleNamespace(base_url="http://user:pw@localhost:8100/ai?x=1",
-                                                        auth=SimpleNamespace(header="apikey"))))
+        logger=LOG, profile=SimpleNamespace(platform=SimpleNamespace(usage_source=usage_source), gateway=SimpleNamespace(base_url="http://user:pw@localhost:8100/ai?x=1",
+                                                        auth=SimpleNamespace(header="apikey"))), **more)
 
     def find(request: Request, agent_id: str):
         entry = next((a for a in agents if a.agent_id == agent_id), None)
@@ -315,7 +315,7 @@ def test_api_lists_states_and_shows_a_key_once():
     client = _app(kong, [_agent("a"), _agent("gone", status="retired")])
     body = client.get("/api/platform/gateway/agents").json()
     assert body["agents"] == [{"agent_id": "a", "name": "A", "status": "waiting", "reason": None, "key": "none",
-                               "key_created_at": None, "calls": None, "errors": None, "prompt_seen": None}]
+                               "key_created_at": None, "calls": None, "errors": None, "prompt_seen": None, "prompt_behind": None}]
     assert body["base_url"] == "http://localhost:8100/ai" and body["key_header"] == "apikey"
     made = client.post("/api/agents/marketplace/a/gateway-key")
     assert made.status_code == 201 and made.headers["cache-control"] == "no-store" and kong.works(made.json()["key"])
@@ -336,3 +336,35 @@ def test_api_refuses_without_the_permission_and_answers_politely():
     kong.fail = 503
     answer = client.post("/api/agents/marketplace/a/gateway-key")
     assert answer.status_code == 503 and answer.json()["detail"]["code"] == "gateway_admin_unreachable"
+
+
+@pytest.mark.parametrize("seen,published,expected", [
+    (("intake", "3"), ("intake", "4"), "intake@4"), (("intake", "4"), ("intake", "4"), None),
+    (("intake", "v4"), ("main.prompts.intake", 4), None),                  # the same prompt, written another way
+    (("main.prompts.intake", "4"), ("intake", "4"), None),
+    (("intake", "5"), ("intake", "4"), "intake@4"),                        # published version was taken back
+    (("other", "4"), ("intake", "4"), "intake@4"), ((None, None), ("intake", "4"), None), (("intake", "3"), None, None)])
+def test_an_agent_on_another_prompt_than_the_published_one_is_named(seen, published, expected):
+    from lighthouse_poc.api.gateway_agents import behind
+    row = {"prompt_name": seen[0], "prompt_version": seen[1]}
+    assert behind(row, published and {"prompt_name": published[0], "prompt_version": published[1]}) == expected
+
+
+def test_the_list_compares_the_reported_prompt_and_survives_a_missing_table():
+    kong, rows = FakeKong(), {"usage": [{"agent_id": "a", "calls": 5, "errors": 1, "prompt_name": "p", "prompt_version": "3"}],
+                              "live": [{"agent_id": "a", "prompt_name": "p", "prompt_version": "4"}]}
+
+    def query(sql, ttl=0):
+        if isinstance(rows[sql], Exception):
+            raise rows[sql]
+        return rows[sql]
+    client = _app(kong, [_agent("a")], usage_source="kong_log", _query=query,
+                  queries=SimpleNamespace(gateway_agent_usage=lambda: "usage", published_prompts=lambda: "live"))
+    read = lambda: client.get("/api/platform/gateway/agents").json()   # noqa: E731
+    agent = read()["agents"][0]
+    assert (agent["calls"], agent["errors"], agent["prompt_seen"], agent["prompt_behind"]) == (5, 1, "p@3", "p@4")
+    assert read()["prompt_header"] == "X-Nebula-Prompt"
+    rows["live"] = RuntimeError("no table")
+    assert read()["agents"][0]["prompt_behind"] is None and read()["agents"][0]["calls"] == 5
+    rows["usage"] = RuntimeError("no table")
+    assert read()["agents"][0]["calls"] is None

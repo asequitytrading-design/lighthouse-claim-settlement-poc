@@ -927,3 +927,4 @@ def test_kong_log_reaches_the_cost_view_once(pg, tmp_path):
     queries = PlatformQueries(obs=obs, mkt=f"{names.catalog}.{names.marketplace}", dialect=PostgresDialect())
     usage = _rows(engine, queries.gateway_agent_usage())
     assert [(u["agent_id"], u["calls"], u["errors"], u["prompt_name"]) for u in usage] == [("claims_copilot", 3, 0, "intake")]
+    _rows(engine, queries.published_prompts())                 # AG3: the columns it compares with exist
