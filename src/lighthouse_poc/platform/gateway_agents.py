@@ -19,11 +19,12 @@ from typing import Any, Callable, Iterable
 
 from ..exceptions import GatewayAdminError, GatewayAdminOff, GatewayRegistryUnavailable
 from .gateway_admin import GatewayAdmin, GatewayIdentity, GatewayKey
+from .gateway_models import GatewayModels
 
 TABLE = "gateway_agent"
 KEY_PREFIX = "neb_"
 IN_SYNC, FAILED, WAITING = "in_sync", "failed", "waiting"
-_VALUES = ("sync_status", "sync_detail", "key_ref", "key_created_at", "key_created_by")
+_VALUES = ("sync_status", "sync_detail", "key_ref", "key_created_at", "key_created_by", "allowed_models")
 
 
 @dataclass(frozen=True)
@@ -59,7 +60,8 @@ class GatewayAgents:
     def __init__(self, admin: GatewayAdmin, entries: Callable[[], tuple[list[Any], dict]],
                  query: Callable[[str], list[dict]], execute: Callable[[list[str]], Any], table: Callable[[], str],
                  dialect: Callable[[], Any], logger: logging.Logger,
-                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc), models: GatewayModels | None = None):
+        self.models, self.routes = models, tuple(a.route for a in models.aliases) if models else ()
         self.admin, self._entries, self._query, self._execute = admin, entries, query, execute
         self._table, self._dialect, self._logger, self._clock = table, dialect, logger, clock
         self._checking = threading.Lock()
@@ -88,13 +90,21 @@ class GatewayAgents:
             f"INSERT INTO {table} ({', '.join(columns)})\nSELECT {', '.join(q(v) for v in row)}\n"
             f"WHERE NOT EXISTS (SELECT 1 FROM {table} WHERE agent_id = {q(agent_id)})"])
 
+    def _wanted(self, entry: Any, row: dict | None) -> GatewayIdentity:
+        """The agent as the gateway should have it. An alias added later is closed for an agent with a choice."""
+        from ..access.model import DEFAULT_ORG_ID
+        allowed = allowed_models(row)
+        blocked = () if allowed is None else tuple(r for r in self.routes if r not in allowed)
+        return GatewayIdentity(entry.agent_id, entry.org_id or DEFAULT_ORG_ID, blocked)
+
     def _forget(self, agent_id: str) -> None:
         self._execute([f"DELETE FROM {self._table()} WHERE agent_id = {self._dialect().literal(agent_id)}"])
 
     # -------------------------------------------------------------- changes in the registry
     def agent_saved(self, entry: Any) -> str:
         """The agent was created or edited. "in_sync", "failed" (tried again by the check) or "off"."""
-        return self._follow(entry.agent_id, "saved", lambda: self.admin.put_agent(identity(entry)),
+        return self._follow(entry.agent_id, "saved",
+                            lambda: self.admin.put_agent(self._wanted(entry, self.rows().get(entry.agent_id))),
                             lambda: self._write(entry.agent_id, None, sync_status=IN_SYNC, sync_detail=None))
 
     def agent_retired(self, agent_id: str) -> str:
@@ -133,7 +143,7 @@ class GatewayAgents:
         self._must_be_on()
         with self._checking:                       # a check that listed the old keys must not overwrite this
             agent_id, value = entry.agent_id, KEY_PREFIX + secrets.token_urlsafe(32)
-            self.admin.put_agent(identity(entry))
+            self.admin.put_agent(self._wanted(entry, self.rows().get(agent_id)))
             old = self.admin.keys(agent_id)
             new = self.admin.add_key(agent_id, value)
             removed = True
@@ -158,6 +168,19 @@ class GatewayAgents:
             self._quietly(entry.agent_id, lambda: self._write(entry.agent_id, None, sync_status=IN_SYNC, sync_detail=None,
                                                               key_ref=None, key_created_at=None, key_created_by=None))
             self._logger.info("gateway_key_removed", extra={"agent_id": entry.agent_id, "principal_id": actor})
+
+    def set_models(self, entry: Any, models: Iterable[str] | None, actor: str) -> str:
+        """The aliases the agent may call; None: all of them. The choice is stored first: if the gateway does not take
+        it now ("failed"), the regular check writes it."""
+        self._must_be_on()
+        with self._checking:
+            text = None if models is None else ",".join(r for r in self.routes if r in set(models))
+            self._write(entry.agent_id, None, sync_status=WAITING, sync_detail=None, allowed_models=text)
+            self._logger.info("gateway_models_allowed", extra={"agent_id": entry.agent_id, "principal_id": actor,
+                                                               "reason": "all" if text is None else text})
+            wanted = self._wanted(entry, {"allowed_models": text})
+            return self._follow(entry.agent_id, "models", lambda: self.admin.put_agent(wanted),
+                                lambda: self._write(entry.agent_id, None, sync_status=IN_SYNC, sync_detail=None))
 
     def _must_be_on(self) -> None:
         if not self.enabled:
@@ -189,13 +212,16 @@ class GatewayAgents:
         if registry.get("source") != "registry":
             raise GatewayRegistryUnavailable("the agent registry cannot be read")
         wanted = {e.agent_id: e for e in entries if not e.retired}
-        rows = self.rows()
+        rows, guarded = self.rows(), set()
         added = corrected = removed = failed = 0
         for agent_id, entry in wanted.items():
-            state = present.get(agent_id)
+            state, target = present.get(agent_id), self._wanted(entry, rows.get(agent_id))
             try:
-                if state is None or not self.admin.matches(state, identity(entry)):
-                    self.admin.put_agent(identity(entry))
+                for route in set(target.blocked) - guarded:
+                    corrected += self.admin.guard(route)
+                    guarded.add(route)
+                if state is None or not self.admin.matches(state, target):
+                    self.admin.put_agent(target)
                     added, corrected = added + (state is None), corrected + (state is not None)
             except GatewayAdminError as exc:
                 failed += 1
@@ -211,6 +237,9 @@ class GatewayAgents:
                 failed += 1
         for agent_id in sorted(set(rows) - set(wanted)):
             self._forget(agent_id)
+        if self.models is not None:
+            changed, missed = self.models.check()
+            corrected, failed = corrected + changed, failed + missed
         return CheckResult(len(wanted), added, corrected, removed, failed)
 
     def run_every(self, seconds: float, stop: threading.Event | None = None) -> threading.Thread | None:
@@ -244,13 +273,26 @@ class GatewayAgents:
                 "agent_id": e.agent_id, "name": e.display_name, "status": row.get("sync_status") or WAITING,
                 "reason": row.get("sync_detail"),
                 "key": "active" if row.get("key_ref") else "lost" if created else "none",
-                "key_created_at": str(created) if created else None})
+                "key_created_at": str(created) if created else None, "models": allowed_models(row)})
         return listed
 
 
-def identity(entry: Any) -> GatewayIdentity:
-    from ..access.model import DEFAULT_ORG_ID
-    return GatewayIdentity(entry.agent_id, entry.org_id or DEFAULT_ORG_ID)
+def allowed_models(row: dict | None) -> list[str] | None:
+    """The aliases a person chose for the agent; None: all."""
+    text = (row or {}).get("allowed_models")
+    return None if text is None else [r for r in text.split(",") if r]
+
+
+def gateway_agents_for(profile: Any, entries: Callable[[], tuple[list[Any], dict]], query: Callable[[str], list[dict]],
+                       execute: Callable[[list[str]], Any], table: Callable[[str], str], dialect: Callable[[], Any],
+                       logger: logging.Logger) -> GatewayAgents:
+    """Agents and aliases of the profile's gateway. ``table`` gives a platform table's full name."""
+    from . import gateway_models as gm
+    from .gateway_admin import gateway_admin_for
+    admin = gateway_admin_for(profile, logger)
+    models = gm.GatewayModels(admin, gm.aliases_of(profile), profile.gateway.admin.models, query, execute,
+                              lambda: table(gm.TABLE), dialect, logger)
+    return GatewayAgents(admin, entries, query, execute, lambda: table(TABLE), dialect, logger, models=models)
 
 
 def _when(key: GatewayKey) -> datetime | None:

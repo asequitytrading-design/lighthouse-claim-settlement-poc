@@ -1161,13 +1161,29 @@ kong_log`, `platform/kong_usage.py`). Kong never waits for Nebula: calls made wh
 - **No credentials in the log.** `kong/kong.yaml` removes the key, authorization and cookie headers and the query
   string, and no longer accepts a key in the URL. Prompt and answer text were never in it.
 
+**Model aliases (item AG4, revision 0024).** Agents call an alias (`small`); the platform team chooses the model behind it.
+- **Only the model's name is changed** on the route's `ai-proxy` plugin. Provider, address and credentials stay in Kong.
+  This is the one Kong object Nebula changes without having created it. The choices are `gateway.admin.models` in the
+  profile, changed by pull request. Every change is a new row in `gateway_model` (who, when, from, to).
+- **A judge's model is fixed.** Evaluations send its name and Kong refuses any other. `judge-alt` got a route of its own,
+  because it shared `medium`'s and would have stopped working when `medium` moved.
+- **Who.** A new permission, `gateway.model.manage`, held by the platform superadmin: all organizations share the aliases.
+- **Which agent may call which alias** is stored in `gateway_agent.allowed_models` (empty: all) and enforced with Kong's
+  `acl` plugin, which refuses the group `nebula-blocked:<alias>`. A refuse list leaves every other consumer of the same
+  Kong alone; an allow list would have locked them out.
+
 **Rejected.** Kong asking Nebula before each call: it would stop every agent when Nebula stops.
 
 **Consequences.**
 - Open-source Kong has no sign-in on its Admin API and stores keys readable in its database: keep both reachable from
   the platform only. The paid edition's token and workspace settings exist (`token_env`, `workspace`), tested with a
   stand-in only.
-- An agent's key opens every model route until AG4 limits agents to their aliases. *Paused* does not stop calls yet (AG5).
+- An agent may call every alias until someone limits it. *Paused* does not stop calls yet (AG5).
+- Kong allows one `acl` plugin per route. A route that already has one from another team is left alone, and an agent that
+  should be blocked there shows *failed*.
+- Refused calls count as errors of the agent and of the alias, so an agent that keeps trying raises the error rate.
+- Published prompts were evaluated with the model the alias had then; the page asks for a new evaluation, nothing
+  enforces it. Prices are kept per alias, so costs are wrong after a change until the rate card follows.
 - A key added to one of our agents by hand in Kong is not noticed. A key deleted in Kong is reported as missing and
   cannot be brought back; a person creates a new one.
 - The platform's own calls still use the shared key.

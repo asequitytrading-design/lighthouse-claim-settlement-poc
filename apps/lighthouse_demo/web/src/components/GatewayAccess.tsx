@@ -3,7 +3,7 @@
 // Registry by itself; a person only creates, replaces or removes an agent's key. A new key is in the
 // answer of that one request: it stays in this component until the person closes it.
 import { useCallback, useEffect, useState } from "react";
-import { KeyRound, Loader2, RefreshCw, Trash2 } from "lucide-react";
+import { KeyRound, ListChecks, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { api, fmt, GatewayAgent, GatewayAgents, NewGatewayKey } from "../api";
 import { useAccess } from "./Access";
 import { announce } from "./a11y";
@@ -27,7 +27,7 @@ function KeyState({ agent: a }: { agent: GatewayAgent }) {
 
 function CallCount({ agent: a }: { agent: GatewayAgent }) {
   if (a.calls == null) return <span className="text-muted">–</span>;
-  return <>{fmt.int(a.calls)}{!!a.errors && <span className="text-bad"> · {a.errors} failed</span>}</>;
+  return <>{fmt.int(a.calls)}{!!a.errors && <span className="text-bad"> · {fmt.int(a.errors)} failed</span>}</>;
 }
 
 /** What the agent said it runs, and what is published when that is something else. */
@@ -48,7 +48,7 @@ function useGatewayAgents() {
 export function AgentGatewayAccess({ agentId, canEdit, published }: { agentId: string; canEdit: boolean; published?: string | null }) {
   const { data, error, load } = useGatewayAgents();
   const [busy, setBusy] = useState(false);
-  const [asking, setAsking] = useState<"replace" | "remove" | null>(null);
+  const [asking, setAsking] = useState<"replace" | "remove" | "models" | null>(null);
   const [fresh, setFresh] = useState<NewGatewayKey | null>(null);
   const [failed, setFailed] = useState<unknown>(null);
   const agent = data?.agents.find((a) => a.agent_id === agentId);
@@ -68,6 +68,7 @@ export function AgentGatewayAccess({ agentId, canEdit, published }: { agentId: s
       <KeyValues rows={[
         [data.gateway, <SyncBadge agent={agent} />],
         ["Key", <KeyState agent={agent} />],
+        ["Models", agent.models ? agent.models.join(", ") : "all"],
         ...(agent.calls == null ? [] : [["Calls, 7 d", <CallCount agent={agent} />] as [string, React.ReactNode]]),
         ...(agent.prompt_seen ? [["Prompt it reports", <PromptSeen agent={agent} />] as [string, React.ReactNode]] : []),
       ]} />
@@ -89,9 +90,12 @@ export function AgentGatewayAccess({ agentId, canEdit, published }: { agentId: s
           <button onClick={has ? () => setAsking("replace") : create} disabled={busy} className={btn.secondary}>
             {busy ? <Loader2 size={14} className="animate-spin" /> : <KeyRound size={14} />} {has ? "Replace key" : "Create key"}</button>
           {has && <button onClick={() => setAsking("remove")} disabled={busy} className={`${btn.secondary} text-bad`}><Trash2 size={14} /> Remove key</button>}
+          <button onClick={() => setAsking("models")} disabled={busy} className={btn.secondary}><ListChecks size={14} /> Choose models</button>
         </div>
       )}
-      {asking && (
+      {asking === "models" && <ModelChoice aliases={data.aliases} allowed={agent.models} onCancel={() => setAsking(null)}
+        onSave={(models) => act(() => api.allowGatewayModels(agentId, models), "The models were saved")} />}
+      {asking && asking !== "models" && (
         <div className="rounded-lg border border-warn/40 bg-warn/10 p-3 mt-3 text-sm" role="group" aria-label={asking === "replace" ? "Replace key" : "Remove key"}>
           <p>{asking === "replace" ? "The current key stops working at once. The agent needs the new one."
             : "The agent can no longer call a model through the gateway."}</p>
@@ -102,6 +106,25 @@ export function AgentGatewayAccess({ agentId, canEdit, published }: { agentId: s
         </div>
       )}
     </Section>
+  );
+}
+
+/** Which aliases the agent may call. Every box ticked is stored as "all", so an alias added later is open too. */
+function ModelChoice({ aliases, allowed, onSave, onCancel }: { aliases: string[]; allowed: string[] | null; onSave: (models: string[] | null) => void; onCancel: () => void }) {
+  const [chosen, setChosen] = useState<string[]>(allowed ?? aliases);
+  const flip = (a: string) => setChosen((c) => (c.includes(a) ? c.filter((x) => x !== a) : [...c, a]));
+  return (
+    <fieldset className="rounded-lg border border-line p-3 mt-3 text-sm">
+      <legend className="px-1 font-medium">Models this agent may call</legend>
+      <div className="flex flex-wrap gap-x-5 gap-y-2">{aliases.map((a) => (
+        <label key={a} className="inline-flex items-center gap-2"><input type="checkbox" checked={chosen.includes(a)} onChange={() => flip(a)} /> {a}</label>
+      ))}</div>
+      <p className="text-muted mt-2">{chosen.length === 0 ? "Choose at least one model." : "Other calls are refused within seconds."}</p>
+      <div className="flex gap-2 mt-2">
+        <button onClick={() => onSave(chosen.length === aliases.length ? null : chosen)} disabled={chosen.length === 0} className={btn.primary}>Save models</button>
+        <button onClick={onCancel} className={btn.secondary}>Cancel</button>
+      </div>
+    </fieldset>
   );
 }
 

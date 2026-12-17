@@ -4,6 +4,9 @@
   POST   /api/platform/gateway/check                   compare the gateway with the registry now and repair it
   POST   /api/agents/marketplace/{agent_id}/gateway-key   a new key, shown once (agent.edit on the agent)
   DELETE /api/agents/marketplace/{agent_id}/gateway-key   take the agent's access away (agent.edit on the agent)
+  PUT    /api/agents/marketplace/{agent_id}/gateway-models   the aliases the agent may call (agent.edit on the agent)
+  GET    /api/platform/gateway/models                  the model behind each alias, and the models to choose from
+  PUT    /api/platform/gateway/models/{route}          let an alias use another model (gateway.model.manage)
 
 The rules live in :mod:`lighthouse_poc.platform.gateway_agents`. A key leaves the server in the answer of the POST
 only; the answer is never cached and never logged.
@@ -13,11 +16,24 @@ from __future__ import annotations
 from typing import Callable
 
 from fastapi import FastAPI, HTTPException, Request, Response
+from pydantic import BaseModel, Field
 
 from ..gateway import PROMPT_HEADER
 from ..platform.agent_admin import AgentChangeRefused, refuse_retired_edit
+from ..platform.gateway_models import ModelChangeRefused
 from .org_scope import scope_of
 from .platform_view import safe_url
+
+REFUSED_STATUS = {"alias_unknown": 404, "model_not_offered": 422}        # the others: 409
+
+
+class AllowedModels(BaseModel):
+    models: list[str] | None = Field(max_length=100)      # None: every alias
+
+
+class AliasModel(BaseModel):
+    model: str = Field(min_length=1, max_length=200)
+
 
 REASONS = {
     "unreachable": "The gateway did not answer. It is tried again automatically.",
@@ -68,7 +84,7 @@ def install_gateway_agents(app: FastAPI, services, find: Callable, authorize: Ca
         gateway = services.gateway_agents
         body = {"enabled": gateway.enabled, "gateway": gateway.admin.label, "agents": [], "last_check": None,
                 "base_url": safe_url(services.profile.gateway.base_url), "key_header": services.profile.gateway.auth.header,
-                "prompt_header": PROMPT_HEADER}
+                "prompt_header": PROMPT_HEADER, "aliases": list(gateway.routes)}
         if not gateway.enabled:
             return body
         entries, registry = services.agent_registry.entries()
@@ -112,3 +128,31 @@ def install_gateway_agents(app: FastAPI, services, find: Callable, authorize: Ca
     def gateway_key_remove(request: Request, agent_id: str = agent_path):
         services.gateway_agents.remove_keys(editable(request, agent_id), actor(request))
         return {"agent_id": agent_id, "removed": True}
+
+    @app.put("/api/agents/marketplace/{agent_id}/gateway-models")
+    def gateway_models_allow(request: Request, body: AllowedModels, agent_id: str = agent_path):
+        entry, gateway = editable(request, agent_id), services.gateway_agents
+        unknown = sorted(set(body.models or ()) - set(gateway.routes))
+        if unknown or body.models == []:
+            raise HTTPException(422, {"code": "models_not_valid", "message": f"There is no model {unknown[0]} in this gateway."
+                                      if unknown else "Choose at least one model, or remove the agent's key instead."})
+        return {"agent_id": agent_id, "models": body.models, "status": gateway.set_models(entry, body.models, actor(request))}
+
+    @app.get("/api/platform/gateway/models")
+    def gateway_models_list():
+        models = services.gateway_agents.models
+        if not services.gateway_agents.enabled:
+            return {"enabled": False, "aliases": [], "choices": [], "judges": []}
+        rows = models.listed()
+        for row in rows:
+            row["reason"] = REASONS.get(row["reason"], REASONS["refused"]) if row["reason"] else None
+        return {"enabled": True, "aliases": rows, "choices": list(models.choices),
+                "judges": sorted({a.fixed_model for a in models.aliases if a.fixed_model})}
+
+    @app.put("/api/platform/gateway/models/{route}")
+    def gateway_model_change(request: Request, route: str, body: AliasModel):
+        try:
+            status = services.gateway_agents.models.change(route, body.model, actor(request))
+        except ModelChangeRefused as exc:
+            raise HTTPException(REFUSED_STATUS.get(exc.code, 409), {"message": str(exc), "code": exc.code}) from None
+        return {"route": route, "model": body.model, "status": status}

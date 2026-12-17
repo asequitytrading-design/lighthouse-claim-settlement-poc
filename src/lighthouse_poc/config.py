@@ -91,6 +91,7 @@ class GatewayAdminConfig:
     workspace: str | None = None                   # Kong workspace (paid Kong); None = default
     environment: str = "local"                     # names this deployment's objects; unique per shared gateway
     check_seconds: float = 60.0                    # compare the gateway with the registry this often; 0 = only on request
+    models: tuple[str, ...] = ()                   # models an alias may be moved to (the gateway must reach them)
 
 
 @dataclass(frozen=True)
@@ -287,7 +288,10 @@ def _gateway_admin(raw: Any, environment: str) -> GatewayAdminConfig:
         raise ConfigurationError("gateway.admin.check_seconds must be a number") from exc
     if check != 0 and not 5 <= check < float("inf"):
         raise ConfigurationError("gateway.admin.check_seconds must be 0 (off) or at least 5")
-    return GatewayAdminConfig(kind=kind, url=str(raw["url"]).rstrip("/") if raw.get("url") else None,
+    models = raw.get("models") or []
+    if not isinstance(models, list) or not all(isinstance(m, str) and m.strip() for m in models):
+        raise ConfigurationError("gateway.admin.models must be a list of model names")
+    return GatewayAdminConfig(models=tuple(models), kind=kind, url=str(raw["url"]).rstrip("/") if raw.get("url") else None,
                               token_env=raw.get("token_env") or None, workspace=raw.get("workspace") or None,
                               environment=named, check_seconds=check)
 

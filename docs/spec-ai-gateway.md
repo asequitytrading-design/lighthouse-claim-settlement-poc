@@ -7,8 +7,8 @@ takes over its item **B3**.
 Items, owners and order are under *Work items*; their rows are on the Work board in `docs/ledger.md`.
 Shared numbers claimed here:
 - **ADR-039** (AG2)
-- **Alembic revisions 0022** (AG2), **0023** (B3) and **0024** (AG5)
-- **coupling map 1.18.0** (AG2), **1.19.0** (B3)
+- **Alembic revisions 0022** (AG2), **0023** (B3), **0024** (AG4) and **0025** (AG5)
+- **coupling map 1.18.0** (AG2), **1.19.0** (B3), **1.20.0** (AG4)
 
 ## Why
 
@@ -21,7 +21,7 @@ agents, model aliases, access and budgets in one place, and a spent budget must 
 | # | Decision |
 |---|---|
 | G-1 | **Nebula sets the rules, Kong applies them.** No model call waits for Nebula. When Nebula is down, registered agents keep working; only changes and new agents wait. |
-| G-2 | **The registry is the source of truth.** Saving updates Kong through its Admin API; a regular check compares Kong with the registry and repairs differences. Nebula touches only the Kong objects it created (tag `managed-by:nebula`). |
+| G-2 | **The registry is the source of truth.** Saving updates Kong through its Admin API; a regular check compares Kong with the registry and repairs differences. Nebula touches only the Kong objects it created (tag `managed-by:nebula`), and the model name behind an alias (AG4). |
 | G-3 | **One identity and key per agent.** Kong knows the agent by its key. The key is shown once and never stored or logged by Nebula. Retiring an agent removes its access. |
 | G-4 | **Kong never holds prompt text.** In this phase a developer copies the published prompt into the agent. Kong records only the prompt's name and version. |
 | G-5 | **The agent reports its prompt version** in the header `X-Nebula-Prompt: <name>@<version>`, because a pasted copy can be older than the published one. The agent's name is proven by its key; the prompt version is what the agent says. |
@@ -96,7 +96,7 @@ Kong 3.x documents windows in seconds (30 days); calendar months are documented 
 | AG2 | `GatewayAdmin` port with the Kong Admin API: agent identity, key (create, replace, remove), sync status, regular check and repair; Agents and AI Gateway pages | Lead | L | AG0 | an agent made in Nebula calls a model through local Kong with its own key; a change made by hand in Kong is repaired; retiring ends its access · **done (ADR-039)**; its model aliases follow in AG4 |
 | B3 | Kong logs → `gateway_usage` (`UsageSource` `kong_log`), with agent and prompt version; read by the app and by `platform usage sync` (other places for the log, such as a queue or S3, after question 5) | Lead (from the TL) | M | AG2 | calls appear in Observability within a minute, once each; no keys or prompt text |
 | AG3 | *Copy prompt* with the header; the platform's own agents name their version in the call tags; the published version shown under an older one | Lead | M | B3 | an agent on an old version is visible on its page |
-| AG4 | Model aliases edited in Nebula, and which agents may use which | Lead | M | AG2 | an alias points to another model without a change in any agent |
+| AG4 | Model aliases edited in Nebula, and which agents may use which | Lead | M | AG2 | an alias points to another model without a change in any agent · **done (ADR-039)** |
 | AG5 | Budget per agent and per organization, warning before the limit, stop and resume by an admin | Lead | L | AG1, AG2, B3 | on a licensed Kong, calls are refused after the budget is spent and resume when it is raised |
 | AG6 | Later: automated prompt delivery, with the client's team | – | – | AG3 | not this phase |
 

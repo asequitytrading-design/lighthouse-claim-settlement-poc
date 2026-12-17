@@ -748,4 +748,4 @@ def test_no_shared_name_mentions_a_use_case():
     catalog = yaml.safe_load((PROJECT_ROOT / "config" / "model_catalog.yaml").read_text(encoding="utf-8"))
     assert not [m["key"] for m in catalog["models"] if "claim" in m["key"]]
     routes = [r for s in yaml.safe_load((PROJECT_ROOT / "kong" / "kong.yaml").read_text(encoding="utf-8"))["services"] for r in s["routes"]]
-    assert {p for r in routes for p in r["paths"]} == {"/ai/small", "/ai/medium", "/ai/judge"}
+    assert {p for r in routes for p in r["paths"]} == {"/ai/small", "/ai/medium", "/ai/judge", "/ai/judge-alt"}

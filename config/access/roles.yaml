@@ -17,6 +17,7 @@ permissions:
   org.create: Create an organization
   org.manage: Rename, suspend or reactivate an organization
   access.grant.any: Grant or revoke any role in any organization (superadmins)
+  gateway.model.manage: Choose the model behind a gateway alias (every organization uses the same aliases)
   # organization administration
   org.view: See the organization and its members
   org.member.manage: Add and remove members, grant and revoke org roles, map identity-provider groups
@@ -65,7 +66,7 @@ roles:
     scope: platform
     description: Platform team. Manages every organization, membership and setting; never approves.
     permissions: [org.create, org.manage, access.grant.any, org.view, org.member.manage,
-                  org.settings.manage, access.audit.view, error.details.view, doctor.run,
+                  org.settings.manage, gateway.model.manage, access.audit.view, error.details.view, doctor.run,
                   usecase.experiment.assign,
                   registry.view, usecase.view, dataset.view, eval.view, agent.view,
                   dashboard.view, trace.view]
