@@ -88,8 +88,8 @@
       "email": "ap.admin@corp.example",
       "emailVerified": true,
       "enabled": true,
-      "firstName": "AgenticPlatform",
-      "lastName": "Admin",
+      "firstName": "Platform",
+      "lastName": "Team Admin",
       "credentials": [
         {
           "type": "password",
@@ -106,8 +106,8 @@
       "email": "ap.developer@corp.example",
       "emailVerified": true,
       "enabled": true,
-      "firstName": "AgenticPlatform",
-      "lastName": "Developer",
+      "firstName": "Platform",
+      "lastName": "Team Developer",
       "credentials": [
         {
           "type": "password",
@@ -124,8 +124,8 @@
       "email": "ap.reviewer@corp.example",
       "emailVerified": true,
       "enabled": true,
-      "firstName": "AgenticPlatform",
-      "lastName": "Reviewer",
+      "firstName": "Platform",
+      "lastName": "Team Reviewer",
       "credentials": [
         {
           "type": "password",
@@ -142,8 +142,8 @@
       "email": "ap.viewer@corp.example",
       "emailVerified": true,
       "enabled": true,
-      "firstName": "AgenticPlatform",
-      "lastName": "Viewer",
+      "firstName": "Platform",
+      "lastName": "Team Viewer",
       "credentials": [
         {
           "type": "password",
@@ -160,8 +160,8 @@
       "email": "gb.admin@corp.example",
       "emailVerified": true,
       "enabled": true,
-      "firstName": "Group",
-      "lastName": "Benefits Admin",
+      "firstName": "Benefits",
+      "lastName": "Team Admin",
       "credentials": [
         {
           "type": "password",
@@ -178,8 +178,8 @@
       "email": "gb.developer@corp.example",
       "emailVerified": true,
       "enabled": true,
-      "firstName": "Group",
-      "lastName": "Benefits Developer",
+      "firstName": "Benefits",
+      "lastName": "Team Developer",
       "credentials": [
         {
           "type": "password",

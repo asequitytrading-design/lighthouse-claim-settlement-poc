@@ -29,7 +29,7 @@ permissions:
   usecase.create: Create a use case
   usecase.edit: Change a use case
   usecase.retire: Retire a use case nothing relies on any more (no agent, prompt or evaluation of it left)
-  usecase.experiment.assign: Label experiments made outside the platform and assign them to an organization (checked in AgenticPlatform)
+  usecase.experiment.assign: Label experiments made outside the platform and assign them to an organization (checked in Platform Team)
   prompt.create: Create a prompt
   prompt.edit: Register a new prompt version
   prompt.version.retire: Retire prompt versions nothing relies on (not pinned, being evaluated or published for a live agent)
@@ -66,7 +66,7 @@ permissions:
 roles:
   superadmin:
     scope: platform
-    description: Platform team. Manages every organization, membership and setting; never approves.
+    description: Platform administrator. Manages every organization, membership and setting; never approves.
     permissions: [org.create, org.manage, access.grant.any, org.view, org.member.manage,
                   org.settings.manage, gateway.model.manage, access.audit.view, error.details.view, doctor.run,
                   usecase.experiment.assign, model.catalog.view, model.alias.edit,

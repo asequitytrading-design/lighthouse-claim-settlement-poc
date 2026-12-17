@@ -89,8 +89,11 @@ class AccessRuntime:
             return
         directory = self.seed
         for org_id, name in directory.organizations:
-            if self.store.get_org(org_id) is None:
+            org = self.store.get_org(org_id)
+            if org is None:
                 self.store.create_org(org_id, name, "dev-directory")
+            elif org.name != name:                          # the file is where local organizations are named
+                self.store.rename_org(org_id, name)
         existing = {(m.idp_group, m.org_id, m.role) for org in [None, *(o for o, _ in directory.organizations)]
                     for m in self.store.mappings_for_org(org) if m.issuer == self.seed_issuer}
         for group, org_id, role in directory.group_mappings:

@@ -3,11 +3,11 @@
     GET  /api/experiments?q&limit&offset              every experiment the administrator may see
     POST /api/experiments/{experiment_id}/label       {label}: a display label (empty removes it)
     POST /api/experiments/{experiment_id}/assign      {org_id}: becomes a use case of that organization
-    POST /api/experiments/{experiment_id}/unassign    back to unassigned (AgenticPlatform administrators)
+    POST /api/experiments/{experiment_id}/unassign    back to unassigned (Platform Team administrators)
 
-Needs ``usecase.experiment.assign`` **in AgenticPlatform**, whatever organization is active: superadmins
-and AgenticPlatform org admins (US-D2). An org admin sees the experiments of AgenticPlatform and the
-unassigned ones; once assigned elsewhere, only the platform team sees or moves them. Changes are audited.
+Needs ``usecase.experiment.assign`` **in Platform Team**, whatever organization is active: superadmins
+and Platform Team org admins (US-D2). An org admin sees the experiments of Platform Team and the
+unassigned ones; once assigned elsewhere, only a platform administrator sees or moves them. Changes are audited.
 """
 from __future__ import annotations
 

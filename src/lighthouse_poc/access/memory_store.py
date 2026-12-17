@@ -58,6 +58,9 @@ class MemoryAccessStore:
             self.orgs[slug] = Organization(slug, slug, name.strip() or slug)
             return self.orgs[slug]
 
+    def rename_org(self, org_id: str, name: str) -> None:
+        self.orgs[org_id] = replace(self.require_org(org_id), name=name)
+
     def set_org_status(self, org_id: str, status: str) -> None:
         if status not in ORG_STATUSES:
             raise AccessError(f"status must be one of {sorted(ORG_STATUSES)}")

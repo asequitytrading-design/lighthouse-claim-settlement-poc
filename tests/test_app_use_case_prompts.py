@@ -138,14 +138,14 @@ def test_only_the_use_cases_organization_creates_its_prompt():
     ap, gb = Person(app, "ap-developer"), Person(app, "gb-admin", org="group-benefits")
     assert NAME in _offered(gb) and NAME not in _offered(ap)
     assert ap.post("/api/prompts", _body()).status_code == 400
-    assert gb.post("/api/prompts", {**_body("x {{case}}"), "use_case": "intake_triage"}).status_code == 400   # AgenticPlatform's
+    assert gb.post("/api/prompts", {**_body("x {{case}}"), "use_case": "intake_triage"}).status_code == 400   # Platform Team's
     assert gb.post("/api/prompts", _body()).status_code == 200
     assert runtime.store.resource_map("prompt")[f"lh.claims.{NAME}"][0] == "group-benefits"
 
 
 def test_a_name_another_organizations_prompt_has_is_shown_as_taken():
     app, _, registry = _two_orgs()
-    registry.names.append(NAME)                                       # unassigned: AgenticPlatform's
+    registry.names.append(NAME)                                       # unassigned: Platform Team's
     mine = _offered(Person(app, "gb-admin", org="group-benefits"))[NAME]
     assert mine["registered"] and mine["name_taken"]
 

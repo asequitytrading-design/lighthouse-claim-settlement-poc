@@ -81,7 +81,7 @@ def _person(app, persona):
 
 
 def _block(admin):
-    """The org admin blocks self-approval in AgenticPlatform (AC13)."""
+    """The org admin blocks self-approval in Platform Team (AC13)."""
     done = admin.post("/api/access/orgs/agenticplatform/settings", json={"self_approval": "blocked"})
     assert done.status_code == 200 and done.json()["self_approval"] == "blocked"
 

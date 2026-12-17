@@ -96,8 +96,8 @@ def test_generated_agent_ids_are_alphanumeric_and_free():
 
 # ------------------------------------------------------------------ the form
 def test_a_complete_form_becomes_an_entry():
-    e = agent_from_form(FORM, "agt_abcdefghij", "Group Benefits", _ctx())
-    assert (e.agent_id, e.owner_team, e.agent_type, e.risk_tier) == ("agt_abcdefghij", "Group Benefits", "extractor", "medium")
+    e = agent_from_form(FORM, "agt_abcdefghij", "Benefits Team", _ctx())
+    assert (e.agent_id, e.owner_team, e.agent_type, e.risk_tier) == ("agt_abcdefghij", "Benefits Team", "extractor", "medium")
     assert e.version.prompt_alias == "champion" and e.version.status == "draft" and not e.runnable
     assert [t.tool_name for t in e.tools] == ["get_claim_case"] and e.version.guardrails == ("Never decides a claim",)
     live = agent_from_form({**FORM, "status": "live", "runs_in_app": True, "runtime": "lighthouse_poc.agents.claims_copilot",
@@ -186,7 +186,7 @@ def test_the_default_agent_is_never_retired_and_retired_is_final():
 # ------------------------------------------------------------------ SQL
 def test_create_writes_versions_and_tools_before_the_agent_and_changes_are_new_scd2_versions():
     w = AgentWriter("cat.dev_ai_marketplace", DatabricksDialect())
-    entry = replace(agent_from_form(FORM, "agt_abcdefghij", "Group Benefits", _ctx()), org_id="group-benefits",
+    entry = replace(agent_from_form(FORM, "agt_abcdefghij", "Benefits Team", _ctx()), org_id="group-benefits",
                     owner_principal_id="p-1")
     sql = w.create(entry, "p-1")
     assert [s.split()[2] for s in sql] == ["cat.dev_ai_marketplace.agent_version", "cat.dev_ai_marketplace.agent_tool",
@@ -276,7 +276,7 @@ def test_create_reports_field_errors_and_saves_nothing():
 
 
 def test_edit_changes_the_agent_in_place_or_registers_a_new_version():
-    other = replace(agent_from_form(FORM, "agt_abcdefghij", "Group Benefits", _ctx()))
+    other = replace(agent_from_form(FORM, "agt_abcdefghij", "Benefits Team", _ctx()))
     client, agents = _api([DEFAULT_AGENT, other])
     renamed = client.put("/api/agents/marketplace/agt_abcdefghij", json={**FORM, "display_name": "Renamed"})
     assert renamed.status_code == 200 and renamed.json()["new_version"] is False and len(agents.written[-1]) == 2
@@ -334,11 +334,11 @@ def test_owner_team_is_the_active_organization_and_the_agent_belongs_to_it():
     from tests.test_access_enforcement import Person
     app, agents = _enforced()
     admin = Person(app, "gb-admin", org="group-benefits")
-    assert admin.get("/api/agents/marketplace/options").json()["owner_team"] == "Group Benefits"
+    assert admin.get("/api/agents/marketplace/options").json()["owner_team"] == "Benefits Team"
     made = _call(admin, "POST", "/api/agents/marketplace", {**FORM, "owner_team": "Somebody else"})
     assert made.status_code == 201, made.text
     insert = agents.written[-1][-1]
-    assert "'Group Benefits'" in insert and "'group-benefits'" in insert and "Somebody else" not in insert
+    assert "'Benefits Team'" in insert and "'group-benefits'" in insert and "Somebody else" not in insert
 
 
 def test_viewers_cannot_create_and_developers_edit_only_their_own_agents():

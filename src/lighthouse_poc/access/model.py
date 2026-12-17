@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from enum import Enum
 
 DEFAULT_ORG_ID = "agenticplatform"      # AC-D9: everything that exists today belongs to it
-DEFAULT_ORG_NAME = "AgenticPlatform"
+DEFAULT_ORG_NAME = "Platform Team"
 
 
 class ScopeType(str, Enum):

@@ -86,7 +86,7 @@ CORE_TABLES = (
     SeedTable("idp_group_mapping", ("mapping_id",)),
     SeedTable("org_resource", ("resource_type", "resource_name")),
 )
-# Tables with an org_id column (0010): rows from a pack exported before it belong to AgenticPlatform.
+# Tables with an org_id column (0010): rows from a pack exported before it belong to Platform Team.
 ORG_SCOPED = frozenset({"use_case", "release_decision", "eval_run", "eval_dataset_change", "agent",
                         "agent_version", "model_invocation", "gateway_usage"})
 # Main tables that keep SCD2 history (revision 0019, ADR-037): a pack carries every version of their rows

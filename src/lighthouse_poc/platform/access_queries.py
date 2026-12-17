@@ -68,6 +68,9 @@ class AccessQueries:
     def insert_org(self, row: Mapping[str, Any]) -> str:
         return self._insert("organization", row)
 
+    def rename_org(self, org_id: str, name: str) -> str:
+        return f"UPDATE {self.mkt}.organization SET name = {self._lit(name)} WHERE org_id = {self._lit(org_id)}"
+
     def set_org_status(self, org_id: str, status: str) -> str:
         return f"UPDATE {self.mkt}.organization SET status = {self._lit(status)} WHERE org_id = {self._lit(org_id)}"
 

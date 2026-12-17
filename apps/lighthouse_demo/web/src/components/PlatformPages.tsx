@@ -141,7 +141,7 @@ export function ModelsPage({ route = [], onRoute, go }: { route?: string[]; onRo
   const tab: ModelsTab = route[0] === "upgrade" ? "upgrade" : "catalog";
   return (
     <Page title="Model Management" subtitle="The models you can use here"
-          info={<><span className="block">Models and prices are changed by the platform team. Prices are illustrative.</span><span className="block">The gateway route decides which model answers in this environment.</span></>}>
+          info={<><span className="block">Models and prices are changed by the platform administrators. Prices are illustrative.</span><span className="block">The gateway route decides which model answers in this environment.</span></>}>
       <Tabs<ModelsTab> value={tab} onChange={(t) => onRoute?.(t === "catalog" ? [] : [t])}
                        tabs={[{ id: "catalog", label: "Catalog" },
                               { id: "upgrade", label: <span className="inline-flex items-center gap-1.5">Upgrade readiness <Badge tone="warn">soon</Badge></span> }]} />
@@ -263,7 +263,7 @@ export function GatewayPage({ health, go }: { health: Record<string, string> | n
   const label = gw.data?.kind === "kong" ? "Kong" : gw.data?.kind === "unity_gateway" ? "Unity Gateway" : gw.data?.kind;
   return (
     <Page title="AI Gateway" subtitle="Every model call goes through here"
-          info="Agents and their keys follow the Agent Registry. Agents call an alias, so the platform team can put another model behind it.">
+          info="Agents and their keys follow the Agent Registry. Agents call an alias, so a platform administrator can put another model behind it.">
       <ErrorNotice error={gw.error} />
       {gw.data && (
         <div className="grid md:grid-cols-4 gap-3 mb-4">
