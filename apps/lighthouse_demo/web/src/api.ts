@@ -142,7 +142,14 @@ export const api = {
     return json<{ calls: any[]; total: number; limit: number; offset: number }>(`/api/dashboard/calls?${q}`);
   },
   prompts: () => json<{ prompts: PromptSummary[] }>("/api/prompts").then((r) => r.prompts),
-  promptsPage: () => json<{ prompts: PromptSummary[]; filters?: StatusFilters }>("/api/prompts"),
+  promptShares: (name: string) => json<PromptShares>(`/api/prompts/${enc(name)}/shares`),
+  sharePrompt: (name: string, body: ShareWith) => json<PromptShares>(`/api/prompts/${enc(name)}/shares`, { method: "POST", body: JSON.stringify(body) }),
+  stopSharing: (name: string, id: string) => json<PromptShares>(`/api/prompts/${enc(name)}/shares/${enc(id)}`, { method: "DELETE" }),
+  setPromptOwner: (name: string, principal_id: string) => json<PromptShares>(`/api/prompts/${enc(name)}/owner`, { method: "PUT", body: JSON.stringify({ principal_id }) }),
+  cloneOptions: (name: string) => json<{ records: number }>(`/api/prompts/${enc(name)}/clone`),
+  clonePrompt: (name: string, body: { version: string; name: string; label: string; copy_records: boolean }) =>
+    json<CloneResult>(`/api/prompts/${enc(name)}/clone`, { method: "POST", body: JSON.stringify(body) }),
+  promptsPage: () => json<{ prompts: PromptSummary[]; sees_all?: boolean; filters?: StatusFilters }>("/api/prompts"),
   reviewQueue: () => json<ReviewQueue>("/api/review/queue"),
   recentTraces: (refresh = false) => json<RecentTraces>(`/api/traces/recent${refresh ? "?refresh=true" : ""}`),
   agents: () => json<{ agents: AgentInfo[]; registry: AgentRegistryStatus }>("/api/agents"),
@@ -266,9 +273,20 @@ export type PromptSummary = {
   name: string; short_name: string; versions: number; latest_version: string | null; updated_ms: number | null;
   published_version: string | null; approved_versions: string[]; pending_versions: string[]; configured: boolean; error?: string;
   can_edit?: boolean; can_retire?: boolean; can_retire_prompt?: boolean;      // for the signed-in person on this prompt (buttons only)
-  created_by?: string | null;                    // its creator in the app, else the name on its first version
+  created_by?: string | null;                    // its owner, else the name on its first version
+  can_share?: boolean; access?: PromptAccess; owner?: string | null; from_org?: string | null;
   retired?: boolean; retired_info?: RetiredInfo | null;   // every version retired (ADR-037): retired is final
 };
+// How the signed-in person comes to see a prompt (ADR-043). all: their role sees every prompt; outside: shared from
+// another organization, always view only; null: no sign-in, nothing is restricted.
+export type PromptAccess = "owner" | "all" | "edit" | "view" | "outside" | null;
+export type PromptShares = {
+  name: string; org: { org_id: string; name: string }; owner: { principal_id: string; name: string } | null; can_assign_owner: boolean;
+  shares: { share_id: string; grantee_type: "person" | "org"; grantee_id: string; name: string; email: string | null; access: "view" | "edit";
+    outside: boolean; can_edit: boolean; active: boolean }[];
+  people: { principal_id: string; name: string; email: string | null; roles: string[]; can_edit: boolean }[] };
+export type ShareWith = { access: "view" | "edit"; principal_id?: string; email?: string; everyone?: boolean };
+export type CloneResult = { name: string; version: string; use_case: string; records: number; records_note: string | null };
 export type RetiredInfo = { by: string | null; at: string | null };
 // a list's status filter from config/lifecycle.yaml (ADR-037): the choices in order and the one the page opens on
 export type StatusFilters = { options: string[]; default: string };
@@ -278,7 +296,7 @@ export type QueueEvidence = { run_id: string; verdict: string | null; combined_s
   dataset_name: string | null; dataset_version: string | null; cases: number | null; finished_at: string | null };
 export type QueueEntry = { name: string; short_name: string; version: string; status: PromptVersion["status"]; created_ms: number | null;
   commit_message: string | null; review: Record<string, string> | null; evidence?: QueueEvidence | null; runs?: number; evidence_error?: string | null;
-  author_principal_id?: string | null; yours?: boolean; can_decide?: boolean };   // AC13: what the signed-in person may decide
+  author_principal_id?: string | null; yours?: boolean; can_decide?: boolean; can_evaluate?: boolean };   // AC13: what the signed-in person may decide
 /** Queue items the signed-in person may act on: approve a pending version or publish an approved one (AC13). */
 export const forMe = (entries: QueueEntry[] | undefined) => (entries ?? []).filter((e) => e.can_decide !== false);
 export type ReviewQueue = { pending: QueueEntry[]; approved: QueueEntry[]; decided: QueueEntry[]; unavailable: { name: string; short_name: string; detail: string }[] };
@@ -376,6 +394,7 @@ export type PromptVersion = {
 // deleted_versions: removed from the registry before retiring replaced deleting; their history stays.
 export type PromptVersions = { versions: PromptVersion[]; eval_runs: any[]; deleted_versions?: { version: string; by: string | null; at: string | null }[];
   can_edit?: boolean; can_retire?: boolean; can_retire_prompt?: boolean; created_by?: string | null; retired?: boolean;
+  can_share?: boolean; access?: PromptAccess; owner?: string | null; from_org?: string | null;
   used_by_agents?: string[] };                   // live agents running it: retire or move them before the prompt is retired
 export type EvalJob = {
   job_id: string; prompt_name: string; version: string; model: string | null; judges: boolean; limit: number | null;
@@ -390,7 +409,7 @@ export type DatasetVersion = { version: number | null; delta_version: number | n
 export type UseCaseShape = { name: string; use_case: string; label: string | null; input_variables: string[]; output_fields: string[]; seed: boolean };
 export type DatasetRecord = { dataset_record_id?: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> };
 // What a prompt of this use case must use and contain. name_taken: another organization has a prompt of this name.
-export type PromptUseCase = UseCaseShape & { adapter: string; prompt_name: string; registered: boolean; name_taken: boolean;
+export type PromptUseCase = UseCaseShape & { adapter: string; prompt_name: string; registered: boolean; name_taken: boolean; prompt_hidden?: boolean;
   versions: number; gates: string[]; decision_field: string | null; field_meanings?: Record<string, string>; retired?: boolean };
 export type ReviewedRecord = { record: DatasetRecord; errors: string[]; warnings: string[]; picked: boolean; reason?: string };
 export type ScorerFields = {
@@ -416,6 +435,8 @@ export type UseCase = {
   name: string; adapter: string; prompt_name: string; scorer_version: string; source: string; error?: string;
   prompt: { registered: boolean; versions: number; published_version: string | null };
   golden?: { available?: boolean; name: string | null; exists: boolean; adopted: boolean; version?: string | null; records?: number | null };
+  prompt_hidden?: boolean;                 // it has a prompt that is not shared with the person (ADR-043)
+  can_evaluate?: boolean;
   latest_version?: string | null;
   latest_run?: { prompt_version: string; run_id: string; verdict: string; combined_score: number | null; cases: number; model_key: string; dataset_name: string; finished_at: string } | null;
   dataset: { label: string; version: string; cases: number; source: string; input_variables: string[]; expectation_keys: string[] };
@@ -426,7 +447,7 @@ export type UseCase = {
 // platform's own (never assigned); external = made outside the platform, until an administrator assigns it.
 export type Experiment = {
   experiment_id: string; name: string; kind: "spec" | "system" | "external"; updated_ms: number | null; use_case_id: string | null;
-  label: string | null; managed: boolean; org_id: string; assignable: boolean; url?: string | null;
+  label: string | null; managed: boolean; org_id: string; assignable: boolean; url?: string | null; prompt_hidden?: boolean;
 };
 // field_meanings: output field -> what belongs in it, in the developer's words
 export type UseCaseSettings = { variables: string[]; output_fields: string[]; decision_field: string | null; field_meanings: Record<string, string> };

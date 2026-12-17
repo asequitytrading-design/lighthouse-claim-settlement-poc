@@ -13,6 +13,10 @@ DEFAULT_ORG_ID = "agenticplatform"      # AC-D9: everything that exists today be
 DEFAULT_ORG_NAME = "Platform Team"
 
 
+# How far one person's access to a prompt goes (access/sharing.py, ADR-043)
+FULL, EDIT, VIEW, OUTSIDE, NO_ACCESS = "full", "edit", "view", "outside", "none"
+
+
 class ScopeType(str, Enum):
     PLATFORM = "platform"
     ORG = "org"
@@ -91,6 +95,7 @@ class Resource:
     author_ids: frozenset[str] = field(default_factory=frozenset)
     org_active: bool = True
     self_approval: bool = False
+    level: str | None = None               # prompts: how far this person's access goes; None: not a prompt
 
     def self_approved_by(self, principal_id: str | None) -> bool:
         """True when ``principal_id`` is an author of this work (an approval would be a self-approval)."""
@@ -103,6 +108,21 @@ class Resource:
     @classmethod
     def org(cls, org_id: str, active: bool = True) -> "Resource":
         return cls(type="org", id=org_id, org_id=org_id, org_active=active)
+
+
+@dataclass(frozen=True)
+class Share:
+    """A prompt shared with a person, or with everyone in its organization (ADR-043)."""
+    share_id: str
+    resource_type: str
+    resource_name: str
+    org_id: str                            # the prompt's organization
+    grantee_type: str                      # person | org
+    grantee_id: str
+    access: str                            # view | edit
+    outside: bool = False                  # with a person outside the organization: view only
+    shared_by: str | None = None
+    shared_at: datetime | None = None
 
 
 @dataclass(frozen=True)

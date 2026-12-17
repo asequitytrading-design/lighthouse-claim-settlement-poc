@@ -67,7 +67,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-41 | AI Gateway: configure the Kong connection in Nebula (addresses, key, Admin API, offered models) with checks and instructions | Lead | done #129 | `feat/x41-kong-connection` | 2026-12-17 | ADR-042, revision 0030, coupling map 1.22.0; after X-40 |
 | X-42 | Model Management, Catalog: edit icon instead of the link, and **Retire** with a confirmation; a retired model is no longer offered | Lead | done #131 | `feat/x42-model-retire` | 2026-12-17 | no revision; extends ADR-041 |
 | X-43 | Names: the agent *Scorer Studio* becomes **Prompt Scorer Studio**; kinds of golden datasets *Main*, *Additional*, *Seed file* | Lead | done #136 | `feat/x43-names` | 2026-12-17 | revision 0032 (data only) |
-| X-44 | Prompts belong to people: everyone sees the prompts they own or that are shared with them; share inside the organization (can view, can edit) or outside (view only); clone a shared prompt; an owner for every prompt without one | Lead | claimed | `feat/x44-share-prompts` | 2026-12-17 | ADR-043, revision 0033 |
+| X-44 | Prompts belong to people: everyone sees the prompts they own or that are shared with them; share inside the organization (can view, can edit) or outside (view only); clone a shared prompt; an owner for every prompt without one | Lead | done #138 | `feat/x44-share-prompts` | 2026-12-17 | ADR-043, revision 0033 |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -331,6 +331,14 @@ gemma4-e4b-32k (judge).
 ### 2026-12-16 (SDE3: X-35 prompt edit and delete)
 
 - *Edit prompt* registers the next version; versions or a whole prompt can be deleted (kept as history), with who created a prompt. Superseded for deleting by X-36.
+
+### 2026-12-17 (Lead: X-44 shared prompts)
+
+- **Who sees a prompt** (ADR-043, revision 0033): its owner and the people it is shared with; organization admins, reviewers and platform roles see all. *Share*: inside as Can view or Can edit (a person or everyone), outside as Can view only. *Clone*: a use case and prompt of one's own, with the golden dataset only inside the organization.
+- New: `access/sharing.py`, `api/prompt_sharing.py`, `PromptSharing.tsx`, permissions `prompt.view.all`, `prompt.share`, `prompt.owner.assign`, command `lighthouse platform prompts assign-owner`. A list or route that names a prompt filters with `scope.sees_prompt`, never `scope.owns("prompt", ...)`.
+- Fixed on the way: editing a prompt made of chat messages saved them as plain text.
+- **After pulling:** `python3 scripts/setup_local.py` (revision 0033; prompts without an owner go to the `ap-developer` persona), then restart the app.
+- Checked on a copy of the local data as five people. Not checked: Databricks, a screen reader.
 
 ### 2026-12-17 (Lead: X-43 names)
 

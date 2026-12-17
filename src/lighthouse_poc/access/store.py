@@ -24,7 +24,7 @@ from typing import Any, Callable, Sequence
 from ..platform.access_queries import AccessQueries
 from .errors import AccessError
 from .model import (DEFAULT_ORG_ID, AccessMode, Binding, Decision, Principal, PrincipalKind, Resource,
-                    Scope, ScopeType, utcnow)
+                    Scope, ScopeType, Share, utcnow)
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 ORG_STATUSES = {"active", "suspended"}
@@ -108,6 +108,12 @@ def _binding(row: dict) -> Binding:
                    scope=Scope(ScopeType(row["scope_type"]), row.get("scope_id")),
                    binding_id=row["binding_id"], source=row.get("source") or "manual",
                    expires_at=_ts(row.get("expires_at")), revoked_at=_ts(row.get("revoked_at")))
+
+
+def _share(row: dict) -> Share:
+    return Share(row["share_id"], row["resource_type"], row["resource_name"], row["org_id"], row["grantee_type"],
+                 row["grantee_id"], row["access"], str(row["outside"]).lower() in ("true", "1"), row.get("shared_by"),
+                 _ts(row.get("shared_at")))
 
 
 def _principal(row: dict) -> Principal:
@@ -318,6 +324,24 @@ class AccessStore:
 
     def resources_of(self, resource_type: str, org_ids: Sequence[str]) -> list[str]:
         return [r["resource_name"] for r in self._query(self.q.org_resources(resource_type, org_ids))]
+
+    # ----------------------------------------------------------------- shares
+    def shares_for(self, resource_type: str, principal_id: str, org_ids: Sequence[str]) -> list[Share]:
+        """Shares in force with this person, or with everyone in one of their organizations."""
+        return [_share(r) for r in self._query(self.q.shares_for(resource_type, principal_id, org_ids))]
+
+    def shares_of(self, resource_type: str, resource_name: str) -> list[Share]:
+        return [_share(r) for r in self._query(self.q.shares_of(resource_type, resource_name))]
+
+    def add_share(self, resource_type: str, resource_name: str, org_id: str, grantee_type: str, grantee_id: str,
+                  access: str, outside: bool, shared_by: str) -> Share:
+        share = Share(self.new_id(), resource_type, resource_name, org_id, grantee_type, grantee_id, access, outside,
+                      shared_by, self.clock())
+        self._execute(self.q.insert_share({**share.__dict__, "revoked_at": None, "revoked_by": None}))
+        return share
+
+    def revoke_share(self, share_id: str, revoked_by: str) -> None:
+        self._execute(self.q.revoke_share(share_id, revoked_by, self.clock()))
 
     # --------------------------------------------------------------- sessions
     def create_session(self, session_hash: str, principal_id: str, active_org_id: str | None,

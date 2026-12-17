@@ -29,9 +29,9 @@ def authors_of(tags: Mapping[str, str] | None) -> frozenset[str]:
 
 def version_resource(name: str, version: str, tags: Mapping[str, str] | None, org_id: str | None = None,
                      owner_id: str | None = None, org_active: bool = True,
-                     self_approval: bool = False) -> Resource:
+                     self_approval: bool = False, level: str | None = None) -> Resource:
     return Resource("prompt_version", f"{name}/{version}", org_id=org_id or DEFAULT_ORG_ID, owner_id=owner_id,
-                    author_ids=authors_of(tags), org_active=org_active, self_approval=self_approval)
+                    author_ids=authors_of(tags), org_active=org_active, self_approval=self_approval, level=level)
 
 
 def org_policy(store, org_id: str | None) -> tuple[bool, bool]:
@@ -41,10 +41,10 @@ def org_policy(store, org_id: str | None) -> tuple[bool, bool]:
 
 
 def store_version_resource(store, name: str, version: str, tags: Mapping[str, str] | None,
-                           org_id: str | None, owner_id: str | None) -> Resource:
+                           org_id: str | None, owner_id: str | None, level: str | None = None) -> Resource:
     """``version_resource`` with the organization's status and self-approval setting from the store."""
     active, allowed = org_policy(store, org_id)
-    return version_resource(name, version, tags, org_id, owner_id, org_active=active, self_approval=allowed)
+    return version_resource(name, version, tags, org_id, owner_id, org_active=active, self_approval=allowed, level=level)
 
 
 def decision_principals(resource: Resource, reviewer_id: str, decision: str) -> dict:

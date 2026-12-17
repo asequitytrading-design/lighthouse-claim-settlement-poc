@@ -113,6 +113,7 @@ function BuildPage({ useCase, title, step, start, onStep, onBack, onOpenPrompt, 
 function PromptStep({ prompt, onOpen, onCreated, onCancel }: { prompt: PromptUseCase; onOpen: () => void; onCreated: () => void; onCancel: () => void }) {
   const { can } = useAccess();
   if (prompt.name_taken) return <Empty>The name {prompt.name} is already in use by another prompt. Choose a prompt of your organization in the Test step.</Empty>;
+  if (prompt.prompt_hidden) return <Empty>This use case has a prompt that is not shared with you. Ask its owner or an administrator to share it.</Empty>;
   if (prompt.registered) return (
     <Card className="p-4 flex flex-wrap items-center gap-3 text-sm"><span className="font-medium">{prompt.name}</span>
       <span className="text-muted flex-1">{prompt.versions} version{prompt.versions === 1 ? "" : "s"}</span>

@@ -154,14 +154,14 @@ def test_a_name_another_organizations_prompt_has_is_shown_as_taken():
 def test_another_organizations_prompt_cannot_be_read_by_name(path):
     app, _, _ = _two_orgs()
     Person(app, "gb-admin", org="group-benefits").post("/api/prompts", _body())
-    assert Person(app, "ap-developer").get(f"{path}lh.claims.{NAME}").status_code == 404
+    assert Person(app, "ap-developer").get(f"{path}lh.claims.{NAME}").status_code == 403
 
 
 def test_another_organizations_prompt_cannot_be_run():
     app, _, _ = _two_orgs()
     Person(app, "gb-admin", org="group-benefits").post("/api/prompts", _body())
     run = {"model": "small", "prompt_name": f"lh.claims.{NAME}", "version": "1", "variables": {"letter": "x"}}
-    assert Person(app, "ap-developer").post("/api/playground/run", run).status_code == 404
+    assert Person(app, "ap-developer").post("/api/playground/run", run).status_code == 403
 
 
 def test_the_prompt_query_finds_short_and_qualified_names():

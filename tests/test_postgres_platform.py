@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0032_prompt_scorer_studio"]
+    assert migrator.current() == ["0033_resource_share"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -749,6 +749,25 @@ def test_marketplace_agent_create_edit_retire_round_trip(pg):
     assert all(r["valid_to"] is not None for r in rows[:-1]) and rows[-1]["valid_to"] is None
     assert rows[-1]["is_active"] is False and rows[-1]["retired_at"] is not None and rows[0]["is_active"] is True
     assert _rows(engine, queries.agent_version_numbers("agt_pgroundtrp")) == [{"version": 1}, {"version": 2}]  # kept
+
+
+def test_shares_are_found_by_person_and_organization_and_kept_after_they_end(pg):
+    """0033: resource_share (ADR-043)."""
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    store, name = _access(pg), "lh.claims.shared_one"
+    person = store.add_share("prompt", name, "agenticplatform", "person", "p-1", "edit", False, "p-owner")
+    store.add_share("prompt", name, "agenticplatform", "org", "agenticplatform", "view", False, "p-owner")
+    outside = store.add_share("prompt", name, "agenticplatform", "person", "p-2", "view", True, "p-owner")
+    assert {(s.grantee_type, s.access) for s in store.shares_for("prompt", "p-1", ["agenticplatform"])} >= {("person", "edit"), ("org", "view")}
+    assert [(s.share_id, s.outside, s.org_id) for s in store.shares_for("prompt", "p-2", [])] == [(outside.share_id, True, "agenticplatform")]
+    assert [s.share_id for s in store.shares_of("prompt", name)][0] == person.share_id
+    store.revoke_share(person.share_id, "p-owner")
+    assert len(store.shares_of("prompt", name)) == 2 and store.shares_for("prompt", "p-1", []) == []
+    kept = _rows(engine, f"SELECT revoked_by FROM {names.catalog}.{names.marketplace}.resource_share WHERE share_id = '{person.share_id}'")
+    assert kept == [{"revoked_by": "p-owner"}]
+    migrator.downgrade("0032_prompt_scorer_studio")
+    migrator.upgrade("head")
 
 
 def test_prompt_main_row_keeps_scd2_history_when_moved_and_retired(pg):

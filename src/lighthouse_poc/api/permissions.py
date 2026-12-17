@@ -114,6 +114,13 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/prompts/{name}/versions/{version}"): _r("registry.view", "prompt"),
     ("POST", "/api/prompts/{name}/versions/retire"): _r("prompt.version.retire", "prompt"),
     ("POST", "/api/prompts/{name}/retire"): _r("prompt.retire", "prompt"),
+    # sharing (ADR-043); clone: reading the source here, the endpoint also checks prompt.create in the active organization
+    ("GET", "/api/prompts/{name}/shares"): _r("prompt.share", "prompt"),
+    ("POST", "/api/prompts/{name}/shares"): _r("prompt.share", "prompt"),
+    ("DELETE", "/api/prompts/{name}/shares/{share_id}"): _r("prompt.share", "prompt"),
+    ("PUT", "/api/prompts/{name}/owner"): _r("prompt.owner.assign", "prompt"),
+    ("GET", "/api/prompts/{name}/clone"): _r("registry.view", "prompt"),
+    ("POST", "/api/prompts/{name}/clone"): _r("registry.view", "prompt"),
     ("POST", "/api/prompts/{name}/versions/{version}/review"): _r("prompt.version.review", "prompt"),
     ("POST", "/api/prompts/{name}/versions/{version}/decision"): _r("prompt.version.approve", "prompt"),
     ("POST", "/api/prompts/{name}/versions/{version}/publish"): _r("prompt.version.publish", "prompt"),

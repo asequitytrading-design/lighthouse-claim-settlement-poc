@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Callable, Sequence
 
 from .errors import AccessError
-from .model import DEFAULT_ORG_ID, DEFAULT_ORG_NAME, AccessMode, Binding, Decision, Principal, PrincipalKind, Resource, Scope
+from .model import DEFAULT_ORG_ID, DEFAULT_ORG_NAME, AccessMode, Binding, Decision, Principal, PrincipalKind, Resource, Scope, Share
 from .store import SLUG, DuplicateOrg, GroupMapping, Organization, OrgNotFound, SessionRecord, ORG_STATUSES, SELF_APPROVAL
 from .model import utcnow
 
@@ -30,6 +30,7 @@ class MemoryAccessStore:
         self.bindings: dict[str, Binding] = {}
         self.mappings: dict[str, GroupMapping] = {}
         self.resources: dict[tuple[str, str], tuple[str, str | None]] = {}
+        self.shares: dict[str, Share] = {}
         self.sessions: dict[str, SessionRecord] = {}
         self.events: list[dict] = []
 
@@ -185,6 +186,23 @@ class MemoryAccessStore:
 
     def resources_of(self, resource_type: str, org_ids) -> list[str]:
         return sorted(n for (t, n), (o, _) in self.resources.items() if t == resource_type and o in set(org_ids))
+
+    # shares
+    def shares_for(self, resource_type, principal_id, org_ids) -> list[Share]:
+        return [s for s in self.shares.values() if s.resource_type == resource_type and (
+            (s.grantee_type == "person" and s.grantee_id == principal_id) or (s.grantee_type == "org" and s.grantee_id in set(org_ids)))]
+
+    def shares_of(self, resource_type, resource_name) -> list[Share]:
+        return [s for s in self.shares.values() if (s.resource_type, s.resource_name) == (resource_type, resource_name)]
+
+    def add_share(self, resource_type, resource_name, org_id, grantee_type, grantee_id, access, outside, shared_by) -> Share:
+        share = Share(self.new_id(), resource_type, resource_name, org_id, grantee_type, grantee_id, access, outside,
+                      shared_by, self.clock())
+        self.shares[share.share_id] = share
+        return share
+
+    def revoke_share(self, share_id: str, revoked_by: str) -> None:
+        self.shares.pop(share_id, None)
 
     # sessions
     def create_session(self, session_hash, principal_id, active_org_id, provider, expires_at) -> SessionRecord:

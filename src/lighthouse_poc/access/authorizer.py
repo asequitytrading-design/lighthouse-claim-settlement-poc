@@ -16,7 +16,7 @@ from datetime import datetime
 from typing import Callable, Protocol, Sequence
 
 from .catalog import RoleCatalog
-from .errors import NotSignedIn, PermissionDenied, SeparationOfDutiesViolation
+from .errors import NotSignedIn, PermissionDenied, PromptNotShared, PromptViewOnly, SeparationOfDutiesViolation
 from .model import AccessMode, Binding, Decision, Principal, Resource, utcnow
 from .policy import EffectivePermissions, PolicyEngine, RbacPolicyEngine
 
@@ -24,7 +24,7 @@ from .policy import EffectivePermissions, PolicyEngine, RbacPolicyEngine
 PRIVILEGED = frozenset({
     "org.create", "org.manage", "access.grant.any", "org.member.manage", "org.settings.manage",
     "prompt.version.approve", "prompt.version.reject", "prompt.version.publish", "error.details.view",
-    "usecase.experiment.assign", "scorer.version.approve", "scorer.version.reject"})
+    "usecase.experiment.assign", "scorer.version.approve", "scorer.version.reject"})        # prompt.share and prompt.owner.assign: PromptSharing records them
 
 
 class BindingSource(Protocol):
@@ -103,6 +103,10 @@ class Authorizer:
             raise NotSignedIn(decision.reason)
         if decision.rule == "separation_of_duties":
             raise SeparationOfDutiesViolation(decision)
+        if decision.rule == "not_shared":
+            raise PromptNotShared(decision)
+        if decision.rule == "view_only":
+            raise PromptViewOnly(decision)
         raise PermissionDenied(decision)
 
     def allows(self, principal: Principal | None, permission: str, resource: Resource) -> bool:

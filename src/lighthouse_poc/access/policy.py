@@ -22,10 +22,14 @@ from typing import Iterable, Sequence
 
 from .catalog import ORG_ADMIN_ROLE, SOD_PERMISSIONS, SUPERADMIN_ROLE, RoleCatalog, RoleDefinition
 from .errors import BindingChangeRefused, NotSignedIn
-from .model import Binding, Decision, Principal, Resource, Scope, ScopeType
+from .model import EDIT, NO_ACCESS, OUTSIDE, VIEW, Binding, Decision, Principal, Resource, Scope, ScopeType
 
 # Platform roles keep these on a suspended org, so it can be inspected and reactivated.
 SUSPENDED_ORG_EXEMPT = frozenset({"org.view", "org.manage", "access.audit.view"})
+
+
+VIEW_PERMISSIONS = frozenset({"registry.view"})          # all a prompt shared as "can view" allows (ADR-043)
+SHARED_EDIT = frozenset({"prompt.edit"})                  # ":own" permissions that "can edit" extends to; never retiring
 
 
 class PolicyEngine(ABC):
@@ -61,6 +65,12 @@ class RbacPolicyEngine(PolicyEngine):
         pid = principal.principal_id
         if not principal.active:
             return self._deny(permission, pid, resource, "principal_disabled", "the principal is disabled")
+        if resource.level == NO_ACCESS:
+            return self._deny(permission, pid, resource, "not_shared", "the prompt is not shared with this person")
+        if resource.level in (VIEW, OUTSIDE) and permission not in VIEW_PERMISSIONS:
+            return self._deny(permission, pid, resource, "view_only", "the prompt is shared with this person to view")
+        if resource.level == OUTSIDE:
+            return Decision(True, permission, "shared_outside", "shared with this person", pid, resource.org_id)
         if permission in SOD_PERMISSIONS and pid in resource.author_ids and not resource.self_approval:
             return self._deny(permission, pid, resource, "separation_of_duties",
                               "the author of this work cannot approve or publish it in this organization")
@@ -107,6 +117,8 @@ class RbacPolicyEngine(PolicyEngine):
             return "org_role"
         if permission in role.own_permissions and _owns_or_shared(resource, pid, held):
             return "org_role_own"
+        if permission in role.own_permissions and permission in SHARED_EDIT and resource.level == EDIT:
+            return "org_role_shared"
         return None
 
     @staticmethod

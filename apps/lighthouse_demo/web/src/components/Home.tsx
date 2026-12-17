@@ -60,13 +60,13 @@ type Progress = { name: string; label: string; prompt: string; version: string |
 function unfinished(list: UseCaseList, prompts: PromptSummary[], datasets: DatasetInfo[], runs: any[], own: (prompt: string) => boolean): Progress[] {
   const step = (records: boolean, versions: number, verdict?: string | null) =>
     !records ? 1 : !versions ? 2 : verdict?.startsWith("READY") ? 4 : 3;
-  const configured = list.use_cases.filter((u) => !u.error && !u.prompt.published_version).map((u) => ({
+  const configured = list.use_cases.filter((u) => !u.error && !u.prompt_hidden && !u.prompt.published_version).map((u) => ({
     name: u.name, label: u.name, prompt: u.prompt_name, version: u.latest_version ?? null, run: u.latest_run?.run_id ?? null,
     done: step(u.dataset.cases > 0, u.prompt.versions, u.latest_run?.verdict), own: own(u.prompt_name) }));
   const made = list.managed.flatMap((m) => {
     const name = m.use_case_id;
     const prompt = prompts.find((p) => p.name === name || p.short_name === name);
-    if (!name || list.use_cases.some((u) => u.name === name) || prompt?.published_version) return [];
+    if (!name || m.prompt_hidden || list.use_cases.some((u) => u.name === name) || prompt?.published_version) return [];
     const run = runs.find((r) => r.use_case_id === name);      // newest first
     return [{ name, label: m.label ?? name, prompt: prompt?.name ?? name, version: prompt?.latest_version ?? null, run: run?.run_id ?? null,
               done: step(datasets.some((d) => d.use_case === name), prompt?.versions ?? 0, run?.verdict), own: own(prompt?.name ?? name) }];

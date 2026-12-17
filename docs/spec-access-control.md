@@ -81,6 +81,9 @@ Platform (one enterprise deployment)
 | Set the org's self-approval (`org.settings.manage`) | ✓ | – | ✓ | – | – | – |
 | Choose the model behind a gateway alias (`gateway.model.manage`, AG4) | ✓ | – | – | – | – | – |
 | Stop and resume an agent's model calls (`org.settings.manage`, AG7) | ✓ | – | ✓ | – | – | – |
+| See every prompt of the organization (`prompt.view.all`, ADR-043); everybody else sees the prompts they own and the shared ones | ✓ | ✓ (all orgs) | ✓ | – | ✓ | – |
+| Share a prompt (`prompt.share`): inside as Can view or Can edit, outside as Can view only | ✓ | – | ✓ | ✓ (own) | – | – |
+| Give a prompt another owner (`prompt.owner.assign`) | ✓ | – | ✓ | – | – | – |
 | View runs, traces, dashboards, registry | ✓ | ✓ (all orgs) | ✓ | ✓ | ✓ | ✓ |
 | View error details (log lines and actual error, ADR-023) | ✓ | – | ✓ | – | – | – |
 | View the access audit | ✓ | ✓ | ✓ (own org) | – | – | – |
@@ -244,6 +247,7 @@ Databricks test run):
 | `idp_group_mapping` | `mapping_id` PK, `issuer`, `idp_group`, `org_id` (NULL = platform scope), `role`, `created_by`, `created_at` |
 | `org_resource` | (`resource_type`, `resource_name`) PK, `org_id`, `owner_principal_id`, `created_at`: assigns resources that live outside our tables (MLflow prompts, UC datasets, scorers) to orgs |
 | `auth_session` | `session_hash` PK, `principal_id`, `active_org_id`, `provider`, `issued_at`, `last_seen_at`, `expires_at`, `revoked_at` |
+| `resource_share` | `share_id` PK, resource, `org_id`, `grantee_type` (`person`/`org`), `grantee_id`, `access` (`view`/`edit`), `outside`, who and when shared and revoked: who a prompt is shared with (ADR-043, 0033) |
 | `access_audit` | `event_id` PK, `occurred_at`, `actor_principal_id`, `action`, `org_id`, `target_type`, `target_id`, `outcome` (`allow`/`deny`/`would_deny`), `reason`, `request_id` |
 
 New `org_id` column on `use_case`, `agent`, `agent_version`, `release_decision`,

@@ -83,7 +83,7 @@ function RunEvalDialog({ preset, onClose }: { preset: DialogPreset; onClose: () 
   useEffect(() => {
     if (!preset.chooseUseCase) return;
     api.useCases().then((u) => {
-      const withPrompt = u.filter((x) => !x.error && x.prompt.registered).map((x) => ({ name: x.name, use_case: x.use_case ?? x.name, prompt_name: x.prompt_name }))
+      const withPrompt = u.filter((x) => !x.error && x.prompt.registered && x.can_evaluate !== false).map((x) => ({ name: x.name, use_case: x.use_case ?? x.name, prompt_name: x.prompt_name }))
         .sort((a, b) => `${a.use_case} ${a.name}`.localeCompare(`${b.use_case} ${b.name}`));
       setUseCases(withPrompt);
       if (!promptName && withPrompt.length) setPromptName(withPrompt[0].prompt_name);

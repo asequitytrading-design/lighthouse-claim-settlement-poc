@@ -101,6 +101,17 @@ RULES: tuple[ErrorRule, ...] = (
         "Please ask another reviewer or an administrator of your organization to review and approve it.",
         types=("SeparationOfDutiesViolation",)),
     ErrorRule(
+        "prompt_not_shared", 403, "This prompt is not shared with you",
+        "You see the prompts you own and the ones shared with you. This one is neither, or it does not exist. "
+        "Nothing was changed.",
+        f"Please ask its owner, or {ORG_ADMIN}, to share it with you.",
+        types=("PromptNotShared",)),
+    ErrorRule(
+        "prompt_view_only", 403, "You can view this prompt, not change it",
+        "The prompt is shared with you as Can view, so nothing was changed.",
+        "Please clone it to work on a copy of your own, or ask its owner to share it as Can edit.",
+        types=("PromptViewOnly",)),
+    ErrorRule(
         "action_not_permitted", 403, "Your role does not allow this",
         "Your account is signed in, but its role in this organization does not include this action, so "
         "nothing was changed. Pages you can use keep working.",

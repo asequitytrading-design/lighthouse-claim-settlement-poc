@@ -58,6 +58,9 @@ MATRIX = {
     ("prompt.version.publish", VERSION): {"org_admin", "developer", "reviewer"},   # AC13
     ("prompt.version.reject", VERSION): {"org_admin", "developer", "reviewer"},   # AC13
     ("registry.view", ORG_RES): {"superadmin", "auditor", "org_admin", "developer", "reviewer", "viewer"},
+    ("prompt.view.all", ORG_RES): {"superadmin", "auditor", "org_admin", "reviewer"},          # ADR-043
+    ("prompt.share", ORG_RES): {"superadmin", "org_admin"},                                    # developers: their own
+    ("prompt.owner.assign", ORG_RES): {"superadmin", "org_admin"},
     ("dashboard.view", ORG_RES): {"superadmin", "auditor", "org_admin", "developer", "reviewer", "viewer"},
     ("error.details.view", ORG_RES): {"superadmin", "org_admin"},
     ("access.audit.view", ORG_RES): {"superadmin", "auditor", "org_admin"},
