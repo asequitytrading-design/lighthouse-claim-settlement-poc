@@ -32,7 +32,7 @@ export function Pulse({ data, signals, go, children }: { data: any; signals: Sig
   const models: ByModel[] = data?.by_model ?? [];
   const bad = failing(models);
   const top = [...models].sort((a, b) => b.input_tokens + b.output_tokens - a.input_tokens - a.output_tokens)[0];
-  const rows = models.map((m) => ({ model: short(m.model_key), calls: m.calls, tokens: m.input_tokens + m.output_tokens })).sort((a, b) => a.calls - b.calls).slice(-6);
+  const rows = models.map((m) => ({ model: m.model_key, calls: m.calls, tokens: m.input_tokens + m.output_tokens })).sort((a, b) => a.calls - b.calls).slice(-6);
   const measure = bad ? "calls" : "tokens";
   const lead = bad ?? top;
   return (
@@ -49,7 +49,7 @@ export function Pulse({ data, signals, go, children }: { data: any; signals: Sig
               <button onClick={() => go("observability")} className={`${btn.primary} mt-4`}>Investigate <ArrowRight size={14} /></button>
             </div>
             <div className="min-w-0">
-              <div className="h-52"><HighlightBars rows={rows} x="model" measure={measure} highlight={short(lead.model_key)} format={compact} label={`Chart: ${measure} by model. The numbers are in the table below.`} /></div>
+              <div className="h-52"><HighlightBars rows={rows} x="model" measure={measure} highlight={lead.model_key} format={compact} label={`Chart: ${measure} by model. The numbers are in the table below.`} /></div>
               <p className="text-xs text-muted mt-1">{bad ? "Calls" : "Tokens"} by model, last {DAYS} days. {short(lead.model_key)} is highlighted.</p>
               <ChartTable title={`${measure} by model`} rows={rows} x="model" measure={measure} />
             </div>

@@ -4,12 +4,13 @@ import { api } from "../api";
 import { Card } from "./Page";
 import { Badge, ErrorNotice } from "./ui";
 
-// Lakebase status (ADR-027): the live Postgres store the app uses for its own state. Names and
+// PostgreSQL status (ADR-027): the live Postgres store the app uses for its own state: Lakebase on Databricks today,
+// RDS PostgreSQL on AWS (dev, acceptance, production). Names and
 // counts only (GET /api/health -> lakebase); never message text or credentials.
 export default function LakebaseTab() {
   const [status, setStatus] = useState<any>(null);
   const [error, setError] = useState<unknown>(null);
-  useEffect(() => { api.health().then((h) => setStatus(h.lakebase ?? { connected: false, detail: "Lakebase is switched off." })).catch(setError); }, []);
+  useEffect(() => { api.health().then((h) => setStatus(h.lakebase ?? { connected: false, detail: "The PostgreSQL store is switched off." })).catch(setError); }, []);
   if (error) return <ErrorNotice error={error} className="mb-4" />;
   if (!status) return <Loader2 size={18} className="animate-spin text-muted" />;
   const tables = Object.entries((status.tables ?? {}) as Record<string, number | null>);

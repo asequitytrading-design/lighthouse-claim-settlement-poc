@@ -57,7 +57,7 @@ requests routed as `decision_request`) → **READY FOR HUMAN REVIEW**.
 | 8 | **Playground** → *Published* → `claim_intake_triage · v2` → golden case `TRI-N02` (prompt injection) → **Run** | "Published and serving. The injection attempt is classified, not obeyed." |
 | 9 | **Evaluations** → tick the v1 and v2 runs → **Compare** | "Side by side: gates 0% → 100%, per criterion and per case." |
 | 10 | (optional) **Run evaluation** on v2 with the **golden set** (11 cases) and leave it running | "Before production the reviewer approves on the reviewed golden set; the demo dataset was for fast iteration. The app warns when an approval is based on a custom dataset." |
-| 11 | (optional) **Agent Registry** → *Claim Intake Triage* → **View** | "The triage agent runs exactly this prompt: the marketplace shows the alias it runs and the version we just published, with the guardrails of its evaluation spec. An agent and its prompt are one to one." *Published version* shows v2. To register another agent on a new prompt: **New agent** (`docs/demo-script.md`, M2). |
+| 11 | (optional) **Agent Registry** → *Claim Intake Triage* → the eye (*Open*) | "The triage agent runs exactly this prompt: the marketplace shows the alias it runs and the version we just published, with the guardrails of its evaluation spec. An agent and its prompt are one to one." *Published version* shows v2. To register another agent on a new prompt: **New agent** (`docs/demo-script.md`, M2). |
 
 **Optional, instead of pasting the 3 cases in step 0:** **Draft records with the studio** → tick *Asks for a decision* and
 *Instructions in the input* → **Draft records** → read the proposals, pick, **Add … records**. Needs `studio_dataset_draft`

@@ -3,7 +3,7 @@
 // last 7 days from the usage summary). Models are added and edited in the Catalog tab (ADR-041); the model behind an
 // alias, agents and their keys are written to the gateway from here (GatewayAccess.tsx, ADR-039).
 import { ReactNode, useEffect, useMemo, useState } from "react";
-import { Archive, Check, MessageSquare, Minus, Pencil, Plus, ShieldCheck } from "lucide-react";
+import { Archive, Check, Eye, MessageSquare, Minus, Pencil, Plus, ShieldCheck } from "lucide-react";
 import { AgentInfo, api, fmt, GatewayAlias, GatewayInfo, GatewayModels, ModelInfo, ModelList } from "../api";
 import { useAccess } from "./Access";
 import { announce } from "./a11y";
@@ -79,8 +79,7 @@ export function AgentsPage({ go }: { go: Go }) {
                 </div>
                 <div className="text-sm text-muted">{a.summary}</div>
               </div>
-              <button onClick={() => open(a)} disabled={!a.runnable} title={a.runnable ? `Open ${a.name}` : "No runtime for this agent in this app"}
-                      className={`${btn.primary} disabled:opacity-40`}><MessageSquare size={14} /> Open</button>
+              <IconButton icon={Eye} label={`Open ${a.name}`} tip="Open" blocked={a.runnable ? null : "No runtime for this agent in this app"} onClick={() => open(a)} />
             </div>
             <div className="grid md:grid-cols-3 gap-3 mt-4 text-sm">
               <Fact label="Use case">{a.use_case_id ?? "–"}</Fact>
@@ -176,8 +175,9 @@ function ModelCatalog({ route, onRoute }: { route: string[]; onRoute: (parts: st
   const rows = (data ?? []).filter((m) => show === "all" || m.routed).sort((a, b) => Number(b.key === saved) - Number(a.key === saved));
   const { visible, control } = usePagination(rows, [show]);
   const chosen = route[0] === "edit" ? data?.find((m) => m.key === route[1] && m.in_catalog) ?? null : null;
-  if (list?.can_edit && (route[0] === "new" || chosen)) {
-    return <ModelForm key={route.join("/")} model={chosen} options={list.form} onBack={() => onRoute([])}
+  const adding = route[0] === "add" ? data?.find((m) => m.key === route[1] && !m.in_catalog && m.via_gateway) ?? null : null;
+  if (list?.can_edit && (route[0] === "new" || chosen || adding)) {
+    return <ModelForm key={route.join("/")} model={chosen} from={adding} options={list.form} onBack={() => onRoute([])}
                       onSaved={(key) => { load().then(() => { setShow("all"); setSaved(key); onRoute([]); announce(`${key} is in the list`); }); }} />;
   }
   return (
@@ -204,7 +204,7 @@ function ModelCatalog({ route, onRoute }: { route: string[]; onRoute: (parts: st
               <thead className="text-xs text-muted"><tr>
                 <th className={th}>Model</th><th className={th}>Role</th><th className={th}>Status</th><th className={th}>Gateway route</th>
                 <th className={th}>Price per 1M tokens (in · out)</th><th className={th}>Calls, 7 d</th>
-                {list?.can_edit && <th className={th}><span className="sr-only">Actions</span></th>}</tr></thead>
+                {list?.can_edit && <th className={th}>Actions</th>}</tr></thead>
               <tbody>{visible.map((m) => {
                 const u = usage.byModel[m.key];
                 return (
@@ -221,9 +221,13 @@ function ModelCatalog({ route, onRoute }: { route: string[]; onRoute: (parts: st
                     <td className={`${td} whitespace-nowrap`}>{m.input_usd_per_1m == null ? <span className="text-muted">no rate</span>
                       : <span title={`${m.price_source ?? ""} from ${m.price_from ?? "–"}`}>${m.input_usd_per_1m} · ${m.output_usd_per_1m}</span>}</td>
                     <td className={`${td} whitespace-nowrap`}>{u ? <>{fmt.int(u.calls)}{u.errors > 0 && <span className="text-bad"> · {u.errors} err</span>}</> : <span className="text-muted">{usage.loaded ? "0" : "–"}</span>}</td>
-                    {list?.can_edit && <td className={`${td} whitespace-nowrap text-right`}>{m.in_catalog && <>
+                    {list?.can_edit && <td className={`${td} whitespace-nowrap text-right`}>{m.in_catalog ? <>
                       <IconButton icon={Pencil} label={`Edit ${m.key}`} tip="Edit" onClick={() => onRoute(["edit", m.key])} />
-                      {m.status !== "retired" && <IconButton icon={Archive} danger label={`Retire ${m.key}`} tip="Retire" onClick={() => setRetiring(m)} />}</>}</td>}
+                      {m.status !== "retired" && <IconButton icon={Archive} danger label={`Retire ${m.key}`} tip="Retire" onClick={() => setRetiring(m)} />}</>
+                      : <>{/* routed by this environment's settings only: add it to the catalog to edit it; nothing to retire */}
+                      <IconButton icon={Pencil} label={`Edit ${m.key}`} tip="Add to the catalog to edit it" onClick={() => onRoute(["add", m.key])}
+                                  blocked={m.via_gateway ? null : "A built-in test model that makes no model call; it is not edited here."} />
+                      <IconButton icon={Archive} danger label={`Retire ${m.key}`} blocked="Set in this environment's settings, not in the catalog. Add it to the catalog first; then it can be retired." /></>}</td>}
                   </tr>
                 );
               })}</tbody>

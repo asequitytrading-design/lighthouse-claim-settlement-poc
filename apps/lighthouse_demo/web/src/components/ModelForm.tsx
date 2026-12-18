@@ -21,10 +21,12 @@ const start = (m: ModelInfo | null): State => ({
   embedding_dimensions: m?.embedding_dimensions?.toString() ?? "", price_source: m?.price_source ?? "list",
   input_usd_per_1m: m?.input_usd_per_1m?.toString() ?? "", output_usd_per_1m: m?.output_usd_per_1m?.toString() ?? "" });
 
-export default function ModelForm({ model, options, onBack, onSaved }: {
-  model: ModelInfo | null; options: ModelOptions; onBack: () => void; onSaved: (key: string) => void;
-}) {
-  const [form, setForm] = useState<State>(() => start(model));
+export default function ModelForm({ model, from, options, onBack, onSaved }: {
+  model: ModelInfo | null; from?: ModelInfo | null; options: ModelOptions; onBack: () => void; onSaved: (key: string) => void;
+}) {   // ``from``: a model routed by the profile only, added to the catalog with what is known of it
+  const [form, setForm] = useState<State>(() => model ? start(model)
+    : from ? { ...start(null), key: from.key, model_service: from.upstream_model ?? "", gateway_route: from.gateway_route ?? "", gateway_model: from.upstream_model ?? "",
+               roles: from.default_judge || from.key.includes("judge") ? ["judge"] : ["app"] } : start(null));
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -69,7 +71,7 @@ export default function ModelForm({ model, options, onBack, onSaved }: {
     <>
       <button onClick={onBack} className={btn.back}><ArrowLeft size={15} /> All models</button>
       <Card className="p-4 mt-3 max-w-4xl">
-        <h2 className="font-medium">{model ? `Edit ${model.key}` : "Add a model"}</h2>
+        <h2 className="font-medium">{model ? `Edit ${model.key}` : from ? `Add ${from.key} to the catalog` : "Add a model"}</h2>
         {model?.changed_at && <p className="text-xs text-muted mt-0.5">Last saved {fmt.when(model.changed_at)}{model.changed_by ? ` by ${model.changed_by}` : ""}</p>}
         <div className="grid md:grid-cols-2 gap-x-6 gap-y-4 mt-4">
           {text("Name", "key", model ? "Agents and records use this name, so it stays." : "Agents and evaluations choose the model by this name, for example claude-fast.", { disabled: !!model })}

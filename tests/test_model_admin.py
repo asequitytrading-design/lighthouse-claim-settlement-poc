@@ -117,6 +117,18 @@ def test_a_saved_model_can_be_called_and_an_edit_moves_its_route():
     assert profile.model("small").route == "small" and "mock" in profile.models and len(profile.models) == len(dict(profile.models))
 
 
+def test_a_model_routed_by_the_profile_alone_joins_the_catalog_but_the_test_model_does_not():
+    profile, tables = _profile()
+    route = next(k for k, r in profile.models.items() if r.kind != "mock" and k not in {e.key for e in catalog_entries(profile)})
+    entry, _ = model_from_form({**FORM, "key": route, "gateway_route": profile.models[route].route}, profile, today=DAY)
+    tables.put(entry)
+    profile.catalog.refresh()
+    assert route in [e.key for e in catalog_entries(profile)] and profile.model(route).route == profile.models.file[route].route
+    with pytest.raises(ModelInvalid) as no:
+        model_from_form({**FORM, "key": "mock"}, profile, today=DAY)
+    assert "already used" in no.value.fields["key"]
+
+
 def test_tables_that_do_not_answer_change_nothing():
     profile, tables = _profile()
     tables.down = True
