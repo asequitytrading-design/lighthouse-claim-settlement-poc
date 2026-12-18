@@ -128,7 +128,7 @@ def test_the_group_benefits_developer_works_in_group_benefits_only():
 def test_superadmin_sees_every_org():
     me = _login(_client(_runtime()), "platform-admin").json()
     assert me["platform_roles"] == ["superadmin"] and len(me["orgs"]) == 2
-    assert "org.create" in me["permissions"]["all"] and "prompt.version.approve" not in me["permissions"]["all"]
+    assert "org.create" in me["permissions"]["all"] and "prompt.version.approve" in me["permissions"]["all"]  # ADR-045
 
 
 def test_person_without_a_role_is_refused_politely():

@@ -9,9 +9,12 @@ Fixed rules (docs/spec-access-control.md, not configurable):
   2. separation of duties: an author approves or publishes their own work only where the
      organization allows self-approval (``organization.self_approval``, AC-D11, ADR-029)
   3. an org keeps one org admin, the platform one superadmin
-  4. nobody changes their own bindings; nobody grants what they could not do themselves
+  4. nobody changes their own bindings (except org roles, by a holder of ``access.override``, ADR-045); nobody
+     grants what they could not do themselves
   5. disabled principal or suspended org → denied (platform roles may still view and reactivate)
   6. a binding past ``expires_at`` or revoked no longer counts
+  7. a platform role with ``access.override`` (the superadmin, ADR-045) is granted every permission on every
+     resource: past rules 2 and 5 and prompt sharing. Rules 3, 4 and 6 still hold, and so does a disabled principal.
 """
 from __future__ import annotations
 
@@ -20,7 +23,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Iterable, Sequence
 
-from .catalog import ORG_ADMIN_ROLE, SOD_PERMISSIONS, SUPERADMIN_ROLE, RoleCatalog, RoleDefinition
+from .catalog import ORG_ADMIN_ROLE, OVERRIDE, SOD_PERMISSIONS, SUPERADMIN_ROLE, RoleCatalog, RoleDefinition
 from .errors import BindingChangeRefused, NotSignedIn
 from .model import EDIT, NO_ACCESS, OUTSIDE, VIEW, Binding, Decision, Principal, Resource, Scope, ScopeType
 
@@ -65,6 +68,9 @@ class RbacPolicyEngine(PolicyEngine):
         pid = principal.principal_id
         if not principal.active:
             return self._deny(permission, pid, resource, "principal_disabled", "the principal is disabled")
+        override = self._override(pid, bindings, now)
+        if override is not None:
+            return Decision(True, permission, "override", f"granted by role {override}", pid, resource.org_id)
         if resource.level == NO_ACCESS:
             return self._deny(permission, pid, resource, "not_shared", "the prompt is not shared with this person")
         if resource.level in (VIEW, OUTSIDE) and permission not in VIEW_PERMISSIONS:
@@ -89,6 +95,16 @@ class RbacPolicyEngine(PolicyEngine):
         if resource.org_id and not resource.org_active:
             return self._deny(permission, pid, resource, "org_suspended", "the organization is suspended")
         return self._deny(permission, pid, resource, "no_role", "no role grants this permission here")
+
+    def _override(self, pid: str, bindings: Sequence[Binding], now: datetime) -> str | None:
+        """The name of a platform role of the person that holds ``access.override`` (rule 7), if any."""
+        for b in bindings:
+            if b.principal_id != pid or not b.effective(now) or b.scope.type is not ScopeType.PLATFORM:
+                continue
+            role = self._role_for(b)
+            if role is not None and OVERRIDE in role.permissions:
+                return role.name
+        return None
 
     def _role_for(self, binding: Binding) -> RoleDefinition | None:
         role = self.catalog.role(binding.role)
@@ -163,14 +179,21 @@ class BindingRules:
         self.catalog = catalog
         self.engine = engine
 
+    def _own_org_role(self, actor: Principal, actor_bindings: Sequence[Binding], role: RoleDefinition | None,
+                      now: datetime) -> bool:
+        """Rule 4's one exception (ADR-045): a person with ``access.override`` gives themselves or takes back an org
+        role (developer, reviewer, org admin ...). Their own platform role stays out of their reach."""
+        return (role is not None and role.scope is ScopeType.ORG
+                and self.engine._override(actor.principal_id, actor_bindings, now) is not None)
+
     def check_grant(self, actor: Principal | None, actor_bindings: Sequence[Binding],
                     target_principal_id: str, role_name: str, scope: Scope, now: datetime,
                     resource: Resource | None = None) -> None:
         if actor is None:
             raise NotSignedIn("granting a role needs a signed-in principal")
-        if target_principal_id == actor.principal_id:
-            raise BindingChangeRefused("self_change", "nobody changes their own roles")
         role = self.catalog.role(role_name)
+        if target_principal_id == actor.principal_id and not self._own_org_role(actor, actor_bindings, role, now):
+            raise BindingChangeRefused("self_change", "nobody changes their own roles")
         if role is None:
             raise BindingChangeRefused("unknown_role", f"role {role_name!r} is not in the catalog")
         self._check_authority(actor, actor_bindings, role, scope, now, resource)
@@ -180,9 +203,9 @@ class BindingRules:
                      resource: Resource | None = None) -> None:
         if actor is None:
             raise NotSignedIn("revoking a role needs a signed-in principal")
-        if binding.principal_id == actor.principal_id:
-            raise BindingChangeRefused("self_change", "nobody changes their own roles")
         role = self.catalog.role(binding.role)
+        if binding.principal_id == actor.principal_id and not self._own_org_role(actor, actor_bindings, role, now):
+            raise BindingChangeRefused("self_change", "nobody changes their own roles")
         if role is None:
             return  # a stale binding of a removed role carries no rights; removing it is safe
         self._check_authority(actor, actor_bindings, role, binding.scope, now, resource)

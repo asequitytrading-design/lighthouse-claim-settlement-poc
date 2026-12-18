@@ -72,8 +72,9 @@ workspace credentials, and the Copilot cloud agent never deploys. Without Docker
   judge): users never upload Python code. Never approve or publish prompts or scorers on someone's behalf.
 - **Access control:** every new API route is declared in `src/lighthouse_poc/api/permissions.py` `ROUTES`; new
   permissions go into `config/access/roles.yaml`, never role names checked in code. Changes to members, roles and
-  organizations go through `AccessAdmin` (audited; nobody changes their own roles; every organization keeps an
-  admin). Another organization's object answers "not found". Lists filter with `scope_of(request)` before paging.
+  organizations go through `AccessAdmin` (audited; nobody changes their own roles, except the superadmin's own org
+  roles; every organization keeps an admin). The superadmin holds every permission (`["*"]` with `access.override`):
+  a new permission needs no change to that role. Another organization's object answers "not found". Lists filter with `scope_of(request)` before paging.
   Every state-changing `/api` call carries the CSRF header. The UI hides what `useAccess().can()` denies; the API
   enforces.
 - **Errors people see:** only catalogued notices (`api/errors.py` rules → `ErrorNotice`): polite, factual, one next

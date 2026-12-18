@@ -269,13 +269,13 @@ def test_where_self_approval_is_blocked_another_person_approves(app):
     assert reviewer.post(_path(), {"decision": "approved", "note": "fine by me"}).json()["version"]["self_approved"] is False
 
 
-def test_viewers_read_and_platform_admins_do_not_approve(app):
+def test_viewers_and_auditors_do_not_approve(app):
     Person(app, "ap-developer").post(BASE, {"content": RUBRIC})
     viewer = Person(app, "ap-viewer")
     assert viewer.get(BASE).status_code == 200
     assert viewer.post(BASE, {"content": JUDGE}).status_code == 403
     assert viewer.post("/api/scorers/validate", {"content": JUDGE}).status_code == 403
-    for persona in ("ap-viewer", "platform-admin", "auditor"):
+    for persona in ("ap-viewer", "auditor"):
         assert Person(app, persona).post(_path(), {"decision": "approved", "note": "fine by me"}).status_code == 403, persona
     assert Person(app, "ap-reviewer").post(BASE, {"content": JUDGE}).status_code == 403
 

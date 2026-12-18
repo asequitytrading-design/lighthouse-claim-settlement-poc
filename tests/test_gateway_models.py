@@ -165,11 +165,9 @@ def test_api_lists_changes_and_refuses_politely():
 
 
 def test_only_the_platform_team_moves_an_alias():
-    import yaml
-
-    from lighthouse_poc.config import PROJECT_ROOT
-    roles = yaml.safe_load((PROJECT_ROOT / "config" / "access" / "roles.yaml").read_text(encoding="utf-8"))["roles"]
-    assert [name for name, role in roles.items() if "gateway.model.manage" in role["permissions"]] == ["superadmin"]
+    from lighthouse_poc.access.catalog import RoleCatalog
+    catalog = RoleCatalog.load()
+    assert [r.name for r in catalog.roles.values() if r.grants("gateway.model.manage")] == ["superadmin"]
 
 
 # ------------------------------------------------------------------ stop and resume (AG7)

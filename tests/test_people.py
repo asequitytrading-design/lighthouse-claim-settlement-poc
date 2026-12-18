@@ -132,7 +132,7 @@ def test_another_orgs_person_or_org_is_not_found():
 # ------------------------------------------------------- who manages whom
 @pytest.mark.parametrize("persona, org, status", [
     ("ap-admin", None, 200),                       # org admin of the org
-    ("platform-admin", None, 409),                 # superadmin where the org has an org admin: org_has_admin
+    ("platform-admin", None, 200),                 # superadmin: everywhere (ADR-045)
     ("ap-developer", None, 403), ("ap-viewer", None, 403), ("auditor", None, 403),
 ])
 def test_who_may_add_people(persona, org, status):
@@ -144,7 +144,7 @@ def test_who_may_add_people(persona, org, status):
         assert response.json()["detail"]["code"] == "org_has_admin"
 
 
-def test_superadmin_manages_an_org_without_an_org_admin_and_may_always_suspend():
+def test_superadmin_manages_people_everywhere():
     app, runtime, _ = _app()
     root = Person(app, "platform-admin")
     root.post("/api/access/orgs", {"org_id": "dental", "name": "Dental"})
@@ -152,9 +152,9 @@ def test_superadmin_manages_an_org_without_an_org_admin_and_may_always_suspend()
     assert first.status_code == 200 and root.get("/api/access/orgs/dental/people").json()["has_org_admin"] is False  # invited
     runtime.signin.sign_in(_identity("lead@example.com"))                     # signs in: an active org admin now
     listing = root.get("/api/access/orgs/dental/people").json()
-    assert listing["has_org_admin"] is True and listing["manage"] == "suspend"
+    assert listing["has_org_admin"] is True and listing["manage"] == "org_admin"        # ADR-045: also with an admin
     second = _add(root, "/api/access/orgs/dental/people", "dev@example.com")
-    assert second.status_code == 409 and second.json()["detail"]["code"] == "org_has_admin"
+    assert second.status_code == 200
     gb_dev = Person(app, "gb-developer")
     suspended = root.post(f"{GB}/{_pid(gb_dev)}/status", {"status": "suspended"})
     assert suspended.status_code == 200 and suspended.json()["status"] == "suspended"
@@ -331,3 +331,22 @@ def test_the_cli_installs_the_default_superadmin_and_prints_no_address(monkeypat
     with pytest.raises(ConfigurationError):
         cli.cmd_access_bootstrap(SimpleNamespace(profile=SimpleNamespace(name="x", access=SimpleNamespace(
             bootstrap_superadmins=())), logger=ctx.logger, out=out), None)
+
+
+def test_a_superadmin_gives_themselves_developer_and_reviewer_and_drops_them_again():
+    """ADR-045: the superadmin edits their own org roles on People (add, later remove); never suspends themselves."""
+    app, _, _ = _app()
+    root = Person(app, "platform-admin")
+    me = _pid(root)
+    email = root.get("/api/me").json()["principal"]["email"]
+    added = root.post(AP, {"email": email, "display_name": "Platform Admin", "roles": ["developer", "reviewer"]})
+    assert added.status_code == 200, added.text
+    assert {r["role"] for r in added.json()["person"]["roles"]} >= {"developer", "reviewer"}
+    other = root.post("/api/access/orgs", {"org_id": "dental", "name": "Dental"})
+    assert other.status_code == 200
+    assert root.post("/api/access/orgs/dental/people", {"email": email, "display_name": "Platform Admin",
+                                                        "roles": ["reviewer"]}).status_code == 200
+    dropped = root.post(f"{AP}/{me}", {"display_name": "Platform Admin", "roles": ["viewer"]})
+    assert dropped.status_code == 200, dropped.text
+    assert not {r["role"] for r in dropped.json()["person"]["roles"]} & {"developer", "reviewer"}
+    assert root.post(f"{AP}/{me}/status", {"status": "suspended"}).status_code == 409
