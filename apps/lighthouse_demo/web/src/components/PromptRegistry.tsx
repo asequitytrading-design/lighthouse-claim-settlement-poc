@@ -1,10 +1,10 @@
 import { RowButton } from "./a11y";
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { useAccess } from "./Access";
-import { Archive, ArrowLeft, CheckCircle2, Copy, ExternalLink, FilePlus2, FlaskConical, GitCompare, Loader2, Pencil, Plus, Rocket, Share2, ShieldCheck, Wand2, XCircle } from "lucide-react";
+import { Archive, ArrowLeft, CheckCircle2, ClipboardCheck, Copy, FilePlus2, FlaskConical, GitCompare, Loader2, Pencil, Plus, Rocket, Share2, ShieldCheck, Wand2, XCircle } from "lucide-react";
 import { api, errorText, fmt, StatusFilters, PromptSummary, PromptUseCase, PromptVersion, PromptVersions } from "../api";
 import Page, { Card } from "./Page";
-import { ErrorNotice, Badge, btn, CodeBlock, Empty, IconButton, InfoButton, JsonView, KeyValues, Modal, Stat, statusTone, Tabs, usePagination, Verdict, StatusFilter } from "./ui";
+import { Badge, btn, CodeBlock, Empty, ErrorNotice, IconButton, InfoButton, JsonView, KeyValues, MlflowLink, Modal, OpenButton, Stat, StatusFilter, statusTone, Tabs, usePagination, Verdict } from "./ui";
 import { JobCard, useJobs } from "./EvalJobs";
 import { ImpactView, useImpact } from "./Confirm";
 import { AccessBadge, CloneDialog, ShareDialog, SharedNotice } from "./PromptSharing";
@@ -344,7 +344,7 @@ function RunsTable({ runs, onOpenRun, onReview, onRunEval }: { runs: any[]; onOp
             <th className={th}>Finished</th><th className={th}>Model</th>
             <th className={`${th} hidden xl:table-cell`}>Judge</th><th className={`${th} hidden 2xl:table-cell`}>Golden dataset</th>
             <th className={th}>Cases</th><th className={th}>Combined</th><th className={th}>Verdict</th><th className={th}>Review</th>
-            <th className={`${th} sticky right-0 bg-panel shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.15)]`}><span className="sr-only">Actions</span></th>
+            <th className={`${th} sticky right-0 bg-panel shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.15)]`}>Actions</th>
           </tr></thead>
           <tbody>{page.visible.map((r) => (
             <tr key={r.run_id} className="group border-t border-line hover:bg-sunken">
@@ -357,8 +357,8 @@ function RunsTable({ runs, onOpenRun, onReview, onRunEval }: { runs: any[]; onOp
               <td className="px-3 py-2"><Verdict value={r.verdict} /></td>
               <td className="px-3 py-2">{r.review ? <Badge tone={r.review.decision === "approved" ? "ok" : "bad"}>{r.review.decision}</Badge> : <span className="text-xs text-muted">–</span>}</td>
               <td className="px-3 py-2 whitespace-nowrap text-xs sticky right-0 bg-panel group-hover:bg-sunken shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.15)]">
-                <button onClick={() => onOpenRun(r.run_id)} className="text-accent mr-3 underline underline-offset-2 hover:no-underline">Open run</button>
-                <button onClick={() => onReview(r.run_id)} className="text-accent underline underline-offset-2 hover:no-underline">Review</button>
+                <span className="inline-flex gap-1"><OpenButton name={`the run of ${fmt.when(r.finished_at)}`} tip="Open run" onClick={() => onOpenRun(r.run_id)} />
+                <IconButton icon={ClipboardCheck} label={`Review the run of ${fmt.when(r.finished_at)}`} tip="Review the evidence and decide" onClick={() => onReview(r.run_id)} /></span>
               </td>
             </tr>))}
           </tbody>
@@ -449,7 +449,7 @@ function Review({ name, version, runs, runId, onDone, onPickRun, onOpenRun, onRu
             <div className="text-sm font-medium">2. Evidence checks</div>
             <div className="flex items-center gap-3 text-xs">
               <button onClick={() => onOpenRun(runId)} className={btn.link}>Open run in Evaluations</button>
-              {run?.mlflow_url && <a href={run.mlflow_url} target="_blank" rel="noreferrer" className="text-accent underline underline-offset-2 hover:no-underline inline-flex items-center gap-1">MLflow <ExternalLink size={12} /></a>}
+              <MlflowLink url={run?.mlflow_url} name="this run" />
             </div>
           </div>
           <div className="flex gap-2 mb-3">

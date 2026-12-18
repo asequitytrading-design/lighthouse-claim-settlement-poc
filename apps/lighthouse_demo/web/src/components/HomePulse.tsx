@@ -32,7 +32,7 @@ export function Pulse({ data, signals, go, children }: { data: any; signals: Sig
   const models: ByModel[] = data?.by_model ?? [];
   const bad = failing(models);
   const top = [...models].sort((a, b) => b.input_tokens + b.output_tokens - a.input_tokens - a.output_tokens)[0];
-  const rows = models.map((m) => ({ model: short(m.model_key), calls: m.calls, tokens: m.input_tokens + m.output_tokens })).sort((a, b) => a.calls - b.calls).slice(-6);
+  const rows = models.map((m) => ({ model: m.model_key, calls: m.calls, tokens: m.input_tokens + m.output_tokens })).sort((a, b) => a.calls - b.calls).slice(-6);
   const measure = bad ? "calls" : "tokens";
   const lead = bad ?? top;
   return (
@@ -49,7 +49,7 @@ export function Pulse({ data, signals, go, children }: { data: any; signals: Sig
               <button onClick={() => go("observability")} className={`${btn.primary} mt-4`}>Investigate <ArrowRight size={14} /></button>
             </div>
             <div className="min-w-0">
-              <div className="h-52"><HighlightBars rows={rows} x="model" measure={measure} highlight={short(lead.model_key)} format={compact} label={`Chart: ${measure} by model. The numbers are in the table below.`} /></div>
+              <div className="h-52"><HighlightBars rows={rows} x="model" measure={measure} highlight={lead.model_key} format={compact} label={`Chart: ${measure} by model. The numbers are in the table below.`} /></div>
               <p className="text-xs text-muted mt-1">{bad ? "Calls" : "Tokens"} by model, last {DAYS} days. {short(lead.model_key)} is highlighted.</p>
               <ChartTable title={`${measure} by model`} rows={rows} x="model" measure={measure} />
             </div>
@@ -101,16 +101,16 @@ export function Daily({ data, runs, go }: { data: any; runs: any[]; go: Go }) {
 /** Use per model and, for platform administrators (``orgs``), per organization. */
 export function Usage({ data, orgs, go }: { data: any; orgs: Org[] | null; go: Go }) {
   if (!data) return null;
-  const byModel = ((data.by_model ?? []) as ByModel[]).map((m) => ({ model: short(m.model_key), tokens: m.input_tokens + m.output_tokens, time: m.avg_latency_ms }));
+  const byModel = ((data.by_model ?? []) as ByModel[]).map((m) => ({ model: m.model_key, tokens: m.input_tokens + m.output_tokens, time: m.avg_latency_ms }));
   const month = new Date().toISOString().slice(0, 7);
   const used = (id: string) => (data.chargeback ?? []).filter((c: any) => c.org_id === id && String(c.month).startsWith(month)).reduce((n: number, c: any) => n + c.total_tokens, 0);
   const open = () => go("observability");
   return (
     <div className="grid gap-4 mt-4 grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))]">
       {/* the pulse shows tokens itself unless a failing model took its place */}
-      {failing(data.by_model) && <ChartCard title={`Tokens by model, last ${DAYS} days`}><Bars rows={byModel} x="model" measure="tokens" format={compact} onX={open} /></ChartCard>}
-      <ChartCard title={`Average response time, last ${DAYS} days`}><Bars rows={byModel} x="model" measure="time" format={(v) => fmt.ms(v)} onX={open} /></ChartCard>
-      {orgs && <ChartCard title="Tokens by organization, this month"><Bars rows={orgs.map((o) => ({ organization: short(o.name), tokens: used(o.org_id) }))} x="organization" measure="tokens" format={compact} onX={open} /></ChartCard>}
+      {failing(data.by_model) && <ChartCard title={`Tokens by model, last ${DAYS} days`}><Bars rows={byModel} sideways x="model" measure="tokens" format={compact} onX={open} /></ChartCard>}
+      <ChartCard title={`Average response time, last ${DAYS} days`}><Bars rows={byModel} sideways x="model" measure="time" format={(v) => fmt.ms(v)} onX={open} /></ChartCard>
+      {orgs && <ChartCard title="Tokens by organization, this month"><Bars rows={orgs.map((o) => ({ organization: o.name, tokens: used(o.org_id) }))} sideways x="organization" measure="tokens" format={compact} onX={open} /></ChartCard>}
     </div>
   );
 }

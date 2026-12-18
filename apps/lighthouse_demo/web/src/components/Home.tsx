@@ -9,7 +9,7 @@ import { useAccess } from "./Access";
 import HomeHero, { Next } from "./HomeHero";
 import { Daily, DAYS, failing, Heading, Pulse, ReleaseLoop, Signal, Usage } from "./HomePulse";
 import { Card } from "./Page";
-import { Badge, btn, Empty, ErrorNotice, Stat, Verdict } from "./ui";
+import { Badge, btn, Empty, ErrorNotice, OpenButton, Stat, Verdict } from "./ui";
 import { useJobs } from "./EvalJobs";
 import type { View } from "./Sidebar";
 
@@ -152,8 +152,8 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
   const signals: Signal[] = !is("admin") ? [] : ([
     health && (connected ? { key: "connection", level: "healthy", title: "Model connection", value: "connected", text: "Evaluations and agents can reach their models." }
       : { key: "connection", level: "attention", title: "Model connection", value: "not connected", text: "Evaluations and agents cannot call a model until it is back.", action: "Open setup checks", open: () => go("doctor") }),
-    lakebase && (lakebase.connected ? { key: "lakebase", level: "healthy", title: "Lakebase", value: "connected", text: "Conversations are stored where they should be." }
-      : { key: "lakebase", level: "attention", title: "Lakebase", value: lakebase.fallback ? "fell back to sqlite" : "not connected", text: "Conversations are not stored where they should be.", action: "Open setup checks", open: () => go("doctor") }),
+    lakebase && (lakebase.connected ? { key: "lakebase", level: "healthy", title: "PostgreSQL", value: "connected", text: "Conversations are stored where they should be." }
+      : { key: "lakebase", level: "attention", title: "PostgreSQL", value: lakebase.fallback ? "fell back to sqlite" : "not connected", text: "Conversations are not stored where they should be.", action: "Open setup checks", open: () => go("doctor") }),
     queue.data && (late.length ? { key: "late", level: "attention", title: `Waiting for more than ${LONG} days`, value: count(late.length, "version"), text: `The oldest, ${late[0].short_name} ${ver(late[0].version)}, came ${ago(daysSince(late[0].created_ms))}. Nobody has decided on them.`, action: "Open the queue", open: () => go("review") }
       : { key: "late", level: "healthy", title: "Review queue", value: "up to date", text: `No version has waited longer than ${LONG} days.` }),
     library.data && low.length > 0 && { key: "low", level: "watch", title: "Prompt scorers below 80%", value: String(low.length), text: `${low[0].name} in ${low[0].use_case_label} passes least often.`, action: "Open Prompt Scorers", open: () => go("scorers") },
@@ -344,8 +344,8 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
                 <div className="text-xs text-muted truncate" title={a.summary}>{a.summary}</div>
               </div>
               {a.runnable && connected && can("agent.invoke")
-                ? <button onClick={() => go("agents", [a.id])} aria-label={`Open ${a.name}`} className={btn.secondary}>Open</button>
-                : a.opens_in === "use_case" && on("usecases") ? <button onClick={() => go("usecases")} aria-label={`Open ${a.name}`} className={btn.secondary}>Open</button>
+                ? <OpenButton name={a.name} onClick={() => go("agents", [a.id])} />
+                : a.opens_in === "use_case" && on("usecases") ? <OpenButton name={a.name} tip="Open in Use cases" onClick={() => go("usecases")} />
                 : connected || health == null ? null : <Badge tone="bad">not connected</Badge>}
             </div>
           ))}

@@ -7,7 +7,7 @@ import { AlertTriangle, ArrowLeft, ChevronRight, ClipboardCheck, Loader2, Plus, 
 import { api, fmt, LibraryScorer, ScorerLibrary } from "../api";
 import { useAccess } from "./Access";
 import Page, { Card } from "./Page";
-import { Badge, btn, Empty, ErrorNotice, Stat, usePagination } from "./ui";
+import { Badge, btn, Empty, ErrorNotice, IconButton, OpenButton, Stat, usePagination } from "./ui";
 
 const KIND = { gate: "Hard gate", rubric: "Rubric criterion", judge: "LLM judge" } as const;
 const SOURCE = { custom: "Created here", configured: "From the configuration", built_in: "Always on" } as const;
@@ -60,7 +60,7 @@ export function ScorerLibraryPage({ route, onRoute, onOpenUseCase, onOpenRun }: 
       <ErrorNotice error={error ?? data?.notice} className="mb-3" />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Prompt scorer", "Use case", "Type", "Status", "Latest pass rate", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Prompt scorer", "Use case", "Type", "Status", "Latest pass rate", "Actions"].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
           <tbody>
             {!data && !error && <tr><td colSpan={6} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading prompt scorers…</td></tr>}
             {page.visible.map((s) => (
@@ -74,9 +74,11 @@ export function ScorerLibraryPage({ route, onRoute, onOpenUseCase, onOpenRun }: 
                 <td className="px-3 py-2 whitespace-nowrap">{s.pass_rate == null ? <span className="text-xs text-muted">not run yet</span>
                   : <button onClick={(e) => { e.stopPropagation(); onOpenRun(s.run_id!); }} title={`Open the run of ${fmt.when(s.run_at)}`} className="inline-flex items-center gap-1.5 underline underline-offset-2 hover:no-underline">
                       <span className={isLow(s) ? "text-bad font-medium" : ""}>{fmt.pct(s.pass_rate)}</span><span className="text-xs text-muted">{s.cases} records</span></button>}</td>
-                <td className="px-3 py-1.5 text-right whitespace-nowrap">{s.source === "custom" && (can("scorer.edit") || (s.own && canOwn("scorer.edit"))) && canOwn("studio.use")
-                  ? <button onClick={(e) => { e.stopPropagation(); onOpenUseCase(s.use_case, "scorers", s.name, "change"); }} aria-label={`Change ${s.name}`} className={btn.secondary}><Sparkles size={14} /> Change</button>
-                  : <ChevronRight size={14} className="inline text-muted" />}</td>
+                <td className="px-3 py-1.5 text-right whitespace-nowrap"><span className="inline-flex gap-1">
+                  {s.source === "custom" && (can("scorer.edit") || (s.own && canOwn("scorer.edit"))) && canOwn("studio.use")
+                    && <IconButton icon={Sparkles} label={`Change ${s.name} in Prompt Scorer Studio`} tip="Change in Prompt Scorer Studio" onClick={() => onOpenUseCase(s.use_case, "scorers", s.name, "change")} />}
+                  <OpenButton name={s.name} tip={s.source === "custom" ? "Open: versions, examples and results" : "Open the use case's prompt scorers"} onClick={() => open(s)} />
+                </span></td>
               </tr>))}
             {data && !rows.length && <tr><td colSpan={6}><Empty>{all.length ? "No prompt scorers match." : "No prompt scorers yet. Create a use case first; it starts with the ones that are always on."}</Empty></td></tr>}
           </tbody>

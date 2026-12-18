@@ -63,7 +63,14 @@ Colours come only from the tokens in `web/src/index.css`; a component never hold
 | Clone, copy to a new one | `Copy` | opens the dialog |
 | Retire, archive | `Archive` | always |
 | Delete, remove, revoke | `Trash2` (`X` to end a share) | always |
+| Open (its page or details) | `Eye` (`OpenButton`) | no |
+| Open in MLflow (new tab) | `ExternalLink` (`MlflowLink`) | no |
+| Review the evidence and decide | `ClipboardCheck` | no |
+| Run evaluation | `FlaskConical` | no |
+| Open to publish | `Rocket` | no |
+| Change in Prompt Scorer Studio | `Sparkles` | no |
 
+- A table whose rows have actions names that column **Actions**, visibly (X-48).
 - They are `IconButton` (`ui.tsx`) in lists, cards, dialogs and page headers, in this order. The icon stands alone; its name shows on hover
   and on keyboard focus and is read out, and in a list it names the thing ("Retire my_prompt"). One that cannot be used says why.
 - Buttons inside a dialog keep their words: the confirmation says exactly what it does ("Retire prompt", never "OK").

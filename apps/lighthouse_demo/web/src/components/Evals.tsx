@@ -4,10 +4,10 @@ import type React from "react";
 import { useAccess } from "./Access";
 import { Advice } from "./Guidance";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Check, ChevronDown, ChevronRight, ExternalLink, FlaskConical, GitCompare, Loader2, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, ChevronRight, FlaskConical, GitCompare, Loader2, X } from "lucide-react";
 import { api, errorText, fmt } from "../api";
 import Page, { Card } from "./Page";
-import { ErrorNotice, Badge, Bar, btn, Empty, JsonView, KeyValues, MultiSelect, Pagination, Tabs, usePageState, usePagination, Verdict, verdictTone } from "./ui";
+import { Badge, Bar, btn, Empty, ErrorNotice, JsonView, KeyValues, MlflowLink, MultiSelect, OpenButton, Pagination, Tabs, usePageState, usePagination, Verdict, verdictTone } from "./ui";
 import { JobCard, useJobs } from "./EvalJobs";
 import { UseCaseRoute } from "./UseCasePage";
 import { DatasetView, UseCasesView } from "./UseCases";
@@ -105,7 +105,7 @@ function RunsList({ onOpen, onCompare }: { onOpen: (id: string) => void; onCompa
       )}
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["", "Finished", "Prompt", "Version", "Model", "Cases", "Score", "Verdict", "Decision", ""].map((h, i) => <th key={i} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["", "Finished", "Prompt", "Version", "Model", "Cases", "Score", "Verdict", "Decision", "Actions"].map((h, i) => <th key={i} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h, "Compare")}</th>)}</tr></thead>
           <tbody>
             {runs == null && <tr><td className="px-4 py-3 text-muted" colSpan={10}><Loader2 size={14} className="inline animate-spin mr-2" />Loading…</td></tr>}
             {shown.map((r) => (
@@ -118,7 +118,7 @@ function RunsList({ onOpen, onCompare }: { onOpen: (id: string) => void; onCompa
                 <td className="px-3 py-2 w-28"><div>{fmt.pct(r.combined_score)}</div><Bar value={r.combined_score} tone={verdictTone(r.verdict)} /></td>
                 <td className="px-3 py-2"><Verdict value={r.verdict} /></td>
                 <td className="px-3 py-2">{r.review ? <Badge tone={r.review.decision === "approved" ? "ok" : "bad"} title={`${r.review.reviewer} · ${r.review.decided_at}`}>{r.review.decision}</Badge> : <span className="text-xs text-muted">–</span>}</td>
-                <td className="px-3 py-2">{r.mlflow_url && <a href={r.mlflow_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-accent inline-flex items-center gap-1 text-xs">MLflow <ExternalLink size={12} /></a>}</td>
+                <td className="px-3 py-1.5"><span className="inline-flex gap-1"><OpenButton name={`the run of ${short(r.prompt_name)} ${ver(r.prompt_version)}, ${fmt.when(r.finished_at)}`} onClick={() => onOpen(r.run_id)} /><MlflowLink url={r.mlflow_url} name={`the run of ${short(r.prompt_name)} ${ver(r.prompt_version)}`} /></span></td>
               </tr>
             ))}
             {runs && shown.length === 0 && <tr><td colSpan={10}><Empty>No runs match the filters.</Empty></td></tr>}
@@ -141,7 +141,7 @@ function RunView({ runId, onBack, onReview }: { runId: string; onBack: () => voi
   return (
     <Page title={data?.mlflow?.run_name ?? `Run ${runId.slice(0, 8)}`} subtitle={run ? `${run.prompt_name} · version ${run.prompt_version} · ${run.model_key}` : runId}
           actions={<div className="flex items-center gap-3">
-            {run?.mlflow_url && <a href={run.mlflow_url} target="_blank" rel="noreferrer" className="text-sm text-accent underline underline-offset-2 hover:no-underline inline-flex items-center gap-1">Open in MLflow <ExternalLink size={13} /></a>}
+            <MlflowLink url={run?.mlflow_url} name="this run" />
             <button onClick={onBack} className={btn.back}><ArrowLeft size={15} /> All runs</button></div>}>
       <ErrorNotice error={error} className="mb-4" />
       {!data && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading run…</div>}

@@ -16,7 +16,7 @@ import { ConfigurationsPanel } from "./Configurations";
 import { DatasetUpload, RecordEditor } from "./DatasetUpload";
 import { NewPromptDialog } from "./PromptRegistry";
 import { ScorersPanel } from "./Scorers";
-import { ErrorNotice, Badge, btn, Empty, IconButton, InfoButton, JsonView, Modal, MultiSelect, Pagination, statusTone, Tabs, usePageState, usePagination, Verdict, verdictTone, StatusFilter, LifecycleBadge } from "./ui";
+import { Badge, btn, Empty, ErrorNotice, IconButton, InfoButton, JsonView, LifecycleBadge, MlflowLink, Modal, MultiSelect, OpenButton, Pagination, StatusFilter, statusTone, Tabs, usePageState, usePagination, Verdict, verdictTone } from "./ui";
 
 const describe = (c: Record<string, any>) => {
   switch (c.type) {
@@ -94,7 +94,7 @@ function ExperimentsTable({ onChanged }: { onChanged: () => void }) {
       <ErrorNotice error={error} />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Experiment", "Type", "Organization", "Last change", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Experiment", "Type", "Organization", "Last change", "Actions"].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
           <tbody>
             {data == null && !error && <tr><td colSpan={5} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading experiments…</td></tr>}
             {data?.experiments.map((e) => (
@@ -186,7 +186,7 @@ function UseCasesTable({ onRoute, onOpenPrompt, list, loadError, onChanged }: Vi
       <ErrorNotice error={loadError ?? list?.notice} />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Use case", ...(statusColumn ? ["Status"] : []), "Prompt", "Golden set", "Latest result", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Use case", ...(statusColumn ? ["Status"] : []), "Prompt", "Golden set", "Latest result", "Actions"].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
           <tbody>
             {items == null && !loadError && <tr><td colSpan={cols} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading use cases…</td></tr>}
             {page.visible.map((u) => "experiment_id" in u ? (
@@ -195,7 +195,7 @@ function UseCasesTable({ onRoute, onOpenPrompt, list, loadError, onChanged }: Vi
                 {statusColumn && <td className="px-3 py-2"><StatusBadge life={life(u.use_case_id)} statuses={list?.statuses} /></td>}
                 <td colSpan={3} className="px-3 py-2 text-xs text-muted">Created here</td>
                 <td className="px-3 py-2 text-xs text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                  <div className="inline-flex items-center gap-2">{u.use_case_id && actions(u.use_case_id)}<ExperimentLink url={u.url}>MLflow</ExperimentLink></div></td>
+                  <div className="inline-flex items-center gap-1">{u.use_case_id && actions(u.use_case_id)}<MlflowLink url={u.url} name={u.label ?? u.use_case_id ?? u.name} /></div></td>
               </tr>
             ) : u.prompts.map((p, i) => p.error ? (
               <tr key={p.name} className="border-t border-line"><td className="px-3 py-2 font-medium">{p.name}</td><td colSpan={cols - 1} className="px-3 py-2 text-bad text-xs">{p.error}</td></tr>
@@ -212,8 +212,8 @@ function UseCasesTable({ onRoute, onOpenPrompt, list, loadError, onChanged }: Vi
                 <td className="px-3 py-2 whitespace-nowrap">{p.latest_run
                   ? <><span title={`${p.latest_run.prompt_version} · ${fmt.when(p.latest_run.finished_at)}`} className="inline-flex items-center gap-2"><Verdict value={p.latest_run.verdict} />{fmt.pct(p.latest_run.combined_score)}</span></>
                   : <span className="text-xs text-muted">{p.prompt_hidden ? "–" : "no runs"}</span>}</td>
-                <td className="px-3 py-2 text-xs text-right whitespace-nowrap" onClick={(e) => i === 0 && e.stopPropagation()}>{i === 0 && <div className="inline-flex items-center gap-2">
-                  {actions(u.name)}{list?.spec_experiments[p.name] && <ExperimentLink url={list.spec_experiments[p.name].url}>MLflow</ExperimentLink>}</div>}</td>
+                <td className="px-3 py-2 text-xs text-right whitespace-nowrap" onClick={(e) => i === 0 && e.stopPropagation()}>{i === 0 && <div className="inline-flex items-center gap-1">
+                  {actions(u.name)}<MlflowLink url={list?.spec_experiments[p.name]?.url} name={u.name} /></div>}</td>
               </tr>
             )))}
             {items && rows.length === 0 && <tr><td colSpan={cols}><Empty>{!view || view === "all" ? "No use cases match." : `No ${view} use cases match.`}</Empty></td></tr>}
@@ -278,7 +278,7 @@ export function DatasetsPanel({ useCase, onOpen, onChanged }: { useCase: string;
       <ErrorNotice error={error} />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Golden dataset", "Version", "Records", "Last change", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2">{head(h)}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Golden dataset", "Version", "Records", "Last change", "Actions"].map((h) => <th key={h} className="text-left font-medium px-3 py-2">{head(h)}</th>)}</tr></thead>
           <tbody>
             {!listing && !error && <tr><td colSpan={5} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading golden datasets…</td></tr>}
             {page.visible.map((d) => (
@@ -287,7 +287,7 @@ export function DatasetsPanel({ useCase, onOpen, onChanged }: { useCase: string;
                 <td className="px-3 py-2">{d.source === "golden_set" ? "seed" : d.version ?? "–"}</td>
                 <td className="px-3 py-2">{d.records ?? "–"}</td>
                 <td className="px-3 py-2 text-xs text-muted">{d.updated ? fmt.when(d.updated) : "–"}</td>
-                <td className="px-3 py-2 text-xs text-accent whitespace-nowrap text-right">Open →</td>
+                <td className="px-3 py-1.5 text-right"><OpenButton name={d.short_name} onClick={() => onOpen(d.name)} /></td>
               </tr>))}
             {listing && !mine.length && <tr><td colSpan={5}><Empty>No golden dataset yet. Upload a sample to create the first one.</Empty></td></tr>}
           </tbody>
@@ -532,7 +532,7 @@ export function DatasetView({ selected, onPick, onRunEval }: { selected?: string
             <table className="w-full text-sm">
               <thead className="text-xs text-muted"><tr><th className="w-6"><span className="sr-only">Open</span></th><th className="text-left font-medium px-3 py-2">Case</th>
                 {inputKeys.slice(0, 3).map((k) => <th key={k} className="text-left font-medium px-3 py-2 font-mono">{k}</th>)}
-                <th className="text-left font-medium px-3 py-2">Expectations</th>{editing && <th className="px-3 py-2"><span className="sr-only">Actions</span></th>}</tr></thead>
+                <th className="text-left font-medium px-3 py-2">Expectations</th>{editing && <th className="px-3 py-2">Actions</th>}</tr></thead>
               <tbody>
                 {recordPage.visible.map((r: any, j: number) => { const i = (recordPage.page - 1) * recordPage.size + j; return (
                   <Fragment key={`${r.case_id}-${i}`}>
@@ -682,7 +682,7 @@ function DatasetList({ datasets, shapes, error, onOpen, onNew }: {
       <ErrorNotice error={error} />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr>{["Golden dataset", "Use case", "Kind", "Records", "Version", "Last change", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
+          <thead className="text-xs text-muted"><tr>{["Golden dataset", "Use case", "Kind", "Records", "Version", "Last change", "Actions"].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
           <tbody>
             {datasets == null && <tr><td colSpan={7} className="px-3 py-3 text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading golden datasets…</td></tr>}
             {page.visible.map((d) => (
@@ -694,7 +694,7 @@ function DatasetList({ datasets, shapes, error, onOpen, onNew }: {
                 <td className="px-3 py-2">{d.records ?? "–"}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{d.source === "golden_set" ? "–" : d.version ?? "–"}</td>
                 <td className="px-3 py-2 text-xs text-muted whitespace-nowrap">{d.source === "golden_set" ? "–" : `${fmt.when(d.updated)}${d.changed_by ? ` · ${d.changed_by}` : ""}`}</td>
-                <td className="px-3 py-2 text-xs text-accent whitespace-nowrap">Open →</td>
+                <td className="px-3 py-1.5"><OpenButton name={label(d)} onClick={() => onOpen(d.name)} /></td>
               </tr>
             ))}
             {datasets && rows.length === 0 && <tr><td colSpan={7}><Empty>No golden datasets match. {cases.length || kinds.length || q ? "Clear the filters, or " : ""}create one with Upload sample.</Empty></td></tr>}

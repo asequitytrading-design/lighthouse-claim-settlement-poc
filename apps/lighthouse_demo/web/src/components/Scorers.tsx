@@ -11,7 +11,7 @@ import { ConfirmDialog } from "./Confirm";
 import { TrialResult } from "./Guidance";
 import { Card } from "./Page";
 import { ScorerStudio } from "./ScorerStudio";
-import { Badge, btn, CodeBlock, Empty, ErrorNotice, IconButton, usePagination } from "./ui";
+import { Badge, btn, CodeBlock, Empty, ErrorNotice, IconButton, OpenButton, usePagination } from "./ui";
 
 const KIND: Record<string, string> = { rubric: "rubric criterion", judge: "LLM judge" };
 const tone = (status: string) => (status === "approved" ? "ok" : status === "rejected" ? "bad" : status === "retired" ? "muted" : "warn");
@@ -63,14 +63,14 @@ export function ScorersPanel({ useCase, onChanged, start = [] }: { useCase: stri
         </div>
         <Card className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="text-xs text-muted"><tr>{["Prompt scorer", "Kind", "Latest version", "Approved version", ""].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
+            <thead className="text-xs text-muted"><tr>{["Prompt scorer", "Kind", "Latest version", "Approved version", "Actions"].map((h) => <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{head(h)}</th>)}</tr></thead>
             <tbody>
               {page.visible.map((s) => (
                 <tr key={s.name} onClick={() => setView({ at: "scorer", name: s.name })} className="border-t border-line hover:bg-sunken cursor-pointer">
                   <td className="px-3 py-2 font-mono text-xs"><RowButton>{s.name}</RowButton></td><td className="px-3 py-2">{KIND[s.kind]}</td>
                   <td className="px-3 py-2 whitespace-nowrap">v{s.latest_version} <Badge tone={tone(s.latest_status)}>{s.latest_status}</Badge></td>
                   <td className="px-3 py-2">{s.approved_version ? `v${s.approved_version}` : <span className="text-xs text-muted">none</span>}</td>
-                  <td className="px-3 py-2 text-xs text-accent whitespace-nowrap">View →</td>
+                  <td className="px-3 py-1.5"><OpenButton name={s.name} onClick={() => setView({ at: "scorer", name: s.name })} /></td>
                 </tr>))}
               {data.custom.length === 0 && <tr><td colSpan={5}><Empty>No prompt scorers of your own yet.{canOwn("scorer.create") ? " Say what to check in the studio, or start from a simple example." : ""}</Empty></td></tr>}
             </tbody>

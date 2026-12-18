@@ -1,7 +1,7 @@
 // Small shared pieces for the registry, evaluations and dashboard pages.
 import { ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useDialog } from "./a11y";
-import { AlertCircle, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Copy, Info, Loader2, LucideIcon, X } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Copy, ExternalLink, Eye, Info, Loader2, LucideIcon, X } from "lucide-react";
 import { noticeOf } from "../api";
 import { ErrorDetailsLink } from "./Access";
 
@@ -223,8 +223,8 @@ export const btn = {
 /** An action on one thing (edit, share, clone, retire, archive, delete, remove, revoke) is its icon alone; the name shows
  *  on hover and on keyboard focus and is read out. ``label`` names the thing in a list ("Edit my_prompt"); ``blocked`` says
  *  why it cannot be used now and keeps the button reachable, so the reason can be read. */
-export function IconButton({ icon: Icon, label, tip, onClick, danger = false, busy = false, disabled = false, blocked }: {
-  icon: LucideIcon; label: string; tip?: string; onClick?: () => void; danger?: boolean; busy?: boolean; disabled?: boolean; blocked?: string | null;
+export function IconButton({ icon: Icon, label, tip, onClick, href, danger = false, busy = false, disabled = false, blocked }: {
+  icon: LucideIcon; label: string; tip?: string; onClick?: () => void; href?: string; danger?: boolean; busy?: boolean; disabled?: boolean; blocked?: string | null;
 }) {
   const [at, setAt] = useState<{ top: number; right: number } | null>(null);
   const id = useId();
@@ -240,15 +240,33 @@ export function IconButton({ icon: Icon, label, tip, onClick, danger = false, bu
     window.addEventListener("scroll", hide, true); document.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("scroll", hide, true); document.removeEventListener("keydown", onKey); };
   }, [at]);
-  return (
+  const look = `inline-grid place-items-center h-8 w-8 shrink-0 rounded-lg text-muted disabled:opacity-40 disabled:cursor-not-allowed ${blocked ? "opacity-40 cursor-not-allowed" : `hover:bg-sunken ${danger ? "hover:text-bad" : "hover:text-ink"}`}`;
+  const events = { onMouseEnter: show, onMouseLeave: () => setAt(null), onBlur: () => setAt(null),
+                   onFocus: (e: { currentTarget: HTMLElement }) => { if (e.currentTarget.matches(":focus-visible")) show(e); } };
+  const inner = <>
+    {busy ? <Loader2 size={16} className="animate-spin" /> : <Icon size={16} aria-hidden />}
+    {at && <span id={id} role="tooltip" style={at} className="fixed z-50 max-w-xs rounded-md border border-line bg-panel px-2 py-1 text-left text-xs font-normal text-ink shadow-lg whitespace-normal">{text}</span>}
+  </>;
+  if (href) return (            // a link to another tool (MLflow): opens in a new tab, same look and name as the buttons
+    <a href={href} target="_blank" rel="noreferrer" aria-label={label} aria-describedby={at && text !== label ? id : undefined}
+       onClick={(e) => { e.stopPropagation(); setAt(null); }} {...events} className={look}>{inner}</a>
+  );
+  return (                      // in a clickable row the icon does its own thing, not the row's
     <button type="button" aria-label={label} aria-describedby={at && text !== label ? id : undefined} disabled={disabled} aria-disabled={blocked ? true : undefined}
-            onClick={() => { setAt(null); if (!blocked && !busy) onClick?.(); }} onMouseEnter={show} onMouseLeave={() => setAt(null)}
-            onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) show(e); }} onBlur={() => setAt(null)}
-            className={`inline-grid place-items-center h-8 w-8 shrink-0 rounded-lg text-muted disabled:opacity-40 disabled:cursor-not-allowed ${blocked ? "opacity-40 cursor-not-allowed" : `hover:bg-sunken ${danger ? "hover:text-bad" : "hover:text-ink"}`}`}>
-      {busy ? <Loader2 size={16} className="animate-spin" /> : <Icon size={16} aria-hidden />}
-      {at && <span id={id} role="tooltip" style={at} className="fixed z-50 max-w-xs rounded-md border border-line bg-panel px-2 py-1 text-left text-xs font-normal text-ink shadow-lg whitespace-normal">{text}</span>}
+            onClick={(e) => { e.stopPropagation(); setAt(null); if (!blocked && !busy) onClick?.(); }} {...events} className={look}>
+      {inner}
     </button>
   );
+}
+
+/** Open one thing of a list (its page or details): the same icon everywhere (docs/brand-guidelines.md). */
+export function OpenButton({ name, onClick, tip = "Open" }: { name: string; onClick: () => void; tip?: string }) {
+  return <IconButton icon={Eye} label={`Open ${name}`} tip={tip} onClick={onClick} />;
+}
+
+/** Open a thing in MLflow, in a new tab. */
+export function MlflowLink({ url, name }: { url?: string | null; name: string }) {
+  return url ? <IconButton icon={ExternalLink} href={url} label={`Open ${name} in MLflow`} tip="Open in MLflow" /> : null;
 }
 
 // ------------------------------------------------------------ pagination (one control for every list)

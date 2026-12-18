@@ -164,7 +164,7 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
           <table className="w-full text-sm">
             <thead className="text-xs text-muted"><tr><th className="w-8"><span className="sr-only">Pick</span></th><th className="text-left font-medium px-3 py-2">Case</th>
               {columns.map((c) => <th key={c} className="text-left font-medium px-3 py-2 font-mono">{c}</th>)}
-              <th className="text-left font-medium px-3 py-2">Expected</th><th className="text-left font-medium px-3 py-2">Remarks</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <th className="text-left font-medium px-3 py-2">Expected</th><th className="text-left font-medium px-3 py-2">Remarks</th><th>Actions</th></tr></thead>
             <tbody>{page.visible.map((r) => (
               <tr key={r.i} className="border-t border-line align-top">
                 <td className="pl-3 pt-2.5"><input type="checkbox" aria-label={`Pick ${r.record.tags.case_id}`} checked={picked.has(r.i)} disabled={!!r.errors.length}
