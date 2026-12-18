@@ -1345,3 +1345,37 @@ itself (`check=True`, or the same function), so the dialog and the action cannot
 runs. New refusal: an approved prompt scorer version that a saved configuration chose is not retired, because the configuration could no
 longer run (`refuse_while.scorer` in `config/lifecycle.yaml`). Retiring a model does not stop for configurations, which may belong to
 other organizations: it says how many will no longer run, without naming them.
+
+## ADR-044: People belong to one organization and can be added before their first sign-in (2026-12-18)
+
+**Context.** A person appeared on *Access & roles* only after their first sign-in, so onboarding several people meant waiting for each
+of them. Roles could be granted in any organization, so editing a person could put them in a second organization by accident, and
+identity-provider groups could do the same. The platform had one way to stop someone (disable) and no place for superadmins and
+auditors (docs/spec-user-org-management.md, UM-D1, UM-D2, UM-D10; item UM2).
+
+**Decision.**
+- **One home organization** (`principal.home_org_id`, now also for people). It is set when the person is added and no form or request
+  body carries an organization (`extra="forbid"`). Changing it is a separate superadmin action (UM4). People who held roles in two
+  organizations before keep them (revision 0035 sets their home: Platform Team when they have a role there, else their oldest role's).
+- **Added before the first sign-in.** *Add person* creates the person `invited`, with their roles. At the first sign-in the identity is
+  linked by e-mail, **only when the identity provider vouches for the address**: `email_verified` in OIDC, the Databricks Apps headers,
+  a signed ALB token, the dev personas. Otherwise the sign-in is refused (`email_not_verified`) and a just-in-time principal claims no
+  address, so nobody takes over an invitation or a future one.
+- **E-mail addresses are unique** across the platform, compared as `email_key` (NFKC, trimmed, lower case): unique index on Postgres;
+  on Unity Catalog the store reads again after writing and takes a losing row back. An address of another organization's person is
+  refused (`person_in_other_org`); only superadmins are told which organization.
+- **Who manages whom** (UM-D6): an organization's org admins; superadmins where it has no active org admin, and suspending always.
+  Org admins never see or give platform roles; superadmins add superadmins and auditors (*Platform roles*).
+- **Statuses** `invited`, `active`, `suspended` (`disabled` becomes `suspended`). Suspending ends the sessions at once and keeps roles,
+  prompts and history; only an `invited` person can be removed.
+- **Groups follow the home** (UM-D10): a mapping into another organization is not applied; the sign-in goes on and the audit records
+  `other_org`. A new person's home comes from their groups when nobody added them.
+- **Default superadmin at installation** (UM-D8): `lighthouse access bootstrap` (notebook 00 step 1) installs the `email:` entries of
+  `access.bootstrap_superadmins` as invited superadmins of Platform Team; idempotent; prints no address.
+
+**Consequences.**
+- *Access & roles → People* replaces *Members*; `POST /api/access/orgs/{org_id}/members` is gone (the people route does it).
+- A group setup that put a new person in two organizations now gives them one; the second shows as `other_org` in the audit.
+- The unsigned oauth2-proxy headers (`trust_unsigned_headers`) never count as verified: invited people behind such a proxy are
+  linked only after the proxy passes a verified claim.
+- Not run on Databricks.

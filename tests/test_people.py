@@ -193,7 +193,7 @@ def test_edit_replaces_manual_roles_keeps_group_roles_and_changes_the_email_only
     assert roles == {("developer", "idp_group"), ("reviewer", "manual")} and edited["person"]["display_name"] == "Jane Developer"
     locked = admin.post(f"{AP}/{pid}", {"display_name": "Jane", "roles": ["reviewer"], "email": "new@example.com"})
     assert locked.status_code == 409 and locked.json()["detail"]["code"] == "person_not_invited"
-    invited = _add(admin, AP, "typo@exmaple.com").json()["person"]["principal_id"]
+    invited = _add(admin, AP, "jane.typo@example.com").json()["person"]["principal_id"]
     fixed = admin.post(f"{AP}/{invited}", {"display_name": "Jane", "roles": ["viewer", "developer"], "email": "jane@example.com"})
     assert fixed.status_code == 200 and fixed.json()["person"]["email"] == "jane@example.com"
     assert runtime.store.find_by_email_key("jane@example.com")[0].principal_id == invited

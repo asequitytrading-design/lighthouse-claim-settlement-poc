@@ -72,7 +72,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-46 | Edit, share, clone, retire and delete are icon buttons everywhere; every retire, delete, archive or revoke asks first and shows what depends on it; a prompt scorer a saved configuration uses is not retired | Lead | done #143 | `feat/x46-icon-actions` | 2026-12-17 | No shared numbers (extends ADR-037) |
 | UM0 | Plan: users and organizations: add, edit, suspend, CSV onboarding (`docs/spec-user-org-management.md`) | Lead | done #144 | `docs/plan-user-org-management` | 2026-12-18 | Planning only |
 | UM1 | Organizations: rename with names unique across the platform, Platform Team locked, icons | TL | done #149 | `pras` | 2026-12-18 | Revision 0034; built and tested locally (draft pull request); after UM0; can run beside UM2 |
-| UM2 | People: add before first sign-in, edit, suspend, one home organization, superadmins and auditors added by superadmins only, default superadmin at installation | SDE3 | open | – | 2026-12-18 | Revision 0035, ADR-044; after UM0 |
+| UM2 | People: add before first sign-in, edit, suspend, one home organization, superadmins and auditors added by superadmins only, default superadmin at installation | SDE3 | done #PR | `feat/um2-people` | 2026-12-18 | Revision 0035, ADR-044 used; after UM0; local stack only |
 | UM3 | Bulk onboarding by CSV: template, preview, result | TL | open | – | 2026-12-18 | No revision; after UM2 |
 | UM4 | Move a person to another organization: superadmins only, with a reason, new owner for their prompts, confirmation | SDE3 | open | – | 2026-12-18 | No revision; after UM2; beside UM3 |
 | X-47 | The sign-in page no longer offers *Compliance Auditor* (`hidden: true` in `dev_personas.yaml`); tests still sign in as the auditor | Lead | done #146 | `feat/x47-hide-auditor-sign-in` | 2026-12-18 | Local sign-in only; no revision |
@@ -120,7 +120,7 @@ Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add
 
 ## Resume here (last updated 2026-12-18)
 
-**Users and organizations (UM0-UM3, `docs/spec-user-org-management.md`):** planned 2026-12-18. UM1 (TL) is built locally on `pras` (revision 0034; draft pull request #149); UM2 (SDE3) can start at once; UM3 (TL) and UM4 (SDE3, move by superadmins) after UM2. Pick up: pull `dev`, then tell your assistant "Implement UM<n> from `docs/spec-user-org-management.md`".
+**Users and organizations (UM0-UM4, `docs/spec-user-org-management.md`):** planned 2026-12-18. UM1 (TL) merged (#149, revision 0034). UM2 (SDE3) built on `feat/um2-people` (revision 0035, ADR-044), in review; UM3 (TL) and UM4 (SDE3, move by superadmins) start once it is merged. Pick up: pull `dev`, then tell your assistant "Implement UM<n> from `docs/spec-user-org-management.md`".
 
 **Use case studio (US0-US12, `docs/spec-use-case-studio.md`):** planned 2026-12-15; US1 (MLflow spike), US2 (use case = experiment) US3 (scorer files and versions), US4 (scorer format, check, review, Scorers tab) US5 (evaluation configurations), US6 (dataset upload, review and versions), X-16 (prompts for use cases made in the app) US7 (studio drafts scorers) and US8 (studio drafts golden records), US9 (the studio page) done; US10 (Databricks models) showed no gain, so drafting stays local. US11 (studio in the Agent Registry) done; X-3 (linters) done. Open: X-17 (formatting), to be agreed with the team. The studio drafts only after a person approved `studio_scorer_draft` v1 and `studio_dataset_draft` v1 in the Prompt Registry. Approval is per environment: each local registry needs its own. Local `lighthouse` database at 0016.
 
@@ -325,6 +325,13 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-18 (SDE3: UM2 people)
+
+- Built UM2 from `docs/spec-user-org-management.md` on `feat/um2-people`: people belong to one home organization and can be added before their first sign-in (ADR-044). Revision **0035** (`principal.email_key`, unique index on Postgres; `disabled` → `suspended`; a home organization filled for every person; shared addresses and people in two organizations logged, never merged). `AccessAdmin`: `add_person`, `edit_person`, `set_person_status`, `remove_invited`, `add_platform_person`, `install_superadmins`, `people_manager` (UM-D6). Sign-in links an `invited` person by a verified e-mail only (`email_not_verified` otherwise); groups never give a role outside the home organization (`other_org`). Routes `/api/access/orgs/{org_id}/people` (list, add, edit, status, impact, remove) and `/api/access/platform/people`; `POST .../members` removed. `lighthouse access bootstrap` and notebook 00 step 1 install the default superadmin. UI: *People* tab (score cards, search, status filter, icons with confirmation) replaces *Members*; *Platform roles* tab for superadmins. Notices, KPIs, demo step A4, runbook, required config, notebook 02 updated; `npm run a11y` scans the Add person dialog.
+- Tests that relied on groups putting a new person in two organizations now model a role held from before UM2 (`tests/access_people.py` `in_second_org`).
+- Tested locally (`check_before_pr.py`, Postgres tests included; UI seen in the browser on the local stack, `npm run a11y` no findings). **Not run:** anything on Databricks.
+- **After pulling:** apply revision 0035 with or before the code (`python3 scripts/setup_local.py` or `lighthouse platform db upgrade`), restart the app. With `LIGHTHOUSE_BOOTSTRAP_SUPERADMINS` set, run `lighthouse access bootstrap` once.
 
 ### 2026-12-18 (Lead: X-51 team skills)
 

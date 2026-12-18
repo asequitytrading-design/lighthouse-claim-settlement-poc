@@ -79,6 +79,14 @@ export type Providers = { access_mode: string; provider: string | null; availabl
 export type Member = { binding_id: string; principal_id: string; role: string; source: string; expires_at: string | null;
   email: string | null; display_name: string | null; kind: string | null; principal_status: string | null };
 export type Mapping = { mapping_id: string; issuer: string; group: string; role: string };
+export type PersonRole = { binding_id: string; role: string; source: string };
+export type PersonStatus = "active" | "invited" | "suspended";
+export type Person = { principal_id: string; display_name: string | null; email: string | null; kind: string; status: PersonStatus;
+  last_sign_in_at: string | null; roles: PersonRole[] };
+/** ``manage``: what the signed-in person may do with these people (UM-D6): everything, suspend only, or nothing. */
+export type PeoplePage = { people: Person[]; total: number; counts: { people: number; invited: number; suspended: number };
+  has_org_admin: boolean; manage: "org_admin" | "org_without_admin" | "suspend" | null };
+export type PersonChange = { outcome: string; person: Person };
 export type AuditEvent = { event_id: string; occurred_at: string; actor_principal_id: string | null; action: string;
   org_id: string | null; target_type: string | null; target_id: string | null; outcome: string; reason: string | null };
 export type ErrorDetail = { reference: string; occurred_at: string; code: string; status: number; method: string; path: string;
@@ -99,7 +107,20 @@ export const access = {
   renameOrg: (org_id: string, name: string) => json<Org>(`/api/access/orgs/${enc(org_id)}/name`, { method: "POST", body: JSON.stringify({ name }) }),
   setOrgStatus: (org_id: string, status: string) => json<Org>(`/api/access/orgs/${enc(org_id)}/status`, { method: "POST", body: JSON.stringify({ status }) }),
   members: (org: string, limit: number, offset: number) => json<{ members: Member[]; total: number }>(`/api/access/orgs/${enc(org)}/members?${page(limit, offset)}`),
-  grant: (org: string, email: string, role: string) => json<{ binding_id: string }>(`/api/access/orgs/${enc(org)}/members`, { method: "POST", body: JSON.stringify({ email, role }) }),
+  people: (org: string, limit: number, offset: number, q = "", status = "") =>
+    json<PeoplePage>(`/api/access/orgs/${enc(org)}/people?${page(limit, offset)}${q ? `&q=${enc(q)}` : ""}${status ? `&status=${enc(status)}` : ""}`),
+  addPerson: (org: string, email: string, display_name: string, roles: string[]) =>
+    json<PersonChange>(`/api/access/orgs/${enc(org)}/people`, { method: "POST", body: JSON.stringify({ email, display_name, roles }) }),
+  editPerson: (org: string, id: string, display_name: string, roles: string[], email?: string) =>
+    json<PersonChange>(`/api/access/orgs/${enc(org)}/people/${enc(id)}`, { method: "POST", body: JSON.stringify({ display_name, roles, ...(email ? { email } : {}) }) }),
+  setPersonStatus: (org: string, id: string, status: "active" | "suspended") =>
+    json<Person>(`/api/access/orgs/${enc(org)}/people/${enc(id)}/status`, { method: "POST", body: JSON.stringify({ status }) }),
+  personImpact: (org: string, id: string, action: "suspend" | "remove") => json<Impact>(`/api/access/orgs/${enc(org)}/people/${enc(id)}/impact?action=${action}`),
+  removePerson: (org: string, id: string) => json<{ removed: string }>(`/api/access/orgs/${enc(org)}/people/${enc(id)}`, { method: "DELETE" }),
+  platformPeople: (limit: number, offset: number, q = "") =>
+    json<{ people: Person[]; total: number }>(`/api/access/platform/people?${page(limit, offset)}${q ? `&q=${enc(q)}` : ""}`),
+  addPlatformPerson: (email: string, display_name: string, role: string) =>
+    json<PersonChange>("/api/access/platform/people", { method: "POST", body: JSON.stringify({ email, display_name, role }) }),
   bindingImpact: (binding_id: string) => json<Impact>(`/api/access/bindings/${enc(binding_id)}/impact`),
   orgImpact: (org_id: string) => json<Impact>(`/api/access/orgs/${enc(org_id)}/impact`),
   revoke: (binding_id: string) => json<{ revoked: string }>(`/api/access/bindings/${enc(binding_id)}`, { method: "DELETE" }),
