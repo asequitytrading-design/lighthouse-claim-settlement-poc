@@ -52,6 +52,7 @@ SHIP = ("src/", "config/", "notebooks/", "resources/", "data/", "samples/", "see
 EXCLUDE = ("apps/lighthouse_demo/fallback/", "apps/lighthouse_demo/run_local.sh", "apps/lighthouse_demo/README.md",
            "scripts/build_handover.py", "scripts/demo_env.py", "scripts/seed_ui_demo.py", "scripts/setup_local.py",
            "docker/", "tests/test_setup_local.py",
+           "scripts/check_before_pr.py", "tests/test_check_before_pr.py",          # team workflow (X-50)
            "scripts/meeting_summariser_iterate.py", "scripts/meeting_summary_format_judge.py",
            "tests/test_meeting_summariser_iterate.py", "tests/test_meeting_summary_format_judge.py",
            "tests/test_build_handover.py", "tests/test_handover.py",

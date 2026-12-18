@@ -78,6 +78,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-47 | The sign-in page no longer offers *Compliance Auditor* (`hidden: true` in `dev_personas.yaml`); tests still sign in as the auditor | Lead | done #146 | `feat/x47-hide-auditor-sign-in` | 2026-12-18 | Local sign-in only; no revision |
 | X-48 | Icons and an *Actions* heading in every list (Agent Registry, Use cases, Review & Publish, Golden Datasets, Prompt Scorers, Evaluations, Traces); one *Open* icon; MLflow as an icon; catalog models set by the profile get their icons; Observability tab *PostgreSQL*; Home chart with lying bars | Lead | done #147 | `feat/x48-icon-actions-headings` | 2026-12-18 | UI only; no revision |
 | X-49 | Charts of names (models, use cases, purposes, organizations) lie sideways on Observability and Home, like the Home pulse chart; charts by day stay upright | Lead | done #148 | `feat/x49-sideways-bars` | 2026-12-18 | UI only |
+| X-50 | Checks before review: `scripts/check_before_pr.py` (conflict with `dev`, ruff, full pytest with the Postgres tests, UI checks) is required before a pull request is opened for review (CLAUDE.md, template); CI's `test` job runs the Postgres tests with its own Postgres | Lead | done #150 | `feat/x50-checks-before-pr` | 2026-12-18 | Tooling and CI; no revision |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -323,6 +324,11 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-18 (Lead: UM1 merged; X-50 checks before review)
+
+- **UM1 merged (#149, TL).** Before merge the Lead's assistant fixed one test on the branch: `tests/test_postgres_platform.py` failed twice (an older test rolled back to 0027 and renamed through the store, which now needs `name_key`). CI was green because it did not run the Postgres tests. UM2 (SDE3) and UM3/UM4 are unblocked. **After pulling:** `python3 scripts/setup_local.py` (applies revision 0034), restart the app. TL: your local `pras` branch is behind the squash merge: `git switch dev && git pull --prune && git branch -D pras`, then branch `feat/um3-...` for the next item.
+- **X-50 (new rule for everyone):** before opening a pull request for review, run `python3 scripts/check_before_pr.py` and paste its summary into *How it was tested*. It runs a conflict check with `dev`, ruff, the full `pytest` **with the Postgres platform tests** (local demo-pg) and the UI checks when UI files changed. CI's `test` job now runs the Postgres tests too, so a broken one turns CI red.
 
 ### 2026-12-18 (TL: UM1 organization rename)
 

@@ -28,7 +28,7 @@ def test_client_files_are_shipped(path):
                                   "apps/lighthouse_demo/run_local.sh", "scripts/demo_env.py", "scripts/seed_ui_demo.py",
                                   "scripts/build_handover.py", "tests/test_build_handover.py", "notes.txt",
                                   "scripts/setup_local.py", "docker/demo-pg/01-lighthouse-database.sql",
-                                  "tests/test_setup_local.py",
+                                  "tests/test_setup_local.py", "scripts/check_before_pr.py", "tests/test_check_before_pr.py",
                                   "tests/screenshot.png", "src/shot.jpg", "notebooks/recording.mov"])
 def test_internal_files_and_screenshots_are_left_out(path):
     assert not handover.shipped(path)
