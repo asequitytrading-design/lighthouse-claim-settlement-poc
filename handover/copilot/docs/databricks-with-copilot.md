@@ -12,6 +12,8 @@ may do alone**.
   API. There is **no local stack**: no Docker, no local Postgres, MLflow or gateway on the developer's machine.
 - **No Kong gateway yet.** The app and the jobs use the profile `databricks-serving` (the bundle's default):
   model calls go straight to the workspace's **serving endpoints**. Nothing else is needed until Kong exists.
+- The project ships **already pointed at Databricks** (`config/environments/dev.yaml`); only the workspace's own
+  identifiers are placeholders, and the agent fills them in (next section).
 - Developers work on a machine with Python 3.12, the Databricks CLI (1.24.0 or newer), Git and the GitHub CLI.
   Node.js is needed only to change the UI (the release carries the built UI).
 
@@ -27,67 +29,99 @@ may do alone**.
 3. **Ask before every step that creates or changes something in the workspace** (migrations, models sync,
    bundle deploy, grants, demo data, starting the app or Lakebase). Say what the step creates, wait for a yes,
    run it, show the result. One step at a time.
-4. **Only the developer's own space.** Use the personal prefix `dev_<user>_` and the bundle target `dev`. Never
-   run against a workspace, catalog or schema whose name says `prod` or `production`, and never deploy another
-   target, unless the maintainers asked for it in writing.
-5. **Workspace values live in configuration, not code.** `config/workspace.yaml` (host, app, Lakebase,
-   experiment, model routes) and the git-ignored `config/environments/<env>.local.yaml` (catalog, SQL warehouse
-   ID, Lakebase project). Never put a workspace host, ID or catalog into code, tests or a commit.
+4. **Only the environment you were given.** The environment comes from `config/environments/<env>.yaml` (shipped:
+   `dev`, profile `databricks-serving`, bundle target `dev`). Never run against a workspace, catalog, schema or
+   target whose name says `prod` or `production`, and never deploy another target, unless the maintainers asked
+   for it in writing. The `dev` deployment is shared by the team: agree with the maintainers who deploys it.
+5. **Workspace values live in configuration, never in code.** The workspace's identifiers go into the
+   git-ignored `config/environments/<env>.local.yaml`; `python scripts/lh_env.py render` writes them into the
+   generated files, and `python scripts/lh_env.py clean` puts the placeholders back **before every commit**. Never
+   commit a workspace host, ID, catalog or warehouse.
 6. **Stop what you started.** After a session, stop the app and the Lakebase compute you started (notebook
    `06_demo_app_controls`, step 4, or the app and Lakebase pages).
 7. **The Copilot cloud agent does not deploy.** It has no access to the workspace and must not get any. It
    builds and tests code in pull requests; deploying is done by a developer, with Copilot in agent mode or CLI
    on their machine.
 
-## Order of the setup
+## Point the project at Databricks (the agent fills in the details)
 
-Set these once per session (PowerShell shown; in bash use `export NAME=value`):
+The project ships pointed at Databricks, with placeholders: `config/active_env` says `dev`, and
+`config/environments/dev.yaml` is the Databricks environment (runtime `databricks_app`, profile
+`databricks-serving`, serving endpoint names, Lakebase, experiment). The local stack's settings
+(`config/environments/local.yaml`, profiles `local*`) are used only when chosen; never choose them here.
+**`lighthouse` uses the profile `local` when none is given**, so every command below passes
+`--profile databricks-serving`, and the session sets `LIGHTHOUSE_PROFILE` as a second guard.
+
+The agent finds each value with a read-only command, shows the developer what it found, and writes it only into the
+git-ignored files named here:
+
+| Value | Where it goes | How the agent finds it (read-only) |
+|---|---|---|
+| Workspace host | session variable `DATABRICKS_HOST` (never a file) | `databricks auth describe` (the signed-in profile's host) |
+| Catalog | `config/environments/dev.local.yaml` → `workspace.catalog` | `databricks catalogs list`; the developer picks the one the admin assigned (an existing catalog where they may create schemas) |
+| SQL warehouse ID | `dev.local.yaml` → `workspace.warehouse_id` | `databricks warehouses list` (prefer serverless, state RUNNING or STOPPED) |
+| Lakebase project | `dev.local.yaml` → `lakebase.project` | `databricks database list-database-instances`, or the developer reads it on **Compute → Lakebase** (created in step 6) |
+| Serving endpoints (small, medium, judge, embeddings) | `config/environments/dev.yaml` → `models` (names are not secrets) | `databricks serving-endpoints list`; pick chat models for small, medium, judge |
+| Experiment path, schema prefix | `config/environments/dev.yaml` → `workspace.experiment`, `workspace.platform_prefix` | keep the shipped values unless the maintainers chose others |
+
+Then, in every new terminal session (PowerShell shown; bash: `export NAME=value`):
 
 ```powershell
-$env:DATABRICKS_CONFIG_PROFILE = "<name>"
-databricks current-user me                     # the developer's account
-databricks warehouses list                     # pick a SQL warehouse ID
-$CATALOG = "<catalog the admin assigned>"; $WAREHOUSE = "<warehouse-id>"
-$ME = (databricks current-user me -o json | ConvertFrom-Json).userName
-$PREFIX = "dev_" + (($ME.Split("@")[0].ToLower()) -replace "[^a-z0-9]+", "_").Trim("_") + "_"
+$env:DATABRICKS_CONFIG_PROFILE = "<name>"          # the developer's `databricks auth login` profile
+$env:DATABRICKS_HOST = "https://<workspace-host>"  # from `databricks auth describe`
+$env:LIGHTHOUSE_PROFILE = "databricks-serving"
+Copy-Item config/environments/_local.example.yaml config/environments/dev.local.yaml   # first time only; fill it in
+python scripts/lh_env.py check      # must report no <placeholders> and no missing keys
+python scripts/lh_env.py render     # writes config/workspace.yaml, app.yaml, the bundle variables
+python scripts/lh_env.py show       # the values every command below uses
 ```
 
-| # | Step | Command (route A of the runbook) | Creates | Agent alone? |
+Take `$CATALOG`, `$PREFIX` (`workspace.platform_prefix`) and `$WAREHOUSE` from `show`. **Pointing check:** `show`
+says `runtime: databricks_app` and `profile: databricks-serving`, `config/workspace.yaml` holds no `localhost`, and
+`lighthouse --profile databricks-serving platform db current --catalog $CATALOG --prefix $PREFIX --warehouse
+$WAREHOUSE` reaches the workspace. If any of these fails, stop and fix the environment before going on.
+
+## Order of the setup
+
+| # | Step | Command | Creates | Agent alone? |
 |---|---|---|---|---|
 | 0 | Python environment | `python -m venv .venv`, activate, `pip install -e ".[platform,app]"`, `lighthouse --version` | nothing in the workspace | yes |
-| 1 | Doctor | `lighthouse --profile databricks platform doctor --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE --databricks-profile <name>` | `doctor-out/` locally (never commit it) | yes (read-only) |
-| 2 | Access check | `lighthouse --profile databricks platform access-check --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE` | nothing | yes (read-only) |
-| 3 | Platform: migrations and checks | `lighthouse --profile databricks platform verify --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE` | schemas `<prefix>ai_marketplace`, `_ai_observability`, `_ai_knowledge`, `_ai_claims` (Unity Catalog), tables, synthetic data | **ask first** |
-| 4 | Models | `lighthouse --profile databricks platform models sync --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE` | model catalog and prices in Unity Catalog | **ask first** |
-| 5 | Default superadmin | with `LIGHTHOUSE_BOOTSTRAP_SUPERADMINS=email:<address>` set by the developer from the environment's secret configuration (never in a file of the project): `$env:LIGHTHOUSE_CATALOG = $CATALOG; $env:LIGHTHOUSE_PLATFORM_PREFIX = $PREFIX`, then `lighthouse --profile databricks access bootstrap` | the first superadmin, invited | **ask first** |
-| 6 | Lakebase | in the UI: **Compute → Lakebase Postgres → Create** `lighthouse-demo` (1 CU); in its SQL editor `CREATE EXTENSION IF NOT EXISTS vector;` | Lakebase project | the developer does it |
-| 7 | Bundle variables | fill `config/workspace.yaml` (serving endpoint names under `model_routes`, see below), then `lighthouse platform workspace bundle-vars --catalog $CATALOG --warehouse $WAREHOUSE` | `.databricks/bundle/dev/variable-overrides.json` locally | yes |
-| 8 | Deploy | `databricks bundle validate -t dev`, then `databricks bundle deploy -t dev` | schema `<prefix>lighthouse` (prompts), MLflow experiments, jobs, the app `lighthouse-demo-dev` | **ask first** |
-| 9 | App grants | `$SP = (databricks apps get lighthouse-demo-dev -o json \| ConvertFrom-Json).service_principal_client_id`, then `lighthouse --profile databricks platform app grants --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE --principal $SP --prompt-schema "${PREFIX}lighthouse" --authoring` | Unity Catalog grants and experiment access for the app | **ask first** |
-| 10 | Demo data (optional) | `lighthouse --profile databricks platform seed import --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE --dir seed/demo --app-name lighthouse-demo-dev --prompt-schema "${PREFIX}lighthouse"` | prompts, datasets, evaluation runs from the release | **ask first** |
-| 11 | Start | `databricks bundle run lighthouse_demo -t dev`, then `databricks apps get lighthouse-demo-dev` for the URL | the running app | **ask first** |
-| 12 | Check | open the app; notebook `07_workspace_doctor` (or the app's `#doctor` page); `lighthouse --profile databricks platform db current --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE` shows the revision at head | nothing | yes (read-only) |
+| 1 | Doctor | `lighthouse --profile databricks-serving platform doctor --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE --databricks-profile <name>` | `doctor-out/` locally (never commit it) | yes (read-only) |
+| 2 | Access check | `lighthouse --profile databricks-serving platform access-check --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE` | nothing | yes (read-only) |
+| 3 | Platform: migrations and checks | `lighthouse --profile databricks-serving platform verify --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE --no-vectors` (drop `--no-vectors` only when Vector Search is wanted) | schemas `<prefix>ai_marketplace`, `_ai_observability`, `_ai_knowledge`, `_ai_claims` (Unity Catalog), tables, synthetic data; calls each model once through its serving endpoint | **ask first** |
+| 4 | Models | `lighthouse --profile databricks-serving platform models sync --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE` | model catalog and prices in Unity Catalog | **ask first** |
+| 5 | Default superadmin | with `LIGHTHOUSE_BOOTSTRAP_SUPERADMINS=email:<address>` set by the developer from the environment's secret configuration (never in a file of the project): `$env:LIGHTHOUSE_CATALOG = $CATALOG; $env:LIGHTHOUSE_PLATFORM_PREFIX = $PREFIX`, then `lighthouse --profile databricks-serving access bootstrap` | the first superadmin, invited | **ask first** |
+| 6 | Lakebase | in the UI: **Compute → Lakebase Postgres → Create** (the name in `lakebase.project`, 1 CU); in its SQL editor `CREATE EXTENSION IF NOT EXISTS vector;`; then `lh_env.py render` again | Lakebase project | the developer does it |
+| 7 | Deploy | `python scripts/lh_env.py deploy --profile <name>` (render, `databricks bundle validate` and `deploy` for the environment's target, then clean) | schema for prompts, MLflow experiments, jobs, the app `lighthouse-demo-dev` (profile `databricks-serving` inside the app) | **ask first** |
+| 8 | App grants | `$SP = (databricks apps get lighthouse-demo-dev -o json \| ConvertFrom-Json).service_principal_client_id`, then `lighthouse --profile databricks-serving platform app grants --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE --principal $SP --prompt-schema <workspace.app_prompt_schema from show> --authoring` | Unity Catalog grants and experiment access for the app | **ask first** |
+| 9 | Demo data (optional) | `lighthouse --profile databricks-serving platform seed import --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE --dir seed/demo --app-name lighthouse-demo-dev --prompt-schema <workspace.app_prompt_schema>` | prompts, datasets, evaluation runs from the release | **ask first** |
+| 10 | Start | `databricks bundle run lighthouse_demo -t dev`, then `databricks apps get lighthouse-demo-dev` for the URL | the running app | **ask first** |
+| 11 | Check | open the app; notebook `07_workspace_doctor` (or the app's `#doctor` page); `lighthouse --profile databricks-serving platform db current --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE` shows the revision at head | nothing | yes (read-only) |
+| 12 | Before any commit | `python scripts/lh_env.py clean`, then `git status` shows no generated file with workspace values | nothing | yes |
 
-Without a terminal, the same steps run in the workspace: notebook `00_workspace_setup` (steps 0-4; the deploy
-between steps 2 and 3 is the **Deployments** panel of `databricks.yml`), then notebook `06_demo_app_controls` to
-start and stop. Every step is idempotent: re-running is safe.
+`docs/deployment-runbook.md` writes `--profile databricks` (Unity Gateway). Without Unity Gateway use
+`databricks-serving`, as above; the notebooks already do.
+
+Without a terminal, the same steps run in the workspace: notebook `00_workspace_setup` (steps 0-4, profile
+`databricks-serving`; the deploy between steps 2 and 3 is the **Deployments** panel of `databricks.yml`), then
+notebook `06_demo_app_controls` to start and stop. Every step is idempotent: re-running is safe.
 
 **What each Databricks service is used for**
 
 | Service | Used for | Set up by |
 |---|---|---|
-| Unity Catalog | platform tables (`<prefix>ai_*` schemas), prompts (`<prefix>lighthouse`), synthetic data, tool functions | steps 3, 4, 8 |
-| MLflow | experiments per use case, evaluation runs and judges, prompt versions, review decisions | step 8 (experiments), the app and the evaluation job |
-| Lakebase | chat sessions, semantic cache; the app's Postgres | step 6, bound to the app at deploy |
-| Databricks App | the UI and API (`lighthouse-demo-dev`), signed in through the workspace | steps 8, 9, 11 |
-| Serving endpoints | chat, judges and embeddings (profile `databricks-serving`) | the workspace; names in `config/workspace.yaml` |
+| Unity Catalog | platform tables (`<prefix>ai_*` schemas), prompts (`workspace.app_prompt_schema`), synthetic data, tool functions | steps 3, 4, 7 |
+| MLflow | experiments per use case, evaluation runs and judges, prompt versions, review decisions | step 7 (experiments), the app and the evaluation job |
+| Lakebase | chat sessions, semantic cache; the app's Postgres | step 6, used by the app after deploy |
+| Databricks App | the UI and API (`lighthouse-demo-dev`), signed in through the workspace | steps 7, 8, 10 |
+| Serving endpoints | chat, judges and embeddings (profile `databricks-serving`) | the workspace; names in `config/environments/dev.yaml` → `models` |
 
 ## Models without Kong
 
-Look up the endpoint names in **Serving** (or `databricks serving-endpoints list`). Put them in
-`config/workspace.yaml` → `model_routes` (`small`, `medium`, `judge`, `embed-default`) or pass them at deploy with
-`--var small_serving_endpoint=<name>` (also `medium_serving_endpoint`, `judge_serving_endpoint`). The app's service
-principal needs **CAN_QUERY** on each endpoint (the bundle binds them). Never change code to change a model.
+Look up the endpoint names with `databricks serving-endpoints list` (or **Serving**) and put them in
+`config/environments/dev.yaml` → `models` (`small`, `medium`, `judge`, `embed`); `lh_env.py render` carries them into
+`config/workspace.yaml`, the bundle variables and `app.yaml`. The app's service principal needs **CAN_QUERY** on each
+endpoint (the bundle binds them). Never change code to change a model.
 
 ## When Kong is installed
 
@@ -107,8 +141,8 @@ only by a profile whose gateway is Kong. So Kong on Databricks is one planned pi
 - Code and tests run on the developer's machine without Docker: `python3 scripts/check_before_pr.py --no-postgres`
   runs everything except the Postgres platform tests, and says so in its summary; CI (`test`) runs those with its
   own Postgres, so a pull request is still checked completely. With Docker available, leave the option off.
-- Try a change in the workspace: deploy the branch to the developer's own `dev` target (steps 8 and 11) and use the
-  app there. Apply new Alembic revisions first (`lighthouse --profile databricks platform db upgrade --catalog
+- Try a change in the workspace: with the maintainers' agreement, deploy the branch to the `dev` environment
+  (steps 7 and 10) and use the app there; run `lh_env.py clean` before committing. Apply new Alembic revisions first (`lighthouse --profile databricks-serving platform db upgrade --catalog
   $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE`), never after the code.
 - Never point tests at the workspace; tests use mocks and the CI Postgres.
 
