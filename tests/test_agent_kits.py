@@ -66,6 +66,8 @@ def test_the_kit_points_to_files_that_ship():
     handover = _load("build_handover")
     text = "\n".join(p.read_text() for p in KIT.rglob("*.md"))
     for ref in set(re.findall(r"`((?:src|tests|scripts|config|apps|notebooks)/[\w./-]+\.(?:py|yaml|tsx|css))`", text)):
+        if ref.endswith(".local.yaml"):                  # made by the developer, git-ignored
+            continue
         assert (ROOT / ref).exists() and handover.shipped(ref), ref
 
 
