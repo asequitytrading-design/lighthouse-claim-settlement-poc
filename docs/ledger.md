@@ -73,7 +73,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | UM0 | Plan: users and organizations: add, edit, suspend, CSV onboarding (`docs/spec-user-org-management.md`) | Lead | done #144 | `docs/plan-user-org-management` | 2026-12-18 | Planning only |
 | UM1 | Organizations: rename with names unique across the platform, Platform Team locked, icons | TL | done #149 | `pras` | 2026-12-18 | Revision 0034; built and tested locally (draft pull request); after UM0; can run beside UM2 |
 | UM2 | People: add before first sign-in, edit, suspend, one home organization, superadmins and auditors added by superadmins only, default superadmin at installation | SDE3 | done #153 | `feat/um2-people` | 2026-12-18 | Revision 0035, ADR-044 used; after UM0; local stack only |
-| UM3 | Bulk onboarding by CSV: template, preview, result | TL | in review #157 | `feat/um3-csv-onboarding` | 2026-12-18 | No revision; after UM2 |
+| UM3 | Bulk onboarding by CSV: template, preview, result | TL | done #157 | `feat/um3-csv-onboarding` | 2026-12-18 | No revision; after UM2 |
 | UM4 | Move a person to another organization: superadmins only, with a reason, new owner for their prompts, confirmation | SDE3 | open | – | 2026-12-18 | No revision; after UM2; beside UM3 |
 | X-47 | The sign-in page no longer offers *Compliance Auditor* (`hidden: true` in `dev_personas.yaml`); tests still sign in as the auditor | Lead | done #146 | `feat/x47-hide-auditor-sign-in` | 2026-12-18 | Local sign-in only; no revision |
 | X-48 | Icons and an *Actions* heading in every list (Agent Registry, Use cases, Review & Publish, Golden Datasets, Prompt Scorers, Evaluations, Traces); one *Open* icon; MLflow as an icon; catalog models set by the profile get their icons; Observability tab *PostgreSQL*; Home chart with lying bars | Lead | done #147 | `feat/x48-icon-actions-headings` | 2026-12-18 | UI only; no revision |
@@ -329,6 +329,13 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-18 (TL: UM3 bulk onboarding by CSV)
+
+- **Built (#157):** *People* → **Add people from a file**: template (`GET /api/access/people/template.csv`), preview and apply (`POST /api/access/orgs/{org_id}/people/import`, `?check=1` previews and writes nothing), result download. `access/onboarding.py` reads the file (256 KB, 500 rows, UTF-8 with or without BOM, header check, a cell starting with `= + - @`, tab or carriage return refuses the whole file) and gives each row `add`, `update roles`, `unchanged` or a named fault; rows without a fault go through `AccessAdmin.add_person`, which checks each again, so a file cannot reach another organization or give a platform role. Results are written back with a leading `'` on risky cells. Ten uploads per administrator per hour (previews and applies counted apart, in memory of one server process). Audit: `person.add` per person and one `person.import` per file with counts only. Two catalogued notices (`people_file_invalid`, `import_rate_limited`). No revision, ADR or coupling-map change.
+- **Tested:** `tests/test_people_import.py` (49 tests: template round trip, every fault kind, BOM and CRLF, limits, formula cells, preview writes nothing, same file twice, other organization and platform roles, audit and logs without addresses, rate limit); `check_before_pr.py` all green with the Postgres tests; `npm run a11y` on the dialog's steps 1 and 2 (local app, no findings). **Not tested:** Databricks; the limiter across several server processes (it counts per process).
+- **Decision:** a formula cell refuses the whole file rather than one row (the spec gives it no row-fault kind).
+- **After pulling:** `python3 scripts/setup_local.py` (rebuilds the UI); no migration.
 
 ### 2026-12-18 (Lead: X-55 pointing the client copy at Databricks, hand-over v6)
 
