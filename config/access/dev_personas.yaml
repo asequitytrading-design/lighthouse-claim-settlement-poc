@@ -24,7 +24,7 @@ group_mappings:
 
 personas:
   - {key: platform-admin, name: Platform Admin, email: platform.admin@corp.example, groups: [lh-platform-admins]}
-  - {key: auditor, name: Compliance Auditor, email: auditor@corp.example, groups: [lh-platform-auditors]}
+  - {key: auditor, name: Compliance Auditor, email: auditor@corp.example, groups: [lh-platform-auditors], hidden: true}   # not on the sign-in page (Lead, 2026-12-18)
   - {key: ap-admin, name: Platform Team Admin, email: ap.admin@corp.example, groups: [lh-ap-admins]}
   - {key: ap-developer, name: Platform Team Developer, email: ap.developer@corp.example, groups: [lh-ap-developers]}
   - {key: ap-reviewer, name: Platform Team Reviewer, email: ap.reviewer@corp.example, groups: [lh-ap-reviewers]}

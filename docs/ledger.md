@@ -75,6 +75,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | UM2 | People: add before first sign-in, edit, suspend, one home organization, superadmins and auditors added by superadmins only, default superadmin at installation | SDE3 | open | – | 2026-12-18 | Revision 0035, ADR-044; after UM0 |
 | UM3 | Bulk onboarding by CSV: template, preview, result | TL | open | – | 2026-12-18 | No revision; after UM2 |
 | UM4 | Move a person to another organization: superadmins only, with a reason, new owner for their prompts, confirmation | SDE3 | open | – | 2026-12-18 | No revision; after UM2; beside UM3 |
+| X-47 | The sign-in page no longer offers *Compliance Auditor* (`hidden: true` in `dev_personas.yaml`); tests still sign in as the auditor | Lead | done #PR | `feat/x47-hide-auditor-sign-in` | 2026-12-18 | Local sign-in only; no revision |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -320,6 +321,11 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-18 (Lead: X-47 auditor off the sign-in page)
+
+- The local sign-in page no longer lists *Compliance Auditor* (Lead's request for the demo): `hidden: true` on the persona in `config/access/dev_personas.yaml`. The role and its group mapping stay; tests and scripts still sign in with the key `auditor`. To offer it again, remove `hidden: true`.
+- **After pulling:** restart the app. No revision.
 
 ### 2026-12-18 (Lead: UM0 plan for users and organizations)
 
