@@ -36,6 +36,7 @@ Each line: done, or "does not apply" with the reason.
 - [ ] ADR in `docs/decisions.md` for a major decision (number from the board).
 - [ ] Spec status marker for the item updated.
 - [ ] New required config: `docs/required-config.md`; new feature flag: `docs/feature-flags.md`; new local setup step: `scripts/setup_local.py` and its readiness check.
+- [ ] Agent rules, skills, check scripts or the pull request template changed: the same change in `handover/copilot/` (Copilot kit), or label `no-kit-change`.
 - [ ] Board row edited only for this item; Progress log entry under today's date with the role, newest first.
 
 ## Safety

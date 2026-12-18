@@ -21,14 +21,17 @@ Nothing internal goes to the client: the zip holds only what is needed to set up
 - Seed pack (``seed/demo``): every person field (reviewer, changed_by, approval tags, ...) becomes the
   seed placeholder, imported as ``lighthouse-seed``. The repository copy keeps the names.
 - ``RELEASE_NOTES.md`` at the root names the version, the commit and the setup steps.
+- **Copilot kit** (``handover/copilot/``, X-52): its files go to the zip's root (``AGENTS.md``, ``.github/`` with
+  skills, workflows and the pull request template, ``docs/backlog.md``, ``docs/kpis.md``, ``docs/decision-log.md``,
+  ``.gitignore``), scanned like everything else.
 - A final scan fails the build (and removes the zip) on: a file outside the allow-list, an image or video,
   e-mail addresses outside example domains, workspace hosts, developer machine paths, assistant
   attribution, internal planning terms (ledger, Work board, specs, team roles), and every ``--deny``
   term (pass people's names, the repository account and workspace IDs on the command line: they must
   never be written into this repository). Binary files are skipped by the content scan.
 
-    python scripts/build_handover.py --version v2 --deny "<name>" --deny "<name>"
-    # -> ~/Downloads/lighthouse-claim-settlement-poc-v2.zip
+    python scripts/build_handover.py --version v3 --deny "<name>" --deny "<name>"
+    # -> ~/Downloads/lighthouse-claim-settlement-poc-v3.zip
 
 The client developer then follows docs/deployment-runbook.md: unzip, open notebooks/00_workspace_setup,
 run its steps (access check first; demo data last).
@@ -52,8 +55,7 @@ SHIP = ("src/", "config/", "notebooks/", "resources/", "data/", "samples/", "see
 EXCLUDE = ("apps/lighthouse_demo/fallback/", "apps/lighthouse_demo/run_local.sh", "apps/lighthouse_demo/README.md",
            "scripts/build_handover.py", "scripts/demo_env.py", "scripts/seed_ui_demo.py", "scripts/setup_local.py",
            "docker/", "tests/test_setup_local.py",
-           "scripts/check_before_pr.py", "tests/test_check_before_pr.py",          # team workflow (X-50)
-           "scripts/pr_ready_check.py", "tests/test_pr_ready_check.py",          # team workflow (X-51)
+           "scripts/kit_sync_check.py", "tests/test_agent_kits.py",              # our own kit sync (X-52)
            "scripts/meeting_summariser_iterate.py", "scripts/meeting_summary_format_judge.py",
            "tests/test_meeting_summariser_iterate.py", "tests/test_meeting_summary_format_judge.py",
            "tests/test_build_handover.py", "tests/test_handover.py",
@@ -63,10 +65,11 @@ MEDIA = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".he
 MEDIA_ALLOWED = ("apps/lighthouse_demo/web/public/", "apps/lighthouse_demo/web/src/assets/",
                  "apps/lighthouse_demo/web/dist/")          # the app's own icons and assets only
 GENERATED = ("RELEASE_NOTES.md",)
+KIT = "handover/copilot/"          # the client's agent kit (X-52): AGENTS.md, .github (skills, workflows), backlog
 DIST = PROJECT / "apps" / "lighthouse_demo" / "web" / "dist"
 TEXT = (".md", ".py", ".yaml", ".yml", ".toml", ".txt", ".json", ".jsonl", ".sh", ".ps1", ".html", ".tsx",
         ".ts", ".js", ".css", ".cfg", ".ini", ".sql", ".example")
-SHIPPED_DOCS = ("deployment-runbook.md",)
+SHIPPED_DOCS = ("deployment-runbook.md", "backlog.md", "kpis.md", "decision-log.md")
 REWRITES = (                                        # (pattern, replacement), applied to text files in order
     (re.compile(r"https://github\.com/[\w.-]+/lighthouse-claim-settlement-poc(\.git)?"), "<repository URL>"),
     (re.compile(r"\[([^\]]+)\]\((?:\.\./)?(?:docs/)?(?!(?:%s)\b)[\w./-]+\.(?:md|html)(?:#[\w-]*)?(?:, \"[^\"]*\")?\)"
@@ -169,6 +172,21 @@ Follow `docs/deployment-runbook.md` (route B: workspace UI and notebooks only).
 - **Portability**: platform SQL through one dialect module and dialect-aware migrations (Postgres
   proven as a second target); see `docs/portability.md`.
 
+## Working with GitHub Copilot
+
+The repository comes ready for Copilot (agent mode in the editor, Copilot CLI, the cloud agent, code review):
+
+- `AGENTS.md`: the product's limits, the engineering rules and how work is planned, reviewed and merged.
+- `docs/backlog.md`: who has which item; replace the example row with your first items. `docs/kpis.md` and
+  `docs/decision-log.md` start empty.
+- `.github/skills/`: `next-item`, `build-item` (with its rules `checklist.md`), `ready-for-review`, `review-pr`,
+  `after-merge`. In agent chat, ask e.g. "start the next item" or "review pull request 12".
+- `python3 scripts/check_before_pr.py`: every check before review (conflicts, ruff, the full tests with the Postgres
+  platform tests, UI); paste its summary into the pull request.
+- Workflows: `ci.yml` (`test`), `pr-ready.yml` (description and backlog row), `copilot-setup-steps.yml` (the cloud
+  agent's Python, UI packages and Postgres). After the first push, make `test` and `pr-ready` required checks on
+  the default branch, and require one approving review.
+
 ## Reporting issues
 
 For each failing step send: the notebook and cell (or command), the printed report lines (OK / FAIL /
@@ -176,14 +194,19 @@ MISSING / SKIPPED), and the reference shown in any error notice in the app.
 """
 
 
-def scan(archive: zipfile.ZipFile, deny: list[str]) -> list[str]:
+def kit_target(path: str) -> str | None:
+    """Where a file of the Copilot kit goes in the zip (``handover/copilot/AGENTS.md`` -> ``AGENTS.md``)."""
+    return path[len(KIT):] if path.startswith(KIT) and len(path) > len(KIT) else None
+
+
+def scan(archive: zipfile.ZipFile, deny: list[str], kit: frozenset[str] = frozenset()) -> list[str]:
     deny_re = [re.compile(re.escape(term.encode()), re.IGNORECASE) for term in deny if term.strip()]
     found = []
     for name in archive.namelist():
         path = name.split("/", 1)[1] if name.startswith(f"{NAME}/") else name
         if path.lower().endswith(MEDIA) and not path.startswith(MEDIA_ALLOWED):
             found.append(f"{name}: image or video")
-        elif not (path in GENERATED or shipped(path)):
+        elif not (path in GENERATED or path in kit or shipped(path)):
             found.append(f"{name}: not on the client allow-list")
         if "/doctor-out/" in f"/{name}" or name.endswith("workspace.suggested.yaml"):
             found.append(f"{name}: doctor output (names the workspace)")
@@ -202,7 +225,7 @@ def scan(archive: zipfile.ZipFile, deny: list[str]) -> list[str]:
     return found
 
 
-def build(out: Path, ref: str = "HEAD", build_ui: bool = True, version: str = "v2",
+def build(out: Path, ref: str = "HEAD", build_ui: bool = True, version: str = "v3",
           deny: list[str] | None = None) -> dict:
     if not _git("ls-tree", "-r", "--name-only", ref, "seed/demo/manifest.json"):
         raise SystemExit(f"seed/demo is not committed at {ref}: run `lighthouse --profile databricks platform seed "
@@ -231,6 +254,11 @@ def build(out: Path, ref: str = "HEAD", build_ui: bool = True, version: str = "v
             entry.external_attr, entry.compress_type = info.external_attr, zipfile.ZIP_DEFLATED
             target.writestr(entry, data)
         target.writestr(f"{NAME}/RELEASE_NOTES.md", release_notes(version, commit, counts))
+        kit = frozenset()
+        for path in [f for f in _git("ls-tree", "-r", "--name-only", ref, KIT).splitlines() if kit_target(f)]:
+            data = subprocess.run(["git", "show", f"{ref}:{path}"], cwd=PROJECT, capture_output=True, check=True).stdout
+            target.writestr(f"{NAME}/{kit_target(path)}", cleaned(kit_target(path), data))
+            kit |= {kit_target(path)}
         for path in sorted(p for p in DIST.rglob("*") if p.is_file()):
             data = path.read_bytes()
             if path.suffix in TEXT:
@@ -238,7 +266,7 @@ def build(out: Path, ref: str = "HEAD", build_ui: bool = True, version: str = "v
             target.writestr(f"{NAME}/{path.relative_to(PROJECT).as_posix()}", data)
     with zipfile.ZipFile(out) as archive:
         names = archive.namelist()
-        found = scan(archive, deny or [])
+        found = scan(archive, deny or [], kit)
     if found:
         out.unlink()
         raise SystemExit("Hand-over zip removed; it would contain:\n  " + "\n  ".join(found[:30]))
@@ -247,7 +275,7 @@ def build(out: Path, ref: str = "HEAD", build_ui: bool = True, version: str = "v
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--version", default="v2", help="Release label in the file name and notes (default v2)")
+    parser.add_argument("--version", default="v3", help="Release label in the file name and notes (default v3)")
     parser.add_argument("--out", help="Zip path (default ~/Downloads/lighthouse-claim-settlement-poc-<version>.zip)")
     parser.add_argument("--ref", default="HEAD", help="Git commit, tag or branch to package (default HEAD)")
     parser.add_argument("--skip-ui-build", action="store_true", help="Reuse apps/lighthouse_demo/web/dist as it is")
