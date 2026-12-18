@@ -50,7 +50,15 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/access/orgs/{org_id}/status"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/settings"): SIGNED_IN,
     ("GET", "/api/access/orgs/{org_id}/members"): SIGNED_IN,
-    ("POST", "/api/access/orgs/{org_id}/members"): SIGNED_IN,
+    # people (UM2): AccessAdmin checks who manages whom (UM-D6); another org's person or org answers "not found"
+    ("GET", "/api/access/orgs/{org_id}/people"): SIGNED_IN,
+    ("POST", "/api/access/orgs/{org_id}/people"): SIGNED_IN,
+    ("POST", "/api/access/orgs/{org_id}/people/{principal_id}"): SIGNED_IN,
+    ("POST", "/api/access/orgs/{org_id}/people/{principal_id}/status"): SIGNED_IN,
+    ("GET", "/api/access/orgs/{org_id}/people/{principal_id}/impact"): SIGNED_IN,
+    ("DELETE", "/api/access/orgs/{org_id}/people/{principal_id}"): SIGNED_IN,
+    ("GET", "/api/access/platform/people"): _r("access.grant.any"),            # superadmins only
+    ("POST", "/api/access/platform/people"): _r("access.grant.any"),
     ("DELETE", "/api/access/bindings/{binding_id}"): SIGNED_IN,
     ("GET", "/api/access/orgs/{org_id}/mappings"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/mappings"): SIGNED_IN,

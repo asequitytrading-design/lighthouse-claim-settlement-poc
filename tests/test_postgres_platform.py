@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0034_org_name_key"]
+    assert migrator.current() == ["0035_people"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -566,17 +566,20 @@ def test_dev_sign_in_round_trip_on_stored_sessions(pg):
     from lighthouse_poc.access.runtime import AccessRuntime
     from lighthouse_poc.access.admin import AccessAdmin
     from lighthouse_poc.access.signin import SignInService, hash_token
-    from tests.access_people import with_two_orgs
+    from tests.access_people import in_second_org
     engine, _, _ = pg
     store = _access(pg)
     auth = Authorizer(RoleCatalog.load(), store, mode="audit", audit=store, logger=LOG)
-    provider = DevPersonaProvider(with_two_orgs(DevDirectory.load()))
+    provider = DevPersonaProvider(DevDirectory.load())
     runtime = AccessRuntime(auth.mode, auth.catalog, auth, provider, store, SignInService(store, auth), AccessAdmin(store, auth),
                             provider.directory, provider.directory.issuer)
     runtime.ensure_directory()
     runtime._seeded = False
     runtime.ensure_directory()                                      # idempotent
     token, ctx = runtime.signin.sign_in(provider.identify("gb-developer"))
+    if not any(b.scope.id == "agenticplatform" for b in store.bindings_for(ctx.principal.principal_id)):
+        in_second_org(store, ctx.principal.principal_id)                # a second org, as before UM2 (kept)
+    ctx = runtime.signin.resolve(token)
     assert {o.org_id for o in ctx.orgs} >= {"agenticplatform", "group-benefits"}
     stored = _rows(engine, f"SELECT session_hash FROM {store.q.mkt}.auth_session WHERE principal_id = :p",
                    {"p": ctx.principal.principal_id})
@@ -802,6 +805,76 @@ def test_organization_names_are_unique_by_name_key_and_two_renames_race_to_one_w
     assert outcomes == ["taken", "won"]
     assert _rows(engine, f"SELECT count(*) AS n FROM {base}.organization WHERE name_key = 'um1 race'") == [{"n": 1}]
     migrator.downgrade("0033_resource_share")
+    migrator.upgrade("head")
+
+
+def test_people_revision_fills_keys_statuses_and_homes_and_two_adds_race_to_one_person(pg):
+    """0035 (UM2): email_key backfilled (a shared address left empty), disabled -> suspended, a home for every person
+    (Platform Team when they have a role there, else their oldest role's org); unique index; the people store."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from sqlalchemy import exc as sa_exc
+    from sqlalchemy import text
+
+    from lighthouse_poc.access import Authorizer, RoleCatalog, Scope
+    from lighthouse_poc.access.admin import AccessAdmin
+    from lighthouse_poc.access.people import EmailTaken
+    engine, names, migrator = pg
+    mkt = f"{names.catalog}.{names.marketplace}"
+    migrator.upgrade("head")
+    store = _access(pg)
+    if store.get_org("um2-gb") is None:
+        store.create_org("um2-gb", "Um2 Benefits", "p-admin")
+    migrator.downgrade("0034_org_name_key")
+    with engine.begin() as c:                                        # people as the code before UM2 wrote them
+        c.execute(text(f"DELETE FROM {mkt}.principal WHERE principal_id LIKE 'um2-%'"))
+        c.execute(text(f"DELETE FROM {mkt}.role_binding WHERE principal_id LIKE 'um2-%'"))
+        for pid, email, status in (("um2-a", "Um2.A@Example.com", "active"), ("um2-b", "um2.b@example.com", "disabled"),
+                                   ("um2-c", "shared@example.com", "active"), ("um2-d", " SHARED@example.com", "active")):
+            c.execute(text(f"INSERT INTO {mkt}.principal (principal_id, kind, email, display_name, status, created_at) "
+                           "VALUES (:p, 'user', :e, 'Made Up', :s, now())"), {"p": pid, "e": email, "s": status})
+        for bid, pid, org, at in (("um2-b1", "um2-a", "um2-gb", "2026-01-01"), ("um2-b2", "um2-a", "agenticplatform", "2026-02-01"),
+                                  ("um2-b3", "um2-b", "um2-gb", "2026-01-01")):
+            c.execute(text(f"INSERT INTO {mkt}.role_binding (binding_id, principal_id, role, scope_type, scope_id, source, "
+                           "granted_by, granted_at) VALUES (:b, :p, 'viewer', 'org', :o, 'manual', 'x', CAST(:t AS timestamp))"),
+                      {"b": bid, "p": pid, "o": org, "t": at})
+    migrator.upgrade("head")
+    rows = {r["principal_id"]: r for r in _rows(engine, f"SELECT principal_id, email_key, status, home_org_id FROM {mkt}.principal "
+                                                        "WHERE principal_id LIKE 'um2-%'")}
+    assert rows["um2-a"]["email_key"] == "um2.a@example.com" and rows["um2-a"]["home_org_id"] == "agenticplatform"
+    assert rows["um2-b"]["status"] == "suspended" and rows["um2-b"]["home_org_id"] == "um2-gb"
+    assert rows["um2-c"]["email_key"] is None and rows["um2-d"]["email_key"] is None        # shared: reported, not merged
+    with pytest.raises(sa_exc.DBAPIError):                           # the index itself, below the service check
+        _rows(engine, f"INSERT INTO {mkt}.principal (principal_id, kind, email_key, status, created_at) "
+                      "VALUES ('um2-raw', 'user', 'um2.a@example.com', 'invited', now())")
+    store = _access(pg)
+    assert [p.principal_id for p in store.find_by_email_key("um2.a@example.com")] == ["um2-a"]
+
+    def add(_):
+        try:
+            _access(pg).create_principal(email="race@example.com", display_name="Made Up", status="invited",
+                                         email_key="race@example.com", home_org_id="um2-gb")
+            return "added"
+        except EmailTaken:
+            return "taken"
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(add, range(2))) == ["added", "taken"]
+    root = store.create_principal(display_name="Root")
+    auth = Authorizer(RoleCatalog.load(), store, mode="enforce", audit=store, logger=LOG)
+    admin = AccessAdmin(store, auth)
+    store.add_binding(root.principal_id, "superadmin", Scope.platform(), "test")
+    root = store.get_principal(root.principal_id)
+    added = admin.add_person(root, "um2-gb", "um2.new@example.com", "Made Up", ["org_admin"]) \
+        if not admin.has_active_org_admin("um2-gb") else None
+    if added:
+        assert added.outcome == "invited" and store.get_principal(added.principal.principal_id).status == "invited"
+    people, total = store.people("um2-gb", limit=10, q="made")
+    assert total >= 2 and all(p.principal_id for p, _ in people)
+    assert store.people_by_status("um2-gb").get("suspended", 0) >= 1
+    with engine.begin() as c:
+        c.execute(text(f"DELETE FROM {mkt}.principal WHERE principal_id LIKE 'um2-%' OR email_key IN "
+                       "('race@example.com', 'um2.new@example.com')"))
+    migrator.downgrade("0034_org_name_key")
     migrator.upgrade("head")
 
 

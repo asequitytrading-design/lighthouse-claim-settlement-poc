@@ -24,6 +24,7 @@ from typing import Any, Callable, Sequence
 from ..platform.access_queries import AccessQueries
 from .errors import AccessError
 from .names import OrgNameTaken, org_name_key, validate_org_name
+from .people import ACTIVE, SUSPENDED, EmailTaken
 from .model import (DEFAULT_ORG_ID, AccessMode, Binding, Decision, Principal, PrincipalKind, Resource,
                     Scope, ScopeType, Share, utcnow)
 
@@ -117,10 +118,15 @@ def _share(row: dict) -> Share:
                  _ts(row.get("shared_at")))
 
 
+def _status(value: str | None) -> str:
+    return SUSPENDED if value == "disabled" else (value or ACTIVE)          # "disabled": written before revision 0035
+
+
 def _principal(row: dict) -> Principal:
+    status = _status(row.get("status"))
     return Principal(principal_id=row["principal_id"], kind=PrincipalKind(row.get("kind") or "user"),
-                     email=row.get("email"), display_name=row.get("display_name"),
-                     active=(row.get("status") or "active") == "active")
+                     email=row.get("email"), display_name=row.get("display_name"), active=status == ACTIVE,
+                     status=status, home_org_id=row.get("home_org_id"), last_sign_in_at=_ts(row.get("last_sign_in_at")))
 
 
 class AccessStore:
@@ -223,15 +229,37 @@ class AccessStore:
         row = self._one(self.q.principal_by_identity(issuer, subject))
         return _principal(row) if row else None
 
+    def find_by_email_key(self, key: str | None) -> list[Principal]:
+        """People whose address compares equal (UM-D3)."""
+        return [_principal(r) for r in self._query(self.q.principals_by_email_key(key))] if key else []
+
     def create_principal(self, kind: PrincipalKind = PrincipalKind.USER, email: str | None = None,
                          display_name: str | None = None, home_org_id: str | None = None,
-                         owner_principal_id: str | None = None) -> Principal:
-        principal = Principal(self.new_id(), kind, email, display_name)
-        self._execute(self.q.insert_principal({
-            "principal_id": principal.principal_id, "kind": kind.value, "email": email,
-            "display_name": display_name, "status": "active", "home_org_id": home_org_id,
+                         owner_principal_id: str | None = None, status: str = ACTIVE,
+                         email_key: str | None = None) -> Principal:
+        """A new principal. With ``email_key`` the address is claimed: unique across the platform (unique index on
+        Postgres; on Unity Catalog the store reads again after writing and takes the row back on a clash)."""
+        principal = Principal(self.new_id(), kind, email, display_name, status == ACTIVE, status, home_org_id)
+        insert = lambda: self._execute(self.q.insert_principal({  # noqa: E731
+            "principal_id": principal.principal_id, "kind": kind.value, "email": email, "email_key": email_key,
+            "display_name": display_name, "status": status, "home_org_id": home_org_id,
             "owner_principal_id": owner_principal_id, "created_at": self.clock(), "last_sign_in_at": None}))
+        if email_key is None:
+            insert()
+            return principal
+        try:
+            insert()
+        except Exception as exc:                     # the unique index of Postgres, whichever driver raised it
+            if "principal_email_key_uq" in str(exc) or type(exc).__name__ == "IntegrityError":
+                raise EmailTaken("another person has this e-mail address") from exc
+            raise
+        if any(p.principal_id != principal.principal_id for p in self.find_by_email_key(email_key)):
+            self._execute(self.q.delete_principal(principal.principal_id))
+            raise EmailTaken("another person has this e-mail address")
         return principal
+
+    def email_key_free(self, key: str | None, except_principal: str | None = None) -> bool:
+        return not any(p.principal_id != except_principal for p in self.find_by_email_key(key))
 
     def link_identity(self, issuer: str, subject: str, principal_id: str, provider: str) -> None:
         now = self.clock()
@@ -244,9 +272,57 @@ class AccessStore:
         self._execute(self.q.touch_identity(issuer, subject, now))
 
     def set_principal_active(self, principal_id: str, active: bool) -> None:
-        self._execute(self.q.set_principal_status(principal_id, "active" if active else "disabled"))
-        if not active:
+        self.set_principal_status(principal_id, ACTIVE if active else SUSPENDED)
+
+    def set_principal_status(self, principal_id: str, status: str) -> None:
+        """active | invited | suspended; suspending ends the person's sessions at once."""
+        self._execute(self.q.set_principal_status(principal_id, status))
+        if status == SUSPENDED:
             self._execute(self.q.revoke_sessions_of(principal_id, self.clock()))
+
+    def activate_invited(self, principal_id: str) -> None:
+        self._execute(self.q.activate_invited(principal_id))
+
+    def update_person(self, principal_id: str, display_name: str, email: str | None = None,
+                      email_key: str | None = None) -> None:
+        self._execute(self.q.update_person(principal_id, display_name, email, email_key))
+
+    def set_home_org(self, principal_id: str, org_id: str) -> None:
+        self._execute(self.q.set_home_org(principal_id, org_id))
+
+    def delete_principal(self, principal_id: str) -> None:
+        """Only for a person who never signed in: their bindings are revoked first, so the history stays."""
+        for binding in self.bindings_for(principal_id):
+            self.revoke_binding(binding.binding_id, "person.remove")
+        self._execute(self.q.delete_principal(principal_id))
+
+    def people(self, org_id: str, limit: int = 10, offset: int = 0, q: str | None = None,
+               status: str | None = None) -> tuple[list[tuple[Principal, list[Binding]]], int]:
+        """People of one organization with their bindings, one row per person (search and status before paging)."""
+        found = [_principal(r) for r in self._query(self.q.people(org_id, limit, offset, q, status))]
+        return self._with_bindings(found), self._count(self.q.people_count(org_id, q, status))
+
+    def people_by_status(self, org_id: str) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for row in self._query(self.q.people_by_status(org_id)):
+            key = _status(row.get("status"))
+            counts[key] = counts.get(key, 0) + int(row["n"])
+        return counts
+
+    def platform_people(self, limit: int = 10, offset: int = 0,
+                        q: str | None = None) -> tuple[list[tuple[Principal, list[Binding]]], int]:
+        found = [_principal(r) for r in self._query(self.q.platform_people(limit, offset, q))]
+        return self._with_bindings(found), self._count(self.q.platform_people_count(q))
+
+    def _with_bindings(self, people: list[Principal]) -> list[tuple[Principal, list[Binding]]]:
+        held: dict[str, list[Binding]] = {}
+        if people:
+            for row in self._query(self.q.bindings_of([p.principal_id for p in people])):
+                held.setdefault(row["principal_id"], []).append(_binding(row))
+        return [(p, held.get(p.principal_id, [])) for p in people]
+
+    def open_sessions(self, principal_id: str) -> int:
+        return self._count(self.q.open_session_count(principal_id, self.clock()))
 
     # --------------------------------------------------------------- bindings
     def bindings_for(self, principal_id: str) -> Sequence[Binding]:

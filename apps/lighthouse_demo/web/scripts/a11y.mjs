@@ -71,6 +71,19 @@ else {
   await page.keyboard.press("Escape"); await page.waitForTimeout(300);
   if (!(await focused()).includes("Run evaluation")) note("keyboard", "the focus does not return", await focused());
 }
+// People (UM2): the Add person dialog by keyboard, with its labels, role checkboxes and hint; nothing is saved
+await page.goto(`${url}/#access`); await page.waitForTimeout(1800);
+const add = page.getByRole("button", { name: "Add person" }).first();
+if (await add.count()) {
+  await add.focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(800);
+  if (!(await page.getByRole("dialog").count())) note("keyboard", "the Add person dialog does not open");
+  else {
+    await page.keyboard.type("not-an-address"); await page.waitForTimeout(200);      // the hint turns into the error
+    for (const dark of [false, true]) { await theme(dark); await page.waitForTimeout(150); await scan(dark ? "add person (dark)" : "add person"); }
+    await theme(false);
+    await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+  }
+}
 await browser.close();
 console.log(found.length ? `${found.length} findings` : `No findings on ${PAGES.length + 1} pages.`);
 process.exit(found.length ? 1 : 0);

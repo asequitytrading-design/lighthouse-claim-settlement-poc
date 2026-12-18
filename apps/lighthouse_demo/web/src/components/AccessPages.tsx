@@ -1,13 +1,15 @@
-// Access & roles and Organizations (ADR-028, item AC6). Members, group mappings and the audit of the
-// active organization, and its settings (self-approval, AC13); organizations for platform administrators. Lists page on the server; every change
-// goes through the API's rules (nobody changes their own roles, every org keeps an admin).
-import { Ban, Building2, Loader2, Pencil, Plus, RotateCcw, ShieldCheck, Trash2, UserPlus } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import { access, AuditEvent, Mapping, Member, Org, RoleInfo } from "../api";
+// Access & roles and Organizations (ADR-028, items AC6 and UM2). People, group mappings and the audit of the
+// active organization, its settings (self-approval, AC13) and the platform roles; organizations for platform administrators.
+// Lists page on the server; every change goes through the API's rules (who manages whom, UM-D6; nobody changes their own
+// roles; every org keeps an admin).
+import { AlertTriangle, Ban, Building2, Loader2, Mail, Pencil, Plus, RotateCcw, Search, ShieldCheck, Trash2, UserCheck, UserPlus, Users } from "lucide-react";
+import { useCallback, useEffect, useId, useState } from "react";
+import { access, AuditEvent, Impact, Mapping, Org, PeoplePage, Person, RoleInfo } from "../api";
+import { announce } from "./a11y";
 import { useAccess } from "./Access";
 import { ConfirmDialog } from "./Confirm";
 import Page, { Card } from "./Page";
-import { Badge, btn, Empty, ErrorNotice, IconButton, Modal, Pagination, Tabs, usePageState } from "./ui";
+import { Badge, btn, Empty, ErrorNotice, IconButton, Modal, Pagination, Stat, StatusFilter, Tabs, usePageState } from "./ui";
 
 const th = "text-left font-medium px-3 py-2";
 const td = "px-3 py-2 align-top";
@@ -28,7 +30,7 @@ function NotSignedIn() {
 export function AccessPage() {
   const { me, can, refresh } = useAccess();
   const [renaming, setRenaming] = useState(false);
-  const [tab, setTab] = useState<"members" | "groups" | "settings" | "audit">("members");
+  const [tab, setTab] = useState<"people" | "platform" | "groups" | "settings" | "audit">("people");
   const [roles, setRoles] = useState<RoleInfo[]>([]);
   useEffect(() => { if (me?.signed_in) access.roles().then(setRoles).catch(() => setRoles([])); }, [me?.signed_in]);
   if (!me?.signed_in || !me.active_org) return <NotSignedIn />;
@@ -39,10 +41,13 @@ export function AccessPage() {
           actions={can("org.rename") ? <IconButton icon={Pencil} label={`Rename ${org.name}`} tip="Rename this organization" blocked={org.org_id === DEFAULT_ORG_ID ? DEFAULT_ORG_LOCKED : null}
                                                    disabled={org.org_id === DEFAULT_ORG_ID} onClick={() => setRenaming(true)} /> : undefined}>
       {renaming && <RenameOrg org={org} onClose={() => setRenaming(false)} onDone={() => { setRenaming(false); refresh(); }} />}
-      <Tabs tabs={[{ id: "members", label: "Members" }, { id: "groups", label: "Identity-provider groups" },
+      <Tabs tabs={[{ id: "people", label: "People" },
+                   ...(can("access.grant.any") ? [{ id: "platform" as const, label: "Platform roles" }] : []),
+                   { id: "groups", label: "Identity-provider groups" },
                    { id: "settings" as const, label: "Settings" },
                    ...(can("access.audit.view") ? [{ id: "audit" as const, label: "Audit" }] : [])]} value={tab} onChange={setTab} />
-      {tab === "members" && <Members org={org} roles={orgRoles} manage={can("org.member.manage")} me={me.principal?.principal_id} />}
+      {tab === "people" && <People org={org} roles={orgRoles} me={me.principal?.principal_id} />}
+      {tab === "platform" && <PlatformRoles me={me.principal?.principal_id} />}
       {tab === "groups" && <Groups org={org} roles={orgRoles} manage={can("org.member.manage")} />}
       {tab === "settings" && <Settings org={org} manage={can("org.settings.manage")} />}
       {tab === "audit" && <Audit org={org} />}
@@ -51,75 +56,278 @@ export function AccessPage() {
   );
 }
 
-function Members({ org, roles, manage, me }: { org: Org; roles: RoleInfo[]; manage: boolean; me?: string }) {
-  const pager = usePageState([org.org_id]);
-  const [rows, setRows] = useState<Member[] | null>(null);
+const ROLE_NAME = (role: string) => ROLE_LABEL[role] ?? role.replace("_", " ");
+const STATUS_TONE: Record<string, string> = { active: "ok", invited: "accent", suspended: "warn" };
+const nameOf = (p: Person) => p.display_name || p.email || p.principal_id;
+const when = (value: string | null) => value ? value.replace("T", " ").slice(0, 16) : "never";
+
+function RoleBadges({ person }: { person: Person }) {
+  return <span className="inline-flex flex-wrap gap-1">
+    {person.roles.map((r) => r.source === "idp_group"
+      ? <Badge key={r.binding_id} tone="muted" title="From an identity-provider group: it follows the group">{ROLE_NAME(r.role)} (group)</Badge>
+      : <Badge key={r.binding_id} tone="accent">{ROLE_NAME(r.role)}</Badge>)}
+    {!person.roles.length && <span className="text-xs text-muted">no role</span>}
+  </span>;
+}
+
+function People({ org, roles, me }: { org: Org; roles: RoleInfo[]; me?: string }) {
+  const [q, setQ] = useState("");
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("all");
+  const pager = usePageState([org.org_id, query, status]);
+  const [data, setData] = useState<PeoplePage | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [editing, setEditing] = useState<Person | "new" | null>(null);
+  const [firstAdmin, setFirstAdmin] = useState(false);
+  const [suspending, setSuspending] = useState<Person | null>(null);
+  const [reactivating, setReactivating] = useState<Person | null>(null);
+  const [removing, setRemoving] = useState<Person | null>(null);
+  const load = useCallback(() => {
+    setError(null);
+    access.people(org.org_id, pager.size, pager.offset, query, status === "all" ? "" : status)
+      .then(setData).catch((e) => { setError(e); setData({ people: [], total: 0, counts: { people: 0, invited: 0, suspended: 0 }, has_org_admin: true, manage: null }); });
+  }, [org.org_id, pager.size, pager.offset, query, status]);
+  useEffect(load, [load]);
+  useEffect(() => { const t = setTimeout(() => setQuery(q.trim()), 300); return () => clearTimeout(t); }, [q]);
+  const manage = data?.manage ?? null;
+  const edits = manage === "org_admin" || manage === "org_without_admin";
+  const suspends = edits || manage === "suspend";
+  const rows = data?.people ?? null;
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-3 gap-3">
+        <Stat icon={Users} label="People" value={data?.counts.people ?? "–"} note={org.name} />
+        <Stat icon={Mail} label="Invited" value={data?.counts.invited ?? "–"} note="Not signed in yet" tone={data?.counts.invited ? "accent" : undefined} />
+        <Stat icon={Ban} label="Suspended" value={data?.counts.suspended ?? "–"} note="Cannot sign in" tone={data?.counts.suspended ? "warn" : undefined} />
+      </div>
+      {data && !data.has_org_admin && manage === "org_without_admin" && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm">
+          <span className="inline-flex items-center gap-2"><AlertTriangle size={14} className="text-warn" aria-hidden /> {org.name} has no active org admin, so platform administrators manage its people.</span>
+          <button onClick={() => { setFirstAdmin(true); setEditing("new"); }} className={btn.primary}><UserPlus size={14} /> Add org admin</button>
+        </div>)}
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 border-b border-line">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="relative">
+              <span className="sr-only">Search people by name or e-mail</span>
+              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
+              <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={100} placeholder="Search name or e-mail"
+                     className="w-64 rounded-lg border border-line bg-bg pl-8 pr-3 py-1.5 text-sm" />
+            </label>
+            <StatusFilter fallback={["all", "active", "invited", "suspended"]} value={status} onChange={setStatus} />
+          </div>
+          {edits && <button onClick={() => { setFirstAdmin(false); setEditing("new"); }} className={btn.primary}><UserPlus size={14} /> Add person</button>}
+        </div>
+        <ErrorNotice error={error} className="m-3" compact />
+        {rows === null ? <div className="p-6 grid place-items-center text-muted"><Loader2 size={16} className="animate-spin" /></div>
+          : rows.length === 0 ? <Empty>{query || status !== "all" ? "Nobody matches." : "No people yet."}</Empty> : (
+          <table className="w-full text-sm">
+            <thead className="text-xs text-muted border-b border-line"><tr><th className={th}>Name</th><th className={th}>E-mail</th><th className={th}>Roles</th><th className={th}>Status</th><th className={th}>Last sign-in</th><th className={th}>Actions</th></tr></thead>
+            <tbody>
+              {rows.map((p) => {
+                const mine = p.principal_id === me;
+                const name = nameOf(p);
+                return (
+                  <tr key={p.principal_id} className="border-b border-line last:border-0">
+                    <td className={td}>{p.display_name || "–"}{p.kind === "service" && <span className="ml-2"><Badge>service</Badge></span>}{mine && <span className="ml-2"><Badge>you</Badge></span>}</td>
+                    <td className={`${td} text-muted`}>{p.email ?? "–"}</td>
+                    <td className={td}><RoleBadges person={p} /></td>
+                    <td className={td}><Badge tone={STATUS_TONE[p.status] ?? "muted"}>{p.status}</Badge></td>
+                    <td className={`${td} text-xs text-muted whitespace-nowrap`}>{when(p.last_sign_in_at)}</td>
+                    <td className={`${td} text-right`}><span className="inline-flex items-center gap-1">
+                      {edits && <IconButton icon={Pencil} label={`Edit ${name}`} tip="Edit name and roles" blocked={mine ? "Nobody changes their own roles." : null} onClick={() => setEditing(p)} />}
+                      {suspends && (p.status === "suspended"
+                        ? edits && <IconButton icon={RotateCcw} label={`Reactivate ${name}`} tip="Reactivate this person" blocked={mine ? "Nobody reactivates themselves." : null} onClick={() => setReactivating(p)} />
+                        : <IconButton icon={Ban} danger label={`Suspend ${name}`} tip="Suspend this person" blocked={mine ? "Nobody suspends themselves." : null} onClick={() => setSuspending(p)} />)}
+                      {edits && p.status === "invited" && <IconButton icon={Trash2} danger label={`Remove ${name}`} tip="Remove: they never signed in" onClick={() => setRemoving(p)} />}
+                    </span></td>
+                  </tr>);
+              })}
+            </tbody>
+          </table>
+        )}
+        <Pagination total={data?.total ?? 0} page={pager.page} size={pager.size} onPage={pager.setPage} onSize={pager.setSize} />
+      </Card>
+      {editing && <PersonDialog org={org} roles={roles} person={editing === "new" ? null : editing} preset={firstAdmin ? ["org_admin"] : undefined}
+                                onClose={() => setEditing(null)} onDone={(text) => { setEditing(null); announce(text); load(); }} />}
+      {suspending && (
+        <ConfirmDialog title={`Suspend ${nameOf(suspending)}?`} subtitle={org.name} action="Suspend person" icon={Ban}
+                       check={() => access.personImpact(org.org_id, suspending.principal_id, "suspend")} onClose={() => setSuspending(null)}
+                       onConfirm={() => access.setPersonStatus(org.org_id, suspending.principal_id, "suspended").then(() => { setSuspending(null); announce(`${nameOf(suspending)} suspended`); load(); })}>
+          <p><b>{nameOf(suspending)}</b> cannot sign in from now on. Nothing is deleted, and you can reactivate them at any time.</p>
+        </ConfirmDialog>)}
+      {reactivating && (
+        <ConfirmDialog title={`Reactivate ${nameOf(reactivating)}?`} subtitle={org.name} action="Reactivate person" icon={RotateCcw} onClose={() => setReactivating(null)}
+                       onConfirm={() => access.setPersonStatus(org.org_id, reactivating.principal_id, "active").then(() => { setReactivating(null); announce(`${nameOf(reactivating)} reactivated`); load(); })}>
+          <p><b>{nameOf(reactivating)}</b> can sign in again, with the roles they had.</p>
+        </ConfirmDialog>)}
+      {removing && (
+        <ConfirmDialog title={`Remove ${nameOf(removing)}?`} subtitle={org.name} action="Remove person" icon={Trash2}
+                       check={() => access.personImpact(org.org_id, removing.principal_id, "remove")} onClose={() => setRemoving(null)}
+                       onConfirm={() => access.removePerson(org.org_id, removing.principal_id).then(() => { setRemoving(null); announce(`${nameOf(removing)} removed`); load(); })}>
+          <p><b>{nameOf(removing)}</b> never signed in. Removing them ends the invitation; you can add them again later.</p>
+        </ConfirmDialog>)}
+    </div>
+  );
+}
+
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
+
+/** Add a person (e-mail, name, roles in one step) or edit one (name, roles; the e-mail only while invited). Never an
+ *  organization: a person belongs to the organization they were added to (UM-D1). */
+function PersonDialog({ org, roles, person, preset, onClose, onDone }: {
+  org: Org; roles: RoleInfo[]; person: Person | null; preset?: string[]; onClose: () => void; onDone: (text: string) => void;
+}) {
+  const ids = { email: useId(), name: useId(), roles: useId(), hint: useId() };
+  const fromGroup = new Set((person?.roles ?? []).filter((r) => r.source === "idp_group").map((r) => r.role));
+  const manual = (person?.roles ?? []).filter((r) => r.source !== "idp_group");
+  const [email, setEmail] = useState(person?.email ?? "");
+  const [name, setName] = useState(person?.display_name ?? "");
+  const [chosen, setChosen] = useState<string[]>(preset ?? manual.map((r) => r.role));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [confirming, setConfirming] = useState(false);
+  const emailEditable = !person || person.status === "invited";
+  const emailBad = emailEditable && email.trim().length > 0 && !EMAIL.test(email.trim());
+  const removed = manual.filter((r) => !chosen.includes(r.role));
+  const toggle = (role: string) => setChosen((c) => c.includes(role) ? c.filter((r) => r !== role) : [...c, role]);
+  const save = async () => {
+    setBusy(true); setError(null);
+    try {
+      if (person) {
+        const changed = emailEditable && email.trim() !== (person.email ?? "") ? email.trim() : undefined;
+        await access.editPerson(org.org_id, person.principal_id, name.trim(), chosen, changed);
+        onDone(`${name.trim()} saved`);
+      } else {
+        const done = await access.addPerson(org.org_id, email.trim(), name.trim(), chosen);
+        onDone(done.outcome === "invited" ? `${name.trim()} added; they can sign in now` : `${name.trim()} has the roles now`);
+      }
+    } catch (e) { setError(e); setBusy(false); setConfirming(false); }
+  };
+  const ready = !busy && name.trim().length > 0 && chosen.length > 0 && (!emailEditable || EMAIL.test(email.trim()));
+  const removedImpact = (): Promise<Impact> => Promise.all(removed.map((r) => access.bindingImpact(r.binding_id)))
+    .then((all) => ({ blockers: all.flatMap((i) => i.blockers), next: all.flatMap((i) => i.next), effects: all.flatMap((i) => i.effects) }));
+  if (confirming) return (
+    <ConfirmDialog title={`Remove ${removed.length === 1 ? "a role" : "roles"} of ${name.trim() || "this person"}?`} subtitle={org.name} action="Save and remove roles" icon={Trash2}
+                   check={removedImpact} onClose={() => setConfirming(false)} onConfirm={save}>
+      <p>They lose {removed.map((r) => ROLE_NAME(r.role)).join(" and ")} in {org.name} at once{chosen.length ? ` and keep ${chosen.map(ROLE_NAME).join(" and ")}` : ""}.</p>
+    </ConfirmDialog>);
+  return (
+    <Modal title={person ? `Edit ${nameOf(person)}` : preset ? "Add org admin" : "Add person"}
+           subtitle={person ? `${org.name}. Their organization does not change here.` : `They join ${org.name} and can sign in with single sign-on right away.`} onClose={onClose}
+           footer={<><button onClick={onClose} className={btn.secondary}>Cancel</button>
+                     <button onClick={() => (removed.length ? setConfirming(true) : save())} disabled={!ready} className={btn.primary}>
+                       {busy ? <Loader2 size={14} className="animate-spin" /> : person ? <UserCheck size={14} /> : <UserPlus size={14} />} {person ? "Save person" : "Add person"}</button></>}>
+      <div className="space-y-3 text-sm">
+        <div>
+          <label htmlFor={ids.email} className="block">E-mail</label>
+          <input id={ids.email} type="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!emailEditable} maxLength={254} autoComplete="off"
+                 aria-invalid={emailBad || undefined} aria-describedby={ids.hint} placeholder="name@example.com"
+                 className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5 disabled:opacity-60" />
+          <p id={ids.hint} className={`text-xs mt-1 ${emailBad ? "text-bad" : "text-muted"}`}>
+            {emailBad ? "An e-mail address looks like name@example.com." : emailEditable ? "The address they sign in with. It links to their account at their first sign-in."
+              : "It comes from their sign-in service now that they have signed in."}</p>
+        </div>
+        <div>
+          <label htmlFor={ids.name} className="block">Name</label>
+          <input id={ids.name} value={name} onChange={(e) => setName(e.target.value)} maxLength={100} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5" />
+        </div>
+        <fieldset aria-describedby={ids.roles}>
+          <legend>Roles</legend>
+          <p id={ids.roles} className="text-xs text-muted">At least one. Most people need one; a developer who also reviews ticks both.</p>
+          <div className="mt-1 space-y-1">
+            {roles.map((r) => (
+              <label key={r.name} className="flex items-start gap-2 rounded-lg px-2 py-1 hover:bg-sunken">
+                <input type="checkbox" className="mt-1" checked={chosen.includes(r.name) || fromGroup.has(r.name)} disabled={fromGroup.has(r.name)} onChange={() => toggle(r.name)} />
+                <span><span className="font-medium">{ROLE_NAME(r.name)}</span>{fromGroup.has(r.name) && <span className="text-xs text-muted"> (from a group: it follows the group)</span>}
+                  <span className="block text-xs text-muted">{r.description}</span></span>
+              </label>))}
+          </div>
+        </fieldset>
+        <ErrorNotice error={error} compact />
+      </div>
+    </Modal>
+  );
+}
+
+const PLATFORM_ROLES = ["superadmin", "auditor"];
+
+/** Superadmins and auditors (UM2): only superadmins see this tab, add people to it and remove a platform role. */
+function PlatformRoles({ me }: { me?: string }) {
+  const pager = usePageState([]);
+  const [rows, setRows] = useState<Person[] | null>(null);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<unknown>(null);
   const [adding, setAdding] = useState(false);
+  const [revoking, setRevoking] = useState<{ person: Person; binding_id: string; role: string } | null>(null);
   const load = useCallback(() => {
-    setError(null);
-    access.members(org.org_id, pager.size, pager.offset).then((r) => { setRows(r.members); setTotal(r.total); }).catch((e) => { setError(e); setRows([]); });
-  }, [org.org_id, pager.size, pager.offset]);
+    access.platformPeople(pager.size, pager.offset).then((r) => { setRows(r.people); setTotal(r.total); }).catch((e) => { setError(e); setRows([]); });
+  }, [pager.size, pager.offset]);
   useEffect(load, [load]);
-  const [revoking, setRevoking] = useState<Member | null>(null);
   return (
     <Card>
       <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-line">
-        <div className="text-sm text-muted">People and services with a role in {org.name}. Roles from identity-provider groups follow the groups at each sign-in.</div>
-        {manage && <button onClick={() => setAdding(true)} className={btn.primary}><UserPlus size={14} /> Add member</button>}
+        <div className="text-sm text-muted">Superadmins run every organization; auditors read every organization's audit.</div>
+        <button onClick={() => setAdding(true)} className={btn.primary}><UserPlus size={14} /> Add superadmin or auditor</button>
       </div>
       <ErrorNotice error={error} className="m-3" compact />
       {rows === null ? <div className="p-6 grid place-items-center text-muted"><Loader2 size={16} className="animate-spin" /></div>
-        : rows.length === 0 ? <Empty>No members yet.</Empty> : (
+        : rows.length === 0 ? <Empty>No platform roles yet.</Empty> : (
         <table className="w-full text-sm">
-          <thead className="text-xs text-muted border-b border-line"><tr><th className={th}>Name</th><th className={th}>Role</th><th className={th}>From</th><th className={th}>Status</th><th className={th}>Actions</th></tr></thead>
+          <thead className="text-xs text-muted border-b border-line"><tr><th className={th}>Name</th><th className={th}>E-mail</th><th className={th}>Platform role</th><th className={th}>Status</th><th className={th}>Last sign-in</th><th className={th}>Actions</th></tr></thead>
           <tbody>
-            {rows.map((m) => (
-              <tr key={m.binding_id} className="border-b border-line last:border-0">
-                <td className={td}><div>{m.display_name || m.email || m.principal_id}</div>{m.email && m.display_name && <div className="text-xs text-muted">{m.email}</div>}
-                  {m.kind === "service" && <Badge>service</Badge>}</td>
-                <td className={td}><Badge tone="accent">{m.role.replace("_", " ")}</Badge></td>
-                <td className={td}>{m.source === "idp_group" ? "Identity-provider group" : m.source === "bootstrap" ? "First administrator" : "Granted"}</td>
-                <td className={td}>{m.principal_status === "active" ? <Badge tone="ok">active</Badge> : <Badge tone="warn">{m.principal_status ?? "unknown"}</Badge>}</td>
+            {rows.flatMap((p) => p.roles.map((r) => (
+              <tr key={r.binding_id} className="border-b border-line last:border-0">
+                <td className={td}>{p.display_name || "–"}{p.principal_id === me && <span className="ml-2"><Badge>you</Badge></span>}</td>
+                <td className={`${td} text-muted`}>{p.email ?? "–"}</td>
+                <td className={td}><Badge tone={r.source === "idp_group" ? "muted" : "accent"}>{ROLE_NAME(r.role)}{r.source === "idp_group" ? " (group)" : ""}</Badge></td>
+                <td className={td}><Badge tone={STATUS_TONE[p.status] ?? "muted"}>{p.status}</Badge></td>
+                <td className={`${td} text-xs text-muted whitespace-nowrap`}>{when(p.last_sign_in_at)}</td>
                 <td className={`${td} text-right`}>
-                  {manage && m.source !== "idp_group" && m.principal_id !== me &&
-                    <IconButton icon={Trash2} danger label={`Revoke the role ${m.role.replace("_", " ")} of ${m.display_name || m.email || m.principal_id}`} tip="Revoke this role" onClick={() => setRevoking(m)} />}
+                  {r.source !== "idp_group" && <IconButton icon={Trash2} danger label={`Revoke the role ${ROLE_NAME(r.role)} of ${nameOf(p)}`} tip="Revoke this role"
+                                                           blocked={p.principal_id === me ? "Nobody changes their own roles." : null} onClick={() => setRevoking({ person: p, binding_id: r.binding_id, role: r.role })} />}
                 </td>
-              </tr>
-            ))}
+              </tr>)))}
           </tbody>
         </table>
       )}
       <Pagination total={total} page={pager.page} size={pager.size} onPage={pager.setPage} onSize={pager.setSize} />
       {revoking && (
-        <ConfirmDialog title="Revoke this role?" subtitle={org.name} action="Revoke role" icon={Trash2} check={() => access.bindingImpact(revoking.binding_id)} onClose={() => setRevoking(null)}
-                       onConfirm={() => access.revoke(revoking.binding_id).then(() => { setRevoking(null); load(); })}>
-          <p><b>{revoking.display_name || revoking.email || revoking.principal_id}</b> loses the role <b>{revoking.role.replace("_", " ")}</b> at once. You can give it again with Add member.</p>
+        <ConfirmDialog title="Revoke this platform role?" subtitle="Platform roles" action="Revoke role" icon={Trash2} check={() => access.bindingImpact(revoking.binding_id)} onClose={() => setRevoking(null)}
+                       onConfirm={() => access.revoke(revoking.binding_id).then(() => { setRevoking(null); announce("Role revoked"); load(); })}>
+          <p><b>{nameOf(revoking.person)}</b> loses the role <b>{ROLE_NAME(revoking.role)}</b> at once. Their organization and its roles stay.</p>
         </ConfirmDialog>)}
-      {adding && <AddMember org={org} roles={roles} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
+      {adding && <PlatformPersonDialog onClose={() => setAdding(false)} onDone={(text) => { setAdding(false); announce(text); load(); }} />}
     </Card>
   );
 }
 
-function AddMember({ org, roles, onClose, onDone }: { org: Org; roles: RoleInfo[]; onClose: () => void; onDone: () => void }) {
+function PlatformPersonDialog({ onClose, onDone }: { onClose: () => void; onDone: (text: string) => void }) {
+  const ids = { email: useId(), name: useId(), hint: useId() };
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState("viewer");
+  const [name, setName] = useState("");
+  const [role, setRole] = useState("auditor");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const save = async () => {
     setBusy(true); setError(null);
-    try { await access.grant(org.org_id, email.trim(), role); onDone(); } catch (e) { setError(e); setBusy(false); }
+    try { await access.addPlatformPerson(email.trim(), name.trim(), role); onDone(`${name.trim()} is ${ROLE_NAME(role)} now`); } catch (e) { setError(e); setBusy(false); }
   };
   return (
-    <Modal title="Add member" subtitle={`Give a person a role in ${org.name}. They appear here after their first sign-in.`} onClose={onClose}
+    <Modal title="Add superadmin or auditor" subtitle="A new person joins Platform Team. Only superadmins give these roles." onClose={onClose}
            footer={<><button onClick={onClose} className={btn.secondary}>Cancel</button>
-                     <button onClick={save} disabled={busy || !email.includes("@")} className={btn.primary}>{busy ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />} Add member</button></>}>
+                     <button onClick={save} disabled={busy || !EMAIL.test(email.trim()) || !name.trim()} className={btn.primary}>{busy ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />} Add person</button></>}>
       <div className="space-y-3 text-sm">
-        <label className="block">E-mail<input value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5" placeholder="name@example.com" /></label>
-        <label className="block">Role<select value={role} onChange={(e) => setRole(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5">
-          {roles.map((r) => <option key={r.name} value={r.name}>{r.name.replace("_", " ")}: {r.description}</option>)}
-        </select></label>
+        <div><label htmlFor={ids.email} className="block">E-mail</label>
+          <input id={ids.email} type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} autoComplete="off" aria-describedby={ids.hint}
+                 placeholder="name@example.com" className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5" />
+          <p id={ids.hint} className="text-xs text-muted mt-1">The address they sign in with. Someone who already has an account keeps their organization.</p></div>
+        <div><label htmlFor={ids.name} className="block">Name</label>
+          <input id={ids.name} value={name} onChange={(e) => setName(e.target.value)} maxLength={100} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5" /></div>
+        <fieldset><legend>Platform role</legend>
+          {PLATFORM_ROLES.map((r) => (
+            <label key={r} className="flex items-center gap-2 px-2 py-1"><input type="radio" name="platform-role" checked={role === r} onChange={() => setRole(r)} /> {ROLE_NAME(r)}</label>))}
+        </fieldset>
         <ErrorNotice error={error} compact />
       </div>
     </Modal>

@@ -105,6 +105,7 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | 0032_prompt_scorer_studio | The agent *Scorer Studio* is shown as *Prompt Scorer Studio* (data only; its ID `studio_scorers` stays) |
 # MAGIC | 0033_resource_share | New table `resource_share`: who a prompt is shared with; empty until somebody shares one (ADR-043) |
 # MAGIC | 0034_org_name_key | New column `organization.name_key`, filled from the names: organization names become unique across the platform (a duplicate is reported in the log, never renamed; an administrator renames one and re-runs) |
+# MAGIC | 0035_people | New column `principal.email_key` (e-mail addresses unique across the platform; a shared address is logged, never merged); `disabled` becomes `suspended`; every person gets a home organization (Platform Team when they have a role there, else their oldest role's); people can be added before their first sign-in (ADR-044) |
 # MAGIC
 # MAGIC **Upgrading a workspace that is already set up** (new revisions in a release): run the cells
 # MAGIC down to *Apply pending migrations*, which applies only what is missing and prints the
@@ -194,7 +195,7 @@ display(spark.sql(f"SELECT migration_run_id, intent, count(*) AS tables, max(rec
 
 # MAGIC %md
 # MAGIC ## Optional: prove a migration round trip
-# MAGIC Downgrade the newest revision (`0034_org_name_key`: drops the comparison form of organization names and its unique index; the names stay), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
+# MAGIC Downgrade the newest revision (`0035_people`: drops the comparison form of e-mail addresses and its unique index, and turns invited and suspended people into disabled ones; run it only on a fresh setup), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
 # MAGIC since reference data comes back from its source, not from a migration.
 
 # COMMAND ----------

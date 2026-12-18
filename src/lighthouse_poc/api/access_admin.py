@@ -7,7 +7,7 @@
     POST   /api/access/orgs/{org_id}/status                  {status}: suspend or reactivate (superadmin); GET .../impact
     POST   /api/access/orgs/{org_id}/settings                {self_approval}: allowed | blocked (org admin, AC13)
     GET    /api/access/orgs/{org_id}/members?limit&offset    role bindings in the org
-    POST   /api/access/orgs/{org_id}/members                 {email, role}: grant (the person signed in once)
+    .../people, /api/access/platform/people                  people: add, edit, suspend (api/access_people.py, UM2)
     DELETE /api/access/bindings/{binding_id}                 revoke; GET .../impact: what it changes
     GET    /api/access/orgs/{org_id}/mappings                identity-provider group -> role
     POST   /api/access/orgs/{org_id}/mappings                {group, role, issuer?}
@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..access.errors import AccessError, BindingChangeRefused, NotSignedIn
 from ..access.names import DefaultOrgLocked, OrgNameInvalid, OrgNameTaken
-from ..access.model import Resource, Scope
+from ..access.model import Resource
 from ..access.runtime import AccessRuntime
 from ..impact import Impact, count, named
 
@@ -53,11 +53,6 @@ class SettingsRequest(BaseModel):
     self_approval: str = Field(pattern=r"^(allowed|blocked)$")
 
 
-class MemberRequest(BaseModel):
-    email: str = Field(min_length=3, max_length=320)
-    role: str = Field(pattern=ROLE)
-
-
 class MappingRequest(BaseModel):
     group: str = Field(min_length=1, max_length=256)
     role: str = Field(pattern=ROLE)
@@ -69,6 +64,9 @@ def _page(limit: int, offset: int) -> tuple[int, int]:
 
 
 def install_access_admin(app: FastAPI, runtime: AccessRuntime) -> None:
+    from .access_people import install_people_routes
+    install_people_routes(app, runtime)                     # people and platform roles (UM2)
+
     def ready(request: Request):
         if runtime.store is None or runtime.admin is None:
             raise HTTPException(404, "access control is not available on this profile")
@@ -136,17 +134,6 @@ def install_access_admin(app: FastAPI, runtime: AccessRuntime) -> None:
         limit, offset = _page(limit, offset)
         rows, total = runtime.store.members(org_id, limit, offset)
         return {"members": [_member(r) for r in rows], "total": total}
-
-    @app.post("/api/access/orgs/{org_id}/members")
-    def grant(org_id: str, body: MemberRequest, request: Request):
-        ctx = ready(request)
-        runtime.authorizer.require(ctx.principal, "org.member.manage", org_resource(org_id))
-        people = [p for p in runtime.store.find_by_email(body.email.strip()) if p.active]
-        if len(people) != 1:
-            raise BindingChangeRefused("unknown_person", "this person has not signed in yet (or is disabled); "
-                                                         "they appear here after their first sign-in")
-        binding = runtime.admin.grant(ctx.principal, people[0].principal_id, body.role, Scope.org(org_id))
-        return {"binding_id": binding.binding_id, "principal_id": binding.principal_id, "role": binding.role}
 
     @app.get("/api/access/bindings/{binding_id}/impact")
     def binding_impact(binding_id: str, request: Request):

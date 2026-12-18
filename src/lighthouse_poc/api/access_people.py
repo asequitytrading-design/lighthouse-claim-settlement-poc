@@ -1,0 +1,186 @@
+"""People of an organization and the platform roles, over HTTP (item UM2, ADR-044).
+
+    GET    /api/access/orgs/{org_id}/people?limit&offset&q&status   one row per person, search and status before paging
+    POST   /api/access/orgs/{org_id}/people                         {email, display_name, roles}: add (before sign-in too)
+    POST   /api/access/orgs/{org_id}/people/{principal_id}          {display_name, roles, email?}: edit
+    POST   /api/access/orgs/{org_id}/people/{principal_id}/status   {status}: suspend or reactivate
+    GET    /api/access/orgs/{org_id}/people/{principal_id}/impact   what suspending (?action=suspend) or removing does
+    DELETE /api/access/orgs/{org_id}/people/{principal_id}          remove a person who never signed in
+    GET    /api/access/platform/people                              superadmins and auditors (superadmins)
+    POST   /api/access/platform/people                              {email, display_name, role}: add one (superadmins)
+
+Every change goes through ``AccessAdmin`` (who manages whom, UM-D6; nobody changes themselves; every org keeps an
+admin) and is audited. Request bodies forbid extra fields, so no body can carry an organization (UM-D1). Another
+organization's person or organization answers "not found". Logs carry principal and org IDs, never e-mails or names.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Iterable
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..access.errors import NotSignedIn, PermissionDenied
+from ..access.model import Binding, Principal, Resource, Scope, ScopeType
+from ..access.people import PeopleManagedByOrgAdmin
+from ..access.runtime import AccessRuntime
+from ..impact import Impact, count, named
+
+LOG = logging.getLogger(__name__)
+ROLE = r"^[a-z_]{2,40}$"
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class PersonRequest(_Strict):
+    email: str = Field(min_length=3, max_length=320)
+    display_name: str = Field(min_length=1, max_length=200)
+    roles: list[str] = Field(min_length=1, max_length=10)
+
+
+class EditPersonRequest(_Strict):
+    display_name: str = Field(min_length=1, max_length=200)
+    roles: list[str] = Field(min_length=1, max_length=10)
+    email: str | None = Field(default=None, min_length=3, max_length=320)
+
+
+class PersonStatusRequest(_Strict):
+    status: str = Field(pattern=r"^(active|suspended)$")
+
+
+class PlatformPersonRequest(_Strict):
+    email: str = Field(min_length=3, max_length=320)
+    display_name: str = Field(min_length=1, max_length=200)
+    role: str = Field(pattern=ROLE)
+
+
+def _page(limit: int, offset: int) -> tuple[int, int]:
+    return max(1, min(int(limit), 100)), max(0, int(offset))
+
+
+def _when(value) -> str | None:
+    return None if value is None else str(value)
+
+
+def person_dict(person: Principal, bindings: Iterable[Binding], scope: Scope) -> dict:
+    """One row: the roles at ``scope`` only (org admins never see platform roles)."""
+    return {"principal_id": person.principal_id, "display_name": person.display_name, "email": person.email,
+            "kind": person.kind.value, "status": person.status, "last_sign_in_at": _when(person.last_sign_in_at),
+            "roles": [{"binding_id": b.binding_id, "role": b.role, "source": b.source}
+                      for b in bindings if b.scope == scope and b.revoked_at is None]}
+
+
+def install_people_routes(app: FastAPI, runtime: AccessRuntime) -> None:
+    def ready(request: Request):
+        if runtime.store is None or runtime.admin is None:
+            raise HTTPException(404, "access control is not available on this profile")
+        ctx = getattr(request.state, "access", None)
+        if ctx is None:
+            raise NotSignedIn("sign in to manage people")
+        return ctx
+
+    def manager(actor: Principal, org) -> str | None:
+        """What the signed-in person may do with this org's people: org_admin | org_without_admin (all), suspend
+        (a superadmin where the org has an admin) or None (read only)."""
+        try:
+            return runtime.admin.people_manager(actor, org)
+        except PeopleManagedByOrgAdmin:
+            return "suspend"
+        except PermissionDenied:
+            return None
+
+    @app.get("/api/access/orgs/{org_id}/people")
+    def people(org_id: str, request: Request, limit: int = 10, offset: int = 0,
+               q: str | None = Query(default=None, max_length=100),
+               status: str | None = Query(default=None, pattern=r"^(active|invited|suspended)$")):
+        ctx = ready(request)
+        org = runtime.admin.visible_org(ctx.principal, org_id)
+        limit, offset = _page(limit, offset)
+        rows, total = runtime.store.people(org_id, limit, offset, (q or "").strip() or None, status)
+        counts = runtime.store.people_by_status(org_id)
+        return {"people": [person_dict(p, b, Scope.org(org_id)) for p, b in rows], "total": total,
+                "counts": {"people": sum(counts.values()), "invited": counts.get("invited", 0),
+                           "suspended": counts.get("suspended", 0)},
+                "has_org_admin": runtime.admin.has_active_org_admin(org_id),
+                "manage": manager(ctx.principal, org)}
+
+    @app.post("/api/access/orgs/{org_id}/people")
+    def add_person(org_id: str, body: PersonRequest, request: Request):
+        ctx = ready(request)
+        change = runtime.admin.add_person(ctx.principal, org_id, body.email, body.display_name, body.roles)
+        person = runtime.store.get_principal(change.principal.principal_id) or change.principal
+        return {"outcome": change.outcome,
+                "person": person_dict(person, runtime.store.bindings_for(person.principal_id), Scope.org(org_id))}
+
+    @app.post("/api/access/orgs/{org_id}/people/{principal_id}")
+    def edit_person(org_id: str, principal_id: str, body: EditPersonRequest, request: Request):
+        ctx = ready(request)
+        change = runtime.admin.edit_person(ctx.principal, org_id, principal_id, body.display_name, body.roles, body.email)
+        return {"outcome": change.outcome,
+                "person": person_dict(change.principal, runtime.store.bindings_for(principal_id), Scope.org(org_id))}
+
+    @app.post("/api/access/orgs/{org_id}/people/{principal_id}/status")
+    def person_status(org_id: str, principal_id: str, body: PersonStatusRequest, request: Request):
+        ctx = ready(request)
+        person = runtime.admin.set_person_status(ctx.principal, org_id, principal_id, body.status)
+        return person_dict(person, runtime.store.bindings_for(principal_id), Scope.org(org_id))
+
+    @app.get("/api/access/orgs/{org_id}/people/{principal_id}/impact")
+    def person_impact(org_id: str, principal_id: str, request: Request,
+                      action: str = Query(default="suspend", pattern=r"^(suspend|remove)$")):
+        """What suspending or removing this person changes, with the checks of the action itself."""
+        ctx = ready(request)
+        person, blockers = runtime.admin.person_blockers(ctx.principal, org_id, principal_id, action)
+        found = Impact()
+        for reason in blockers:
+            found.block(reason, "give another person the administrator role first" if "last administrator" in reason
+                        else "ask another administrator")
+        if blockers:
+            return found.as_dict()
+        now, store = runtime.store.clock(), runtime.store
+        roles = sorted({b.role.replace("_", " ") for b in store.bindings_for(principal_id)
+                        if b.scope == Scope.org(org_id) and b.effective(now)})
+        if action == "remove":
+            found.effects.append("Their invitation ends: they cannot sign in to this organization, and nothing else "
+                                 "refers to them.")
+            return found.as_dict()
+        found.effects.append(f"They cannot sign in until you reactivate them. Their role{'s' if len(roles) != 1 else ''} "
+                             f"{named(roles) or 'here'} and their history stay.")
+        sessions = store.open_sessions(principal_id)
+        if sessions:
+            found.effects.append(f"{count(sessions, 'open session')} end{'s' if sessions == 1 else ''} at once.")
+        owned = sorted(name.rsplit(".", 1)[-1] for name, (org, owner) in store.resource_map("prompt").items()
+                       if (org, owner) == (org_id, principal_id))
+        if owned:
+            found.effects.append(f"They own {count(len(owned), 'prompt')}: {named(owned)}. They stay; administrators "
+                                 "can give them another owner.")
+        if any(b.scope.type is ScopeType.PLATFORM for b in store.bindings_for(principal_id)):
+            found.effects.append("Their platform role stops working too.")
+        LOG.info("person_impact", extra={"org_id": org_id, "principal_id": person.principal_id, "action": action})
+        return found.as_dict()
+
+    @app.delete("/api/access/orgs/{org_id}/people/{principal_id}")
+    def remove_person(org_id: str, principal_id: str, request: Request):
+        ctx = ready(request)
+        runtime.admin.remove_invited(ctx.principal, org_id, principal_id)
+        return {"removed": principal_id}
+
+    @app.get("/api/access/platform/people")
+    def platform_people(request: Request, limit: int = 10, offset: int = 0,
+                        q: str | None = Query(default=None, max_length=100)):
+        ctx = ready(request)
+        runtime.authorizer.require(ctx.principal, "access.grant.any", Resource.platform())
+        limit, offset = _page(limit, offset)
+        rows, total = runtime.store.platform_people(limit, offset, (q or "").strip() or None)
+        return {"people": [person_dict(p, b, Scope.platform()) for p, b in rows], "total": total}
+
+    @app.post("/api/access/platform/people")
+    def add_platform_person(body: PlatformPersonRequest, request: Request):
+        ctx = ready(request)
+        change = runtime.admin.add_platform_person(ctx.principal, body.email, body.display_name, body.role)
+        person = runtime.store.get_principal(change.principal.principal_id) or change.principal
+        return {"outcome": change.outcome,
+                "person": person_dict(person, runtime.store.bindings_for(person.principal_id), Scope.platform())}

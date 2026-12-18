@@ -23,7 +23,7 @@ from lighthouse_poc.api.settings import AppSettings
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.exceptions import ConfigurationError
 from lighthouse_poc.sessions.store import SqliteSessionStore
-from tests.access_people import with_two_orgs
+from tests.access_people import in_second_org, with_two_orgs
 
 LOG = logging.getLogger("test_access_signin")
 DIRECTORY = DevDirectory.load()
@@ -86,8 +86,11 @@ def test_dev_login_sets_a_session_and_me_reports_roles():
     assert me["principal"]["display_name"] == "Platform Team Reviewer"
 
 
-def test_groups_give_roles_in_several_orgs_and_the_org_can_be_switched():
-    client = _client(_runtime(provider=DevPersonaProvider(with_two_orgs(DIRECTORY))))
+def test_a_person_with_roles_in_several_orgs_can_switch_between_them():
+    runtime = _runtime()
+    client = _client(runtime)
+    first = _login(client, "gb-developer").json()
+    in_second_org(runtime.store, first["principal"]["principal_id"])              # held before UM2: kept
     me = _login(client, "gb-developer").json()
     assert {o["org_id"] for o in me["orgs"]} == {"agenticplatform", "group-benefits"}
     assert me["active_org"]["org_id"] == "agenticplatform" and me["roles"] == ["viewer@org"]
@@ -98,6 +101,23 @@ def test_groups_give_roles_in_several_orgs_and_the_org_can_be_switched():
     refused = client.post("/api/me/org", json={"org_id": "dental"},
                           headers={"x-lighthouse-csrf": client.cookies.get("lh_csrf")})
     assert refused.status_code == 403 and refused.json()["detail"]["code"] == "no_org_access"
+
+
+def test_a_group_of_another_org_than_the_home_gives_nothing_and_is_recorded():
+    """UM-D10: groups never move a person, nor put them in a second organization. A new person whose groups map to
+    two organizations gets one home (Platform Team when it is one of them, the rule of revision 0035)."""
+    runtime = _runtime(provider=DevPersonaProvider(with_two_orgs(DIRECTORY)))
+    client = _client(runtime)
+    me = _login(client, "gb-developer").json()
+    assert [o["org_id"] for o in me["orgs"]] == ["agenticplatform"] and me["roles"] == ["viewer@org"]
+    pid = me["principal"]["principal_id"]
+    assert runtime.store.get_principal(pid).home_org_id == "agenticplatform"
+    assert any(e["reason"] == "other_org" and e["outcome"] == "deny" and e["org_id"] == "group-benefits"
+               for e in runtime.store.events)
+    runtime.store.set_home_org(pid, "group-benefits")                  # their home is elsewhere: the next sign-in
+    runtime.store.revoke_binding(runtime.store.bindings_for(pid)[0].binding_id, "test")
+    again = _login(client, "gb-developer").json()
+    assert [o["org_id"] for o in again["orgs"]] == ["group-benefits"]
 
 
 def test_the_group_benefits_developer_works_in_group_benefits_only():

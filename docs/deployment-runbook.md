@@ -227,6 +227,7 @@ Note the Genie space ID printed by `genie ensure`.
 `0032_prompt_scorer_studio`, the agent *Scorer Studio* shown as *Prompt Scorer Studio*;
 `0033_resource_share`, a new empty table for shared prompts. With access control enforced, developers and viewers now see only their own and shared prompts: after the upgrade run `lighthouse platform prompts assign-owner --email <a developer or org admin who has signed in>` once, so that no prompt is without an owner;
 `0034_org_name_key`, a new column that makes organization names unique across the platform; two organizations whose names are the same in any case or spacing are reported in the log and by `lighthouse platform doctor` and are not renamed: rename one in the app (or ask the administrator), then run the upgrade again;
+`0035_people`, a new column that makes e-mail addresses unique across the platform, statuses `invited` and `suspended` (`disabled` becomes `suspended`) and a home organization for every person (Platform Team when they have a role there, otherwise the organization of their oldest role). Addresses shared by several people are reported in the log by principal ID and are not merged; people who hold roles in two organizations keep them. Then run `lighthouse access bootstrap` (notebook 00 step 1 does it) to install the default superadmin;
 `0022_gateway_agent`, a new table for agents in the AI gateway (empty where the gateway is managed elsewhere);
 `0023_gateway_usage_agent`, two columns on `gateway_usage` (agent and prompt name) and the views that show them;
 `0024_gateway_model`, a new table for the model behind each gateway alias and a column for the aliases an agent may call;
@@ -453,9 +454,14 @@ audit shows no unexpected refusals. Migrations must be at head (revision 0027 or
   no groups and no manual role signs in to nothing and is refused politely.
 - Okta and other providers work the same way: issuer URL, client, a `groups` claim.
 
-**3. Map groups to roles.** The first superadmin comes from `access.bootstrap_superadmins`
-(`email:<address>` or `<issuer>|<subject>`), applied at that person's first sign-in; remove it
-afterwards. The superadmin creates organizations (*Admin → Organizations*) and maps identity-provider
+**3. Map groups to roles.** The default superadmin comes from `access.bootstrap_superadmins`
+(`LIGHTHOUSE_BOOTSTRAP_SUPERADMINS=email:<address>` in the environment's secret configuration, never in git).
+`lighthouse access bootstrap` (notebook 00 step 1) installs that person at once: invited, in Platform Team, with the
+platform role superadmin; their account links at their first sign-in, and only when the identity provider has verified
+the address (`email_verified`; the Databricks Apps headers and a signed ALB token count as verified). An
+`<issuer>|<subject>` entry still applies at that person's first sign-in. Superadmins add further superadmins and
+auditors on *Access & roles → Platform roles*; org admins add the people of their organization on *People* before their
+first sign-in. The superadmin creates organizations (*Admin → Organizations*) and maps identity-provider
 groups to roles per organization (*Admin → Access & roles → Identity-provider groups*); org admins
 manage their own organization from then on. Roles: `superadmin`, `auditor` (platform);
 `org_admin`, `developer`, `reviewer`, `viewer` (organization). Developers, reviewers and org admins

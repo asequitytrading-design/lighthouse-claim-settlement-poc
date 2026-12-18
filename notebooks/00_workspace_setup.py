@@ -93,6 +93,14 @@ if dbutils.widgets.get("vector_search") == "false":
     verify.append("--no-vectors")
 assert lighthouse(verify) == 0, "platform verify failed: see the report above"
 assert lighthouse(["--profile", PROFILE, "platform", "models", "sync", *COMMON]) == 0
+# The default superadmin (UM-D8): LIGHTHOUSE_BOOTSTRAP_SUPERADMINS=email:<address> from the environment's secret
+# configuration (never in git). Platform Team (revision 0010) and that person, invited, holding superadmin; the account
+# links at their first sign-in. Re-runnable: prints "created" or "already there", never the address.
+if os.environ.get("LIGHTHOUSE_BOOTSTRAP_SUPERADMINS", "").strip():
+    os.environ["LIGHTHOUSE_CATALOG"], os.environ["LIGHTHOUSE_PLATFORM_PREFIX"] = CATALOG, PREFIX
+    assert lighthouse(["--profile", PROFILE, "access", "bootstrap"]) == 0, "default superadmin not installed"
+else:
+    print("LIGHTHOUSE_BOOTSTRAP_SUPERADMINS is not set: the first superadmin is made at their first sign-in")
 
 # COMMAND ----------
 
