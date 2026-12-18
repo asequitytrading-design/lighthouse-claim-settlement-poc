@@ -1,0 +1,42 @@
+---
+name: build-item
+description: Build the current board item on its feature branch exactly as its spec says, checking every project rule in checklist.md as it goes. Use after /next-item, or when a developer asks to implement, continue or finish the item of their current branch.
+---
+
+# Build the item
+
+## Before writing code
+
+1. **Role and item.** Role as in `.claude/skills/role.md`. The item comes from the branch name
+   (`feat/um2-...` → `UM2`); its row must be in the role's name with status `in review #<pr>`. If the branch is
+   `dev`, `main` or has no item, stop and suggest `/next-item`.
+2. **Read** the item's spec section and every decision it names, the newest Progress log entries, and
+   `CLAUDE.md`. Read the code you will change before changing it; match its style.
+3. **Plan** in a short list: files, the revision (only the number reserved on the board), routes, permissions,
+   notices, UI parts, tests, docs. Show it to the developer and go on unless they object.
+
+## While building
+
+- Work through `checklist.md` (same folder). Each line is either done or "does not apply" with a reason; keep that
+  list, it goes into the pull request description.
+- Write the tests with the code: unit tests, and `tests/test_postgres_platform.py` for anything that touches
+  platform SQL or a revision (including upgrade and downgrade; an older test that rolls back below your
+  revision must still pass).
+- Commit in small steps with messages `<item>: <what>`; push to the branch (the draft pull request updates).
+- Run the affected tests as you go. Before saying a step is done, run them; never claim a result you did not see.
+- When the spec is unclear or a rule conflicts with it, stop and ask the developer (and suggest asking the Lead);
+  do not guess on access, data or anything a client sees.
+
+## When the code is complete
+
+Say what was built against the spec, list the checklist with its outcomes, and name what was not tested.
+Next step: `/ready-for-review`.
+
+## Never
+
+- Edit an applied Alembic revision or renumber a merged ADR. Use a different revision or ADR number than the
+  one reserved on the board.
+- Commit secrets, client data, people's names, e-mails, workspace hosts or IDs.
+- Touch Databricks without the Lead's OK; develop and test on the local stack.
+- Let a user upload Python code (scorers stay declarative: rubric + LLM judge).
+- Approve or publish prompts or scorers on anyone's behalf.

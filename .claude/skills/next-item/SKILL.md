@@ -1,0 +1,44 @@
+---
+name: next-item
+description: Pick up the next board item for the developer's role from docs/ledger.md on dev, create its branch and draft pull request, and show its spec. Use when a developer asks what to work on next, wants to start an item (e.g. "start UM2"), or begins a work session.
+---
+
+# Pick up the next item
+
+Follow `CLAUDE.md` → *Team workflow*. The Work board in `docs/ledger.md` on `dev` decides what may be worked on.
+
+## Steps
+
+1. **Role.** Find the role as in `.claude/skills/role.md`.
+2. **Up to date.** Stop if the working tree has uncommitted changes (show them; ask the developer to commit or
+   stash). Then: `git switch dev && git pull --prune`, then `python3 scripts/setup_local.py`. If setup reports
+   *Not ready*, show its failed lines and stop.
+3. **Is something already running?** List open pull requests: `gh pr list --base dev`. If one is the
+   developer's own and not merged, say so and suggest finishing it first (`/ready-for-review`) instead of
+   starting another. One item at a time per person unless the Lead said otherwise.
+4. **Candidates.** From the Work board, list the rows whose *Owner* is the role and whose *Status* is `open` or
+   `claimed`. For each, read *Notes* for prerequisites ("after UM2", "needs the Lead's OK"): a prerequisite is met
+   only when its row is `done #<pr>`. Show a short table: item, what, ready or waiting (on what, whose).
+   - If the developer named an item, use it, but stop if it is not in their role's name or is waiting:
+     say who has it or what it waits for. Never build around someone else's item.
+   - Otherwise propose the first ready item (board order) and ask before going on.
+   - If nothing is ready, say what each item waits for and who owns that; suggest `/review-pr` on a teammate's
+     open pull request meanwhile. Stop.
+5. **Spec.** Find the item's spec (the *What* or *Notes* column, or `grep -rn "<item>" docs/spec-*.md`). Read the
+   item's section, its decisions and its definition of done. Note the shared numbers reserved in *Notes*
+   (revision, ADR, coupling map): use exactly those.
+6. **Branch.** `git switch -c feat/<item-lowercase>-<short-slug>` from the fresh `dev` (`fix/` for a bug,
+   `docs/` for docs only). Never reuse a personal or long-lived branch.
+7. **Draft pull request with the board row.** On the branch, change only the item's row: *Status*
+   `in review #PR`, *Branch* the branch name, *Updated* today. Commit `<item>: start`, push, then
+   `gh pr create --draft --base dev --title "<item>: <what will change>"` with the body from
+   `.github/pull_request_template.md` (Item and Owner filled in). Replace `#PR` in the row with the number,
+   commit `Board: <item> in review #<n>`, push. Now the team sees the item is taken.
+8. **Hand over.** Show: the branch, the draft pull request link, the spec section in short (what to build, the
+   decisions, the shared numbers), and the next step: `/build-item`.
+
+## Never
+
+- Start an item that is not on the board in the role's name, or one whose prerequisite is not `done`.
+- Touch Databricks (no `databricks` CLI, deploys, jobs, Lakebase or app starts) without the Lead's OK.
+- Write a person's name, e-mail, workspace host or ID into git or a pull request.
