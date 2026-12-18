@@ -46,6 +46,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/access/orgs"): SIGNED_IN,
     ("GET", "/api/access/orgs/{org_id}/impact"): SIGNED_IN,
     ("GET", "/api/access/bindings/{binding_id}/impact"): SIGNED_IN,
+    ("POST", "/api/access/orgs/{org_id}/name"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/status"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/settings"): SIGNED_IN,
     ("GET", "/api/access/orgs/{org_id}/members"): SIGNED_IN,

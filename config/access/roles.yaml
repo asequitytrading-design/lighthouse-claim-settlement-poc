@@ -15,7 +15,8 @@
 permissions:
   # platform administration
   org.create: Create an organization
-  org.manage: Rename, suspend or reactivate an organization
+  org.manage: Suspend or reactivate an organization
+  org.rename: Rename an organization (organization administrators their own, never Platform Team)
   access.grant.any: Grant or revoke any role in any organization (superadmins)
   gateway.connection.manage: Enter the connection to the AI gateway (for every organization; organization admins - Platform Team only)
   gateway.model.manage: Choose the model behind a gateway alias (every organization uses the same aliases)
@@ -70,7 +71,7 @@ roles:
   superadmin:
     scope: platform
     description: Platform administrator. Manages every organization, membership and setting; never approves.
-    permissions: [org.create, org.manage, access.grant.any, org.view, org.member.manage,
+    permissions: [org.create, org.manage, org.rename, access.grant.any, org.view, org.member.manage,
                   org.settings.manage, gateway.model.manage, access.audit.view, error.details.view, doctor.run,
                   usecase.experiment.assign, model.catalog.edit, gateway.connection.manage,
                   registry.view, prompt.view.all, prompt.share, prompt.owner.assign, usecase.view, dataset.view, eval.view, agent.view,
@@ -83,7 +84,7 @@ roles:
   org_admin:
     scope: org
     description: Runs one organization; builds, runs and approves within it; sets whether authors may approve their own work.
-    permissions: [org.view, org.member.manage, org.settings.manage, access.audit.view,
+    permissions: [org.view, org.rename, org.member.manage, org.settings.manage, access.audit.view,
                   error.details.view, doctor.run,
                   usecase.create, usecase.edit, usecase.retire, usecase.experiment.assign, prompt.create, prompt.edit,
                   prompt.version.retire, prompt.retire, dataset.create, model.catalog.edit, gateway.connection.manage,

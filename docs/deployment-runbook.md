@@ -226,6 +226,7 @@ Note the Genie space ID printed by `genie ensure`.
 `0030_gateway_connection`, a new table for the Kong connection entered in the app (empty: the deployment's settings count);
 `0032_prompt_scorer_studio`, the agent *Scorer Studio* shown as *Prompt Scorer Studio*;
 `0033_resource_share`, a new empty table for shared prompts. With access control enforced, developers and viewers now see only their own and shared prompts: after the upgrade run `lighthouse platform prompts assign-owner --email <a developer or org admin who has signed in>` once, so that no prompt is without an owner;
+`0034_org_name_key`, a new column that makes organization names unique across the platform; two organizations whose names are the same in any case or spacing are reported in the log and by `lighthouse platform doctor` and are not renamed: rename one in the app (or ask the administrator), then run the upgrade again;
 `0022_gateway_agent`, a new table for agents in the AI gateway (empty where the gateway is managed elsewhere);
 `0023_gateway_usage_agent`, two columns on `gateway_usage` (agent and prompt name) and the views that show them;
 `0024_gateway_model`, a new table for the model behind each gateway alias and a column for the aliases an agent may call;

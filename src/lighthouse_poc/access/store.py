@@ -23,6 +23,7 @@ from typing import Any, Callable, Sequence
 
 from ..platform.access_queries import AccessQueries
 from .errors import AccessError
+from .names import OrgNameTaken, org_name_key, validate_org_name
 from .model import (DEFAULT_ORG_ID, AccessMode, Binding, Decision, Principal, PrincipalKind, Resource,
                     Scope, ScopeType, Share, utcnow)
 
@@ -161,17 +162,42 @@ class AccessStore:
             raise AccessError("an organization slug is 2-63 lowercase letters, digits or dashes")
         if self._one(self.q.org_by_slug(slug)) or self.get_org(slug):
             raise DuplicateOrg(f"organization {slug!r} exists")
-        org = Organization(slug, slug, name.strip() or slug)
-        self._execute(self.q.insert_org({"org_id": org.org_id, "slug": org.slug, "name": org.name,
-                                         "status": org.status, "self_approval": org.self_approval,
-                                         "created_by": created_by,
-                                         "created_at": self.clock()}))
+        name = validate_org_name(name) if name.strip() else slug
+        self._require_name_free(name)
+        org = Organization(slug, slug, name)
+        self._write_name(org.org_id, lambda: self._execute(self.q.insert_org({
+            "org_id": org.org_id, "slug": org.slug, "name": org.name, "name_key": org_name_key(name),
+            "status": org.status, "self_approval": org.self_approval, "created_by": created_by,
+            "created_at": self.clock()})), undo=lambda: self._execute(self.q.delete_org(org.org_id)),
+            key=org_name_key(name))
         return org
 
     def rename_org(self, org_id: str, name: str) -> None:
-        """The display name only; the ID and slug never change."""
-        self.require_org(org_id)
-        self._execute(self.q.rename_org(org_id, name))
+        """The display name only; the ID and slug never change. Names are unique in any case or spacing (UM-D4)."""
+        old = self.require_org(org_id)
+        name = validate_org_name(name)
+        self._require_name_free(name, except_org=org_id)
+        self._write_name(org_id, lambda: self._execute(self.q.rename_org(org_id, name, org_name_key(name))),
+                         undo=lambda: self._execute(self.q.rename_org(org_id, old.name, org_name_key(old.name))),
+                         key=org_name_key(name))
+
+    def _require_name_free(self, name: str, except_org: str | None = None) -> None:
+        for row in self._query(self.q.orgs_by_name_key(org_name_key(name))):
+            if row["org_id"] != except_org:
+                raise OrgNameTaken("another organization has this name")
+
+    def _write_name(self, org_id: str, write: Callable[[], Any], undo: Callable[[], Any], key: str) -> None:
+        """Write, then read again: where the database has no unique index (Unity Catalog) a race shows up here."""
+        try:
+            write()
+        except Exception as exc:                     # the unique index of Postgres, whichever driver raised it
+            if "organization_name_key_uq" in str(exc) or type(exc).__name__ == "IntegrityError":
+                raise OrgNameTaken("another organization has this name") from exc
+            raise
+        rivals = [r for r in self._query(self.q.orgs_by_name_key(key)) if r["org_id"] != org_id]
+        if rivals:
+            undo()
+            raise OrgNameTaken("another organization has this name")
 
     def set_org_status(self, org_id: str, status: str) -> None:
         if status not in ORG_STATUSES:

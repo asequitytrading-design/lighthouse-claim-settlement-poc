@@ -71,7 +71,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-45 | Golden Datasets: download a template with example records (CSV, JSON, JSONL) for the chosen use case; a clone made outside the organization leaves the field descriptions behind | Lead | done #140 | `feat/x45-dataset-templates` | 2026-12-17 | No shared numbers |
 | X-46 | Edit, share, clone, retire and delete are icon buttons everywhere; every retire, delete, archive or revoke asks first and shows what depends on it; a prompt scorer a saved configuration uses is not retired | Lead | done #143 | `feat/x46-icon-actions` | 2026-12-17 | No shared numbers (extends ADR-037) |
 | UM0 | Plan: users and organizations: add, edit, suspend, CSV onboarding (`docs/spec-user-org-management.md`) | Lead | done #144 | `docs/plan-user-org-management` | 2026-12-18 | Planning only |
-| UM1 | Organizations: rename with names unique across the platform, Platform Team locked, icons | TL | open | – | 2026-12-18 | Revision 0034; after UM0; can run beside UM2 |
+| UM1 | Organizations: rename with names unique across the platform, Platform Team locked, icons | TL | done #149 | `pras` | 2026-12-18 | Revision 0034; built and tested locally (draft pull request); after UM0; can run beside UM2 |
 | UM2 | People: add before first sign-in, edit, suspend, one home organization, superadmins and auditors added by superadmins only, default superadmin at installation | SDE3 | open | – | 2026-12-18 | Revision 0035, ADR-044; after UM0 |
 | UM3 | Bulk onboarding by CSV: template, preview, result | TL | open | – | 2026-12-18 | No revision; after UM2 |
 | UM4 | Move a person to another organization: superadmins only, with a reason, new owner for their prompts, confirmation | SDE3 | open | – | 2026-12-18 | No revision; after UM2; beside UM3 |
@@ -118,7 +118,7 @@ Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add
 
 ## Resume here (last updated 2026-12-18)
 
-**Users and organizations (UM0-UM3, `docs/spec-user-org-management.md`):** planned 2026-12-18. UM1 (TL) and UM2 (SDE3) can start at once; UM3 (TL) and UM4 (SDE3, move by superadmins) after UM2. Pick up: pull `dev`, then tell your assistant "Implement UM<n> from `docs/spec-user-org-management.md`".
+**Users and organizations (UM0-UM3, `docs/spec-user-org-management.md`):** planned 2026-12-18. UM1 (TL) is built locally on `pras` (revision 0034; draft pull request #149); UM2 (SDE3) can start at once; UM3 (TL) and UM4 (SDE3, move by superadmins) after UM2. Pick up: pull `dev`, then tell your assistant "Implement UM<n> from `docs/spec-user-org-management.md`".
 
 **Use case studio (US0-US12, `docs/spec-use-case-studio.md`):** planned 2026-12-15; US1 (MLflow spike), US2 (use case = experiment) US3 (scorer files and versions), US4 (scorer format, check, review, Scorers tab) US5 (evaluation configurations), US6 (dataset upload, review and versions), X-16 (prompts for use cases made in the app) US7 (studio drafts scorers) and US8 (studio drafts golden records), US9 (the studio page) done; US10 (Databricks models) showed no gain, so drafting stays local. US11 (studio in the Agent Registry) done; X-3 (linters) done. Open: X-17 (formatting), to be agreed with the team. The studio drafts only after a person approved `studio_scorer_draft` v1 and `studio_dataset_draft` v1 in the Prompt Registry. Approval is per environment: each local registry needs its own. Local `lighthouse` database at 0016.
 
@@ -323,6 +323,13 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-18 (TL: UM1 organization rename)
+
+- Built UM1 from `docs/spec-user-org-management.md`: organization names unique across the platform (`access/names.py`: NFKC, trim, collapsed spaces, case folding; 2-60 characters), revision **0034** (`organization.name_key`, backfilled; a duplicate is logged, never renamed, and the unique index waits for it; Postgres unique index, none on Databricks), permission `org.rename` (superadmin, org admin for their own organization), `AccessAdmin.rename_org` and `POST /api/access/orgs/{org_id}/name`, notices `org_name_taken`, `default_org_locked`, `org_name_invalid`, KPI *Organization renames refused*. Platform Team can no longer be renamed or suspended. UI: rename icon and dialog, suspend and reactivate as icons with confirmation.
+- Tested locally: `pytest` 1658 passed, `ruff check .`, `npm run lint` (0 errors), `npm run build`. **Not run:** the Postgres test for the unique index and the race of two renames (`tests/test_postgres_platform.py`, needs `LIGHTHOUSE_TEST_PG_URL` on a scratch database), `npm run a11y`, anything on Databricks.
+- **Open:** `lighthouse platform doctor` does not list duplicate names yet (the revision only logs them); needs a board item. Draft pull request #149 into `dev`.
+- **After pulling:** apply revision 0034 with or before the code (`lighthouse platform db upgrade`); restart the app.
 
 ### 2026-12-18 (Lead: X-49 sideways bars)
 

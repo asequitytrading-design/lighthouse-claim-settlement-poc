@@ -140,6 +140,23 @@ RULES: tuple[ErrorRule, ...] = (
         "Please check the name, or choose an organization from the list.",
         types=("OrgNotFound",)),
     ErrorRule(
+        "org_name_taken", 409, "This organization name is already used",
+        "Another organization has this name (names are compared without regard to capital letters or extra spaces), "
+        "so nothing was changed.",
+        "Please choose a different name.",
+        types=("OrgNameTaken",)),
+    ErrorRule(
+        "default_org_locked", 409, "Platform Team cannot be changed here",
+        "Platform Team comes with the platform and other settings refer to it, so it cannot be renamed or suspended. "
+        "Nothing was changed.",
+        "Please choose another organization.",
+        types=("DefaultOrgLocked",)),
+    ErrorRule(
+        "org_name_invalid", 400, "This organization name cannot be used",
+        "A name has 2 to 60 characters: letters, digits, spaces and & - ' . ( ) , only. Nothing was changed.",
+        "Please change the name and try again.",
+        types=("OrgNameInvalid",)),
+    ErrorRule(
         "access_request_refused", 400, "This request could not be completed",
         "The request did not meet the platform's access rules (for example an organization name in the "
         "wrong format, or one that already exists). Nothing was changed.",

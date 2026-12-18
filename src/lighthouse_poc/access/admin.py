@@ -10,9 +10,10 @@ from datetime import datetime
 
 from .authorizer import Authorizer
 from .errors import AccessError, BindingChangeRefused
-from .model import Binding, Principal, PrincipalKind, Resource, Scope, ScopeType
+from .model import DEFAULT_ORG_ID, Binding, Principal, PrincipalKind, Resource, Scope, ScopeType
 from .policy import BindingRules, RbacPolicyEngine, would_leave_no_admin
-from .store import AccessStore, Organization
+from .names import DefaultOrgLocked
+from .store import AccessStore, Organization, OrgNotFound
 
 
 class AccessAdmin:
@@ -43,9 +44,30 @@ class AccessAdmin:
         self._audit("org.create", actor, org.org_id, "org", org.org_id, "allow")
         return org
 
+    def rename_org(self, actor: Principal | None, org_id: str, name: str) -> Organization:
+        """Change the display name (UM1). Platform Team is locked for everyone (UM-D5); names are unique (UM-D4).
+        Another organization's admin gets "not found", not "denied": its existence is not shown."""
+        org = self.store.require_org(org_id)
+        if not self.authorizer.allows(actor, "org.view", org.as_resource()):
+            raise OrgNotFound(f"organization {org_id!r} does not exist")
+        self.authorizer.require(actor, "org.rename", org.as_resource())
+        if org_id == DEFAULT_ORG_ID:
+            self._audit("org.rename", actor, org_id, "org", org_id, "deny", "default_org_locked")
+            raise DefaultOrgLocked("Platform Team cannot be renamed")
+        try:
+            self.store.rename_org(org_id, name)
+        except AccessError as exc:
+            self._audit("org.rename", actor, org_id, "org", org_id, "deny", type(exc).__name__)
+            raise
+        self._audit("org.rename", actor, org_id, "org", org_id, "allow")        # IDs only: no old or new name
+        return self.store.require_org(org_id)
+
     def set_org_status(self, actor: Principal | None, org_id: str, status: str) -> None:
         org = self.store.require_org(org_id)
         self.authorizer.require(actor, "org.manage", org.as_resource())
+        if org_id == DEFAULT_ORG_ID and status != "active":
+            self._audit("org.manage", actor, org_id, "org", org_id, "deny", "default_org_locked")
+            raise DefaultOrgLocked("Platform Team cannot be suspended")
         self.store.set_org_status(org_id, status)
         self._audit("org.manage", actor, org_id, "org", org_id, "allow", f"status={status}")
 

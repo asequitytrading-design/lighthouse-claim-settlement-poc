@@ -96,6 +96,7 @@ export const access = {
   orgs: (limit: number, offset: number) => json<{ orgs: Org[]; total: number }>(`/api/access/orgs?${page(limit, offset)}`),
   createOrg: (org_id: string, name: string) => json<Org>("/api/access/orgs", { method: "POST", body: JSON.stringify({ org_id, name }) }),
   setSelfApproval: (org_id: string, self_approval: "allowed" | "blocked") => json<Org>(`/api/access/orgs/${enc(org_id)}/settings`, { method: "POST", body: JSON.stringify({ self_approval }) }),
+  renameOrg: (org_id: string, name: string) => json<Org>(`/api/access/orgs/${enc(org_id)}/name`, { method: "POST", body: JSON.stringify({ name }) }),
   setOrgStatus: (org_id: string, status: string) => json<Org>(`/api/access/orgs/${enc(org_id)}/status`, { method: "POST", body: JSON.stringify({ status }) }),
   members: (org: string, limit: number, offset: number) => json<{ members: Member[]; total: number }>(`/api/access/orgs/${enc(org)}/members?${page(limit, offset)}`),
   grant: (org: string, email: string, role: string) => json<{ binding_id: string }>(`/api/access/orgs/${enc(org)}/members`, { method: "POST", body: JSON.stringify({ email, role }) }),
