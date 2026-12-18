@@ -22,13 +22,14 @@ the Work board in `docs/ledger.md`. Shared numbers claimed here: **revision 0034
 - Superadmins and org admins add people, edit them and suspend them, in a simple way. Every action on one person or one
   organization is an icon with its name on hover and focus (X-46); suspending asks first.
 - One organization can have **several org admins**; the platform can have **several superadmins**.
-- **Default organization: Platform Team. Default superadmin: the person the Lead named** (their e-mail is set at
-  installation, never in git). Both come with the installation of every environment.
+- **Default organization: Platform Team. Default superadmin: Devender Thadkapalli** (named here by the Lead's decision;
+  their e-mail and any other personal data are set at installation, never in git). Both come with the installation of every environment.
 - **Org admins never create superadmins.** Only superadmins add superadmins (and auditors).
 - Superadmins and org admins rename organizations, **except the default one (Platform Team)**. Names are **unique
   across the platform**.
 - Org admins edit the people of their organization; superadmins step in where an organization has no org admin.
-  **Editing never moves a person into another organization by accident.**
+  **Editing never moves a person into another organization by accident**; when a person really changes organization,
+  **only a superadmin moves them** (UM4).
 - The **auditor** role can be given (today it is missing from every dropdown).
 - Onboarding: one by one for one or two people; a **CSV upload** for many, with a **template to download**.
 - Standard checks: uniqueness, attacks, WCAG 2.1 AA.
@@ -37,14 +38,15 @@ the Work board in `docs/ledger.md`. Shared numbers claimed here: **revision 0034
 
 | # | Decision | Why |
 |---|---|---|
-| UM-D1 | **A person belongs to one organization, their home organization** (`principal.home_org_id`, also for people, not only service principals). It is set when they are added and **no edit form has an organization field**; the request schemas forbid extra fields. Moving a person is not part of this plan (later: a superadmin-only *Move* with its own confirmation). | "not move that user to another org accidentally" |
+| UM-D1 | **A person belongs to one organization, their home organization** (`principal.home_org_id`, also for people, not only service principals). It is set when they are added and **no edit form has an organization field**; the request schemas forbid extra fields. Changing a person's organization is only the superadmin's *Move* (UM-D12, UM4). | "not move that user to another org accidentally" |
 | UM-D2 | **People can be added before they sign in.** Adding creates the person with status `invited`; at their first sign-in the identity is linked by e-mail, **only when the identity provider vouches for the address** (`email_verified` true in OIDC; the trusted headers of `databricks_apps` and `oidc_header` after their JWT check; dev personas locally). An unverified address links nothing and is refused with a catalogued notice. | Today *Add member* works only after a first sign-in, which makes onboarding many people impossible. |
 | UM-D3 | **E-mail addresses are unique across the platform**, compared case-insensitively after trimming (`email_key`). Adding an address that exists elsewhere is refused with "already belongs to another organization; a superadmin can help", naming that organization only to superadmins. | No duplicate accounts; no silent move. |
 | UM-D4 | **Organization names are unique across the platform**: compared after Unicode NFKC, trimming, collapsing spaces and case folding (`name_key`). 2-60 characters: letters, digits, spaces and `& - ' . ( ) ,`. The ID and slug never change. | "names are unique throughout the platform" |
 | UM-D5 | **Platform Team (`agenticplatform`) cannot be renamed or suspended** by anyone in the app; the icon is shown disabled with the reason. | Installed with the platform; other names and the seed pack refer to it. |
-| UM-D6 | **Who manages whom.** Org admins: the people of their own organization and its org roles (`org_admin`, `developer`, `reviewer`, `viewer`). Superadmins: platform roles (`superadmin`, `auditor`) and, where an organization has **no active org admin**, its people; a superadmin may always **suspend** anyone (security). Org admins never see platform roles in any form. Nobody edits, suspends or changes the roles of themselves (rule exists). The last org admin of an organization and the last superadmin cannot be suspended or lose the role (rule exists). | The Lead's words; the existing rules stay. |
-| UM-D7 | **Roles in a form are checkboxes** of the roles the actor may grant, at least one. Most people need one; a developer who also reviews ticks both. Adding someone and setting their roles is one step. | Simple, and no loss against today. |
+| UM-D6 | **Who manages whom.** Org admins: the people of their own organization and its org roles (`org_admin`, `developer`, `reviewer`, `viewer`). Superadmins: platform roles (`superadmin`, `auditor`) and, where an organization has **no active org admin**, its people; a superadmin may always **suspend** anyone (security). Org admins never see platform roles in any form. Nobody edits, suspends or changes the roles of themselves (rule exists). Confirmed by the Lead 2026-12-18. The last org admin of an organization and the last superadmin cannot be suspended or lose the role (rule exists). | The Lead's words; the existing rules stay. |
+| UM-D7 | **Roles in a form are checkboxes** of the roles the actor may grant, at least one. Most people need one; a developer who also reviews ticks both. Confirmed by the Lead 2026-12-18. Adding someone and setting their roles is one step. | Simple, and no loss against today. |
 | UM-D8 | **The default superadmin** is installed from `access.bootstrap_superadmins` (`LIGHTHOUSE_BOOTSTRAP_SUPERADMINS=email:<address>` in the environment's secret configuration, never in git): at installation (notebook 00, the runbook, `lighthouse access bootstrap`) the person is created `invited` in Platform Team with the platform role `superadmin`; at their first sign-in the identity links (UM-D2). Today this happens only at the first sign-in; the result is the same. | "go with the installation" |
+| UM-D12 | **Moving a person is a separate action of superadmins only** (`Move`, `ArrowRightLeft` icon), on the person's row and nowhere else, with a `ConfirmDialog` that shows what it changes (`GET …/move/impact`) and a reason (at least 5 characters, audited). The move: ends the person's roles in the old organization and gives the roles chosen for the new one (at least one); ends their sessions, so the next sign-in opens the new organization; prompts they own in the old organization **stay there and get a new owner** the superadmin picks among its members (required when there are any); prompts shared with them in the old organization are no longer visible to them (the shares end); their past work (versions, approvals, runs, conversations) keeps their name and stays with the old organization. Refused: moving themselves, into a suspended organization or the same one, a suspended person, the last org admin of the old organization, an `invited` person (edit their organization by removing and adding them). Platform roles do not change. | People change teams; a move must be deliberate, complete and leave nothing without an owner. |
 | UM-D9 | **Suspend, not delete.** A suspended person cannot sign in; their sessions end at once; their roles, prompts and history stay; *Reactivate* brings everything back. A person who never signed in (`invited`) can be **removed** (nothing depends on them). | ADR-037: nothing is deleted that history refers to. |
 | UM-D10 | **Identity-provider groups follow UM-D1**: a group mapping that would give a person a role in another organization than their home organization is not applied; the sign-in goes on and the audit records `other_org`. | Groups must not move people either. |
 | UM-D11 | **CSV onboarding adds people only to the organization the admin is in**; the file has no organization column and no platform roles. The upload is checked first (preview), then applied; rows with a fault are skipped and listed, never half-applied. | Same safety as one by one. |
@@ -62,6 +64,9 @@ with an org in its path refuses a person or binding of another org (404, no hint
 **Attacks to test against (each gets a test):**
 - Privilege escalation: an org admin granting `superadmin`/`auditor` (also by API with a crafted body); granting a role
   the actor does not hold; editing themselves; reaching another org's person by changing the ID in the path (IDOR).
+- Moves (UM4): an org admin, auditor or developer calling the move route (403); a move without a reason, into the same or
+  a suspended org, of the last org admin, of themselves; a new prompt owner from another org; a move while another
+  request edits the same person (the second sees the conflict).
 - Accidental or crafted moves: an `org_id` field in an edit or add body (refused by `extra="forbid"`); an e-mail of
   another org's person; a group mapping to another org (UM-D10).
 - Account takeover at first sign-in: linking an `invited` person with an unverified e-mail claim (UM-D2).
@@ -84,7 +89,7 @@ new dialogs; colour is never the only sign of a status.
 
 ## Work items
 
-Sizes: S ≤ 1 day, M 2-3 days. UM1 and UM2 can run at the same time; UM3 needs UM2's add service.
+Sizes: S ≤ 1 day, M 2-3 days. UM1 and UM2 can run at the same time; UM3 and UM4 need UM2 and can run at the same time.
 
 | # | Item | Owner | Size | After |
 |---|---|---|---|---|
@@ -92,6 +97,7 @@ Sizes: S ≤ 1 day, M 2-3 days. UM1 and UM2 can run at the same time; UM3 needs 
 | UM1 | Organizations: rename with unique names, Platform Team locked, icons | TL | S | UM0 |
 | UM2 | People: add before sign-in, edit, suspend, platform roles (superadmin, auditor), one home organization, default superadmin at installation | SDE3 | M | UM0 |
 | UM3 | Bulk onboarding by CSV with a template, preview and result | TL | S | UM2 |
+| UM4 | Move a person to another organization (superadmins only) | SDE3 | S | UM2 |
 
 ### UM1: organizations
 
@@ -206,6 +212,35 @@ three steps.
 the result; nothing is added to another organization or given a platform role; KPI *People onboarded by file* in
 `docs/metrics.md`.
 
+### UM4: move a person to another organization (superadmins only)
+
+**Builds:**
+- `AccessAdmin.move_person(actor, principal_id, to_org_id, roles, new_owner_id, reason)` and
+  `move_impact(...)` (UM-D12): `access.grant.any` on the platform (superadmins); every refusal of UM-D12 as a
+  `BindingChangeRefused` with its rule; old roles revoked and new ones granted through `BindingRules` (last-admin
+  holds); `home_org_id` changed; prompts owned in the old org given to `new_owner_id` (`store.reown_resource`, exists);
+  shares to the person in the old org ended (`store.revoke_share`, exists); sessions ended; one audit event
+  `person.move` with the old and new org IDs and the reason length, plus the usual grant and revoke events. Done as one
+  unit: when a step fails, what was done is undone and the person stays where they were (test with a failing store).
+- Group mappings (UM-D10) need nothing more: after the move, groups of the old organization are no longer applied; the
+  impact says so when the person holds group roles there ("ask the identity-provider team to change their groups").
+- Routes (in `ROUTES`, permission `access.grant.any`): `GET /api/access/people/{principal_id}/move/impact?to_org_id=`
+  and `POST /api/access/people/{principal_id}/move` `{to_org_id, roles, new_owner_id?, reason}` (`extra="forbid"`).
+  Add the move route to the rule test of X-46 (`test_retiring_deleting_and_revoking_ask_first`: the call sits in
+  `onConfirm`).
+- UI: on *People* (superadmins only) the row icon *Move to another organization* opens the dialog: organization (the
+  others, active ones), roles there, new owner of their prompts (shown only when they own any), reason, and the impact
+  (roles that end, prompts that change owner, shares that end, sessions ended). Confirm button *Move person*.
+- Demo script: one step after A4 (as *Platform Admin*).
+
+**Tests:** a superadmin moves a developer with two prompts and a share: roles, owner, share, sessions, home org, audit;
+every refusal of UM-D12; org admin, auditor and developer get 403; the person's past versions and approvals still name
+them; the same person cannot be moved twice at once; undo when a step fails; a11y on the dialog; UI rule tests pass.
+
+**Done when:** a superadmin moves a person from Benefits Team to Platform Team in one dialog, nothing in the old
+organization is left without an owner, the person signs in to the new organization, an org admin has no way to do it,
+and the KPI *People moved* is in `docs/metrics.md`.
+
 ## KPIs (added by the items)
 
 | Name | Definition | Unit | Collected | Target | Item |
@@ -215,9 +250,10 @@ the result; nothing is added to another organization or given a platform role; K
 | Cross-org additions refused | Adds, edits, file rows and group mappings refused because the person belongs to another organization | count / month | `person_in_other_org`, `other_org` audit reasons | explained | UM2, UM3 |
 | Time to onboard a person | Minutes from *Add person* to their first sign-in with the right role | minutes, median | audit `person.add` → `sign_in` | < 1 day (people), < 10 min (admin work) | UM2 |
 | People onboarded by file | People added through a file ÷ people added | % | audit `person.import` | reported | UM3 |
+| People moved | Moves between organizations, and moves refused by rule | count / month | audit `person.move` | reported | UM4 |
 
 ## Not in this plan
 
-Moving a person to another organization; SCIM provisioning from the identity provider; e-mail invitations sent by the
+SCIM provisioning from the identity provider; e-mail invitations sent by the
 platform (people are told by their admin and sign in with SSO); deleting people who signed in; a person in two
 organizations with a switcher for new people (existing ones keep theirs).
