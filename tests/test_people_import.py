@@ -5,8 +5,8 @@ import io
 
 import pytest
 
-from lighthouse_poc.access.onboarding import (MAX_BYTES, MAX_ROWS, FileRow, PeopleFile, PeopleFileInvalid, RowResult,
-                                              UploadLimiter, result_csv, safe_cell, template_csv)
+from lighthouse_poc.access.onboarding import (MAX_BYTES, MAX_ROWS, FileRow, ImportRateLimited, PeopleFile,
+                                              PeopleFileInvalid, RowResult, UploadLimiter, result_csv, safe_cell, template_csv)
 from tests.test_access_enforcement import Person, _app
 
 AP, GB = "/api/access/orgs/agenticplatform/people", "/api/access/orgs/group-benefits/people"
@@ -272,8 +272,9 @@ def test_ten_uploads_an_hour_for_each_administrator():
 def test_the_limiter_forgets_after_an_hour():
     now = [0.0]
     limiter = UploadLimiter(limit=2, clock=lambda: now[0])
-    limiter.hit("p", "check"), limiter.hit("p", "check")
-    with pytest.raises(Exception):
+    limiter.hit("p", "check")
+    limiter.hit("p", "check")
+    with pytest.raises(ImportRateLimited):
         limiter.hit("p", "check")
     limiter.hit("p", "apply")                                                              # the other kind has its own count
     now[0] = 3601.0

@@ -87,6 +87,11 @@ export type Person = { principal_id: string; display_name: string | null; email:
 export type PeoplePage = { people: Person[]; total: number; counts: { people: number; invited: number; suspended: number };
   has_org_admin: boolean; manage: "org_admin" | "org_without_admin" | "suspend" | null };
 export type PersonChange = { outcome: string; person: Person };
+/** One row of an uploaded people file (UM3): what will happen (preview) and what did (after applying). */
+export type ImportRow = { row: number; email: string; display_name: string; roles: string; fault: string | null;
+  outcome: "add" | "update roles" | "unchanged" | "fault"; applied: "added" | "roles added" | "unchanged" | "not added" | null };
+export type ImportResult = { checked: boolean; rows: ImportRow[]; csv: string;
+  summary: { rows: number; add: number; update: number; unchanged: number; faults: number } };
 export type AuditEvent = { event_id: string; occurred_at: string; actor_principal_id: string | null; action: string;
   org_id: string | null; target_type: string | null; target_id: string | null; outcome: string; reason: string | null };
 export type ErrorDetail = { reference: string; occurred_at: string; code: string; status: number; method: string; path: string;
@@ -117,6 +122,16 @@ export const access = {
     json<Person>(`/api/access/orgs/${enc(org)}/people/${enc(id)}/status`, { method: "POST", body: JSON.stringify({ status }) }),
   personImpact: (org: string, id: string, action: "suspend" | "remove") => json<Impact>(`/api/access/orgs/${enc(org)}/people/${enc(id)}/impact?action=${action}`),
   removePerson: (org: string, id: string) => json<{ removed: string }>(`/api/access/orgs/${enc(org)}/people/${enc(id)}`, { method: "DELETE" }),
+  /** The file goes up as multipart; ``check`` only previews. The server keeps nothing of it (UM3). */
+  importPeople: async (org: string, file: File, check: boolean): Promise<ImportResult> => {
+    const body = new FormData();
+    body.append("file", file);
+    let response: Response;
+    try { response = await fetch(`/api/access/orgs/${enc(org)}/people/import${check ? "?check=1" : ""}`, { method: "POST", body, headers: csrfHeaders() }); }
+    catch (e: any) { throw new ApiError(0, clientNotice(0), String(e?.message ?? e)); }
+    if (!response.ok) throw await apiError(response);
+    return response.json();
+  },
   platformPeople: (limit: number, offset: number, q = "") =>
     json<{ people: Person[]; total: number }>(`/api/access/platform/people?${page(limit, offset)}${q ? `&q=${enc(q)}` : ""}`),
   addPlatformPerson: (email: string, display_name: string, role: string) =>

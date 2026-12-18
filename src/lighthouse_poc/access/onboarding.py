@@ -19,7 +19,7 @@ from typing import Sequence
 from .admin import AccessAdmin, PLATFORM_PEOPLE_ROLES
 from .errors import AccessError, BindingChangeRefused, PermissionDenied
 from .model import Principal
-from .people import (EmailTaken, PersonInOtherOrg, PersonInvalid, email_key, validate_email, validate_person_name)
+from .people import (EmailTaken, PersonInOtherOrg, PersonInvalid, email_key)
 from .store import Organization
 
 LOG = logging.getLogger("lighthouse_poc.access.onboarding")
