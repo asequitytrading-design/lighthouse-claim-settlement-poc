@@ -1,4 +1,4 @@
-<!-- One planned item per pull request. Title: `<item>: <what changed>`. Base: `dev` (only `dev` goes to `main`). Open as a draft at your first push. -->
+<!-- Easiest: /next-item, /build-item, /ready-for-review (.claude/skills/README.md). One planned item per pull request. Title: `<item>: <what changed>`. Base: `dev` (only `dev` goes to `main`). Open as a draft at your first push. -->
 
 **Item:** <!-- e.g. C1, from docs/spec-workspace-v2.md; or X-<n> --> · **Owner:** <!-- Lead / TL / SDE3 -->
 
@@ -15,3 +15,4 @@
 - [ ] Spec status marker updated
 - [ ] No secrets, client data, people's names, workspace hosts or IDs
 - [ ] No Databricks deploy, migration or start without the Lead's OK
+- [ ] Reviewed by a teammate with `/review-pr` before asking the Lead to merge

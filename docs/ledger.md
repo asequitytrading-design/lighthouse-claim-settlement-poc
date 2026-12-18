@@ -79,6 +79,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-48 | Icons and an *Actions* heading in every list (Agent Registry, Use cases, Review & Publish, Golden Datasets, Prompt Scorers, Evaluations, Traces); one *Open* icon; MLflow as an icon; catalog models set by the profile get their icons; Observability tab *PostgreSQL*; Home chart with lying bars | Lead | done #147 | `feat/x48-icon-actions-headings` | 2026-12-18 | UI only; no revision |
 | X-49 | Charts of names (models, use cases, purposes, organizations) lie sideways on Observability and Home, like the Home pulse chart; charts by day stay upright | Lead | done #148 | `feat/x49-sideways-bars` | 2026-12-18 | UI only |
 | X-50 | Checks before review: `scripts/check_before_pr.py` (conflict with `dev`, ruff, full pytest with the Postgres tests, UI checks) is required before a pull request is opened for review (CLAUDE.md, template); CI's `test` job runs the Postgres tests with its own Postgres | Lead | done #150 | `feat/x50-checks-before-pr` | 2026-12-18 | Tooling and CI; no revision |
+| X-51 | Team skills: `/next-item`, `/build-item`, `/ready-for-review`, `/review-pr` (any role, before the Lead merges), `/after-merge`, set up with `My role:` in `CLAUDE.local.md`; check `pr-ready` (summary all ✅, row `done`) | Lead | done #151 | `feat/x51-dev-skills` | 2026-12-18 | Tooling and CI; no revision |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -324,6 +325,11 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-18 (Lead: X-51 team skills)
+
+- **For everyone, once:** add `My role: TL` (or `SDE3`, `Lead`) to your git-ignored `CLAUDE.local.md`. Then in Claude Code: `/next-item` → `/build-item` → `/ready-for-review` → ask a teammate for `/review-pr <n>` → when it has no open must-fix and CI is green, ask the Lead to merge → `/after-merge`. Details: `.claude/skills/README.md`.
+- **Changed rule:** authors no longer merge their own pull requests; a teammate reviews with `/review-pr`, the Lead merges. New check `pr-ready`: a ready pull request into `dev` needs the all-✅ `check_before_pr.py` summary and its row at `done #<pr>` (drafts, `Board:`, reverts pass).
 
 ### 2026-12-18 (Lead: UM1 merged; X-50 checks before review)
 
