@@ -101,16 +101,16 @@ export function Daily({ data, runs, go }: { data: any; runs: any[]; go: Go }) {
 /** Use per model and, for platform administrators (``orgs``), per organization. */
 export function Usage({ data, orgs, go }: { data: any; orgs: Org[] | null; go: Go }) {
   if (!data) return null;
-  const byModel = ((data.by_model ?? []) as ByModel[]).map((m) => ({ model: short(m.model_key), tokens: m.input_tokens + m.output_tokens, time: m.avg_latency_ms }));
+  const byModel = ((data.by_model ?? []) as ByModel[]).map((m) => ({ model: m.model_key, tokens: m.input_tokens + m.output_tokens, time: m.avg_latency_ms }));
   const month = new Date().toISOString().slice(0, 7);
   const used = (id: string) => (data.chargeback ?? []).filter((c: any) => c.org_id === id && String(c.month).startsWith(month)).reduce((n: number, c: any) => n + c.total_tokens, 0);
   const open = () => go("observability");
   return (
     <div className="grid gap-4 mt-4 grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))]">
       {/* the pulse shows tokens itself unless a failing model took its place */}
-      {failing(data.by_model) && <ChartCard title={`Tokens by model, last ${DAYS} days`}><Bars rows={byModel} x="model" measure="tokens" format={compact} onX={open} /></ChartCard>}
-      <ChartCard title={`Average response time, last ${DAYS} days`}><Bars rows={byModel} x="model" measure="time" format={(v) => fmt.ms(v)} onX={open} /></ChartCard>
-      {orgs && <ChartCard title="Tokens by organization, this month"><Bars rows={orgs.map((o) => ({ organization: short(o.name), tokens: used(o.org_id) }))} x="organization" measure="tokens" format={compact} onX={open} /></ChartCard>}
+      {failing(data.by_model) && <ChartCard title={`Tokens by model, last ${DAYS} days`}><Bars rows={byModel} sideways x="model" measure="tokens" format={compact} onX={open} /></ChartCard>}
+      <ChartCard title={`Average response time, last ${DAYS} days`}><Bars rows={byModel} sideways x="model" measure="time" format={(v) => fmt.ms(v)} onX={open} /></ChartCard>
+      {orgs && <ChartCard title="Tokens by organization, this month"><Bars rows={orgs.map((o) => ({ organization: o.name, tokens: used(o.org_id) }))} sideways x="organization" measure="tokens" format={compact} onX={open} /></ChartCard>}
     </div>
   );
 }

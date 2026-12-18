@@ -160,15 +160,22 @@ function Lines({ rows, x, series, onSeries, format, width, height }: Sized & { r
   );
 }
 
-export function Bars({ rows, x, measure, onX, format, series, onSeries, colors, width, height }: Sized & {
+/** Bars of one measure or stacked series. ``sideways``: the bars lie, each name on its own line (models, use cases,
+ * organizations: names can be long); upright for days. */
+export function Bars({ rows, x, measure, onX, format, series, onSeries, colors, width, height, sideways = false }: Sized & {
   rows: any[]; x: string; measure?: string; onX: (v: string) => void; format?: (v: number) => string;
-  series?: string[]; onSeries?: (s: string) => void; colors?: Record<string, string>;
+  series?: string[]; onSeries?: (s: string) => void; colors?: Record<string, string>; sideways?: boolean;
 }) {
   return (
-    <BarChart data={rows} width={width} height={height}>
-      <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--line))" />
-      <XAxis dataKey={x} {...axis} interval={rows.length < 5 ? 0 : "preserveEnd"} />
-      <YAxis {...axis} tickFormatter={format} />
+    <BarChart data={rows} width={width} height={height} layout={sideways ? "vertical" : "horizontal"} barCategoryGap={sideways ? "20%" : undefined}>
+      <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--line))" horizontal={!sideways} vertical={sideways} />
+      {sideways ? <>
+        <XAxis type="number" {...axis} tickFormatter={format} />
+        <YAxis type="category" dataKey={x} width={140} tick={<NameTick />} tickLine={false} interval={0} />
+      </> : <>
+        <XAxis dataKey={x} {...axis} interval={rows.length < 5 ? 0 : "preserveEnd"} />
+        <YAxis {...axis} tickFormatter={format} />
+      </>}
       <Tooltip {...tooltip} formatter={(v: any) => (format ? format(Number(v)) : v)} cursor={{ fill: "rgb(var(--sunken))" }} />
       {series ? (
         <>
@@ -176,7 +183,7 @@ export function Bars({ rows, x, measure, onX, format, series, onSeries, colors, 
           {series.map((s, i) => <Bar key={s} dataKey={s} stackId="a" fill={colors?.[s] ?? COLORS[i % COLORS.length]} isAnimationActive={false}
                                      cursor="pointer" onClick={(d: any) => onX(d?.payload?.[x] ?? d?.[x])} />)}
         </>
-      ) : <Bar dataKey={measure!} fill="rgb(var(--chart-1))" radius={[6, 6, 0, 0]} isAnimationActive={false} cursor="pointer" onClick={(d: any) => onX(d?.payload?.[x] ?? d?.[x])} />}
+      ) : <Bar dataKey={measure!} fill="rgb(var(--chart-1))" radius={sideways ? [0, 6, 6, 0] : [6, 6, 0, 0]} maxBarSize={sideways ? 28 : undefined} isAnimationActive={false} cursor="pointer" onClick={(d: any) => onX(d?.payload?.[x] ?? d?.[x])} />}
     </BarChart>
   );
 }
@@ -216,14 +223,14 @@ function Overview({ data, add }: { data: any; add: (dim: string, v: any) => void
     <>
       <div className="grid md:grid-cols-2 gap-4 mt-4">
         <ChartCard title="Calls per day by model"><Lines rows={data.calls_daily} x="day" series={data.models} onSeries={model} /></ChartCard>
-        <ChartCard title="Calls by model and status"><Bars rows={data.by_status} x="model_key" series={data.statuses} colors={STATUS_COLORS} onX={model} onSeries={(s) => add("status", s)} /></ChartCard>
+        <ChartCard title="Calls by model and status"><Bars rows={data.by_status} sideways x="model_key" series={data.statuses} colors={STATUS_COLORS} onX={model} onSeries={(s) => add("status", s)} /></ChartCard>
       </div>
       <div className="grid md:grid-cols-3 gap-4 mt-4">
-        <ChartCard title="Input tokens by model"><Bars rows={data.by_model} x="model_key" measure="input_tokens" onX={model} /></ChartCard>
-        <ChartCard title="Output tokens by model"><Bars rows={data.by_model} x="model_key" measure="output_tokens" onX={model} /></ChartCard>
-        <ChartCard title="Average latency by model (ms)"><Bars rows={data.by_model} x="model_key" measure="avg_latency_ms" onX={model} /></ChartCard>
-        <ChartCard title="Input token cost by model (USD)"><Bars rows={data.by_model} x="model_key" measure="input_cost_usd" onX={model} format={(v) => fmt.usd(v)} /></ChartCard>
-        <ChartCard title="Output token cost by model (USD)"><Bars rows={data.by_model} x="model_key" measure="output_cost_usd" onX={model} format={(v) => fmt.usd(v)} /></ChartCard>
+        <ChartCard title="Input tokens by model"><Bars rows={data.by_model} sideways x="model_key" measure="input_tokens" onX={model} /></ChartCard>
+        <ChartCard title="Output tokens by model"><Bars rows={data.by_model} sideways x="model_key" measure="output_tokens" onX={model} /></ChartCard>
+        <ChartCard title="Average latency by model (ms)"><Bars rows={data.by_model} sideways x="model_key" measure="avg_latency_ms" onX={model} /></ChartCard>
+        <ChartCard title="Input token cost by model (USD)"><Bars rows={data.by_model} sideways x="model_key" measure="input_cost_usd" onX={model} format={(v) => fmt.usd(v)} /></ChartCard>
+        <ChartCard title="Output token cost by model (USD)"><Bars rows={data.by_model} sideways x="model_key" measure="output_cost_usd" onX={model} format={(v) => fmt.usd(v)} /></ChartCard>
         <ChartCard title="Cost per day by model (USD)"><Lines rows={data.cost_daily} x="day" series={data.models} onSeries={model} format={(v) => fmt.usd(v)} /></ChartCard>
       </div>
       <div className="grid md:grid-cols-2 gap-4 mt-4">
@@ -243,8 +250,8 @@ function Drilldown({ data, add, window, filters }: { data: any; add: (dim: strin
   return (
     <>
       <div className="grid md:grid-cols-3 gap-4 mt-4">
-        <ChartCard title="Cost by purpose (USD)"><Bars rows={data.cost_by_purpose} x="purpose" series={data.purpose_models} onX={(v) => add("purpose", v)} onSeries={(s) => add("model_key", s)} format={(v) => fmt.usd(v)} /></ChartCard>
-        <ChartCard title="Calls by use case and activity"><Bars rows={data.calls_by_use_case} x="use_case_id" series={data.activities} onX={(v) => add("use_case_id", v)} onSeries={(s) => add("activity", s)} /></ChartCard>
+        <ChartCard title="Cost by purpose (USD)"><Bars rows={data.cost_by_purpose} sideways x="purpose" series={data.purpose_models} onX={(v) => add("purpose", v)} onSeries={(s) => add("model_key", s)} format={(v) => fmt.usd(v)} /></ChartCard>
+        <ChartCard title="Calls by use case and activity"><Bars rows={data.calls_by_use_case} sideways x="use_case_id" series={data.activities} onX={(v) => add("use_case_id", v)} onSeries={(s) => add("activity", s)} /></ChartCard>
         <ChartCard title="Calls by status code"><Bars rows={data.calls_by_status_code} x="status_code" series={data.code_models} onX={() => {}} onSeries={(s) => add("model_key", s)} /></ChartCard>
       </div>
       <div className="grid md:grid-cols-2 gap-4 mt-4">
