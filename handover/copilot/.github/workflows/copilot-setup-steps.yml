@@ -1,0 +1,44 @@
+# Environment for the Copilot cloud agent (it runs this job before working on an assigned issue). Works only once
+# this file is on the default branch. Gives the agent Python, the UI packages and a throw-away Postgres, so it can
+# run `python3 scripts/check_before_pr.py` like a developer.
+name: copilot-setup-steps
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/copilot-setup-steps.yml]
+  pull_request:
+    paths: [.github/workflows/copilot-setup-steps.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  copilot-setup-steps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.0-pg16
+        env:
+          POSTGRES_DB: lighthouse
+          POSTGRES_USER: lighthouse
+          POSTGRES_PASSWORD: lighthouse-local-only
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -U lighthouse -d lighthouse"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the package with its test, platform and app extras
+        run: python -m pip install -e '.[dev,platform,app]'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: "22"
+      - name: Install the UI packages
+        working-directory: apps/lighthouse_demo/web
+        run: npm ci

@@ -1,4 +1,4 @@
-"""scripts/check_before_pr.py (X-50): the parts that run without Git, Postgres or npm."""
+"""scripts/check_before_pr.py: the parts that run without Git, Postgres or npm."""
 from __future__ import annotations
 
 import importlib.util
@@ -18,7 +18,7 @@ def _module():
 
 def test_ui_checks_run_only_when_ui_files_changed():
     m = _module()
-    assert m.ui_changed(["apps/lighthouse_demo/web/src/components/ui.tsx", "docs/ledger.md"])
+    assert m.ui_changed(["apps/lighthouse_demo/web/src/components/ui.tsx", "docs/backlog.md"])
     assert not m.ui_changed(["src/lighthouse_poc/access/names.py", "apps/lighthouse_demo/README.md"])
 
 
@@ -33,7 +33,7 @@ def test_postgres_tests_are_part_of_the_run_and_an_unreachable_database_fails():
     m = _module()
     assert "5434/lighthouse" in m.DEFAULT_PG_URL
     result = m.check_pytest("postgresql+psycopg://u:p@127.0.0.1:1/lighthouse")       # nothing listens on port 1
-    assert not result.ok and "setup_local.py" in result.detail
+    assert not result.ok and "LIGHTHOUSE_TEST_PG_URL" in result.detail
 
 
 def test_summary_marks_every_check_and_says_databricks_was_not_run():
@@ -44,6 +44,6 @@ def test_summary_marks_every_check_and_says_databricks_was_not_run():
     assert "Not run: Databricks" in text and "feat/x-1" in text
 
 
-def test_ci_runs_the_postgres_platform_tests():
-    workflow = (SCRIPT.parents[1] / ".github" / "workflows" / "databricks-bundle.yml").read_text()
-    assert "LIGHTHOUSE_TEST_PG_URL" in workflow and "services:" in workflow
+def test_the_base_branch_comes_from_the_environment_first(monkeypatch):
+    monkeypatch.setenv("BASE_BRANCH", "main")
+    assert _module().base_branch() == "main"

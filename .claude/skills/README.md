@@ -28,3 +28,6 @@ author's; the reviewer pushes nothing to someone else's branch unless the author
 
 GitHub check `pr-ready` (`.github/workflows/pr-ready.yml`) fails a ready pull request into `dev` whose
 description lacks the all-✅ summary of `check_before_pr.py`, or whose board row is not `done #<pr>`.
+
+The client's repository gets the same loop for GitHub Copilot from `handover/copilot/` (X-52): keep both in step;
+the check `pr-ready` fails a pull request that changes these skills without the kit.

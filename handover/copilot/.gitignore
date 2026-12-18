@@ -1,0 +1,28 @@
+# Local credentials and environments
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+
+# MLflow local state and generated output
+mlruns/
+mlartifacts/
+mlflow.db
+*.sqlite
+*.sqlite3
+
+# Build artifacts (the UI build in apps/lighthouse_demo/web/dist ships with a release; rebuild it with npm run build)
+build/
+*.egg-info/
+.coverage
+apps/lighthouse_demo/web/node_modules/
+
+# This workspace's identifiers (catalog, SQL warehouse ID, Lakebase project): never commit them
+config/environments/*.local.yaml
+config/access/*.local.yaml
+
+# Personal agent instructions (not shared)
+AGENTS.local.md
+doctor-out/
