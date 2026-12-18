@@ -327,6 +327,7 @@ class AccessAdmin:
         person = existing[0]
         if not self._belongs_here(person, org.org_id):
             raise PersonInOtherOrg("this e-mail address belongs to a person of another organization")
+        self._platform_person_guard(actor, person)
         now = self.store.clock()
         held = {b.role for b in self.store.bindings_for(person.principal_id)
                 if b.scope == Scope.org(org.org_id) and b.effective(now)}
@@ -349,6 +350,11 @@ class AccessAdmin:
                 self._refuse("person.add", actor, org.org_id, person.principal_id, exc)
                 LOG.info("person_in_other_org", extra={"org_id": org.org_id, "principal_id": person.principal_id})
                 raise exc
+            try:
+                self._platform_person_guard(actor, person)          # UM-D6: platform people, superadmins only
+            except PermissionDenied as exc:
+                self._refuse("person.add", actor, org.org_id, person.principal_id, exc)
+                raise
             if person.home_org_id is None:
                 self.store.set_home_org(person.principal_id, org.org_id)
             held = {b.role for b in self.store.bindings_for(person.principal_id)

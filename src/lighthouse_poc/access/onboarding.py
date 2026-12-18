@@ -182,7 +182,7 @@ def _fault_of(exc: Exception) -> str:
         return {"self_change": "would change your own roles", "unknown_role": "unknown role", "not_grantable": "platform role",
                 "no_role": "no role"}.get(exc.rule, "role not allowed")
     if isinstance(exc, PermissionDenied):
-        return "role not allowed"
+        return "managed by a superadmin" if exc.decision.rule == "platform_person" else "role not allowed"
     return "not allowed"
 
 

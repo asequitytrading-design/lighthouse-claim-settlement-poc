@@ -330,6 +330,10 @@ gemma4-e4b-32k (judge).
 
 ## Progress log
 
+### 2026-12-18 (Lead: review of UM3 #157)
+
+- Review fix on the branch: `add_person` and `plan_person` now apply UM-D6 (`_platform_person_guard`): an org admin could add org roles to a superadmin by hand or by file (single add answered 200). Now 403, and the file preview shows the row as "managed by a superadmin". Test added.
+
 ### 2026-12-18 (TL: UM3 bulk onboarding by CSV)
 
 - **Built (#157):** *People* → **Add people from a file**: template (`GET /api/access/people/template.csv`), preview and apply (`POST /api/access/orgs/{org_id}/people/import`, `?check=1` previews and writes nothing), result download. `access/onboarding.py` reads the file (256 KB, 500 rows, UTF-8 with or without BOM, header check, a cell starting with `= + - @`, tab or carriage return refuses the whole file) and gives each row `add`, `update roles`, `unchanged` or a named fault; rows without a fault go through `AccessAdmin.add_person`, which checks each again, so a file cannot reach another organization or give a platform role. Results are written back with a leading `'` on risky cells. Ten uploads per administrator per hour (previews and applies counted apart, in memory of one server process). Audit: `person.add` per person and one `person.import` per file with counts only. Two catalogued notices (`people_file_invalid`, `import_rate_limited`). No revision, ADR or coupling-map change.

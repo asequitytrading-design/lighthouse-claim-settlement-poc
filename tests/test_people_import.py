@@ -279,3 +279,19 @@ def test_the_limiter_forgets_after_an_hour():
     limiter.hit("p", "apply")                                                              # the other kind has its own count
     now[0] = 3601.0
     limiter.hit("p", "check")
+
+
+def test_an_org_admin_gives_no_role_to_a_superadmin_by_file_or_by_hand():
+    """UM-D6: people with a platform role are managed by superadmins; adding roles is managing them too."""
+    from tests.test_people import AP, Person, _app
+    app, _, _ = _app()
+    root = Person(app, "platform-admin")
+    root.post("/api/access/platform/people", {"email": "second.root@example.com", "display_name": "Second",
+                                              "role": "superadmin"})
+    admin = Person(app, "ap-admin")
+    assert admin.post(AP, {"email": "second.root@example.com", "display_name": "Second",
+                           "roles": ["org_admin"]}).status_code == 403
+    data = b"email,display_name,roles\r\nsecond.root@example.com,Second,org_admin\r\n"
+    preview = admin.client.post(f"{AP}/import?check=1", files={"file": ("p.csv", data, "text/csv")},
+                                headers={"x-lighthouse-csrf": admin.client.cookies.get("lh_csrf")})
+    assert preview.status_code == 200 and preview.json()["rows"][0]["fault"] == "managed by a superadmin"
