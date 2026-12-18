@@ -77,6 +77,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | UM4 | Move a person to another organization: superadmins only, with a reason, new owner for their prompts, confirmation | SDE3 | open | – | 2026-12-18 | No revision; after UM2; beside UM3 |
 | X-47 | The sign-in page no longer offers *Compliance Auditor* (`hidden: true` in `dev_personas.yaml`); tests still sign in as the auditor | Lead | done #146 | `feat/x47-hide-auditor-sign-in` | 2026-12-18 | Local sign-in only; no revision |
 | X-48 | Icons and an *Actions* heading in every list (Agent Registry, Use cases, Review & Publish, Golden Datasets, Prompt Scorers, Evaluations, Traces); one *Open* icon; MLflow as an icon; catalog models set by the profile get their icons; Observability tab *PostgreSQL*; Home chart with lying bars | Lead | done #147 | `feat/x48-icon-actions-headings` | 2026-12-18 | UI only; no revision |
+| X-49 | Charts of names (models, use cases, purposes, organizations) lie sideways on Observability and Home, like the Home pulse chart; charts by day stay upright | Lead | done #PR | `feat/x49-sideways-bars` | 2026-12-18 | UI only |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -322,6 +323,10 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-18 (Lead: X-49 sideways bars)
+
+- `Bars` (Dashboard.tsx) takes `sideways`: every chart whose bars are names (Calls by model and status, tokens, latency and cost by model, cost by purpose, calls by use case on Observability; tokens, response time and organizations on Home) lies on its side, names on their own line, long ones cut with the full name on hover and in *Show as table*. Charts by day stay upright. **After pulling:** `python3 scripts/setup_local.py`, restart the app.
 
 ### 2026-12-18 (Lead: X-48 icons and Actions headings)
 
