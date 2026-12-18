@@ -3,6 +3,8 @@
 
     python3 scripts/check_before_pr.py            all checks on the current branch
     python3 scripts/check_before_pr.py --no-ui    skip the UI checks even when UI files changed
+    python3 scripts/check_before_pr.py --no-postgres   no Postgres on this machine: skip the Postgres platform tests
+                                                       here (marked ⏭️ in the summary); CI's `test` job runs them
 
 What it runs (the same as CI's `test` job, so a pull request is green before anyone looks at it):
 
@@ -51,6 +53,11 @@ class Result:
     name: str
     ok: bool
     detail: str
+    skipped: bool = False
+
+    @property
+    def mark(self) -> str:
+        return "⏭️" if self.skipped else ("✅" if self.ok else "❌")
 
 
 def run(cmd: list[str], *, cwd: Path = ROOT, env: dict | None = None) -> subprocess.CompletedProcess:
@@ -89,8 +96,8 @@ def postgres_reachable(url: str) -> bool:
 
 def summary(results: list[Result], sha: str, branch: str) -> str:
     lines = [f"Checked with `python3 scripts/check_before_pr.py` on `{branch}` at {sha}:"]
-    lines += [f"- {'✅' if r.ok else '❌'} {r.name}: {r.detail}" for r in results]
-    lines.append("- Not run: Databricks (local stack only)")
+    lines += [f"- {r.mark} {r.name}: {r.detail}" for r in results]
+    lines.append("- Not run: Databricks (checks on this machine and CI only)")
     return "\n".join(lines)
 
 
@@ -120,7 +127,15 @@ def check_ruff() -> Result:
     return Result("ruff", out.returncode == 0, "no findings" if out.returncode == 0 else (out.stdout + out.stderr).strip()[-400:])
 
 
-def check_pytest(pg_url: str) -> Result:
+def check_pytest(pg_url: str | None) -> Result:
+    if pg_url is None:                                   # --no-postgres: the platform tests skip themselves
+        env = {k: v for k, v in os.environ.items() if k != "LIGHTHOUSE_TEST_PG_URL"} | {"PYTHONPATH": str(ROOT / "src")}
+        out = run([python(), "-m", "pytest", "-q", "-p", "no:cacheprovider"], env=env)
+        counts = pytest_counts(out.stdout)
+        if out.returncode != 0:
+            failed = [line for line in out.stdout.splitlines() if line.startswith(("FAILED", "ERROR "))][:8]
+            return Result("pytest (without Postgres)", False, counts + "\n  " + "\n  ".join(failed or [out.stdout[-400:]]))
+        return Result("pytest (without Postgres)", True, counts)
     if not postgres_reachable(pg_url):
         return Result("pytest", False, f"no Postgres at {urlparse(pg_url).hostname}:{urlparse(pg_url).port}: start one (see the top of this script) or set LIGHTHOUSE_TEST_PG_URL")
     env = {**os.environ, "LIGHTHOUSE_TEST_PG_URL": pg_url, "PYTHONPATH": str(ROOT / "src")}
@@ -150,16 +165,21 @@ def check_ui() -> list[Result]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--no-ui", action="store_true", help="skip the UI checks")
+    parser.add_argument("--no-postgres", action="store_true",
+                        help="no Postgres here: skip the Postgres platform tests (CI runs them)")
     args = parser.parse_args(argv)
     pg_url = os.environ.get("LIGHTHOUSE_TEST_PG_URL") or DEFAULT_PG_URL
     branch_result, files, sha, branch = check_branch()
     results = [branch_result]
     print(f"[{'ok' if branch_result.ok else 'FAIL'}] {branch_result.name}: {branch_result.detail}", flush=True)
-    steps = [check_ruff, lambda: check_pytest(pg_url)]
+    steps = [check_ruff, lambda: check_pytest(None if args.no_postgres else pg_url)]
     for fn in steps:
         r = fn()
         results.append(r)
         print(f"[{'ok' if r.ok else 'FAIL'}] {r.name}: {r.detail}", flush=True)
+    if args.no_postgres:
+        results.append(Result("Postgres platform tests", True, "skipped here (--no-postgres); CI's `test` job runs them",
+                              skipped=True))
     if ui_changed(files) and not args.no_ui:
         for r in check_ui():
             results.append(r)

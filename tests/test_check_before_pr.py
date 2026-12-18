@@ -47,3 +47,10 @@ def test_summary_marks_every_check_and_says_databricks_was_not_run():
 def test_the_base_branch_comes_from_the_environment_first(monkeypatch):
     monkeypatch.setenv("BASE_BRANCH", "main")
     assert _module().base_branch() == "main"
+
+
+def test_without_postgres_the_summary_says_so_and_has_no_failure():
+    m = _module()
+    text = m.summary([m.Result("pytest (without Postgres)", True, "10 passed"),
+                      m.Result("Postgres platform tests", True, "skipped here (--no-postgres)", skipped=True)], "abc", "feat/x")
+    assert "⏭️ Postgres platform tests" in text and "❌" not in text

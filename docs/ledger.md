@@ -82,6 +82,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-51 | Team skills: `/next-item`, `/build-item`, `/ready-for-review`, `/review-pr` (any role, before the Lead merges), `/after-merge`, set up with `My role:` in `CLAUDE.local.md`; check `pr-ready` (summary all ✅, row `done`) | Lead | done #151 | `feat/x51-dev-skills` | 2026-12-18 | Tooling and CI; no revision |
 | X-52 | Copilot kit for the client's repository (`handover/copilot/`: AGENTS.md, Copilot instructions, the five skills, backlog, workflows `ci`, `pr-ready`, `copilot-setup-steps`) shipped in the hand-over zip; kept in step with our skills by `kit_sync_check.py`; hand-over zip v3 committed | Lead | done #152 | `feat/x52-copilot-kit` | 2026-12-18 | Tooling, hand-over; no revision |
 | X-53 | Hand-over zip v4: UM1 and UM2 (revisions 0034, 0035, default superadmin setting) with the Copilot kit; release notes say what is new | Lead | done #154 | `feat/x53-handover-v4` | 2026-12-18 | Hand-over; no revision |
+| X-54 | Copilot on Databricks: `docs/databricks-with-copilot.md` and skill `databricks-setup` in the client kit (UC, MLflow, Lakebase, app, serving endpoints without Kong; read-only first, ask before each write; Kong later needs a profile); `check_before_pr.py --no-postgres`; hand-over zip v5 | Lead | done #155 | `feat/x54-copilot-databricks` | 2026-12-18 | Hand-over; no revision |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -327,6 +328,11 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-18 (Lead: X-54 Copilot on Databricks, hand-over v5)
+
+- The client runs the platform on Databricks without a local stack and without Kong for now. The kit adds `docs/databricks-with-copilot.md` and the skill `databricks-setup` (steps of the runbook in order, what an agent may do alone, serving endpoints without Kong). Finding: a Kong connection entered on *AI Gateway* applies only to a profile whose gateway is Kong (`platform/live.py`); Kong on Databricks needs a new profile (a planned item when their Kong is ready).
+- `check_before_pr.py --no-postgres` for machines without Docker (marked ⏭️; CI runs the Postgres tests). Hand-over zip v5 in `handover/releases/`.
 
 ### 2026-12-18 (Lead: UM2 merged, X-53 hand-over v4)
 

@@ -39,6 +39,15 @@ every decision. No real policyholder or client data in the repository, tests or 
 - **Develop and test locally.** Shared cloud workspaces are changed (deploys, migrations, jobs, app starts) only
   with the maintainers' agreement.
 
+## Databricks is the backend
+
+There is no local stack: Unity Catalog, MLflow, Lakebase and a Databricks App run the platform, and until the Kong
+gateway is installed the profile `databricks-serving` calls the workspace's serving endpoints. Setting up, upgrading
+or checking a workspace follows `docs/databricks-with-copilot.md` (skill `databricks-setup`): the developer signs in,
+read-only checks come first, and every step that creates something is confirmed by the developer. Agents never hold
+workspace credentials, and the Copilot cloud agent never deploys. Without Docker, run
+`python3 scripts/check_before_pr.py --no-postgres`; CI runs the Postgres platform tests.
+
 ## Engineering rules
 
 - **Structure:** reusable logic lives in `src/lighthouse_poc` (OOP, SOLID, focused classes, dependency injection,
