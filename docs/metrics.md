@@ -236,3 +236,11 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Files refused | Uploaded people files refused whole (size, encoding, columns, formula cell) or by the hourly limit (UM3) | count per month | access audit `person.import` with outcome `deny` (`reason`: too_large, not_utf8, header, formula, …); `people_file_refused` log line | explained | Platform owner |
 
 For each module, feature or bug fix, record KPI change, baseline, target and measurement source in its PR/commit notes. Avoid logging raw narratives, diagnoses, death details, personal identifiers or secrets.
+
+### Superadmin override (X-56, ADR-045)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Override decisions | Access decisions allowed by rule `override` (superadmin), per day | count | access audit (`rule = override`) | baseline: first week on a workspace; review if a production organization shows many | Lead |
+| Superadmins | People with an effective `superadmin` binding | count | `role_binding` | target: 1-3 per workspace | Lead |
+

@@ -72,6 +72,7 @@ function RoleBadges({ person }: { person: Person }) {
 }
 
 function People({ org, roles, me }: { org: Org; roles: RoleInfo[]; me?: string }) {
+  const { can } = useAccess();
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
@@ -139,7 +140,7 @@ function People({ org, roles, me }: { org: Org; roles: RoleInfo[]; me?: string }
                     <td className={td}><Badge tone={STATUS_TONE[p.status] ?? "muted"}>{p.status}</Badge></td>
                     <td className={`${td} text-xs text-muted whitespace-nowrap`}>{when(p.last_sign_in_at)}</td>
                     <td className={`${td} text-right`}><span className="inline-flex items-center gap-1">
-                      {edits && <IconButton icon={Pencil} label={`Edit ${name}`} tip="Edit name and roles" blocked={mine ? "Nobody changes their own roles." : null} onClick={() => setEditing(p)} />}
+                      {edits && <IconButton icon={Pencil} label={`Edit ${name}`} tip="Edit name and roles" blocked={mine && !can("access.override") ? "Nobody changes their own roles." : null} onClick={() => setEditing(p)} />}
                       {suspends && (p.status === "suspended"
                         ? edits && <IconButton icon={RotateCcw} label={`Reactivate ${name}`} tip="Reactivate this person" blocked={mine ? "Nobody reactivates themselves." : null} onClick={() => setReactivating(p)} />
                         : <IconButton icon={Ban} danger label={`Suspend ${name}`} tip="Suspend this person" blocked={mine ? "Nobody suspends themselves." : null} onClick={() => setSuspending(p)} />)}

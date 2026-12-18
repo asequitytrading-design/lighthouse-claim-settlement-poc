@@ -242,12 +242,14 @@ class AccessAdmin:
         return False
 
     def people_manager(self, actor: Principal | None, org: Organization, suspending: bool = False) -> str:
-        """Who manages the people of an org (UM-D6): its org admins; superadmins where it has no active org admin,
-        and suspending always. Returns the rule (``org_admin`` | ``org_without_admin`` | ``superadmin_suspend``)."""
+        """Who manages the people of an org (UM-D6): its org admins; a holder of ``access.override`` (the superadmin,
+        ADR-045) everywhere; another holder of ``access.grant.any`` where it has no active org admin, and suspending. Returns the rule (``org_admin`` | ``org_without_admin`` | ``superadmin_suspend``)."""
         if actor is None:
             self.authorizer.require(actor, "org.member.manage", org.as_resource())
         if self._org_admin_of(actor, org.org_id) and org.active:
             return "org_admin"
+        if self.authorizer.allows(actor, "access.override", Resource.platform()):     # ADR-045: everywhere
+            return "org_admin" if self.has_active_org_admin(org.org_id) else "org_without_admin"
         if self.authorizer.allows(actor, "access.grant.any", Resource.platform()):
             if suspending:
                 return "superadmin_suspend"
@@ -315,6 +317,12 @@ class AccessAdmin:
         return person.home_org_id == org_id or (person.home_org_id is None and (
             not self.store.org_ids_of(person.principal_id) or org_id in self.store.org_ids_of(person.principal_id)))
 
+    def _adds_themselves(self, actor: Principal | None, person: Principal) -> bool:
+        """ADR-045: a holder of ``access.override`` takes org roles in any organization for themselves (one
+        organization per person, UM-D1, holds for everybody else)."""
+        return actor is not None and actor.principal_id == person.principal_id and self.authorizer.allows(
+            actor, "access.override", Resource.platform())
+
     def plan_person(self, actor: Principal, org: Organization, email: str, display_name: str, roles: Sequence[str]) -> str:
         """What ``add_person`` would do for this row, with the same checks and no write (item UM3): ``add``,
         ``update roles`` or ``unchanged``; raises what ``add_person`` would raise."""
@@ -325,7 +333,7 @@ class AccessAdmin:
             self._check_grants(actor, "(new person)", wanted, Scope.org(org.org_id))
             return "add"
         person = existing[0]
-        if not self._belongs_here(person, org.org_id):
+        if not self._belongs_here(person, org.org_id) and not self._adds_themselves(actor, person):
             raise PersonInOtherOrg("this e-mail address belongs to a person of another organization")
         self._platform_person_guard(actor, person)
         now = self.store.clock()
@@ -342,7 +350,7 @@ class AccessAdmin:
         existing = self.store.find_by_email_key(key)
         if existing:
             person = existing[0]
-            if not self._belongs_here(person, org.org_id):
+            if not self._belongs_here(person, org.org_id) and not self._adds_themselves(actor, person):
                 grant_any = self.authorizer.allows(actor, "access.grant.any", Resource.platform())
                 other = self.store.get_org(person.home_org_id) if person.home_org_id else None
                 exc = PersonInOtherOrg("this e-mail address belongs to a person of another organization",
@@ -381,7 +389,8 @@ class AccessAdmin:
         org = self.visible_org(actor, org_id)
         person = self._person_in(org_id, principal_id)
         try:
-            if actor is not None and actor.principal_id == principal_id:
+            if actor is not None and actor.principal_id == principal_id and not self.authorizer.allows(
+                    actor, "access.override", Resource.platform()):
                 raise BindingChangeRefused("self_change", "nobody changes their own roles")
             self.people_manager(actor, org)
             self._platform_person_guard(actor, person)

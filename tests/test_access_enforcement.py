@@ -198,12 +198,15 @@ def test_reviewer_cannot_author_and_viewer_cannot_approve():
     assert viewer.post(f"/api/prompts/{LEGACY}/versions/1/decision", decision).status_code == 403
 
 
-def test_superadmin_manages_but_never_builds_or_approves():
+def test_superadmin_builds_and_approves_too():
+    """ADR-045: the superadmin holds every permission, so building is allowed as well as managing."""
     app, _, _ = _app()
     admin = Person(app, "platform-admin")
     assert admin.get("/api/prompts").status_code == 200
     assert admin.post("/api/prompts", {"use_case": "intake_triage", "template": "x {{case}}",
-                                       "change_note": "n"}).status_code == 403
+                                       "change_note": "n"}).status_code == 200
+    me = admin.get("/api/me").json()
+    assert {"prompt.version.approve", "prompt.version.publish", "eval.run"} <= set(me["permissions"]["all"])
 
 
 # ---------------------------------------------------------------- isolation
@@ -308,7 +311,9 @@ def test_edit_and_retire_follow_role_and_ownership_on_the_api_and_the_buttons():
     assert created == {LEGACY: None, own: "Platform Team Developer"}               # its creator in the app
     admin = Person(app, "ap-admin")
     assert flags(admin, LEGACY) == {"can_edit": True, "can_retire": True, "can_retire_prompt": True}
-    for persona in ("ap-reviewer", "platform-admin", "auditor"):
+    assert flags(Person(app, "platform-admin"), LEGACY) == {"can_edit": True, "can_retire": True,
+                                                            "can_retire_prompt": True}          # ADR-045
+    for persona in ("ap-reviewer", "auditor"):
         person = Person(app, persona)
         assert flags(person, LEGACY) == {"can_edit": False, "can_retire": False, "can_retire_prompt": False}, persona
         assert person.post(f"/api/prompts/{LEGACY}/versions/retire", {"versions": ["1"]}).status_code == 403, persona

@@ -1379,3 +1379,28 @@ auditors (docs/spec-user-org-management.md, UM-D1, UM-D2, UM-D10; item UM2).
 - The unsigned oauth2-proxy headers (`trust_unsigned_headers`) never count as verified: invited people behind such a proxy are
   linked only after the proxy passes a verified claim.
 - Not run on Databricks.
+
+## ADR-045: The superadmin may do everything (2026-12-19)
+
+**Context.** AC-D3 let superadmins manage organizations, people and settings but not build, run, approve or publish, and they managed an
+organization's people only where it had no active org admin. On a client workspace the one superadmin who set it up could not show the
+platform's capabilities without first creating extra people and switching between them. The Lead decided after the client demo of
+2026-12-19 that the superadmin is a full administrator.
+
+**Decision.**
+- **Every permission.** `superadmin` holds `["*"]` in `config/access/roles.yaml`: every permission of the catalogue, new ones included.
+- **`access.override`** (part of `*`): the policy engine grants a platform role that holds it every permission on every resource, past
+  separation of duties (an organization's `self_approval: blocked`), prompt sharing and a suspended organization. Decisions carry the
+  rule `override`, so the audit shows that the superadmin's override, not an org role, allowed them. An approval of one's own work is
+  still recorded as self-approved.
+- **People everywhere.** The superadmin manages the people of every organization, also one with an active org admin.
+- **Own org roles.** The superadmin may give themselves developer, reviewer or org admin in any organization (*Add person* with their own
+  address, then the pencil) and take them back later (*Edit* → *Viewer*). For everybody else a person still belongs to one organization
+  (UM-D1).
+- **Still fixed:** nobody changes their own platform role; the platform keeps one superadmin and every organization an org admin; nobody
+  suspends themselves; a suspended superadmin can do nothing. The auditor stays read-only; a platform role other than one with
+  `access.override` still cannot approve or publish (the catalogue refuses it at start-up).
+
+**Consequences.** AC-D3 is replaced. Organizations that need separation of duties against the platform team keep few superadmins; every
+superadmin action is in the audit with rule `override`.
+

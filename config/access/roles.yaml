@@ -7,10 +7,13 @@
 # shared with them (resource-scope binding). Without ":own" it applies to every resource in the
 # role's scope. Platform-scope roles hold their permissions in every organization.
 #
+# A role whose permissions are ["*"] holds every permission of this file, new ones included (ADR-045).
+#
 # Not configurable (enforced in code, lighthouse_poc/access/policy.py): deny by default; the author
 # of a version approves or publishes it only where the organization allows self-approval
-# (organization.self_approval, ADR-029); platform-scope roles never approve or publish; an org
-# keeps one org admin and the platform one superadmin; nobody changes their own bindings.
+# (organization.self_approval, ADR-029), unless they hold access.override; a platform-scope role
+# approves or publishes only with access.override; an org keeps one org admin and the platform one
+# superadmin; nobody changes their own bindings.
 
 permissions:
   # platform administration
@@ -18,6 +21,7 @@ permissions:
   org.manage: Suspend or reactivate an organization
   org.rename: Rename an organization (organization administrators their own, never Platform Team)
   access.grant.any: Grant or revoke any role in any organization (superadmins)
+  access.override: Do anything in every organization, past separation of duties, sharing and suspension (superadmins, ADR-045)
   gateway.connection.manage: Enter the connection to the AI gateway (for every organization; organization admins - Platform Team only)
   gateway.model.manage: Choose the model behind a gateway alias (every organization uses the same aliases)
   # organization administration
@@ -70,12 +74,8 @@ permissions:
 roles:
   superadmin:
     scope: platform
-    description: Platform administrator. Manages every organization, membership and setting; never approves.
-    permissions: [org.create, org.manage, org.rename, access.grant.any, org.view, org.member.manage,
-                  org.settings.manage, gateway.model.manage, access.audit.view, error.details.view, doctor.run,
-                  usecase.experiment.assign, model.catalog.edit, gateway.connection.manage,
-                  registry.view, prompt.view.all, prompt.share, prompt.owner.assign, usecase.view, dataset.view, eval.view, agent.view,
-                  dashboard.view, trace.view]
+    description: Platform administrator with every permission in every organization; builds, runs, approves and publishes anywhere (ADR-045). Recorded and audited like everyone else.
+    permissions: ["*"]
   auditor:
     scope: platform
     description: Read-only across every organization, including the access audit.
