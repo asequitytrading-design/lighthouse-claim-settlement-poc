@@ -5,9 +5,9 @@ Revises: 0033_resource_share
 Create Date: 2026-12-18
 
 ``name_key`` is the name after Unicode NFKC, trimming, collapsed spaces and case folding (``access/names.py``). The
-column is backfilled here. Organizations whose keys collide are only logged (and listed by ``lighthouse platform
-doctor``): nothing is renamed silently, and the unique index is created only when there is no collision; an
-administrator renames one of them and re-runs the revision.
+column is backfilled here. Organizations whose keys collide are only logged and keep an empty ``name_key``: nothing
+is renamed silently, and the unique index allows the empty keys; an administrator renames one of them and re-runs
+the revision.
 
 Postgres has a unique index on ``name_key``. Unity Catalog has no unique constraint: the service checks before
 writing and the store reads again after writing (``AccessAdmin.rename_org``).

@@ -1116,7 +1116,8 @@ def test_the_default_organization_gets_its_new_name_and_a_chosen_name_stays(pg):
     with engine.begin() as c:
         c.execute(text(f"UPDATE {mkt}.agent SET owner_team = 'Claims AI team' WHERE agent_id = 'claims_copilot' AND is_current"))
     migrator.downgrade("0027_model_alias")
-    store.rename_org("agenticplatform", "It's ours")
+    with engine.begin() as c:                                        # at 0027 there is no name_key: the old store wrote only the name
+        c.execute(text(f"UPDATE {mkt}.organization SET name = 'It''s ours' WHERE org_id = 'agenticplatform'"))
     migrator.upgrade("head")
     assert name() == "It's ours"
     store.rename_org("agenticplatform", "Platform Team")
