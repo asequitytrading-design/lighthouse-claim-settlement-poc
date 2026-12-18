@@ -10,7 +10,7 @@ pull request into `dev`; each item is then one branch and one pull request, whic
 `in review #<pr>` when opened (as a draft) and `done #<pr>` before merge. Taking someone else's
 item or adding unplanned work (`X-<n>`) is a board-only pull request first. Owners are roles.
 Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`. Shared numbers
-(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-044, revision 0034, coupling map 1.23.0 (ADR-043, 0033 by X-44; 0032 by X-43; ADR-041, 0029 by X-40; ADR-042, 0030, 1.22.0 by X-41; 0028 by X-39; ADR-039, 0022-0025, 0031, 1.18.0-1.20.0 claimed by AG and B3; ADR-040, 0027, 1.21.0 by X-37).
+(ADR, Alembic revision, coupling-map version) go in *Notes* when claimed. Next free: ADR-045, revision 0036, coupling map 1.23.0 (ADR-044 and 0035 claimed by UM2, 0034 by UM1; ADR-043, 0033 by X-44; 0032 by X-43; ADR-041, 0029 by X-40; ADR-042, 0030, 1.22.0 by X-41; 0028 by X-39; ADR-039, 0022-0025, 0031, 1.18.0-1.20.0 claimed by AG and B3; ADR-040, 0027, 1.21.0 by X-37).
 
 | Item | What | Owner | Status | Branch | Updated | Notes |
 |---|---|---|---|---|---|---|
@@ -70,6 +70,10 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-44 | Prompts belong to people: everyone sees the prompts they own or that are shared with them; share inside the organization (can view, can edit) or outside (view only); clone a shared prompt; an owner for every prompt without one | Lead | done #138 | `feat/x44-share-prompts` | 2026-12-17 | ADR-043, revision 0033 |
 | X-45 | Golden Datasets: download a template with example records (CSV, JSON, JSONL) for the chosen use case; a clone made outside the organization leaves the field descriptions behind | Lead | done #140 | `feat/x45-dataset-templates` | 2026-12-17 | No shared numbers |
 | X-46 | Edit, share, clone, retire and delete are icon buttons everywhere; every retire, delete, archive or revoke asks first and shows what depends on it; a prompt scorer a saved configuration uses is not retired | Lead | done #143 | `feat/x46-icon-actions` | 2026-12-17 | No shared numbers (extends ADR-037) |
+| UM0 | Plan: users and organizations: add, edit, suspend, CSV onboarding (`docs/spec-user-org-management.md`) | Lead | done #144 | `docs/plan-user-org-management` | 2026-12-18 | Planning only |
+| UM1 | Organizations: rename with names unique across the platform, Platform Team locked, icons | TL | open | – | 2026-12-18 | Revision 0034; after UM0; can run beside UM2 |
+| UM2 | People: add before first sign-in, edit, suspend, one home organization, superadmins and auditors added by superadmins only, default superadmin at installation | SDE3 | open | – | 2026-12-18 | Revision 0035, ADR-044; after UM0 |
+| UM3 | Bulk onboarding by CSV: template, preview, result | TL | open | – | 2026-12-18 | No revision; after UM2 |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -108,7 +112,9 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | AG6 | Later: automated prompt delivery to agents, with the client's team | – | open | – | 2026-12-17 | Not this phase |
 Phase 2-3 items (B4-B9, B7a, D1, E1) are `open` with the owners in the spec; add a row when one is claimed.
 
-## Resume here (last updated 2026-12-15)
+## Resume here (last updated 2026-12-18)
+
+**Users and organizations (UM0-UM3, `docs/spec-user-org-management.md`):** planned 2026-12-18. UM1 (TL) and UM2 (SDE3) can start at once; UM3 (TL) after UM2. Pick up: pull `dev`, then tell your assistant "Implement UM<n> from `docs/spec-user-org-management.md`".
 
 **Use case studio (US0-US12, `docs/spec-use-case-studio.md`):** planned 2026-12-15; US1 (MLflow spike), US2 (use case = experiment) US3 (scorer files and versions), US4 (scorer format, check, review, Scorers tab) US5 (evaluation configurations), US6 (dataset upload, review and versions), X-16 (prompts for use cases made in the app) US7 (studio drafts scorers) and US8 (studio drafts golden records), US9 (the studio page) done; US10 (Databricks models) showed no gain, so drafting stays local. US11 (studio in the Agent Registry) done; X-3 (linters) done. Open: X-17 (formatting), to be agreed with the team. The studio drafts only after a person approved `studio_scorer_draft` v1 and `studio_dataset_draft` v1 in the Prompt Registry. Approval is per environment: each local registry needs its own. Local `lighthouse` database at 0016.
 
@@ -313,6 +319,12 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-18 (Lead: UM0 plan for users and organizations)
+
+- Spec `docs/spec-user-org-management.md`: the Lead's requirements, eleven decisions (one home organization per person; people added before first sign-in, linked by a verified e-mail; unique e-mail addresses and organization names; Platform Team locked; who manages whom; suspend, not delete; groups never move people; CSV only into the admin's own organization), the security and accessibility checks, and per item what to build, the tests and *Done when*.
+- Board: UM1 (TL), UM2 (SDE3), UM3 (TL, after UM2). Claimed: revision 0034 (UM1), revision 0035 and ADR-044 (UM2).
+- The default superadmin's e-mail is set per environment in `LIGHTHOUSE_BOOTSTRAP_SUPERADMINS`, never in git.
 
 ### 2026-12-17 (SDE3: X-37 model catalog)
 
