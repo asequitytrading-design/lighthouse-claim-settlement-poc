@@ -134,6 +134,8 @@ def test_the_studio_is_not_tied_to_claims():
 
 
 def test_setup_adds_our_next_prompt_version_but_never_over_a_developers_own():
+    if not (PROJECT_ROOT / "scripts" / "setup_local.py").exists():
+        pytest.skip("local setup tooling is not part of a client copy")
     from scripts.setup_local import needs_shipped
     assert needs_shipped([], ["one", "two"]) and needs_shipped(["one\n"], ["one", "two"])
     assert not needs_shipped(["two", "one"], ["one", "two"]) and not needs_shipped(["mine", "one"], ["one", "two"])

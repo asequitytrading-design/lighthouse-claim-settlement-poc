@@ -1,0 +1,47 @@
+# CI: ruff, the full test suite with the Postgres platform tests, and the UI checks. Make `test` a required check
+# on the default branch (Settings → Rules). The Postgres service is throw-away: CI-only password, no data kept.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.0-pg16
+        env:
+          POSTGRES_DB: lighthouse
+          POSTGRES_USER: lighthouse
+          POSTGRES_PASSWORD: ci-only-throwaway
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -U lighthouse -d lighthouse"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install package and test dependencies
+        run: python -m pip install -e '.[dev,platform]' 'psycopg[binary]>=3.2,<4'
+      - name: Python checks (ruff)
+        run: ruff check --output-format github .
+      - name: Unit tests and Postgres platform tests
+        env:
+          LIGHTHOUSE_TEST_PG_URL: postgresql+psycopg://lighthouse:ci-only-throwaway@127.0.0.1:5434/lighthouse
+        run: python -m pytest -q
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: "22"
+      - name: UI checks and build (ESLint, TypeScript)
+        working-directory: apps/lighthouse_demo/web
+        run: npm ci && npm run lint -- --quiet && npm run build

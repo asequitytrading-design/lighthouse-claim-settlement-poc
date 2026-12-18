@@ -747,5 +747,7 @@ def test_no_shared_name_mentions_a_use_case():
         assert not [m for m in load_profile(profile, env={"DATABRICKS_HOST": "https://x"}).models if "claim" in m]
     catalog = yaml.safe_load((PROJECT_ROOT / "config" / "model_catalog.yaml").read_text(encoding="utf-8"))
     assert not [m["key"] for m in catalog["models"] if "claim" in m["key"]]
-    routes = [r for s in yaml.safe_load((PROJECT_ROOT / "kong" / "kong.yaml").read_text(encoding="utf-8"))["services"] for r in s["routes"]]
-    assert {p for r in routes for p in r["paths"]} == {"/ai/small", "/ai/medium", "/ai/judge", "/ai/judge-alt"}
+    kong = PROJECT_ROOT / "kong" / "kong.yaml"
+    if kong.exists():                                     # the local stack's routes (not in a client copy)
+        routes = [r for s in yaml.safe_load(kong.read_text(encoding="utf-8"))["services"] for r in s["routes"]]
+        assert {p for r in routes for p in r["paths"]} == {"/ai/small", "/ai/medium", "/ai/judge", "/ai/judge-alt"}

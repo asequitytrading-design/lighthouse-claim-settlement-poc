@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
-"""Run every check a pull request needs, locally, before it is opened for review (X-50).
+"""Run every check a pull request needs, locally, before it is opened for review.
 
     python3 scripts/check_before_pr.py            all checks on the current branch
     python3 scripts/check_before_pr.py --no-ui    skip the UI checks even when UI files changed
 
 What it runs (the same as CI's `test` job, so a pull request is green before anyone looks at it):
 
-  1. Branch       not `dev` or `main`; merges cleanly with `origin/dev` (a conflict, e.g. in the ledger, fails)
+  1. Branch       not the base branch (the remote's default, e.g. `dev`) or `main`; merges cleanly with it
+                  (a conflict, e.g. in the backlog file, fails)
   2. ruff         ruff check .
   3. pytest       the whole suite, with the Postgres platform tests against the local demo-pg
                   (`LIGHTHOUSE_TEST_PG_URL`, default database `lighthouse` on 127.0.0.1:5434; each run uses its
-                  own schema prefix and drops it). Postgres must be up: `python3 scripts/setup_local.py`.
+                  own schema prefix and drops it). Any Postgres 16 will do, e.g.
+                  docker run -d -p 5434:5432 -e POSTGRES_DB=lighthouse -e POSTGRES_USER=lighthouse \
+                      -e POSTGRES_PASSWORD=lighthouse-local-only pgvector/pgvector:0.8.0-pg16
   4. UI           when files under apps/lighthouse_demo/web changed: tsc, npm run lint (no errors), npm run build
 
 At the end it prints a summary to paste into the pull request's *How it was tested*. Exit code 0 only when
-every check passed. Local only: it never touches a Databricks workspace.
+every check passed. Local only: it never touches a Databricks workspace. `BASE_BRANCH` overrides the base.
 """
 from __future__ import annotations
 
@@ -32,7 +35,15 @@ ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "apps" / "lighthouse_demo" / "web"
 WEB_PREFIX = "apps/lighthouse_demo/web/"
 DEFAULT_PG_URL = "postgresql+psycopg://lighthouse:lighthouse-local-only@127.0.0.1:5434/lighthouse"   # compose default
-PROTECTED = ("dev", "main")
+PROTECTED = ("dev", "main", "master")
+
+
+def base_branch() -> str:
+    """The branch pull requests go into: BASE_BRANCH, else the remote's default branch, else dev."""
+    if os.environ.get("BASE_BRANCH"):
+        return os.environ["BASE_BRANCH"]
+    head = run(["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).stdout.strip()
+    return head.split("/", 1)[1] if head.startswith("origin/") else "dev"
 
 
 @dataclass
@@ -86,20 +97,21 @@ def summary(results: list[Result], sha: str, branch: str) -> str:
 def check_branch() -> tuple[Result, list[str], str, str]:
     branch = run(["git", "rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
     sha = run(["git", "rev-parse", "--short", "HEAD"]).stdout.strip()
-    run(["git", "fetch", "-q", "origin", "dev"])
-    base = run(["git", "merge-base", "HEAD", "origin/dev"]).stdout.strip()
-    files = [f for f in run(["git", "diff", "--name-only", base]).stdout.splitlines() if f]
+    base = base_branch()
+    run(["git", "fetch", "-q", "origin", base])
+    fork = run(["git", "merge-base", "HEAD", f"origin/{base}"]).stdout.strip()
+    files = [f for f in run(["git", "diff", "--name-only", fork]).stdout.splitlines() if f]
     files += [f for f in run(["git", "ls-files", "--others", "--exclude-standard"]).stdout.splitlines() if f]
-    if branch in PROTECTED:
+    if branch in PROTECTED or branch == base:
         return Result("Branch", False, f"you are on `{branch}`: work on a `feat/`, `fix/` or `docs/` branch"), files, sha, branch
-    merge = run(["git", "merge-tree", "--write-tree", "--name-only", "HEAD", "origin/dev"])
+    merge = run(["git", "merge-tree", "--write-tree", "--name-only", "HEAD", f"origin/{base}"])
     if merge.returncode != 0:
         clash = [line for line in merge.stdout.splitlines()[1:] if line and not line.startswith(("Auto-merging", "CONFLICT"))]
-        return Result("Branch", False, "conflicts with `origin/dev` in " + ", ".join(sorted(set(clash))[:5])
-                      + ": merge `origin/dev` and keep both sides of the ledger"), files, sha, branch
-    behind = run(["git", "rev-list", "--count", "HEAD..origin/dev"]).stdout.strip() or "0"
+        return Result("Branch", False, f"conflicts with `origin/{base}` in " + ", ".join(sorted(set(clash))[:5])
+                      + f": merge `origin/{base}` and keep both sides of the backlog file"), files, sha, branch
+    behind = run(["git", "rev-list", "--count", f"HEAD..origin/{base}"]).stdout.strip() or "0"
     dirty = bool(run(["git", "status", "--porcelain"]).stdout.strip())
-    note = f"{len(files)} files changed against `dev`; {behind} commits behind `dev`, merges cleanly"
+    note = f"{len(files)} files changed against `{base}`; {behind} commits behind `{base}`, merges cleanly"
     return Result("Branch", True, note + ("; **uncommitted changes**: commit them" if dirty else "")), files, sha, branch
 
 
@@ -110,7 +122,7 @@ def check_ruff() -> Result:
 
 def check_pytest(pg_url: str) -> Result:
     if not postgres_reachable(pg_url):
-        return Result("pytest", False, "the local Postgres is not reachable: run `python3 scripts/setup_local.py`")
+        return Result("pytest", False, f"no Postgres at {urlparse(pg_url).hostname}:{urlparse(pg_url).port}: start one (see the top of this script) or set LIGHTHOUSE_TEST_PG_URL")
     env = {**os.environ, "LIGHTHOUSE_TEST_PG_URL": pg_url, "PYTHONPATH": str(ROOT / "src")}
     out = run([python(), "-m", "pytest", "-q", "-p", "no:cacheprovider"], env=env)
     counts = pytest_counts(out.stdout)
@@ -123,7 +135,7 @@ def check_pytest(pg_url: str) -> Result:
 
 def check_ui() -> list[Result]:
     if not (WEB / "node_modules").exists():
-        return [Result("UI", False, "no node_modules: run `python3 scripts/setup_local.py`")]
+        return [Result("UI", False, "no node_modules: run `npm ci` in apps/lighthouse_demo/web")]
     results = []
     for name, cmd in (("tsc", ["npx", "tsc", "--noEmit", "-p", "."]), ("UI lint", ["npm", "run", "-s", "lint"]),
                       ("UI build", ["npm", "run", "-s", "build"])):
