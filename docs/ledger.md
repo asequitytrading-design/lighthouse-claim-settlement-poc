@@ -81,6 +81,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-50 | Checks before review: `scripts/check_before_pr.py` (conflict with `dev`, ruff, full pytest with the Postgres tests, UI checks) is required before a pull request is opened for review (CLAUDE.md, template); CI's `test` job runs the Postgres tests with its own Postgres | Lead | done #150 | `feat/x50-checks-before-pr` | 2026-12-18 | Tooling and CI; no revision |
 | X-51 | Team skills: `/next-item`, `/build-item`, `/ready-for-review`, `/review-pr` (any role, before the Lead merges), `/after-merge`, set up with `My role:` in `CLAUDE.local.md`; check `pr-ready` (summary all ✅, row `done`) | Lead | done #151 | `feat/x51-dev-skills` | 2026-12-18 | Tooling and CI; no revision |
 | X-52 | Copilot kit for the client's repository (`handover/copilot/`: AGENTS.md, Copilot instructions, the five skills, backlog, workflows `ci`, `pr-ready`, `copilot-setup-steps`) shipped in the hand-over zip; kept in step with our skills by `kit_sync_check.py`; hand-over zip v3 committed | Lead | done #152 | `feat/x52-copilot-kit` | 2026-12-18 | Tooling, hand-over; no revision |
+| X-53 | Hand-over zip v4: UM1 and UM2 (revisions 0034, 0035, default superadmin setting) with the Copilot kit; release notes say what is new | Lead | done #154 | `feat/x53-handover-v4` | 2026-12-18 | Hand-over; no revision |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -326,6 +327,11 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-18 (Lead: UM2 merged, X-53 hand-over v4)
+
+- **UM2 merged (#153, SDE3).** Reviewed by the Lead's assistant: one must-fix fixed on the branch before merge (an org admin of Platform Team could suspend, edit or remove a superadmin; now superadmins only, test added). Follow-up for SDE3 (should fix): hide the edit and suspend icons on superadmin rows for org admins. **After pulling:** `python3 scripts/setup_local.py` (revision 0035), restart the app. UM3 (TL) and UM4 (SDE3) can start.
+- **X-53:** hand-over zip v4 (UM1, UM2, the Copilot kit) in `handover/releases/`; v3 kept.
 
 ### 2026-12-18 (SDE3: UM2 people)
 
