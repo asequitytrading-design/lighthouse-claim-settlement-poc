@@ -160,6 +160,12 @@ Follow `docs/deployment-runbook.md` (route B: workspace UI and notebooks only).
 
 ## What is new in this release
 
+- **Organizations and people** (revisions 0034 and 0035: apply them with or before this code, runbook *Upgrade*):
+  organization names are unique and Platform Team is locked; people are added before their first sign-in,
+  edited, suspended and reactivated under *Access & roles → People*; superadmins and auditors are added on
+  *Platform roles*. Set `LIGHTHOUSE_BOOTSTRAP_SUPERADMINS=email:<address>` in the environment's secret
+  configuration before the setup: it installs the default superadmin.
+- **GitHub Copilot ready**: `AGENTS.md`, skills, backlog and workflows (see *Working with GitHub Copilot*).
 - **Demo data ships with the code** (`seed/demo`): prompts with every version and the published
   version, evaluation datasets with their version history, evaluation runs and case results, release
   decisions and app settings; the app shows them right after the setup. Contents:
@@ -225,7 +231,7 @@ def scan(archive: zipfile.ZipFile, deny: list[str], kit: frozenset[str] = frozen
     return found
 
 
-def build(out: Path, ref: str = "HEAD", build_ui: bool = True, version: str = "v3",
+def build(out: Path, ref: str = "HEAD", build_ui: bool = True, version: str = "v4",
           deny: list[str] | None = None) -> dict:
     if not _git("ls-tree", "-r", "--name-only", ref, "seed/demo/manifest.json"):
         raise SystemExit(f"seed/demo is not committed at {ref}: run `lighthouse --profile databricks platform seed "
@@ -275,7 +281,7 @@ def build(out: Path, ref: str = "HEAD", build_ui: bool = True, version: str = "v
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--version", default="v3", help="Release label in the file name and notes (default v3)")
+    parser.add_argument("--version", default="v4", help="Release label in the file name and notes (default v4)")
     parser.add_argument("--out", help="Zip path (default ~/Downloads/lighthouse-claim-settlement-poc-<version>.zip)")
     parser.add_argument("--ref", default="HEAD", help="Git commit, tag or branch to package (default HEAD)")
     parser.add_argument("--skip-ui-build", action="store_true", help="Reuse apps/lighthouse_demo/web/dist as it is")
