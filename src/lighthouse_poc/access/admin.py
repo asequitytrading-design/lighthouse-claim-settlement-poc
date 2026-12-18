@@ -258,6 +258,16 @@ class AccessAdmin:
                                         "only an org admin of this organization manages its people",
                                         actor.principal_id, org.org_id))
 
+    def _platform_person_guard(self, actor: Principal | None, person: Principal) -> None:
+        """A person holding a platform role (superadmin, auditor) is managed by superadmins only (UM-D6): an org admin
+        of their home organization neither edits, suspends, reactivates nor removes them."""
+        now = self.store.clock()
+        if any(b.scope.type is ScopeType.PLATFORM and b.effective(now) for b in self.store.bindings_for(person.principal_id)) \
+                and not self.authorizer.allows(actor, "access.grant.any", Resource.platform()):
+            raise PermissionDenied(Decision(False, "access.grant.any", "platform_person",
+                                            "people with a platform role are managed by superadmins",
+                                            actor.principal_id if actor else None, person.home_org_id))
+
     def _org_roles(self, roles: Sequence[str]) -> list[str]:
         """At least one, each an organization role of the catalogue (UM-D7); platform roles are refused here."""
         wanted = sorted(set(roles))
@@ -344,6 +354,7 @@ class AccessAdmin:
             if actor is not None and actor.principal_id == principal_id:
                 raise BindingChangeRefused("self_change", "nobody changes their own roles")
             self.people_manager(actor, org)
+            self._platform_person_guard(actor, person)
             name, wanted = validate_person_name(display_name), self._org_roles(roles)
             new_email = new_key = None
             if email is not None and email_key(email) != email_key(person.email):
@@ -394,6 +405,7 @@ class AccessAdmin:
         action = "person.suspend" if status == SUSPENDED else "person.reactivate"
         try:
             self.people_manager(actor, org, suspending=status == SUSPENDED)
+            self._platform_person_guard(actor, person)
             blocker = self._status_blocker(actor, person)
             if blocker is not None and (status == SUSPENDED or blocker.rule == "self_change"):
                 raise blocker
@@ -413,6 +425,7 @@ class AccessAdmin:
         person = self._person_in(org_id, principal_id)
         try:
             self.people_manager(actor, org)
+            self._platform_person_guard(actor, person)
             if person.status != INVITED:
                 raise PersonNotInvited("only a person who never signed in is removed; suspend the others")
         except (AccessError, PermissionDenied) as exc:
@@ -432,6 +445,10 @@ class AccessAdmin:
             self.people_manager(actor, org, suspending=action == "suspend")
         except PeopleManagedByOrgAdmin:
             reasons.append("The organization's admins manage its people.")
+        try:
+            self._platform_person_guard(actor, person)
+        except PermissionDenied:
+            reasons.append("This person has a platform role, so only a superadmin manages them.")
         if action == "remove" and person.status != INVITED:
             reasons.append("This person has signed in, so their history refers to them.")
         blocker = self._status_blocker(actor, person)

@@ -173,6 +173,21 @@ def test_org_admin_never_gives_or_sees_platform_roles():
     assert all(r["role"] not in ("superadmin", "auditor") for p in rows for r in p["roles"])
 
 
+def test_an_org_admin_never_edits_suspends_or_removes_a_superadmin_of_their_org():
+    """UM-D6: platform people are managed by superadmins; their home org's admin cannot lock them out."""
+    app, _, _ = _app()
+    root = Person(app, "platform-admin")
+    pid = root.post("/api/access/platform/people", {"email": "second.root@example.com", "display_name": "Second",
+                                                    "role": "superadmin"}).json()["person"]["principal_id"]
+    admin = Person(app, "ap-admin")
+    assert admin.post(f"{AP}/{pid}/status", {"status": "suspended"}).status_code == 403
+    assert admin.post(f"{AP}/{pid}", {"display_name": "Renamed", "roles": ["viewer"]}).status_code == 403
+    assert admin.delete(f"{AP}/{pid}").status_code == 403
+    impact = admin.get(f"{AP}/{pid}/impact?action=suspend").json()
+    assert any("platform role" in b for b in impact.get("blockers", impact.get("reasons", [])))
+    assert root.post(f"{AP}/{pid}/status", {"status": "suspended"}).status_code == 200     # a superadmin may
+
+
 def test_nobody_edits_or_suspends_themselves():
     app, _, _ = _app()
     admin = Person(app, "ap-admin")
@@ -217,7 +232,9 @@ def test_the_last_superadmin_cannot_be_suspended():
     root = Person(app, "platform-admin")
     runtime.store.set_home_org(_pid(root), "agenticplatform")
     refused = Person(app, "ap-admin").post(f"{AP}/{_pid(root)}/status", {"status": "suspended"})
-    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "role_change_refused"
+    assert refused.status_code == 403                                  # an org admin never acts on a superadmin
+    blocker = runtime.admin._status_blocker(None, runtime.store.get_principal(_pid(root)))
+    assert blocker is not None and blocker.rule == "last_admin"        # and nobody suspends the last superadmin
 
 
 def test_two_org_admins_and_two_superadmins_and_an_auditor():
