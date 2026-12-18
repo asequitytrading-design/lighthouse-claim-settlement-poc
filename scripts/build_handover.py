@@ -165,6 +165,11 @@ Follow `docs/deployment-runbook.md` (route B: workspace UI and notebooks only).
   edited, suspended and reactivated under *Access & roles → People*; superadmins and auditors are added on
   *Platform roles*. Set `LIGHTHOUSE_BOOTSTRAP_SUPERADMINS=email:<address>` in the environment's secret
   configuration before the setup: it installs the default superadmin.
+- **The superadmin may do everything**: every permission in every organization, approvals and publishing
+  included; they manage the people of every organization and may give themselves developer, reviewer or org
+  admin (*People → Add person* with their own address) and take it back later. Every action is audited.
+- **Add people from a file**: *Access & roles → People → Add people from a file* (CSV template, preview, result).
+  No e-mail is sent: people are added as *invited* and linked at their first sign-in with single sign-on.
 - **GitHub Copilot ready**: `AGENTS.md`, skills, backlog and workflows (see *Working with GitHub Copilot*).
 - **Demo data ships with the code** (`seed/demo`): prompts with every version and the published
   version, evaluation datasets with their version history, evaluation runs and case results, release
