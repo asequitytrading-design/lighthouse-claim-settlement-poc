@@ -68,6 +68,12 @@ def test_providers_list_the_dev_personas():
     assert {"key": "ap-reviewer", "name": "Platform Team Reviewer", "title": None} in body["personas"]
 
 
+def test_a_hidden_persona_is_not_offered_but_still_signs_in():
+    client = _client(_runtime())
+    assert "auditor" not in [p["key"] for p in client.get("/auth/providers").json()["personas"]]
+    assert _login(client, "auditor").status_code == 200                      # tests and scripts use the key
+
+
 def test_dev_login_sets_a_session_and_me_reports_roles():
     client = _client(_runtime())
     response = _login(client, "ap-reviewer")

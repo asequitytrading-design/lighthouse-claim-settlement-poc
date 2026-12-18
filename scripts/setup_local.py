@@ -414,7 +414,7 @@ def readiness(env: dict) -> int:
             wanted = set(directory.group_mappings)
             check(len(orgs) == len(directory.organizations) and wanted <= mapped,
                   f"sign-in ready: {len(orgs)} organizations, {len(wanted)} group mappings; "
-                  f"{len(directory.personas)} personas on the sign-in page",
+                  f"{sum(not p.hidden for p in directory.personas)} personas on the sign-in page",
                   "sign-in data incomplete (python3 scripts/setup_local.py writes it)")
         finally:
             engine.dispose()

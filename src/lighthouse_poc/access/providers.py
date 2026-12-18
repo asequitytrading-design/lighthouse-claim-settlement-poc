@@ -57,6 +57,7 @@ class Persona:
     email: str
     groups: tuple[str, ...]
     title: str | None = None         # what the person is, when ``name`` was replaced by a local display name
+    hidden: bool = False             # not offered on the sign-in page; tests and scripts still sign in with the key
 
 
 @dataclass(frozen=True)
@@ -75,7 +76,8 @@ class DevDirectory:
         except FileNotFoundError as exc:
             raise ConfigurationError(f"dev personas file not found: {source}") from exc
         personas = tuple(Persona(str(p["key"]), str(p["name"]), str(p["email"]),
-                                 tuple(str(g) for g in p.get("groups") or ())) for p in data.get("personas") or ())
+                                 tuple(str(g) for g in p.get("groups") or ()), hidden=bool(p.get("hidden")))
+                         for p in data.get("personas") or ())
         if not personas:
             raise ConfigurationError(f"{source.name}: no personas")
         return cls(str(data.get("issuer") or "urn:lighthouse:dev"), personas,
