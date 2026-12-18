@@ -310,14 +310,38 @@ class AccessAdmin:
                 continue
         raise EmailTaken("another person was added with this e-mail address at the same moment")
 
+    def _belongs_here(self, person: Principal, org_id: str) -> bool:
+        """The person's home is this org, or they have none yet and hold nothing elsewhere (UM-D3)."""
+        return person.home_org_id == org_id or (person.home_org_id is None and (
+            not self.store.org_ids_of(person.principal_id) or org_id in self.store.org_ids_of(person.principal_id)))
+
+    def plan_person(self, actor: Principal, org: Organization, email: str, display_name: str, roles: Sequence[str]) -> str:
+        """What ``add_person`` would do for this row, with the same checks and no write (item UM3): ``add``,
+        ``update roles`` or ``unchanged``; raises what ``add_person`` would raise."""
+        address, _ = validate_email(email), validate_person_name(display_name)
+        wanted = self._org_roles(roles)
+        existing = self.store.find_by_email_key(email_key(address))
+        if not existing:
+            self._check_grants(actor, "(new person)", wanted, Scope.org(org.org_id))
+            return "add"
+        person = existing[0]
+        if not self._belongs_here(person, org.org_id):
+            raise PersonInOtherOrg("this e-mail address belongs to a person of another organization")
+        now = self.store.clock()
+        held = {b.role for b in self.store.bindings_for(person.principal_id)
+                if b.scope == Scope.org(org.org_id) and b.effective(now)}
+        added = [r for r in wanted if r not in held]
+        if not added:
+            return "unchanged"
+        self._check_grants(actor, person.principal_id, added, Scope.org(org.org_id))
+        return "update roles"
+
     def _add_person(self, actor: Principal, org: Organization, address: str, name: str, roles: list[str]) -> PersonChange:
         key = email_key(address)
         existing = self.store.find_by_email_key(key)
         if existing:
             person = existing[0]
-            mine = person.home_org_id == org.org_id or (person.home_org_id is None and (
-                not self.store.org_ids_of(person.principal_id) or org.org_id in self.store.org_ids_of(person.principal_id)))
-            if not mine:
+            if not self._belongs_here(person, org.org_id):
                 grant_any = self.authorizer.allows(actor, "access.grant.any", Resource.platform())
                 other = self.store.get_org(person.home_org_id) if person.home_org_id else None
                 exc = PersonInOtherOrg("this e-mail address belongs to a person of another organization",

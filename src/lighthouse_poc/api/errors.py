@@ -192,6 +192,18 @@ RULES: tuple[ErrorRule, ...] = (
         "Please reload the list: the person is probably there already.",
         retryable=True, types=("EmailTaken",)),
     ErrorRule(
+        "people_file_invalid", 400, "This file cannot be used",
+        "The file does not follow the template (size, encoding, columns or a cell that starts with = + - @), so "
+        "nothing was added.",
+        "Please download the template, correct the file and upload it again.",
+        types=("PeopleFileInvalid",)),
+    ErrorRule(
+        "import_rate_limited", 429, "Too many files in the last hour",
+        "Files can be uploaded ten times an hour for each administrator, so this one was not read and nothing was "
+        "added.",
+        "Please wait a while and upload it again.",
+        retryable=True, types=("ImportRateLimited",)),
+    ErrorRule(
         "person_invalid", 400, "This e-mail address or name cannot be used",
         "An e-mail address looks like name@example.com; a name has 1 to 100 characters, without < > or invisible "
         "characters. Nothing was changed.",
