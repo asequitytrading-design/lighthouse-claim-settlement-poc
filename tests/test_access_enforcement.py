@@ -18,7 +18,7 @@ from lighthouse_poc.api.services import AppServices
 from lighthouse_poc.api.settings import AppSettings
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.sessions.store import SqliteSessionStore
-from tests.access_people import with_two_orgs
+from tests.access_people import in_second_org
 
 LOG = logging.getLogger("test_access_enforcement")
 DIRECTORY = DevDirectory.load()
@@ -234,10 +234,11 @@ def test_member_of_two_orgs_sees_the_active_one():
     runtime.store.assign_resource("usecase", "dental_triage", "group-benefits")
     Person(app, "gb-admin", org="group-benefits").post(
         "/api/prompts", {"use_case": "dental_triage", "template": "x {{case}}", "change_note": "n"})
-    runtime.provider = DevPersonaProvider(with_two_orgs(runtime.provider.directory))
-    both = Person(app, "gb-developer")                                            # gb developer + ap viewer
-    assert _prompts(both) == []                                                   # nothing is shared with them yet
+    both = Person(app, "gb-developer")
     me = both.get("/api/me").json()["principal"]["principal_id"]
+    in_second_org(runtime.store, me)                                              # gb developer + ap viewer (before UM2)
+    both.post("/api/me/org", {"org_id": "agenticplatform"})
+    assert _prompts(both) == []                                                   # nothing is shared with them yet
     runtime.store.add_share("prompt", LEGACY, "agenticplatform", "person", me, "view", False, "x")
     runtime.store.add_share("prompt", "lh.claims.dental_triage", "group-benefits", "org", "group-benefits", "view", False, "x")
     both.post("/api/me/org", {"org_id": "agenticplatform"})

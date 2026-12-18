@@ -39,6 +39,7 @@ class VerifiedIdentity:
     email: str | None = None
     display_name: str | None = None
     groups: tuple[str, ...] = ()
+    email_verified: bool = False           # the provider vouches for the address: only then it links an invited person (UM-D2)
 
 
 class IdentityProvider(ABC):  # noqa: B024  (every method has a default: providers override what they offer)
@@ -115,7 +116,7 @@ class DevPersonaProvider(IdentityProvider):
         if persona is None:
             raise IdentityRejected(f"unknown dev persona {persona_key!r}")
         return VerifiedIdentity(self.directory.issuer, f"dev:{persona.key}", self.key, persona.email,
-                                persona.name, persona.groups)
+                                persona.name, persona.groups, email_verified=True)
 
 
 class DatabricksAppsProvider(IdentityProvider):
@@ -133,7 +134,8 @@ class DatabricksAppsProvider(IdentityProvider):
         subject = user or email
         if not subject:
             return None
-        return VerifiedIdentity(self.issuer, subject[:320], self.key, email, name or email, ())
+        # the Databricks Apps front door signs the person in with workspace SSO and sets these headers itself
+        return VerifiedIdentity(self.issuer, subject[:320], self.key, email, name or email, (), email_verified=bool(email))
 
 
 class OidcHeaderProvider(IdentityProvider):
@@ -195,7 +197,13 @@ class OidcHeaderProvider(IdentityProvider):
             groups = [g for g in groups.replace(",", " ").split() if g]
         return VerifiedIdentity(issuer, str(claims["sub"])[:320], self.key, claims.get("email"),
                                 claims.get("name") or claims.get("preferred_username") or claims.get("email"),
-                                tuple(str(g) for g in groups))
+                                tuple(str(g) for g in groups),
+                                email_verified=bool(claims.get("email")) and str(claims.get("email_verified", "true")).lower() != "false")
+
+
+def _verified(claims: Mapping[str, Any]) -> bool:
+    """The OIDC claim ``email_verified`` (a boolean, or "true" from some providers)."""
+    return str(claims.get("email_verified", "")).lower() == "true" and bool(claims.get("email"))
 
 
 def provider_for(profile, workspace: str | None = None) -> IdentityProvider | None:

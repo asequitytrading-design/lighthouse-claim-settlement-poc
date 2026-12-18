@@ -1,4 +1,4 @@
-"""Access administration: organizations, role grants and revokes, disabling principals (ADR-028).
+"""Access administration: organizations, people, role grants and revokes (ADR-028, item UM2).
 
 Every change goes through the fixed rules (``BindingRules``: self-change, grantable roles, last admin)
 and the authorizer (``org.create``, ``org.manage``), and is written to the access audit. The API and
@@ -6,14 +6,31 @@ pages of item AC6 call this service; nothing writes bindings around it.
 """
 from __future__ import annotations
 
+import logging
+from dataclasses import dataclass
 from datetime import datetime
+from typing import Sequence
 
 from .authorizer import Authorizer
-from .errors import AccessError, BindingChangeRefused
-from .model import DEFAULT_ORG_ID, Binding, Principal, PrincipalKind, Resource, Scope, ScopeType
-from .policy import BindingRules, RbacPolicyEngine, would_leave_no_admin
+from .catalog import ORG_ADMIN_ROLE
+from .errors import AccessError, BindingChangeRefused, PermissionDenied
+from .model import DEFAULT_ORG_ID, Binding, Decision, Principal, PrincipalKind, Resource, Scope, ScopeType
 from .names import DefaultOrgLocked
+from .people import (ACTIVE, INVITED, SUSPENDED, EmailTaken, PeopleManagedByOrgAdmin, PersonInOtherOrg,
+                     PersonInvalid, PersonNotFound, PersonNotInvited, email_key, validate_email,
+                     validate_person_name)
+from .policy import BindingRules, RbacPolicyEngine, would_leave_no_admin
 from .store import AccessStore, Organization, OrgNotFound
+
+LOG = logging.getLogger("lighthouse_poc.access.admin")
+PLATFORM_PEOPLE_ROLES = ("superadmin", "auditor")
+
+
+@dataclass(frozen=True)
+class PersonChange:
+    """The outcome of adding or editing a person: who, and what happened (log-safe labels, no e-mail)."""
+    principal: Principal
+    outcome: str                           # invited | added_existing | roles_added | updated | unchanged
 
 
 class AccessAdmin:
@@ -192,3 +209,287 @@ class AccessAdmin:
         self.store.set_principal_active(principal_id, active)
         self._audit("principal.enable" if active else "principal.disable", actor, None, "principal",
                     principal_id, "allow")
+
+    # ----------------------------------------------------------------- people (UM2)
+    def _visible_org(self, actor: Principal | None, org_id: str) -> Organization:
+        """The org, or "not found" when the actor may not even see it (no hint that it exists)."""
+        org = self.store.require_org(org_id)
+        if not self.authorizer.allows(actor, "org.view", org.as_resource()):
+            raise OrgNotFound(f"organization {org_id!r} does not exist")
+        return org
+
+    def _person_in(self, org_id: str, principal_id: str) -> Principal:
+        """A person of this org: their home is here, or they hold a role here. Anyone else: not found (IDOR)."""
+        person = self.store.get_principal(principal_id)
+        if person is None or not (person.home_org_id == org_id or any(
+                b.scope == Scope.org(org_id) for b in self.store.bindings_for(principal_id))):
+            raise PersonNotFound("no such person in this organization")
+        return person
+
+    def _org_admin_of(self, actor: Principal, org_id: str) -> bool:
+        now = self.store.clock()
+        return actor.active and any(
+            b.scope == Scope.org(org_id) and b.effective(now) and (role := self.authorizer.catalog.role(b.role)) is not None
+            and "org.member.manage" in role.permissions for b in self.store.bindings_for(actor.principal_id))
+
+    def has_active_org_admin(self, org_id: str) -> bool:
+        now = self.store.clock()
+        for binding in self.store.bindings_in_scope(Scope.org(org_id)):
+            if binding.role == ORG_ADMIN_ROLE and binding.effective(now):
+                person = self.store.get_principal(binding.principal_id)
+                if person is not None and person.active:
+                    return True
+        return False
+
+    def people_manager(self, actor: Principal | None, org: Organization, suspending: bool = False) -> str:
+        """Who manages the people of an org (UM-D6): its org admins; superadmins where it has no active org admin,
+        and suspending always. Returns the rule (``org_admin`` | ``org_without_admin`` | ``superadmin_suspend``)."""
+        if actor is None:
+            self.authorizer.require(actor, "org.member.manage", org.as_resource())
+        if self._org_admin_of(actor, org.org_id) and org.active:
+            return "org_admin"
+        if self.authorizer.allows(actor, "access.grant.any", Resource.platform()):
+            if suspending:
+                return "superadmin_suspend"
+            if not self.has_active_org_admin(org.org_id):
+                return "org_without_admin"
+            raise PeopleManagedByOrgAdmin("the organization's admins manage its people")
+        raise PermissionDenied(Decision(False, "org.member.manage", "no_role",
+                                        "only an org admin of this organization manages its people",
+                                        actor.principal_id, org.org_id))
+
+    def _org_roles(self, roles: Sequence[str]) -> list[str]:
+        """At least one, each an organization role of the catalogue (UM-D7); platform roles are refused here."""
+        wanted = sorted(set(roles))
+        if not wanted:
+            raise BindingChangeRefused("no_role", "choose at least one role")
+        for name in wanted:
+            role = self.authorizer.catalog.role(name)
+            if role is None:
+                raise BindingChangeRefused("unknown_role", f"role {name!r} is not in the catalog")
+            if role.scope is not ScopeType.ORG:
+                raise BindingChangeRefused("not_grantable", "platform roles are given on Platform roles, by superadmins")
+        return wanted
+
+    def _check_grants(self, actor: Principal, target_id: str, roles: Sequence[str], scope: Scope) -> None:
+        now, held = self.store.clock(), self._actor_bindings(actor)
+        for role in roles:
+            self.rules.check_grant(actor, held, target_id, role, scope, now)
+
+    def _refuse(self, action: str, actor: Principal | None, org_id: str | None, target: str | None, exc: Exception) -> None:
+        reason = getattr(exc, "rule", None) or type(exc).__name__
+        self._audit(action, actor, org_id, "principal", target, "deny", reason)
+        LOG.info("person_change_refused", extra={"action": action, "reason": reason, "org_id": org_id,
+                                                 "principal_id": target})
+
+    def add_person(self, actor: Principal | None, org_id: str, email: str, display_name: str,
+                   roles: Sequence[str]) -> PersonChange:
+        """Add a person to an organization, before or after their first sign-in (UM-D1 to UM-D3, UM-D6, UM-D7)."""
+        org = self._visible_org(actor, org_id)
+        try:
+            self.people_manager(actor, org)
+            address, name, wanted = validate_email(email), validate_person_name(display_name), self._org_roles(roles)
+            self._check_grants(actor, "(new person)", wanted, Scope.org(org_id))
+        except (AccessError, PermissionDenied) as exc:
+            self._refuse("person.add", actor, org_id, None, exc)
+            raise
+        for _ in range(2):                           # a second pass when another add took the address meanwhile
+            try:
+                return self._add_person(actor, org, address, name, wanted)
+            except EmailTaken:
+                continue
+        raise EmailTaken("another person was added with this e-mail address at the same moment")
+
+    def _add_person(self, actor: Principal, org: Organization, address: str, name: str, roles: list[str]) -> PersonChange:
+        key = email_key(address)
+        existing = self.store.find_by_email_key(key)
+        if existing:
+            person = existing[0]
+            mine = person.home_org_id == org.org_id or (person.home_org_id is None and (
+                not self.store.org_ids_of(person.principal_id) or org.org_id in self.store.org_ids_of(person.principal_id)))
+            if not mine:
+                grant_any = self.authorizer.allows(actor, "access.grant.any", Resource.platform())
+                other = self.store.get_org(person.home_org_id) if person.home_org_id else None
+                exc = PersonInOtherOrg("this e-mail address belongs to a person of another organization",
+                                       (other.name if other else "another organization") if grant_any else None)
+                self._refuse("person.add", actor, org.org_id, person.principal_id, exc)
+                LOG.info("person_in_other_org", extra={"org_id": org.org_id, "principal_id": person.principal_id})
+                raise exc
+            if person.home_org_id is None:
+                self.store.set_home_org(person.principal_id, org.org_id)
+            held = {b.role for b in self.store.bindings_for(person.principal_id)
+                    if b.scope == Scope.org(org.org_id) and b.effective(self.store.clock())}
+            added = [r for r in roles if r not in held]
+            for role in added:
+                self.grant(actor, person.principal_id, role, Scope.org(org.org_id))
+            outcome = "roles_added" if added else "unchanged"
+            self._audit("person.add", actor, org.org_id, "principal", person.principal_id, "allow", outcome)
+            return PersonChange(self.store.get_principal(person.principal_id) or person, outcome)
+        person = self.store.create_principal(email=address, display_name=name, home_org_id=org.org_id,
+                                             status=INVITED, email_key=key)
+        for role in roles:
+            self.grant(actor, person.principal_id, role, Scope.org(org.org_id))
+        self._audit("person.add", actor, org.org_id, "principal", person.principal_id, "allow", "invited")
+        LOG.info("person_added", extra={"org_id": org.org_id, "principal_id": person.principal_id, "status": INVITED,
+                                        "roles": len(roles)})
+        return PersonChange(person, "invited")
+
+    def edit_person(self, actor: Principal | None, org_id: str, principal_id: str, display_name: str,
+                    roles: Sequence[str], email: str | None = None) -> PersonChange:
+        """Name and manual org roles of a person in this org (group roles stay as the groups say); the e-mail only
+        while they are invited. Never their organization (UM-D1)."""
+        org = self._visible_org(actor, org_id)
+        person = self._person_in(org_id, principal_id)
+        try:
+            if actor is not None and actor.principal_id == principal_id:
+                raise BindingChangeRefused("self_change", "nobody changes their own roles")
+            self.people_manager(actor, org)
+            name, wanted = validate_person_name(display_name), self._org_roles(roles)
+            new_email = new_key = None
+            if email is not None and email_key(email) != email_key(person.email):
+                if person.status != INVITED:
+                    raise PersonNotInvited("the e-mail address of a person who signed in comes from the identity provider")
+                new_email = validate_email(email)
+                new_key = email_key(new_email)
+                if not self.store.email_key_free(new_key, principal_id):
+                    raise PersonInOtherOrg("this e-mail address belongs to another person")
+            now = self.store.clock()
+            manual = [b for b in self.store.bindings_for(principal_id)
+                      if b.scope == Scope.org(org_id) and b.source != "idp_group" and b.effective(now)]
+            have = {b.role for b in manual}
+            grants = [r for r in wanted if r not in have]
+            revokes = [b for b in manual if b.role not in wanted]
+            self._check_grants(actor, principal_id, grants, Scope.org(org_id))
+            in_scope = self.store.bindings_in_scope(Scope.org(org_id))
+            for binding in revokes:
+                self.rules.check_revoke(actor, self._actor_bindings(actor), binding, in_scope, now)
+        except (AccessError, PermissionDenied) as exc:
+            self._refuse("person.edit", actor, org_id, principal_id, exc)
+            raise
+        self.store.update_person(principal_id, name, new_email, new_key)
+        for role in grants:
+            self.grant(actor, principal_id, role, Scope.org(org_id))
+        for binding in revokes:
+            self.revoke(actor, binding.binding_id)
+        outcome = "updated" if (grants or revokes or new_email or name != person.display_name) else "unchanged"
+        self._audit("person.edit", actor, org_id, "principal", principal_id, "allow", outcome)
+        return PersonChange(self.store.get_principal(principal_id) or person, outcome)
+
+    def _status_blocker(self, actor: Principal | None, person: Principal) -> BindingChangeRefused | None:
+        if actor is not None and actor.principal_id == person.principal_id:
+            return BindingChangeRefused("self_change", "nobody suspends or reactivates themselves")
+        now = self.store.clock()
+        for binding in self.store.bindings_for(person.principal_id):
+            if would_leave_no_admin(self.store.bindings_in_scope(binding.scope), binding, now):
+                return BindingChangeRefused("last_admin", "this person is the last administrator of "
+                                            + ("the platform" if binding.scope.type is ScopeType.PLATFORM else "the organization"))
+        return None
+
+    def set_person_status(self, actor: Principal | None, org_id: str, principal_id: str, status: str) -> Principal:
+        """Suspend (sessions end at once; roles, prompts and history stay) or reactivate (UM-D9)."""
+        if status not in (ACTIVE, SUSPENDED):
+            raise PersonInvalid("status is active or suspended")
+        org = self._visible_org(actor, org_id)
+        person = self._person_in(org_id, principal_id)
+        action = "person.suspend" if status == SUSPENDED else "person.reactivate"
+        try:
+            self.people_manager(actor, org, suspending=status == SUSPENDED)
+            blocker = self._status_blocker(actor, person)
+            if blocker is not None and (status == SUSPENDED or blocker.rule == "self_change"):
+                raise blocker
+        except (AccessError, PermissionDenied) as exc:
+            self._refuse(action, actor, org_id, principal_id, exc)
+            raise
+        if status == SUSPENDED:
+            self.store.set_principal_status(principal_id, SUSPENDED)
+        elif person.status == SUSPENDED:             # back to where they were: invited until their first sign-in
+            self.store.set_principal_status(principal_id, ACTIVE if person.last_sign_in_at else INVITED)
+        self._audit(action, actor, org_id, "principal", principal_id, "allow")
+        return self.store.get_principal(principal_id) or person
+
+    def remove_invited(self, actor: Principal | None, org_id: str, principal_id: str) -> None:
+        """A person who never signed in: nothing depends on them, so they can be removed (UM-D9)."""
+        org = self._visible_org(actor, org_id)
+        person = self._person_in(org_id, principal_id)
+        try:
+            self.people_manager(actor, org)
+            if person.status != INVITED:
+                raise PersonNotInvited("only a person who never signed in is removed; suspend the others")
+        except (AccessError, PermissionDenied) as exc:
+            self._refuse("person.remove", actor, org_id, principal_id, exc)
+            raise
+        self.store.delete_principal(principal_id)
+        self._audit("person.remove", actor, org_id, "principal", principal_id, "allow")
+
+    def person_blockers(self, actor: Principal | None, org_id: str, principal_id: str,
+                        action: str) -> tuple[Principal, list[str]]:
+        """For the impact dialog: the person and why ``action`` (suspend | remove) cannot be done, with the checks
+        of the action itself. Changes nothing."""
+        org = self._visible_org(actor, org_id)
+        person = self._person_in(org_id, principal_id)
+        reasons: list[str] = []
+        try:
+            self.people_manager(actor, org, suspending=action == "suspend")
+        except PeopleManagedByOrgAdmin:
+            reasons.append("The organization's admins manage its people.")
+        if action == "remove" and person.status != INVITED:
+            reasons.append("This person has signed in, so their history refers to them.")
+        blocker = self._status_blocker(actor, person)
+        if blocker is not None and (action == "suspend" or blocker.rule == "self_change"):
+            reasons.append(blocker.reason[0].upper() + blocker.reason[1:] + ".")
+        return person, reasons
+
+    def add_platform_person(self, actor: Principal | None, email: str, display_name: str, role: str) -> PersonChange:
+        """A superadmin or auditor, added by a superadmin only; a new person's home is Platform Team."""
+        try:
+            self.authorizer.require(actor, "access.grant.any", Resource.platform())
+            if role not in PLATFORM_PEOPLE_ROLES:
+                raise BindingChangeRefused("not_grantable", "the platform roles are superadmin and auditor")
+            address, name = validate_email(email), validate_person_name(display_name)
+            self._check_grants(actor, "(new person)", [role], Scope.platform())
+        except (AccessError, PermissionDenied) as exc:
+            self._refuse("person.add", actor, None, None, exc)
+            raise
+        key = email_key(address)
+        existing = self.store.find_by_email_key(key)
+        if existing:
+            person = existing[0]
+            if any(b.role == role and b.scope.type is ScopeType.PLATFORM for b in self.store.bindings_for(person.principal_id)):
+                return PersonChange(person, "unchanged")
+            self.grant(actor, person.principal_id, role, Scope.platform())
+            self._audit("person.add", actor, None, "principal", person.principal_id, "allow", "roles_added")
+            return PersonChange(person, "roles_added")
+        try:
+            person = self.store.create_principal(email=address, display_name=name, home_org_id=DEFAULT_ORG_ID,
+                                                 status=INVITED, email_key=key)
+        except EmailTaken:
+            return self.add_platform_person(actor, email, display_name, role)
+        self.grant(actor, person.principal_id, role, Scope.platform())
+        self._audit("person.add", actor, None, "principal", person.principal_id, "allow", "invited")
+        return PersonChange(person, "invited")
+
+    def install_superadmins(self, entries: Sequence[str]) -> list[str]:
+        """The default superadmins at installation (UM-D8): ``email:<address>`` entries of
+        ``access.bootstrap_superadmins`` become invited people of Platform Team holding the platform role superadmin.
+        Idempotent. Returns one outcome per entry (``created``, ``already there``, ``at first sign-in``), never the
+        address."""
+        outcomes = []
+        for entry in entries:
+            kind, _, value = entry.strip().partition(":")
+            if kind.lower() != "email" or not value.strip():
+                outcomes.append("at first sign-in")       # issuer|subject entries: nothing to create before it
+                continue
+            address = validate_email(value)
+            key = email_key(address)
+            found = self.store.find_by_email_key(key)
+            person = found[0] if found else self.store.create_principal(
+                email=address, display_name=address.split("@", 1)[0], home_org_id=DEFAULT_ORG_ID, status=INVITED,
+                email_key=key)
+            held = any(b.role == "superadmin" and b.scope.type is ScopeType.PLATFORM
+                       for b in self.store.bindings_for(person.principal_id))
+            if not held:
+                binding = self.store.add_binding(person.principal_id, "superadmin", Scope.platform(), "bootstrap",
+                                                 source="bootstrap")
+                self.store.record_event("grant", None, None, "role_binding", binding.binding_id, "allow", "bootstrap")
+            outcomes.append("already there" if found and held else "created")
+        return outcomes

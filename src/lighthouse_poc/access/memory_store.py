@@ -14,6 +14,7 @@ from typing import Callable, Sequence
 
 from .errors import AccessError
 from .names import OrgNameTaken, org_name_key, validate_org_name
+from .people import ACTIVE, INVITED, SUSPENDED, EmailTaken
 from .model import DEFAULT_ORG_ID, DEFAULT_ORG_NAME, AccessMode, Binding, Decision, Principal, PrincipalKind, Resource, Scope, Share
 from .store import SLUG, DuplicateOrg, GroupMapping, Organization, OrgNotFound, SessionRecord, ORG_STATUSES, SELF_APPROVAL
 from .model import utcnow
@@ -28,6 +29,7 @@ class MemoryAccessStore:
         self.orgs = {DEFAULT_ORG_ID: Organization(DEFAULT_ORG_ID, DEFAULT_ORG_ID, DEFAULT_ORG_NAME)}
         self.principals: dict[str, Principal] = {}
         self.identities: dict[tuple[str, str], str] = {}
+        self.email_keys: dict[str, str] = {}                 # principal_id -> email_key (UM-D3)
         self.bindings: dict[str, Binding] = {}
         self.mappings: dict[str, GroupMapping] = {}
         self.resources: dict[tuple[str, str], tuple[str, str | None]] = {}
@@ -96,25 +98,95 @@ class MemoryAccessStore:
         pid = self.identities.get((issuer, subject))
         return self.principals.get(pid) if pid else None
 
+    def find_by_email_key(self, key):
+        return [self.principals[pid] for pid, k in self.email_keys.items()
+                if key and k == key and pid in self.principals and self.principals[pid].kind is PrincipalKind.USER]
+
+    def email_key_free(self, key, except_principal=None) -> bool:
+        return not any(p.principal_id != except_principal for p in self.find_by_email_key(key))
+
     def create_principal(self, kind: PrincipalKind = PrincipalKind.USER, email=None, display_name=None,
-                         home_org_id=None, owner_principal_id=None) -> Principal:
-        principal = Principal(self.new_id(), kind, email, display_name)
-        self.principals[principal.principal_id] = principal
-        return principal
+                         home_org_id=None, owner_principal_id=None, status: str = ACTIVE, email_key=None) -> Principal:
+        with self._lock:
+            if email_key and not self.email_key_free(email_key):
+                raise EmailTaken("another person has this e-mail address")
+            principal = Principal(self.new_id(), kind, email, display_name, status == ACTIVE, status, home_org_id)
+            self.principals[principal.principal_id] = principal
+            if email_key:
+                self.email_keys[principal.principal_id] = email_key
+            return principal
 
     def link_identity(self, issuer: str, subject: str, principal_id: str, provider: str) -> None:
         self.identities[(issuer, subject)] = principal_id
 
     def record_sign_in(self, principal: Principal, issuer: str, subject: str) -> None:
         old = self.principals[principal.principal_id]
-        self.principals[principal.principal_id] = replace(old, email=principal.email, display_name=principal.display_name)
+        self.principals[principal.principal_id] = replace(old, email=principal.email, display_name=principal.display_name,
+                                                          last_sign_in_at=self.clock())
 
     def set_principal_active(self, principal_id: str, active: bool) -> None:
-        self.principals[principal_id] = replace(self.principals[principal_id], active=active)
-        if not active:
+        self.set_principal_status(principal_id, ACTIVE if active else SUSPENDED)
+
+    def set_principal_status(self, principal_id: str, status: str) -> None:
+        self.principals[principal_id] = replace(self.principals[principal_id], active=status == ACTIVE, status=status)
+        if status == SUSPENDED:
             for key, s in list(self.sessions.items()):
                 if s.principal_id == principal_id and s.revoked_at is None:
                     self.sessions[key] = replace(s, revoked_at=self.clock())
+
+    def activate_invited(self, principal_id: str) -> None:
+        if self.principals[principal_id].status == INVITED:
+            self.set_principal_status(principal_id, ACTIVE)
+
+    def update_person(self, principal_id, display_name, email=None, email_key=None) -> None:
+        with self._lock:
+            old = self.principals[principal_id]
+            if email is not None:
+                if email_key and not self.email_key_free(email_key, principal_id):
+                    raise EmailTaken("another person has this e-mail address")
+                self.email_keys[principal_id] = email_key
+            self.principals[principal_id] = replace(old, display_name=display_name,
+                                                    email=email if email is not None else old.email)
+
+    def set_home_org(self, principal_id: str, org_id: str) -> None:
+        self.principals[principal_id] = replace(self.principals[principal_id], home_org_id=org_id)
+
+    def delete_principal(self, principal_id: str) -> None:
+        for binding in self.bindings_for(principal_id):
+            self.revoke_binding(binding.binding_id, "person.remove")
+        self.principals.pop(principal_id, None)
+        self.email_keys.pop(principal_id, None)
+
+    def _people(self, where) -> list[Principal]:
+        return sorted((p for p in self.principals.values() if where(p)),
+                      key=lambda p: ((p.display_name or p.email or p.principal_id).lower(), p.principal_id))
+
+    def _of_org(self, org_id: str):
+        return lambda p: p.home_org_id == org_id or any(b.scope == Scope.org(org_id) for b in self.bindings_for(p.principal_id))
+
+    @staticmethod
+    def _matches(p: Principal, q) -> bool:
+        return not q or q.lower() in (p.email or "").lower() or q.lower() in (p.display_name or "").lower()
+
+    def people(self, org_id, limit=10, offset=0, q=None, status=None):
+        of_org = self._of_org(org_id)
+        found = self._people(lambda p: of_org(p) and (not status or p.status == status) and self._matches(p, q))
+        return [(p, self.bindings_for(p.principal_id)) for p in found[offset:offset + limit]], len(found)
+
+    def people_by_status(self, org_id) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for p in self._people(self._of_org(org_id)):
+            counts[p.status] = counts.get(p.status, 0) + 1
+        return counts
+
+    def platform_people(self, limit=10, offset=0, q=None):
+        found = self._people(lambda p: any(b.scope.type.value == "platform" for b in self.bindings_for(p.principal_id))
+                             and self._matches(p, q))
+        return [(p, self.bindings_for(p.principal_id)) for p in found[offset:offset + limit]], len(found)
+
+    def open_sessions(self, principal_id: str) -> int:
+        now = self.clock()
+        return sum(1 for s in self.sessions.values() if s.principal_id == principal_id and s.valid(now))
 
     # bindings
     def bindings_for(self, principal_id: str):
@@ -145,7 +217,7 @@ class MemoryAccessStore:
                          "scope_type": b.scope.type.value, "scope_id": b.scope.id, "source": b.source,
                          "expires_at": b.expires_at, "email": p.email if p else None,
                          "display_name": p.display_name if p else None, "kind": p.kind.value if p else None,
-                         "principal_status": ("active" if p.active else "disabled") if p else None})
+                         "principal_status": p.status if p else None})
         return rows[offset:offset + limit], len(rows)
 
     def org_ids_of(self, principal_id: str) -> list[str]:

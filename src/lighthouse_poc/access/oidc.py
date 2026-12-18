@@ -27,7 +27,7 @@ from typing import Any, Callable, Mapping
 from urllib.parse import urlencode
 
 from ..exceptions import ConfigurationError
-from .providers import IdentityProvider, IdentityRejected, VerifiedIdentity
+from .providers import IdentityProvider, IdentityRejected, VerifiedIdentity, _verified
 
 LOG = logging.getLogger("lighthouse_poc.access.oidc")
 PENDING_TTL = 600                     # seconds a sign-in may take at the IdP
@@ -202,4 +202,5 @@ class OidcProvider(IdentityProvider):
         # Keycloak's group mapper may send full paths ("/lh-ap-admins"); Entra sends object IDs
         names = tuple(str(g).lstrip("/") for g in groups)
         return VerifiedIdentity(str(claims["iss"]), str(claims["sub"])[:320], self.key, claims.get("email"),
-                                claims.get("name") or claims.get("preferred_username") or claims.get("email"), names)
+                                claims.get("name") or claims.get("preferred_username") or claims.get("email"), names,
+                                email_verified=_verified(claims))

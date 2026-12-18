@@ -1,9 +1,11 @@
 """Sign-in: verified identity -> principal, group roles, session (ADR-028, item AC3).
 
-    1. find the principal by (issuer, subject), or create it (just in time) and link the identity
+    1. find the principal by (issuer, subject); else link a person added before their first sign-in (``invited``)
+       by e-mail, only when the provider vouches for the address (UM-D2); else create one (just in time)
     2. refresh e-mail, name and last sign-in
     3. refuse a disabled principal
-    4. sync the roles that come from identity-provider groups (idp_group_mapping; source idp_group)
+    4. sync the roles that come from identity-provider groups (idp_group_mapping; source idp_group); a group never
+       gives a role in another organization than the person's home (UM-D10)
     5. bootstrap the first superadmin when the identity is listed in access.bootstrap_superadmins
     6. refuse when the principal has no org and no platform role (catalogued notice)
     7. pick the active org, issue a session (random opaque ID; only its SHA-256 is stored), audit
@@ -21,7 +23,8 @@ from typing import Sequence
 
 from .authorizer import Authorizer
 from .errors import AccessError, NotSignedIn
-from .model import DEFAULT_ORG_ID, Binding, Principal, ScopeType
+from .model import DEFAULT_ORG_ID, Binding, Principal, Scope, ScopeType
+from .people import INVITED, email_key
 from .policy import EffectivePermissions
 from .providers import VerifiedIdentity
 from .store import AccessStore, Organization, SessionRecord
@@ -35,6 +38,13 @@ class SignInRefused(AccessError):
     def __init__(self, reason: str, message: str):
         super().__init__(message)
         self.reason = reason
+
+
+class EmailNotVerified(SignInRefused):
+    """A person was added with this address, and the identity provider does not vouch for it (UM-D2)."""
+
+    def __init__(self):
+        super().__init__("email_not_verified", "the identity provider has not verified this e-mail address")
 
 
 class NoOrgAccess(AccessError):
@@ -71,10 +81,10 @@ class SignInService:
     def sign_in(self, identity: VerifiedIdentity, request_id: str | None = None) -> tuple[str, SessionContext]:
         principal = self.store.find_by_identity(identity.issuer, identity.subject)
         if principal is None:
-            principal = self.store.create_principal(email=identity.email, display_name=identity.display_name)
-            self.store.link_identity(identity.issuer, identity.subject, principal.principal_id, identity.provider)
+            principal = self._first_sign_in(identity, request_id)
         principal = Principal(principal.principal_id, principal.kind, identity.email or principal.email,
-                              identity.display_name or principal.display_name, principal.active)
+                              identity.display_name or principal.display_name, principal.active, principal.status,
+                              principal.home_org_id, principal.last_sign_in_at)
         self.store.record_sign_in(principal, identity.issuer, identity.subject)
         if not principal.active:
             self._refuse(principal, "principal_disabled", "this account is disabled", request_id)
@@ -94,6 +104,28 @@ class SignInService:
                                 None, "allow", identity.provider, request_id)
         return token, SessionContext(principal, session, active, tuple(orgs), tuple(platform_roles))
 
+    def _first_sign_in(self, identity: VerifiedIdentity, request_id: str | None) -> Principal:
+        """Link the identity to the person an admin added (``invited``), or create a principal just in time.
+        Only a vouched-for address links or claims an address: otherwise anyone could take over an invitation."""
+        key = email_key(identity.email)
+        invited = [p for p in self.store.find_by_email_key(key) if p.status == INVITED] if key else []
+        if invited:
+            person = invited[0]
+            if not identity.email_verified:
+                self.store.record_event("sign_in", person.principal_id, None, "session", None, "deny",
+                                        "email_not_verified", request_id)
+                raise EmailNotVerified()
+            self.store.link_identity(identity.issuer, identity.subject, person.principal_id, identity.provider)
+            self.store.activate_invited(person.principal_id)
+            self.store.record_event("person.link", person.principal_id, person.home_org_id, "principal",
+                                    person.principal_id, "allow", identity.provider, request_id)
+            return self.store.get_principal(person.principal_id) or person
+        claim = key if identity.email_verified and key and self.store.email_key_free(key) else None
+        principal = self.store.create_principal(email=identity.email, display_name=identity.display_name,
+                                                email_key=claim)
+        self.store.link_identity(identity.issuer, identity.subject, principal.principal_id, identity.provider)
+        return principal
+
     def _listed(self, identity: VerifiedIdentity) -> bool:
         keys = {f"{identity.issuer}|{identity.subject}".lower()}
         if identity.email:
@@ -106,14 +138,20 @@ class SignInService:
 
     def sync_groups(self, principal: Principal, identity: VerifiedIdentity) -> None:
         """Roles from identity-provider groups follow the groups at every sign-in: added when a
-        mapped group appears, revoked when it goes. Manually granted roles are never touched."""
+        mapped group appears, revoked when it goes. Manually granted roles are never touched. A mapping into
+        another organization than the person's home is not applied (UM-D10): recorded as ``other_org``."""
         wanted = {(m.role, m.scope()) for m in self.store.mappings_for_groups(identity.issuer, identity.groups)}
         held = [b for b in self.store.bindings_for(principal.principal_id) if b.source == "idp_group"]
         have = {(b.role, b.scope) for b in held}
         actor = f"idp:{identity.issuer}"
+        home = self._home(principal, wanted)
         for role, scope in sorted(wanted - have, key=lambda x: (x[1].type.value, x[1].id or "", x[0])):
             if scope.type is ScopeType.ORG and self.store.get_org(scope.id) is None:
                 continue                                   # mapping to an org that no longer exists
+            if scope.type is ScopeType.ORG and home is not None and scope.id != home:
+                self.store.record_event("grant", principal.principal_id, scope.id, "role_binding",
+                                        f"{principal.principal_id}:{role}", "deny", "other_org")
+                continue
             binding = self.store.add_binding(principal.principal_id, role, scope, actor, source="idp_group")
             self.store.record_event("grant", None, scope.id, "role_binding", binding.binding_id, "allow", "idp_group")
         for binding in held:
@@ -121,6 +159,22 @@ class SignInService:
                 self.store.revoke_binding(binding.binding_id, actor)
                 self.store.record_event("revoke", None, binding.scope.id, "role_binding", binding.binding_id,
                                         "allow", "idp_group")
+
+    def _home(self, principal: Principal, wanted: set[tuple[str, Scope]]) -> str | None:
+        """The person's home organization; set here when they have none yet: Platform Team when they hold or get a
+        role there, else the organization of their oldest role, else of the first mapped group."""
+        if principal.home_org_id:
+            return principal.home_org_id
+        now = self.store.clock()
+        held = [b.scope.id for b in self.store.bindings_for(principal.principal_id)
+                if b.scope.type is ScopeType.ORG and b.scope.id and b.effective(now)]
+        mapped = sorted(s.id for _, s in wanted if s.type is ScopeType.ORG and s.id and self.store.get_org(s.id))
+        candidates = held or mapped
+        if not candidates:
+            return None
+        home = DEFAULT_ORG_ID if DEFAULT_ORG_ID in candidates else candidates[0]
+        self.store.set_home_org(principal.principal_id, home)
+        return home
 
     def _memberships(self, principal: Principal) -> tuple[list[Organization], list[str]]:
         now = self.store.clock()

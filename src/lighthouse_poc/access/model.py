@@ -61,6 +61,9 @@ class Principal:
     email: str | None = None
     display_name: str | None = None
     active: bool = True
+    status: str = "active"                 # active | invited (added, not signed in yet) | suspended (UM2)
+    home_org_id: str | None = None         # the one organization the person belongs to (UM-D1)
+    last_sign_in_at: datetime | None = None
 
 
 @dataclass(frozen=True)

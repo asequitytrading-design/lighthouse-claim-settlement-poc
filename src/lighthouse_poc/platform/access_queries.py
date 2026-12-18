@@ -18,7 +18,7 @@ ORG_RESOURCE_COLUMNS = ["resource_type", "resource_name", "org_id", "owner_princ
                         "updated_at", "is_active", "retired_at", "retired_by", "valid_from", "valid_to", "is_current"]
 
 ORG_COLUMNS = "org_id, slug, name, status, self_approval, created_by, created_at"
-PRINCIPAL_COLUMNS = ("principal_id, kind, email, display_name, status, home_org_id, owner_principal_id, "
+PRINCIPAL_COLUMNS = ("principal_id, kind, email, email_key, display_name, status, home_org_id, owner_principal_id, "
                      "created_at, last_sign_in_at")
 BINDING_COLUMNS = ("binding_id, principal_id, role, scope_type, scope_id, source, granted_by, granted_at, "
                    "expires_at, revoked_at, revoked_by")
@@ -98,6 +98,77 @@ class AccessQueries:
         return (f"SELECT {PRINCIPAL_COLUMNS} FROM {self.mkt}.principal "
                 f"WHERE LOWER(email) = LOWER({self._lit(email)}) AND kind = 'user'")
 
+    def principals_by_email_key(self, key: str) -> str:
+        """User principals whose address compares equal (UM-D3); one at most once revision 0035 is applied."""
+        return (f"SELECT {PRINCIPAL_COLUMNS} FROM {self.mkt}.principal "
+                f"WHERE email_key = {self._lit(key)} AND kind = 'user' ORDER BY created_at, principal_id")
+
+    def update_person(self, principal_id: str, display_name: str, email: str | None = None,
+                      email_key: str | None = None) -> str:
+        mail = f", email = {self._lit(email)}, email_key = {self._lit(email_key)}" if email is not None else ""
+        return (f"UPDATE {self.mkt}.principal SET display_name = {self._lit(display_name)}{mail} "
+                f"WHERE principal_id = {self._lit(principal_id)}")
+
+    def set_home_org(self, principal_id: str, org_id: str) -> str:
+        return (f"UPDATE {self.mkt}.principal SET home_org_id = {self._lit(org_id)} "
+                f"WHERE principal_id = {self._lit(principal_id)}")
+
+    def delete_principal(self, principal_id: str) -> str:
+        """Only for a person who never signed in (``invited``), or to take back an add that lost a race."""
+        return f"DELETE FROM {self.mkt}.principal WHERE principal_id = {self._lit(principal_id)}"
+
+    def _people_where(self, org_id: str, q: str | None, status: str | None) -> str:
+        """People of one organization: their home is here, or they hold a role here (people in two organizations
+        from before UM2 show in both)."""
+        where = (f"(p.home_org_id = {self._lit(org_id)} OR p.principal_id IN (SELECT b.principal_id FROM "
+                 f"{self.mkt}.role_binding b WHERE b.scope_type = 'org' AND b.scope_id = {self._lit(org_id)} "
+                 f"AND b.revoked_at IS NULL))")
+        if status:
+            where += f" AND p.status = {self._lit(status)}"
+        if q:
+            like = self._lit(f"%{q.lower()}%")
+            where += f" AND (LOWER(p.email) LIKE {like} OR LOWER(p.display_name) LIKE {like})"
+        return where
+
+    def people(self, org_id: str, limit: int, offset: int, q: str | None = None, status: str | None = None) -> str:
+        cols = ", ".join(f"p.{c.strip()}" for c in PRINCIPAL_COLUMNS.split(","))
+        return (f"SELECT {cols} FROM {self.mkt}.principal p WHERE {self._people_where(org_id, q, status)} "
+                f"ORDER BY LOWER(COALESCE(p.display_name, p.email, p.principal_id)), p.principal_id "
+                f"{self._page(limit, offset)}")
+
+    def people_count(self, org_id: str, q: str | None = None, status: str | None = None) -> str:
+        return f"SELECT count(*) AS n FROM {self.mkt}.principal p WHERE {self._people_where(org_id, q, status)}"
+
+    def people_by_status(self, org_id: str) -> str:
+        return (f"SELECT p.status, count(*) AS n FROM {self.mkt}.principal p WHERE {self._people_where(org_id, None, None)} "
+                f"GROUP BY p.status")
+
+    def _platform_where(self, q: str | None) -> str:
+        where = (f"p.principal_id IN (SELECT b.principal_id FROM {self.mkt}.role_binding b "
+                 f"WHERE b.scope_type = 'platform' AND b.revoked_at IS NULL)")
+        if q:
+            like = self._lit(f"%{q.lower()}%")
+            where += f" AND (LOWER(p.email) LIKE {like} OR LOWER(p.display_name) LIKE {like})"
+        return where
+
+    def platform_people(self, limit: int, offset: int, q: str | None = None) -> str:
+        cols = ", ".join(f"p.{c.strip()}" for c in PRINCIPAL_COLUMNS.split(","))
+        return (f"SELECT {cols} FROM {self.mkt}.principal p WHERE {self._platform_where(q)} "
+                f"ORDER BY LOWER(COALESCE(p.display_name, p.email, p.principal_id)), p.principal_id "
+                f"{self._page(limit, offset)}")
+
+    def platform_people_count(self, q: str | None = None) -> str:
+        return f"SELECT count(*) AS n FROM {self.mkt}.principal p WHERE {self._platform_where(q)}"
+
+    def bindings_of(self, principal_ids: Iterable[str]) -> str:
+        """Unrevoked bindings of several principals (one page of people)."""
+        return (f"SELECT {BINDING_COLUMNS} FROM {self.mkt}.role_binding "
+                f"WHERE {self._in('principal_id', principal_ids)} AND revoked_at IS NULL ORDER BY granted_at, binding_id")
+
+    def open_session_count(self, principal_id: str, at: datetime) -> str:
+        return (f"SELECT count(*) AS n FROM {self.mkt}.auth_session WHERE principal_id = {self._lit(principal_id)} "
+                f"AND revoked_at IS NULL AND expires_at > {self._lit(at)}")
+
     def principal_by_identity(self, issuer: str, subject: str) -> str:
         cols = ", ".join(f"p.{c.strip()}" for c in PRINCIPAL_COLUMNS.split(","))
         return (f"SELECT {cols} FROM {self.mkt}.principal p JOIN {self.mkt}.principal_identity i "
@@ -110,6 +181,11 @@ class AccessQueries:
     def record_sign_in(self, principal_id: str, email: str | None, display_name: str | None, at: datetime) -> str:
         return (f"UPDATE {self.mkt}.principal SET email = {self._lit(email)}, display_name = {self._lit(display_name)}, "
                 f"last_sign_in_at = {self._lit(at)} WHERE principal_id = {self._lit(principal_id)}")
+
+    def activate_invited(self, principal_id: str) -> str:
+        """First sign-in of a person added before it (UM-D2)."""
+        return (f"UPDATE {self.mkt}.principal SET status = 'active' "
+                f"WHERE principal_id = {self._lit(principal_id)} AND status = 'invited'")
 
     def set_principal_status(self, principal_id: str, status: str) -> str:
         return (f"UPDATE {self.mkt}.principal SET status = {self._lit(status)} "
