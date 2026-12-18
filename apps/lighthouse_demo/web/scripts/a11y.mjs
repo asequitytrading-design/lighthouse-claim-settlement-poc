@@ -84,6 +84,23 @@ if (await add.count()) {
     await page.keyboard.press("Escape"); await page.waitForTimeout(300);
   }
 }
+// People from a file (UM3): step 1 (template and file) and step 2 (the preview of an in-memory file; it writes nothing)
+const fromFile = page.getByRole("button", { name: "Add people from a file" }).first();
+if (await fromFile.count()) {
+  await fromFile.focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(800);
+  if (!(await page.getByRole("dialog").count())) note("keyboard", "the Add people from a file dialog does not open");
+  else {
+    for (const dark of [false, true]) { await theme(dark); await page.waitForTimeout(150); await scan(dark ? "people file step 1 (dark)" : "people file step 1"); }
+    await theme(false);
+    const csv = "email,display_name,roles\r\na11y.one@example.com,Test One,viewer\r\nnot-an-address,Test Two,viewer\r\n";
+    await page.locator("input[type=file]").setInputFiles({ name: "people.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+    await page.getByRole("table").first().waitFor({ timeout: 5000 }).catch(() => note("people file", "no preview table after choosing a file"));
+    for (const dark of [false, true]) { await theme(dark); await page.waitForTimeout(150); await scan(dark ? "people file step 2 (dark)" : "people file step 2"); }
+    await theme(false);
+    if (!(await page.getByRole("status").filter({ hasText: "to add" }).count())) note("people file", "the preview has no text summary of its rows");
+    await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+  }
+} else note("people file", "no Add people from a file button for the org admin");
 await browser.close();
-console.log(found.length ? `${found.length} findings` : `No findings on ${PAGES.length + 1} pages.`);
+console.log(found.length ? `${found.length} findings` : `No findings on ${PAGES.length + 3} pages.`);
 process.exit(found.length ? 1 : 0);

@@ -53,6 +53,8 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     # people (UM2): AccessAdmin checks who manages whom (UM-D6); another org's person or org answers "not found"
     ("GET", "/api/access/orgs/{org_id}/people"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/people"): SIGNED_IN,
+    ("POST", "/api/access/orgs/{org_id}/people/import"): SIGNED_IN,       # UM3: AccessAdmin checks every row
+    ("GET", "/api/access/people/template.csv"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/people/{principal_id}"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/people/{principal_id}/status"): SIGNED_IN,
     ("GET", "/api/access/orgs/{org_id}/people/{principal_id}/impact"): SIGNED_IN,

@@ -6,6 +6,8 @@
     POST   /api/access/orgs/{org_id}/people/{principal_id}/status   {status}: suspend or reactivate
     GET    /api/access/orgs/{org_id}/people/{principal_id}/impact   what suspending (?action=suspend) or removing does
     DELETE /api/access/orgs/{org_id}/people/{principal_id}          remove a person who never signed in
+    GET    /api/access/people/template.csv                          the CSV template (UM3)
+    POST   /api/access/orgs/{org_id}/people/import?check=1          a CSV file (multipart, 256 KB): preview, or apply (UM3)
     GET    /api/access/platform/people                              superadmins and auditors (superadmins)
     POST   /api/access/platform/people                              {email, display_name, role}: add one (superadmins)
 
@@ -18,11 +20,14 @@ from __future__ import annotations
 import logging
 from typing import Iterable
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..access.errors import NotSignedIn, PermissionDenied
 from ..access.model import Binding, Principal, Resource, Scope, ScopeType
+from ..access.onboarding import (MAX_BYTES, OnboardingPlan, PeopleFile, PeopleFileInvalid, UploadLimiter,
+                                 result_csv, summarize, template_csv)
 from ..access.people import PeopleManagedByOrgAdmin
 from ..access.runtime import AccessRuntime
 from ..impact import Impact, count, named
@@ -73,7 +78,8 @@ def person_dict(person: Principal, bindings: Iterable[Binding], scope: Scope) ->
                       for b in bindings if b.scope == scope and b.revoked_at is None]}
 
 
-def install_people_routes(app: FastAPI, runtime: AccessRuntime) -> None:
+def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadLimiter | None = None) -> None:
+    limiter = limiter or UploadLimiter()
     def ready(request: Request):
         if runtime.store is None or runtime.admin is None:
             raise HTTPException(404, "access control is not available on this profile")
@@ -114,6 +120,34 @@ def install_people_routes(app: FastAPI, runtime: AccessRuntime) -> None:
         person = runtime.store.get_principal(change.principal.principal_id) or change.principal
         return {"outcome": change.outcome,
                 "person": person_dict(person, runtime.store.bindings_for(person.principal_id), Scope.org(org_id))}
+
+    @app.get("/api/access/people/template.csv")
+    def people_template(request: Request):
+        ready(request)
+        org_roles = [r.name for r in runtime.catalog.roles.values() if r.scope is ScopeType.ORG]
+        return PlainTextResponse(template_csv(org_roles), media_type="text/csv; charset=utf-8",
+                                 headers={"Content-Disposition": 'attachment; filename="people-template.csv"'})
+
+    # registered before ``people/{principal_id}``, which would take "import" for a person's ID
+    @app.post("/api/access/orgs/{org_id}/people/import")
+    async def import_people(org_id: str, request: Request, file: UploadFile = File(...), check: int = Query(default=0)):
+        ctx = ready(request)
+        org = runtime.admin.visible_org(ctx.principal, org_id)
+        actor = ctx.principal
+        limiter.hit(actor.principal_id, "check" if check else "apply")
+        try:
+            declared = int(request.headers.get("content-length") or 0)
+            if declared > MAX_BYTES + 16 * 1024:                      # the file plus the multipart framing
+                raise PeopleFileInvalid(f"The file is larger than {MAX_BYTES // 1024} KB.", "too_large")
+            rows = PeopleFile.parse(await file.read(MAX_BYTES + 1))
+        except PeopleFileInvalid as exc:
+            runtime.store.record_event("person.import", actor.principal_id, org_id, "file", None, "deny", exc.reason)
+            LOG.info("people_file_refused", extra={"org_id": org_id, "principal_id": actor.principal_id, "reason": exc.reason})
+            raise
+        plan = OnboardingPlan(runtime.admin)
+        results = plan.check(actor, org, rows) if check else plan.apply(actor, org, rows)
+        return {"checked": bool(check), "summary": summarize(results).as_dict(),
+                "rows": [r.as_dict() for r in results], "csv": result_csv(results)}
 
     @app.post("/api/access/orgs/{org_id}/people/{principal_id}")
     def edit_person(org_id: str, principal_id: str, body: EditPersonRequest, request: Request):

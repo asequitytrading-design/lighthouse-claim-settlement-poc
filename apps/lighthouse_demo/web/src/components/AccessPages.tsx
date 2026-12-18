@@ -2,13 +2,14 @@
 // active organization, its settings (self-approval, AC13) and the platform roles; organizations for platform administrators.
 // Lists page on the server; every change goes through the API's rules (who manages whom, UM-D6; nobody changes their own
 // roles; every org keeps an admin).
-import { AlertTriangle, Ban, Building2, Loader2, Mail, Pencil, Plus, RotateCcw, Search, ShieldCheck, Trash2, UserCheck, UserPlus, Users } from "lucide-react";
+import { AlertTriangle, Ban, Building2, FileUp, Loader2, Mail, Pencil, Plus, RotateCcw, Search, ShieldCheck, Trash2, UserCheck, UserPlus, Users } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { access, AuditEvent, Impact, Mapping, Org, PeoplePage, Person, RoleInfo } from "../api";
 import { announce } from "./a11y";
 import { useAccess } from "./Access";
 import { ConfirmDialog } from "./Confirm";
 import Page, { Card } from "./Page";
+import { PeopleImport } from "./PeopleImport";
 import { Badge, btn, Empty, ErrorNotice, IconButton, Modal, Pagination, Stat, StatusFilter, Tabs, usePageState } from "./ui";
 
 const th = "text-left font-medium px-3 py-2";
@@ -78,6 +79,7 @@ function People({ org, roles, me }: { org: Org; roles: RoleInfo[]; me?: string }
   const [data, setData] = useState<PeoplePage | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [editing, setEditing] = useState<Person | "new" | null>(null);
+  const [importing, setImporting] = useState(false);
   const [firstAdmin, setFirstAdmin] = useState(false);
   const [suspending, setSuspending] = useState<Person | null>(null);
   const [reactivating, setReactivating] = useState<Person | null>(null);
@@ -116,7 +118,9 @@ function People({ org, roles, me }: { org: Org; roles: RoleInfo[]; me?: string }
             </label>
             <StatusFilter fallback={["all", "active", "invited", "suspended"]} value={status} onChange={setStatus} />
           </div>
-          {edits && <button onClick={() => { setFirstAdmin(false); setEditing("new"); }} className={btn.primary}><UserPlus size={14} /> Add person</button>}
+          {edits && <span className="inline-flex items-center gap-2">
+            <button onClick={() => setImporting(true)} className={btn.secondary}><FileUp size={14} /> Add people from a file</button>
+            <button onClick={() => { setFirstAdmin(false); setEditing("new"); }} className={btn.primary}><UserPlus size={14} /> Add person</button></span>}
         </div>
         <ErrorNotice error={error} className="m-3" compact />
         {rows === null ? <div className="p-6 grid place-items-center text-muted"><Loader2 size={16} className="animate-spin" /></div>
@@ -148,6 +152,7 @@ function People({ org, roles, me }: { org: Org; roles: RoleInfo[]; me?: string }
         )}
         <Pagination total={data?.total ?? 0} page={pager.page} size={pager.size} onPage={pager.setPage} onSize={pager.setSize} />
       </Card>
+      {importing && <PeopleImport org={org} roles={roles} onClose={() => setImporting(false)} onDone={(text) => { setImporting(false); announce(text); load(); }} />}
       {editing && <PersonDialog org={org} roles={roles} person={editing === "new" ? null : editing} preset={firstAdmin ? ["org_admin"] : undefined}
                                 onClose={() => setEditing(null)} onDone={(text) => { setEditing(null); announce(text); load(); }} />}
       {suspending && (
