@@ -295,3 +295,22 @@ def test_the_default_superadmin_is_installed_once_and_links_at_first_sign_in():
     assert person.status == "invited" and person.home_org_id == "agenticplatform"
     _, ctx = runtime.signin.sign_in(_identity("root.person@example.com", subject="root"))
     assert ctx.principal.principal_id == person.principal_id and ctx.platform_roles == ("superadmin",)
+
+
+def test_the_cli_installs_the_default_superadmin_and_prints_no_address(monkeypatch):
+    import io
+    from types import SimpleNamespace
+
+    from lighthouse_poc import cli
+    from lighthouse_poc.access import cli as access_cli
+    from lighthouse_poc.exceptions import ConfigurationError
+    _, runtime, _ = _app()
+    monkeypatch.setattr(access_cli, "cli_runtime", lambda profile, logger: runtime)
+    out = io.StringIO()
+    profile = SimpleNamespace(name="local-postgres", access=SimpleNamespace(bootstrap_superadmins=("email:root@example.com",)))
+    ctx = SimpleNamespace(profile=profile, logger=logging.getLogger("t"), out=out)
+    assert cli.cmd_access_bootstrap(ctx, None) == 0 and cli.cmd_access_bootstrap(ctx, None) == 0
+    assert out.getvalue() == "default superadmin 1: created\ndefault superadmin 1: already there\n"
+    with pytest.raises(ConfigurationError):
+        cli.cmd_access_bootstrap(SimpleNamespace(profile=SimpleNamespace(name="x", access=SimpleNamespace(
+            bootstrap_superadmins=())), logger=ctx.logger, out=out), None)

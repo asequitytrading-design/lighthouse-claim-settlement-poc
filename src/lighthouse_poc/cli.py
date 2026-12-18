@@ -722,6 +722,23 @@ def cmd_platform_prompts(ctx: Context, args) -> int:
     return 0
 
 
+def cmd_access_bootstrap(ctx: Context, args) -> int:
+    """The default superadmin at installation (UM-D8): each ``email:<address>`` of ``access.bootstrap_superadmins``
+    (LIGHTHOUSE_BOOTSTRAP_SUPERADMINS, never in git) becomes an invited person of Platform Team with the platform role
+    superadmin; the identity links at their first sign-in. Idempotent; prints no address."""
+    from .access.cli import cli_runtime
+    entries = ctx.profile.access.bootstrap_superadmins
+    if not entries:
+        raise ConfigurationError("access.bootstrap_superadmins is empty: set LIGHTHOUSE_BOOTSTRAP_SUPERADMINS="
+                                 "email:<address> in the environment's secret configuration")
+    runtime = cli_runtime(ctx.profile, ctx.logger)
+    if runtime.admin is None:
+        raise ConfigurationError(f"profile {ctx.profile.name} has no sign-in (platform.identity), so it has no people")
+    for number, outcome in enumerate(runtime.admin.install_superadmins(entries), 1):
+        print(f"default superadmin {number}: {outcome}", file=ctx.out)
+    return 0
+
+
 def cmd_platform_releases(ctx: Context, args) -> int:
     """prompt_release (revision 0020, ADR-038): every agent that is not retired gets its published prompt as its
     current release. Re-runnable; publishing in the app does the same for the agents of one prompt."""
@@ -1075,7 +1092,11 @@ def build_parser() -> argparse.ArgumentParser:
     promote.add_argument("--reject", action="store_true", help="Record a rejection; no alias change")
     promote.add_argument("--dry-run", action="store_true", help="Run the checks and show the record only")
     promote.set_defaults(handler=cmd_promote)
-    for sub in (cases, trial, evaluation, promote):
+    access_cmd = commands.add_parser("access", help="People and roles (access control, ADR-028)")
+    bootstrap = access_cmd.add_subparsers(dest="access_command", required=True, metavar="action").add_parser(
+        "bootstrap", help="Install the default superadmin from access.bootstrap_superadmins (idempotent)")
+    bootstrap.set_defaults(handler=cmd_access_bootstrap)
+    for sub in (cases, trial, evaluation, promote, bootstrap):
         _common(sub, suppress=True)
 
     platform = commands.add_parser(
