@@ -4,8 +4,9 @@ import { useAccess } from "./Access";
 import { Archive, ArrowLeft, CheckCircle2, Copy, ExternalLink, FilePlus2, FlaskConical, GitCompare, Loader2, Pencil, Plus, Rocket, Share2, ShieldCheck, Wand2, XCircle } from "lucide-react";
 import { api, errorText, fmt, StatusFilters, PromptSummary, PromptUseCase, PromptVersion, PromptVersions } from "../api";
 import Page, { Card } from "./Page";
-import { ErrorNotice, Badge, btn, CodeBlock, Empty, InfoButton, JsonView, KeyValues, Modal, Stat, statusTone, Tabs, usePagination, Verdict, StatusFilter } from "./ui";
+import { ErrorNotice, Badge, btn, CodeBlock, Empty, IconButton, InfoButton, JsonView, KeyValues, Modal, Stat, statusTone, Tabs, usePagination, Verdict, StatusFilter } from "./ui";
 import { JobCard, useJobs } from "./EvalJobs";
+import { ImpactView, useImpact } from "./Confirm";
 import { AccessBadge, CloneDialog, ShareDialog, SharedNotice } from "./PromptSharing";
 
 type Tab = "template" | "compare" | "evals" | "review" | "details";
@@ -116,18 +117,15 @@ function PromptList({ onOpen }: { onOpen: (name: string, version?: string) => vo
                 <td className="px-4 py-2.5 text-muted">{fmt.when(p.updated_ms)}</td>
                 {showActions && (
                   <td className="px-4 py-2 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                    <div className="inline-flex gap-2">
+                    <div className="inline-flex gap-1">
                       {p.can_edit && canOwn("prompt.edit") && !p.error && !p.retired && (
-                        <button onClick={() => act("edit", p.name)} disabled={!!loadingRow} title="Opens the latest version's text; saving registers the next version" className={btn.secondary}>
-                          {loadingRow === `edit:${p.name}` ? <Loader2 size={14} className="animate-spin" /> : <Pencil size={14} />} Edit</button>)}
+                        <IconButton icon={Pencil} label={`Edit ${p.short_name}`} tip="Edit: saving registers the next version" onClick={() => act("edit", p.name)} disabled={!!loadingRow} busy={loadingRow === `edit:${p.name}`} />)}
                       {p.can_share && !p.error && !p.retired && (
-                        <button onClick={() => setSharing(p.name)} title="Choose who can view or edit this prompt" className={btn.secondary}><Share2 size={14} /> Share</button>)}
+                        <IconButton icon={Share2} label={`Share ${p.short_name}`} tip="Share: choose who can view or edit" onClick={() => setSharing(p.name)} />)}
                       {mayCloneRow(p) && (
-                        <button onClick={() => setCloning(p)} title="Make a copy of your own; this prompt stays as it is" className={btn.secondary}><Copy size={14} /> Clone</button>)}
+                        <IconButton icon={Copy} label={`Clone ${p.short_name}`} tip="Clone: make a copy of your own" onClick={() => setCloning(p)} />)}
                       {mayRetireRow(p) && !p.error && (
-                        <button onClick={() => act("retire", p.name)} disabled={!!loadingRow}
-                                title="Retire one, several or all of its versions; nothing is deleted" className={`${btn.secondary} text-bad`}>
-                          {loadingRow === `retire:${p.name}` ? <Loader2 size={14} className="animate-spin" /> : <Archive size={14} />} Retire</button>)}
+                        <IconButton icon={Archive} danger label={`Retire ${p.short_name}`} tip="Retire versions or the whole prompt" onClick={() => act("retire", p.name)} disabled={!!loadingRow} busy={loadingRow === `retire:${p.name}`} />)}
                     </div>
                   </td>)}
               </tr>
@@ -190,11 +188,10 @@ function PromptDetail({ name, version, runId, onBack, onRoute, onOpenRun, onTest
             <button onClick={onBack} className={`${btn.back} mr-2`}><ArrowLeft size={15} /> All prompts</button>
             {selected && !retiredVersion && !outside && can("playground.run") && <button onClick={() => onTest(name, selected.version)} className={btn.secondary} title="Try this version on a model before evaluating it"><Wand2 size={14} /> Test in Playground</button>}
             {selected && mayRun && <button onClick={() => runEval(selected.version)} className={btn.secondary}><FlaskConical size={14} /> Run evaluation</button>}
-            {data?.can_share && <button onClick={() => setDialog("share")} title="Choose who can view or edit this prompt" className={btn.secondary}><Share2 size={14} /> Share</button>}
-            {selected && mayClone && <button onClick={() => setDialog("clone")} title="Make a copy of your own; this prompt stays as it is" className={readOnly ? btn.primary : btn.secondary}><Copy size={14} /> Clone</button>}
-            {selected && !retiredVersion && (mayRetire || mayRetirePrompt) && <button onClick={() => setRetiring(selected)} title="Retire this version, several versions or the whole prompt; nothing is deleted"
-                                              className={`${btn.secondary} text-bad`}><Archive size={14} /> Retire</button>}
-            {selected && mayEdit && <button onClick={() => setEditing(selected.version)} title="Opens this version's text; saving registers the next version" className={btn.primary}><Pencil size={14} /> Edit prompt</button>}
+            {selected && mayEdit && <IconButton icon={Pencil} label="Edit prompt" tip="Edit: saving registers the next version" onClick={() => setEditing(selected.version)} />}
+            {data?.can_share && <IconButton icon={Share2} label="Share" tip="Share: choose who can view or edit" onClick={() => setDialog("share")} />}
+            {selected && mayClone && <IconButton icon={Copy} label="Clone" tip="Clone: make a copy of your own" onClick={() => setDialog("clone")} />}
+            {selected && !retiredVersion && (mayRetire || mayRetirePrompt) && <IconButton icon={Archive} danger label="Retire" tip="Retire versions or the whole prompt" onClick={() => setRetiring(selected)} />}
           </div>}>
       {dialog === "share" && <ShareDialog name={name} onClose={() => { setDialog(null); load(); }} />}
       {dialog === "clone" && selected && <CloneDialog name={name} version={selected.version} outside={outside} onClose={() => setDialog(null)}
@@ -528,13 +525,13 @@ function NextStep({ version, runs, jobs, onRunEval, onNewVersion, onReview, onOp
     actions = null;
   } else if (version.status === "published") {
     tone = "accent"; text = <><b>In use.</b> Editing it registers a new version; this one stays published.</>;
-    actions = onNewVersion && <button onClick={onNewVersion} className={btn.secondary}><Pencil size={14} /> Edit prompt</button>;
+    actions = onNewVersion && <IconButton icon={Pencil} label="Edit prompt" onClick={onNewVersion} />;
   } else if (version.status === "approved") {
     tone = "ok"; text = <>Approved by {version.review?.reviewer}, not published yet.</>;
     actions = <button onClick={onPublishTab} className={btn.primary}><Rocket size={14} /> Publish…</button>;
   } else if (version.status === "rejected") {
     tone = "bad"; text = <><b>Rejected</b> by {version.review?.reviewer}. The reason is under Details.</>;
-    actions = onNewVersion && <button onClick={onNewVersion} className={btn.secondary}><Pencil size={14} /> Edit prompt</button>;
+    actions = onNewVersion && <IconButton icon={Pencil} label="Edit prompt" onClick={onNewVersion} />;
   } else if (!runs.length) {
     text = <><b>Next:</b> try it in the Playground, then run an evaluation.</>;
     actions = <>
@@ -548,7 +545,7 @@ function NextStep({ version, runs, jobs, onRunEval, onNewVersion, onReview, onOp
     tone = "warn"; text = <><b>{latest.verdict === "BLOCKED" ? "Blocked" : "Needs work"}</b> with {fmt.pct(latest.combined_score)}. See what failed, then fix it in a new version.</>;
     actions = <>
       <button onClick={() => onOpenRun(latest.run_id)} className={btn.secondary}>Open results</button>
-      {onNewVersion && <button onClick={onNewVersion} className={btn.secondary}><Pencil size={14} /> Edit prompt</button>}
+      {onNewVersion && <IconButton icon={Pencil} label="Edit prompt" onClick={onNewVersion} />}
       <button onClick={onTest} className={btn.secondary}><Wand2 size={14} /> Test in Playground</button>
       {onRunEval && <button onClick={onRunEval} className={btn.secondary}><FlaskConical size={14} /> Run again</button>}
     </>;
@@ -575,13 +572,6 @@ function NextChoice({ value, onChange }: { value: Next; onChange: (n: Next) => v
   );
 }
 
-// The prompt is attached to agents: it must be detached from them before it can be deleted.
-function attachedNotice(agents: string[]): string {
-  const one = agents.length === 1;
-  return `It is attached to the agent${one ? "" : "s"} ${agents.join(", ")}. Retire ${one ? "that agent" : "those agents"} or move `
-    + `${one ? "it" : "them"} to another prompt first (Agent Registry → the agent → Retire, or Edit → choose another prompt); only then can the prompt be retired.`;
-}
-
 // Retire one, several or all remaining versions; all of them retires the prompt itself (ADR-037). Nothing is deleted.
 function RetireVersionsDialog({ name, versions, evalRuns, initial, canRetirePrompt, usedByAgents = [], onClose, onRetired }: {
   name: string; versions: PromptVersion[]; evalRuns: any[]; initial?: string; canRetirePrompt: boolean; usedByAgents?: string[];
@@ -593,13 +583,11 @@ function RetireVersionsDialog({ name, versions, evalRuns, initial, canRetireProm
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const whole = picked.length > 0 && picked.length === active.length;
+  const impact = useImpact(picked.length && !(whole && !canRetirePrompt) ? () => api.promptImpact(name, whole ? undefined : picked) : undefined, whole ? "all" : picked.join());
   const published = active.filter((v) => picked.includes(v.version) && v.aliases.length);
   const runs = evalRuns.filter((r) => picked.includes(String(r.prompt_version))).length;
   const blocked = !picked.length ? "Choose the versions to retire."
     : whole && !canRetirePrompt ? "Your role does not allow retiring the whole prompt; leave at least one version."
-    : whole && usedByAgents.length ? attachedNotice(usedByAgents)
-    : !whole && published.length && usedByAgents.length
-      ? `Version ${published.map((v) => v.version).join(", ")} is published and ${usedByAgents.join(", ")} run${usedByAgents.length === 1 ? "s" : ""} it: publish another version first, or retire or move the agent.`
     : "";
   const toggle = (v: string) => setPicked((p) => p.includes(v) ? p.filter((x) => x !== v) : [...p, v]);
   async function retire() {
@@ -614,7 +602,7 @@ function RetireVersionsDialog({ name, versions, evalRuns, initial, canRetireProm
     <Modal title={whole ? `Retire the prompt ${short}?` : "Retire versions"} subtitle={short} onClose={onClose}
            footer={<>
              <button onClick={onClose} className={btn.secondary}>Cancel</button>
-             <button onClick={retire} disabled={busy || !!blocked} className={btn.reject}>
+             <button onClick={retire} disabled={busy || !!blocked || !impact.clear} className={btn.reject}>
                {busy ? <Loader2 size={14} className="animate-spin" /> : <Archive size={14} />}
                {whole ? " Retire prompt" : picked.length > 1 ? ` Retire ${picked.length} versions` : " Retire version"}</button>
            </>}>
@@ -637,18 +625,14 @@ function RetireVersionsDialog({ name, versions, evalRuns, initial, canRetireProm
               </label>);
           })}
         </div>
-        {blocked && picked.length > 0 && (whole && usedByAgents.length > 0
-          ? <div role="alert" className="rounded-lg border border-bad/40 bg-bad/10 px-3 py-2 space-y-1">
-              <div className="font-medium text-bad">This prompt cannot be retired yet</div>
-              <div>{blocked}</div>
-              <a href="#marketplace" onClick={onClose} className={btn.link}>Open the Agent Registry</a>
-            </div>
-          : <div className="text-warn">{blocked}</div>)}
+        {blocked && picked.length > 0 && <div className="text-warn">{blocked}</div>}
         {!whole && usedByAgents.length > 0 && <div className="text-xs text-muted">Attached to {usedByAgents.join(", ")}: versions it does not run can be retired; the whole prompt only after {usedByAgents.length === 1 ? "that agent is" : "those agents are"} retired or moved to another prompt.</div>}
-        {!blocked && (whole
-          ? <p>The prompt <b>{short}</b> and its {active.length} remaining version{active.length === 1 ? "" : "s"} get the status <b>retired</b>{active.some((v) => v.aliases.length) ? ", and it is no longer published" : ""}. It stays in the registry, but nobody can edit, evaluate, test or publish it again. Retiring is final.</p>
-          : <p>Version{picked.length > 1 ? "s" : ""} {picked.join(", ")} {picked.length > 1 ? "get" : "gets"} the status <b>retired</b>{published.length ? "; the prompt is then no longer published" : ""}. {picked.length > 1 ? "They stay" : "It stays"} in the registry but {picked.length > 1 ? "are" : "is"} never offered again. Retiring is final.</p>)}
-        {!blocked && <p className="text-muted">Nothing is deleted: {runs ? `${runs} evaluation run${runs === 1 ? "" : "s"}, ` : "evaluation runs, "}review decisions and usage stay as history.</p>}
+        {!blocked && <ImpactView check={impact}>
+          {whole
+            ? <p>The prompt <b>{short}</b> and its {active.length} remaining version{active.length === 1 ? "" : "s"} get the status <b>retired</b>{active.some((v) => v.aliases.length) ? ", and it is no longer published" : ""}. It stays in the registry, but nobody can edit, evaluate, test or publish it again. Retiring is final.</p>
+            : <p>Version{picked.length > 1 ? "s" : ""} {picked.join(", ")} {picked.length > 1 ? "get" : "gets"} the status <b>retired</b>{published.length ? "; the prompt is then no longer published" : ""}. {picked.length > 1 ? "They stay" : "It stays"} in the registry but {picked.length > 1 ? "are" : "is"} never offered again. Retiring is final.</p>}
+            <p className="text-muted">Nothing is deleted: {runs ? `${runs} evaluation run${runs === 1 ? "" : "s"}, ` : "evaluation runs, "}review decisions and usage stay as history.</p>
+        </ImpactView>}
       </div>
     </Modal>
   );

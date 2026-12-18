@@ -326,6 +326,10 @@ class PlatformQueries:
         return (f"SELECT config_id, name, use_case_id, prompts FROM {self.mkt}.eval_config "
                 f"WHERE prompt_name = {self.dialect.literal(prompt_name)} AND archived_at IS NULL ORDER BY name, config_id")
 
+    def eval_config_models(self) -> str:
+        """The models of every configuration that is not archived, in every organization."""
+        return f"SELECT config_id, models, judge_model FROM {self.mkt}.eval_config WHERE archived_at IS NULL"
+
     def archive_eval_config(self, config_id: str, archived_by: str | None, at: Any) -> str:
         lit = self.dialect.literal
         return (f"UPDATE {self.mkt}.eval_config SET archived_at = {lit(at)}, archived_by = {lit(archived_by)} "

@@ -16,6 +16,7 @@ from dataclasses import replace
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi import Path as PathParam
 
+from ..impact import Impact, count
 from ..platform.model_admin import RETIRED, ModelInvalid, catalog_entries, model_from_form, why_not_retire
 from ..platform.model_catalog import STATUSES, TASKS
 from ..platform.pricing import PRICE_SOURCES
@@ -86,6 +87,23 @@ def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
     @app.put("/api/platform/models/{key}")
     def edit(request: Request, key: str = KEY, body: dict = Body(...)):
         return save(request, body, key)
+
+    @app.get("/api/platform/models/{key}/impact")
+    def impact(request: Request, key: str = KEY):
+        """What retiring the model needs first; how many saved configurations it would stop."""
+        require_for_all(request, EDIT)
+        found = Impact()
+        try:
+            refuse_in_use(key)
+        except HTTPException as exc:
+            if exc.status_code != 409:
+                raise
+            found.blockers.append(f"The model {exc.detail}".rstrip("."))
+        if not found.blockers and services.eval_configs is not None:
+            used = services.eval_configs.using_model(key)
+            if used:
+                found.effects.append(f"{count(used, 'saved configuration')} use{'s' if used == 1 else ''} it and can no longer run.")
+        return found.as_dict()
 
     @app.post("/api/platform/models/{key}/retire")
     def retire(request: Request, key: str = KEY):

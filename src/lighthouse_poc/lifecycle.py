@@ -18,7 +18,8 @@ from .exceptions import ConfigurationError
 
 LIFECYCLE_FILE = PROJECT_ROOT / "config" / "lifecycle.yaml"
 CHECKS = {"prompt": {"live_agent", "saved_configuration", "running_evaluation"},
-          "use_case": {"live_agent", "open_prompt", "running_evaluation"}}
+          "use_case": {"live_agent", "open_prompt", "running_evaluation"},
+          "scorer": {"saved_configuration"}}
 TONES = {"ok", "warn", "bad", "accent", "muted"}          # the brand's badge tones (ui.tsx TONES)
 STATUS_CODES = ("live", "active", "draft", "paused", "retired")
 FILTER_VALUES = {"agents": {"all", "live", "draft", "paused", "retired"},
@@ -62,7 +63,7 @@ class Lifecycle:
         return {"statuses": self.statuses, "columns": {"use_cases": {"status": self.use_case_status_column}}}
 
     def checks(self, kind: str, check: str) -> bool:
-        """Is ``check`` one of the things that block retiring a ``kind`` (prompt, use_case)?"""
+        """Is ``check`` one of the things that block retiring a ``kind`` (prompt, use_case, scorer)?"""
         return check in self.refuse_while.get(kind, frozenset())
 
     def filters_dict(self) -> dict:

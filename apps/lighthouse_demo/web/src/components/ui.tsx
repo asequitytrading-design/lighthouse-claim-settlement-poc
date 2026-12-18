@@ -1,7 +1,7 @@
 // Small shared pieces for the registry, evaluations and dashboard pages.
 import { ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useDialog } from "./a11y";
-import { AlertCircle, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Copy, Info, X } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Copy, Info, Loader2, LucideIcon, X } from "lucide-react";
 import { noticeOf } from "../api";
 import { ErrorDetailsLink } from "./Access";
 
@@ -219,6 +219,37 @@ export const btn = {
   link: "text-accent underline underline-offset-2 hover:no-underline",
   back: "inline-flex items-center gap-1.5 whitespace-nowrap text-sm text-muted hover:text-ink",
 };
+
+/** An action on one thing (edit, share, clone, retire, archive, delete, remove, revoke) is its icon alone; the name shows
+ *  on hover and on keyboard focus and is read out. ``label`` names the thing in a list ("Edit my_prompt"); ``blocked`` says
+ *  why it cannot be used now and keeps the button reachable, so the reason can be read. */
+export function IconButton({ icon: Icon, label, tip, onClick, danger = false, busy = false, disabled = false, blocked }: {
+  icon: LucideIcon; label: string; tip?: string; onClick?: () => void; danger?: boolean; busy?: boolean; disabled?: boolean; blocked?: string | null;
+}) {
+  const [at, setAt] = useState<{ top: number; right: number } | null>(null);
+  const id = useId();
+  const text = blocked ?? tip ?? label;
+  const show = (e: { currentTarget: HTMLElement }) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    setAt({ top: box.bottom + 4, right: Math.max(8, document.documentElement.clientWidth - box.right) });
+  };
+  useEffect(() => {
+    if (!at) return;
+    const hide = () => setAt(null);
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") hide(); };
+    window.addEventListener("scroll", hide, true); document.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("scroll", hide, true); document.removeEventListener("keydown", onKey); };
+  }, [at]);
+  return (
+    <button type="button" aria-label={label} aria-describedby={at && text !== label ? id : undefined} disabled={disabled} aria-disabled={blocked ? true : undefined}
+            onClick={() => { setAt(null); if (!blocked && !busy) onClick?.(); }} onMouseEnter={show} onMouseLeave={() => setAt(null)}
+            onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) show(e); }} onBlur={() => setAt(null)}
+            className={`inline-grid place-items-center h-8 w-8 shrink-0 rounded-lg text-muted disabled:opacity-40 disabled:cursor-not-allowed ${blocked ? "opacity-40 cursor-not-allowed" : `hover:bg-sunken ${danger ? "hover:text-bad" : "hover:text-ink"}`}`}>
+      {busy ? <Loader2 size={16} className="animate-spin" /> : <Icon size={16} aria-hidden />}
+      {at && <span id={id} role="tooltip" style={at} className="fixed z-50 max-w-xs rounded-md border border-line bg-panel px-2 py-1 text-left text-xs font-normal text-ink shadow-lg whitespace-normal">{text}</span>}
+    </button>
+  );
+}
 
 // ------------------------------------------------------------ pagination (one control for every list)
 export const PAGE_SIZES = [10, 25, 50, 100] as const;

@@ -5,9 +5,10 @@
 // organization. Choosing a prompt fills the alias it runs, its published version and the guardrails of
 // the evaluation spec that tests it. The server checks every rule again.
 import { ReactNode, useEffect, useState } from "react";
-import { Archive, Info, Loader2, Plus, Trash2, X } from "lucide-react";
+import { Info, Loader2, Plus, Trash2, X } from "lucide-react";
 import { AgentForm, ApiError, api, MarketplaceAgent, MarketplaceOptions, ToolSpec } from "../api";
-import { Badge, btn, ErrorNotice, Modal } from "./ui";
+import { ConfirmDialog } from "./Confirm";
+import { Badge, btn, ErrorNotice, IconButton, Modal } from "./ui";
 
 const APP_SETTING = "__app_setting__";          // model: follow the app's default model (stored as no pin)
 const input = "w-full rounded-lg border border-line bg-bg px-2.5 py-1.5 text-sm outline-none focus:border-accent/60 disabled:opacity-60";
@@ -330,7 +331,7 @@ function ToolsEditor({ tools, options, error, onChange }: { tools: ToolSpec[]; o
           <select value={t.required_feature} onChange={(e) => update(i, { required_feature: e.target.value })} className={input} aria-label="Needs">
             {options.tool_required_features.map((k) => <option key={k} value={k}>{k === "none" ? "needs nothing" : `needs ${k}`}</option>)}
           </select>
-          <button type="button" onClick={() => onChange(tools.filter((_, j) => j !== i))} title="Remove this tool" className="p-2 rounded-md text-muted hover:text-bad hover:bg-sunken"><Trash2 size={14} /></button>
+          <IconButton icon={Trash2} danger label={`Remove tool ${t.tool_name || i + 1}`} tip="Remove this tool" onClick={() => onChange(tools.filter((_, j) => j !== i))} />
         </div>
       ))}</div>
     </section>
@@ -341,31 +342,11 @@ function ToolsEditor({ tools, options, error, onChange }: { tools: ToolSpec[]; o
 export function RetireAgent({ agent, onClose, onRetired }: {
   agent: MarketplaceAgent; onClose: () => void; onRetired: (message: string) => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const run = async () => {
-    setBusy(true); setError(null);
-    try {
-      await api.retireAgent(agent.id);
-      onRetired(`Retired ${agent.name}. It stays in the Agent Registry as retired; filter by Retired to see it.`);
-    } catch (e) {
-      let message: unknown = e;
-      if (e instanceof ApiError) { try { message = JSON.parse(e.detail).message ?? e; } catch { /* plain */ } }
-      setError(message);
-    } finally { setBusy(false); }
-  };
   return (
-    <Modal title={`Retire ${agent.name}?`} subtitle={<code>{agent.id}</code>} onClose={onClose}
-           footer={<>
-             <button onClick={onClose} className={btn.secondary}>Cancel</button>
-             <button onClick={run} disabled={busy} className={btn.reject}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Archive size={14} />} Retire agent</button>
-           </>}>
-      <div className="text-sm space-y-2">
-        <p>The agent's status becomes <b>retired</b>: nobody can open, run or edit it any more. Retiring is final.</p>
-        <p className="text-muted">Nothing is deleted. Its versions, tools, conversations and evaluation runs are kept as history, and its prompt can be given to another agent or retired.</p>
-        <ErrorNotice error={error} compact />
-      </div>
-    </Modal>
+    <ConfirmDialog title={`Retire ${agent.name}?`} subtitle={<code>{agent.id}</code>} action="Retire agent" check={() => api.agentImpact(agent.id)} onClose={onClose}
+                   onConfirm={() => api.retireAgent(agent.id).then(() => onRetired(`Retired ${agent.name}. It stays in the Agent Registry as retired; filter by Retired to see it.`))}>
+      <p>The agent's status becomes <b>retired</b>: nobody can open, run or edit it any more, and its conversations cannot be continued. Retiring is final.</p>
+      <p className="text-muted">Nothing is deleted. Its versions, tools, conversations and evaluation runs are kept as history, and its prompt can be given to another agent or retired.</p>
+    </ConfirmDialog>
   );
 }
-

@@ -8,8 +8,9 @@ import { api, fmt, GatewayAgent, GatewayAgents, NewGatewayKey } from "../api";
 import { useAccess } from "./Access";
 import { PRODUCT } from "../brand";
 import { announce } from "./a11y";
+import { ConfirmDialog } from "./Confirm";
 import { Card } from "./Page";
-import { Badge, btn, CodeBlock, Empty, ErrorNotice, KeyValues, usePagination } from "./ui";
+import { Badge, btn, CodeBlock, Empty, ErrorNotice, IconButton, KeyValues, usePagination } from "./ui";
 
 const th = "text-left font-medium px-3 py-2 whitespace-nowrap";
 const td = "px-3 py-2 align-top";
@@ -72,7 +73,7 @@ export function AgentGatewayAccess({ agentId, canEdit, published }: { agentId: s
     try { await what(); announce(done); } catch (e) { setFailed(e); } finally { setBusy(false); await load(); }
   };
   const create = () => act(async () => setFresh(await api.createGatewayKey(agentId)), "The key was created");
-  const remove = () => act(async () => { await api.removeGatewayKey(agentId); setFresh(null); }, "The key was removed");
+  const finished = async (done: string) => { setAsking(null); announce(done); await load(); };
   const has = agent.key === "active";
 
   return (
@@ -98,11 +99,11 @@ export function AgentGatewayAccess({ agentId, canEdit, published }: { agentId: s
       )}
       {published && data.prompt_header && <div className="mt-3">
         <CodeBlock label="Header to send with every call, so its prompt version is known" code={`${data.prompt_header}: ${published}`} /></div>}
-      {!asking && (canEdit || can("org.settings.manage")) && (
+      {asking !== "models" && (canEdit || can("org.settings.manage")) && (
         <div className="flex flex-wrap gap-2 mt-3">
           {canEdit && <><button onClick={has ? () => setAsking("replace") : create} disabled={busy} className={btn.secondary}>
             {busy ? <Loader2 size={14} className="animate-spin" /> : <KeyRound size={14} />} {has ? "Replace key" : "Create key"}</button>
-          {has && <button onClick={() => setAsking("remove")} disabled={busy} className={`${btn.secondary} text-bad`}><Trash2 size={14} /> Remove key</button>}
+          {has && <IconButton icon={Trash2} danger label="Remove key" onClick={() => setAsking("remove")} disabled={busy} />}
           <button onClick={() => setAsking("models")} disabled={busy} className={btn.secondary}><ListChecks size={14} /> Choose models</button></>}
           {can("org.settings.manage") && (agent.stopped_at
             ? <button onClick={() => act(() => api.resumeAgentCalls(agentId), "Model calls resumed")} disabled={busy} className={btn.secondary}><CirclePlay size={14} /> Resume calls</button>
@@ -111,33 +112,22 @@ export function AgentGatewayAccess({ agentId, canEdit, published }: { agentId: s
       )}
       {asking === "models" && <ModelChoice aliases={data.aliases} allowed={agent.models} onCancel={() => setAsking(null)}
         onSave={(models) => act(() => api.allowGatewayModels(agentId, models), "The models were saved")} />}
-      {asking === "stop" && <StopForm onCancel={() => setAsking(null)} onStop={(reason) => act(() => api.stopAgentCalls(agentId, reason), "Model calls stopped")} />}
-      {(asking === "replace" || asking === "remove") && (
-        <div className="rounded-lg border border-warn/40 bg-warn/10 p-3 mt-3 text-sm" role="group" aria-label={asking === "replace" ? "Replace key" : "Remove key"}>
-          <p>{asking === "replace" ? "The current key stops working at once. The agent needs the new one."
-            : "The agent can no longer call a model through the gateway."}</p>
-          <div className="flex gap-2 mt-2">
-            <button onClick={asking === "replace" ? create : remove} className={btn.reject}>{asking === "replace" ? "Replace key" : "Remove key"}</button>
-            <button onClick={() => setAsking(null)} className={btn.secondary}>Cancel</button>
-          </div>
-        </div>
-      )}
+      {asking === "stop" && (
+        <ConfirmDialog title={`Stop the model calls of ${agent.name}?`} subtitle={data.gateway} action="Stop calls" icon={CirclePause} reason={{ label: "Reason (optional)", min: 0, max: 200 }}
+                       onClose={() => setAsking(null)} onConfirm={(reason) => api.stopAgentCalls(agentId, reason).then(() => finished("Model calls stopped"))}>
+          <p>New model calls are refused within seconds, until an administrator resumes the agent. Its key stays.</p>
+        </ConfirmDialog>)}
+      {asking === "replace" && (
+        <ConfirmDialog title={`Replace the key of ${agent.name}?`} subtitle={data.gateway} action="Replace key" icon={KeyRound} onClose={() => setAsking(null)}
+                       onConfirm={() => api.createGatewayKey(agentId).then((key) => { setFresh(key); return finished("The key was created"); })}>
+          <p>The current key stops working at once. Every program that uses it needs the new one.</p>
+        </ConfirmDialog>)}
+      {asking === "remove" && (
+        <ConfirmDialog title={`Remove the key of ${agent.name}?`} subtitle={data.gateway} action="Remove key" icon={Trash2} onClose={() => setAsking(null)}
+                       onConfirm={() => api.removeGatewayKey(agentId).then(() => { setFresh(null); return finished("The key was removed"); })}>
+          <p>The agent can no longer call a model through the gateway, and every program that uses this key stops working. You can create a new key later.</p>
+        </ConfirmDialog>)}
     </Section>
-  );
-}
-
-function StopForm({ onStop, onCancel }: { onStop: (reason: string) => void; onCancel: () => void }) {
-  const [reason, setReason] = useState("");
-  return (
-    <div className="rounded-lg border border-warn/40 bg-warn/10 p-3 mt-3 text-sm" role="group" aria-label="Stop calls">
-      <p>New model calls are refused within seconds, until an administrator resumes the agent. Its key stays.</p>
-      <label className="block mt-2">Reason (optional)
-        <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} className="mt-1 block w-full max-w-md rounded-lg border border-line bg-bg px-3 py-1.5" /></label>
-      <div className="flex gap-2 mt-2">
-        <button onClick={() => onStop(reason)} className={btn.reject}>Stop calls</button>
-        <button onClick={onCancel} className={btn.secondary}>Cancel</button>
-      </div>
-    </div>
   );
 }
 

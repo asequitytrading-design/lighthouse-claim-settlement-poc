@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { Copy, Loader2, Share2, UserCog, X } from "lucide-react";
 import { api, CloneResult, PromptAccess, PromptShares, ShareWith } from "../api";
 import { announce } from "./a11y";
-import { Badge, btn, Empty, ErrorNotice, InfoButton, Modal, usePagination } from "./ui";
+import { ConfirmDialog } from "./Confirm";
+import { Badge, btn, Empty, ErrorNotice, IconButton, InfoButton, Modal, usePagination } from "./ui";
 
 const field = "rounded-lg border border-line bg-bg px-3 py-1.5 text-sm";
 const short = (name: string) => name.split(".").pop() ?? name;
@@ -66,6 +67,7 @@ export function ShareDialog({ name, onClose }: { name: string; onClose: () => vo
   const give = async () => { if (await run("owner", () => api.setPromptOwner(name, owner), "Owner changed")) setOwner(""); };
   const change = (s: PromptShares["shares"][number], to: "view" | "edit") => run(s.share_id, () => api.sharePrompt(name,
     s.grantee_type === "org" ? { access: to, everyone: true } : { access: to, principal_id: s.grantee_id }), "Access changed");
+  const [stopping, setStopping] = useState<PromptShares["shares"][number] | null>(null);
   const spin = (key: string) => busy === key && <Loader2 size={14} className="animate-spin" />;
 
   return (
@@ -73,6 +75,13 @@ export function ShareDialog({ name, onClose }: { name: string; onClose: () => vo
            footer={<button onClick={onClose} className={btn.primary}>Done</button>}>
       <ErrorNotice error={error} className="mb-3" compact />
       {!data && !error && <div className="text-sm text-muted"><Loader2 size={14} className="inline animate-spin mr-2" />Loading…</div>}
+      {stopping && (
+        <ConfirmDialog title={`Stop sharing with ${stopping.name}?`} subtitle={short(name)} action="Stop sharing" icon={X} onClose={() => setStopping(null)}
+                       onConfirm={() => api.stopSharing(name, stopping.share_id).then((d) => { setData(d); setStopping(null); announce("Sharing stopped"); })}>
+          <p>{stopping.grantee_type === "org" ? "People in the organization no longer see this prompt, unless it is also shared with them by name or their role sees every prompt."
+            : "They no longer see this prompt, unless it is also shared with everyone or their role sees every prompt."}</p>
+          <p className="text-muted">Copies they cloned are theirs and stay.</p>
+        </ConfirmDialog>)}
       {data && (
         <div className="space-y-5 text-sm">
           <section>
@@ -115,8 +124,7 @@ export function ShareDialog({ name, onClose }: { name: string; onClose: () => vo
                       {s.outside || !s.can_edit || !s.active ? <span className="text-muted">{s.access === "edit" ? "Can edit" : "Can view"}</span>
                         : <select aria-label={`Access of ${s.name}`} value={s.access} disabled={!!busy} onChange={(e) => change(s, e.target.value as "view" | "edit")} className={field}>
                             <option value="view">Can view</option><option value="edit">Can edit</option></select>}
-                      <button onClick={() => run(s.share_id, () => api.stopSharing(name, s.share_id), "Sharing stopped")} disabled={!!busy} aria-label={`Stop sharing with ${s.name}`} title="Stop sharing"
-                              className="p-1.5 rounded-md text-muted hover:bg-sunken hover:text-bad">{spin(s.share_id) || <X size={14} />}</button>
+                      <IconButton icon={X} danger label={`Stop sharing with ${s.name}`} tip="Stop sharing" busy={busy === s.share_id} disabled={!!busy} onClick={() => setStopping(s)} />
                     </li>))}
                 </ul>
                 {page.control}

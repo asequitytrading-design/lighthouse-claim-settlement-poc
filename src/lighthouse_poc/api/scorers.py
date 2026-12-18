@@ -29,8 +29,10 @@ from ..access.model import DEFAULT_ORG_ID, Resource
 from ..access.runtime import AccessRuntime
 from ..access.sod import org_policy
 from ..builtin_gates import BUILTIN_JUDGES, DECISION_FIELD, DESCRIPTIONS, GateSettings, builtin_gates
+from ..impact import Impact, named
+from ..lifecycle import load_lifecycle
 from ..platform.scorer_repository import ScorerNotFound, ScorerVersion
-from ..platform.scorer_review import APPROVED, REJECTED, ScorerAlreadyDecided, ScorerCheckNeeded
+from ..platform.scorer_review import APPROVED, REJECTED, RETIRED, ScorerAlreadyDecided, ScorerCheckNeeded
 from ..platform.use_cases import UseCaseNameTaken, UseCaseNotFound
 from ..scorer_format import STARTERS, ScorerFormatError, json_schema
 from .auth import _notice
@@ -187,6 +189,21 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
         return {"results": [{**asdict(r), "correct": r.correct} for r in results],
                 "version": _version(review().version(org_id, name, scorer, version))}
 
+    def retire_impact(org_id: str, name: str, scorer: str, version: int) -> Impact:
+        """A configuration pins its scorer versions and cannot run without them (``EvalConfigOutdated``)."""
+        found = Impact()
+        configs = services.eval_configs
+        if configs is not None and load_lifecycle().checks("scorer", "saved_configuration"):
+            used = configs.using_scorer(org_id, name, scorer, version)
+            if used:
+                found.block(f"saved configurations use version {version} ({named(used)})",
+                            "archive those configurations first, or save them again with another version")
+        return found
+
+    @app.get("/api/usecases/{name}/scorers/{scorer}/versions/{version}/impact")
+    def impact(name: str, scorer: str, version: int):
+        return retire_impact(org_of(name), name, scorer, version).as_dict()
+
     @app.post("/api/usecases/{name}/scorers/{scorer}/versions/{version}/decision")
     def decision(name: str, scorer: str, version: int, body: ScorerDecision, request: Request):
         org_id = org_of(name)
@@ -197,6 +214,12 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
         who = principal(request)
         if who is not None or runtime.enforced:
             runtime.authorizer.require(who, "scorer.version.approve" if body.decision == APPROVED else "scorer.version.reject", resource)
+        if body.decision == RETIRED:
+            found = retire_impact(org_id, name, scorer, version)
+            if found.blockers:
+                services.logger.info("scorer_retire_refused", extra={"use_case_id": name, "scorer": scorer, "version": version})
+                raise HTTPException(409, f"{scorer} version {version} was not retired because {'; '.join(found.blockers)}. "
+                                         f"Nothing was changed. Please {', and '.join(found.next)}.")
         done = review().decide(org_id, name, scorer, version, body.decision, note=body.note.strip(),
                                reviewer=who.principal_id if who else None,
                                self_approved=body.decision == APPROVED and resource.self_approved_by(who.principal_id if who else None),

@@ -461,6 +461,7 @@ def test_eval_configs_on_postgres(pg):
     pinned = read(q.eval_configs_of_prompt("lh.p"))                     # keeps version 2 from being deleted
     assert [(r["name"], r["use_case_id"], r["prompts"]) for r in pinned] == [("Lead's first", "intake", '["2", "@champion"]')]
     assert read(q.eval_configs_of_prompt("lh.other")) == []
+    assert config.config_id in [r["config_id"] for r in read(q.eval_config_models())]
     execute(q.archive_eval_config(config.config_id, "p1", now))
     assert read(q.eval_configs("agenticplatform", "intake")) == []
     assert read(q.eval_configs_of_prompt("lh.p")) == []                  # archived: no longer pins anything

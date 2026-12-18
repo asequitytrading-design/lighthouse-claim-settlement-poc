@@ -53,6 +53,24 @@ Colours come only from the tokens in `web/src/index.css`; a component never hold
 - Line icons with round ends and corners in the text colour or the accent. One icon set: `lucide-react`. **Ask:** the guidelines name Font
   Awesome for utility icons; ours follow the same drawing rules, and changing the set is one board item if the client wants it.
 - An icon that stands for an insurance product is the client's own product icon or none.
+
+### Actions on one thing (ours, X-46)
+
+| Action | Icon | Asks first |
+|---|---|---|
+| Edit | `Pencil` | no |
+| Share | `Share2` | opens the dialog |
+| Clone, copy to a new one | `Copy` | opens the dialog |
+| Retire, archive | `Archive` | always |
+| Delete, remove, revoke | `Trash2` (`X` to end a share) | always |
+
+- They are `IconButton` (`ui.tsx`) in lists, cards, dialogs and page headers, in this order. The icon stands alone; its name shows on hover
+  and on keyboard focus and is read out, and in a list it names the thing ("Retire my_prompt"). One that cannot be used says why.
+- Buttons inside a dialog keep their words: the confirmation says exactly what it does ("Retire prompt", never "OK").
+- What cannot be taken back, or ends something for others, asks with `ConfirmDialog` (`Confirm.tsx`): what happens, what stands in the
+  way and what to do first, what else changes. The confirm button stays off until the check has answered.
+- No question for what is not saved yet: a record marked for deletion can be undone until the new version is saved.
+- `tests/test_brand_rules.py` fails for a text button of these actions, for a call that does not ask, and for a route without `/impact`.
 - The star drawing in the banner of Home is our own, flat, in brand colours and beside the text, never behind it; no other page has one. **Ask** with the mark.
 - Illustrations explain something and are flat; they are never a background. Photos need a licence and show real situations; today there are none.
 

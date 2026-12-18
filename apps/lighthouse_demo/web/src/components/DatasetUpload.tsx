@@ -7,7 +7,7 @@ import { api, DatasetInfo, DatasetRecord, ReviewedRecord, SampleReview, UseCaseS
 import { useAccess } from "./Access";
 import { Advice } from "./Guidance";
 import { RecordStudio } from "./RecordStudio";
-import { Badge, btn, Empty, ErrorNotice, Modal, usePagination } from "./ui";
+import { Badge, btn, Empty, ErrorNotice, IconButton, Modal, usePagination } from "./ui";
 
 const field = "w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm";
 const TEMPLATES = ["csv", "json", "jsonl"] as const;
@@ -174,7 +174,7 @@ export function DatasetUpload({ useCases, useCase: fixed, dataset, baseVersion, 
                 <td className="px-3 py-2 max-w-xs"><div className="line-clamp-3 text-xs">{Object.entries(r.record.expectations.expected_fields ?? {}).map(([k, v]) => `${k}: ${shown(v)}`).join(", ")}</div>
                   {Object.keys(r.record.expectations).filter((k) => k !== "expected_fields").map((k) => isDraft(r.record) && k === "guidelines" ? <ul key={k} className="list-disc ml-4 text-xs text-muted">{(r.record.expectations[k] ?? []).map((g: string) => <li key={g}>{g}</li>)}</ul> : <Badge key={k}>{k}</Badge>)}</td>
                 <td className="px-3 py-2 text-xs max-w-xs">{reasons[r.record.tags.case_id] && <div className="text-muted">{reasons[r.record.tags.case_id]}</div>}{r.errors.map((e) => <div key={e} className="text-bad">{e}</div>)}{r.warnings.map((w) => <div key={w} className="text-warn">{w}</div>)}</td>
-                <td className="px-2 py-2 whitespace-nowrap">{isDraft(r.record) && <button title="Remove" aria-label={`Remove ${r.record.tags.case_id}`} disabled={busy || drafting} onClick={() => remove(r.i)} className="p-1.5 text-muted hover:text-bad"><Trash2 size={14} /></button>}<button title="Edit" aria-label={`Edit ${r.record.tags.case_id}`} disabled={busy || drafting} onClick={() => setEditing(r.i)} className="p-1.5 text-muted hover:text-ink"><Pencil size={14} /></button></td>
+                <td className="px-2 py-2 whitespace-nowrap">{isDraft(r.record) && <IconButton icon={Trash2} danger label={`Remove ${r.record.tags.case_id}`} tip="Remove" disabled={busy || drafting} onClick={() => remove(r.i)} />}<IconButton icon={Pencil} label={`Edit ${r.record.tags.case_id}`} tip="Edit" disabled={busy || drafting} onClick={() => setEditing(r.i)} /></td>
               </tr>))}
               {!rows.length && <tr><td colSpan={columns.length + 5}><Empty>{onlyIssues ? "No records with a remark." : "No records yet. Choose what the studio should propose."}</Empty></td></tr>}</tbody>
           </table>

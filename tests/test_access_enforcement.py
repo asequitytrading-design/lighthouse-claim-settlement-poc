@@ -65,7 +65,7 @@ class Registry:
     def deleted_versions(self, name):
         return []
 
-    def retire_versions(self, name, versions, user=None, pinned_by=None, running=None, agents_using=None):
+    def retire_versions(self, name, versions, user=None, pinned_by=None, running=None, agents_using=None, check=False):
         self.deleted = getattr(self, "deleted", []) + [(name, tuple(versions))]
         return {"name": name, "versions": versions, "deleted": True}
 

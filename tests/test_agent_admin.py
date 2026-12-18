@@ -291,6 +291,8 @@ def test_retire_keeps_the_agent_as_history_but_never_the_default():
     other = agent_from_form(FORM, "agt_abcdefghij", "T", _ctx())
     client, agents = _api([DEFAULT_AGENT, other, replace(other, agent_id="agt_retiredone", status="retired")])
     assert client.post("/api/agents/marketplace/claims_copilot/retire").status_code == 409
+    assert "default agent" in client.get("/api/agents/marketplace/claims_copilot/impact").json()["blockers"][0]
+    assert client.get("/api/agents/marketplace/agt_abcdefghij/impact").json() == {"blockers": [], "next": [], "effects": []}
     r = client.post("/api/agents/marketplace/agt_abcdefghij/retire")
     assert r.status_code == 200 and r.json() == {"agent_id": "agt_abcdefghij", "retired": True, "from_config": False,
                                                  "release": "written", "gateway": "off"}

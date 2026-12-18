@@ -99,6 +99,8 @@ export const access = {
   setOrgStatus: (org_id: string, status: string) => json<Org>(`/api/access/orgs/${enc(org_id)}/status`, { method: "POST", body: JSON.stringify({ status }) }),
   members: (org: string, limit: number, offset: number) => json<{ members: Member[]; total: number }>(`/api/access/orgs/${enc(org)}/members?${page(limit, offset)}`),
   grant: (org: string, email: string, role: string) => json<{ binding_id: string }>(`/api/access/orgs/${enc(org)}/members`, { method: "POST", body: JSON.stringify({ email, role }) }),
+  bindingImpact: (binding_id: string) => json<Impact>(`/api/access/bindings/${enc(binding_id)}/impact`),
+  orgImpact: (org_id: string) => json<Impact>(`/api/access/orgs/${enc(org_id)}/impact`),
   revoke: (binding_id: string) => json<{ revoked: string }>(`/api/access/bindings/${enc(binding_id)}`, { method: "DELETE" }),
   mappings: (org: string) => json<{ mappings: Mapping[] }>(`/api/access/orgs/${enc(org)}/mappings`).then((r) => r.mappings),
   addMapping: (org: string, group: string, role: string) => json<Mapping>(`/api/access/orgs/${enc(org)}/mappings`, { method: "POST", body: JSON.stringify({ group, role }) }),
@@ -106,6 +108,9 @@ export const access = {
   errorDetails: (reference: string) => json<ErrorDetail>(`/api/errors/${enc(reference)}`),
   audit: (limit: number, offset: number, org?: string) => json<{ events: AuditEvent[]; total: number }>(`/api/access/audit?${page(limit, offset)}${org ? `&org_id=${enc(org)}` : ""}`),
 };
+
+/** What stands in the way of retiring or revoking something, what to do first, and what else it changes. */
+export type Impact = { blockers: string[]; next: string[]; effects: string[] };
 
 export const api = {
   health: () => json<Record<string, any>>("/api/health"),
@@ -167,6 +172,11 @@ export const api = {
   platformModels: () => json<ModelList>("/api/platform/models"),
   addModel: (body: ModelFields) => json<{ key: string }>("/api/platform/models", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   editModel: (key: string, body: ModelFields) => json<{ key: string }>(`/api/platform/models/${enc(key)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  modelImpact: (key: string) => json<Impact>(`/api/platform/models/${enc(key)}/impact`),
+  agentImpact: (agentId: string) => json<Impact>(`/api/agents/marketplace/${enc(agentId)}/impact`),
+  promptImpact: (name: string, versions?: string[]) => json<Impact>(`/api/prompts/${enc(name)}/impact${versions ? `?versions=${versions.join(",")}` : ""}`),
+  useCaseImpact: (name: string) => json<Impact>(`/api/usecases/${enc(name)}/impact`),
+  scorerImpact: (useCase: string, name: string, version: number) => json<Impact>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${version}/impact`),
   retireModel: (key: string) => json<{ key: string }>(`/api/platform/models/${enc(key)}/retire`, { method: "POST" }),
   gateway: () => json<GatewayInfo>("/api/platform/gateway"),
   gatewayConnection: () => json<GatewayConnection>("/api/platform/gateway/connection"),

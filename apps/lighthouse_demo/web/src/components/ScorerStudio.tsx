@@ -5,7 +5,7 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, Loader2, Pencil, Send, Sparkles, Trash2, X } from "lucide-react";
 import { api, ScorerFields, ScorerTrial, StudioInfo } from "../api";
 import { TrialResult } from "./Guidance";
-import { Badge, btn, ErrorNotice } from "./ui";
+import { Badge, btn, ErrorNotice, IconButton } from "./ui";
 
 const field = "w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm";
 const KIND: Record<string, string> = { rubric: "Rubric criterion", judge: "LLM judge" };
@@ -30,8 +30,8 @@ function Part({ label, value, multiline, mono, onSave, onRemove, children }: {
       <div className="flex items-center gap-1 min-h-6">
         <div className="text-xs text-muted flex-1">{label}</div>
         {text === null ? <>
-          {onSave && <button onClick={() => setText(value)} title="Edit" aria-label="Edit" className="p-1 text-muted hover:text-ink"><Pencil size={13} /></button>}
-          {onRemove && <button onClick={onRemove} title="Remove" aria-label="Remove" className="p-1 text-muted hover:text-bad"><Trash2 size={13} /></button>}
+          {onSave && <IconButton icon={Pencil} label="Edit" onClick={() => setText(value)} />}
+          {onRemove && <IconButton icon={Trash2} danger label="Remove" onClick={onRemove} />}
         </> : <>
           <button onClick={done} title="Apply" aria-label="Apply" className="p-1 text-ok"><Check size={14} /></button>
           <button onClick={() => setText(null)} title="Cancel" aria-label="Cancel" className="p-1 text-muted hover:text-ink"><X size={14} /></button></>}
