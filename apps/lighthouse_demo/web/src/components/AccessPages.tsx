@@ -72,6 +72,7 @@ function RoleBadges({ person }: { person: Person }) {
 }
 
 function People({ org, roles, me }: { org: Org; roles: RoleInfo[]; me?: string }) {
+  const { can } = useAccess();
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
