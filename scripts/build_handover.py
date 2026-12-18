@@ -69,7 +69,7 @@ KIT = "handover/copilot/"          # the client's agent kit (X-52): AGENTS.md, .
 DIST = PROJECT / "apps" / "lighthouse_demo" / "web" / "dist"
 TEXT = (".md", ".py", ".yaml", ".yml", ".toml", ".txt", ".json", ".jsonl", ".sh", ".ps1", ".html", ".tsx",
         ".ts", ".js", ".css", ".cfg", ".ini", ".sql", ".example")
-SHIPPED_DOCS = ("deployment-runbook.md", "backlog.md", "kpis.md", "decision-log.md")
+SHIPPED_DOCS = ("deployment-runbook.md", "backlog.md", "kpis.md", "decision-log.md", "databricks-with-copilot.md")
 REWRITES = (                                        # (pattern, replacement), applied to text files in order
     (re.compile(r"https://github\.com/[\w.-]+/lighthouse-claim-settlement-poc(\.git)?"), "<repository URL>"),
     (re.compile(r"\[([^\]]+)\]\((?:\.\./)?(?:docs/)?(?!(?:%s)\b)[\w./-]+\.(?:md|html)(?:#[\w-]*)?(?:, \"[^\"]*\")?\)"
@@ -186,7 +186,12 @@ The repository comes ready for Copilot (agent mode in the editor, Copilot CLI, t
 - `docs/backlog.md`: who has which item; replace the example row with your first items. `docs/kpis.md` and
   `docs/decision-log.md` start empty.
 - `.github/skills/`: `next-item`, `build-item` (with its rules `checklist.md`), `ready-for-review`, `review-pr`,
-  `after-merge`. In agent chat, ask e.g. "start the next item" or "review pull request 12".
+  `after-merge`, and `databricks-setup` (set up, upgrade or check the platform on Databricks, read-only checks
+  first, asking before each step that creates something). In agent chat, ask e.g. "start the next item",
+  "review pull request 12" or "set up the platform on Databricks".
+- `docs/databricks-with-copilot.md`: the Databricks setup for Copilot (Unity Catalog, MLflow, Lakebase, the app,
+  serving endpoints without Kong; what an agent may do alone; Kong later). Machines without Docker run
+  `python3 scripts/check_before_pr.py --no-postgres`; CI runs the Postgres tests.
 - `python3 scripts/check_before_pr.py`: every check before review (conflicts, ruff, the full tests with the Postgres
   platform tests, UI); paste its summary into the pull request.
 - Workflows: `ci.yml` (`test`), `pr-ready.yml` (description and backlog row), `copilot-setup-steps.yml` (the cloud

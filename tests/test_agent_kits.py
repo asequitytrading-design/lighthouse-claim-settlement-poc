@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OURS = ROOT / ".claude" / "skills"
 KIT = ROOT / "handover" / "copilot"
 SKILLS = {"next-item", "build-item", "ready-for-review", "review-pr", "after-merge"}
+CLIENT_ONLY = {"databricks-setup"}            # the client deploys on Databricks with Copilot (X-54)
 
 
 def _load(name: str):
@@ -29,9 +30,9 @@ def _front(path: Path) -> str:
 
 
 def test_both_kits_have_the_same_skills_with_names_and_descriptions():
-    for root in (OURS, KIT / ".github" / "skills"):
+    for root, extra in ((OURS, set()), (KIT / ".github" / "skills", CLIENT_ONLY)):
         skills = sorted(root.glob("*/SKILL.md"))
-        assert {p.parent.name for p in skills} == SKILLS, root
+        assert {p.parent.name for p in skills} == SKILLS | extra, root
         for path in skills:
             head = _front(path)
             assert re.search(rf"^name: {path.parent.name}$", head, re.M), path
