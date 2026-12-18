@@ -210,8 +210,8 @@ def model_from_form(raw: Mapping[str, Any], profile: Any, key: str | None = None
     name = key or text("key") or ""
     if key is None and not KEY.fullmatch(name):
         errors["key"] = "needs 2 to 60 lower-case letters, digits, dots, - or _, and starts with a letter"
-    elif key is None and (name in known or name in profile.models):
-        errors["key"] = "is already used by another model"
+    elif key is None and (name in known or (name in profile.models and profile.models[name].kind == "mock")):
+        errors["key"] = "is already used by another model"     # a route of the profile alone may join the catalog (X-48)
     for item, limit in LIMITS.items():
         value = text(item) or ""
         if len(value) > limit or any(ord(c) < 32 and c not in "\n\t" for c in value):

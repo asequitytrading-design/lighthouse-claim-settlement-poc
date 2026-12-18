@@ -152,3 +152,17 @@ def test_the_server_says_what_depends_on_a_thing_before_it_goes():
         if path not in nothing_depends_on_it and ("GET", f"{thing}/impact") not in ROUTES:
             missing.append(f"{method} {path}")
     assert missing == []
+
+
+def test_tables_name_their_actions_column_and_open_is_one_icon():
+    """X-48: the Actions column is named for everyone; open and MLflow are the shared icons, never text in a row."""
+    found = []
+    for f in SOURCES:
+        text = f.read_text(encoding="utf-8")
+        for pattern, why in ((r'sr-only">Actions<', "a hidden Actions heading"),
+                             (r"(?:Open|View) →", "a text link to open"),
+                             (r">\s*(?:View|View details|Open|Open version|Open run|Open to publish)\s*</button>", "a text button to open"),
+                             (r"MLflow <ExternalLink", "a text link to MLflow")):
+            found += [f"{f.name}: {why}" for _ in re.findall(pattern, text)]
+    found.remove("Access.tsx: a text button to open")     # "View details" of an error notice (ADR-023): a named step, not a row
+    assert found == [], "use OpenButton / MlflowLink (ui.tsx) and a visible Actions heading"

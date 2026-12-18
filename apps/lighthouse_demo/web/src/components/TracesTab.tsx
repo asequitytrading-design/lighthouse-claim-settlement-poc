@@ -2,10 +2,10 @@
 // cases, `lighthouse try`, handoff drafts), summaries only. The detail is in the MLflow UI (link per
 // trace) and on the evaluation run page (link per run); there is no second trace viewer.
 import { useEffect, useMemo, useState } from "react";
-import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
 import { api, fmt, RecentTraces } from "../api";
 import { Card } from "./Page";
-import { Badge, btn, Empty, ErrorNotice, MultiSelect, usePagination } from "./ui";
+import { Badge, btn, Empty, ErrorNotice, MlflowLink, MultiSelect, usePagination } from "./ui";
 
 const th = "text-left font-medium px-3 py-2 whitespace-nowrap";
 const td = "px-3 py-2 align-top whitespace-nowrap";
@@ -58,7 +58,7 @@ export default function TracesTab() {
                 <td className={td}>{fmt.ms(t.latency_ms)}</td>
                 <td className={td}>{t.assessments ? <>{t.assessments}{t.assessments_failed > 0 && <span className="text-bad"> · {t.assessments_failed} failed</span>}</> : "–"}</td>
                 <td className={td}>{t.run_id ? <button onClick={() => openRun(t.run_id!)} className={btn.link}>{t.run_id.slice(0, 8)}</button> : "–"}</td>
-                <td className={`${td} text-right`}>{t.mlflow_url && <a href={t.mlflow_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-accent text-sm hover:underline">MLflow <ExternalLink size={12} /></a>}</td>
+                <td className={`${td} text-right`}><MlflowLink url={t.mlflow_url} name="this trace" /></td>
               </tr>
             ))}</tbody>
           </table></div>

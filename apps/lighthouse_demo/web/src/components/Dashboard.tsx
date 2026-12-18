@@ -73,7 +73,7 @@ export default function Dashboard({ route = [], onRoute, lakebase = true }: { ro
         if (p === "drilldown" && filters.model_key.length !== 1 && data?.by_model?.length) setFilters({ ...filters, model_key: [data.by_model[0].model_key] });
         setPage(p as DashPage);
       }} tabs={[{ id: "overview", label: "Overview" }, { id: "drilldown", label: "Model drill-down" }, { id: "traces", label: "Traces" },
-               ...(lakebase ? [{ id: "lakebase", label: "Lakebase" }] : [])]} />
+               ...(lakebase ? [{ id: "lakebase", label: "PostgreSQL" }] : [])]} />
       {page === "traces" ? <TracesTab /> : page === "lakebase" ? <LakebaseTab /> : <>
       <ErrorNotice error={error} className="mb-4" />
       <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mb-4">
@@ -182,14 +182,27 @@ export function Bars({ rows, x, measure, onX, format, series, onSeries, colors, 
 }
 
 /** One measure with its values on the bars and one bar that stands out (Home). */
+/** A long name on the axis of a bar chart: cut at ``max`` characters, the full name on hover. */
+function NameTick({ x = 0, y = 0, payload, max = 20 }: { x?: number; y?: number; payload?: { value: string }; max?: number }) {
+  const name = String(payload?.value ?? "");
+  return (
+    <text x={x} y={y} dy={4} textAnchor="end" fontSize={12} fill="rgb(var(--muted))">
+      <title>{name}</title>{name.length > max ? `${name.slice(0, max - 1)}…` : name}
+    </text>
+  );
+}
+
+/** Bars side by side, largest on top, one highlighted. Lying bars give model names, which can be long, their own line. */
 export function HighlightBars({ rows, x, measure, highlight, format, label }: { rows: any[]; x: string; measure: string; highlight?: string; format: (v: number) => string; label: string }) {
+  const sorted = [...rows].sort((a, b) => Number(b[measure]) - Number(a[measure]));
   return (
     <div className="h-full" role="img" aria-label={label}><ResponsiveContainer>
-      <BarChart data={rows} margin={{ top: 22, right: 0, left: 0, bottom: 0 }}>
-        <XAxis dataKey={x} {...axis} tick={{ fontSize: 12, fill: "rgb(var(--muted))" }} tickLine={false} interval={0} />
-        <Bar dataKey={measure} radius={[5, 5, 0, 0]} maxBarSize={64} isAnimationActive={false}>
-          {rows.map((r) => <Cell key={r[x]} fill={r[x] === highlight ? "rgb(var(--warn))" : "rgb(var(--chart-1))"} />)}
-          <LabelList dataKey={measure} position="top" formatter={(v: any) => format(Number(v))} style={{ fontSize: 12, fontWeight: 600, fill: "rgb(var(--ink))" }} />
+      <BarChart data={sorted} layout="vertical" margin={{ top: 0, right: 44, left: 0, bottom: 0 }} barCategoryGap="22%">
+        <XAxis type="number" hide domain={[0, "dataMax"]} />
+        <YAxis type="category" dataKey={x} width={140} tick={<NameTick />} tickLine={false} axisLine={false} interval={0} />
+        <Bar dataKey={measure} radius={[0, 5, 5, 0]} maxBarSize={26} isAnimationActive={false}>
+          {sorted.map((r) => <Cell key={r[x]} fill={r[x] === highlight ? "rgb(var(--warn))" : "rgb(var(--chart-1))"} />)}
+          <LabelList dataKey={measure} position="right" formatter={(v: any) => format(Number(v))} style={{ fontSize: 12, fontWeight: 600, fill: "rgb(var(--ink))" }} />
         </Bar>
       </BarChart>
     </ResponsiveContainer></div>

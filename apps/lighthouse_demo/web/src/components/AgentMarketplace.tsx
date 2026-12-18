@@ -13,7 +13,7 @@ import { AgentEditor, RetireAgent } from "./AgentEditor";
 import { AgentGatewayAccess } from "./GatewayAccess";
 import Page, { Card } from "./Page";
 import { announce } from "./a11y";
-import { Badge, btn, Empty, ErrorNotice, IconButton, KeyValues, Modal, Stat, usePagination, StatusFilter, lifecycleTone } from "./ui";
+import { Badge, btn, Empty, ErrorNotice, IconButton, KeyValues, lifecycleTone, Modal, OpenButton, Stat, StatusFilter, usePagination } from "./ui";
 import { featureOn, type Features, type View } from "./Sidebar";
 
 type Go = (view: View, parts?: string[]) => void;
@@ -170,7 +170,7 @@ export default function AgentMarketplace({ route, onRoute, go, features }: {
           <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
             <thead className="text-xs text-muted bg-sunken/60"><tr>
               <th className={th}>Agent</th><th className={th}>Status</th><th className={th}>Risk</th>
-              <th className={th}>Use case</th><th className={th}>Prompt</th><th className={`${th} text-right`}><span className="sr-only">Actions</span></th>
+              <th className={th}>Use case</th><th className={th}>Prompt</th><th className={`${th} text-right`}>Actions</th>
             </tr></thead>
             <tbody>{paged.visible.map((a) => (
               <AgentRow key={a.id} agent={a} prompt={prompts[a.id]} onOpen={() => onRoute([a.id])}
@@ -235,8 +235,8 @@ function AgentRow({ agent: a, prompt, onOpen, onEdit, onRetire, retireNote }: { 
         ) : <span className="text-warn">none</span>}
       </td>
       <td className={td}>
-        <div className="flex justify-end gap-1.5">
-          <button onClick={onOpen} className={btn.secondary}>View</button>
+        <div className="flex justify-end gap-1">
+          <OpenButton name={a.name} onClick={onOpen} />
           <EditAndRetire name={a.name} onEdit={onEdit} onRetire={onRetire} note={retireNote} />
         </div>
       </td>
@@ -284,8 +284,7 @@ function AgentTile({ agent: a, prompt, onOpen, onEdit, onRetire, retireNote }: {
       </div>
       <div className="flex-1" />
       <div className="flex justify-end gap-2 mt-4">
-        <span className="mr-auto inline-flex gap-1"><EditAndRetire name={a.name} onEdit={onEdit} onRetire={onRetire} note={retireNote} /></span>
-        <button onClick={onOpen} className={btn.secondary}>View details</button>
+        <span className="ml-auto inline-flex gap-1"><OpenButton name={a.name} onClick={onOpen} /><EditAndRetire name={a.name} onEdit={onEdit} onRetire={onRetire} note={retireNote} /></span>
       </div>
     </Card>
   );
