@@ -83,6 +83,13 @@ RULES: tuple[ErrorRule, ...] = (
         f"Please sign in again. If this keeps happening, please contact {ADMIN} and mention the reference below.",
         types=("IdentityRejected",)),
     ErrorRule(
+        "email_not_verified", 403, "Your e-mail address is not confirmed yet",
+        "An administrator added you with this address, but your sign-in service has not confirmed that it is yours, "
+        "so the account was not opened. Nothing was changed.",
+        f"Please confirm your address with your sign-in service, then sign in again. If it stays like this, please "
+        f"contact {ADMIN}.",
+        types=("EmailNotVerified",)),
+    ErrorRule(
         "sign_in_refused", 403, "This account cannot use the platform yet",
         "You signed in successfully, but your account is disabled or no organization has given it a role "
         "yet. Nothing was changed.",
@@ -156,6 +163,40 @@ RULES: tuple[ErrorRule, ...] = (
         "A name has 2 to 60 characters: letters, digits, spaces and & - ' . ( ) , only. Nothing was changed.",
         "Please change the name and try again.",
         types=("OrgNameInvalid",)),
+    ErrorRule(
+        "person_in_other_org", 409, "This person belongs to another organization",
+        "This e-mail address already belongs to a person of another organization. A person belongs to one "
+        "organization, so nothing was changed.",
+        "Please check the address. If the person really changes organization, a superadmin can help.",
+        types=("PersonInOtherOrg",)),
+    ErrorRule(
+        "person_not_found", 404, "Person not found",
+        "No person with this ID is in this organization, so nothing was changed.",
+        "Please reload the list and choose the person again.",
+        types=("PersonNotFound",)),
+    ErrorRule(
+        "org_has_admin", 409, "This organization's admins manage its people",
+        "The organization has an active org admin, so platform administrators only suspend its people. "
+        "Nothing was changed.",
+        "Please ask an org admin of the organization to make the change.",
+        types=("PeopleManagedByOrgAdmin",)),
+    ErrorRule(
+        "person_not_invited", 409, "This person has already signed in",
+        "Only a person who never signed in can be removed or get another e-mail address: their history refers to "
+        "the others. Nothing was changed.",
+        "Please suspend the person instead; you can reactivate them at any time.",
+        types=("PersonNotInvited",)),
+    ErrorRule(
+        "email_taken", 409, "This e-mail address was just added",
+        "Somebody added a person with this address at the same moment, so this request changed nothing.",
+        "Please reload the list: the person is probably there already.",
+        retryable=True, types=("EmailTaken",)),
+    ErrorRule(
+        "person_invalid", 400, "This e-mail address or name cannot be used",
+        "An e-mail address looks like name@example.com; a name has 1 to 100 characters, without < > or invisible "
+        "characters. Nothing was changed.",
+        "Please correct it and try again.",
+        types=("PersonInvalid",)),
     ErrorRule(
         "access_request_refused", 400, "This request could not be completed",
         "The request did not meet the platform's access rules (for example an organization name in the "
@@ -459,7 +500,9 @@ class ErrorCatalog:
     def classify(self, exc: BaseException | None = None, *, text: str = "",
                  category: str | None = None, reference: str | None = None) -> UserFacingError:
         rule = self.rule_for(exc, text=text, category=category)
-        return UserFacingError(rule.code, rule.status, rule.title, rule.message, rule.action,
+        # an access refusal may say more to whoever may know it (PersonInOtherOrg names the org to superadmins)
+        message = getattr(exc, "notice_message", None) if type(exc).__module__.startswith("lighthouse_poc.access") else None
+        return UserFacingError(rule.code, rule.status, rule.title, message or rule.message, rule.action,
                                rule.retryable, reference or new_reference())
 
 

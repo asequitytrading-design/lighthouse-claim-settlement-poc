@@ -211,7 +211,7 @@ class AccessAdmin:
                     principal_id, "allow")
 
     # ----------------------------------------------------------------- people (UM2)
-    def _visible_org(self, actor: Principal | None, org_id: str) -> Organization:
+    def visible_org(self, actor: Principal | None, org_id: str) -> Organization:
         """The org, or "not found" when the actor may not even see it (no hint that it exists)."""
         org = self.store.require_org(org_id)
         if not self.authorizer.allows(actor, "org.view", org.as_resource()):
@@ -285,7 +285,7 @@ class AccessAdmin:
     def add_person(self, actor: Principal | None, org_id: str, email: str, display_name: str,
                    roles: Sequence[str]) -> PersonChange:
         """Add a person to an organization, before or after their first sign-in (UM-D1 to UM-D3, UM-D6, UM-D7)."""
-        org = self._visible_org(actor, org_id)
+        org = self.visible_org(actor, org_id)
         try:
             self.people_manager(actor, org)
             address, name, wanted = validate_email(email), validate_person_name(display_name), self._org_roles(roles)
@@ -338,7 +338,7 @@ class AccessAdmin:
                     roles: Sequence[str], email: str | None = None) -> PersonChange:
         """Name and manual org roles of a person in this org (group roles stay as the groups say); the e-mail only
         while they are invited. Never their organization (UM-D1)."""
-        org = self._visible_org(actor, org_id)
+        org = self.visible_org(actor, org_id)
         person = self._person_in(org_id, principal_id)
         try:
             if actor is not None and actor.principal_id == principal_id:
@@ -389,7 +389,7 @@ class AccessAdmin:
         """Suspend (sessions end at once; roles, prompts and history stay) or reactivate (UM-D9)."""
         if status not in (ACTIVE, SUSPENDED):
             raise PersonInvalid("status is active or suspended")
-        org = self._visible_org(actor, org_id)
+        org = self.visible_org(actor, org_id)
         person = self._person_in(org_id, principal_id)
         action = "person.suspend" if status == SUSPENDED else "person.reactivate"
         try:
@@ -409,7 +409,7 @@ class AccessAdmin:
 
     def remove_invited(self, actor: Principal | None, org_id: str, principal_id: str) -> None:
         """A person who never signed in: nothing depends on them, so they can be removed (UM-D9)."""
-        org = self._visible_org(actor, org_id)
+        org = self.visible_org(actor, org_id)
         person = self._person_in(org_id, principal_id)
         try:
             self.people_manager(actor, org)
@@ -425,7 +425,7 @@ class AccessAdmin:
                         action: str) -> tuple[Principal, list[str]]:
         """For the impact dialog: the person and why ``action`` (suspend | remove) cannot be done, with the checks
         of the action itself. Changes nothing."""
-        org = self._visible_org(actor, org_id)
+        org = self.visible_org(actor, org_id)
         person = self._person_in(org_id, principal_id)
         reasons: list[str] = []
         try:

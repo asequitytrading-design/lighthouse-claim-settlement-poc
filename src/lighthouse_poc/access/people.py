@@ -20,11 +20,13 @@ _SPACES = re.compile(r"\s+")
 
 class PersonInvalid(AccessError):
     """An e-mail address or name breaks the rule (format, length, characters)."""
+    rule = "person_invalid"
 
 
 class PersonInOtherOrg(AccessError):
     """The address belongs to a person of another organization (UM-D3). ``notice_message`` names that organization
     and is set only for superadmins."""
+    rule = "person_in_other_org"
 
     def __init__(self, message: str, org_name: str | None = None):
         super().__init__(message)
@@ -34,18 +36,22 @@ class PersonInOtherOrg(AccessError):
 
 class PersonNotFound(AccessError):
     """No such person in this organization (another organization's person gets the same answer: no hint)."""
+    rule = "person_not_found"
 
 
 class PeopleManagedByOrgAdmin(AccessError):
     """A superadmin changes the people of an organization only where it has no active org admin (UM-D6)."""
+    rule = "org_has_admin"
 
 
 class PersonNotInvited(AccessError):
     """Only a person who never signed in can be removed or have their e-mail address changed (UM-D9)."""
+    rule = "not_invited"
 
 
 class EmailTaken(AccessError):
     """Another person took this address at the same moment (the unique index, or the re-read after writing)."""
+    rule = "email_taken"
 
 
 def _clean(text: str | None) -> str:
