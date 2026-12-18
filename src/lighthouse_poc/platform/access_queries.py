@@ -59,6 +59,10 @@ class AccessQueries:
     def org_by_slug(self, slug: str) -> str:
         return f"SELECT {ORG_COLUMNS} FROM {self.mkt}.organization WHERE slug = {self._lit(slug)}"
 
+    def orgs_by_name_key(self, name_key: str) -> str:
+        """Organizations whose name compares equal (UM-D4)."""
+        return f"SELECT {ORG_COLUMNS} FROM {self.mkt}.organization WHERE name_key = {self._lit(name_key)}"
+
     def orgs(self, limit: int, offset: int, org_ids: Iterable[str] | None = None) -> str:
         where = f" WHERE {self._in('org_id', org_ids)}" if org_ids is not None else ""
         return f"SELECT {ORG_COLUMNS} FROM {self.mkt}.organization{where} ORDER BY name, org_id {self._page(limit, offset)}"
@@ -70,8 +74,13 @@ class AccessQueries:
     def insert_org(self, row: Mapping[str, Any]) -> str:
         return self._insert("organization", row)
 
-    def rename_org(self, org_id: str, name: str) -> str:
-        return f"UPDATE {self.mkt}.organization SET name = {self._lit(name)} WHERE org_id = {self._lit(org_id)}"
+    def delete_org(self, org_id: str) -> str:
+        """Only to take back a create that lost a race on the name."""
+        return f"DELETE FROM {self.mkt}.organization WHERE org_id = {self._lit(org_id)}"
+
+    def rename_org(self, org_id: str, name: str, name_key: str) -> str:
+        return (f"UPDATE {self.mkt}.organization SET name = {self._lit(name)}, name_key = {self._lit(name_key)} "
+                f"WHERE org_id = {self._lit(org_id)}")
 
     def set_org_status(self, org_id: str, status: str) -> str:
         return f"UPDATE {self.mkt}.organization SET status = {self._lit(status)} WHERE org_id = {self._lit(org_id)}"

@@ -53,7 +53,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0033_resource_share"]
+    assert migrator.current() == ["0034_org_name_key"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {r["table_name"] for r in _rows(engine, "SELECT table_name FROM information_schema.tables "
                                                       f"WHERE table_schema IN ({schemas})")}
@@ -768,6 +768,40 @@ def test_shares_are_found_by_person_and_organization_and_kept_after_they_end(pg)
     kept = _rows(engine, f"SELECT revoked_by FROM {names.catalog}.{names.marketplace}.resource_share WHERE share_id = '{person.share_id}'")
     assert kept == [{"revoked_by": "p-owner"}]
     migrator.downgrade("0032_prompt_scorer_studio")
+    migrator.upgrade("head")
+
+
+def test_organization_names_are_unique_by_name_key_and_two_renames_race_to_one_winner(pg):
+    """0034: name_key backfilled, unique index on Postgres (UM1, UM-D4)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from sqlalchemy import exc as sa_exc
+
+    from lighthouse_poc.access.names import OrgNameTaken
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    store = _access(pg)
+    base = f"{names.catalog}.{names.marketplace}"
+    assert _rows(engine, f"SELECT name_key FROM {base}.organization WHERE org_id = 'agenticplatform'") == [{"name_key": "platform team"}]
+    store.create_org("um1-one", "Um1 One", "p-admin")
+    store.create_org("um1-two", "Um1 Two", "p-admin")
+    with pytest.raises(OrgNameTaken):
+        store.create_org("um1-three", "  UM1   one ", "p-admin")
+    with pytest.raises(sa_exc.DBAPIError):                           # the index itself, below the service check
+        _rows(engine, f"INSERT INTO {base}.organization (org_id, slug, name, name_key, status, created_by, created_at) "
+                      "VALUES ('um1-raw', 'um1-raw', 'x', 'um1 one', 'active', 'p', now())")
+
+    def rename(target):
+        try:
+            _access(pg).rename_org(target, "Um1 Race")
+            return "won"
+        except OrgNameTaken:
+            return "taken"
+    with ThreadPoolExecutor(2) as pool:
+        outcomes = sorted(pool.map(rename, ["um1-one", "um1-two"]))
+    assert outcomes == ["taken", "won"]
+    assert _rows(engine, f"SELECT count(*) AS n FROM {base}.organization WHERE name_key = 'um1 race'") == [{"n": 1}]
+    migrator.downgrade("0033_resource_share")
     migrator.upgrade("head")
 
 

@@ -3,6 +3,7 @@
     GET    /api/access/roles                                 role catalogue (names, scope, description)
     GET    /api/access/orgs?limit&offset                     organizations the person may see
     POST   /api/access/orgs                                  {org_id, name}: create (superadmin)
+    POST   /api/access/orgs/{org_id}/name                    {name}: rename (superadmin; org admin: their own; not Platform Team)
     POST   /api/access/orgs/{org_id}/status                  {status}: suspend or reactivate (superadmin); GET .../impact
     POST   /api/access/orgs/{org_id}/settings                {self_approval}: allowed | blocked (org admin, AC13)
     GET    /api/access/orgs/{org_id}/members?limit&offset    role bindings in the org
@@ -18,20 +19,29 @@ they hold, every org keeps an admin) and is audited. Lists page on the server (`
 """
 from __future__ import annotations
 
+import logging
+
 from fastapi import FastAPI, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..access.errors import AccessError, BindingChangeRefused, NotSignedIn
+from ..access.names import DefaultOrgLocked, OrgNameInvalid, OrgNameTaken
 from ..access.model import Resource, Scope
 from ..access.runtime import AccessRuntime
 from ..impact import Impact, count, named
 
+LOG = logging.getLogger(__name__)
 ORG_ID = r"^[a-z0-9][a-z0-9-]{1,62}$"
 ROLE = r"^[a-z_]{2,40}$"
 
 
 class OrgRequest(BaseModel):
     org_id: str = Field(pattern=ORG_ID)
+    name: str = Field(min_length=1, max_length=100)
+
+
+class NameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=100)
 
 
@@ -97,6 +107,15 @@ def install_access_admin(app: FastAPI, runtime: AccessRuntime) -> None:
     def create_org(body: OrgRequest, request: Request):
         ctx = ready(request)
         return runtime.admin.create_org(ctx.principal, body.org_id, body.name).as_dict()
+
+    @app.post("/api/access/orgs/{org_id}/name")
+    def org_name(org_id: str, body: NameRequest, request: Request):
+        ctx = ready(request)
+        try:
+            return runtime.admin.rename_org(ctx.principal, org_id, body.name).as_dict()
+        except (OrgNameTaken, OrgNameInvalid, DefaultOrgLocked) as exc:          # KPI: Organization renames refused
+            LOG.info("org_rename_refused", extra={"reason": type(exc).__name__, "org_id": org_id})
+            raise
 
     @app.post("/api/access/orgs/{org_id}/status")
     def org_status(org_id: str, body: StatusRequest, request: Request):

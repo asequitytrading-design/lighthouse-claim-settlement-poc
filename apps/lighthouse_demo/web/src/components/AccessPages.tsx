@@ -1,7 +1,7 @@
 // Access & roles and Organizations (ADR-028, item AC6). Members, group mappings and the audit of the
 // active organization, and its settings (self-approval, AC13); organizations for platform administrators. Lists page on the server; every change
 // goes through the API's rules (nobody changes their own roles, every org keeps an admin).
-import { Ban, Building2, Loader2, Plus, ShieldCheck, Trash2, UserPlus } from "lucide-react";
+import { Ban, Building2, Loader2, Pencil, Plus, RotateCcw, ShieldCheck, Trash2, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { access, AuditEvent, Mapping, Member, Org, RoleInfo } from "../api";
 import { useAccess } from "./Access";
@@ -11,6 +11,9 @@ import { Badge, btn, Empty, ErrorNotice, IconButton, Modal, Pagination, Tabs, us
 
 const th = "text-left font-medium px-3 py-2";
 const td = "px-3 py-2 align-top";
+
+const DEFAULT_ORG_ID = "agenticplatform";
+const DEFAULT_ORG_LOCKED = "Platform Team comes with the platform, so it cannot be renamed or suspended.";
 
 function NotSignedIn() {
   return (
@@ -23,7 +26,8 @@ function NotSignedIn() {
 }
 
 export function AccessPage() {
-  const { me, can } = useAccess();
+  const { me, can, refresh } = useAccess();
+  const [renaming, setRenaming] = useState(false);
   const [tab, setTab] = useState<"members" | "groups" | "settings" | "audit">("members");
   const [roles, setRoles] = useState<RoleInfo[]>([]);
   useEffect(() => { if (me?.signed_in) access.roles().then(setRoles).catch(() => setRoles([])); }, [me?.signed_in]);
@@ -31,7 +35,10 @@ export function AccessPage() {
   const org = me.active_org;
   const orgRoles = roles.filter((r) => r.scope === "org");
   return (
-    <Page title="Access & roles" subtitle={org.name}>
+    <Page title="Access & roles" subtitle={org.name}
+          actions={can("org.rename") ? <IconButton icon={Pencil} label={`Rename ${org.name}`} tip="Rename this organization" blocked={org.org_id === DEFAULT_ORG_ID ? DEFAULT_ORG_LOCKED : null}
+                                                   disabled={org.org_id === DEFAULT_ORG_ID} onClick={() => setRenaming(true)} /> : undefined}>
+      {renaming && <RenameOrg org={org} onClose={() => setRenaming(false)} onDone={() => { setRenaming(false); refresh(); }} />}
       <Tabs tabs={[{ id: "members", label: "Members" }, { id: "groups", label: "Identity-provider groups" },
                    { id: "settings" as const, label: "Settings" },
                    ...(can("access.audit.view") ? [{ id: "audit" as const, label: "Audit" }] : [])]} value={tab} onChange={setTab} />
@@ -326,15 +333,13 @@ export function OrganizationsPage() {
   const [error, setError] = useState<unknown>(null);
   const [creating, setCreating] = useState(false);
   const [suspending, setSuspending] = useState<Org | null>(null);
+  const [reactivating, setReactivating] = useState<Org | null>(null);
+  const [renaming, setRenaming] = useState<Org | null>(null);
   const load = useCallback(() => {
     access.orgs(pager.size, pager.offset).then((r) => { setRows(r.orgs); setTotal(r.total); }).catch((e) => { setError(e); setRows([]); });
   }, [pager.size, pager.offset]);
   useEffect(() => { if (me?.signed_in) load(); }, [load, me?.signed_in]);
   if (!me?.signed_in) return <NotSignedIn />;
-  const reactivate = async (o: Org) => {
-    setError(null);
-    try { await access.setOrgStatus(o.org_id, "active"); load(); } catch (e) { setError(e); }
-  };
   return (
     <Page title="Organizations" subtitle="Each has its own members, prompts, data and costs"
           actions={can("org.create") ? <button onClick={() => setCreating(true)} className={btn.primary}><Plus size={14} /> Create organization</button> : undefined}>
@@ -352,7 +357,12 @@ export function OrganizationsPage() {
                   <td className={`${td} font-mono text-xs`}>{o.org_id}</td>
                   <td className={td}><Badge tone={o.status === "active" ? "ok" : "warn"}>{o.status}</Badge></td>
                   <td className={td}><Badge tone={o.self_approval === "blocked" ? "muted" : "accent"}>{o.self_approval === "blocked" ? "another person approves" : "allowed"}</Badge></td>
-                  <td className={`${td} text-right`}>{can("org.manage") && <button onClick={() => (o.status === "active" ? setSuspending(o) : reactivate(o))} className={btn.secondary}>{o.status === "active" ? "Suspend" : "Reactivate"}</button>}</td>
+                  <td className={`${td} text-right`}><span className="inline-flex items-center gap-1">
+                    {can("org.rename") && <IconButton icon={Pencil} label={`Rename ${o.name}`} tip="Rename this organization" blocked={o.org_id === DEFAULT_ORG_ID ? DEFAULT_ORG_LOCKED : null} disabled={o.org_id === DEFAULT_ORG_ID} onClick={() => setRenaming(o)} />}
+                    {can("org.manage") && (o.status === "active"
+                      ? <IconButton icon={Ban} danger label={`Suspend ${o.name}`} tip="Suspend this organization" blocked={o.org_id === DEFAULT_ORG_ID ? DEFAULT_ORG_LOCKED : null} disabled={o.org_id === DEFAULT_ORG_ID} onClick={() => setSuspending(o)} />
+                      : <IconButton icon={RotateCcw} label={`Reactivate ${o.name}`} tip="Reactivate this organization" onClick={() => setReactivating(o)} />)}
+                  </span></td>
                 </tr>
               ))}
             </tbody>
@@ -365,8 +375,38 @@ export function OrganizationsPage() {
                        onConfirm={() => access.setOrgStatus(suspending.org_id, "suspended").then(() => { setSuspending(null); load(); })}>
           <p>Nobody but a platform administrator can work in <b>{suspending.name}</b> while it is suspended. Nothing is deleted, and you can reactivate it at any time.</p>
         </ConfirmDialog>)}
+      {reactivating && (
+        <ConfirmDialog title={`Reactivate ${reactivating.name}?`} subtitle="Organization" action="Reactivate organization" icon={RotateCcw} onClose={() => setReactivating(null)}
+                       onConfirm={() => access.setOrgStatus(reactivating.org_id, "active").then(() => { setReactivating(null); load(); })}>
+          <p>The people of <b>{reactivating.name}</b> can sign in and work again, with the roles they had. Nothing was deleted.</p>
+        </ConfirmDialog>)}
+      {renaming && <RenameOrg org={renaming} onClose={() => setRenaming(null)} onDone={() => { setRenaming(null); load(); }} />}
       {creating && <CreateOrg onClose={() => setCreating(false)} onDone={() => { setCreating(false); load(); }} />}
     </Page>
+  );
+}
+
+const NAME_RULE = "2 to 60 characters: letters, digits, spaces and & - ' . ( ) , only. Capital letters and extra spaces do not make a name different.";
+
+function RenameOrg({ org, onClose, onDone }: { org: Org; onClose: () => void; onDone: () => void }) {
+  const [name, setName] = useState(org.name);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const save = async () => {
+    setBusy(true); setError(null);
+    try { await access.renameOrg(org.org_id, name.trim()); onDone(); } catch (e) { setError(e); setBusy(false); }
+  };
+  const same = name.trim() === org.name;
+  return (
+    <Modal title="Rename organization" subtitle={`The ID ${org.org_id} stays the same.`} onClose={onClose}
+           footer={<><button onClick={onClose} className={btn.secondary}>Cancel</button>
+                     <button onClick={save} disabled={busy || same || name.trim().length < 2} className={btn.primary}>{busy && <Loader2 size={14} className="animate-spin" />} Save name</button></>}>
+      <div className="space-y-3 text-sm">
+        <label className="block">Name<input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} aria-describedby="org-name-rule" className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5" /></label>
+        <p id="org-name-rule" className="text-xs text-muted">{NAME_RULE}</p>
+        <ErrorNotice error={error} compact />
+      </div>
+    </Modal>
   );
 }
 

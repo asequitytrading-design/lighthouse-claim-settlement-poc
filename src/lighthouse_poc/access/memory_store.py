@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Callable, Sequence
 
 from .errors import AccessError
+from .names import OrgNameTaken, org_name_key, validate_org_name
 from .model import DEFAULT_ORG_ID, DEFAULT_ORG_NAME, AccessMode, Binding, Decision, Principal, PrincipalKind, Resource, Scope, Share
 from .store import SLUG, DuplicateOrg, GroupMapping, Organization, OrgNotFound, SessionRecord, ORG_STATUSES, SELF_APPROVAL
 from .model import utcnow
@@ -56,11 +57,22 @@ class MemoryAccessStore:
         with self._lock:
             if slug in self.orgs:
                 raise DuplicateOrg(f"organization {slug!r} exists")
-            self.orgs[slug] = Organization(slug, slug, name.strip() or slug)
+            name = validate_org_name(name) if name.strip() else slug
+            self._require_name_free(name)
+            self.orgs[slug] = Organization(slug, slug, name)
             return self.orgs[slug]
 
     def rename_org(self, org_id: str, name: str) -> None:
-        self.orgs[org_id] = replace(self.require_org(org_id), name=name)
+        with self._lock:
+            org = self.require_org(org_id)
+            name = validate_org_name(name)
+            self._require_name_free(name, except_org=org_id)
+            self.orgs[org_id] = replace(org, name=name)
+
+    def _require_name_free(self, name: str, except_org: str | None = None) -> None:
+        key = org_name_key(name)
+        if any(o.org_id != except_org and org_name_key(o.name) == key for o in self.orgs.values()):
+            raise OrgNameTaken("another organization has this name")
 
     def set_org_status(self, org_id: str, status: str) -> None:
         if status not in ORG_STATUSES:
