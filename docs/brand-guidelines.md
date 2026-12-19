@@ -63,6 +63,7 @@ Colours come only from the tokens in `web/src/index.css`; a component never hold
 | Clone, copy to a new one | `Copy` | opens the dialog |
 | Retire, archive | `Archive` | always |
 | Delete, remove, revoke | `Trash2` (`X` to end a share) | always |
+| Move to another organization (superadmins, UM4) | `ArrowRightLeft` | always |
 | Open (its page or details) | `Eye` (`OpenButton`) | no |
 | Open in MLflow (new tab) | `ExternalLink` (`MlflowLink`) | no |
 | Review the evidence and decide | `ClipboardCheck` | no |
