@@ -1,6 +1,6 @@
 # Spec: Users and organizations: add, edit, suspend, bulk onboarding (UM)
 
-**Status:** planned 2026-12-18 (product owner: the Lead); **UM1 done** (TL, revision 0034, #149); **UM2 built locally 2026-12-18** (SDE3, revision 0035, ADR-044; #153); **UM3 built locally 2026-12-18** (TL, no revision; #157); **UM4 built locally 2026-12-19** (SDE3, no revision; branch `feat/um4-move-person`). Builds on access control (`docs/spec-access-control.md`,
+**Status:** planned 2026-12-18 (product owner: the Lead); **UM1 done** (TL, revision 0034, #149); **UM2 built locally 2026-12-18** (SDE3, revision 0035, ADR-044; #153); **UM3 built locally 2026-12-18** (TL, no revision; #157); **UM4 built locally 2026-12-19** (SDE3, no revision; #160). Builds on access control (`docs/spec-access-control.md`,
 ADR-028) and the icon-and-confirm rule (X-46). Items, owners and order are under *Work items*; their rows are on
 the Work board in `docs/ledger.md`. Shared numbers claimed here: **revision 0034** (UM1), **revision 0035** and
 **ADR-044** (UM2). No coupling-map version: every change stays in our own access tables and named queries.
