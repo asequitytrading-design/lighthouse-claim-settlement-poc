@@ -280,6 +280,10 @@ class AccessStore:
         if status == SUSPENDED:
             self._execute(self.q.revoke_sessions_of(principal_id, self.clock()))
 
+    def end_sessions(self, principal_id: str) -> None:
+        """End every open session of the person (a move, UM4): their next sign-in starts afresh."""
+        self._execute(self.q.revoke_sessions_of(principal_id, self.clock()))
+
     def activate_invited(self, principal_id: str) -> None:
         self._execute(self.q.activate_invited(principal_id))
 

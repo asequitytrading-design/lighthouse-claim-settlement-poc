@@ -61,6 +61,8 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("DELETE", "/api/access/orgs/{org_id}/people/{principal_id}"): SIGNED_IN,
     ("GET", "/api/access/platform/people"): _r("access.grant.any"),            # superadmins only
     ("POST", "/api/access/platform/people"): _r("access.grant.any"),
+    ("GET", "/api/access/people/{principal_id}/move/impact"): _r("access.grant.any"),    # UM4: superadmins only
+    ("POST", "/api/access/people/{principal_id}/move"): _r("access.grant.any"),
     ("DELETE", "/api/access/bindings/{binding_id}"): SIGNED_IN,
     ("GET", "/api/access/orgs/{org_id}/mappings"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/mappings"): SIGNED_IN,

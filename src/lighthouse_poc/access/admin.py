@@ -1,4 +1,4 @@
-"""Access administration: organizations, people, role grants and revokes (ADR-028, item UM2).
+"""Access administration: organizations, people, role grants and revokes, moves (ADR-028, items UM2, UM4).
 
 Every change goes through the fixed rules (``BindingRules``: self-change, grantable roles, last admin)
 and the authorizer (``org.create``, ``org.manage``), and is written to the access audit. The API and
@@ -15,6 +15,7 @@ from .authorizer import Authorizer
 from .catalog import ORG_ADMIN_ROLE
 from .errors import AccessError, BindingChangeRefused, PermissionDenied
 from .model import DEFAULT_ORG_ID, Binding, Decision, Principal, PrincipalKind, Resource, Scope, ScopeType
+from .moves import MovePlan, PersonMover
 from .names import DefaultOrgLocked
 from .people import (ACTIVE, INVITED, SUSPENDED, EmailTaken, PeopleManagedByOrgAdmin, PersonInOtherOrg,
                      PersonInvalid, PersonNotFound, PersonNotInvited, email_key, validate_email,
@@ -523,6 +524,17 @@ class AccessAdmin:
         self.grant(actor, person.principal_id, role, Scope.platform())
         self._audit("person.add", actor, None, "principal", person.principal_id, "allow", "invited")
         return PersonChange(person, "invited")
+
+    # ------------------------------------------------------------------ moves (UM4)
+    def move_impact(self, actor: Principal | None, principal_id: str, to_org_id: str | None) -> MovePlan:
+        """What moving this person would change and what stands in the way (UM-D12), before the form is filled in:
+        the checks of the move itself. Changes nothing."""
+        return PersonMover(self).plan(actor, principal_id, to_org_id, form=False)
+
+    def move_person(self, actor: Principal | None, principal_id: str, to_org_id: str, roles: Sequence[str],
+                    new_owner_id: str | None, reason: str, from_org_id: str | None = None) -> Principal:
+        """Move a person to another organization, superadmins only (UM-D12, ``access/moves.py``)."""
+        return PersonMover(self).move(actor, principal_id, to_org_id, roles, new_owner_id, reason, from_org_id)
 
     def install_superadmins(self, entries: Sequence[str]) -> list[str]:
         """The default superadmins at installation (UM-D8): ``email:<address>`` entries of
