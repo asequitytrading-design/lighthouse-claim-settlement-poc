@@ -265,8 +265,9 @@ def move_effects(plan: MovePlan) -> Impact:
     found.effects.append(f"Their role{'s' if len(roles) != 1 else ''} in {old} end{'s' if len(roles) == 1 else ''}: "
                          f"{named(roles)}." if roles else f"They hold no role in {old} now.")
     if plan.group_roles:
-        found.effects.append(f"{named(r.replace('_', ' ') for r in plan.group_roles)} came from identity-provider groups: "
-                             "ask the identity-provider team to change their groups, or the roles are not given again.")
+        groups = named(r.replace("_", " ") for r in plan.group_roles)
+        found.effects.append(f"Their {groups} role{'s' if len(plan.group_roles) != 1 else ''} came from identity-provider "
+                             "groups: ask the identity-provider team to change their groups, or the roles are not given again.")
     if plan.owned:
         found.effects.append(f"They own {count(len(plan.owned), 'prompt')} in {old}: {named(prompt_names(plan.owned))}. "
                              "They stay there with the new owner you choose.")
