@@ -124,6 +124,12 @@ RULES: tuple[ErrorRule, ...] = (
         "nothing was changed. Pages you can use keep working.",
         f"If you need to do this, please ask {ORG_ADMIN} for the role that allows it.",
         types=("PermissionDenied",)),
+    ErrorRule(                                  # before role_change_refused: PersonMoveRefused is a BindingChangeRefused
+        "person_move_refused", 409, "This person cannot be moved",
+        "The move would break a rule that keeps organizations whole (nobody moves themselves, every organization "
+        "keeps an org admin, and prompts keep an owner). Nothing was changed.",
+        "Please read what the move dialog says stands in the way, then try again.",
+        types=("PersonMoveRefused",)),
     ErrorRule(
         "role_change_refused", 409, "This role change is not allowed",
         "The change would break a rule that keeps the platform safe (nobody changes their own roles, every "
@@ -191,6 +197,11 @@ RULES: tuple[ErrorRule, ...] = (
         "Somebody added a person with this address at the same moment, so this request changed nothing.",
         "Please reload the list: the person is probably there already.",
         retryable=True, types=("EmailTaken",)),
+    ErrorRule(
+        "person_changed", 409, "This person was just changed",
+        "Someone else moved or changed this person a moment ago, so this move changed nothing.",
+        "Please reload the list and check where the person is now before moving them.",
+        retryable=True, types=("PersonChanged",)),
     ErrorRule(
         "people_file_invalid", 400, "This file cannot be used",
         "The file does not follow the template (size, encoding, columns or a cell that starts with = + - @), so "
