@@ -1,0 +1,196 @@
+# Spec: Nobody waits: background jobs on a queue, a worker service, three modules (Q)
+
+**Status:** planned 2026-12-20 (product owner: the Lead), all items **P0, owner Lead**. Items, order and shared
+numbers are under *Work items*; rows on the Work board (`docs/ledger/board.md`). Shared numbers claimed here:
+**ADR-048** (queue, operational store, worker), **ADR-049** (three modules and the split path), coupling map
+**1.25.0** (Q1) and **1.26.0** (Q3), operational revision chain **ops-0001** (Q1).
+
+## Goal
+
+Whatever a person starts in Nebula that can take more than a moment (a Playground run, an evaluation, a studio
+draft, a scorer trial, an import, a sync) **runs in the background**. The page answers at once ("Running: you can
+keep working"), the person goes elsewhere, and later finds the result in one place (*Activity*) or where they started
+it, with a notice when it finishes. Work survives an app restart and is done by a **worker service** that scales on
+its own (more worker processes, its own compute), using **PgQueuer** on Postgres.
+
+The platform becomes three modules in this repository, each deployable on its own: **API service**, **worker
+service**, **web (UI) service**, plus the **core** library they share. Later each can move to its own repository
+without losing the rules and context that Claude Code and GitHub Copilot work from.
+
+## Today (2026-12-20, `dev`)
+
+| What runs long | How it runs now | Lost on restart |
+|---|---|---|
+| Evaluations (`POST /api/evals/jobs`, configuration runs) | `api/jobs.py`: one in-memory queue, one at a time, a child process per run | yes (the MLflow run stays) |
+| Playground run (`POST /api/playground/run`) | inside the request: the browser waits | the answer |
+| Studio drafting (`.../studio/records`, `.../studio/scorers`), scorer trial and check, first test of a use case | inside the request | the draft |
+| Dataset upload and preview, golden adopt, people file import, seed import | inside the request | partly |
+| Doctor run, gateway check and sync, models sync, agent key and stop/resume sync | inside the request | – |
+| Release decision recording, evaluation traces | a daemon thread per request (`api/registry.py`, `api/evaluations.py`) | yes |
+| Usage collection, gateway check loop, usage flush, configuration refresh | daemon threads in every API process | – (but each API process runs its own) |
+| Agent chat (`POST /api/chat`) | inside the request (streamed) | the turn in progress |
+
+PgQueuer (checked 2026-12-20: 2.3.1, MIT, Python ≥ 3.11, PostgreSQL ≥ 14): entrypoints with a global
+`concurrency_limit`, `priority`, `execute_after`, retries (`RetryRequested`, `DatabaseRetryEntrypointExecutor`),
+cron schedules (`@pgq.schedule`), cancellation (`mark_job_as_cancelled`, `ctx.cancellation` in the handler; best
+effort), heartbeat recovery of jobs whose worker died (`heartbeat_timeout`; the handler runs again, so handlers must
+be idempotent), `FOR UPDATE SKIP LOCKED` across any number of workers, LISTEN/NOTIFY with a polling mode
+(`--listener-mode disabled` for transaction poolers), configurable table prefix and schema, `pgq upgrade` (diffs and
+converges its own schema), Prometheus metrics, an in-memory driver for tests. Not verified: the enqueue argument for
+a dedupe key (we keep our own, QD-4).
+
+## Decisions
+
+| # | Decision | Why |
+|---|---|---|
+| QD-1 | **Every action that can exceed about one second is a job.** The route checks permission and input, writes the job and returns `202` with the job ID within one second; the work runs in the worker. Quick reads and quick writes stay synchronous. Agent chat stays streamed, but a turn continues in the worker when the person leaves (Q11). | The person is never blocked (the goal). |
+| QD-2 | **An operational store on Postgres** holds the queue (PgQueuer tables, prefix `lh_`) and our `job` and `job_event` tables in one database: local `local-postgres`, Databricks **Lakebase**, AWS RDS/Aurora. It has its **own Alembic chain** (`platform/alembic_ops`, revisions `ops-0001`...) because it is Postgres-only; the platform chain stays one chain (ADR-048 amends the "one revision chain" rule for this store only). PgQueuer's own schema is applied by `pgq upgrade` from our migration step, never by hand. | Enqueue and the job row in one transaction; job status reads in milliseconds, not warehouse round trips; PF8 can later put the access store here too. |
+| QD-3 | **Our tables are the product view; PgQueuer is the engine.** `job` (kind, payload version, org, principal, resource, status `queued/running/succeeded/failed/cancelled`, progress and message, attempts, error notice code, result reference or small result, timestamps, cancel requested) and `job_event` (progress lines, no prompt text). The UI and API read only these; PgQueuer stays behind a **`JobQueue` port** (portability map), with an in-memory adapter for tests. | ADR-021: no data feature built on one tool's internals; swap the engine without touching the UI. |
+| QD-4 | **Handlers are idempotent and declare their policy** in one registry: payload model (versioned), concurrency limit, retries, timeout, whether they can be cancelled, result kind, a dedupe key (our own unique index: the same request twice returns the first job). | Heartbeat recovery re-runs a handler; double clicks must not double work. |
+| QD-5 | **Access is checked twice.** At enqueue (the route's permission) and again in the worker before the work starts, as the person who asked (suspended, role removed, organization changed → the job fails with a catalogued notice). Jobs carry `org_id` and `principal_id`; a person sees their own jobs, roles with `job.view.all` their organization's; another organization's job is not found. Model calls in a job carry the usual usage tags through `tracked_run` with the job's person and organization. | ADR-028, ADR-013/015 stay true off the request path. |
+| QD-6 | **Fair use.** At most N running jobs per person and M per organization per kind (settings); the rest wait in order, and the UI says how many are ahead. Global limits per kind are PgQueuer `concurrency_limit`s. | One person's batch must not starve everyone. |
+| QD-7 | **Live updates without polling storms.** `/api/jobs/stream` (Server-Sent Events) fed by LISTEN/NOTIFY on the operational store; if that is unavailable (pooler, platform), completion-based polling of `/api/jobs` with backoff (PF2's rules). | Builds on PF2; cheap on Postgres. |
+| QD-8 | **Where the worker runs** is a profile setting: `embedded` (inside the API process: single-app installs such as the client's today keep working), `service` locally (its own process / compose service), Databricks (a second app or a continuous job, chosen by the Q0 spike), AWS (its own ECS/EKS service, scaled on queue depth from the metrics). Same code in every mode. | Scales separately where the platform allows; never breaks a one-app setup. |
+| QD-9 | **No Postgres, no queue, no failure.** Where the operational store is missing (capability check), the platform reports it `SKIPPED` and runs jobs in-process as today (embedded, in-memory), saying so on the Doctor page. | The Free-Edition rule: skip with a reason, never fail. |
+| QD-10 | **Three modules now, three repositories later.** One repository with `packages/core` (`lighthouse_core`: domain, ports, adapters), `services/api` (FastAPI), `services/worker` (PgQueuer worker), `services/web` (React UI). Boundaries enforced in CI before anything moves: the web talks to the API only over HTTP (types generated from the OpenAPI schema), API and worker meet only through `lighthouse_core.jobs` contracts, the worker never imports the API. At the split, `core` is published as a versioned package from the API repository and the worker depends on it. | Split by moving folders, not by untangling code. |
+| QD-11 | **Context travels with each module.** Every module folder has its own `CLAUDE.md` (Claude Code reads the nearest one), `AGENTS.md` (Copilot coding agent) and a path-scoped `.github/instructions/<module>.instructions.md` (`applyTo` the module's paths); the shared rules live in `docs/rules/` and are referenced, not copied. At the split each repository takes its module files, a copy of `docs/rules/`, the skills, and its own ledger (the board rows of its module, tagged by *Area*). | Claude Code and Copilot keep working the same way after the split. |
+
+## Work items
+
+All **P0, owner Lead**. Sizes: S ≤ 1 day, M 2-3 days, L about a week. The order respects the PF plan: Q5 builds on
+PF2/PF4; Q13 (the physical move) waits until the PF and other Q items are merged, like X-17.
+
+| Item | What | Size | After |
+|---|---|---|---|
+| Q0 | Spike: PgQueuer on local Postgres and on Lakebase; worker hosting on Databricks | S | – |
+| Q1 | Operational store: `alembic_ops`, `job`/`job_event`, PgQueuer schema via `pgq upgrade`, setup and runbook | M | Q0 |
+| Q2 | Core jobs module: registry, `JobQueue` port, `JobService`, permissions, notices | M | Q1, Q12 |
+| Q3 | Worker service: `lighthouse_worker`, modes `embedded`/`service`/Databricks, health and metrics | M | Q2 |
+| Q4 | Jobs API and live updates: list, detail, cancel with impact, SSE stream with polling fallback | M | Q2 |
+| Q5 | Activity in the UI: header tray, Activity page, job detail, notices, `useJob` pattern | M | Q4, PF2, PF4 |
+| Q6 | Evaluations on the queue (replaces `api/jobs.py`), traces as a follow-up job | M | Q3, Q5 |
+| Q7 | Playground runs on the queue, results kept and reopenable | M | Q3, Q5 |
+| Q8 | Studio drafting, scorer trial and check, first test on the queue | M | Q3, Q5 |
+| Q9 | Datasets and imports on the queue (upload, preview, golden adopt, people file, seed import) | M | Q3, Q5 |
+| Q10 | Platform operations as jobs and schedules (doctor, gateway and model syncs, release decision recording; usage collection and checks as worker schedules, no daemon threads in the API) | M | Q3 |
+| Q11 | Chat turns continue in the worker when the person leaves | M | Q3, Q5 |
+| Q12 | Module boundaries in CI, OpenAPI-typed web client, per-module context files, *Area* on the board | M | Q0 |
+| Q13 | Physical layout: `packages/core`, `services/api`, `services/worker`, `services/web`; the split playbook | L | Q6-Q11, PF items merged |
+| Q14 | Acceptance: nothing blocks, restart survival, worker scaling, before/after numbers | S | Q6-Q11 |
+
+### Q0: spike
+
+**Answers, written into ADR-048:** PgQueuer 2.3.x installs and upgrades in schema `lighthouse_ops` with prefix
+`lh_` on local Postgres and on Lakebase (`pgq upgrade --plan` then `pgq upgrade`); LISTEN/NOTIFY works on Lakebase
+or the polling mode is needed (`--listener-mode disabled`, dequeue timeout); enqueue-to-start latency and throughput
+for 1 and 3 workers; whether a picked job of a killed worker is re-run (heartbeat); how the worker runs on Databricks
+(a second app with no UI, or a continuous job on its own cluster) and what Free Edition allows; the Lakebase
+connection (OAuth token refresh) from a long-running worker. Nothing on the shared workspace without the Lead's OK
+(the Lead owns the item). **Done when:** ADR-048 records each answer with the measurement.
+
+### Q1: operational store
+
+**Builds:** `platform/alembic_ops` (own chain, Postgres only, `ops-0001`): schema `lighthouse_ops`, tables `job`,
+`job_event`, unique dedupe index; the step that runs `pgq upgrade` for PgQueuer's tables (prefix `lh_`) after our
+revisions; profile `ops_store` (URL or Lakebase resource; none → QD-9); `setup_local.py` creates and migrates it and
+checks it; notebook 00 step 1, notebook 02 and `docs/deployment-runbook.md` (*Apply pending migrations*);
+`platform/access_check.py` line for the Lakebase database; `JobQueue` port and the operational store in
+`docs/portability.md` (1.25.0). **Tests:** upgrade and downgrade of the ops chain on local Postgres; the PgQueuer
+upgrade is idempotent; the capability check reports `SKIPPED` without a store.
+
+### Q2: core jobs module
+
+**Builds:** `lighthouse_poc/jobs/` (later `lighthouse_core.jobs`): `JobKind` registry (QD-4), `JobQueue` port with
+the PgQueuer adapter and an in-memory adapter, `JobService` (enqueue in one transaction with the `job` row, dedupe,
+fair-use limits QD-6, status, scoped list with server paging, cancel), permissions `job.view`, `job.view.all`,
+`job.cancel` in `config/access/roles.yaml`, notices in `api/errors.py` (`job_access_changed`, `job_limit_reached`,
+`job_failed`, `job_cancelled`), KPIs. **Tests:** enqueue is atomic; dedupe returns the first job; limits; another
+organization's job is not found; a suspended person's queued job fails with its notice.
+
+### Q3: worker service
+
+**Builds:** `lighthouse_worker` (entry `pgq run lighthouse_worker.main:factory` and `python -m lighthouse_worker`):
+entrypoints from the registry with their limits and retry executors; per job: permission re-check (QD-5),
+`tracked_run` usage tags, structured logs (job ID, kind, org, durations; never payload text), progress events,
+cancellation scope; heartbeat and graceful shutdown settings; `/health` and Prometheus `/metrics`; modes of QD-8
+(`embedded` inside the API with the same code); local compose service `worker` and `setup_local.py` readiness;
+Databricks deployment per Q0 in the bundle; scaling notes for AWS (scale on backlog). **Tests:** a handler runs
+from enqueue to `succeeded`; a raised error becomes `failed` with its notice; a killed worker's job is re-run once and
+stays correct (idempotent); cancel stops a cancellable handler; two workers never run the same job.
+
+### Q4: jobs API and live updates
+
+**Builds:** `GET /api/jobs` (mine, or the organization's with `job.view.all`; filters kind, status; server paging),
+`GET /api/jobs/{id}` (status, progress, events, result link or small result, notice), `POST /api/jobs/{id}/cancel`
+and `GET /api/jobs/{id}/impact` (ConfirmDialog rule), `GET /api/jobs/stream` (SSE per person, LISTEN/NOTIFY, polling
+fallback QD-7). All in `ROUTES`, `API_PREFIXES`, `FEATURE_OF`. **Tests:** scoping and 404 across organizations; the
+stream delivers a status change within a second locally; the fallback works with NOTIFY off.
+
+### Q5: Activity in the UI
+
+**Builds:** a header tray (running count, the last finished jobs, *Open Activity*); the *Activity* page (score cards
+first: running, waiting, finished today, failed; paginated list with *Actions*: open, cancel); a job detail page
+(progress, events, result, `ErrorNotice` on failure); a toast and an `announce` when a job finishes, with a link to the
+result; one `useJob` hook and a *Running in the background* banner that every feature uses after it starts a job;
+replaces the evaluation-only `JobsProvider` (keeps PF2's polling rules as the fallback). Brand, a11y, demo scripts.
+**Tests:** UI tests for the tray, the page, the hook; `npm run a11y` on Activity.
+
+### Q6-Q11: features on the queue
+
+Each moves its long actions to job kinds (QD-1), returns `202` with the job ID, and shows the result where it was
+started and in *Activity*:
+- **Q6 Evaluations:** `api/jobs.py` goes; evaluation and configuration runs become kind `eval.run` (child process
+  kept for isolation, cancel kills it; concurrency per QD-6); trace recording becomes a follow-up job. Runs survive a
+  restart of the API.
+- **Q7 Playground:** kind `playground.run`; results stored with the person's access (retention 30 days, not in
+  observability tables), listed in the Playground's history and reopenable.
+- **Q8 Studio and scorers:** studio record and scorer drafting, scorer trial, scorer version check, the first test of
+  a new use case.
+- **Q9 Datasets and imports:** large uploads and previews, golden adopt, people files above a size threshold, seed
+  import (CLI keeps a synchronous flag).
+- **Q10 Platform operations:** doctor run, gateway check and sync, models sync, agent key and stop/resume sync,
+  release-decision recording; usage collection, gateway checks and usage flush become worker schedules
+  (`@pgq.schedule`), so no API process runs daemon threads.
+- **Q11 Chat:** a turn is a job; the page streams it while open; if the person leaves, the turn finishes and the
+  conversation shows it when they return.
+
+**Tests for each:** the route answers within one second with a job ID; the result matches what the synchronous path
+produced before (same scoring, same records); access and usage tags unchanged; the demo scripts follow.
+
+### Q12: module boundaries and context
+
+**Builds:** import contracts in CI (`import-linter`): web ↔ API only over HTTP; API and worker only through
+`jobs` contracts; worker never imports `api`; core imports neither. The OpenAPI schema exported in CI and TypeScript
+types generated from it (the web fails to build on a changed contract). Per-module context files (QD-11):
+`CLAUDE.md`, `AGENTS.md`, `.github/instructions/<module>.instructions.md`; shared rules moved from `CLAUDE.md` to
+`docs/rules/` and referenced; the Copilot kit and `kit_sync_check.py` follow. An *Area* column on the board (`api`,
+`worker`, `web`, `core`, `docs`), read by `scripts/ledger.py`. **Tests:** the contracts fail on a forbidden import;
+the type check fails on a contract change; `test_agent_kits.py` covers the new context files.
+
+### Q13: physical layout and the split playbook
+
+**Builds:** in one freeze window (like X-17, nobody with open work): `packages/core`, `services/api`,
+`services/worker`, `services/web`, each with its own `pyproject.toml` or `package.json`, Dockerfile or app spec,
+tests and context files; root tooling, CI, bundle, `scripts/build_handover.py` (`SHIP`) and the Copilot kit follow.
+`docs/split-playbook.md`: how to split into three repositories with history (`git filter-repo` per path), publish
+`lighthouse-core` from the API repository, give each repository its rules, skills, kit and ledger, and keep the API
+contract versioned. **Done when:** every service builds, tests and runs from its folder, and the playbook was
+rehearsed on a throwaway clone.
+
+### Q14: acceptance
+
+**Measures:** every action returns within one second (no request over 1 s outside reads of large pages); a person
+starts a Playground run, an evaluation and a studio draft, opens other pages, and finds all three finished in
+*Activity* with a notice each; an API restart and a worker kill lose no job; one worker vs three on 50 queued jobs
+(throughput and fairness); numbers in `docs/metrics.md`.
+
+## KPIs (added by the items)
+
+| Name | Definition | Unit | Collection point | Target | Item |
+|---|---|---|---|---|---|
+| Blocking requests | Requests that keep the browser waiting over 1 s, outside large page reads | count per day | PF0 `request_timing` | 0 | Q6-Q11, Q14 |
+| Queue wait | From enqueue to start, by kind | s, p50/p95 | `job` timestamps | p95 under 5 s with free workers | Q2, Q3 |
+| Job duration | From start to end, by kind and outcome | s, p50/p95 | `job` | reported per kind | Q3 |
+| Jobs lost | Jobs without an end state after an API restart or a worker kill | count | `job` | 0 | Q3, Q14 |
+| Worker throughput | Jobs finished per minute per worker count | jobs/min | metrics | rises with workers | Q3, Q14 |
+| Notice delay | From job end to the person's notice | s | Activity stream | under 2 s | Q4, Q5 |
