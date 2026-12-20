@@ -86,6 +86,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-55 | Copilot on Databricks, pointing: the guide and skill `databricks-setup` point the client copy at Databricks through `scripts/lh_env.py` (the agent finds catalog, warehouse, Lakebase and endpoints read-only and writes `dev.local.yaml`), `--profile databricks-serving` everywhere, pointing check, `lh_env.py clean` before commits; hand-over zip v6 | Lead | done #156 | `feat/x55-copilot-env` | 2026-12-18 | Hand-over; no revision |
 | X-56 | Superadmin may do everything (ADR-045): `["*"]` + `access.override` past separation of duties, sharing and suspension; manages people everywhere; gives themselves org roles and drops them again | Lead | done #158 | `feat/x56-superadmin-all` | 2026-12-19 | ADR-045; no revision |
 | X-57 | Hand-over zip v7 (UM3 bulk onboarding, X-56 superadmin may do everything) for the client's Databricks workspace | Lead | done #159 | `feat/x57-handover-v7` | 2026-12-19 | Hand-over; no revision |
+| X-58 | People: hide the edit, suspend and reactivate icons on superadmin rows for org admins (UM2 follow-up; the API already refuses them, the screen should not offer them) | SDE3 | open | – | 2026-12-20 | UI only; no revision; follow-up of #153 |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -331,6 +332,11 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-20 (Lead: board, X-58 for SDE3)
+
+- **UM4 merged (#160).** The UM series (UM0-UM4) is done. **After pulling:** `python3 scripts/setup_local.py` (UI build); no migration.
+- **Planned X-58 (SDE3):** the UM2 follow-up from the #153 review, until now only in the Progress log. On *People*, an org admin still sees the edit, suspend and reactivate icons on a superadmin's row, although the API refuses those changes (superadmins only). Hide them, or show them disabled with the reason, for anyone without `access.grant.any`; add a UI test.
 
 ### 2026-12-20 (Lead: UM4 review fixes on #160)
 
