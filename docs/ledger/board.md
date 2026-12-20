@@ -7,7 +7,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 (`python3 scripts/ledger.py archive`, `python3 scripts/ledger.py find <item>`). Phase 2-3 items of
 `docs/spec-workspace-v2.md` (B4-B9, B7a, D1, E1) were dropped with S1, S2, B1, B2, B10 on 2026-12-20 (X-60).
 
-**Next free:** ADR-048, revision 0037, coupling map 1.25.0 (claim them in the item's *Notes*).
+**Next free:** ADR-050, revision 0037, ops revision ops-0002, coupling map 1.27.0 (claim them in the item's *Notes*).
 
 | Item | What | Owner | Status | Branch | Updated | Notes | Priority |
 |---|---|---|---|---|---|---|---|
@@ -36,6 +36,22 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | PF7 | Lakebase conversation store: effective store reported, `PGHOST` mapping fixed, survives a restart | Lead | open | – | 2026-12-20 | Coupling map 1.23.0; needs the Lead's OK on Databricks | P0 |
 | PF8 | Access store on Lakebase (sessions, principals, bindings, audit), only if PF9's interim numbers miss the targets | TL | open | – | 2026-12-20 | ADR-047, revision 0036, coupling map 1.24.0; gated (PD-5) | P0 |
 | PF9 | Before/after benchmark on the client's workspace (probe, app service principal's query history) | Lead | open | – | 2026-12-20 | After PF0 in a hand-over zip; again after PF1-PF6; decides PF8 | P0 |
+| X-63 | Plan: nobody waits: background jobs on PgQueuer, a worker service, three modules (`docs/spec-async-jobs.md`, Q0-Q14) | Lead | done #PR | `docs/plan-async-jobs` | 2026-12-20 | Planning only | – |
+| Q0 | Spike: PgQueuer on local Postgres and Lakebase (install, upgrade, LISTEN/NOTIFY, heartbeat, throughput); worker hosting on Databricks | Lead | open | – | 2026-12-20 | ADR-048; Lakebase only with the Lead's OK | P0 |
+| Q1 | Operational store: own Alembic chain `alembic_ops` (ops-0001), `job`/`job_event`, PgQueuer schema via `pgq upgrade`, setup and runbook | Lead | open | – | 2026-12-20 | Coupling map 1.25.0; after Q0 | P0 |
+| Q2 | Core jobs module: kind registry, `JobQueue` port (PgQueuer + in-memory), `JobService`, dedupe, fair-use limits, permissions, notices | Lead | open | – | 2026-12-20 | After Q1, Q12 | P0 |
+| Q3 | Worker service `lighthouse_worker`: entrypoints, access re-check, usage tags, cancel, heartbeat, health and metrics; embedded/service/Databricks modes | Lead | open | – | 2026-12-20 | Coupling map 1.26.0; after Q2 | P0 |
+| Q4 | Jobs API: list, detail, cancel with impact, live updates by SSE with polling fallback | Lead | open | – | 2026-12-20 | After Q2 | P0 |
+| Q5 | Activity in the UI: header tray, Activity page, job detail, finish notices, `useJob`; replaces the evaluation-only provider | Lead | open | – | 2026-12-20 | After Q4, PF2, PF4 | P0 |
+| Q6 | Evaluations on the queue (replaces `api/jobs.py`), traces as a follow-up job, survive restarts | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 |
+| Q7 | Playground runs on the queue; results kept and reopenable | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 |
+| Q8 | Studio drafting, scorer trial and check, first test on the queue | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 |
+| Q9 | Datasets and imports on the queue (upload, preview, golden adopt, people file, seed import) | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 |
+| Q10 | Platform operations as jobs and worker schedules (doctor, syncs, release decisions; usage collection and checks off the API threads) | Lead | open | – | 2026-12-20 | After Q3 | P0 |
+| Q11 | Chat turns continue in the worker when the person leaves | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 |
+| Q12 | Module boundaries in CI (import contracts), OpenAPI-typed web client, per-module CLAUDE.md/AGENTS.md/Copilot instructions, *Area* on the board | Lead | open | – | 2026-12-20 | ADR-049; after Q0 | P0 |
+| Q13 | Physical layout `packages/core`, `services/api`, `services/worker`, `services/web`; split playbook rehearsed | Lead | open | – | 2026-12-20 | Freeze window like X-17; after Q6-Q11 and the PF items | P0 |
+| Q14 | Acceptance: nothing blocks, restart and worker-kill survival, 1 vs 3 workers, numbers in `docs/metrics.md` | Lead | open | – | 2026-12-20 | After Q6-Q11 | P0 |
 | AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead | open | – | 2026-12-20 | After AC1-AC11; Lead's OK; AC1-AC11 are local only | P0 |
 | US12 | Next phase: Python scorers written by the studio from the user's description, approved, run only in evaluation jobs | TL | open | – | 2026-12-20 | Starts once every P0 and P1 item of the team is done | P2 |
 | AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | Lead | open | – | 2026-12-20 | AG5 waits for the answers | P1 |

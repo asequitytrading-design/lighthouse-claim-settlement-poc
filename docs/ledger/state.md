@@ -16,6 +16,8 @@ Current state only: short, overwritten when it changes (history goes to `log/`).
   AG7, B3), users and organizations (UM0-UM4), workspace v2 Track A and Track C.
 - **Current focus (P0):** the app is slow on the client's Databricks workspace: plan PF0-PF9 in
   `docs/spec-performance.md` (measure first; X-17 formatting merges before any PF branch).
+- **Next (P0, Lead):** nobody waits: long actions as jobs on PgQueuer, a worker service and three modules
+  (`docs/spec-async-jobs.md`, Q0-Q14; Q0 spike first).
 - **Open work:** see `board.md` (`python3 scripts/ledger.py status`).
 
 ## Open actions (outside the board)
