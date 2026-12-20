@@ -245,4 +245,5 @@ For each module, feature or bug fix, record KPI change, baseline, target and mea
 | Override decisions | Access decisions allowed by rule `override` (superadmin), per day | count | access audit (`rule = override`) | baseline: first week on a workspace; review if a production organization shows many | Lead |
 | Superadmins | People with an effective `superadmin` binding | count | `role_binding` | target: 1-3 per workspace | Lead |
 | Ledger read at session start | Bytes an assistant or developer reads to start a session: `board.md` + `state.md` + the three newest log entries (X-60) | KB | `python3 scripts/ledger.py status` and the files it names | baseline 150 KB (the single `docs/ledger.md`, 2026-12-20); target under 20 KB | Lead |
+| P0 age | Days a `P0` row of the Work board stays open, from the day it got P0 to `done` (X-61) | days, median and longest | `docs/ledger/board.md` *Updated* and the archive | under 3 days | Lead |
 

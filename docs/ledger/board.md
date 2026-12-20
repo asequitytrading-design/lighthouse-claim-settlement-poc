@@ -2,30 +2,31 @@
 
 Who has what. Rules: `docs/ledger/README.md` and `CLAUDE.md` → *Team workflow*. One table; `pr-ready` reads it.
 Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`, `dropped: <reason>`.
+*Priority* (set by the Lead): `P0` now, `P1` next, `P2` later, `–` for closed rows; work goes P0 first.
 The board keeps the active rows and the ten newest closed ones; older closed rows are in `archive/`
 (`python3 scripts/ledger.py archive`, `python3 scripts/ledger.py find <item>`). Phase 2-3 items of
 `docs/spec-workspace-v2.md` (B4-B9, B7a, D1, E1) were dropped with S1, S2, B1, B2, B10 on 2026-12-20 (X-60).
 
 **Next free:** ADR-046, revision 0036, coupling map 1.23.0 (claim them in the item's *Notes*).
 
-| Item | What | Owner | Status | Branch | Updated | Notes |
-|---|---|---|---|---|---|---|
-| S1 | Spike: App → ngrok → local Kong | TL | dropped: superseded by ADR-027 (app without Kong) and the AI gateway plan (AG0) | – | 2026-12-20 | Needs the Lead's OK to use the workspace |
-| S2 | Spike: MLflow on Databricks without UC | SDE3 | dropped: superseded by ADR-027 (app without Kong) and the AI gateway plan (AG0) | – | 2026-12-20 | Needs the Lead's OK to use the workspace |
-| S3 | Send the three access requests; record answers | Lead | dropped: folded into A15 (the client's prerequisites; notebook 00 step 0b lists every request) | – | 2026-12-20 | Sheet in the Lead's Downloads |
-| B1 | Kong on every profile; `system.ai` as Kong upstreams | TL | dropped: superseded by ADR-027 (app without Kong) and the AI gateway plan (AG0) | – | 2026-12-20 | After S1; C1 waits for it |
-| B2 | `scripts/tunnel.py` (ngrok) | TL | dropped: superseded by ADR-027 (app without Kong) and the AI gateway plan (AG0) | – | 2026-12-20 | After S1 |
-| B10 | Access check for the three requests | SDE3 | dropped: superseded by ADR-027 (app without Kong) and the AI gateway plan (AG0) | – | 2026-12-20 | After C1 |
-| X-1 | Workflow, use cases and visuals, local data | Lead | dropped: umbrella item, delivered as X-4 to X-49 | – | 2026-12-20 | Local only; Databricks on hold |
-| X-17 | One formatting pull request (`ruff format`, Prettier) and its CI check | TL | open | – | 2026-12-20 | **P0**; Reformats about 220 Python files: agree a moment when nobody has open work; leave applied Alembic revisions out |
-| X-56 | Superadmin may do everything (ADR-045): `["*"]` + `access.override` past separation of duties, sharing and suspension; manages people everywhere; gives themselves org roles and drops them again | Lead | done #158 | `feat/x56-superadmin-all` | 2026-12-19 | ADR-045; no revision |
-| X-57 | Hand-over zip v7 (UM3 bulk onboarding, X-56 superadmin may do everything) for the client's Databricks workspace | Lead | done #159 | `feat/x57-handover-v7` | 2026-12-19 | Hand-over; no revision |
-| X-58 | People: hide the edit, suspend and reactivate icons on superadmin rows for org admins (UM2 follow-up; the API already refuses them, the screen should not offer them) | SDE3 | open | – | 2026-12-20 | **P0**; UI only; no revision; follow-up of #153 |
-| X-59 | Hand-over zip v8 (UM4 move a person, superadmins only) for the client's Databricks workspace | Lead | done #162 | `feat/x59-handover-v8` | 2026-12-20 | Hand-over; no revision |
-| X-60 | Ledger audit and split: statuses brought up to date (done, superseded, stale), then `docs/ledger/` (board, state, roadmap, one file per Progress log entry, archive); checks, skills and rules follow | Lead | done #164 | `feat/x60-ledger-split` | 2026-12-20 | No revision; `pr-ready` reads the new board path |
-| X-61 | Priority column on the Work board (P0, P1, P2): `scripts/ledger.py status` sorts by it, `/next-item` proposes the highest ready priority first | Lead | claimed | `feat/x61-board-priority` | 2026-12-20 | **P0**; no revision |
-| AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead | open | – | 2026-12-20 | **P0**; After AC1-AC11; Lead's OK; AC1-AC11 are local only |
-| US12 | Next phase: Python scorers written by the studio from the user's description, approved, run only in evaluation jobs | TL | open | – | 2026-12-20 | **P2**; Starts once every P0 and P1 item of the team is done |
-| AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | Lead | open | – | 2026-12-20 | **P1**; AG5 waits for the answers |
-| AG5 | Budgets counted by Kong, using the stop of AG7 | Lead | open | – | 2026-12-20 | **P1**; Revision 0031; after AG1, AG7, B3; needs the AI Gateway Enterprise licence |
-| AG6 | Later: automated prompt delivery to agents, with the client's team | SDE3 | open | – | 2026-12-20 | **P1**; With the client's team |
+| Item | What | Owner | Status | Branch | Updated | Notes | Priority |
+|---|---|---|---|---|---|---|---|
+| S1 | Spike: App → ngrok → local Kong | TL | dropped: superseded by ADR-027 (app without Kong) and the AI gateway plan (AG0) | – | 2026-12-20 | Needs the Lead's OK to use the workspace | – |
+| S2 | Spike: MLflow on Databricks without UC | SDE3 | dropped: superseded by ADR-027 (app without Kong) and the AI gateway plan (AG0) | – | 2026-12-20 | Needs the Lead's OK to use the workspace | – |
+| S3 | Send the three access requests; record answers | Lead | dropped: folded into A15 (the client's prerequisites; notebook 00 step 0b lists every request) | – | 2026-12-20 | Sheet in the Lead's Downloads | – |
+| B1 | Kong on every profile; `system.ai` as Kong upstreams | TL | dropped: superseded by ADR-027 (app without Kong) and the AI gateway plan (AG0) | – | 2026-12-20 | After S1; C1 waits for it | – |
+| B2 | `scripts/tunnel.py` (ngrok) | TL | dropped: superseded by ADR-027 (app without Kong) and the AI gateway plan (AG0) | – | 2026-12-20 | After S1 | – |
+| B10 | Access check for the three requests | SDE3 | dropped: superseded by ADR-027 (app without Kong) and the AI gateway plan (AG0) | – | 2026-12-20 | After C1 | – |
+| X-1 | Workflow, use cases and visuals, local data | Lead | dropped: umbrella item, delivered as X-4 to X-49 | – | 2026-12-20 | Local only; Databricks on hold | – |
+| X-17 | One formatting pull request (`ruff format`, Prettier) and its CI check | TL | open | – | 2026-12-20 | Reformats about 220 Python files: agree a moment when nobody has open work; leave applied Alembic revisions out | P0 |
+| X-56 | Superadmin may do everything (ADR-045): `["*"]` + `access.override` past separation of duties, sharing and suspension; manages people everywhere; gives themselves org roles and drops them again | Lead | done #158 | `feat/x56-superadmin-all` | 2026-12-19 | ADR-045; no revision | – |
+| X-57 | Hand-over zip v7 (UM3 bulk onboarding, X-56 superadmin may do everything) for the client's Databricks workspace | Lead | done #159 | `feat/x57-handover-v7` | 2026-12-19 | Hand-over; no revision | – |
+| X-58 | People: hide the edit, suspend and reactivate icons on superadmin rows for org admins (UM2 follow-up; the API already refuses them, the screen should not offer them) | SDE3 | open | – | 2026-12-20 | UI only; no revision; follow-up of #153 | P0 |
+| X-59 | Hand-over zip v8 (UM4 move a person, superadmins only) for the client's Databricks workspace | Lead | done #162 | `feat/x59-handover-v8` | 2026-12-20 | Hand-over; no revision | – |
+| X-60 | Ledger audit and split: statuses brought up to date (done, superseded, stale), then `docs/ledger/` (board, state, roadmap, one file per Progress log entry, archive); checks, skills and rules follow | Lead | done #164 | `feat/x60-ledger-split` | 2026-12-20 | No revision; `pr-ready` reads the new board path | – |
+| X-61 | Priority column on the Work board (P0, P1, P2): `scripts/ledger.py status` sorts by it, `/next-item` proposes the highest ready priority first | Lead | in review #PR | `feat/x61-board-priority` | 2026-12-20 | no revision | P0 |
+| AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead | open | – | 2026-12-20 | After AC1-AC11; Lead's OK; AC1-AC11 are local only | P0 |
+| US12 | Next phase: Python scorers written by the studio from the user's description, approved, run only in evaluation jobs | TL | open | – | 2026-12-20 | Starts once every P0 and P1 item of the team is done | P2 |
+| AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | Lead | open | – | 2026-12-20 | AG5 waits for the answers | P1 |
+| AG5 | Budgets counted by Kong, using the stop of AG7 | Lead | open | – | 2026-12-20 | Revision 0031; after AG1, AG7, B3; needs the AI Gateway Enterprise licence | P1 |
+| AG6 | Later: automated prompt delivery to agents, with the client's team | SDE3 | open | – | 2026-12-20 | With the client's team | P1 |
