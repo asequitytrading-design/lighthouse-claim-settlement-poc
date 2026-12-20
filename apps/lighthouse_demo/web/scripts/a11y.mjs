@@ -101,6 +101,36 @@ if (await fromFile.count()) {
     await page.keyboard.press("Escape"); await page.waitForTimeout(300);
   }
 } else note("people file", "no Add people from a file button for the org admin");
+// Move a person (UM4): superadmins only (A11Y_PERSONA="Platform Admin"); the form, then the confirmation. Nothing is moved.
+const move = page.getByRole("button", { name: /^Move .+ to another organization$/ }).first();
+if (await move.count()) {
+  await move.focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(1000);
+  if (!(await page.getByRole("dialog").count())) note("keyboard", "the Move dialog does not open");
+  else {
+    for (const dark of [false, true]) { await theme(dark); await page.waitForTimeout(150); await scan(dark ? "move person (dark)" : "move person"); }
+    await theme(false);
+    const target = page.getByLabel("Organization");
+    if (await target.count()) {
+      const options = await target.locator("option").evaluateAll((os) => os.map((o) => o.value).filter(Boolean));
+      if (options.length) {
+        await target.selectOption(options[0]);
+        await page.getByRole("checkbox").first().check();
+        const owner = page.getByLabel("New owner of what they own");
+        if (await owner.count()) {
+          const owners = await owner.locator("option").evaluateAll((os) => os.map((o) => o.value).filter(Boolean));
+          if (owners.length) await owner.selectOption(owners[0]);
+        }
+        const review = page.getByRole("button", { name: "Review move" });
+        if (await review.isEnabled()) {
+          await review.click(); await page.waitForTimeout(1200);
+          for (const dark of [false, true]) { await theme(dark); await page.waitForTimeout(150); await scan(dark ? "move confirmation (dark)" : "move confirmation"); }
+          await theme(false);
+        }
+      }
+    }
+    await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+  }
+} else if (/Platform Admin$/.test(persona)) note("move", "no Move icon for the superadmin");
 await browser.close();
 console.log(found.length ? `${found.length} findings` : `No findings on ${PAGES.length + 3} pages.`);
 process.exit(found.length ? 1 : 0);

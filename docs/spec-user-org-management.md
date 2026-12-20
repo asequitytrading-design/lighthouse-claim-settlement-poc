@@ -1,6 +1,6 @@
 # Spec: Users and organizations: add, edit, suspend, bulk onboarding (UM)
 
-**Status:** planned 2026-12-18 (product owner: the Lead); **UM1 done** (TL, revision 0034, #149); **UM2 built locally 2026-12-18** (SDE3, revision 0035, ADR-044; #153); **UM3 built locally 2026-12-18** (TL, no revision; #157); UM4 open. Builds on access control (`docs/spec-access-control.md`,
+**Status:** planned 2026-12-18 (product owner: the Lead); **UM1 done** (TL, revision 0034, #149); **UM2 built locally 2026-12-18** (SDE3, revision 0035, ADR-044; #153); **UM3 built locally 2026-12-18** (TL, no revision; #157); **UM4 built locally 2026-12-19** (SDE3, no revision; #160). Builds on access control (`docs/spec-access-control.md`,
 ADR-028) and the icon-and-confirm rule (X-46). Items, owners and order are under *Work items*; their rows are on
 the Work board in `docs/ledger.md`. Shared numbers claimed here: **revision 0034** (UM1), **revision 0035** and
 **ADR-044** (UM2). No coupling-map version: every change stays in our own access tables and named queries.
@@ -218,9 +218,11 @@ the result; nothing is added to another organization or given a platform role; K
 - `AccessAdmin.move_person(actor, principal_id, to_org_id, roles, new_owner_id, reason)` and
   `move_impact(...)` (UM-D12): `access.grant.any` on the platform (superadmins); every refusal of UM-D12 as a
   `BindingChangeRefused` with its rule; old roles revoked and new ones granted through `BindingRules` (last-admin
-  holds); `home_org_id` changed; prompts owned in the old org given to `new_owner_id` (`store.reown_resource`, exists);
+  holds); `home_org_id` changed (first, and only while it is still the old org: a second move of the same person in
+  another server process gets `person_changed`); prompts, datasets and use cases owned in the old org given to
+  `new_owner_id` (`store.reown_resource`, exists; agents and scorers stay with the old org, whose org admins edit them);
   shares to the person in the old org ended (`store.revoke_share`, exists); sessions ended; one audit event
-  `person.move` with the old and new org IDs and the reason length, plus the usual grant and revoke events. Done as one
+  `person.move` at platform scope (org admins never see where the person went) with the old and new org IDs and the reason length, plus the usual grant and revoke events. Done as one
   unit: when a step fails, what was done is undone and the person stays where they were (test with a failing store).
 - Group mappings (UM-D10) need nothing more: after the move, groups of the old organization are no longer applied; the
   impact says so when the person holds group roles there ("ask the identity-provider team to change their groups").

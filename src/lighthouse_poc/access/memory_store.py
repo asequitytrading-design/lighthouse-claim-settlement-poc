@@ -130,9 +130,12 @@ class MemoryAccessStore:
     def set_principal_status(self, principal_id: str, status: str) -> None:
         self.principals[principal_id] = replace(self.principals[principal_id], active=status == ACTIVE, status=status)
         if status == SUSPENDED:
-            for key, s in list(self.sessions.items()):
-                if s.principal_id == principal_id and s.revoked_at is None:
-                    self.sessions[key] = replace(s, revoked_at=self.clock())
+            self.end_sessions(principal_id)
+
+    def end_sessions(self, principal_id: str) -> None:
+        for key, s in list(self.sessions.items()):
+            if s.principal_id == principal_id and s.revoked_at is None:
+                self.sessions[key] = replace(s, revoked_at=self.clock())
 
     def activate_invited(self, principal_id: str) -> None:
         if self.principals[principal_id].status == INVITED:
@@ -150,6 +153,13 @@ class MemoryAccessStore:
 
     def set_home_org(self, principal_id: str, org_id: str) -> None:
         self.principals[principal_id] = replace(self.principals[principal_id], home_org_id=org_id)
+
+    def move_home_org(self, principal_id: str, from_org_id: str | None, to_org_id: str) -> bool:
+        person = self.principals.get(principal_id)
+        if person is None or person.home_org_id != from_org_id:
+            return False
+        self.principals[principal_id] = replace(person, home_org_id=to_org_id)
+        return True
 
     def delete_principal(self, principal_id: str) -> None:
         for binding in self.bindings_for(principal_id):

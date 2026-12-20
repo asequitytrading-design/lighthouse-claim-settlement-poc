@@ -878,6 +878,54 @@ def test_people_revision_fills_keys_statuses_and_homes_and_two_adds_race_to_one_
     migrator.upgrade("head")
 
 
+def test_a_person_moves_to_another_organization_on_stored_rows(pg):
+    """UM4: the move on the SQL store: roles, home, prompt owner, shares and sessions, and the undo when a step fails."""
+    import uuid
+    from datetime import timedelta
+
+    from lighthouse_poc.access import Authorizer, RoleCatalog, Scope
+    from lighthouse_poc.access.admin import AccessAdmin
+    migrator = pg[2]
+    migrator.upgrade("head")
+    store = _access(pg)
+    tag = uuid.uuid4().hex[:8]
+    digits = "".join(str(int(c, 16) % 10) for c in tag)
+    old = store.create_org(f"um4-a-{tag}", f"Um4 Old {digits}", "test").org_id
+    new = store.create_org(f"um4-b-{tag}", f"Um4 New {digits}", "test").org_id
+    root = store.create_principal(display_name="Root", status="active")
+    store.add_binding(root.principal_id, "superadmin", Scope.platform(), "test")
+    lead = store.create_principal(display_name="Made Up Lead", status="active", home_org_id=old)
+    store.add_binding(lead.principal_id, "org_admin", Scope.org(old), "test")
+    dev = store.create_principal(display_name="Made Up Dev", status="active", home_org_id=old)
+    store.add_binding(dev.principal_id, "developer", Scope.org(old), "test")
+    prompt = f"main.lh.um4_{tag}"
+    store.assign_resource("prompt", prompt, old, dev.principal_id)
+    store.assign_resource("prompt", f"{prompt}_other", old, lead.principal_id)
+    store.assign_resource("dataset", f"{prompt}_cases", old, dev.principal_id)
+    share = store.add_share("prompt", f"{prompt}_other", old, "person", dev.principal_id, "view", False, lead.principal_id)
+    store.create_session(f"um4-{tag}", dev.principal_id, old, "dev", store.clock() + timedelta(hours=1))
+    admin = AccessAdmin(store, Authorizer(RoleCatalog.load(), store, mode="enforce", audit=store, logger=LOG))
+    actor = store.get_principal(root.principal_id)
+
+    real = store.reown_resource
+    store.reown_resource = lambda *a: (_ for _ in ()).throw(RuntimeError("the warehouse went away"))
+    with pytest.raises(RuntimeError):
+        admin.move_person(actor, dev.principal_id, new, ["developer"], lead.principal_id, "Team change", old)
+    store.reown_resource = real
+    held = {(b.role, b.scope.id) for b in store.bindings_for(dev.principal_id) if b.revoked_at is None}
+    assert held == {("developer", old)} and store.get_principal(dev.principal_id).home_org_id == old
+
+    admin.move_person(actor, dev.principal_id, new, ["developer", "reviewer"], lead.principal_id, "Team change", old)
+    held = {(b.role, b.scope.id) for b in store.bindings_for(dev.principal_id) if b.revoked_at is None}
+    assert held == {("developer", new), ("reviewer", new)} and store.get_principal(dev.principal_id).home_org_id == new
+    assert store.resource_org("prompt", prompt) == (old, lead.principal_id)
+    assert store.resource_org("dataset", f"{prompt}_cases") == (old, lead.principal_id)
+    assert all(s.share_id != share.share_id for s in store.shares_of("prompt", f"{prompt}_other"))
+    assert store.open_sessions(dev.principal_id) == 0
+    assert store.move_home_org(dev.principal_id, old, old) is False          # a stale second move claims nothing
+    assert store.get_principal(dev.principal_id).home_org_id == new
+
+
 def test_prompt_main_row_keeps_scd2_history_when_moved_and_retired(pg):
     """org_resource is the prompt's main row (ADR-037): ownership changes and retiring add versions, none is lost."""
     engine, names, migrator = pg

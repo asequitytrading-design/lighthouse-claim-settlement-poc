@@ -280,6 +280,10 @@ class AccessStore:
         if status == SUSPENDED:
             self._execute(self.q.revoke_sessions_of(principal_id, self.clock()))
 
+    def end_sessions(self, principal_id: str) -> None:
+        """End every open session of the person (a move, UM4): their next sign-in starts afresh."""
+        self._execute(self.q.revoke_sessions_of(principal_id, self.clock()))
+
     def activate_invited(self, principal_id: str) -> None:
         self._execute(self.q.activate_invited(principal_id))
 
@@ -289,6 +293,13 @@ class AccessStore:
 
     def set_home_org(self, principal_id: str, org_id: str) -> None:
         self._execute(self.q.set_home_org(principal_id, org_id))
+
+    def move_home_org(self, principal_id: str, from_org_id: str | None, to_org_id: str) -> bool:
+        """Change the home organization only while it is still ``from_org_id`` (a move, UM4): True when it is now
+        ``to_org_id``. A second move that planned on the old organization finds it changed and gets False."""
+        self._execute(self.q.move_home_org(principal_id, from_org_id, to_org_id))
+        row = self._one(self.q.principal(principal_id))
+        return bool(row) and row.get("home_org_id") == to_org_id
 
     def delete_principal(self, principal_id: str) -> None:
         """Only for a person who never signed in: their bindings are revoked first, so the history stays."""

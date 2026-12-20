@@ -113,7 +113,8 @@ def test_actions_on_one_thing_are_icon_buttons():
 
 
 def test_retiring_deleting_and_revoking_ask_first():
-    """Every call that retires, archives, deletes or revokes sits in the ``onConfirm`` of a ``ConfirmDialog``."""
+    """Every call that retires, archives, deletes, revokes or moves a person (UM4) sits in the ``onConfirm`` of a
+    ``ConfirmDialog``."""
     calls = re.findall(r"^  (\w+): [^\n]*(?:\n(?!  \w+: )[^\n]*)*?(?:method: \"DELETE\"|/(?:retire|archive)`)", API_TS, re.M)
     assert {"retirePrompt", "retireVersions", "retireAgent", "retireModel", "retireUseCase", "archiveConfiguration", "deleteSession",
             "stopSharing", "revoke", "removeMapping", "removeGatewayKey", "resetGatewayConnection"} <= set(calls)
@@ -123,7 +124,7 @@ def test_retiring_deleting_and_revoking_ask_first():
     for f in SOURCES:
         for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
             for name in re.findall(r"\b(?:api|access)\.(\w+)\(", line):
-                asks = name in calls or (name == "setOrgStatus" and "suspended" in line) or (name == "decideScorer" and '"retired"' in line)
+                asks = name in calls or name == "movePerson" or (name == "setOrgStatus" and "suspended" in line) or (name == "decideScorer" and '"retired"' in line)
                 if asks and "onConfirm=" not in line and (f.name, name) not in own_dialog:
                     found.append(f"{f.name}:{i} {name}")
             if re.search(r"\b(?:window\.)?confirm\(", line):

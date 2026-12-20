@@ -1,8 +1,8 @@
-// Access & roles and Organizations (ADR-028, items AC6 and UM2). People, group mappings and the audit of the
+// Access & roles and Organizations (ADR-028, items AC6, UM2 and UM4). People, group mappings and the audit of the
 // active organization, its settings (self-approval, AC13) and the platform roles; organizations for platform administrators.
 // Lists page on the server; every change goes through the API's rules (who manages whom, UM-D6; nobody changes their own
 // roles; every org keeps an admin).
-import { AlertTriangle, Ban, Building2, FileUp, Loader2, Mail, Pencil, Plus, RotateCcw, Search, ShieldCheck, Trash2, UserCheck, UserPlus, Users } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, Ban, Building2, FileUp, Loader2, Mail, Pencil, Plus, RotateCcw, Search, ShieldCheck, Trash2, UserCheck, UserPlus, Users } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { access, AuditEvent, Impact, Mapping, Org, PeoplePage, Person, RoleInfo } from "../api";
 import { announce } from "./a11y";
@@ -10,6 +10,7 @@ import { useAccess } from "./Access";
 import { ConfirmDialog } from "./Confirm";
 import Page, { Card } from "./Page";
 import { PeopleImport } from "./PeopleImport";
+import { PersonMove } from "./PersonMove";
 import { Badge, btn, Empty, ErrorNotice, IconButton, Modal, Pagination, Stat, StatusFilter, Tabs, usePageState } from "./ui";
 
 const th = "text-left font-medium px-3 py-2";
@@ -85,6 +86,8 @@ function People({ org, roles, me }: { org: Org; roles: RoleInfo[]; me?: string }
   const [suspending, setSuspending] = useState<Person | null>(null);
   const [reactivating, setReactivating] = useState<Person | null>(null);
   const [removing, setRemoving] = useState<Person | null>(null);
+  const [moving, setMoving] = useState<Person | null>(null);
+  const moves = can("access.grant.any");                      // UM4: superadmins move people (the API checks it again)
   const load = useCallback(() => {
     setError(null);
     access.people(org.org_id, pager.size, pager.offset, query, status === "all" ? "" : status)
@@ -144,6 +147,8 @@ function People({ org, roles, me }: { org: Org; roles: RoleInfo[]; me?: string }
                       {suspends && (p.status === "suspended"
                         ? edits && <IconButton icon={RotateCcw} label={`Reactivate ${name}`} tip="Reactivate this person" blocked={mine ? "Nobody reactivates themselves." : null} onClick={() => setReactivating(p)} />
                         : <IconButton icon={Ban} danger label={`Suspend ${name}`} tip="Suspend this person" blocked={mine ? "Nobody suspends themselves." : null} onClick={() => setSuspending(p)} />)}
+                      {moves && p.kind === "user" && p.status === "active" && <IconButton icon={ArrowRightLeft} label={`Move ${name} to another organization`} tip="Move to another organization"
+                        blocked={mine ? "Nobody moves themselves." : null} onClick={() => setMoving(p)} />}
                       {edits && p.status === "invited" && <IconButton icon={Trash2} danger label={`Remove ${name}`} tip="Remove: they never signed in" onClick={() => setRemoving(p)} />}
                     </span></td>
                   </tr>);
@@ -167,6 +172,8 @@ function People({ org, roles, me }: { org: Org; roles: RoleInfo[]; me?: string }
                        onConfirm={() => access.setPersonStatus(org.org_id, reactivating.principal_id, "active").then(() => { setReactivating(null); announce(`${nameOf(reactivating)} reactivated`); load(); })}>
           <p><b>{nameOf(reactivating)}</b> can sign in again, with the roles they had.</p>
         </ConfirmDialog>)}
+      {moving && <PersonMove person={moving} name={nameOf(moving)} roles={roles} roleName={ROLE_NAME} onClose={() => setMoving(null)}
+                             onDone={(text) => { setMoving(null); announce(text); load(); }} />}
       {removing && (
         <ConfirmDialog title={`Remove ${nameOf(removing)}?`} subtitle={org.name} action="Remove person" icon={Trash2}
                        check={() => access.personImpact(org.org_id, removing.principal_id, "remove")} onClose={() => setRemoving(null)}
