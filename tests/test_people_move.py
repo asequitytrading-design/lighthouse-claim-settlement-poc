@@ -6,8 +6,9 @@ import threading
 import pytest
 
 from lighthouse_poc.access.model import Scope
-from lighthouse_poc.access.moves import PersonChanged, PersonMoveRefused
+from lighthouse_poc.access.moves import PersonChanged, PersonMover, PersonMoveRefused
 from tests.test_access_enforcement import Person, _app
+from tests.test_people_import import _file, _upload
 
 GB, AP = "group-benefits", "agenticplatform"
 REASON = "Joins the platform team in January"
@@ -36,6 +37,8 @@ def world():
     store.assign_resource("prompt", "main.lh.claim_intake", GB, ids["dev"])
     store.assign_resource("prompt", "main.lh.dental_notes", GB, ids["dev"])
     store.assign_resource("prompt", "main.lh.member_letters", GB, ids["gb_admin"])
+    store.assign_resource("dataset", "main.lh.dental_cases", GB, ids["dev"])
+    store.assign_resource("usecase", "dental-intake", GB, ids["dev"])
     share = store.add_share("prompt", "main.lh.member_letters", GB, "person", ids["dev"], "edit", False, ids["gb_admin"])
     return app, runtime, root, dev, ids, share
 
@@ -54,11 +57,12 @@ def test_a_superadmin_moves_a_developer_with_two_prompts_and_a_share(world, capl
     app, runtime, root, dev, ids, share = world
     store = runtime.store
     impact = root.get(f"{_move_path(ids['dev'])}/impact?to_org_id={AP}").json()
-    assert impact["blockers"] == [] and impact["owns_prompts"] == 2 and impact["from_org"]["org_id"] == GB
+    assert impact["blockers"] == [] and impact["owns"] == 4 and impact["from_org"]["org_id"] == GB
     assert ids["gb_admin"] in {o["principal_id"] for o in impact["owners"]} and ids["dev"] not in {
         o["principal_id"] for o in impact["owners"]}
     text = " ".join(impact["effects"])
     assert "claim_intake" in text and "no longer shared" in text and "open session" in text and "identity-provider" in text
+    assert "2 prompts" in text and "1 dataset" in text and "1 use case" in text and "Agents and scorers" in text
 
     with caplog.at_level(logging.INFO):
         moved = root.post(_move_path(ids["dev"]), _body(roles=("developer", "reviewer"), owner=ids["gb_admin"]))
@@ -68,6 +72,8 @@ def test_a_superadmin_moves_a_developer_with_two_prompts_and_a_share(world, capl
     assert _roles(store, ids["dev"], GB) == [] and _roles(store, ids["dev"], AP) == ["developer", "reviewer"]
     assert _owner(store, "main.lh.claim_intake") == ids["gb_admin"] == _owner(store, "main.lh.dental_notes")
     assert store.resource_map("prompt")["main.lh.claim_intake"][0] == GB           # the prompts stay in the old org
+    assert store.resource_map("dataset")["main.lh.dental_cases"] == (GB, ids["gb_admin"])
+    assert store.resource_map("usecase")["dental-intake"] == (GB, ids["gb_admin"])
     assert all(s.share_id != share.share_id for s in store.shares_of("prompt", "main.lh.member_letters"))
     assert dev.get("/api/me").json()["signed_in"] is False                          # sessions ended
     again = Person(app, "gb-developer")                                              # the next sign-in: new org
@@ -75,8 +81,8 @@ def test_a_superadmin_moves_a_developer_with_two_prompts_and_a_share(world, capl
     assert me["signed_in"] is True and me["active_org"]["org_id"] == AP
     assert _roles(store, ids["dev"], GB) == []                                       # groups of the old org: not again
     events = [e for e in _audit(store) if e["action"] == "person.move"]
-    assert len(events) == 1 and events[0]["outcome"] == "allow" and events[0]["org_id"] == GB
-    assert f"to_org={AP}" in events[0]["reason"] and f"reason_length={len(REASON)}" in events[0]["reason"]
+    assert len(events) == 1 and events[0]["outcome"] == "allow" and events[0]["org_id"] is None   # platform scope
+    assert f"from_org={GB};to_org={AP}" in events[0]["reason"] and f"reason_length={len(REASON)}" in events[0]["reason"]
     assert REASON not in str(_audit(store)) and REASON not in caplog.text            # the reason's length, never its text
     assert "@" not in caplog.text
 
@@ -142,7 +148,7 @@ def test_the_impact_shows_the_same_blockers(world):
     same = root.get(f"{_move_path(ids['dev'])}/impact?to_org_id={GB}").json()
     assert any("already belongs" in b for b in same["blockers"])
     without_target = root.get(f"{_move_path(ids['dev'])}/impact").json()
-    assert without_target["blockers"] == [] and without_target["owns_prompts"] == 2
+    assert without_target["blockers"] == [] and without_target["owns"] == 4
 
 
 @pytest.mark.parametrize("persona", ["ap-admin", "gb-admin", "auditor", "gb-developer", "ap-viewer"])
@@ -204,6 +210,88 @@ def test_the_same_person_cannot_be_moved_twice_at_once(world):
         t.join(5)
     assert sorted(results) == ["conflict", "moved"]
     assert sum(bool(_roles(store, ids["dev"], o)) for o in (AP, dental, GB)) == 1
+
+
+def test_a_move_planned_before_another_finished_changes_nothing(world):
+    """Two server processes (the per-process lock does not span them): the second applies a plan read before the
+    first move finished. Its claim on the home organization fails, so it changes nothing and says so."""
+    _, runtime, _, _, ids, _ = world
+    store, admin = runtime.store, runtime.admin
+    root = store.get_principal(ids["root"])
+    dental = store.create_org("dental", "Dental", ids["root"]).org_id
+    mover = PersonMover(admin)
+    stale = [mover.plan(root, ids["dev"], target, ["developer"], ids["gb_admin"], REASON) for target in (dental, AP)]
+    admin.move_person(root, ids["dev"], AP, ["developer"], ids["gb_admin"], REASON, GB)
+    for plan in stale:                                             # another organization, and the same one
+        with pytest.raises(PersonChanged):
+            mover._apply(root, plan, ids["gb_admin"], REASON)
+        assert store.get_principal(ids["dev"]).home_org_id == AP
+        assert _roles(store, ids["dev"], AP) == ["developer"] and _roles(store, ids["dev"], dental) == []
+        assert _roles(store, ids["dev"], GB) == []
+    assert any(e["action"] == "person.move" and e["reason"] == "person_changed" for e in _audit(store))
+
+
+def test_a_role_changed_while_moving_is_a_conflict_and_undone(world):
+    """A role in the old organization ended by someone else after the plan: the revoke is refused, the move is undone
+    and the superadmin reads 'this person was just changed' (409), not a role-change notice."""
+    _, runtime, root_client, _, ids, _ = world
+    store, admin = runtime.store, runtime.admin
+    root = store.get_principal(ids["root"])
+    plan = PersonMover(admin).plan(root, ids["dev"], AP, ["developer"], ids["gb_admin"], REASON)
+    for binding in plan.ending:
+        store.revoke_binding(binding.binding_id, "someone-else")
+    with pytest.raises(PersonChanged):
+        PersonMover(admin)._apply(root, plan, ids["gb_admin"], REASON)
+    assert store.get_principal(ids["dev"]).home_org_id == GB and _roles(store, ids["dev"], AP) == []
+    assert _owner(store, "main.lh.claim_intake") == ids["dev"]
+    assert root_client.post(_move_path(ids["dev"]), _body(owner=ids["gb_admin"])).status_code in (200, 409)
+
+
+# ------------------------------------------------------------- nothing for org admins
+@pytest.mark.parametrize("persona,own", [("gb-admin", GB), ("ap-admin", AP)])
+def test_org_admins_have_no_way_to_move_anyone(world, persona, own):
+    """Only superadmins move people: an org admin of either organization finds no route, field or side door that
+    moves a person or changes their home organization, and is never told where a moved person went."""
+    app, runtime, root, _, ids, _ = world
+    store = runtime.store
+    admin = Person(app, persona)
+    other = GB if own == AP else AP
+    stranger = _pid(Person(app, "ap-developer" if own == GB else "gb-developer"))
+    homes = {pid: store.get_principal(pid).home_org_id for pid in (ids["dev"], stranger)}
+    me = admin.get("/api/me").json()
+    assert "access.grant.any" not in str(me["permissions"])                        # the UI shows no move icon
+    # the move routes themselves
+    assert admin.post(_move_path(stranger), _body(to=own, frm=other)).status_code == 403
+    assert admin.get(f"{_move_path(stranger)}/impact?to_org_id={own}").status_code == 403
+    # an organization in an edit or add body
+    edit = {"display_name": "Made Up", "roles": ["developer"]}
+    for field in ("org_id", "home_org_id", "to_org_id"):
+        assert admin.post(f"/api/access/orgs/{own}/people/{stranger}", {**edit, field: own}).status_code == 422
+    # a person of the other organization through this organization's routes: not found, nothing changed
+    assert admin.post(f"/api/access/orgs/{own}/people/{stranger}", edit).status_code == 404
+    assert admin.post(f"/api/access/orgs/{own}/people/{stranger}/status", {"status": "suspended"}).status_code == 404
+    assert admin.get(f"/api/access/orgs/{own}/people/{stranger}/impact?action=remove").status_code == 404
+    # the other organization's routes: not found
+    assert admin.get(f"/api/access/orgs/{other}/people").status_code == 404
+    assert admin.post(f"/api/access/orgs/{other}/people/{stranger}", edit).status_code == 404
+    assert admin.post(f"/api/access/orgs/{other}/mappings", {"group": "lh-gb-developers", "role": "developer"}).status_code in (403, 404)
+    # adding the other organization's person by e-mail, one or by file: refused, without naming the other organization
+    email = store.get_principal(stranger).email
+    added = admin.post(f"/api/access/orgs/{own}/people", {"email": email, "display_name": "Made Up", "roles": ["developer"]})
+    assert added.status_code == 409 and added.json()["detail"]["code"] == "person_in_other_org"
+    assert store.get_org(other).name not in added.text
+    applied = _upload(admin, f"/api/access/orgs/{own}/people", _file(f"{email},Made Up,developer"), check=False)
+    assert applied.status_code in (200, 409) and store.get_org(other).name not in applied.text
+    # a group of this organization mapped to a role: never applied to a person whose home is the other organization
+    assert admin.post(f"/api/access/orgs/{own}/mappings", {"group": "lh-gb-developers" if own == AP else "lh-ap-developers",
+                                                           "role": "developer"}).status_code in (200, 201)
+    Person(app, "ap-developer" if own == GB else "gb-developer")                       # signs in with that group
+    assert _roles(store, stranger, own) == []
+    assert {pid: store.get_principal(pid).home_org_id for pid in homes} == homes
+    # after a superadmin's move, neither organization's audit says where the person went
+    assert root.post(_move_path(ids["dev"]), _body(owner=ids["gb_admin"])).status_code == 200
+    audit = admin.get("/api/access/audit?limit=100").text
+    assert "person.move" not in audit and f"to_org={AP}" not in audit and f"from_org={GB}" not in audit
 
 
 # ------------------------------------------------------------------- undo

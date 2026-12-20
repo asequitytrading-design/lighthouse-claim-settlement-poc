@@ -87,8 +87,8 @@ export type Person = { principal_id: string; display_name: string | null; email:
 export type PeoplePage = { people: Person[]; total: number; counts: { people: number; invited: number; suspended: number };
   has_org_admin: boolean; manage: "org_admin" | "org_without_admin" | "suspend" | null };
 export type PersonChange = { outcome: string; person: Person };
-/** A move's impact (UM4, UM-D12): blockers and effects, the person's organization, and who may own their prompts next. */
-export type MoveImpact = { blockers: string[]; next: string[]; effects: string[]; from_org: Org; owns_prompts: number;
+/** A move's impact (UM4, UM-D12): blockers and effects, the person's organization, and who may own what they own next. */
+export type MoveImpact = { blockers: string[]; next: string[]; effects: string[]; from_org: Org; owns: number;
   owners: { principal_id: string; display_name: string }[] };
 /** One row of an uploaded people file (UM3): what will happen (preview) and what did (after applying). */
 export type ImportRow = { row: number; email: string; display_name: string; roles: string; fault: string | null;
@@ -135,7 +135,7 @@ export const access = {
     if (!response.ok) throw await apiError(response);
     return response.json();
   },
-  /** UM4 (superadmins): what moving a person changes; without ``to`` also who may own their prompts next. */
+  /** UM4 (superadmins): what moving a person changes; without ``to`` also who may own what they own next. */
   moveImpact: (id: string, to = "") => json<MoveImpact>(`/api/access/people/${enc(id)}/move/impact${to ? `?to_org_id=${enc(to)}` : ""}`),
   movePerson: (id: string, body: { from_org_id: string; to_org_id: string; roles: string[]; new_owner_id?: string; reason: string }) =>
     json<{ moved: string; to_org_id: string; person: Person }>(`/api/access/people/${enc(id)}/move`, { method: "POST", body: JSON.stringify(body) }),

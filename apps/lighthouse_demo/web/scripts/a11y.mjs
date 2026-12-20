@@ -115,7 +115,7 @@ if (await move.count()) {
       if (options.length) {
         await target.selectOption(options[0]);
         await page.getByRole("checkbox").first().check();
-        const owner = page.getByLabel("New owner of their prompts");
+        const owner = page.getByLabel("New owner of what they own");
         if (await owner.count()) {
           const owners = await owner.locator("option").evaluateAll((os) => os.map((o) => o.value).filter(Boolean));
           if (owners.length) await owner.selectOption(owners[0]);

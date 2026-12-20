@@ -154,6 +154,13 @@ class MemoryAccessStore:
     def set_home_org(self, principal_id: str, org_id: str) -> None:
         self.principals[principal_id] = replace(self.principals[principal_id], home_org_id=org_id)
 
+    def move_home_org(self, principal_id: str, from_org_id: str | None, to_org_id: str) -> bool:
+        person = self.principals.get(principal_id)
+        if person is None or person.home_org_id != from_org_id:
+            return False
+        self.principals[principal_id] = replace(person, home_org_id=to_org_id)
+        return True
+
     def delete_principal(self, principal_id: str) -> None:
         for binding in self.bindings_for(principal_id):
             self.revoke_binding(binding.binding_id, "person.remove")

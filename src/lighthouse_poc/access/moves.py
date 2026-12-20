@@ -6,18 +6,26 @@ A move is deliberate and complete, and leaves nothing in the old organization wi
              both through ``AccessAdmin.grant`` / ``revoke`` (``BindingRules``: the last org admin holds). Platform roles
              do not change.
   home       ``principal.home_org_id`` becomes the new organization (UM-D1).
-  prompts    those they own in the old organization stay there and get the owner the superadmin picks among its members
-             who change prompts; the shares given to the person there end; their past work keeps their name.
+  owned      the prompts, datasets and use cases they own in the old organization stay there and get the owner the
+             superadmin picks among its members who change prompts; the shares given to the person there end; their past
+             work keeps their name. Agents and scorers they registered stay with the old organization, whose org admins
+             can change them (``agent.edit``, ``scorer.edit``); the impact says so.
   sessions   end, so the next sign-in opens the new organization.
 
 Refused (``PersonMoveRefused``, a ``BindingChangeRefused`` with its rule): moving themselves, an ``invited`` or a
 suspended person, into the same or a suspended organization, the last org admin of the old organization, without a
-reason of at least 5 characters, without roles, without a new owner while they own prompts, with an owner who is not a
-member who changes prompts. A second move of the same person at the same moment sees ``PersonChanged``.
+reason of at least 5 characters, without roles, without a new owner while they own something, with an owner who is not
+a member who changes prompts.
+
+One move at a time: a lock per person inside one server process; across processes the first step is a conditional
+change of the home organization (only while it is still the old one), so a second move that planned before the first
+finished changes nothing and sees ``PersonChanged``. A rule refusing a grant or revoke while the steps run (the
+person changed meanwhile) is reported the same way.
 
 Done as one unit: each step registers its undo; when a step fails, the undos run in reverse order and the person stays
 where they were. Ending the sessions comes last because it cannot be undone. The audit gets one ``person.move`` event
-with the old and new organization IDs and the reason's length (never its text), plus the usual grant and revoke events.
+at platform scope (superadmins and auditors read it; org admins never learn where the person went) with the old and new
+organization IDs and the reason's length (never its text), plus the usual grant and revoke events in each organization.
 """
 from __future__ import annotations
 
@@ -39,6 +47,7 @@ if TYPE_CHECKING:
 LOG = logging.getLogger("lighthouse_poc.access.moves")
 REASON_MIN, REASON_MAX = 5, 500
 MOVE = "person.move"
+OWNED_KINDS = (PROMPT, "dataset", "usecase")      # what has an owner in ``org_resource``
 
 
 class PersonMoveRefused(BindingChangeRefused):
@@ -62,7 +71,7 @@ class MovePlan:
     to_org: "Organization | None"
     roles: list[str] = field(default_factory=list)
     ending: list[Binding] = field(default_factory=list)         # roles in the old organization
-    owned: list[str] = field(default_factory=list)              # prompts they own there
+    owned: list[tuple[str, str]] = field(default_factory=list)  # (kind, name) they own there: prompts, datasets, use cases
     shares: list[Share] = field(default_factory=list)           # shares given to them there
     owners: list[tuple[str, str]] = field(default_factory=list)  # (principal_id, name): who may own the prompts
     sessions: int = 0
@@ -134,7 +143,8 @@ class PersonMover:
         plan = MovePlan(person, from_org, to_org)
         plan.ending = [b for b in self.store.bindings_for(principal_id)
                        if b.scope == Scope.org(from_org.org_id) and b.effective(now)]
-        plan.owned = sorted(name for name, (org, owner) in self.store.resource_map(PROMPT).items()
+        plan.owned = sorted((kind, name) for kind in OWNED_KINDS
+                            for name, (org, owner) in self.store.resource_map(kind).items()
                             if org == from_org.org_id and owner == principal_id)
         plan.shares = [s for s in self.store.shares_for(PROMPT, principal_id, [])
                        if s.grantee_type == PERSON and s.org_id == from_org.org_id]
@@ -184,7 +194,7 @@ class PersonMover:
                 plan.refuse(exc.rule, exc.reason)
         if plan.owned:
             if not new_owner_id:
-                plan.refuse("owner_required", f"they own {len(plan.owned)} prompt{'s' if len(plan.owned) != 1 else ''} "
+                plan.refuse("owner_required", f"they own {len(plan.owned)} item{'s' if len(plan.owned) != 1 else ''} "
                                               f"in {plan.from_org.name}; choose who owns them next")
             elif new_owner_id not in {pid for pid, _ in plan.owners}:
                 plan.refuse("owner_invalid", f"the new owner must be a member of {plan.from_org.name} who changes "
@@ -216,7 +226,7 @@ class PersonMover:
                 if plan.refusals:
                     raise plan.refusals[0]
             except (AccessError, PermissionDenied) as exc:
-                self.admin._refuse(MOVE, actor, from_org_id, principal_id, exc)
+                self.admin._refuse(MOVE, actor, None, principal_id, exc)        # platform scope, like the move
                 raise
             self._apply(actor, plan, new_owner_id, reason)
             return self.store.get_principal(principal_id) or plan.person
@@ -227,6 +237,10 @@ class PersonMover:
         pid, old, new = plan.person.principal_id, plan.from_org.org_id, plan.to_org.org_id
         journal = _Journal()
         by = actor.principal_id
+        if not self.store.move_home_org(pid, plan.person.home_org_id, new):   # the claim: first, and only once
+            self.admin._audit(MOVE, actor, None, "principal", pid, "deny", PersonChanged.rule)
+            raise PersonChanged("someone else moved or changed this person a moment ago")
+        journal.add("home", lambda: self.store.move_home_org(pid, new, plan.person.home_org_id))
         try:
             for role in plan.roles:
                 granted = self.admin.grant(actor, pid, role, Scope.org(new))
@@ -235,11 +249,11 @@ class PersonMover:
                 self.admin.revoke(actor, binding.binding_id)
                 journal.add("revoke", lambda b=binding: self.store.add_binding(
                     pid, b.role, b.scope, "person.move.undo", source=b.source, expires_at=b.expires_at))
-            self.store.set_home_org(pid, new)
-            journal.add("home", lambda: self.store.set_home_org(pid, old))
-            for name in plan.owned:
-                self.store.reown_resource(PROMPT, name, old, new_owner_id)
-                journal.add("owner", lambda n=name: self.store.reown_resource(PROMPT, n, old, pid))
+            for kind, name in plan.owned:
+                self.store.reown_resource(kind, name, old, new_owner_id)
+                journal.add("owner", lambda k=kind, n=name: self.store.reown_resource(k, n, old, pid))
+                if kind != PROMPT:
+                    continue
                 for share in self.store.shares_of(PROMPT, name):          # the new owner needs no share
                     if (share.grantee_type, share.grantee_id) == (PERSON, new_owner_id):
                         self._end_share(share, by, journal)
@@ -248,15 +262,17 @@ class PersonMover:
             self.store.end_sessions(pid)                                    # last: cannot be undone
         except Exception as exc:
             failed = journal.undo(pid)
-            self.admin._audit(MOVE, actor, old, "principal", pid, "deny", "undone" if not failed else "undo_incomplete")
+            self.admin._audit(MOVE, actor, None, "principal", pid, "deny", "undone" if not failed else "undo_incomplete")
             LOG.error("person_move_failed", extra={"principal_id": pid, "org_id": old, "to_org_id": new,
                                                    "undo_failures": failed, "error_category": type(exc).__name__})
+            if isinstance(exc, BindingChangeRefused) and not isinstance(exc, PersonMoveRefused):
+                raise PersonChanged("someone else changed this person's roles a moment ago") from exc
             raise
-        self.admin._audit(MOVE, actor, old, "principal", pid, "allow",
-                          f"to_org={new};roles={len(plan.roles)};prompts={len(plan.owned)};shares={len(plan.shares)};"
-                          f"reason_length={len(reason.strip())}")
+        self.admin._audit(MOVE, actor, None, "principal", pid, "allow",
+                          f"from_org={old};to_org={new};roles={len(plan.roles)};owned={len(plan.owned)};"
+                          f"shares={len(plan.shares)};reason_length={len(reason.strip())}")
         LOG.info("person_moved", extra={"principal_id": pid, "org_id": old, "to_org_id": new, "roles": len(plan.roles),
-                                        "prompts": len(plan.owned), "shares": len(plan.shares)})
+                                        "owned": len(plan.owned), "shares": len(plan.shares)})
 
     def _end_share(self, share: Share, by: str, journal: _Journal) -> None:
         self.store.revoke_share(share.share_id, by)
@@ -266,8 +282,8 @@ class PersonMover:
 
 
 def prompt_names(names: Sequence[str]) -> list[str]:
-    """Prompt names as people read them (without catalog and schema)."""
+    """Names as people read them (without catalog and schema)."""
     return [short(n) for n in names]
 
 
-__all__ = ["MOVE", "MovePlan", "PersonChanged", "PersonMoveRefused", "PersonMover", "prompt_names"]
+__all__ = ["MOVE", "OWNED_KINDS", "MovePlan", "PersonChanged", "PersonMoveRefused", "PersonMover", "prompt_names"]

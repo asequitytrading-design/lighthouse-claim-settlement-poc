@@ -1,5 +1,5 @@
 // Move a person to another organization (item UM4, UM-D12): superadmins only, from the person's row on People. First the
-// organization, the roles there and, when they own prompts, who owns those next; then a confirmation that reads what the
+// organization, the roles there and, when they own prompts, datasets or use cases, who owns those next; then a confirmation that reads what the
 // move changes from the server (GET .../move/impact) and asks for a reason, which is kept in the audit.
 import { ArrowRightLeft, Loader2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
@@ -27,7 +27,7 @@ export function PersonMove({ person, name, roles, roleName, onClose, onDone }: {
   const from = base?.from_org;
   const targets = (orgs ?? []).filter((o) => o.status === "active" && o.org_id !== from?.org_id);
   const target = targets.find((o) => o.org_id === to);
-  const needsOwner = (base?.owns_prompts ?? 0) > 0;
+  const needsOwner = (base?.owns ?? 0) > 0;
   const ready = !!base && !base.blockers.length && !!target && chosen.length > 0 && (!needsOwner || !!owner);
   const toggle = (role: string) => setChosen((c) => c.includes(role) ? c.filter((r) => r !== role) : [...c, role]);
 
@@ -72,13 +72,13 @@ export function PersonMove({ person, name, roles, roleName, onClose, onDone }: {
             </fieldset>
             {needsOwner && (
               <div>
-                <label htmlFor={ids.owner} className="block">New owner of their prompts</label>
+                <label htmlFor={ids.owner} className="block">New owner of what they own</label>
                 <select id={ids.owner} value={owner} onChange={(e) => setOwner(e.target.value)} aria-describedby={ids.ownerHint} className={field}>
                   <option value="">Choose a member of {from?.name}</option>
                   {base.owners.map((o) => <option key={o.principal_id} value={o.principal_id}>{o.display_name}</option>)}
                 </select>
                 <p id={ids.ownerHint} className="text-xs text-muted mt-1">
-                  {base.owners.length ? `They own ${base.owns_prompts} prompt${base.owns_prompts === 1 ? "" : "s"} in ${from?.name}; the prompts stay there.`
+                  {base.owners.length ? `They own ${base.owns} prompt${base.owns === 1 ? "" : "s"}, dataset${base.owns === 1 ? "" : "s"} or use case${base.owns === 1 ? "" : "s"} in ${from?.name}; they stay there.`
                     : `Nobody else in ${from?.name} changes prompts. Give someone there the developer role first.`}</p>
               </div>)}
           </>)}

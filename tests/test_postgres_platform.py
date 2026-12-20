@@ -901,16 +901,17 @@ def test_a_person_moves_to_another_organization_on_stored_rows(pg):
     prompt = f"main.lh.um4_{tag}"
     store.assign_resource("prompt", prompt, old, dev.principal_id)
     store.assign_resource("prompt", f"{prompt}_other", old, lead.principal_id)
+    store.assign_resource("dataset", f"{prompt}_cases", old, dev.principal_id)
     share = store.add_share("prompt", f"{prompt}_other", old, "person", dev.principal_id, "view", False, lead.principal_id)
     store.create_session(f"um4-{tag}", dev.principal_id, old, "dev", store.clock() + timedelta(hours=1))
     admin = AccessAdmin(store, Authorizer(RoleCatalog.load(), store, mode="enforce", audit=store, logger=LOG))
     actor = store.get_principal(root.principal_id)
 
-    real = store.set_home_org
-    store.set_home_org = lambda *a: (_ for _ in ()).throw(RuntimeError("the warehouse went away"))
+    real = store.reown_resource
+    store.reown_resource = lambda *a: (_ for _ in ()).throw(RuntimeError("the warehouse went away"))
     with pytest.raises(RuntimeError):
         admin.move_person(actor, dev.principal_id, new, ["developer"], lead.principal_id, "Team change", old)
-    store.set_home_org = real
+    store.reown_resource = real
     held = {(b.role, b.scope.id) for b in store.bindings_for(dev.principal_id) if b.revoked_at is None}
     assert held == {("developer", old)} and store.get_principal(dev.principal_id).home_org_id == old
 
@@ -918,8 +919,11 @@ def test_a_person_moves_to_another_organization_on_stored_rows(pg):
     held = {(b.role, b.scope.id) for b in store.bindings_for(dev.principal_id) if b.revoked_at is None}
     assert held == {("developer", new), ("reviewer", new)} and store.get_principal(dev.principal_id).home_org_id == new
     assert store.resource_org("prompt", prompt) == (old, lead.principal_id)
+    assert store.resource_org("dataset", f"{prompt}_cases") == (old, lead.principal_id)
     assert all(s.share_id != share.share_id for s in store.shares_of("prompt", f"{prompt}_other"))
     assert store.open_sessions(dev.principal_id) == 0
+    assert store.move_home_org(dev.principal_id, old, old) is False          # a stale second move claims nothing
+    assert store.get_principal(dev.principal_id).home_org_id == new
 
 
 def test_prompt_main_row_keeps_scd2_history_when_moved_and_retired(pg):

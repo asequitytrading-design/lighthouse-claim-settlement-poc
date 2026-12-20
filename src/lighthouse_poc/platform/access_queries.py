@@ -113,6 +113,12 @@ class AccessQueries:
         return (f"UPDATE {self.mkt}.principal SET home_org_id = {self._lit(org_id)} "
                 f"WHERE principal_id = {self._lit(principal_id)}")
 
+    def move_home_org(self, principal_id: str, from_org_id: str | None, to_org_id: str) -> str:
+        """The home organization changes only while it is still ``from_org_id`` (UM4: one move at a time)."""
+        was = f"home_org_id = {self._lit(from_org_id)}" if from_org_id else "home_org_id IS NULL"
+        return (f"UPDATE {self.mkt}.principal SET home_org_id = {self._lit(to_org_id)} "
+                f"WHERE principal_id = {self._lit(principal_id)} AND {was}")
+
     def delete_principal(self, principal_id: str) -> str:
         """Only for a person who never signed in (``invited``), or to take back an add that lost a race."""
         return f"DELETE FROM {self.mkt}.principal WHERE principal_id = {self._lit(principal_id)}"

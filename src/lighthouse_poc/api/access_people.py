@@ -243,7 +243,7 @@ def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadL
         ctx = ready(request)
         plan = runtime.admin.move_impact(ctx.principal, principal_id, to_org_id)
         return {**move_effects(plan).as_dict(), "from_org": plan.from_org.as_dict(),
-                "owns_prompts": len(plan.owned),
+                "owns": len(plan.owned),
                 "owners": [{"principal_id": pid, "display_name": name} for pid, name in plan.owners]}
 
     @app.post("/api/access/people/{principal_id}/move")
@@ -268,9 +268,12 @@ def move_effects(plan: MovePlan) -> Impact:
         groups = named(r.replace("_", " ") for r in plan.group_roles)
         found.effects.append(f"Their {groups} role{'s' if len(plan.group_roles) != 1 else ''} came from identity-provider "
                              "groups: ask the identity-provider team to change their groups, or the roles are not given again.")
-    if plan.owned:
-        found.effects.append(f"They own {count(len(plan.owned), 'prompt')} in {old}: {named(prompt_names(plan.owned))}. "
-                             "They stay there with the new owner you choose.")
+    kinds = (("prompt", "prompt"), ("dataset", "dataset"), ("usecase", "use case"))
+    owned = [f"{count(n, label)} ({named(prompt_names(names))})" for kind, label in kinds
+             if (n := len(names := [name for k, name in plan.owned if k == kind]))]
+    if owned:
+        found.effects.append(f"They own {named(owned)} in {old}. They stay there with the new owner you choose.")
+    found.effects.append(f"Agents and scorers they registered stay in {old}; its org admins can still change them.")
     if plan.shares:
         found.effects.append(f"{count(len(plan.shares), 'prompt')} shared with them in {old} "
                              f"{'is' if len(plan.shares) == 1 else 'are'} no longer shared with them.")

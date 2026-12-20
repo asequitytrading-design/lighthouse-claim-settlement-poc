@@ -218,9 +218,11 @@ the result; nothing is added to another organization or given a platform role; K
 - `AccessAdmin.move_person(actor, principal_id, to_org_id, roles, new_owner_id, reason)` and
   `move_impact(...)` (UM-D12): `access.grant.any` on the platform (superadmins); every refusal of UM-D12 as a
   `BindingChangeRefused` with its rule; old roles revoked and new ones granted through `BindingRules` (last-admin
-  holds); `home_org_id` changed; prompts owned in the old org given to `new_owner_id` (`store.reown_resource`, exists);
+  holds); `home_org_id` changed (first, and only while it is still the old org: a second move of the same person in
+  another server process gets `person_changed`); prompts, datasets and use cases owned in the old org given to
+  `new_owner_id` (`store.reown_resource`, exists; agents and scorers stay with the old org, whose org admins edit them);
   shares to the person in the old org ended (`store.revoke_share`, exists); sessions ended; one audit event
-  `person.move` with the old and new org IDs and the reason length, plus the usual grant and revoke events. Done as one
+  `person.move` at platform scope (org admins never see where the person went) with the old and new org IDs and the reason length, plus the usual grant and revoke events. Done as one
   unit: when a step fails, what was done is undone and the person stays where they were (test with a failing store).
 - Group mappings (UM-D10) need nothing more: after the move, groups of the old organization are no longer applied; the
   impact says so when the person holds group roles there ("ask the identity-provider team to change their groups").
