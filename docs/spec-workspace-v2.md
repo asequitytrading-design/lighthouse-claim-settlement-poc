@@ -4,6 +4,8 @@
 end; each item is a branch from `dev` and a pull request into `dev` (see "How we work").
 Decisions marked **D-n** become ADRs (ADR-025 onwards) when the first item that needs them merges.
 
+**Database (decided 2026-12-20):** Postgres is the platform's relational database, with **pgvector** (embeddings, semantic cache) and **PgQueuer** (background jobs). In the POC phase it runs on **Databricks Lakebase**; once the dev environment is ready it runs on **Amazon RDS for PostgreSQL**, as the target architecture (AWS + Databricks + Kong) says. Locally: `local-postgres`.
+
 Three drivers:
 1. The left panel has grown page by page; the mock (`demo.html`, 2026-11-24) groups it into
    **Workspace / Build / Operate**. We take the grouping, not every page.

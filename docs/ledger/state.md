@@ -14,6 +14,8 @@ Current state only: short, overwritten when it changes (history goes to `log/`).
   something stops it (`python scripts/demo_env.py down`). The access-control package has not run there (AC12).
 - **Finished plans:** access control (AC0-AC13 except AC12), use case studio (US0-US11), AI gateway (AG0-AG4,
   AG7, B3), users and organizations (UM0-UM4), workspace v2 Track A and Track C.
+- **Database (decided 2026-12-20):** Postgres is the platform's relational database, with **pgvector** (embeddings, semantic cache) and **PgQueuer** (background jobs). In the POC phase it runs on **Databricks Lakebase**; once the dev environment is ready it runs on **Amazon RDS for PostgreSQL**, as the target architecture (AWS + Databricks + Kong) says. Locally: `local-postgres`.
+- **Monday 2026-12-21:** update the architecture (AWS + Databricks + Kong) with this week's changes (X-65).
 - **Current focus (P0):** the app is slow on the client's Databricks workspace: plan PF0-PF9 in
   `docs/spec-performance.md` (measure first; X-17 formatting merges before any PF branch).
 - **Next (P0, Lead):** nobody waits: long actions as jobs on PgQueuer, a worker service and three modules

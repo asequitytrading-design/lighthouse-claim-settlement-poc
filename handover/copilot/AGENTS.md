@@ -15,6 +15,10 @@ for a human examiner. It never decides coverage, eligibility, exclusions, diagno
 entitlement, claim validity or benefit amount; `benefit_determination` is always `Not determined`. A human makes
 every decision. No real policyholder or client data in the repository, tests or logs.
 
+## Database
+
+Postgres is the platform's relational database, with **pgvector** (embeddings, semantic cache) and **PgQueuer** (background jobs): Databricks Lakebase in the proof-of-concept phase, Amazon RDS for PostgreSQL once the dev environment is ready (target architecture: AWS + Databricks + Kong). New relational state goes to Postgres through the `postgres` dialect, never to a second database product.
+
 ## Working on the backlog
 
 - **`docs/backlog.md` governs the work.** Its table lists every planned item, its owner (a GitHub login) and where
