@@ -22,7 +22,9 @@ Follow `CLAUDE.md` → *Team workflow*. The Work board (`docs/ledger/board.md`) 
    (`python3 scripts/ledger.py find <item>` also looks in the archive). Show a short table: item, what, ready or waiting (on what, whose).
    - If the developer named an item, use it, but stop if it is not in their role's name or is waiting:
      say who has it or what it waits for. Never build around someone else's item.
-   - Otherwise propose the first ready item (board order) and ask before going on.
+   - Otherwise propose the ready item with the highest *Priority* (`P0`, then `P1`, then `P2`; board order within
+     one priority) and ask before going on. A `P2` item waits while its *Notes* say it waits for the team's P0
+     and P1 items.
    - If nothing is ready, say what each item waits for and who owns that; suggest `/review-pr` on a teammate's
      open pull request meanwhile. Stop.
 5. **Spec.** Find the item's spec (the *What* or *Notes* column, or `grep -rn "<item>" docs/spec-*.md`). Read the

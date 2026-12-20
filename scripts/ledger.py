@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The team ledger (`docs/ledger/`, X-60): read and write it cheaply, the same way with any assistant or by hand.
 
-    python3 scripts/ledger.py status [--role SDE3]       active board rows (not done or dropped), next free
-                                                         numbers and the newest Progress log entries
+    python3 scripts/ledger.py status [--role SDE3]       active board rows (not done or dropped), highest
+                                                         priority first (P0, P1, P2), next free numbers and the
+                                                         newest Progress log entries
     python3 scripts/ledger.py find X-58                  one item's row, on the board or in the archive
     python3 scripts/ledger.py log --role Lead --item X-60 --title "ledger split" [--text "- ..."]
                                                          a new Progress log entry (one file, never an edit of
@@ -32,6 +33,7 @@ ROLES = ("Lead", "TL", "SDE3")
 CLOSED = ("done", "dropped")
 NEXT_FREE = re.compile(r"^\*\*Next free:\*\*.*$", re.M)
 ENTRY = re.compile(r"^(?P<day>\d{4}-\d{2}-\d{2})-(?P<seq>\d{2})-.+\.md$")
+PRIORITY = 7                                        # the last column (X-61); older archived rows have none
 
 
 class LedgerError(Exception):
@@ -51,6 +53,12 @@ def is_row(line: str) -> bool:
 
 def closed(row: list[str]) -> bool:
     return len(row) > 3 and row[3].startswith(CLOSED)
+
+
+def priority(row: list[str]) -> int:
+    """P0 → 0, P1 → 1, P2 → 2; a row without a priority comes after them."""
+    value = row[PRIORITY] if len(row) > PRIORITY else ""
+    return int(value[1]) if re.fullmatch(r"P\d", value) else 9
 
 
 def board_lines() -> list[str]:
@@ -76,6 +84,7 @@ def status(role: str | None, newest: int = 3) -> str:
     rows = [line for line in lines if is_row(line) and not closed(cells(line))]
     if role:
         rows = [line for line in rows if role in cells(line)[2]]
+    rows = sorted(rows, key=lambda line: priority(cells(line)))         # stable: board order within a priority
     found = NEXT_FREE.search(text)
     out = [found.group(0) if found else "(no 'Next free' line on the board)", "",
            f"Active rows{f' for {role}' if role else ''} ({len(rows)}):"]
@@ -118,6 +127,8 @@ def archive(keep: int = 10) -> int:
     if not moving:
         return 0
     ARCHIVE.mkdir(parents=True, exist_ok=True)
+    head = next((line for line in lines if line.startswith("| Item ")), "| Item | What | Owner | Status | Branch | Updated | Notes |")
+    divider = "|" + "---|" * len(cells(head))
     for i in sorted(moving):
         row = cells(lines[i])
         month = (row[5] if len(row) > 5 and re.match(r"\d{4}-\d{2}", row[5]) else date.today().isoformat())[:7]
@@ -125,10 +136,10 @@ def archive(keep: int = 10) -> int:
         if not target.exists():
             target.write_text(f"# Work board archive, {month}\n\nDone and dropped rows moved off the board "
                               "(`scripts/ledger.py archive`). Same columns as the board.\n\n"
-                              "| Item | What | Owner | Status | Branch | Updated | Notes |\n"
-                              "|---|---|---|---|---|---|---|\n", encoding="utf-8")
-        with target.open("a", encoding="utf-8") as fh:
-            fh.write(lines[i] + "\n")
+                              f"{head}\n{divider}\n", encoding="utf-8")
+        width = len(cells(next(line for line in target.read_text(encoding="utf-8").splitlines() if line.startswith("| Item "))))
+        with target.open("a", encoding="utf-8") as fh:              # an older archive has no Priority column
+            fh.write("| " + " | ".join(row[:width]) + " |\n")
     BOARD.write_text("\n".join(line for i, line in enumerate(lines) if i not in moving) + "\n", encoding="utf-8")
     return len(moving)
 

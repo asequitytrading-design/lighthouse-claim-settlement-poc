@@ -5,7 +5,7 @@ The same steps for everyone: by hand, with Claude Code or with GitHub Copilot. T
 
 | File | Holds | Read it |
 |---|---|---|
-| `board.md` | The Work board: one table, active rows and the ten newest closed ones; *Next free* numbers | at the start of every session; `pr-ready` checks it |
+| `board.md` | The Work board: one table, active rows and the ten newest closed ones, a *Priority* per row; *Next free* numbers | at the start of every session; `pr-ready` checks it |
 | `state.md` | Where things stand, open actions outside the board, standing facts | at the start of every session |
 | `roadmap.md` | Later work not yet on the board | when planning |
 | `log/` | The Progress log: one file per entry, `YYYY-MM-DD-NN-<role>-<item>.md` | the newest three at the start |
@@ -27,6 +27,8 @@ Do not read the archive or old log entries unless you need something from them: 
   role's row. A shared number (ADR, revision, coupling map) is claimed in your row's *Notes* and the *Next free*
   line moves on.
 - **Statuses:** `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`, `dropped: <reason>`.
+- **Priority** (last column, set by the Lead): `P0` now, `P1` next, `P2` later; `–` on closed rows. Pick the
+  highest ready priority first; `ledger.py status` lists rows in that order.
 - **Progress log:** `python3 scripts/ledger.py log --role <role> --item <item> --title "<short title>"` writes a
   new file; fill in what was built or decided, how it was tested, what was not, and anything to do after pulling.
   Never edit someone else's entry; correct with a new one.

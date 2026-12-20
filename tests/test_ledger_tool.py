@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-HEAD = "| Item | What | Owner | Status | Branch | Updated | Notes |\n|---|---|---|---|---|---|---|\n"
+HEAD = "| Item | What | Owner | Status | Branch | Updated | Notes | Priority |\n|---|---|---|---|---|---|---|---|\n"
 
 
 def _tool(tmp_path, rows: list[str]):
@@ -24,8 +24,8 @@ def _tool(tmp_path, rows: list[str]):
     return tool
 
 
-def _row(item, owner, status, updated):
-    return f"| {item} | thing {item} | {owner} | {status} | – | {updated} | |"
+def _row(item, owner, status, updated, prio="–"):
+    return f"| {item} | thing {item} | {owner} | {status} | – | {updated} | | {prio} |"
 
 
 def test_status_shows_active_rows_of_a_role_and_the_newest_entries(tmp_path):
@@ -36,6 +36,25 @@ def test_status_shows_active_rows_of_a_role_and_the_newest_entries(tmp_path):
     out = tool.status("SDE3")
     assert "| X-1 " in out and "| X-2 " not in out and "| X-3 " not in out and "| X-4 " not in out
     assert "Next free:** ADR-046" in out and "2026-12-20-05-sde3-um4.md" in out and "2026-12-20-02" not in out
+
+
+def test_status_lists_the_highest_priority_first_and_keeps_board_order_within_one(tmp_path):
+    tool = _tool(tmp_path, [_row("US12", "TL", "open", "2026-12-20", "P2"), _row("X-17", "TL", "open", "2026-12-20", "P0"),
+                            _row("X-70", "TL", "open", "2026-12-20"), _row("X-18", "TL", "claimed", "2026-12-20", "P0"),
+                            _row("AG1", "TL", "open", "2026-12-20", "P1")])
+    out = tool.status("TL")
+    order = [out.index(f"| {item} ") for item in ("X-17", "X-18", "AG1", "US12", "X-70")]
+    assert order == sorted(order)
+
+
+def test_an_older_archive_without_the_priority_column_takes_rows_in_its_own_width(tmp_path):
+    tool = _tool(tmp_path, [_row("X-1", "Lead", "done #1", "2026-11-01"), _row("X-2", "Lead", "open", "2026-11-01", "P0")])
+    tool.ARCHIVE.mkdir(parents=True)
+    (tool.ARCHIVE / "board-2026-11.md").write_text("# old\n\n| Item | What | Owner | Status | Branch | Updated | Notes |\n"
+                                                    "|---|---|---|---|---|---|---|\n")
+    assert tool.archive(keep=0) == 1
+    moved = [line for line in (tool.ARCHIVE / "board-2026-11.md").read_text().splitlines() if line.startswith("| X-1 ")]
+    assert len(tool.cells(moved[0])) == 7
 
 
 def test_log_entries_are_new_files_numbered_within_the_day(tmp_path):
@@ -69,5 +88,7 @@ def test_the_repository_ledger_reads():
     tool = importlib.util.module_from_spec(tool_spec)
     tool_spec.loader.exec_module(tool)
     rows = [line for line in tool.board_lines() if tool.is_row(line)]
-    assert rows and all(len(tool.cells(line)) == 7 for line in rows)
+    assert rows and all(len(tool.cells(line)) == 8 for line in rows)
+    active = [tool.cells(line) for line in rows if not tool.closed(tool.cells(line))]
+    assert all(tool.priority(row) < 9 for row in active)                      # every open row has P0, P1 or P2
     assert "Next free" in tool.status(None)
