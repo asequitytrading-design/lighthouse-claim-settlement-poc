@@ -9,7 +9,7 @@
      Say what was not tested, e.g. "local stack only, not run on Databricks". -->
 
 ## Checklist
-- [ ] Work board row (`docs/ledger.md`): `in review #<this PR>` while open, `done #<this PR>` before merge; shared numbers (ADR, revision) in Notes
+- [ ] Work board row (`docs/ledger/board.md`): `in review #<this PR>` while open, `done #<this PR>` before merge; shared numbers (ADR, revision) in Notes
 - [ ] `python3 scripts/check_before_pr.py` passes on this branch (ruff, full `pytest` with the Postgres tests, UI checks when UI changed) and its summary is above
 - [ ] KPIs in `docs/metrics.md`; demo scripts if UI wording or flow changed; ADR if a major decision
 - [ ] Spec status marker updated

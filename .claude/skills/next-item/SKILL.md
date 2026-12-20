@@ -5,7 +5,7 @@ description: Pick up the next board item for the developer's role from docs/ledg
 
 # Pick up the next item
 
-Follow `CLAUDE.md` → *Team workflow*. The Work board in `docs/ledger.md` on `dev` decides what may be worked on.
+Follow `CLAUDE.md` → *Team workflow*. The Work board (`docs/ledger/board.md`) on `dev` decides what may be worked on; `docs/ledger/README.md` says how to read and update it.
 
 ## Steps
 
@@ -16,9 +16,10 @@ Follow `CLAUDE.md` → *Team workflow*. The Work board in `docs/ledger.md` on `d
 3. **Is something already running?** List open pull requests: `gh pr list --base dev`. If one is the
    developer's own and not merged, say so and suggest finishing it first (`/ready-for-review`) instead of
    starting another. One item at a time per person unless the Lead said otherwise.
-4. **Candidates.** From the Work board, list the rows whose *Owner* is the role and whose *Status* is `open` or
-   `claimed`. For each, read *Notes* for prerequisites ("after UM2", "needs the Lead's OK"): a prerequisite is met
-   only when its row is `done #<pr>`. Show a short table: item, what, ready or waiting (on what, whose).
+4. **Candidates.** `python3 scripts/ledger.py status --role <role>` lists the rows whose *Owner* is the role and
+   that are not closed; read the newest log entries it names and `docs/ledger/state.md`. For each row, read *Notes*
+   for prerequisites ("after UM2", "needs the Lead's OK"): a prerequisite is met only when its row is `done #<pr>`
+   (`python3 scripts/ledger.py find <item>` also looks in the archive). Show a short table: item, what, ready or waiting (on what, whose).
    - If the developer named an item, use it, but stop if it is not in their role's name or is waiting:
      say who has it or what it waits for. Never build around someone else's item.
    - Otherwise propose the first ready item (board order) and ask before going on.

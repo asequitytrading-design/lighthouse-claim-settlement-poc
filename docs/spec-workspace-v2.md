@@ -1,6 +1,6 @@
 # Spec: Workspace v2 — navigation, Kong-first with Databricks showcase layers, setup doctor
 
-**Status:** proposed 2026-12-01 (product lead: the Lead). Work is split into items with owners at the
+**Status:** **Track A and Track C (C1, C2) done; B3 done under the AI gateway plan; S1-S3, B1, B2, B4-B10, D1 and E1 dropped 2026-12-20 (X-60)**: superseded by ADR-027 (the app without Kong) and `docs/spec-ai-gateway.md` (Nebula controls the client's own Kong); S3 and E1 continue as the client deployment actions A15-A17. Originally proposed 2026-12-01 (product lead: the Lead). Work is split into items with owners at the
 end; each item is a branch from `dev` and a pull request into `dev` (see "How we work").
 Decisions marked **D-n** become ADRs (ADR-025 onwards) when the first item that needs them merges.
 

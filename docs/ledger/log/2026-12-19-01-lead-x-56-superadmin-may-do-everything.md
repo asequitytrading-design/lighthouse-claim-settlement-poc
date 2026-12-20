@@ -1,0 +1,3 @@
+# 2026-12-19 (Lead: X-56 superadmin may do everything)
+
+- After the client demo the Lead decided that the superadmin is a full administrator (ADR-045 replaces AC-D3): every permission (`["*"]`, new ones included), `access.override` past separation of duties, sharing and suspension (rule `override` in the audit), people of every organization, own developer, reviewer or org admin roles that can be dropped again. Fixed still: own platform role, last superadmin and org admin, self-suspension, auditor read-only. Invitations send no e-mail (none is sent anywhere); people are linked at their first sign-in.

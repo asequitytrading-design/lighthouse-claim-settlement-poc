@@ -84,7 +84,7 @@ def test_our_ci_runs_the_postgres_platform_tests_and_the_kit_sync():
     bundle = (ROOT / ".github" / "workflows" / "databricks-bundle.yml").read_text()
     assert "LIGHTHOUSE_TEST_PG_URL" in bundle and "services:" in bundle
     ready = (ROOT / ".github" / "workflows" / "pr-ready.yml").read_text()
-    assert "kit_sync_check.py" in ready and "BOARD_FILE: docs/ledger.md" in ready
+    assert "kit_sync_check.py" in ready and "BOARD_FILE: docs/ledger/board.md" in ready
 
 
 def test_our_skills_name_no_person():

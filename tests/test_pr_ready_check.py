@@ -50,6 +50,19 @@ def test_drafts_reverts_and_board_only_pull_requests_pass():
     assert "also changes" in _check(title="Board: claim X-52", body="", changed=["docs/backlog.md", "src/a.py"])[0]
 
 
+def test_board_only_pull_requests_may_change_the_board_folder():
+    """With BOARD_DIR the board row and a new log entry go in one board-only pull request; code still fails."""
+    module = _module()
+    ok = module.problems("Board: claim X-60", "", 160, False, [], LEDGER,
+                         ["docs/team/board.md", "docs/team/log/2026-12-20-01-lead-x-60.md"],
+                         "docs/team/board.md", "docs/team/")
+    assert ok == []
+    bad = module.problems("Board: claim X-60", "", 160, False, [], LEDGER,
+                          ["docs/team/board.md", "scripts/a.py"], "docs/team/board.md", "docs/team")
+    assert "files under docs/team/" in bad[0] and "scripts/a.py" in bad[0]
+    assert "also changes" in _check(title="Board: claim", body="", changed=["docs/backlog.md", "docs/team/x.md"])[0]
+
+
 def test_a_title_without_an_item_fails():
     assert "title" in _check(title="Pras")[0]
 

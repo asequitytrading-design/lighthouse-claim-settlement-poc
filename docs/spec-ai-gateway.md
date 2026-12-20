@@ -1,6 +1,6 @@
 # Spec: Nebula as the control side of the AI gateway (AG)
 
-**Status:** proposed 2026-12-17 (product lead: the Lead). Agreed with the Lead on 2026-12-17.
+**Status:** **AG0-AG4, AG7 and B3 done** (#115-#121, #117); AG1 and AG5 open, AG6 later (checked 2026-12-20, X-60). Originally proposed 2026-12-17 (product lead: the Lead). Agreed with the Lead on 2026-12-17.
 Changes the *AI Gateway* line of `docs/spec-workspace-v2.md` ("read-only; no gateway admin from the app") and
 takes over its item **B3**.
 

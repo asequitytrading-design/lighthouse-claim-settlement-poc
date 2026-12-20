@@ -1,0 +1,6 @@
+# 2026-12-18 (TL: UM1 organization rename)
+
+- Built UM1 from `docs/spec-user-org-management.md`: organization names unique across the platform (`access/names.py`: NFKC, trim, collapsed spaces, case folding; 2-60 characters), revision **0034** (`organization.name_key`, backfilled; a duplicate is logged, never renamed, and the unique index waits for it; Postgres unique index, none on Databricks), permission `org.rename` (superadmin, org admin for their own organization), `AccessAdmin.rename_org` and `POST /api/access/orgs/{org_id}/name`, notices `org_name_taken`, `default_org_locked`, `org_name_invalid`, KPI *Organization renames refused*. Platform Team can no longer be renamed or suspended. UI: rename icon and dialog, suspend and reactivate as icons with confirmation.
+- Tested locally: `pytest` 1658 passed, `ruff check .`, `npm run lint` (0 errors), `npm run build`. **Not run:** the Postgres test for the unique index and the race of two renames (`tests/test_postgres_platform.py`, needs `LIGHTHOUSE_TEST_PG_URL` on a scratch database), `npm run a11y`, anything on Databricks.
+- **Open:** `lighthouse platform doctor` does not list duplicate names yet (the revision only logs them); needs a board item. Draft pull request #149 into `dev`.
+- **After pulling:** apply revision 0034 with or before the code (`lighthouse platform db upgrade`); restart the app.
