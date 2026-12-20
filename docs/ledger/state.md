@@ -14,6 +14,8 @@ Current state only: short, overwritten when it changes (history goes to `log/`).
   something stops it (`python scripts/demo_env.py down`). The access-control package has not run there (AC12).
 - **Finished plans:** access control (AC0-AC13 except AC12), use case studio (US0-US11), AI gateway (AG0-AG4,
   AG7, B3), users and organizations (UM0-UM4), workspace v2 Track A and Track C.
+- **Current focus (P0):** the app is slow on the client's Databricks workspace: plan PF0-PF9 in
+  `docs/spec-performance.md` (measure first; X-17 formatting merges before any PF branch).
 - **Open work:** see `board.md` (`python3 scripts/ledger.py status`).
 
 ## Open actions (outside the board)

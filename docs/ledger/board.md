@@ -7,7 +7,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 (`python3 scripts/ledger.py archive`, `python3 scripts/ledger.py find <item>`). Phase 2-3 items of
 `docs/spec-workspace-v2.md` (B4-B9, B7a, D1, E1) were dropped with S1, S2, B1, B2, B10 on 2026-12-20 (X-60).
 
-**Next free:** ADR-046, revision 0036, coupling map 1.23.0 (claim them in the item's *Notes*).
+**Next free:** ADR-048, revision 0037, coupling map 1.25.0 (claim them in the item's *Notes*).
 
 | Item | What | Owner | Status | Branch | Updated | Notes | Priority |
 |---|---|---|---|---|---|---|---|
@@ -25,6 +25,17 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | X-59 | Hand-over zip v8 (UM4 move a person, superadmins only) for the client's Databricks workspace | Lead | done #162 | `feat/x59-handover-v8` | 2026-12-20 | Hand-over; no revision | – |
 | X-60 | Ledger audit and split: statuses brought up to date (done, superseded, stale), then `docs/ledger/` (board, state, roadmap, one file per Progress log entry, archive); checks, skills and rules follow | Lead | done #164 | `feat/x60-ledger-split` | 2026-12-20 | No revision; `pr-ready` reads the new board path | – |
 | X-61 | Priority column on the Work board (P0, P1, P2): `scripts/ledger.py status` sorts by it, `/next-item` proposes the highest ready priority first | Lead | done #166 | `feat/x61-board-priority` | 2026-12-20 | no revision | – |
+| X-62 | Plan: Nebula on Databricks is slow with little data (`docs/spec-performance.md`, PF0-PF9) from the client workspace performance review | Lead | done #PR | `docs/plan-performance` | 2026-12-20 | Planning only | – |
+| PF0 | Measure: per-request timing, SQL count and time, cache hits (`request_timing`, `Server-Timing`); `scripts/perf_probe.py` | TL | open | – | 2026-12-20 | After X-17; `docs/spec-performance.md` | P0 |
+| PF1 | One access context per request: session, principal, bindings, organizations read once and reused; unused organization count gone | TL | open | – | 2026-12-20 | ADR-046; after PF0; access stays as strict (PD-2) | P0 |
+| PF2 | Polling under control: no idle or hidden-tab polling, no overlap, backoff and notice, 2-5 s while a job runs | SDE3 | open | – | 2026-12-20 | After X-17; UI | P0 |
+| PF3 | Cache invalidated by domain: access and audit writes keep the feature cache; fewer session writes; cache counters | TL | open | – | 2026-12-20 | After PF0 | P0 |
+| PF4 | Lighter start: one bootstrap call, model list once, flags before loaders, Home cards deferred, cheap liveness | SDE3 | open | – | 2026-12-20 | After PF2 (same UI files) | P0 |
+| PF5 | People page: org, actor bindings and admin status once per request; joined active-admin query | SDE3 | open | – | 2026-12-20 | After PF1 | P0 |
+| PF6 | Smaller first load: lazy pages, compression and cache headers, initial-JavaScript budget in CI | SDE3 | open | – | 2026-12-20 | After PF4 | P0 |
+| PF7 | Lakebase conversation store: effective store reported, `PGHOST` mapping fixed, survives a restart | Lead | open | – | 2026-12-20 | Coupling map 1.23.0; needs the Lead's OK on Databricks | P0 |
+| PF8 | Access store on Lakebase (sessions, principals, bindings, audit), only if PF9's interim numbers miss the targets | TL | open | – | 2026-12-20 | ADR-047, revision 0036, coupling map 1.24.0; gated (PD-5) | P0 |
+| PF9 | Before/after benchmark on the client's workspace (probe, app service principal's query history) | Lead | open | – | 2026-12-20 | After PF0 in a hand-over zip; again after PF1-PF6; decides PF8 | P0 |
 | AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead | open | – | 2026-12-20 | After AC1-AC11; Lead's OK; AC1-AC11 are local only | P0 |
 | US12 | Next phase: Python scorers written by the studio from the user's description, approved, run only in evaluation jobs | TL | open | – | 2026-12-20 | Starts once every P0 and P1 item of the team is done | P2 |
 | AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | Lead | open | – | 2026-12-20 | AG5 waits for the answers | P1 |
