@@ -2,7 +2,7 @@
 
 A Python-first starter for prompt versioning and evaluation for a synthetic life and health claim settlement preparation assistant. It spans short-term disability, long-term disability, life, accident, critical illness, and dental claims. The assistant organizes evidence for a human examiner; it does not determine coverage, eligibility, diagnosis, or benefit amounts.
 
-Progress, environment state and open actions: [docs/ledger.md](docs/ledger.md).
+Progress, current state and open actions: [docs/ledger/](docs/ledger/README.md) (`python3 scripts/ledger.py status`).
 
 **Client Databricks workspace (no Docker, no Kong, no gateway):** [docs/databricks-app-runbook.md](docs/databricks-app-runbook.md) is the step-by-step guide; the features that are switched off and how to enable them: [docs/feature-flags.md](docs/feature-flags.md); every required configuration field with file and line: [docs/required-config.md](docs/required-config.md).
 

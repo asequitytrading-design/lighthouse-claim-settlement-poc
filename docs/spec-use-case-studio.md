@@ -1,6 +1,6 @@
 # Spec: Use cases as experiments, declarative scorers, golden datasets and the Use case studio (US)
 
-**Status:** proposed 2026-12-15 (product lead: the Lead); US1 findings recorded 2026-12-15. Brainstormed with the Lead on 2026-12-15.
+**Status:** **US0-US11 done** (#66-#82); US12 later (checked 2026-12-20, X-60). Originally proposed 2026-12-15 (product lead: the Lead); US1 findings recorded 2026-12-15. Brainstormed with the Lead on 2026-12-15.
 Narrows and replaces roadmap items **R2** (use cases created in the app), **R3** (scorer library) and
 **R11** (AI-assisted authoring studio). It takes the dataset parts of **R7** (upload) and **R12**
 (published formats) that the studio needs.

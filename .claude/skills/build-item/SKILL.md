@@ -10,7 +10,8 @@ description: Build the current board item on its feature branch exactly as its s
 1. **Role and item.** Role as in `.claude/skills/role.md`. The item comes from the branch name
    (`feat/um2-...` → `UM2`); its row must be in the role's name with status `in review #<pr>`. If the branch is
    `dev`, `main` or has no item, stop and suggest `/next-item`.
-2. **Read** the item's spec section and every decision it names, the newest Progress log entries, and
+2. **Read** the item's spec section and every decision it names, the newest Progress log entries
+   (`python3 scripts/ledger.py status --role <role>` names them), and
    `CLAUDE.md`. Read the code you will change before changing it; match its style.
 3. **Plan** in a short list: files, the revision (only the number reserved on the board), routes, permissions,
    notices, UI parts, tests, docs. Show it to the developer and go on unless they object.

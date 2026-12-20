@@ -27,7 +27,8 @@ jobs:
           PR_DRAFT: ${{ github.event.pull_request.draft }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BOARD_FILE: docs/ledger.md
+          BOARD_FILE: docs/ledger/board.md
+          BOARD_DIR: docs/ledger/                # board-only pull requests may add log entries (X-60)
         run: |
           export CHANGED_FILES="$(git diff --name-only "$BASE_SHA"...HEAD)"
           status=0

@@ -11,8 +11,8 @@ description: Make the current item's pull request ready for a teammate's review 
 2. **Everything committed.** `git status`: commit what belongs to the item (`<item>: <what>`); never commit
    `CLAUDE.local.md`, `.env`, `config/environments/*.local.yaml` or `config/access/dev_names.local.yaml`. Run
    `python scripts/lh_env.py clean` if generated workspace files changed.
-3. **Up to date with dev.** `git fetch origin && git merge origin/dev`. On a conflict in `docs/ledger.md` keep both
-   sides (all rows, all Progress log entries). Other conflicts: resolve with the developer, never by dropping
+3. **Up to date with dev.** `git fetch origin && git merge origin/dev`. On a conflict in `docs/ledger/board.md` keep
+   both sides (all rows); log entries are separate files. Other conflicts: resolve with the developer, never by dropping
    their teammates' changes. If `dev` brought a revision, renumber yours if the numbers collide (whoever merges
    second renumbers) and update the board *Notes*.
    If the item changed `CLAUDE.md`, `.claude/skills/`, `scripts/check_before_pr.py`, `scripts/pr_ready_check.py`
@@ -23,8 +23,8 @@ description: Make the current item's pull request ready for a teammate's review 
    caused by this change, show it to the developer and stop.
 5. **Board and log** (in this branch):
    - The item's row: *Status* `done #<pr>`, *Updated* today, *Notes* keep the reserved numbers.
-   - Progress log: a new entry under `### <today> (<role>: <item> <short title>)`, newest first: what was built,
-     what was tested and what was not, and **After pulling:** steps (e.g. `python3 scripts/setup_local.py`
+   - Progress log: `python3 scripts/ledger.py log --role <role> --item <item> --title "<short title>"` writes a
+     new file in `docs/ledger/log/`; fill in what was built, what was tested and what was not, and **After pulling:** steps (e.g. `python3 scripts/setup_local.py`
      applies revision 00NN; restart the app).
    - The spec's status marker for the item.
    Commit `Board: <item> done #<pr>` and push.

@@ -13,6 +13,6 @@ description: Clean up after the developer's pull request was merged into dev - d
    Restart the app if it was running. If setup reports *Not ready*, show the failed lines.
 4. **Check the board.** The merged item's row on `dev` must say `done #<n>`; if not, tell the developer (a
    board-only pull request fixes it).
-5. **What is next.** List board items whose *Notes* waited on the merged item ("after UM2") with their owners:
+5. **What is next.** `python3 scripts/ledger.py status`; list board items whose *Notes* waited on the merged item ("after UM2") with their owners:
    tell the developer whom to let know. Then suggest `/next-item` for their own next item, or `/review-pr` on a
    teammate's open pull request (`gh pr list --base dev`).
