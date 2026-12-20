@@ -87,6 +87,7 @@ Statuses: `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>
 | X-56 | Superadmin may do everything (ADR-045): `["*"]` + `access.override` past separation of duties, sharing and suspension; manages people everywhere; gives themselves org roles and drops them again | Lead | done #158 | `feat/x56-superadmin-all` | 2026-12-19 | ADR-045; no revision |
 | X-57 | Hand-over zip v7 (UM3 bulk onboarding, X-56 superadmin may do everything) for the client's Databricks workspace | Lead | done #159 | `feat/x57-handover-v7` | 2026-12-19 | Hand-over; no revision |
 | X-58 | People: hide the edit, suspend and reactivate icons on superadmin rows for org admins (UM2 follow-up; the API already refuses them, the screen should not offer them) | SDE3 | open | – | 2026-12-20 | UI only; no revision; follow-up of #153 |
+| X-59 | Hand-over zip v8 (UM4 move a person, superadmins only) for the client's Databricks workspace | Lead | claimed | `feat/x59-handover-v8` | 2026-12-20 | Hand-over; no revision |
 | AC0 | Access control plan: organizations, roles (superadmin, auditor, org admin, developer, reviewer, viewer), sign-in ready for SSO (`docs/spec-access-control.md`); replaces R4 | Lead | done #39 | `docs/plan-access-control` | 2026-12-14 | Planning only |
 | AC1 | `access/` core: roles config, policy engine (deny by default, separation of duties, last admin), authorizer with `access.mode` | Lead | done #40 | – | 2026-12-14 | ADR-028 (renumbered: #38 merged ADR-027 first) |
 | AC2 | Revision 0010: organizations, principals, bindings, group mappings, sessions, audit; `org_id` on resource tables; existing data mapped to the AgenticPlatform org; seed pack | Lead | done #43 | – | 2026-12-14 | Revision 0010; coupling map 1.7.0; taken over from the SDE3 (not started), the Lead's decision |
@@ -332,6 +333,10 @@ gemma4-e4b-32k (judge).
   `DATABRICKS_CLIENT_SECRET` (expires 2027-02-23).
 
 ## Progress log
+
+### 2026-12-20 (Lead: X-59 hand-over zip v8)
+
+- Zip v8 built from dev after #160 (UM4): release notes add *Move a person to another organization*. No new revision since v7 (head 0035). Seed pack unchanged (2026-12-16; UM4 adds no demo state).
 
 ### 2026-12-20 (Lead: board, X-58 for SDE3)
 

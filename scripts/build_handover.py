@@ -170,6 +170,10 @@ Follow `docs/deployment-runbook.md` (route B: workspace UI and notebooks only).
   admin (*People → Add person* with their own address) and take it back later. Every action is audited.
 - **Add people from a file**: *Access & roles → People → Add people from a file* (CSV template, preview, result).
   No e-mail is sent: people are added as *invited* and linked at their first sign-in with single sign-on.
+- **Move a person to another organization** (superadmins only): *People* → the two-arrows icon → organization,
+  roles there and, when they own prompts, datasets or use cases, a new owner among the old organization's members
+  → reason → **Move person**. What they built stays with the old organization; their sessions end and the next
+  sign-in opens the new one. Org admins cannot move anyone and their audit never shows where a person went.
 - **GitHub Copilot ready**: `AGENTS.md`, skills, backlog and workflows (see *Working with GitHub Copilot*).
 - **Demo data ships with the code** (`seed/demo`): prompts with every version and the published
   version, evaluation datasets with their version history, evaluation runs and case results, release
