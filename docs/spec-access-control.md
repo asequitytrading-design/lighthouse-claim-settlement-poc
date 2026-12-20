@@ -6,10 +6,12 @@ works with any OIDC provider (SSO). Items, owners and order are under *Work item
 their rows are on the Work board in `docs/ledger.md`. Shared numbers claimed here: **ADR-028** (AC1; #38 merged ADR-027 first),
 **Alembic revision 0010** (AC2), **coupling map 1.7.0** (AC2) and **1.8.0** (AC3).
 
+**Database (decided 2026-12-20):** Postgres is the platform's relational database, with **pgvector** (embeddings, semantic cache) and **PgQueuer** (background jobs). In the POC phase it runs on **Databricks Lakebase**; once the dev environment is ready it runs on **Amazon RDS for PostgreSQL**, as the target architecture (AWS + Databricks + Kong) says. Locally: `local-postgres`.
+
 **Target deployment (Lead, 2026-12-14):** the **AWS + Databricks + Kong** architecture
 (`docs/architecture/lighthouse-architecture-aws-databricks-kong.html`). The platform UI and API run
 in containers on **AWS ECS or EKS** behind a load balancer. Platform data, including every access-control
-table, lives in **Aurora PostgreSQL** (`dialect: postgres`, already proven with `local-postgres`).
+table, lives in **Amazon RDS for PostgreSQL** (`dialect: postgres`, already proven with `local-postgres`).
 **Databricks is the engine** (MLflow prompt registry and evaluations, golden datasets, traces, jobs),
 and **Kong** is the AI gateway. Sign-in is the app's own OIDC with the enterprise IdP (Entra ID or
 Okta), or the load balancer's OIDC. Databricks Apps sign-in stays supported for the Databricks test
@@ -34,7 +36,7 @@ do* or *for which unit*. Anyone who can reach the app can approve, publish or ed
 | AC-D3a | Who approves within an org | **Org admins and reviewers** may approve, reject and publish within their own org (Lead, 2026-12-14), never their own work. | Reviewers only would leave small orgs without an approver when the admin is the only senior person. |
 | AC-D11 | One person builds and approves (Lead, 2026-12-14, after the local check; ADR-029) | **Developers approve, reject and publish** in their org. **Self-approval is an organization setting** `self_approval: allowed \| blocked` (default `allowed`; org admins and superadmins change it, audited). When an author approves their own version it is recorded (`self_approved` on the decision, badge on Review & Publish, audit row); the evidence gate (an evaluation run) applies either way. With `blocked`, rule 2 applies as before. Reviewers keep the role for people who review without building. | A fixed two-person rule slows experiments when the developer is the only person on the use case; an implicit developer → reviewer grant in code would be a hidden rule (roles stay in `roles.yaml`, AC-D5). |
 | AC-D9 | Default organization | **Platform Team** (`org_id`/`slug` `agenticplatform`): revision 0010 maps everything that exists today to it (use cases, agents, prompts, datasets, runs, decisions, usage). | A neutral `default` name would read as a placeholder in the UI. |
-| AC-D10 | Hosting | **AWS ECS or EKS** for the app (stateless containers; sessions in Aurora, not in memory), Databricks as the engine, Kong as the gateway | Databricks Apps hosting is kept only as a test target. |
+| AC-D10 | Hosting | **AWS ECS or EKS** for the app (stateless containers; sessions in RDS for PostgreSQL, not in memory), Databricks as the engine, Kong as the gateway | Databricks Apps hosting is kept only as a test target. |
 | AC-D4 | Proving sign-in locally | **Dev login + Keycloak:** a persona picker with seeded synthetic users for quick local work (local profiles only), plus Keycloak in `docker-compose.yml` to prove real OIDC end to end (Authorization Code + PKCE, groups claim). | Dev login alone would leave real OIDC untested until the client's IdP. Keycloak alone would slow every local session. |
 | AC-D5 | Where roles are defined | **Roles and their permissions in config** (`config/access/roles.yaml`, changed by pull request, like the model catalog). **Bindings in tables** (who has which role where), changed in the app and audited. | Roles in tables would let anyone with admin rights redefine what "reviewer" means, with no review. |
 | AC-D6 | Policy engine | **A small in-house engine behind a `PolicyEngine` port** (RBAC + fixed rules). | OPA, Cedar or Casbin can replace it behind the same port when the client standardizes on one. Not needed for the POC. |
@@ -235,7 +237,7 @@ checked against the signed-in principal (AC8).
 
 ## Data model (revision 0010, Databricks SQL subset, translated per dialect)
 
-New tables in `{mkt}` (Aurora PostgreSQL in the target; the same revision also runs on Delta for the
+New tables in `{mkt}` (Amazon RDS for PostgreSQL in the target; the same revision also runs on Delta for the
 Databricks test run):
 
 | Table | Key columns |
@@ -317,14 +319,14 @@ src/lighthouse_poc/api/
 ## Portability (ADR-021)
 
 Port 12 *Identity* moves from "partial" to "exists": providers `dev`, `databricks_apps`,
-`oidc_header` and `oidc`. On AWS, the ALB OIDC or Cognito route uses `oidc_header`. Aurora
+`oidc_header` and `oidc`. On AWS, the ALB OIDC or Cognito route uses `oidc_header`. RDS for PostgreSQL
 holds the tables in the target. UC grants per org (AC-D2 enterprise option) stay in `platform/app_grants.py` as a
 mapping, not a dependency. The coupling map is bumped by AC2 (tables) and AC3 (identity providers).
 
 ## Development and testing (Lead, 2026-12-14)
 
 - **Local only while building:** every item is developed, implemented and tested on the local stack
-  (Keycloak, `local-postgres` as the stand-in for Aurora, local MLflow, Kong, Ollama). **No Databricks
+  (Keycloak, `local-postgres` as the stand-in for RDS, local MLflow, Kong, Ollama). **No Databricks
   calls, deploys, migrations or app starts** during AC1-AC11, and no item's done-when needs Databricks.
 - **One Databricks test at the end:** once the complete package is merged (all AC items), it is tested
   once as a Databricks App (`databricks_apps` provider, revision 0010 on the workspace) under item

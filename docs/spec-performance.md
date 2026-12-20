@@ -6,6 +6,8 @@ mechanism below is still in the code. Items, owners and order are under *Work it
 board (`docs/ledger/board.md`). Shared numbers claimed here: **ADR-046** (PF1), **ADR-047** and **revision 0036**
 (PF8, if built), coupling map **1.23.0** (PF7) and **1.24.0** (PF8).
 
+**Database (decided 2026-12-20):** Postgres is the platform's relational database, with **pgvector** (embeddings, semantic cache) and **PgQueuer** (background jobs). In the POC phase it runs on **Databricks Lakebase**; once the dev environment is ready it runs on **Amazon RDS for PostgreSQL**, as the target architecture (AWS + Databricks + Kong) says. Locally: `local-postgres`.
+
 ## What the review found
 
 Interactive pages are slow although the workspace holds almost no data. The time goes into **synchronous SQL

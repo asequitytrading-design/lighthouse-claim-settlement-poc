@@ -10,6 +10,8 @@ One place holds every per-environment value: `config/environments/<env>.yaml`.
 Everything else is identical: profile `databricks-serving` (direct serving endpoints, no Kong, no Unity Gateway),
 the same code, the same switches.
 
+**Database (decided 2026-12-20):** Postgres is the platform's relational database, with **pgvector** (embeddings, semantic cache) and **PgQueuer** (background jobs). In the POC phase it runs on **Databricks Lakebase**; once the dev environment is ready it runs on **Amazon RDS for PostgreSQL**, as the target architecture (AWS + Databricks + Kong) says. Locally: `local-postgres`.
+
 ## Choose the environment
 
 `--env <name>` > `LIGHTHOUSE_ENV` > `config/active_env` (committed value: `dev`).
