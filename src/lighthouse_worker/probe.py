@@ -31,6 +31,7 @@ from lighthouse_poc.logging_config import configure_logging
 
 LOG = logging.getLogger("lighthouse_poc.worker")
 KIND = "worker.probe"
+REPORT_MARK = "WORKER_PROBE_REPORT "
 WORK_SECONDS = 0.05
 
 
@@ -129,6 +130,7 @@ def main(argv: list[str] | None = None) -> int:
     profile = load_profile(args.profile)
     report = asyncio.run(run_probe(profile, burst=args.burst, spaced=args.spaced, logger=LOG))
     print(json.dumps(report, indent=2))
+    print(REPORT_MARK + json.dumps(report, sort_keys=True), flush=True)  # one line a log reader can find
     return 0 if report["succeeded"] == report["jobs"] else 1
 
 
