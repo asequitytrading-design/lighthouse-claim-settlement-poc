@@ -7,6 +7,7 @@ LIGHTHOUSE_SESSION_STORE  sqlite | postgres | lakebase (default sqlite); the sem
 LIGHTHOUSE_SQLITE_PATH    sqlite file (default .lighthouse/sessions.db; on Apps the disk is ephemeral)
 LIGHTHOUSE_PG_DSN         postgres DSN for local Postgres or Lakebase (phase 5)
 LIGHTHOUSE_WEB_DIST       built UI to serve at / (default apps/lighthouse_demo/web/dist)
+LIGHTHOUSE_REQUEST_TIMING on (default) or off: the Server-Timing header and the request_timing log line (PF0)
 LIGHTHOUSE_DASHBOARD_URL  optional link to the Lakeview observability dashboard
 LIGHTHOUSE_APP_NAME       row key in <mkt>.app_config for live settings (notebook 06)
 LIGHTHOUSE_FEATURES       feature switches on top of config/features.yaml, e.g. "+agents,-playground"
@@ -38,6 +39,7 @@ class AppSettings:
     # direct construction (tests, embedding) keeps every feature on; from_env applies config/features.yaml
     features: Features = Features({name: True for name in KNOWN_FEATURES})
     prompt_lookup_timeout_s: float = 8.0
+    request_timing: bool = True  # PF0: Server-Timing header and the request_timing log line
 
     @classmethod
     def from_env(cls, env: dict | None = None) -> "AppSettings":
@@ -53,6 +55,8 @@ class AppSettings:
             app_name=env.get("LIGHTHOUSE_APP_NAME") or "lighthouse-demo-local",
             features=load_features(env),
             prompt_lookup_timeout_s=_seconds(env.get("LIGHTHOUSE_PROMPT_LOOKUP_TIMEOUT"), 8.0),
+            request_timing=env.get("LIGHTHOUSE_REQUEST_TIMING", "on").strip().lower()
+            not in ("off", "0", "false", "no"),
         )
 
 
