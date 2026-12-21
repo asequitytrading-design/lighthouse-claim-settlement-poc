@@ -10,14 +10,15 @@ What it runs (the same as CI's `test` job, so a pull request is green before any
 
   1. Branch       not the base branch (the remote's default, e.g. `dev`) or `main`; merges cleanly with it
                   (a conflict, e.g. in the backlog file, fails)
-  2. ruff         ruff check .
+  2. ruff         ruff check . and ruff format --check . (layout: run `ruff format .` and, in the web folder, `npm run format`)
   3. pytest       the whole suite, with the Postgres platform tests against the local demo-pg
                   (`LIGHTHOUSE_TEST_PG_URL`, default database `lighthouse` on 127.0.0.1:5434; each run uses its
                   own schema prefix and drops it). Any Postgres 16 will do, e.g.
                   docker run -d -p 5434:5432 -e POSTGRES_DB=lighthouse -e POSTGRES_USER=lighthouse \
                       -e POSTGRES_PASSWORD=lighthouse-local-only pgvector/pgvector:0.8.0-pg16
-  4. UI           when files under apps/lighthouse_demo/web changed: tsc, npm run lint (no errors), npm run build,
-                  and the API types the build regenerates from openapi.json are committed
+  4. UI           when files under apps/lighthouse_demo/web changed: tsc, npm run lint (no errors), Prettier
+                  (npm run format:check), npm run build, and the API types the build regenerates from openapi.json
+                  are committed
 
 At the end it prints a summary to paste into the pull request's *How it was tested*. Exit code 0 only when
 every check passed. Local only: it never touches a Databricks workspace. `BASE_BRANCH` overrides the base.
@@ -155,6 +156,15 @@ def check_ruff() -> Result:
     )
 
 
+def check_ruff_format() -> Result:
+    out = run([python(), "-m", "ruff", "format", "--check", "."])
+    return Result(
+        "ruff format",
+        out.returncode == 0,
+        "formatted" if out.returncode == 0 else "run `ruff format .`: " + (out.stdout + out.stderr).strip()[-300:],
+    )
+
+
 def check_pytest(pg_url: str | None) -> Result:
     if pg_url is None:  # --no-postgres: the platform tests skip themselves
         env = {k: v for k, v in os.environ.items() if k != "LIGHTHOUSE_TEST_PG_URL"} | {"PYTHONPATH": str(ROOT / "src")}
@@ -189,6 +199,7 @@ def check_ui() -> list[Result]:
     for name, cmd in (
         ("tsc", ["npx", "tsc", "--noEmit", "-p", "."]),
         ("UI lint", ["npm", "run", "-s", "lint"]),
+        ("UI format", ["npm", "run", "-s", "format:check"]),
         ("UI build", ["npm", "run", "-s", "build"]),
     ):
         out = run(cmd, cwd=WEB)
@@ -225,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     branch_result, files, sha, branch = check_branch()
     results = [branch_result]
     print(f"[{'ok' if branch_result.ok else 'FAIL'}] {branch_result.name}: {branch_result.detail}", flush=True)
-    steps = [check_ruff, lambda: check_pytest(None if args.no_postgres else pg_url)]
+    steps = [check_ruff, check_ruff_format, lambda: check_pytest(None if args.no_postgres else pg_url)]
     for fn in steps:
         r = fn()
         results.append(r)

@@ -62,7 +62,7 @@ jobs:
       - name: Install package and test dependencies
         run: python -m pip install -e '.[dev,platform,jobs]'
       - name: Python checks (ruff)
-        run: ruff check --output-format github .
+        run: ruff check --output-format github . && ruff format --check .
       - name: Unit tests and Postgres platform tests (no workspace access)
         env:
           LIGHTHOUSE_TEST_PG_URL: postgresql+psycopg://lighthouse:ci-only-throwaway@127.0.0.1:5434/lighthouse
@@ -70,11 +70,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: "22"
-      - name: UI checks and build (ESLint, TypeScript)
+      - name: UI checks and build (ESLint, Prettier, TypeScript)
         working-directory: apps/lighthouse_demo/web
         # The build regenerates src/generated/openapi.ts from openapi.json (Q12): it must be committed as built (new
         # files included); pytest checks openapi.json against the API.
-        run: npm ci && npm run lint -- --quiet && npm run build && test -z "$(git status --porcelain -- src/generated)"
+        run: npm ci && npm run lint -- --quiet && npm run format:check && npm run build && test -z "$(git status --porcelain -- src/generated)"
 
   deploy:
     needs: test
