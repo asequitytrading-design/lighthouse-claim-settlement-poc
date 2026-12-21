@@ -26,6 +26,7 @@ from ..config import Profile, workspace_host
 from ..exceptions import ConfigurationError, LighthouseError
 from ..platform.usage_recorder import FlushResult, UsageRecorder, tracked_run
 from ..sessions.store import Message, SessionStore, _now, history_for_agent
+from .query_cache import ACCESS, CacheCounters, domains_of, reason_of
 from .request_timing import record_cache, sql_timer, timed_sql
 from .settings import AppSettings
 
@@ -52,6 +53,7 @@ class BackgroundRecorder(UsageRecorder):
 class CachedQuery:
     expires: float
     rows: list[dict]
+    domains: frozenset[str] | None = None  # the domains of the tables it reads (PF3); None: unknown, any write drops it
 
 
 class AppServices:
@@ -97,6 +99,7 @@ class AppServices:
         self._jobs_lock = threading.RLock()  # job_service and job_feed are built once (job_feed builds job_service)
         self._doctor_last: dict | None = None
         self._cache: dict[str, CachedQuery] = {}
+        self._cache_counters = CacheCounters()  # PF3: hits, misses and evictions with the reason
         self._refreshing: set[str] = set()
         self.host = host or workspace_host(profile, required=False)
         self._registry_service, self._evaluations, self._cases = registry_service, evaluations, cases
@@ -564,9 +567,7 @@ class AppServices:
 
     def _eval_job_done(self, job) -> None:
         """A run finished: drop cached eval queries and registry listings so it shows at once."""
-        for sql in [k for k in self._cache if "eval_run" in k or "eval_case_result" in k or "release_decision" in k]:
-            self._cache.pop(sql, None)
-            record_cache(evicted=1)
+        self._invalidate(frozenset({"evaluations"}), "job_done")
         if self._registry_service is not None:
             self._registry_service.invalidate()
 
@@ -1325,11 +1326,15 @@ class AppServices:
     def _query(self, sql: str, ttl: float = 60.0) -> list[dict]:
         cached = self._cache.get(sql)
         if cached and cached.expires > time.monotonic():
+            self._cache_counters.hit()
             record_cache(hits=1)
             return cached.rows
+        self._cache_counters.miss()
         record_cache(misses=1)
+        if cached:  # it was there, and too old
+            self._count_evicted("expired", 1)
         rows = self._query_fn(sql) if self._query_fn else self._warehouse(sql)
-        self._cache[sql] = CachedQuery(time.monotonic() + ttl, rows)
+        self._cache[sql] = CachedQuery(time.monotonic() + ttl, rows, domains_of(sql))
         return rows
 
     def _query_swr(self, sql: str, ttl: float = 60.0) -> list[dict]:
@@ -1338,6 +1343,7 @@ class AppServices:
         cached = self._cache.get(sql)
         if cached is None:
             return self._query(sql, ttl)
+        self._cache_counters.hit()
         record_cache(hits=1)  # answered from the cache, fresh or stale
         if cached.expires <= time.monotonic() and sql not in self._refreshing:
             self._refreshing.add(sql)
@@ -1345,7 +1351,7 @@ class AppServices:
             def refresh():
                 try:
                     rows = self._query_fn(sql) if self._query_fn else self._warehouse(sql)
-                    self._cache[sql] = CachedQuery(time.monotonic() + ttl, rows)
+                    self._cache[sql] = CachedQuery(time.monotonic() + ttl, rows, domains_of(sql))
                 except Exception as exc:  # keep serving the previous rows
                     self.logger.warning("background_refresh_failed", extra={"error_type": type(exc).__name__})
                 finally:
@@ -1354,8 +1360,8 @@ class AppServices:
             threading.Thread(target=refresh, name="swr-refresh", daemon=True).start()
         return cached.rows
 
-    def _execute(self, sql: str) -> None:
-        """A write statement on the SQL warehouse (change log rows); drops cached reads."""
+    def _run_write(self, sql: str) -> None:
+        """One write statement on the SQL warehouse; what it does to the cached reads is for the caller."""
         from sqlalchemy import text
 
         if self._execute_fn is not None:
@@ -1371,13 +1377,36 @@ class AppServices:
                 self._engine = warehouse_engine(self.profile, platform_names(self.profile), self.logger)
             with sql_timer(), self._engine.connect() as connection:
                 connection.execute(text(sql.replace(":", "\\:")))
-        record_cache(evicted=len(self._cache))
-        self._cache.clear()
+
+    def _execute(self, sql: str) -> None:
+        """A write statement on the SQL warehouse (change log rows); drops the cached reads of the domains it writes."""
+        self._run_write(sql)
+        self._invalidate(domains_of(sql), "write")
+
+    def _execute_access(self, sql: str) -> None:
+        """The access store's writes (sessions, people, bindings, audit; PF3): they drop nothing the features cache."""
+        self._run_write(sql)
+        self._invalidate(frozenset({ACCESS}), "write")
+
+    def _invalidate(self, domains: frozenset[str] | None, cause: str) -> None:
+        """Drop the cached reads that read a table of ``domains`` (and those of unknown domains); ``None``: all of them."""
+        dropped = [
+            sql
+            for sql, entry in list(self._cache.items())
+            if domains is None or getattr(entry, "domains", None) is None or entry.domains & domains
+        ]
+        for sql in dropped:
+            self._cache.pop(sql, None)
+        self._count_evicted(reason_of(domains, cause), len(dropped))
+
+    def _count_evicted(self, reason: str, count: int) -> None:
+        self._cache_counters.evicted(reason, count)
+        record_cache(evicted=count, reason=reason)
 
     def platform_sql(self) -> tuple:
         """Uncached (query, execute) on the platform store: access control must never read a cached
-        session or binding (ADR-028)."""
-        return (self._query_fn or self._warehouse), self._execute
+        session or binding (ADR-028). Its writes drop only the ``access`` domain of the cached reads (PF3)."""
+        return (self._query_fn or self._warehouse), self._execute_access
 
     def _warehouse(self, sql: str) -> list[dict]:
         from sqlalchemy import text
@@ -1560,8 +1589,8 @@ class AppServices:
         with sql_timer(len(statements)), engine.begin() as connection:
             for sql in statements:
                 connection.execute(text(sql.replace(":", "\\:")))  # ':' in values is not a bind parameter
-        record_cache(evicted=len(self._cache))
-        self._cache.clear()
+        found = [domains_of(sql) for sql in statements]
+        self._invalidate(None if any(d is None for d in found) else frozenset().union(*found), "write")
 
     def agent_version_numbers(self, agent_id: str) -> list[int]:
         rows = (self._query_fn or self._warehouse)(self.queries.agent_version_numbers(agent_id))
@@ -1849,7 +1878,11 @@ class AppServices:
 
     # ------------------------------------------------------------ semantic cache (guidance only)
     def cache_stats(self) -> dict:
-        return self.cache.stats() if self.cache is not None else {"backend": "off"}
+        semantic = self.cache.stats() if self.cache is not None else {"backend": "off"}
+        return {
+            **semantic,
+            "query_cache": self._cache_counters.snapshot(len(self._cache)),
+        }  # reads of the warehouse (PF3)
 
     def cache_clear(self) -> dict:
         return {"cleared": self.cache.clear() if self.cache is not None else 0}

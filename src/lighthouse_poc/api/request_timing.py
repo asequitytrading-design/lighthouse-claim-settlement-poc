@@ -44,6 +44,7 @@ class RequestTiming:
     cache_hits: int = 0
     cache_misses: int = 0
     cache_evicted: int = 0
+    cache_evict_reasons: dict[str, int] = field(default_factory=dict)  # why entries were dropped (PF3)
     first_byte_seconds: float | None = None  # when the response started (a stream then runs on)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
@@ -56,11 +57,13 @@ class RequestTiming:
         with self._lock:
             self.access_seconds += seconds
 
-    def add_cache(self, hits: int = 0, misses: int = 0, evicted: int = 0) -> None:
+    def add_cache(self, hits: int = 0, misses: int = 0, evicted: int = 0, reason: str | None = None) -> None:
         with self._lock:
             self.cache_hits += hits
             self.cache_misses += misses
             self.cache_evicted += evicted
+            if evicted and reason:
+                self.cache_evict_reasons[reason] = self.cache_evict_reasons.get(reason, 0) + evicted
 
     def elapsed(self) -> float:
         return time.perf_counter() - self.started
@@ -85,10 +88,10 @@ def current() -> RequestTiming | None:
     return _CURRENT.get()
 
 
-def record_cache(*, hits: int = 0, misses: int = 0, evicted: int = 0) -> None:
+def record_cache(*, hits: int = 0, misses: int = 0, evicted: int = 0, reason: str | None = None) -> None:
     timing = _CURRENT.get()
     if timing is not None:
-        timing.add_cache(hits, misses, evicted)
+        timing.add_cache(hits, misses, evicted, reason)
 
 
 @contextmanager
@@ -189,5 +192,6 @@ class RequestTimingMiddleware:
                 "cache_hits": timing.cache_hits,
                 "cache_misses": timing.cache_misses,
                 "cache_evicted": timing.cache_evicted,
+                "cache_evict_reasons": ",".join(f"{r}={n}" for r, n in sorted(timing.cache_evict_reasons.items())),
             },
         )

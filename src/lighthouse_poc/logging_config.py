@@ -55,6 +55,7 @@ class JsonFormatter(logging.Formatter):
         "cache_hits",
         "cache_misses",
         "cache_evicted",
+        "cache_evict_reasons",
     )
 
     def format(self, record):

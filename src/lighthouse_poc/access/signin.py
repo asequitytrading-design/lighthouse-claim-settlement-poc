@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+import threading
+import time
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Sequence
@@ -84,6 +86,8 @@ class SignInService:
         self.lifetime = timedelta(hours=session_hours)
         self.idle = timedelta(minutes=idle_minutes)
         self.bootstrap = {b.strip().lower() for b in bootstrap if b.strip()}
+        self._touched: dict[str, float] = {}  # session -> when this process last wrote its last-seen time (PF3)
+        self._touch_lock = threading.Lock()
 
     # ---------------------------------------------------------------- sign in
     def sign_in(self, identity: VerifiedIdentity, request_id: str | None = None) -> tuple[str, SessionContext]:
@@ -265,9 +269,33 @@ class SignInService:
         active = next((o for o in orgs if o.org_id == session.active_org_id), None)
         if active is None and orgs:
             active = self._default_org(orgs, platform_roles)
-        if now - session.last_seen_at >= TOUCH_EVERY:
-            self.store.touch_session(session.session_hash)
+        if now - session.last_seen_at >= TOUCH_EVERY and self._claim_touch(session.session_hash):
+            try:
+                self.store.touch_session(session.session_hash, only_if_older_than=now - TOUCH_EVERY)
+            except Exception:
+                self._release_touch(session.session_hash)  # the write failed: the next request tries again
+                raise
         return SessionContext(principal, session, active, tuple(orgs), tuple(platform_roles))
+
+    def _claim_touch(self, session_hash: str) -> bool:
+        """True for the one request of this process that writes the session's last-seen time in this interval (PF3):
+        requests that arrive together with a stale value do not each write it. The write itself is also conditional
+        (``only_if_older_than``), so another process cannot repeat it either. Idle expiry is unchanged: the stored time
+        is at most one interval behind a person who is using the app."""
+        now = time.monotonic()
+        with self._touch_lock:
+            last = self._touched.get(session_hash)
+            if last is not None and now - last < TOUCH_EVERY.total_seconds():
+                return False
+            self._touched[session_hash] = now
+            if len(self._touched) > 5000:  # forget sessions not seen for a while: the dict stays small
+                keep = now - TOUCH_EVERY.total_seconds()
+                self._touched = {h: t for h, t in self._touched.items() if t > keep}
+        return True
+
+    def _release_touch(self, session_hash: str) -> None:
+        with self._touch_lock:
+            self._touched.pop(session_hash, None)
 
     def switch_org(self, ctx: SessionContext, org_id: str) -> SessionContext:
         org = next((o for o in ctx.orgs if o.org_id == org_id), None)

@@ -402,9 +402,9 @@ class MemoryAccessStore:
     def get_session(self, session_hash: str) -> SessionRecord | None:
         return self.sessions.get(session_hash)
 
-    def touch_session(self, session_hash: str, active_org_id: str | None = None) -> None:
+    def touch_session(self, session_hash: str, active_org_id: str | None = None, only_if_older_than=None) -> None:
         s = self.sessions.get(session_hash)
-        if s and s.revoked_at is None:
+        if s and s.revoked_at is None and (only_if_older_than is None or s.last_seen_at < only_if_older_than):
             self.sessions[session_hash] = replace(
                 s,
                 last_seen_at=self.clock(),
