@@ -1549,7 +1549,11 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         log.info("web_ui_not_built", extra={"web_dist": str(dist)})
     from .error_details import ErrorDetailsStore, install_request_log_capture
 
-    install_request_log_capture(app, ErrorDetailsStore())  # last: wraps every middleware (AC7)
+    install_request_log_capture(app, ErrorDetailsStore())  # wraps every middleware but the timing one (AC7)
+    if settings.request_timing:
+        from .request_timing import RequestTimingMiddleware
+
+        app.add_middleware(RequestTimingMiddleware)  # last: outermost, so it times every other middleware (PF0)
 
     return app
 
