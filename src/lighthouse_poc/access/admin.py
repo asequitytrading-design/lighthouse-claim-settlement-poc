@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Sequence
+from typing import Iterable, Sequence
 
 from .authorizer import Authorizer
 from .catalog import ORG_ADMIN_ROLE
@@ -37,6 +37,13 @@ from .store import AccessStore, Organization, OrgNotFound
 
 LOG = logging.getLogger("lighthouse_poc.access.admin")
 PLATFORM_PEOPLE_ROLES = ("superadmin", "auditor")
+
+
+def holds_platform_role(bindings: Iterable[Binding], now: datetime) -> bool:
+    """Whether a person holds a platform role in force (superadmin, auditor): such a person is managed by
+    superadmins only (UM-D6). The guard below and the People rows (X-58) both ask this, so the screen and the
+    server agree."""
+    return any(b.scope.type is ScopeType.PLATFORM and b.effective(now) for b in bindings)
 
 
 @dataclass(frozen=True)
@@ -328,10 +335,8 @@ class AccessAdmin:
     def _platform_person_guard(self, actor: Principal | None, person: Principal) -> None:
         """A person holding a platform role (superadmin, auditor) is managed by superadmins only (UM-D6): an org admin
         of their home organization neither edits, suspends, reactivates nor removes them."""
-        now = self.store.clock()
-        if any(
-            b.scope.type is ScopeType.PLATFORM and b.effective(now)
-            for b in self.store.bindings_for(person.principal_id)
+        if holds_platform_role(
+            self.store.bindings_for(person.principal_id), self.store.clock()
         ) and not self.authorizer.allows(actor, "access.grant.any", Resource.platform()):
             raise PermissionDenied(
                 Decision(
@@ -367,7 +372,8 @@ class AccessAdmin:
     def _refuse(
         self, action: str, actor: Principal | None, org_id: str | None, target: str | None, exc: Exception
     ) -> None:
-        reason = getattr(exc, "rule", None) or type(exc).__name__
+        decision = getattr(exc, "decision", None)  # PermissionDenied keeps its rule here (e.g. platform_person, X-58)
+        reason = getattr(exc, "rule", None) or getattr(decision, "rule", None) or type(exc).__name__
         self._audit(action, actor, org_id, "principal", target, "deny", reason)
         LOG.info(
             "person_change_refused",

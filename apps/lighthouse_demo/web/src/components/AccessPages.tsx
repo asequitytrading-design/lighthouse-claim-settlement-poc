@@ -114,6 +114,7 @@ export function AccessPage() {
 }
 
 const ROLE_NAME = (role: string) => ROLE_LABEL[role] ?? role.replace("_", " ");
+const SUPERADMINS_ONLY = "Only a superadmin manages this person.";
 const STATUS_TONE: Record<string, string> = { active: "ok", invited: "accent", suspended: "warn" };
 const nameOf = (p: Person) => p.display_name || p.email || p.principal_id;
 const when = (value: string | null) => (value ? value.replace("T", " ").slice(0, 16) : "never");
@@ -267,6 +268,8 @@ function People({ org, roles, me }: { org: Org; roles: RoleInfo[]; me?: string }
               {rows.map((p) => {
                 const mine = p.principal_id === me;
                 const name = nameOf(p);
+                // X-58: the API refuses these changes on a person with a platform role unless the caller is a superadmin
+                const superadminsOnly = p.managed_by_superadmins && !can("access.grant.any") ? SUPERADMINS_ONLY : null;
                 return (
                   <tr key={p.principal_id} className="border-b border-line last:border-0">
                     <td className={td}>
@@ -297,7 +300,7 @@ function People({ org, roles, me }: { org: Org; roles: RoleInfo[]; me?: string }
                             icon={Pencil}
                             label={`Edit ${name}`}
                             tip="Edit name and roles"
-                            blocked={mine && !can("access.override") ? "Nobody changes their own roles." : null}
+                            blocked={(mine && !can("access.override") ? "Nobody changes their own roles." : null) ?? superadminsOnly}
                             onClick={() => setEditing(p)}
                           />
                         )}
@@ -308,7 +311,7 @@ function People({ org, roles, me }: { org: Org; roles: RoleInfo[]; me?: string }
                                 icon={RotateCcw}
                                 label={`Reactivate ${name}`}
                                 tip="Reactivate this person"
-                                blocked={mine ? "Nobody reactivates themselves." : null}
+                                blocked={(mine ? "Nobody reactivates themselves." : null) ?? superadminsOnly}
                                 onClick={() => setReactivating(p)}
                               />
                             )
@@ -318,7 +321,7 @@ function People({ org, roles, me }: { org: Org; roles: RoleInfo[]; me?: string }
                               danger
                               label={`Suspend ${name}`}
                               tip="Suspend this person"
-                              blocked={mine ? "Nobody suspends themselves." : null}
+                              blocked={(mine ? "Nobody suspends themselves." : null) ?? superadminsOnly}
                               onClick={() => setSuspending(p)}
                             />
                           ))}
@@ -337,6 +340,7 @@ function People({ org, roles, me }: { org: Org; roles: RoleInfo[]; me?: string }
                             danger
                             label={`Remove ${name}`}
                             tip="Remove: they never signed in"
+                            blocked={superadminsOnly}
                             onClick={() => setRemoving(p)}
                           />
                         )}
