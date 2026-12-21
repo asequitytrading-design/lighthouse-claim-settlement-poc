@@ -67,6 +67,29 @@ def slow(ctx, req: Work):
     return {"done": True}
 
 
+def wrong_type(ctx, req: Work):
+    return "a string"
+
+
+def overrun(ctx, req: Work):
+    """Runs past its kind's timeout, stopping only when asked; counts attempts that run at the same time."""
+    overrun.running += 1
+    overrun.most = max(overrun.most, overrun.running)
+    try:
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and not ctx.cancelled:
+            time.sleep(0.01)
+        overrun.stopped_by_ask = ctx.cancelled
+    finally:
+        overrun.running -= 1
+    return {"late": True}
+
+
+async def async_progress(ctx, req: Work):
+    await ctx.aprogress(0.5, "half")
+    return {"async": req.n}
+
+
 async def async_handler(ctx, req: Work):
     await asyncio.sleep(0)
     return {"async": req.n}
@@ -80,6 +103,9 @@ def kinds() -> JobKindRegistry:
             JobKind("test.slow", Work, permission="eval.run", handler=slow),
             JobKind("test.async", Work, permission="eval.run", handler=async_handler),
             JobKind("test.nohandler", Work, permission="eval.run"),
+            JobKind("test.wrongtype", Work, permission="eval.run", handler=wrong_type, retries=0),
+            JobKind("test.overrun", Work, permission="eval.run", handler=overrun, retries=2, timeout_seconds=1),
+            JobKind("test.aprogress", Work, permission="eval.run", handler=async_progress),
         )
     )
 
@@ -282,11 +308,15 @@ def test_health_and_metrics_answer():
 def test_the_worker_profile_section_checks_its_values():
     assert _worker_config(None, "p") == WorkerConfig()
     assert _worker_config({"mode": "service", "idle_stop": 0}, "p").idle_stop == 0
+    assert WorkerConfig().health_host == "127.0.0.1"  # /health and /metrics have no sign-in
+    assert _worker_config({"health_host": "0.0.0.0"}, "p").health_host == "0.0.0.0"
     for bad in (
         {"mode": "cluster"},
         {"dequeue_timeout": 0},
         {"batch_size": 8, "max_concurrent": 4},
         {"heartbeat_timeout": 3, "dequeue_timeout": 5},
+        {"idle_stop": 10},  # shorter than the longest retry delay (review of #177)
+        {"health_host": " "},
         {"surprise": 1},
         ["x"],
     ):
@@ -305,3 +335,108 @@ def _until(condition, timeout=5.0):
         if time.monotonic() > deadline:
             raise AssertionError("condition not met in time")
         time.sleep(0.02)
+
+
+# ------------------------------------------------------------------ review of #177
+def test_a_handler_returning_the_wrong_type_fails_its_job_instead_of_leaving_it_running():
+    service, engine, metrics = setup()
+    job = service.enqueue(ALICE, "test.wrongtype", {}).job
+    drain(engine, lambda: not status(service, job.job_id).status.open)
+    done = status(service, job.job_id)
+    assert (done.status, done.notice_code) == (JobStatus.FAILED, "job_failed") and metrics.busy == 0
+
+
+class Flaky(JobService):
+    """``succeed`` fails as a dropped connection would; ``fail`` too while ``down``."""
+
+    down = False
+
+    def succeed(self, job_id, **kw):
+        raise ConnectionError("connection dropped")
+
+    def fail(self, job_id, *args, **kw):
+        if self.down:
+            raise ConnectionError("still down")
+        return super().fail(job_id, *args, **kw)
+
+
+def _flaky():
+    registry = kinds()
+    service = Flaky(InMemoryJobStore(), InMemoryJobQueue(), registry, logger=LOG)
+    return service, JobRunner(service, registry, logger=LOG, metrics=WorkerMetrics(), cancel_check=0.02)
+
+
+def test_a_service_error_after_the_claim_fails_the_job_or_retries_when_the_store_is_down():
+    service, runner = _flaky()
+    job = service.enqueue(ALICE, "test.once", {}).job
+    verdict = asyncio.run(runner.run(job.job_id, None))
+    assert verdict.outcome is Outcome.DONE and status(service, job.job_id).status is JobStatus.FAILED
+    service.down = True
+    other = service.enqueue(ALICE, "test.once", {"n": 2}).job
+    verdict = asyncio.run(runner.run(other.job_id, None))
+    assert verdict.outcome is Outcome.RETRY and verdict.delay > 0  # tried again later; claim restarts the job
+
+
+def test_a_timed_out_handler_is_asked_to_stop_fails_with_its_notice_and_is_not_retried_beside_itself():
+    overrun.running, overrun.most, overrun.stopped_by_ask = 0, 0, False
+    service, engine, _ = setup()
+    job = service.enqueue(ALICE, "test.overrun", {}).job
+    drain(engine, lambda: not status(service, job.job_id).status.open and overrun.running == 0)
+    done = status(service, job.job_id)
+    assert (done.status, done.notice_code, done.attempts) == (JobStatus.FAILED, "job_timed_out", 1)
+    assert overrun.stopped_by_ask and overrun.most == 1
+
+
+def test_a_job_whose_worker_is_lost_twice_is_not_run_a_third_time():
+    service, _, _ = setup()
+    job = service.enqueue(ALICE, "test.once", {}).job  # retries 0: one start and one restart
+    assert service.claim(job.job_id)[1].start  # attempt 1, then the worker is lost
+    restarted, admission = service.claim(job.job_id)
+    assert admission.start and restarted.attempts == 2  # picked again after the heartbeat: runs once more
+    failed, admission = service.claim(job.job_id)  # lost again
+    assert not admission.start and (failed.status, failed.notice_code) == (JobStatus.FAILED, "job_interrupted")
+    assert service.start(job.job_id).status is JobStatus.FAILED
+
+
+def test_the_in_memory_engine_is_not_idle_while_a_retry_waits_for_its_delay():
+    calls.clear()
+    service, engine, _ = setup(WorkerConfig(dequeue_timeout=0.05, heartbeat_timeout=1, idle_stop=0.1))
+    job = service.enqueue(ALICE, "test.count", {"fail": 1}).job  # the retry waits 1 s, longer than the idle stop
+
+    async def go():
+        return await asyncio.wait_for(engine.run(asyncio.Event()), timeout=5)
+
+    assert asyncio.run(go()) == IDLE  # ends only once nothing is due
+    assert status(service, job.job_id).status is JobStatus.SUCCEEDED
+
+
+def test_async_handlers_report_progress_without_blocking_the_loop():
+    service, engine, _ = setup()
+    job = service.enqueue(ALICE, "test.aprogress", {"n": 4}).job
+    drain(engine, lambda: not status(service, job.job_id).status.open)
+    assert [e.kind for e in service.events(ALICE, job.job_id)] == ["queued", "started", "progress", "succeeded"]
+
+
+def test_a_result_arriving_after_the_job_was_closed_is_counted_as_what_the_row_says():
+    service, engine, metrics = setup()
+    release.clear()
+    job = service.enqueue(ALICE, "test.slow", {}).job
+
+    async def go():
+        stop = asyncio.Event()
+        task = asyncio.create_task(engine.run(stop))
+        while status(service, job.job_id).status is not JobStatus.RUNNING:
+            await asyncio.sleep(0.01)
+        engine.runner.cancel_check = 60  # the handler does not look: it finishes with a result
+        await asyncio.to_thread(service.fail, job.job_id, cancelled=True)  # the row closed meanwhile
+        release.set()
+        while status(service, job.job_id).status.open:
+            await asyncio.sleep(0.01)
+        stop.set()
+        await task
+
+    asyncio.run(go())
+    release.clear()
+    assert status(service, job.job_id).status is JobStatus.CANCELLED  # the late result never overwrites it
+    assert metrics.finished_total[("test.slow", "cancelled")] == 1
+    assert ("test.slow", "succeeded") not in metrics.finished_total

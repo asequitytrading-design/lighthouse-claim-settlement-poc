@@ -31,7 +31,14 @@ from lighthouse_poc.jobs import (
     Requester,
     UnknownJobKind,
 )
-from lighthouse_poc.jobs.errors import JobAccessChanged, JobCancelled, JobFailed, JobKindConflict
+from lighthouse_poc.jobs.errors import (
+    JobAccessChanged,
+    JobCancelled,
+    JobFailed,
+    JobInterrupted,
+    JobKindConflict,
+    JobTimedOut,
+)
 from lighthouse_poc.jobs.queue import JobQueue
 
 ORG_A, ORG_B = "org-a", "org-b"
@@ -343,6 +350,8 @@ def test_audit_mode_records_but_never_blocks():
         (JobAccessChanged("t-403"), "job_access_changed", 403),
         (JobFailed("t-500"), "job_failed", 500),
         (JobCancelled("t-409c"), "job_cancelled", 409),
+        (JobTimedOut("t-504"), "job_timed_out", 504),
+        (JobInterrupted("t-500i"), "job_interrupted", 500),
     ],
 )
 def test_every_job_failure_has_a_notice(exc, code, status):

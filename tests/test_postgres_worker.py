@@ -134,3 +134,22 @@ def test_a_killed_workers_job_runs_once_more_and_stays_correct(schema):
     assert rows(schema, "SELECT count(*) FROM {s}.t_record") == [(1,)]  # ... and left one record (idempotent)
     assert time.monotonic() - started < 20
     assert "restarted" in [e.kind for e in service.events(Requester(*ALICE), job.job_id)]
+
+
+def test_two_workers_never_pass_the_fair_use_limit_together(schema):
+    """Review of #177: claim takes an advisory lock per kind and organization, so two workers picking at the same
+    moment cannot both see a free slot. One person, per_person 1: their jobs never run at the same time."""
+    from lighthouse_poc.jobs import FairUse, Requester
+    from worker_fixtures import parts
+
+    one = FairUse(per_person=1)
+    _, service, first, m1 = parts(URL, schema, config(batch_size=2, max_concurrent=2), fair_use=one)
+    _, _, second, m2 = parts(URL, schema, config(batch_size=2, max_concurrent=2), fair_use=one)
+    jobs = [service.enqueue(Requester(*ALICE), "test.work", {"key": f"f{n}"}).job for n in range(6)]
+    run_engines([first, second], lambda: all(not service.peek(j.job_id).status.open for j in jobs), timeout=60)
+    spans = sorted(
+        rows(schema, "SELECT started_at, finished_at FROM {s}.job WHERE status = 'succeeded'"), key=lambda s: s[0]
+    )
+    assert len(spans) == 6
+    assert all(earlier[1] <= later[0] for earlier, later in zip(spans, spans[1:]))  # one at a time, never two
+    assert m1.held_total.get("test.work", 0) + m2.held_total.get("test.work", 0) > 0  # the limit did hold some back

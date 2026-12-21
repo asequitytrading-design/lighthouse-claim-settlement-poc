@@ -223,6 +223,7 @@ class WorkerConfig:
     idle_stop: float = 300.0  # embedded: stop polling after this many quiet seconds (0: never)
     cancel_check: float = 2.0  # seconds between checks for a cancel asked on a running job
     health_port: int = 8790  # service mode: /health and /metrics (0: none)
+    health_host: str = "127.0.0.1"  # where they listen; no sign-in, so a container sets 0.0.0.0 on a private network
 
 
 ACCESS_MODES = {"off", "audit", "enforce"}
@@ -585,7 +586,12 @@ def _worker_config(raw: Any, source_name: str) -> WorkerConfig:
         raise ConfigurationError(f"Profile {source_name}: worker.max_concurrent must be at least worker.batch_size")
     if values["heartbeat_timeout"] <= values["dequeue_timeout"]:
         raise ConfigurationError(f"Profile {source_name}: worker.heartbeat_timeout must be longer than dequeue_timeout")
-    return WorkerConfig(mode=mode, **values)
+    if 0 < values["idle_stop"] < 60:  # a retry waits up to 60 s: a shorter idle stop could end before it is due
+        raise ConfigurationError(f"Profile {source_name}: worker.idle_stop must be 0 (never) or at least 60 seconds")
+    host = str(raw.get("health_host", defaults.health_host) or "").strip()
+    if not host or any(c.isspace() for c in host):
+        raise ConfigurationError(f"Profile {source_name}: worker.health_host must be a host name or address")
+    return WorkerConfig(mode=mode, health_host=host, **values)
 
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

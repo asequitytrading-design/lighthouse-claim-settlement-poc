@@ -6,7 +6,8 @@
 - ``build_embedded(profile, service)``: the embedded worker for a process that serves the API (QD-8).
 
 The job kinds come from ``lighthouse_poc.jobs.REGISTRY``; the modules that own the work register them on import
-(``worker.kinds`` in the profile lists those modules, Q6-Q11).
+(``KIND_MODULES`` below lists those modules; Q6-Q11 add them). ``pgq run`` opens one connection and does not
+reconnect: it is the simple path; ``python -m lighthouse_worker`` is the one that recovers from a dropped connection.
 """
 
 from __future__ import annotations
@@ -105,6 +106,7 @@ async def serve(worker: Worker, stop: asyncio.Event) -> str:
                 "store": worker.profile.ops_store.kind,
                 "kinds": len(worker.service.kinds.names()),
             },
+            host=config.health_host,
         )
     try:
         return await worker.engine.run(stop)

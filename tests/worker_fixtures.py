@@ -51,7 +51,7 @@ def registry(ops: OpsStore) -> JobKindRegistry:
     return JobKindRegistry((JobKind("test.work", Task, permission="eval.run", handler=work),))
 
 
-def parts(url: str, schema: str, config: WorkerConfig):
+def parts(url: str, schema: str, config: WorkerConfig, fair_use=None):
     from lighthouse_worker.engines import PgQueuerEngine
     from lighthouse_worker.metrics import WorkerMetrics
     from lighthouse_worker.runner import JobRunner
@@ -59,7 +59,11 @@ def parts(url: str, schema: str, config: WorkerConfig):
     ops = OpsStore(OpsStoreConfig(kind="postgres", url=url, schema=schema))
     kinds = registry(ops)
     service = JobService(
-        PostgresJobStore(ops.connect, ops.schema), PgQueuerJobQueue(ops.schema, ops.prefix), kinds, logger=LOG
+        PostgresJobStore(ops.connect, ops.schema),
+        PgQueuerJobQueue(ops.schema, ops.prefix),
+        kinds,
+        logger=LOG,
+        **({"fair_use": fair_use} if fair_use else {}),
     )
     metrics = WorkerMetrics()
     runner = JobRunner(service, kinds, logger=LOG, metrics=metrics, hold_delay=0.2, cancel_check=0.2)

@@ -27,6 +27,7 @@ from .errors import (
     NOTICE_ACCESS_CHANGED,
     NOTICE_CANCELLED,
     NOTICE_FAILED,
+    NOTICE_INTERRUPTED,
     DuplicateJob,
     JobLimitReached,
     JobNotCancellable,
@@ -271,10 +272,31 @@ class JobService:
                     return job, Admission(False, "per_person", tx.ahead(job))
                 if job.org_id and tx.count(kind.name, running, org_id=job.org_id) >= per_org:
                     return job, Admission(False, "per_org", tx.ahead(job))
+            if self._lost_too_often(tx, job, kind):
+                return tx.get(job_id), Admission(False, NOTICE_INTERRUPTED)
             again = job.status is JobStatus.RUNNING
             job = tx.update(job_id, status=JobStatus.RUNNING, started_at=self.clock(), attempts=job.attempts + 1)
             tx.add_event(job_id, "restarted" if again else "started")
         return job, Admission(True)
+
+    def _lost_too_often(self, tx: JobTx, job: Job, kind: JobKind) -> bool:
+        """A running job picked again after its worker was lost runs once more (QD-4); one that has already used
+        its tries and one restart (it may be what kills the worker) fails with ``job_interrupted`` instead."""
+        if job.status is not JobStatus.RUNNING or job.attempts < kind.retries + 2:
+            return False
+        tx.update(
+            job.job_id,
+            status=JobStatus.FAILED,
+            notice_code=NOTICE_INTERRUPTED,
+            dedupe_key=None,
+            finished_at=self.clock(),
+        )
+        tx.add_event(job.job_id, "failed", message="Its worker stopped again while running it")
+        self.logger.error(
+            "job interrupted too often",
+            extra={"kpi_name": "jobs_interrupted", "job_id": job.job_id, "job_kind": job.kind, "attempt": job.attempts},
+        )
+        return True
 
     def recheck(self, job_id: str) -> Job:
         """QD-5: may the person who asked still do this? If not, the job fails with ``job_access_changed``."""
@@ -303,6 +325,8 @@ class JobService:
                 raise JobNotFound(f"job {job_id} not found")
             if not job.status.open:
                 return job
+            if job.kind in self.kinds and self._lost_too_often(tx, job, self.kinds.get(job.kind)):
+                return tx.get(job_id)
             again = job.status is JobStatus.RUNNING
             job = tx.update(job_id, status=JobStatus.RUNNING, started_at=self.clock(), attempts=job.attempts + 1)
             tx.add_event(job_id, "restarted" if again else "started")

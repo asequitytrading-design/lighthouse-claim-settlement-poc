@@ -2,12 +2,13 @@
 
 A handler is ``handler(ctx: JobContext, payload) -> dict | JobResult | None``, sync or async, registered on its
 ``JobKind``. It reports progress with counts and stages (never prompt or response text), checks ``ctx.cancelled`` at
-safe points (or calls ``ctx.raise_if_cancelled()``), and is idempotent: a job picked again after a lost worker runs
+safe points (or calls ``ctx.raise_if_cancelled()``; async handlers report with ``await ctx.aprogress(...)``), and is idempotent: a job picked again after a lost worker runs
 the handler once more. Model calls inside it carry the job's organization and person (the worker sets the usage scope).
 """
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -42,7 +43,13 @@ class JobContext:
         return Requester(self.job.principal_id, self.job.org_id)
 
     def progress(self, fraction: float | None, message: str | None = None) -> None:
+        """Record progress (one database round trip). From an async handler use ``await ctx.aprogress(...)``:
+        this call would block the event loop that sends the queue's heartbeats."""
         self._progress(fraction, message)
+
+    async def aprogress(self, fraction: float | None, message: str | None = None) -> None:
+        """``progress`` for async handlers: runs in a thread, never on the event loop."""
+        await asyncio.to_thread(self._progress, fraction, message)
 
     @property
     def cancelled(self) -> bool:

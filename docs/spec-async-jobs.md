@@ -160,6 +160,17 @@ Settled while building:
   stopped from outside.
 - **Locally:** the worker runs as a host process (`python -m lighthouse_worker --profile local-postgres`), like the
   app, not as a compose service; `setup_local.py` reports it.
+- **After the review of #177:**
+  - A job never stays `running` because of the runner. A wrong return type fails it. A store error after the claim
+    fails it, or retries the entry when the store cannot be reached.
+  - Over `timeout_seconds`, the handler is asked to stop and the job fails with `job_timed_out`. It is never retried,
+    so no second attempt runs beside a thread that is still stopping.
+  - A job whose worker is lost after it has used its tries and one restart fails with `job_interrupted` and is not run
+    again.
+  - Async handlers report with `await ctx.aprogress(...)`.
+  - `worker.idle_stop` is 0 or at least 60 s, and the in-memory engine counts waiting retries as busy.
+  - `/health` and `/metrics` listen on `worker.health_host`, `127.0.0.1` by default.
+  - A queued-jobs gauge to scale on comes with Q14.
 
 Still open:
 - **Wiring the API to the embedded worker:** this comes with Q6, the first job kind; until then no kind exists.

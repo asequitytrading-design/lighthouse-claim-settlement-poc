@@ -5,8 +5,13 @@
 3. Fair use (``admission``): over the running limit → hold it back and try again shortly.
 4. Start it, decode the payload with the kind's model, run the handler with progress, a cancel check and the usage
    scope of the job's organization and person.
-5. Success → ``succeeded`` with the result; ``JobCancelRequested`` or a cancel seen → ``cancelled``; an error →
-   retried while the kind allows it, else ``failed`` with the exception's ``notice_code`` (default ``job_failed``).
+5. Success → ``succeeded`` with the result; ``JobCancelRequested`` or a cancel seen → ``cancelled``; an error
+   (also a result that is not a dict, a ``JobResult`` or None) → retried while the kind allows it, else ``failed``
+   with the exception's ``notice_code`` (default ``job_failed``). Over ``timeout_seconds`` → the handler is asked to
+   stop and the job fails with ``job_timed_out``, never retried: the thread may still run until its next safe point,
+   and a retry beside it would break the kind's concurrency limit (QD-4).
+6. Whatever else goes wrong (the store dropped mid-way) never leaves a job ``running``: the row is failed, or, when the
+   store cannot be reached, the entry is retried later (``claim`` then restarts the job).
 
 The job service is synchronous (one database round trip at a time), so every call runs in a thread and never blocks
 the event loop that sends PgQueuer's heartbeats. Logs carry the job ID, kind, organization and durations, never the
@@ -16,7 +21,6 @@ payload or a result's text.
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import inspect
 import json
 import logging
@@ -27,7 +31,7 @@ from typing import Any, Callable
 
 from lighthouse_poc.jobs import JobContext, JobKindRegistry, JobResult, JobService
 from lighthouse_poc.jobs.context import JobCancelRequested
-from lighthouse_poc.jobs.errors import JobPayloadInvalid, UnknownJobKind
+from lighthouse_poc.jobs.errors import NOTICE_TIMED_OUT, JobPayloadInvalid, UnknownJobKind
 from lighthouse_poc.usage import org_scope
 
 from .metrics import WorkerMetrics
@@ -45,6 +49,9 @@ class Verdict:
     outcome: Outcome
     delay: float = 0.0
     reason: str = ""
+
+
+STORE_RETRY = 30.0  # seconds before an entry whose outcome could not be recorded is tried again
 
 
 def retry_delay(attempt: int) -> float:
@@ -74,6 +81,26 @@ class JobRunner:
         return await asyncio.to_thread(fn, *args, **kwargs)
 
     async def run(self, job_id: str, payload: bytes | None, *, engine_cancelled: Callable[[], bool] = lambda: False):
+        try:
+            return await self._run(job_id, payload, engine_cancelled)
+        except asyncio.CancelledError:
+            raise  # the worker is stopping: PgQueuer's heartbeat or the in-memory queue gives the job to the next one
+        except Exception as exc:  # noqa: BLE001 - last guard: a job is never left running by a runner error
+            self.logger.error(
+                "job runner error", extra={"job_id": job_id, "error_type": type(exc).__name__}, exc_info=True
+            )
+            try:
+                job = await self._call(self.service.fail, job_id)
+            except Exception as again:  # noqa: BLE001 - the store is unreachable: try the entry again later
+                self.logger.warning(
+                    "job runner error not recorded, retrying",
+                    extra={"job_id": job_id, "error_type": type(again).__name__},
+                )
+                return Verdict(Outcome.RETRY, STORE_RETRY, type(again).__name__)
+            self.metrics.finished(job.kind, job.status.value)
+            return Verdict(Outcome.DONE, reason="runner_error")
+
+    async def _run(self, job_id: str, payload: bytes | None, engine_cancelled: Callable[[], bool]) -> Verdict:
         log = {"job_id": job_id}
         job = await self._call(self.service.peek, job_id)
         if job is None or not job.status.open:
@@ -97,8 +124,8 @@ class JobRunner:
             self.metrics.finished(job.kind, job.status.value)
             return Verdict(Outcome.DONE, reason=job.notice_code or job.status.value)
         job, admission = await self._call(self.service.claim, job_id)  # fair use and start in one locked step
-        if not job.status.open:
-            return Verdict(Outcome.SKIPPED, reason=job.status.value)
+        if not job.status.open:  # finished meanwhile, or failed by claim after losing its worker too often
+            return Verdict(Outcome.SKIPPED, reason=job.notice_code or job.status.value)
         if not admission.start:
             self.metrics.held(job.kind)
             return Verdict(Outcome.HOLD, self.hold_delay, admission.reason)
@@ -123,20 +150,24 @@ class JobRunner:
 
         ctx = JobContext(job, request, job.attempts, progress, cancelled)
         watcher = asyncio.create_task(self._watch_cancel(job_id, asked))
+        limit = asyncio.timeout(kind.timeout_seconds)
         self.metrics.started(kind.name)
         self.logger.info("job started", extra={**log, "attempt": job.attempts})
         try:
             with org_scope(job.org_id, job.principal_id):  # model calls carry the job's org and person (QD-5)
-                if inspect.iscoroutinefunction(kind.handler):
-                    output = await asyncio.wait_for(kind.handler(ctx, request), timeout=kind.timeout_seconds)
-                else:
-                    call = contextvars.copy_context().run
-                    output = await asyncio.wait_for(
-                        asyncio.to_thread(call, kind.handler, ctx, request), timeout=kind.timeout_seconds
-                    )
+                async with limit:
+                    if inspect.iscoroutinefunction(kind.handler):
+                        output = await kind.handler(ctx, request)
+                    else:
+                        output = await asyncio.to_thread(kind.handler, ctx, request)  # copies the usage scope
+            result, ref = _result(output)
         except JobCancelRequested:
             return await self._end(job, "cancelled", started, log)
         except Exception as exc:  # noqa: BLE001 - a handler may raise anything; it becomes a notice, never text
+            if limit.expired():
+                asked.set()  # the thread cannot be stopped from outside: it sees ctx.cancelled at its next safe point
+                self.logger.error("job timed out", extra={**log, "timeout_s": kind.timeout_seconds})
+                return await self._end(job, "failed", started, log, notice=NOTICE_TIMED_OUT)
             if cancelled():
                 return await self._end(job, "cancelled", started, log)
             failure = {**log, "error_type": type(exc).__name__, "attempt": job.attempts}
@@ -151,17 +182,18 @@ class JobRunner:
         finally:
             watcher.cancel()
             self.metrics.ended(kind.name)
-        result, ref = _result(output)
-        await self._call(self.service.succeed, job_id, result=result, result_ref=ref)
-        self.metrics.finished(kind.name, "succeeded", time.monotonic() - started)
-        self.logger.info("job succeeded", extra={**log, "duration_s": round(time.monotonic() - started, 3)})
-        return Verdict(Outcome.DONE)
+        done = await self._call(self.service.succeed, job_id, result=result, result_ref=ref)
+        status = done.status.value  # "cancelled" when a cancel won the race: the result is not kept
+        self.metrics.finished(kind.name, status, time.monotonic() - started)
+        self.logger.info(f"job {status}", extra={**log, "duration_s": round(time.monotonic() - started, 3)})
+        return Verdict(Outcome.DONE, reason=status)
 
     async def _end(self, job, status: str, started: float, log: dict, notice: str = "job_failed") -> Verdict:
         if status == "cancelled":
-            await self._call(self.service.fail, job.job_id, cancelled=True)
+            ended = await self._call(self.service.fail, job.job_id, cancelled=True)
         else:
-            await self._call(self.service.fail, job.job_id, notice)
+            ended = await self._call(self.service.fail, job.job_id, notice)
+        status = ended.status.value  # as stored: a finished job is never overwritten
         self.metrics.finished(job.kind, status, time.monotonic() - started)
         self.logger.info(f"job {status}", extra={**log, "duration_s": round(time.monotonic() - started, 3)})
         return Verdict(Outcome.DONE, reason=status)

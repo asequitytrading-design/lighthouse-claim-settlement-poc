@@ -59,6 +59,7 @@ class MemoryEngine(Engine):
     def __init__(self, queue: InMemoryJobQueue, *args: Any, **kwargs: Any):
         super().__init__(*args, **kwargs)
         self.queue = queue
+        self._pending = 0  # retries and holds waiting for their delay: the engine is not idle while any wait
 
     async def run(self, stop: asyncio.Event) -> str:
         self._loop, self._wake = asyncio.get_running_loop(), asyncio.Event()
@@ -70,7 +71,7 @@ class MemoryEngine(Engine):
             while not stop.is_set():
                 entry = self.queue.take()
                 if entry is None:
-                    if self._idle() and not tasks:
+                    if self._idle() and not tasks and not self._pending:
                         return IDLE
                     self._wake.clear()
                     wait = self.config.dequeue_timeout
@@ -96,6 +97,7 @@ class MemoryEngine(Engine):
         try:
             verdict = await self.runner.run(entry.job_id, entry.payload)
             if verdict.outcome in (Outcome.RETRY, Outcome.HOLD):
+                self._pending += 1
                 self._loop.call_later(verdict.delay, self._put_back, entry)
         except Exception:  # noqa: BLE001 - the runner already recorded the job; the loop goes on
             self.logger.exception("job runner error", extra={"job_id": entry.job_id})
@@ -103,6 +105,7 @@ class MemoryEngine(Engine):
             slots.release()
 
     def _put_back(self, entry) -> None:
+        self._pending -= 1
         self.queue.put_back(entry)
         self._wake.set()
 

@@ -1,7 +1,9 @@
 """``/health`` and ``/metrics`` for the worker service (spec-async-jobs Q3): a few lines of HTTP, no web framework.
 
 ``/health`` answers 200 with the mode, whether the run loop polls and how many jobs run (a platform's liveness
-probe); ``/metrics`` is Prometheus text (AWS scales the service on the queue depth and these counters).
+probe); ``/metrics`` is Prometheus text with these counters (a queued-jobs gauge to scale on comes with Q14).
+They have no sign-in, so they listen on ``worker.health_host`` (127.0.0.1 by default; a container sets 0.0.0.0 and
+keeps the port off the public network).
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ from typing import Callable
 from .metrics import WorkerMetrics
 
 
-async def serve_health(port: int, metrics: WorkerMetrics, describe: Callable[[], dict], host: str = "0.0.0.0"):
+async def serve_health(port: int, metrics: WorkerMetrics, describe: Callable[[], dict], host: str = "127.0.0.1"):
     """Start the server; returns the ``asyncio.Server`` (close it on shutdown)."""
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
