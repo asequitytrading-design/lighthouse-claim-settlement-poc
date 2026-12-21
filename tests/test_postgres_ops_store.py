@@ -56,15 +56,17 @@ def test_upgrade_downgrade_and_upgrade_again(store):
     migrator = OpsMigrator(store, LOG)
     assert migrator.current() == []
     migrator.upgrade()
-    assert migrator.current() == ["ops_0001"]
-    assert {"job", "job_event", "ops_alembic_version", "lh_pgqueuer"} <= _tables(store)
+    assert migrator.current() == ["ops_0002"]
+    assert {"job", "job_event", "schedule_run", "ops_alembic_version", "lh_pgqueuer"} <= _tables(store)
     assert ops_status(store.config, LOG).status == OK
     migrator.downgrade("base")
-    assert migrator.current() == [] and not {"job", "job_event"} & _tables(store)
+    assert migrator.current() == [] and not {"job", "job_event", "schedule_run"} & _tables(store)
     assert "lh_pgqueuer" in _tables(store)  # PgQueuer's tables stay
     assert ops_status(store.config, LOG).status == BEHIND
     migrator.upgrade()
-    assert migrator.current() == ["ops_0001"] and ops_status(store.config, LOG).status == OK
+    assert migrator.current() == ["ops_0002"] and ops_status(store.config, LOG).status == OK
+    migrator.downgrade("ops_0001")  # one step back: only schedule_run goes
+    assert migrator.current() == ["ops_0001"] and "schedule_run" not in _tables(store) and "job" in _tables(store)
 
 
 def test_pgqueuer_upgrade_is_idempotent(store):

@@ -28,7 +28,14 @@ from .queue import InMemoryJobQueue, JobQueue, PgQueuerJobQueue
 from .service import FairUse, JobService
 from .store import InMemoryJobStore, JobStore, PostgresJobStore
 
+from .schedules import SCHEDULES, Schedule, ScheduleRegistry
+
 __all__ = [
+    "start_embedded",
+    "SCHEDULES",
+    "Schedule",
+    "ScheduleRegistry",
+    "build_schedule_store",
     "Admission",
     "AuthorizerJobAccess",
     "Enqueued",
@@ -89,6 +96,16 @@ def build_job_service(
     return JobService(store, queue, kinds, access=access, fair_use=fair_use, logger=logger)
 
 
+def build_schedule_store(profile):
+    """Where schedule rounds are claimed: ``schedule_run`` on the operational store, else in this process (Q10)."""
+    from ..platform.ops_store import OpsStore
+    from .schedules import InMemoryScheduleStore
+    from .store import PostgresScheduleStore
+
+    ops = OpsStore.configured(profile.ops_store)
+    return InMemoryScheduleStore() if ops is None else PostgresScheduleStore(ops.connect, ops.schema)
+
+
 def build_job_access(profile, logger: logging.Logger) -> JobAccess:
     """The access check for processes outside the API (the worker, QD-5): the same role catalogue and store."""
     if profile.access.mode == "off":
@@ -104,3 +121,24 @@ def build_job_access(profile, logger: logging.Logger) -> JobAccess:
         return bool(org and org.active)
 
     return AuthorizerJobAccess(runtime.authorizer, store.get_principal if store else (lambda _pid: None), org_active)
+
+
+EMBEDDED_WORKER = "lighthouse_worker.main:build_embedded"  # loaded by name: the API never imports the worker (QD-8)
+
+
+def start_embedded(profile, service: JobService, logger: logging.Logger):
+    """The embedded worker for a process that serves the API (``worker.mode: embedded``), or None: another mode, or
+    the worker package is not installed (said once in the log; the jobs then wait for a worker service)."""
+    if profile.worker.mode != "embedded":
+        return None
+    import importlib
+
+    module, _, name = EMBEDDED_WORKER.partition(":")
+    try:
+        build = getattr(importlib.import_module(module), name)
+    except ImportError as exc:
+        logger.warning("embedded worker unavailable", extra={"error_type": type(exc).__name__})
+        return None
+    worker = build(profile, service)
+    worker.wake()  # schedules run while the process is awake; the idle stop ends them (Q10)
+    return worker

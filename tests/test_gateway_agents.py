@@ -227,7 +227,7 @@ def test_a_wrong_gateway_admin_section_is_refused(raw, message):
 def test_no_admin_section_means_the_gateway_is_managed_elsewhere():
     assert _gateway_admin(None, "dev").kind == "none"
     service = GatewayAgents(NoGatewayAdmin(), None, None, None, None, None, LOG)
-    assert not service.enabled and service.agent_saved(_agent("a")) == "off" and service.run_every(60) is None
+    assert not service.enabled and service.agent_saved(_agent("a")) == "off"
     for call in (
         service.check,
         lambda: service.issue_key(_agent("a"), "p"),

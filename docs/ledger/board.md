@@ -8,7 +8,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 (`python3 scripts/ledger.py archive`, `python3 scripts/ledger.py find <item>`). Phase 2-3 items of
 `docs/spec-workspace-v2.md` (B4-B9, B7a, D1, E1) were dropped with S1, S2, B1, B2, B10 on 2026-12-20 (X-60).
 
-**Next free:** ADR-050, revision 0037, ops revision ops_0002, coupling map 1.28.0 (claim them in the item's *Notes*).
+**Next free:** ADR-050, revision 0037, ops revision ops_0003, coupling map 1.30.0 (claim them in the item's *Notes*).
 
 | Item | What | Owner | Status | Branch | Updated | Notes | Priority | Area |
 |---|---|---|---|---|---|---|---|---|
@@ -48,7 +48,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | Q7 | Playground runs on the queue; results kept and reopenable | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 | api, worker, web |
 | Q8 | Studio drafting, scorer trial and check, first test on the queue | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 | api, worker |
 | Q9 | Datasets and imports on the queue (upload, preview, golden adopt, people file, seed import) | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 | api, worker |
-| Q10 | Platform operations as jobs and worker schedules (doctor, syncs, release decisions; usage collection and checks off the API threads) | Lead | in review #181 | `feat/q10-platform-ops-jobs` | 2026-12-21 | After Q3 | P0 | worker |
+| Q10 | Platform operations as jobs and worker schedules (doctor, syncs, release decisions; usage collection and checks off the API threads) | Lead | in review #181 | `feat/q10-platform-ops-jobs` | 2026-12-21 | Ops revision ops_0002; coupling map 1.29.0; after Q3 | P0 | worker |
 | Q11 | Chat turns continue in the worker when the person leaves | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 | worker, api |
 | Q12 | Module boundaries in CI (import contracts), OpenAPI-typed web client, per-module CLAUDE.md/AGENTS.md/Copilot instructions, *Area* on the board | Lead | done #174 | `feat/q12-module-boundaries` | 2026-12-21 | ADR-049; after Q0 | P0 | core, api, web, docs |
 | Q13 | Physical layout `packages/core`, `services/api`, `services/worker`, `services/web`; split playbook rehearsed | Lead | open | – | 2026-12-20 | Freeze window like X-17; after Q6-Q11 and the PF items | P0 | core, api, worker, web |

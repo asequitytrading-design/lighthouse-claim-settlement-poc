@@ -272,8 +272,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     services.access_runtime = access
     if started_for_real:
         _warn_if_schema_behind(services.profile, log)
-        services.gateway_agents.run_every(services.profile.gateway.admin.check_seconds)  # ADR-039
-        services.collect_usage()  # Kong's call log (B3)
+        # background jobs and the schedules that were threads here (gateway check, ADR-039; Kong usage, B3) run in
+        # the worker: embedded in this process, or a worker service (Q10)
+        services.start_worker()
     install_access(app, access, log)  # sessions, CSRF, /auth and /api/me (ADR-028)
     from .experiments import experiments_of_use_cases, install_experiments
 
@@ -301,6 +302,17 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
             return JSONResponse(feature_disabled_error(off, new_reference()).body(), status_code=404)
         return await call_next(request)
+
+    if started_for_real:
+
+        @app.middleware("http")
+        async def wake_worker(request, call_next):
+            """While people use the app, the embedded worker runs its schedules (Q10; it stops after its idle period)."""
+            if request.url.path.startswith("/api/"):
+                services.wake_worker()
+            return await call_next(request)
+
+        app.add_event_handler("shutdown", services.stop_worker)
 
     @app.get("/api/health")
     def health():

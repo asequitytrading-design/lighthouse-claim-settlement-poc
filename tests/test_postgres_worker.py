@@ -153,3 +153,23 @@ def test_two_workers_never_pass_the_fair_use_limit_together(schema):
     assert len(spans) == 6
     assert all(earlier[1] <= later[0] for earlier, later in zip(spans, spans[1:]))  # one at a time, never two
     assert m1.held_total.get("test.work", 0) + m2.held_total.get("test.work", 0) > 0  # the limit did hold some back
+
+
+def test_concurrent_claims_of_a_schedule_round_have_one_winner(schema):
+    """Q10: however many workers run, one runs each round (schedule_run, ops revision ops_0002)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from lighthouse_poc.config import OpsStoreConfig
+    from lighthouse_poc.jobs.store import PostgresScheduleStore
+    from lighthouse_poc.platform.ops_store import OpsStore
+
+    ops = OpsStore(OpsStoreConfig(kind="postgres", url=URL, schema=schema))
+    stores = [PostgresScheduleStore(ops.connect, ops.schema) for _ in range(8)]
+    with ThreadPoolExecutor(8) as pool:
+        won = list(pool.map(lambda s: s.claim("gateway.check", 60), stores))
+    assert won.count(True) == 1
+    assert not stores[0].claim("gateway.check", 60)  # not due again within the interval
+    assert stores[0].claim("usage.collect", 15)  # each schedule on its own
+    stores[0].finish("gateway.check", "ConnectionError")
+    last = {r["name"]: r for r in stores[0].last()}
+    assert last["gateway.check"]["last_status"] == "ConnectionError" and last["gateway.check"]["runs"] == 1

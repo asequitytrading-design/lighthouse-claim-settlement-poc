@@ -18,6 +18,7 @@ from typing import Any, Callable, Iterator, Sequence
 
 from .errors import DuplicateJob
 from .model import Job, JobEvent, JobStatus, JobViewer
+from .schedules import SLACK, ScheduleStore
 
 UPDATABLE = {
     "status",
@@ -351,3 +352,39 @@ class PostgresJobStore(JobStore):
                 yield _PostgresTx(connection, self.schema)
         finally:
             connection.close()
+
+
+class PostgresScheduleStore(ScheduleStore):
+    """``schedule_run`` (ops revision ops_0002): one ``UPDATE`` claims a round, so one worker of many runs it."""
+
+    def __init__(self, connect: Callable[[], Any], schema: str):
+        from ..platform.ops_store import identifier
+
+        self._connect = connect
+        self.t = f"{identifier(schema, 'schema')}.schedule_run"
+
+    def _rows(self, sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:
+        from psycopg.rows import dict_row
+
+        connection = self._connect()
+        try:
+            with connection.cursor(row_factory=dict_row) as cur:
+                cur.execute(sql, params)
+                return list(cur.fetchall()) if cur.description else []
+        finally:
+            connection.close()
+
+    def claim(self, name: str, every: float) -> bool:
+        rows = self._rows(
+            f"INSERT INTO {self.t} AS s (name, last_started, runs) VALUES (%s, now(), 1) "
+            "ON CONFLICT (name) DO UPDATE SET last_started = now(), runs = s.runs + 1 "
+            "WHERE s.last_started IS NULL OR s.last_started <= now() - make_interval(secs => %s) RETURNING name",
+            (name, every * SLACK),
+        )
+        return bool(rows)
+
+    def finish(self, name: str, status: str) -> None:
+        self._rows(f"UPDATE {self.t} SET last_finished = now(), last_status = %s WHERE name = %s", (status[:100], name))
+
+    def last(self) -> list[dict[str, Any]]:
+        return self._rows(f"SELECT name, last_started, last_finished, last_status, runs FROM {self.t} ORDER BY name")
