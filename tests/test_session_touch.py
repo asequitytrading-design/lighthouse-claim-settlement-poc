@@ -187,3 +187,45 @@ def test_the_sql_of_the_conditional_write_names_the_age():
     guarded = queries.touch_session("h", START, only_if_older_than=cutoff)
     assert "last_seen_at <" not in plain.split("WHERE")[1]
     assert guarded.split("WHERE")[1].count("last_seen_at <") == 1 and "revoked_at IS NULL" in guarded
+
+
+def test_sign_in_asks_for_the_conditional_write_with_the_age_of_one_interval():
+    """The claim that a second process cannot repeat the write rests on this call: it must carry the cutoff."""
+    w = World()
+    w.clock.advance(minutes=5)
+    asked = []
+    original = w.store.touch_session
+    w.store.touch_session = lambda *args, **kwargs: (asked.append((args, kwargs)), original(*args, **kwargs))[1]
+    w.signin.resolve(w.token)
+    ((args, kwargs),) = asked
+    assert args == (hash_token(w.token),) and kwargs == {"only_if_older_than": w.clock() - TOUCH_EVERY}
+
+
+def test_two_processes_that_both_read_the_stale_time_change_the_row_once():
+    """Two sign-in services on one store are two processes: neither knows the other's throttle."""
+    w = World()
+    other = SignInService(w.store, Authorizer(RoleCatalog.load(), w.store, mode="enforce"), idle_minutes=60.0)
+    w.clock.advance(minutes=5)
+    both_have_read = threading.Barrier(2)
+    read = w.store.resolve_session
+
+    def read_then_wait(*args, **kwargs):
+        found = read(*args, **kwargs)
+        both_have_read.wait(5)  # each holds the stale time before either writes
+        return found
+
+    w.store.resolve_session = read_then_wait
+    changed = []
+    plain = MemoryAccessStore.touch_session
+
+    def watching(session_hash, active_org_id=None, only_if_older_than=None):
+        before = w.store.sessions[session_hash]
+        plain(w.store, session_hash, active_org_id, only_if_older_than)
+        changed.append(w.store.sessions[session_hash] is not before)  # did this write change the row?
+
+    w.store.touch_session = watching
+    threads = [threading.Thread(target=svc.resolve, args=(w.token,)) for svc in (w.signin, other)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert len(changed) == 2 and sorted(changed) == [False, True]  # both asked, one changed the row
+    assert w.seen() == w.clock()

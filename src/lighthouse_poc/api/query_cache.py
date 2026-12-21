@@ -12,8 +12,10 @@ Unknown is never "nothing": a table that is not listed below, a statement from w
 read that names one, gets no domain, and then every write drops it and it drops with every write (the old behaviour for
 that statement). So a table added later is safe before it is listed; listing it makes it precise.
 
-The access store has its own writer (``AppServices.platform_sql``) that only drops the ``access`` domain: sessions,
-people, bindings, organizations, resource ownership, shares and the audit never hold anything the feature reads cache.
+The access store has its own writer (``AppServices.access_sql``, which ``create_app`` gives ``AccessRuntime``) that only
+drops the ``access`` domain: sessions, people, bindings, organizations, resource ownership, shares and the audit never hold
+anything the feature reads cache. The features' own stores (evaluation configurations, datasets, use cases, scorers) use
+``AppServices.platform_sql``, whose writes drop the domains of the tables they write.
 """
 
 from __future__ import annotations
