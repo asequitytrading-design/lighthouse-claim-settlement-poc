@@ -21,11 +21,22 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / "apps" / "lighthouse_demo" / "web" / "openapi.json"
 
 
+def _stable(node):
+    """FastAPI versions describe an uploaded file differently (``format: binary`` and/or ``contentMediaType``); the
+    contract is the same, so neither goes into the committed schema."""
+    if isinstance(node, dict):
+        return {k: _stable(v) for k, v in node.items()
+                if not (k == "format" and v == "binary") and not (k == "contentMediaType" and v == "application/octet-stream")}
+    if isinstance(node, list):
+        return [_stable(v) for v in node]
+    return node
+
+
 def schema_text() -> str:
     os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
     sys.path.insert(0, str(ROOT / "src"))
     from lighthouse_poc.api.app import create_app
-    schema = create_app().openapi()
+    schema = _stable(create_app().openapi())
     return json.dumps(schema, indent=1, sort_keys=True, ensure_ascii=False) + "\n"
 
 

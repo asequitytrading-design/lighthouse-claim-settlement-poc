@@ -57,7 +57,6 @@
    "Body_import_people_api_access_orgs__org_id__people_import_post": {
     "properties": {
      "file": {
-      "contentMediaType": "application/octet-stream",
       "title": "File",
       "type": "string"
      }
