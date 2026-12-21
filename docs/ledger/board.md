@@ -49,7 +49,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | Q9 | Datasets and imports on the queue (upload, preview, golden adopt, people file, seed import) | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 |
 | Q10 | Platform operations as jobs and worker schedules (doctor, syncs, release decisions; usage collection and checks off the API threads) | Lead | open | – | 2026-12-20 | After Q3 | P0 |
 | Q11 | Chat turns continue in the worker when the person leaves | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 |
-| Q12 | Module boundaries in CI (import contracts), OpenAPI-typed web client, per-module CLAUDE.md/AGENTS.md/Copilot instructions, *Area* on the board | Lead | in review #PR | `feat/q12-module-boundaries` | 2026-12-21 | ADR-049; after Q0 | P0 |
+| Q12 | Module boundaries in CI (import contracts), OpenAPI-typed web client, per-module CLAUDE.md/AGENTS.md/Copilot instructions, *Area* on the board | Lead | in review #174 | `feat/q12-module-boundaries` | 2026-12-21 | ADR-049; after Q0 | P0 |
 | Q13 | Physical layout `packages/core`, `services/api`, `services/worker`, `services/web`; split playbook rehearsed | Lead | open | – | 2026-12-20 | Freeze window like X-17; after Q6-Q11 and the PF items | P0 |
 | Q14 | Acceptance: nothing blocks, restart and worker-kill survival, 1 vs 3 workers, numbers in `docs/metrics.md` | Lead | open | – | 2026-12-20 | After Q6-Q11 | P0 |
 | X-64 | Note everywhere: Postgres is the relational database (pgvector, PgQueuer); Lakebase in the POC phase, Amazon RDS for PostgreSQL from the dev environment | Lead | done #169 | `docs/postgres-rdbms` | 2026-12-20 | Docs only | – |
