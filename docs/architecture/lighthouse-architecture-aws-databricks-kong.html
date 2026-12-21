@@ -85,6 +85,10 @@ footer{color:var(--muted);font-size:12px;padding:0 20px 20px;max-width:1200px}
 .abox.models rect.frame{stroke:#01A88D;stroke-dasharray:4 4}
 .abox.dbx rect.frame{stroke:#ff3621;stroke-dasharray:8 5}
 .abox.band rect.frame{stroke:var(--muted);stroke-dasharray:6 5}
+.abox.ext rect.frame{stroke:var(--muted);stroke-width:1.6;stroke-dasharray:2 4;fill:url(#hatch)}
+.abox.ext .bl{fill:var(--muted)}
+.abox .bt{font-size:10.5px;font-style:italic;fill:var(--muted)}
+.anode.ext text{opacity:.78}
 .abox .bl{font-size:12.5px;font-weight:600}
 .opl{font-size:12px}
 .anode{cursor:pointer}
@@ -198,7 +202,7 @@ svg .muted{fill:var(--muted)}
 <main>
 <!-- ============================================================ ARCHITECTURE -->
 <section class="tab active" id="tab-arch">
-  <p class="intro">The target architecture of the AI platform, used for every environment. People sign in with Entra ID and use the platform UI on <b>ECS in a shared enterprise AWS account</b>; every application, agent, workflow or service calls models only through <b>Kong</b> in its own account, with a registered caller ID. <b>Databricks</b> holds the MLflow prompt registry (full history), evaluations and golden datasets; the platform's own data and its job queue are in <b>Amazon RDS for PostgreSQL</b> (pgvector, PgQueuer; Databricks Lakebase in the POC phase), and long actions run in a <b>worker service</b>; usage metrics go to <b>Snowflake and MongoDB</b>; enterprise data stays in Snowflake (preferred) and Teradata, reached by shared <b>MCP servers on AWS</b>. Numbers on the arrows match the key under the diagram; choose a scenario and press <b>Play</b>, or click any service for its description, rationale, benefits and the client need it answers.</p>
+  <p class="intro">The target architecture of the AI platform, used for every environment. People sign in with Entra ID and use the platform UI on <b>ECS in a shared enterprise AWS account</b>; every application, agent, workflow or service calls models only through <b>Kong</b> in its own account, with a registered caller ID. <b>Databricks</b> holds the MLflow prompt registry (full history), evaluations and golden datasets; the platform's own data and its job queue are in <b>Amazon RDS for PostgreSQL</b> (pgvector, PgQueuer; Databricks Lakebase in the POC phase), and long actions run in a <b>worker service</b>; usage metrics go to <b>Snowflake and MongoDB</b>; enterprise data stays in Snowflake (preferred) and Teradata, reached by shared <b>MCP servers on AWS</b>. The hatched <b>application accounts</b> are not part of the platform: application teams own and run them; they are shown to explain how an application uses the platform. Numbers on the arrows match the key under the diagram; choose a scenario and press <b>Play</b>, or click any service for its description, rationale, benefits and the client need it answers.</p>
   <div class="layout">
     <div class="leftcol">
     <div class="card canvas"><svg id="arch" viewBox="0 0 1400 870" role="img" aria-label="Solution architecture diagram"></svg></div>
@@ -206,6 +210,7 @@ svg .muted{fill:var(--muted)}
     <span><span class="sw" style="border:1.5px dashed var(--plan)"></span>Planned (dashed outline)</span>
     <span>Click a service: the side panel says whether it is proven in the POC, planned or an enterprise standard</span>
     <span><span class="sw" style="background:var(--accent)"></span>Request in flight</span>
+    <span><span class="sw" style="border:1.5px dotted var(--muted);background:repeating-linear-gradient(135deg,var(--soft) 0 3px,transparent 3px 6px)"></span>Hatched: application side, owned by application teams (not part of the platform; shown to explain how applications use it)</span>
   </div>
 
   <div class="why">
@@ -215,7 +220,7 @@ svg .muted{fill:var(--muted)}
       <div class="card adv"><h3>Shared enterprise account</h3><p>Three platform services on ECS (web, API and worker) and the MCP servers, behind Route 53, WAF and a load balancer; Amazon RDS for PostgreSQL with pgvector and PgQueuer for the platform's own data and its job queue; SNS for alerts. Sign-in with Entra ID.</p></div>
       <div class="card adv"><h3>Kong account</h3><p>Every model call: the caller's registered ID is checked, PII and PHI are filtered, token thresholds apply and every request is logged. Access from the other accounts is enabled per account.</p></div>
       <div class="card adv"><h3>Databricks</h3><p>The MLflow prompt registry with every application's history, evaluation runs with judges and human review, golden datasets, batch evaluation and model sanity jobs.</p></div>
-      <div class="card adv"><h3>Application accounts</h3><p>Faceless business processes started by queues and events. Deterministic automation first, agents where they add value, each with one task and a contract. Each team owns its application's runtime and data (conversations, caches, knowledge bases); applications keep their active prompts and run 24x7 on their own.</p></div>
+      <div class="card adv"><h3>Application accounts (not part of the platform)</h3><p>Owned, built and run by application teams; shown to explain how applications use the platform. Faceless business processes started by queues and events. Deterministic automation first, agents where they add value, each with one task and a contract. Each team owns its application's runtime and data (conversations, caches, knowledge bases); applications keep their active prompts and run 24x7 on their own.</p></div>
       <div class="card adv"><h3>Shared MCP tools</h3><p>Integrations built once as tools on AWS and reused by every application: claim and policy services through the enterprise APIs and enterprise data in Snowflake and Teradata.</p></div>
       <div class="card adv"><h3>Metrics where the organisation keeps them</h3><p>Usage, cost and efficiency metrics go to Snowflake or MongoDB depending on the metric. The platform sets thresholds and recommends savings; it never blocks an application.</p></div>
     </div>
@@ -513,7 +518,7 @@ const BOXES = [
   { kind: "subnet", x: 355, y: 295, w: 440, h: 160, icon: "lock", label: "Data" },
   { kind: "acct", x: 915, y: 55, w: 265, h: 165, icon: "flag", label: "Kong account · AI gateway" },
   { kind: "models", x: 915, y: 235, w: 265, h: 125, icon: "bedrock", label: "Model providers" },
-  { kind: "acct", x: 210, y: 495, w: 430, h: 150, icon: "flag", label: "Application accounts" },
+  { kind: "ext", x: 210, y: 495, w: 430, h: 150, icon: "flag", label: "Application accounts · owned by application teams", tag: "Not part of the platform: shows how applications use it" },
   { kind: "dbx", x: 655, y: 495, w: 525, h: 150, icon: "databricks", label: "Databricks workspace" },
   { kind: "band", x: 210, y: 660, w: 970, h: 105, icon: "shield", label: "Security and operations · shared across environments" },
 ];
@@ -615,16 +620,16 @@ const N = {
     benefits: ["New provider without touching any application", "Evaluate it on the same golden sets before anyone switches", "Same caller ID, PII / PHI guard, thresholds and log from day one"],
     tech: ["Kong upstream + route per provider", "logical model names in the model catalog", "self-hosted models (e.g. Ollama) already used for local development"] },
 
-  queue: { x: 222, y: 530, w: 120, icon: "queue", t: "Queues & events", s: ["start processes"], status: "std",
+  queue: { x: 222, y: 530, w: 120, icon: "queue", t: "Queues & events", s: ["start processes"], status: "std", ext: true, pillText: "application side · owned by the application team",
     what: "Most use cases are faceless business processes: a message on a queue or topic starts the work, with no user interface.",
     why: "The platform must serve processes as well as people.", benefits: [], tech: [] },
-  agents: { x: 355, y: 530, w: 135, icon: "eks", t: "Agents · workflows", s: ["services · ECS / EKS"], status: "std",
+  agents: { x: 355, y: 530, w: 135, icon: "eks", t: "Agents · workflows", s: ["services · ECS / EKS"], status: "std", ext: true, pillText: "application side · owned by the application team",
     what: "Each application's own runtime and data, owned by its team (the platform hosts and stores none of it): deterministic automation and integration first, agents where they add value, each agent with one task and an input/output contract. Every caller is registered and calls models only through Kong.",
     why: "Applications own their runtime and 24x7 operation; the platform governs model access, prompts, evaluation and cost.",
     benefits: ["Keeps running if a platform component is down (active prompts held locally)"],
     need: "Client review (2026-12-02): do not overuse agents; most of the work is deterministic integration.",
     tech: ["registered caller ID", "active prompt + one previous version in the application's own store"] },
-  copilot: { x: 500, y: 530, w: 130, icon: "bot", t: "Claims Copilot", s: ["reference agent"], status: "built",
+  copilot: { x: 500, y: 530, w: 130, icon: "bot", t: "Claims Copilot", s: ["reference agent"], status: "built", ext: true, pillText: "application side · reference application built in the POC",
     what: "The reference application that showcases the platform scenarios. Like every agent or application it is owned and run by its own team: its conversations, cache, knowledge base and business data live in its own account, not in the platform. It is tool-using, grounded and never decides coverage, eligibility, fraud or benefit.",
     why: "A working example for the next applications: same contract, same controls.", benefits: ["Pattern for new agents"],
     tech: ["synthetic claims only", "guardrails: non-decision, grounded quotes"] },
@@ -696,29 +701,13 @@ const FLOW_KEY = ["Sign in with Entra ID", "Open the platform", "Author, evaluat
   "Agents use shared MCP tools", "Evaluate on approved models", "Usage metrics to Snowflake / MongoDB", "Retirement and cost alerts"];
 
 const ARCH_SCEN = [
-  { id: "copilot", title: "Claims Copilot question", sub: "examiner → agent → Kong → tools → guarded answer",
-    summary: "A claims examiner asks the reference agent about a claim file. Every model call goes through Kong with the agent's registered ID; tools run on the shared MCP servers.",
-    steps: [
-      ["u_exam", "copilot", "Examiner asks: \"Which documents are missing for this claim, and what does our guidance say?\" (the Copilot keeps its conversation, cache and guidance index in its own team's store)"],
-      ["copilot", "kong", "Model call with the Copilot's registered caller ID and request tags"],
-      ["kong", "k_id", "Kong checks the caller ID against the registry (unknown or inactive: rejected)"],
-      ["kong", "k_pii", "PII / PHI guard filters the prompt"],
-      ["kong", "bedrock", "Logical model routed to an approved model; token thresholds apply"],
-      ["bedrock", "copilot", "The model asks for tools: the claim file and the examiner guidance"],
-      ["copilot", "mcp", "Tool calls go to the shared MCP servers"],
-      ["mcp", "entapi", "Claim and policy data through the enterprise APIs"],
-      ["copilot", "kong", "Second model call drafts the answer from the sources"],
-      ["copilot", "u_exam", "Guardrails checked (no coverage or eligibility decision); the examiner decides"],
-      ["kong", "k_log", "Kong logs each call with its tags, never prompt or response text"],
-      ["k_log", "snow", "Usage metrics land in Snowflake / MongoDB"],
-    ] },
   { id: "release", title: "Prompt version → evaluation → release", sub: "author, test, evaluate, review, publish",
     summary: "An AI engineer brings a prompt version, tests and evaluates it; a reviewer approves it with evidence; the application takes the approved version into its own store.",
     steps: [
       ["u_dev", "entra", "Sign in with Entra ID"],
       ["u_dev", "r53", "Open the platform over HTTPS"],
       ["waf", "alb", "WAF filters the request; the load balancer routes it"],
-      ["alb", "ui", "Platform UI and API on ECS"],
+      ["alb", "ui", "Platform web and API services on ECS"],
       ["ui", "mlreg", "Create a prompt version with a change note (MLflow prompt registry)"],
       ["ui", "kong", "Playground: try the version on one or more approved models"],
       ["ui", "pgplat", "Run evaluation: version × model × golden dataset version; the API writes a job and answers at once"],
@@ -765,6 +754,22 @@ const ARCH_SCEN = [
       ["jobs", "sns", "Each owner notified with the results"],
       ["sns", "u_dev", "The owner tests and decides; the platform recommends, never forces"],
     ] },
+  { id: "copilot", title: "Claims Copilot question", sub: "examiner → agent → Kong → tools → guarded answer",
+    summary: "A claims examiner asks the reference agent about a claim file. Every model call goes through Kong with the agent's registered ID; tools run on the shared MCP servers.",
+    steps: [
+      ["u_exam", "copilot", "Examiner asks: \"Which documents are missing for this claim, and what does our guidance say?\" (the Copilot keeps its conversation, cache and guidance index in its own team's store)"],
+      ["copilot", "kong", "Model call with the Copilot's registered caller ID and request tags"],
+      ["kong", "k_id", "Kong checks the caller ID against the registry (unknown or inactive: rejected)"],
+      ["kong", "k_pii", "PII / PHI guard filters the prompt"],
+      ["kong", "bedrock", "Logical model routed to an approved model; token thresholds apply"],
+      ["bedrock", "copilot", "The model asks for tools: the claim file and the examiner guidance"],
+      ["copilot", "mcp", "Tool calls go to the shared MCP servers"],
+      ["mcp", "entapi", "Claim and policy data through the enterprise APIs"],
+      ["copilot", "kong", "Second model call drafts the answer from the sources"],
+      ["copilot", "u_exam", "Guardrails checked (no coverage or eligibility decision); the examiner decides"],
+      ["kong", "k_log", "Kong logs each call with its tags, never prompt or response text"],
+      ["k_log", "snow", "Usage metrics land in Snowflake / MongoDB"],
+    ] },
 ];
 
 let archNodeEls = {}, archEdgeEls = {}, archSelected = null;
@@ -776,12 +781,16 @@ function drawArch() {
     const m = el("marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, defs);
     el("path", { d: "M0,0 L10,5 L0,10 z", class: cls }, m);
   });
+  const hatch = el("pattern", { id: "hatch", width: 8, height: 8, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, defs);
+  el("rect", { width: 8, height: 8, fill: "var(--panel)" }, hatch);
+  el("line", { x1: 0, y1: 0, x2: 0, y2: 8, stroke: "var(--soft)", "stroke-width": 5 }, hatch);
   const boxes = el("g", {}, archSvg);
   BOXES.forEach((b) => {
     const g = el("g", { class: `abox ${b.kind}` }, boxes);
     el("rect", { class: "frame", x: b.x, y: b.y, width: b.w, height: b.h, rx: b.kind === "cloud" ? 4 : 8 }, g);
     icon(g, b.icon, b.x, b.y, 24);
     txt(g, b.x + 32, b.y + 17, b.label, "bl");
+    if (b.tag) txt(g, b.x + 32, b.y + 31, b.tag, "bt");
   });
   ["Application data", "(conversations, caches,", "knowledge, business data)", "stays in each", "application's account"].forEach((line, i) => txt(boxes, 712, 345 + i * 15, line, "sl", { "text-anchor": "middle", style: "font-style:italic" }));
   OPS.forEach(([ic, label], k) => { const x = 228 + k * 136; icon(boxes, ic, x, 700, 30); txt(boxes, x + 38, 720, label, "opl"); });
@@ -797,7 +806,7 @@ function drawArch() {
   archNodeEls = {};
   Object.keys(N).forEach((id) => {
     const n = N[id];
-    const g = el("g", { class: `anode ${n.kind === "chip" ? "chip" : ""} ${n.status}`, tabindex: 0, "data-id": id }, nodes);
+    const g = el("g", { class: `anode ${n.kind === "chip" ? "chip" : ""} ${n.status} ${n.ext ? "ext" : ""}`, tabindex: 0, "data-id": id }, nodes);
     el("rect", { class: "hit", x: n.x, y: n.y, width: n.w, height: n.h, rx: n.kind === "chip" ? 6 : 10 }, g);
     if (n.kind === "chip") { icon(g, n.icon, n.x + 5, n.y + 4, 16); txt(g, n.x + 26, n.y + 16, n.t, "ct"); }
     else {
@@ -828,7 +837,8 @@ function selectArch(id) {
   const n = N[id], [cls, label] = STATUS_PILL[n.status] || ["", ""];
   const pill = `<span class="pill ${n.status === "planned" ? "planned" : cls}">${esc(n.pillText || label)}</span>`;
   const list = (items) => "<ul>" + items.map((t) => `<li>${esc(t)}</li>`).join("") + "</ul>";
-  $("#arch-detail").innerHTML = `<h3>${esc(n.full || n.t)}</h3>${pill}<h5>Description</h5><p>${esc(n.what || "")}</p>`
+  const extNote = n.ext ? `<p class="need">Not part of the platform architecture: owned, built and run by the application team. Shown to explain how an application integrates with the platform (registered caller ID, model calls through Kong, shared MCP tools, approved prompts handed over on publish).</p>` : "";
+  $("#arch-detail").innerHTML = `<h3>${esc(n.full || n.t)}</h3>${pill}${extNote}<h5>Description</h5><p>${esc(n.what || "")}</p>`
     + (n.why ? `<h5>Rationale</h5><p>${esc(n.why)}</p>` : "")
     + ((n.benefits || []).length ? `<h5>Benefits</h5>${list(n.benefits)}` : "")
     + (n.need ? `<h5>Client need</h5><p class="need">${esc(n.need)}</p>` : "")
@@ -920,8 +930,8 @@ const DFLOWS = [
 ];
 const DFD_SCEN = [
   { id: "prompt", title: "Prompt lifecycle", sub: "author → test → evaluate → review → publish", summary: "From a draft to a published, evidenced prompt version.", group: "prompt" },
-  { id: "copilot", title: "Claims Copilot", sub: "question → tools → guarded answer", summary: "Where the reference application touches the platform for one question; its conversation and cache stay in its own store.", group: "copilot" },
   { id: "usage", title: "Usage, cost & reporting", sub: "Kong log → metrics stores → reports", summary: "How every call becomes cost and latency on the Dashboard.", group: "usage" },
+  { id: "copilot", title: "Claims Copilot", sub: "question → tools → guarded answer", summary: "Where the reference application touches the platform for one question; its conversation and cache stay in its own store.", group: "copilot" },
 ];
 const dshape = (n) => n.kind === "proc" ? { x: n.cx - n.r, y: n.cy - n.r, w: 2 * n.r, h: 2 * n.r, r: n.r } : n;
 let dfdEls = {}, dfdFlowEls = [];
