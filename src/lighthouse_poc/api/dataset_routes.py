@@ -13,6 +13,7 @@
 ``api/permissions.py`` checks the dataset named in the path. A use case or dataset named in the body is
 checked here; one of another organization does not exist.
 """
+
 from __future__ import annotations
 
 import json
@@ -34,16 +35,17 @@ VERSION = r"^(v\d+|unversioned)$"
 
 class PreviewRequest(BaseModel):
     """``text`` as uploaded or pasted, or ``records`` that were edited in the review."""
+
     use_case: str = Field(min_length=1, max_length=100)
     text: str | None = Field(default=None, max_length=MAX_TEXT)
     records: list[dict] | None = Field(default=None, max_length=500)
-    roles: dict[str, str] | None = None                      # column -> use; None: suggested from the names
-    dataset: str | None = Field(default=None, max_length=300)    # the dataset the records go into
+    roles: dict[str, str] | None = None  # column -> use; None: suggested from the names
+    dataset: str | None = Field(default=None, max_length=300)  # the dataset the records go into
 
 
 class DatasetRequest(BaseModel):
     use_case: str = Field(min_length=1, max_length=100)
-    name: str = Field(min_length=1, max_length=41)           # suffix: <use_case>_<name>
+    name: str = Field(min_length=1, max_length=41)  # suffix: <use_case>_<name>
     records: str | list[dict] = Field(min_length=1, max_length=MAX_TEXT)
     note: str | None = Field(default=None, max_length=1000)
 
@@ -62,23 +64,29 @@ class DatasetChangeRequest(BaseModel):
     base_version: str | None = Field(default=None, pattern=VERSION)
 
 
-def read_upload(text: str | None, records: list[dict] | None, roles: dict[str, str] | None,
-                shape: dict) -> tuple[list[dict], tuple[str, ...], dict[str, str] | None]:
+def read_upload(
+    text: str | None, records: list[dict] | None, roles: dict[str, str] | None, shape: dict
+) -> tuple[list[dict], tuple[str, ...], dict[str, str] | None]:
     """(records, columns, roles) of a file, or of records that were edited in the review."""
     if records is not None:
         return _parsed(records), (), None
     sample = read_sample(text or "")
     if sample.records is not None:
         return sample.records, sample.columns, None
-    roles = (suggest_roles(sample.columns, shape["input_variables"], shape["output_fields"]) if roles is None
-             else {c: roles.get(c, "ignore") for c in sample.columns})
+    roles = (
+        suggest_roles(sample.columns, shape["input_variables"], shape["output_fields"])
+        if roles is None
+        else {c: roles.get(c, "ignore") for c in sample.columns}
+    )
     return build_records(sample, roles), sample.columns, roles
 
 
 def dataset_of(services, use_case: str, dataset: str, request: Request) -> list[dict]:
     """Records of a saved dataset of this use case and organization; any other does not exist."""
     scope = scope_of(request)
-    if (services.dataset_use_case(dataset) or {}).get("name") != use_case or (scope and not scope.owns("dataset", dataset)):
+    if (services.dataset_use_case(dataset) or {}).get("name") != use_case or (
+        scope and not scope.owns("dataset", dataset)
+    ):
         raise ValueError("unknown golden dataset")
     return services.datasets_service.records(dataset)
 
@@ -120,22 +128,40 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
         scope = scope_of(request)
         if scope is None:
             return listing
-        return {**listing, "use_cases": scope.keep("usecase", listing["use_cases"]), "datasets": [
-            d for d in listing["datasets"]
-            if (scope.owns("usecase", d.get("use_case")) if d.get("source") == "golden_set" else scope.owns("dataset", d.get("name")))]}
+        return {
+            **listing,
+            "use_cases": scope.keep("usecase", listing["use_cases"]),
+            "datasets": [
+                d
+                for d in listing["datasets"]
+                if (
+                    scope.owns("usecase", d.get("use_case"))
+                    if d.get("source") == "golden_set"
+                    else scope.owns("dataset", d.get("name"))
+                )
+            ],
+        }
 
     @app.get("/api/datasets/{name}")
     def records(name: str):
         return call(lambda: services.dataset_records(name))
 
     @app.get("/api/usecases/{name}/dataset-template")
-    def template(name: str, request: Request, kind: Literal["csv", "json", "jsonl"] = Query(default="csv", alias="format")):
+    def template(
+        name: str, request: Request, kind: Literal["csv", "json", "jsonl"] = Query(default="csv", alias="format")
+    ):
         def build() -> dict:
             shape = use_case(name, request)
-            return {"filename": f"{name}_template.{kind}", "content": template_file(shape, kind, services.example_records(name))}
+            return {
+                "filename": f"{name}_template.{kind}",
+                "content": template_file(shape, kind, services.example_records(name)),
+            }
+
         made = call(build)
-        services.logger.info("dataset_template_downloaded", extra={
-            "kpi_name": "dataset_templates_downloaded", "use_case": name, "format": kind})
+        services.logger.info(
+            "dataset_template_downloaded",
+            extra={"kpi_name": "dataset_templates_downloaded", "use_case": name, "format": kind},
+        )
         return made
 
     @app.post("/api/datasets/preview")
@@ -144,12 +170,17 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
             shape = use_case(body.use_case, request)
             existing = []
             if body.dataset:
-                use_case_of(body.dataset)                     # a golden set that is not adopted cannot be added to
+                use_case_of(body.dataset)  # a golden set that is not adopted cannot be added to
                 existing = dataset_of(services, shape["name"], body.dataset, request)
             found, columns, roles = read_upload(body.text, body.records, body.roles, shape)
             decision = shape.get("decision_field")
-            return {"columns": list(columns), "roles": roles, "advice": sample_advice(found, shape["output_fields"], decision),
-                    "records": review(found, shape["input_variables"], shape["output_fields"], existing, decision)}
+            return {
+                "columns": list(columns),
+                "roles": roles,
+                "advice": sample_advice(found, shape["output_fields"], decision),
+                "records": review(found, shape["input_variables"], shape["output_fields"], existing, decision),
+            }
+
         return call(build)
 
     @app.post("/api/datasets")
@@ -157,31 +188,47 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
         def save():
             shape = use_case(body.use_case, request)
             if body.name == "golden" and shape["seed"]:
-                raise ValueError(f"{body.use_case} has a reviewed seed file: adopt it as the golden set, then add to it")
+                raise ValueError(
+                    f"{body.use_case} has a reviewed seed file: adopt it as the golden set, then add to it"
+                )
             others = [s["name"] for s in services.use_case_shapes() if s["name"].startswith(f"{body.use_case}_")]
             if any(f"{body.use_case}_{body.name}".startswith(f"{o}_") for o in others):
                 raise ValueError("this name would read as a golden dataset of another use case; choose another one")
             picked = _parsed(body.records)
             check_unique(picked)
-            return services.datasets_service.create(body.use_case, body.name, picked, shape["input_variables"],
-                                                    who(request), note=body.note)
+            return services.datasets_service.create(
+                body.use_case, body.name, picked, shape["input_variables"], who(request), note=body.note
+            )
+
         created = call(save)
         claim(request, "dataset", created["name"])
         return created
 
     @app.post("/api/datasets/{name}/records")
     def add(name: str, body: RecordsRequest, request: Request):
-        return call(lambda: services.datasets_service.add(
-            name, _parsed(body.records), use_case_of(name)["input_variables"], who(request), body.note, _base(body.base_version)))
+        return call(
+            lambda: services.datasets_service.add(
+                name,
+                _parsed(body.records),
+                use_case_of(name)["input_variables"],
+                who(request),
+                body.note,
+                _base(body.base_version),
+            )
+        )
 
     @app.post("/api/datasets/{name}/changes")
     def change(name: str, body: DatasetChangeRequest, request: Request):
         def save():
             variables = use_case_of(name)["input_variables"]
             added = _parsed(body.add) if body.add else []
-            updated = [{**_parsed([item])[0], "dataset_record_id": item.get("dataset_record_id")} for item in body.update]
-            return services.datasets_service.edit(name, added, updated, body.delete, body.note, variables, who(request),
-                                                  _base(body.base_version))
+            updated = [
+                {**_parsed([item])[0], "dataset_record_id": item.get("dataset_record_id")} for item in body.update
+            ]
+            return services.datasets_service.edit(
+                name, added, updated, body.delete, body.note, variables, who(request), _base(body.base_version)
+            )
+
         return call(save)
 
     @app.get("/api/datasets/{name}/versions")

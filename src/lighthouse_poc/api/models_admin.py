@@ -7,6 +7,7 @@
 
 The rules live in :mod:`lighthouse_poc.platform.model_admin`.
 """
+
 from __future__ import annotations
 
 import logging
@@ -29,7 +30,7 @@ KEY = PathParam(max_length=100, pattern=r"^[A-Za-z0-9_.\-]+$")
 
 
 def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
-    saving = threading.Lock()                    # one save at a time, so each version follows the one before it
+    saving = threading.Lock()  # one save at a time, so each version follows the one before it
 
     @app.get("/api/platform/models")
     def platform_models(request: Request):
@@ -37,11 +38,18 @@ def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
         can_edit = services.profile.catalog is not None and allowed_for_all(request, EDIT)
         listed = models_view(services.profile, services.config)
         agents = services.agent_registry.entries()[0] if can_edit else ()
-        for row in listed:                       # shown in the question before retiring; checked again when it is done
+        for row in listed:  # shown in the question before retiring; checked again when it is done
             row["retire_note"] = why_not_retire(row["key"], defaults(), agents) if can_edit else None
-        return {"models": listed, "can_edit": can_edit,
-                "form": {"gateway": services.profile.gateway.kind, "tasks": sorted(TASKS), "statuses": sorted(STATUSES),
-                         "price_sources": sorted(PRICE_SOURCES)}}
+        return {
+            "models": listed,
+            "can_edit": can_edit,
+            "form": {
+                "gateway": services.profile.gateway.kind,
+                "tasks": sorted(TASKS),
+                "statuses": sorted(STATUSES),
+                "price_sources": sorted(PRICE_SOURCES),
+            },
+        }
 
     def defaults() -> tuple[str, ...]:
         return services.config.default_model, services.profile.default_app_model, services.profile.default_judge_model
@@ -49,7 +57,10 @@ def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
     def refuse_in_use(key: str) -> None:
         agents, registry = services.fresh_agents()
         if registry.get("source") != "registry":
-            raise HTTPException(503, "The agents that use this model could not be read, so it was not retired. Please try again in a minute.")
+            raise HTTPException(
+                503,
+                "The agents that use this model could not be read, so it was not retired. Please try again in a minute.",
+            )
         if reason := why_not_retire(key, defaults(), agents):
             raise HTTPException(409, reason)
 
@@ -65,19 +76,29 @@ def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
             if key is not None and old is None:
                 raise HTTPException(404, f"There is no model {key} in the catalog.")
             if body is None and old.status == RETIRED:
-                return {"key": key}              # already done, for example in another window
+                return {"key": key}  # already done, for example in another window
             try:
-                entry, price = (replace(old, status=RETIRED), None) if body is None else model_from_form(body, profile, key, defaults())
+                entry, price = (
+                    (replace(old, status=RETIRED), None)
+                    if body is None
+                    else model_from_form(body, profile, key, defaults())
+                )
             except ModelInvalid as exc:
-                raise HTTPException(422, {"message": "Some fields need attention. Nothing was saved.", "fields": exc.fields}) from None
+                raise HTTPException(
+                    422, {"message": "Some fields need attention. Nothing was saved.", "fields": exc.fields}
+                ) from None
             if old is not None and entry.status == RETIRED != old.status:
                 refuse_in_use(key)
-            services.execute_all(profile.catalog.statements(entry, price, person_name(request, profile) or "lighthouse-app"))
+            services.execute_all(
+                profile.catalog.statements(entry, price, person_name(request, profile) or "lighthouse-app")
+            )
             profile.catalog.refresh()
         change = "retired" if body is None else "edited" if key else "added"
         record_for_all(request, EDIT, "model", entry.key, change)
-        log.info("model_saved", extra={"model_key": entry.key, "reason": change,
-                                       "kpi_name": "model_catalog_saves", "kpi_value": 1})
+        log.info(
+            "model_saved",
+            extra={"model_key": entry.key, "reason": change, "kpi_name": "model_catalog_saves", "kpi_value": 1},
+        )
         return {"key": entry.key}
 
     @app.post("/api/platform/models", status_code=201)
@@ -102,7 +123,9 @@ def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
         if not found.blockers and services.eval_configs is not None:
             used = services.eval_configs.using_model(key)
             if used:
-                found.effects.append(f"{count(used, 'saved configuration')} use{'s' if used == 1 else ''} it and can no longer run.")
+                found.effects.append(
+                    f"{count(used, 'saved configuration')} use{'s' if used == 1 else ''} it and can no longer run."
+                )
         return found.as_dict()
 
     @app.post("/api/platform/models/{key}/retire")

@@ -31,8 +31,8 @@ Postgres is the platform's relational database, with **pgvector** (embeddings, s
   New work that is not planned yet first gets a row through a small backlog-only pull request (`Backlog: ...`).
 - **Edit only your own rows.** Add a progress entry at the top of *Progress* in `docs/backlog.md` (date, item, what
   changed, what was and was not tested, steps after pulling). On a conflict in `docs/backlog.md` keep both sides.
-- **Before review:** run `python3 scripts/check_before_pr.py` on the branch (conflict check, ruff, full `pytest`
-  including the Postgres platform tests, UI checks when the UI changed) and paste its summary (all ✅) into the
+- **Before review:** run `python3 scripts/check_before_pr.py` on the branch (conflict check, ruff and `ruff format --check`, full `pytest`
+  including the Postgres platform tests, UI checks including `npm run format:check` when the UI changed) and paste its summary (all ✅) into the
   pull request's *How it was tested*. The check `pr-ready` fails a ready pull request without it or without the
   `done #<pr>` row.
 - **Review and merge:** a teammate reviews with the `review-pr` skill (findings: must fix / should fix / notes);
@@ -51,6 +51,23 @@ or checking a workspace follows `docs/databricks-with-copilot.md` (skill `databr
 read-only checks come first, and every step that creates something is confirmed by the developer. Agents never hold
 workspace credentials, and the Copilot cloud agent never deploys. Without Docker, run
 `python3 scripts/check_before_pr.py --no-postgres`; CI runs the Postgres platform tests.
+
+## Modules
+
+The code is three modules plus the background worker that follows, kept separable so they can later live in their
+own repositories:
+
+| Module | Folder | Its own instructions | May import |
+|---|---|---|---|
+| core | `src/lighthouse_poc` (everything except `api/`) | `src/lighthouse_poc/AGENTS.md` | itself; never `lighthouse_poc.api` |
+| api | `src/lighthouse_poc/api` | `src/lighthouse_poc/api/AGENTS.md` | core |
+| web | `apps/lighthouse_demo/web` | `apps/lighthouse_demo/web/AGENTS.md` | nothing outside its folder; the API only over HTTP |
+
+`.github/instructions/<module>.instructions.md` applies to each module's files. The boundaries are checked by
+`lint-imports` (contracts in `pyproject.toml`) and `tests/test_module_boundaries.py`: core never imports the API,
+the committed OpenAPI schema (`apps/lighthouse_demo/web/openapi.json`) is current, and every path the web calls
+exists in it. After changing a route or a request model, run `python3 scripts/export_openapi.py` and
+`npm run api:types` in `apps/lighthouse_demo/web`, and commit both files.
 
 ## Engineering rules
 

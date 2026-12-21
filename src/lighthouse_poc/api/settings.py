@@ -1,18 +1,19 @@
 """Settings of the demo API (environment variables; Databricks Apps sets them in app.yaml).
 
-  LIGHTHOUSE_PROFILE        config profile (default databricks)
-  LIGHTHOUSE_APP_USE_CASE   request tag lh_use_case of the app's model calls (default claims_copilot)
-  LIGHTHOUSE_SESSION_STORE  sqlite | postgres | lakebase (default sqlite); the semantic cache
-                            follows it (pgvector for postgres/lakebase, in-memory for sqlite)
-  LIGHTHOUSE_SQLITE_PATH    sqlite file (default .lighthouse/sessions.db; on Apps the disk is ephemeral)
-  LIGHTHOUSE_PG_DSN         postgres DSN for local Postgres or Lakebase (phase 5)
-  LIGHTHOUSE_WEB_DIST       built UI to serve at / (default apps/lighthouse_demo/web/dist)
-  LIGHTHOUSE_DASHBOARD_URL  optional link to the Lakeview observability dashboard
-  LIGHTHOUSE_APP_NAME       row key in <mkt>.app_config for live settings (notebook 06)
-  LIGHTHOUSE_FEATURES       feature switches on top of config/features.yaml, e.g. "+agents,-playground"
-  LIGHTHOUSE_PROMPT_LOOKUP_TIMEOUT  seconds the Agent Registry Marketplace waits for the Prompt Registry per
-                            agent before it shows "not answering" (default 8; MLflow retries a server that is down)
+LIGHTHOUSE_PROFILE        config profile (default databricks)
+LIGHTHOUSE_APP_USE_CASE   request tag lh_use_case of the app's model calls (default claims_copilot)
+LIGHTHOUSE_SESSION_STORE  sqlite | postgres | lakebase (default sqlite); the semantic cache
+                          follows it (pgvector for postgres/lakebase, in-memory for sqlite)
+LIGHTHOUSE_SQLITE_PATH    sqlite file (default .lighthouse/sessions.db; on Apps the disk is ephemeral)
+LIGHTHOUSE_PG_DSN         postgres DSN for local Postgres or Lakebase (phase 5)
+LIGHTHOUSE_WEB_DIST       built UI to serve at / (default apps/lighthouse_demo/web/dist)
+LIGHTHOUSE_DASHBOARD_URL  optional link to the Lakeview observability dashboard
+LIGHTHOUSE_APP_NAME       row key in <mkt>.app_config for live settings (notebook 06)
+LIGHTHOUSE_FEATURES       feature switches on top of config/features.yaml, e.g. "+agents,-playground"
+LIGHTHOUSE_PROMPT_LOOKUP_TIMEOUT  seconds the Agent Registry Marketplace waits for the Prompt Registry per
+                          agent before it shows "not answering" (default 8; MLflow retries a server that is down)
 """
+
 from __future__ import annotations
 
 import os
@@ -51,7 +52,8 @@ class AppSettings:
             dashboard_url=env.get("LIGHTHOUSE_DASHBOARD_URL") or None,
             app_name=env.get("LIGHTHOUSE_APP_NAME") or "lighthouse-demo-local",
             features=load_features(env),
-            prompt_lookup_timeout_s=_seconds(env.get("LIGHTHOUSE_PROMPT_LOOKUP_TIMEOUT"), 8.0))
+            prompt_lookup_timeout_s=_seconds(env.get("LIGHTHOUSE_PROMPT_LOOKUP_TIMEOUT"), 8.0),
+        )
 
 
 def _seconds(raw: str | None, default: float) -> float:

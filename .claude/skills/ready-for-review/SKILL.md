@@ -17,7 +17,7 @@ description: Make the current item's pull request ready for a teammate's review 
    second renumbers) and update the board *Notes*.
    If the item changed `CLAUDE.md`, `.claude/skills/`, `scripts/check_before_pr.py`, `scripts/pr_ready_check.py`
    or the pull request template, make the same change in the client's Copilot kit (`handover/copilot/`) now, or
-   add the label `no-kit-change` when it does not apply to the client (CLAUDE.md, *Copilot kit*).
+   add the label `no-kit-change` when it does not apply to the client (`docs/rules/team-workflow.md`, *Copilot kit*).
 4. **The checks.** `python3 scripts/check_before_pr.py`. Fix every ❌ and run it again until it prints
    *Ready for review.* Never skip a failing test, mark it skipped or weaken it to get green; if a failure is not
    caused by this change, show it to the developer and stop.

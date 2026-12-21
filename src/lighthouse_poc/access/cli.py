@@ -5,6 +5,7 @@ principal named by ``LIGHTHOUSE_USER`` (an e-mail that has signed in to the app 
 principal and its roles exist). Locally that is a dev persona's e-mail; in CI or a job it is the
 service principal's (AC10). The check runs against the same platform store as the app.
 """
+
 from __future__ import annotations
 
 import logging
@@ -17,7 +18,7 @@ from .model import AccessMode, Principal, PrincipalKind
 from .runtime import AccessRuntime
 
 USER_ENV = "LIGHTHOUSE_USER"
-SERVICE_ENV = "LIGHTHOUSE_PRINCIPAL_ID"          # a service principal (jobs, CI; AC10)
+SERVICE_ENV = "LIGHTHOUSE_PRINCIPAL_ID"  # a service principal (jobs, CI; AC10)
 
 
 @dataclass(frozen=True)
@@ -29,22 +30,27 @@ class CliAccess:
 def cli_runtime(profile, logger: logging.Logger) -> AccessRuntime:
     """The app's access runtime on the profile's platform database."""
     from ..platform.runtime import platform_names, warehouse_engine
+
     engine = warehouse_engine(profile, platform_names(profile), logger)
 
     def query(sql):
         from sqlalchemy import text
+
         with engine.connect() as connection:
             return [dict(r._mapping) for r in connection.execute(text(sql))]
 
     def execute(sql):
         from sqlalchemy import text
+
         with engine.begin() as connection:
             connection.execute(text(sql))
+
     return AccessRuntime.build(profile, lambda: (query, execute), logger)
 
 
-def cli_access(profile, logger: logging.Logger, env: Mapping[str, str] | None = None,
-               runtime: AccessRuntime | None = None) -> CliAccess | None:
+def cli_access(
+    profile, logger: logging.Logger, env: Mapping[str, str] | None = None, runtime: AccessRuntime | None = None
+) -> CliAccess | None:
     """None when access control is off; else the runtime and the CLI's principal (or NotSignedIn)."""
     if AccessMode(profile.access.mode) is AccessMode.OFF:
         return None

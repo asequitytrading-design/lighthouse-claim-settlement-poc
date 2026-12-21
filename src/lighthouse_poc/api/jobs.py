@@ -10,6 +10,7 @@ forgets them; their MLflow runs remain).
 Status: queued -> running -> finished | blocked | failed | cancelled. ``blocked`` is a completed
 run whose verdict is BLOCKED (the CLI exits 1 for it); ``failed`` means no verdict was produced.
 """
+
 from __future__ import annotations
 
 import json
@@ -26,7 +27,13 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 QUEUED, RUNNING, FINISHED, BLOCKED, FAILED, CANCELLED = (
-    "queued", "running", "finished", "blocked", "failed", "cancelled")
+    "queued",
+    "running",
+    "finished",
+    "blocked",
+    "failed",
+    "cancelled",
+)
 DONE = {FINISHED, BLOCKED, FAILED, CANCELLED}
 _PROGRESS = re.compile(r"(\d+)/(\d+)")
 _NOISE = re.compile(r"^\s*$|it/s\]|s/it\]")
@@ -42,8 +49,8 @@ class EvalJob:
     judges: bool
     limit: int | None
     requested_by: str | None
-    dataset: str | None = None          # None = the use case's golden set; else a UC dataset name
-    config_id: str | None = None        # a run of this saved configuration (US5)
+    dataset: str | None = None  # None = the use case's golden set; else a UC dataset name
+    config_id: str | None = None  # a run of this saved configuration (US5)
     config_name: str | None = None
     status: str = QUEUED
     created_at: float = field(default_factory=time.time)
@@ -63,11 +70,32 @@ class EvalJob:
     def as_dict(self, with_log: bool = False) -> dict:
         now = time.time()
         elapsed = ((self.finished_at or now) - self.started_at) if self.started_at else None
-        body = {k: getattr(self, k) for k in (
-            "job_id", "prompt_name", "version", "model", "judges", "limit", "requested_by", "dataset", "config_id",
-            "config_name", "status",
-            "created_at", "started_at", "finished_at", "phase", "run_id", "verdict", "combined_score",
-            "hard_gate_pass_rate", "cases", "error")}
+        body = {
+            k: getattr(self, k)
+            for k in (
+                "job_id",
+                "prompt_name",
+                "version",
+                "model",
+                "judges",
+                "limit",
+                "requested_by",
+                "dataset",
+                "config_id",
+                "config_name",
+                "status",
+                "created_at",
+                "started_at",
+                "finished_at",
+                "phase",
+                "run_id",
+                "verdict",
+                "combined_score",
+                "hard_gate_pass_rate",
+                "cases",
+                "error",
+            )
+        }
         body["elapsed_s"] = round(elapsed, 1) if elapsed is not None else None
         body["progress"] = list(self.progress) if self.progress else None
         body["done"] = self.status in DONE
@@ -79,7 +107,7 @@ class EvalJob:
 def _pythonpath() -> str:
     """The child must import lighthouse_poc too: on Databricks Apps the package is put on sys.path
     by serve.py (src/, no install), which a child process does not inherit."""
-    package_parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # .../src
+    package_parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # .../src
     package_parent = os.path.dirname(package_parent)
     existing = os.environ.get("PYTHONPATH", "")
     return os.pathsep.join(p for p in (package_parent, existing) if p)
@@ -88,10 +116,15 @@ def _pythonpath() -> str:
 class EvalJobRunner:
     """Queue + worker thread. ``command`` builds the argv for a job (injectable for tests)."""
 
-    def __init__(self, profile_name: str, logger: logging.Logger,
-                 command: Callable[[EvalJob], list[str]] | None = None,
-                 on_done: Callable[[EvalJob], None] | None = None, env: dict | None = None,
-                 timeout_s: float = 3600):
+    def __init__(
+        self,
+        profile_name: str,
+        logger: logging.Logger,
+        command: Callable[[EvalJob], list[str]] | None = None,
+        on_done: Callable[[EvalJob], None] | None = None,
+        env: dict | None = None,
+        timeout_s: float = 3600,
+    ):
         self.profile_name, self.logger = profile_name, logger
         self._command = command or self.default_command
         self._on_done = on_done or (lambda job: None)
@@ -103,9 +136,20 @@ class EvalJobRunner:
         self._worker: threading.Thread | None = None
 
     def default_command(self, job: EvalJob) -> list[str]:
-        argv = [sys.executable, "-m", "lighthouse_poc.cli", "eval", "--profile", self.profile_name,
-                "--prompt-name", job.prompt_name, "--prompt", job.version, "--json"]
-        if job.config_id:                  # everything else is fixed by the configuration
+        argv = [
+            sys.executable,
+            "-m",
+            "lighthouse_poc.cli",
+            "eval",
+            "--profile",
+            self.profile_name,
+            "--prompt-name",
+            job.prompt_name,
+            "--prompt",
+            job.version,
+            "--json",
+        ]
+        if job.config_id:  # everything else is fixed by the configuration
             return argv + ["--config", job.config_id, "--model", job.model]
         if job.model:
             argv += ["--model", job.model]
@@ -118,18 +162,49 @@ class EvalJobRunner:
         return argv
 
     # ------------------------------------------------------------ public
-    def submit(self, prompt_name: str, version: str, model: str | None, judges: bool,
-               limit: int | None, requested_by: str | None = None, dataset: str | None = None,
-               config_id: str | None = None, config_name: str | None = None) -> EvalJob:
+    def submit(
+        self,
+        prompt_name: str,
+        version: str,
+        model: str | None,
+        judges: bool,
+        limit: int | None,
+        requested_by: str | None = None,
+        dataset: str | None = None,
+        config_id: str | None = None,
+        config_name: str | None = None,
+    ) -> EvalJob:
         if not str(version).isdigit():
             raise ValueError("only registered versions can be evaluated from the app; register the draft first")
-        duplicate = next((j for j in self.jobs.values() if j.status not in DONE and j.prompt_name == prompt_name
-                          and j.version == str(version) and j.model == model and j.judges == judges
-                          and j.limit == limit and j.dataset == dataset and j.config_id == config_id), None)
+        duplicate = next(
+            (
+                j
+                for j in self.jobs.values()
+                if j.status not in DONE
+                and j.prompt_name == prompt_name
+                and j.version == str(version)
+                and j.model == model
+                and j.judges == judges
+                and j.limit == limit
+                and j.dataset == dataset
+                and j.config_id == config_id
+            ),
+            None,
+        )
         if duplicate:
-            return duplicate                       # double click: same job, not a second run
-        job = EvalJob(uuid.uuid4().hex[:12], prompt_name, str(version), model, judges, limit, requested_by, dataset,
-                      config_id, config_name)
+            return duplicate  # double click: same job, not a second run
+        job = EvalJob(
+            uuid.uuid4().hex[:12],
+            prompt_name,
+            str(version),
+            model,
+            judges,
+            limit,
+            requested_by,
+            dataset,
+            config_id,
+            config_name,
+        )
         with self._cv:
             self.jobs[job.job_id] = job
             self._queue.append(job.job_id)
@@ -137,9 +212,17 @@ class EvalJobRunner:
                 self._worker = threading.Thread(target=self._work, name="eval-jobs", daemon=True)
                 self._worker.start()
             self._cv.notify()
-        self.logger.info("eval_job_queued", extra={"job_id": job.job_id, "prompt_name": prompt_name,
-                                                   "prompt_version": job.version, "model_key": model,
-                                                   "kpi_name": "eval_jobs_started_from_app", "kpi_value": 1})
+        self.logger.info(
+            "eval_job_queued",
+            extra={
+                "job_id": job.job_id,
+                "prompt_name": prompt_name,
+                "prompt_version": job.version,
+                "model_key": model,
+                "kpi_name": "eval_jobs_started_from_app",
+                "kpi_value": 1,
+            },
+        )
         return job
 
     def cancel(self, job_id: str) -> EvalJob:
@@ -152,7 +235,7 @@ class EvalJobRunner:
         if job.status == RUNNING and job.process is not None:
             job.phase = "cancelling…"
             job.process.terminate()
-            job.status = CANCELLED                  # the worker keeps this status when the process exits
+            job.status = CANCELLED  # the worker keeps this status when the process exits
         return job
 
     def list(self, limit: int | None = 20) -> list[dict]:
@@ -178,9 +261,19 @@ class EvalJobRunner:
         stdout_lines: list[str] = []
         try:
             job.process = subprocess.Popen(
-                self._command(job), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                bufsize=1, env={**os.environ, **(self._env or {}), "PYTHONUNBUFFERED": "1",
-                                "MLFLOW_DISABLE_AGENT_HINT": "1", "PYTHONPATH": _pythonpath()})
+                self._command(job),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                bufsize=1,
+                env={
+                    **os.environ,
+                    **(self._env or {}),
+                    "PYTHONUNBUFFERED": "1",
+                    "MLFLOW_DISABLE_AGENT_HINT": "1",
+                    "PYTHONPATH": _pythonpath(),
+                },
+            )
             reader = threading.Thread(target=lambda: stdout_lines.extend(job.process.stdout), daemon=True)
             reader.start()
             for raw in job.process.stderr:
@@ -188,7 +281,7 @@ class EvalJobRunner:
             job.process.wait(timeout=self._timeout)
             reader.join(5)
             code = job.process.returncode
-        except Exception as exc:                    # could not start or timed out
+        except Exception as exc:  # could not start or timed out
             if job.process and job.process.poll() is None:
                 job.process.kill()
             code, job.error = -1, f"{type(exc).__name__}: {exc}"[:300]
@@ -198,14 +291,22 @@ class EvalJobRunner:
         else:
             self._finish(job, code, "".join(stdout_lines))
         job.process = None
-        self.logger.info("eval_job_finished", extra={
-            "job_id": job.job_id, "prompt_name": job.prompt_name, "prompt_version": job.version,
-            "run_id": job.run_id, "status": job.status, "verdict": job.verdict,
-            "latency_ms": round((job.finished_at - job.started_at) * 1000),
-            "error_category": None if job.status in (FINISHED, BLOCKED) else job.status})
+        self.logger.info(
+            "eval_job_finished",
+            extra={
+                "job_id": job.job_id,
+                "prompt_name": job.prompt_name,
+                "prompt_version": job.version,
+                "run_id": job.run_id,
+                "status": job.status,
+                "verdict": job.verdict,
+                "latency_ms": round((job.finished_at - job.started_at) * 1000),
+                "error_category": None if job.status in (FINISHED, BLOCKED) else job.status,
+            },
+        )
         try:
             self._on_done(job)
-        except Exception:                           # cache refresh only; never fail the job
+        except Exception:  # cache refresh only; never fail the job
             self.logger.warning("eval_job_on_done_failed", exc_info=True)
 
     def _observe(self, job: EvalJob, raw: str) -> None:
@@ -221,7 +322,7 @@ class EvalJobRunner:
                 if 0 < total <= 10000:
                     job.progress = (done, total)
                     job.phase = f"scoring cases ({done}/{total})"
-                continue                            # progress bars update in place: not logged
+                continue  # progress bars update in place: not logged
             if text.startswith("evaluating "):
                 job.phase = "running the prompt on the golden set" + ("" if job.judges is False else " and judging")
             elif text.startswith("{") and '"message"' in text:

@@ -1,4 +1,5 @@
 """config/environments/<env>.yaml -> generated files (scripts/lh_env.py)."""
+
 import importlib.util
 import json
 import re
@@ -14,8 +15,11 @@ lh_env = importlib.util.module_from_spec(spec)
 sys.modules["lh_env"] = lh_env
 spec.loader.exec_module(lh_env)
 
-ENVS = sorted(p.stem for p in (ROOT / "config" / "environments").glob("*.yaml")
-              if not p.stem.startswith("_") and not p.stem.endswith(".local"))
+ENVS = sorted(
+    p.stem
+    for p in (ROOT / "config" / "environments").glob("*.yaml")
+    if not p.stem.startswith("_") and not p.stem.endswith(".local")
+)
 
 
 @pytest.fixture
@@ -48,11 +52,14 @@ def test_committed_files_match_the_dev_environment(monkeypatch):
     for path, content in lh_env.plan(dev):
         if ".databricks" in path.parts:
             continue
-        assert path.read_text(encoding="utf-8") == content, f"{path.relative_to(ROOT)}: run `python scripts/lh_env.py clean`"
+        assert path.read_text(encoding="utf-8") == content, (
+            f"{path.relative_to(ROOT)}: run `python scripts/lh_env.py clean`"
+        )
 
 
 def test_workspace_file_round_trips_through_the_loader(tmp_path):
     from lighthouse_poc.platform.workspace_config import load_workspace_config
+
     local = lh_env.load_env("local")
     target = tmp_path / "workspace.yaml"
     target.write_text(lh_env.render_workspace_yaml(local))
@@ -87,6 +94,7 @@ def test_unknown_values_are_reported():
 
 def test_migration_view_follows_the_usage_source_switch(monkeypatch):
     import importlib
+
     monkeypatch.setenv("LIGHTHOUSE_GATEWAY_USAGE_SOURCE", "none")
     mod = importlib.import_module("lighthouse_poc.platform.alembic.versions.0001_platform_baseline")
     mod = importlib.reload(mod)
@@ -116,7 +124,9 @@ def test_app_yaml_has_the_same_environment_as_the_bundle_app(monkeypatch):
     monkeypatch.delenv("DATABRICKS_HOST", raising=False)
     dev = lh_env.load_env("dev", with_local=False)
     variables = lh_env.bundle_variables(dev)
-    bundle_app = yaml.safe_load((ROOT / "resources" / "lighthouse.yml").read_text())["resources"]["apps"]["lighthouse_demo"]
+    bundle_app = yaml.safe_load((ROOT / "resources" / "lighthouse.yml").read_text())["resources"]["apps"][
+        "lighthouse_demo"
+    ]
     app_yaml = yaml.safe_load((ROOT / "app.yaml").read_text())
     assert app_yaml["command"] == bundle_app["config"]["command"]
     resolved = {}
@@ -132,23 +142,26 @@ def test_app_yaml_has_the_same_environment_as_the_bundle_app(monkeypatch):
     assert actual == resolved
 
 
-
 # ------------------------------------------------------------------ workspace identifiers stay out of git
 def test_the_workspace_identifiers_are_placeholders_in_every_committed_file(monkeypatch):
     dev = lh_env.committed_form("dev")
     for key in lh_env.LOCAL_ONLY:
         assert lh_env.is_placeholder(str(lh_env.get(dev, key))), f"{key} must be a <placeholder> in dev.yaml"
-    if not (ROOT / "RELEASE_NOTES.md").exists():          # the client package has no .gitignore
+    if not (ROOT / "RELEASE_NOTES.md").exists():  # the client package has no .gitignore
         assert "config/environments/*.local.yaml" in (ROOT / ".gitignore").read_text()
 
 
 def test_the_local_file_is_merged_over_the_environment(no_local_files):
     (no_local_files / "dev.local.yaml").write_text(
-        "workspace:\n  catalog: my_catalog\n  warehouse_id: abc123\nlakebase:\n  project: my-lakebase\n")
+        "workspace:\n  catalog: my_catalog\n  warehouse_id: abc123\nlakebase:\n  project: my-lakebase\n"
+    )
     dev = lh_env.load_env("dev")
-    assert (dev["workspace"]["catalog"], dev["workspace"]["warehouse_id"], dev["lakebase"]["project"]) == \
-        ("my_catalog", "abc123", "my-lakebase")
-    assert dev["workspace"]["app_name"] == "lighthouse-demo-dev"          # everything else from dev.yaml
+    assert (dev["workspace"]["catalog"], dev["workspace"]["warehouse_id"], dev["lakebase"]["project"]) == (
+        "my_catalog",
+        "abc123",
+        "my-lakebase",
+    )
+    assert dev["workspace"]["app_name"] == "lighthouse-demo-dev"  # everything else from dev.yaml
     app = lh_env.render_app_yaml(dev)
     assert '"my_catalog"' in app and '"my-lakebase"' in app
 
@@ -160,10 +173,14 @@ def test_without_the_local_file_the_error_says_where_the_values_go(no_local_file
 
 def test_clean_writes_placeholders_and_keeps_ignored_outputs(no_local_files, monkeypatch):
     (no_local_files / "dev.local.yaml").write_text(
-        "workspace:\n  catalog: my_catalog\n  warehouse_id: abc123\nlakebase:\n  project: my-lakebase\n")
+        "workspace:\n  catalog: my_catalog\n  warehouse_id: abc123\nlakebase:\n  project: my-lakebase\n"
+    )
     out = no_local_files / "out"
-    monkeypatch.setattr(lh_env, "plan", lambda d: [(out / "app.yaml", lh_env.render_app_yaml(d)),
-                                                    (out / ".databricks" / "x.json", "{}")])
+    monkeypatch.setattr(
+        lh_env,
+        "plan",
+        lambda d: [(out / "app.yaml", lh_env.render_app_yaml(d)), (out / ".databricks" / "x.json", "{}")],
+    )
     monkeypatch.setenv("DATABRICKS_HOST", "https://example.cloud.databricks.com")
     lh_env.apply(lh_env.committed_form("dev"), False, tracked_only=True)
     assert not (out / ".databricks").exists()

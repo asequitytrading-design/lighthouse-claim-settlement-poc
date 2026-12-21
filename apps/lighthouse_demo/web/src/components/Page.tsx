@@ -3,8 +3,18 @@ import { usePageTitle } from "./a11y";
 import { InfoButton } from "./ui";
 
 // ``subtitle``: one short line. Whatever else is worth knowing goes into ``info``, behind the button next to the title.
-export default function Page({ title, subtitle, info, actions, children }: {
-  title: string; subtitle?: string; info?: ReactNode; actions?: ReactNode; children: ReactNode;
+export default function Page({
+  title,
+  subtitle,
+  info,
+  actions,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  info?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
 }) {
   usePageTitle(title);
   return (
@@ -13,7 +23,10 @@ export default function Page({ title, subtitle, info, actions, children }: {
         <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
           <div>
             <div aria-hidden className="h-0.5 w-12 rounded bg-rule mb-3" />
-            <div className="flex items-center gap-1.5"><h1 className="text-2xl font-light text-accent">{title}</h1>{info && <InfoButton label={`About ${title}`}>{info}</InfoButton>}</div>
+            <div className="flex items-center gap-1.5">
+              <h1 className="text-2xl font-light text-accent">{title}</h1>
+              {info && <InfoButton label={`About ${title}`}>{info}</InfoButton>}
+            </div>
             {subtitle && <p className="text-sm text-muted mt-1">{subtitle}</p>}
           </div>
           {actions}

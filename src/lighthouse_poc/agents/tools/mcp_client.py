@@ -10,6 +10,7 @@ tools/call), so this client stays dependency-free (httpx, already used by openai
 same Databricks auth provider as the gateway clients. Tool arguments and results are never
 logged (they may hold case facts); only tool name, latency and status.
 """
+
 from __future__ import annotations
 
 import itertools
@@ -50,8 +51,9 @@ def genie_path(space_id: str) -> str:
 
 
 class McpHttpClient:
-    def __init__(self, host: str, path: str, auth: Any, logger: logging.Logger,
-                 timeout_seconds: float = 45.0, http: Any = None):
+    def __init__(
+        self, host: str, path: str, auth: Any, logger: logging.Logger, timeout_seconds: float = 45.0, http: Any = None
+    ):
         self.url = host.rstrip("/") + path
         self._auth, self._logger, self._timeout = auth, logger, timeout_seconds
         self._http = http
@@ -60,13 +62,13 @@ class McpHttpClient:
     def _client(self):
         if self._http is None:
             import httpx
+
             self._http = httpx.Client(timeout=self._timeout)
         return self._http
 
     def _rpc(self, method: str, params: dict) -> Any:
         payload = {"jsonrpc": "2.0", "id": next(self._ids), "method": method, "params": params}
-        headers = {"Content-Type": "application/json", "Accept": "application/json",
-                   **self._auth.headers()}
+        headers = {"Content-Type": "application/json", "Accept": "application/json", **self._auth.headers()}
         try:
             response = self._client().post(self.url, json=payload, headers=headers)
         except Exception as exc:
@@ -81,14 +83,14 @@ class McpHttpClient:
             raise McpError("MCP server returned non-JSON", "mcp_protocol") from exc
         if "error" in body:
             error = body["error"] or {}
-            raise McpError(f"MCP error {error.get('code')}: {str(error.get('message'))[:300]}",
-                           "mcp_tool_error")
+            raise McpError(f"MCP error {error.get('code')}: {str(error.get('message'))[:300]}", "mcp_tool_error")
         return body.get("result") or {}
 
     def list_tools(self) -> list[McpTool]:
         result = self._rpc("tools/list", {})
-        return [McpTool(t["name"], t.get("description", ""), t.get("inputSchema") or {})
-                for t in result.get("tools", [])]
+        return [
+            McpTool(t["name"], t.get("description", ""), t.get("inputSchema") or {}) for t in result.get("tools", [])
+        ]
 
     def call_tool(self, name: str, arguments: dict) -> str:
         """The tool's text content (servers return JSON text); raises McpError on failure."""
@@ -104,9 +106,10 @@ class McpHttpClient:
             status = "error"
             raise
         finally:
-            self._logger.info("mcp_tool_called", extra={
-                "tool": name, "status": status,
-                "latency_ms": round((time.perf_counter() - started) * 1000)})
+            self._logger.info(
+                "mcp_tool_called",
+                extra={"tool": name, "status": status, "latency_ms": round((time.perf_counter() - started) * 1000)},
+            )
 
 
 def _text(result: dict) -> str:

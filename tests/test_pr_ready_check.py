@@ -1,4 +1,5 @@
 """scripts/pr_ready_check.py: GitHub check `pr-ready`."""
+
 from __future__ import annotations
 
 import importlib.util
@@ -7,12 +8,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "pr_ready_check.py"
-LEDGER = ("| Item | What | Owner | Status | Branch | Updated | Notes |\n|---|---|---|---|---|---|---|\n"
-          "| UM2 | People | @dev-one | done #152 | `feat/um2-people` | 2026-12-18 | Revision 0035 |\n"
-          "| UM3 | CSV | @dev-two | in review #153 | `feat/um3-csv` | 2026-12-18 | after UM2 |\n")
-GOOD = ("## How it was tested\nChecked with `python3 scripts/check_before_pr.py` on `feat/um2-people` at abc1234:\n"
-        "- ✅ Branch: ok\n- ✅ ruff: no findings\n- ✅ pytest (Postgres included): 1702 passed\n"
-        "- Not run: Databricks (local stack only)\n")
+LEDGER = (
+    "| Item | What | Owner | Status | Branch | Updated | Notes |\n|---|---|---|---|---|---|---|\n"
+    "| UM2 | People | @dev-one | done #152 | `feat/um2-people` | 2026-12-18 | Revision 0035 |\n"
+    "| UM3 | CSV | @dev-two | in review #153 | `feat/um3-csv` | 2026-12-18 | after UM2 |\n"
+)
+GOOD = (
+    "## How it was tested\nChecked with `python3 scripts/check_before_pr.py` on `feat/um2-people` at abc1234:\n"
+    "- ✅ Branch: ok\n- ✅ ruff: no findings\n- ✅ pytest (Postgres included): 1702 passed\n"
+    "- Not run: Databricks (local stack only)\n"
+)
 
 
 def _module():
@@ -53,12 +58,29 @@ def test_drafts_reverts_and_board_only_pull_requests_pass():
 def test_board_only_pull_requests_may_change_the_board_folder():
     """With BOARD_DIR the board row and a new log entry go in one board-only pull request; code still fails."""
     module = _module()
-    ok = module.problems("Board: claim X-60", "", 160, False, [], LEDGER,
-                         ["docs/team/board.md", "docs/team/log/2026-12-20-01-lead-x-60.md"],
-                         "docs/team/board.md", "docs/team/")
+    ok = module.problems(
+        "Board: claim X-60",
+        "",
+        160,
+        False,
+        [],
+        LEDGER,
+        ["docs/team/board.md", "docs/team/log/2026-12-20-01-lead-x-60.md"],
+        "docs/team/board.md",
+        "docs/team/",
+    )
     assert ok == []
-    bad = module.problems("Board: claim X-60", "", 160, False, [], LEDGER,
-                          ["docs/team/board.md", "scripts/a.py"], "docs/team/board.md", "docs/team")
+    bad = module.problems(
+        "Board: claim X-60",
+        "",
+        160,
+        False,
+        [],
+        LEDGER,
+        ["docs/team/board.md", "scripts/a.py"],
+        "docs/team/board.md",
+        "docs/team",
+    )
     assert "files under docs/team/" in bad[0] and "scripts/a.py" in bad[0]
     assert "also changes" in _check(title="Board: claim", body="", changed=["docs/backlog.md", "docs/team/x.md"])[0]
 

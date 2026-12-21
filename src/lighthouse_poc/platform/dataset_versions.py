@@ -15,6 +15,7 @@ version (the API's earlier contract).
 Snapshots are written best effort: a missing table (0008 not applied) is reported as SKIPPED and
 never fails the save, because the dataset change itself already succeeded.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -33,7 +34,7 @@ _REF = re.compile(r"^(?:(v|d)(\d+)|(\d+))$")
 
 @dataclass(frozen=True)
 class VersionRef:
-    kind: str          # "app" (own snapshot) | "delta" (vendor time travel)
+    kind: str  # "app" (own snapshot) | "delta" (vendor time travel)
     number: int
 
     @classmethod
@@ -90,10 +91,18 @@ class NoSnapshots(DatasetVersionStore):
 class SqlSnapshotStore(DatasetVersionStore):
     """Snapshots in ``<mkt>.eval_dataset_snapshot`` through any SQL warehouse (ANSI SQL + dialect literals)."""
 
-    def __init__(self, table: str, query: Callable[[str], list[dict]], execute: Callable[[str], None],
-                 logger: logging.Logger, dialect: SqlDialect | None = None, clock: Callable[[], object] | None = None,
-                 batch_size: int = 200):
+    def __init__(
+        self,
+        table: str,
+        query: Callable[[str], list[dict]],
+        execute: Callable[[str], None],
+        logger: logging.Logger,
+        dialect: SqlDialect | None = None,
+        clock: Callable[[], object] | None = None,
+        batch_size: int = 200,
+    ):
         from datetime import datetime, timezone
+
         self.table, self._query, self._execute, self.logger = table, query, execute, logger
         self.dialect = dialect or DatabricksDialect()
         self._clock = clock or (lambda: datetime.now(timezone.utc))
@@ -103,50 +112,81 @@ class SqlSnapshotStore(DatasetVersionStore):
         lit = self.dialect.literal
         now = self._clock()
         seen: dict[str, dict] = {}
-        for record in records:                       # one row per key (the dataset's own rule)
+        for record in records:  # one row per key (the dataset's own rule)
             seen[record_key(record)] = record
-        rows = [f"({lit(name)}, {lit(int(version))}, {lit(key)}, {lit(r.get('dataset_record_id'))}, "
-                f"{lit(json.dumps(r.get('inputs') or {}, sort_keys=True))}, "
-                f"{lit(json.dumps(r.get('expectations') or {}, sort_keys=True))}, "
-                f"{lit(json.dumps(r.get('tags') or {}, sort_keys=True))}, {lit(now)})"
-                for key, r in seen.items()]
+        rows = [
+            f"({lit(name)}, {lit(int(version))}, {lit(key)}, {lit(r.get('dataset_record_id'))}, "
+            f"{lit(json.dumps(r.get('inputs') or {}, sort_keys=True))}, "
+            f"{lit(json.dumps(r.get('expectations') or {}, sort_keys=True))}, "
+            f"{lit(json.dumps(r.get('tags') or {}, sort_keys=True))}, {lit(now)})"
+            for key, r in seen.items()
+        ]
         try:
-            self._execute(f"DELETE FROM {self.table} WHERE dataset_name = {lit(name)} AND dataset_version = {lit(int(version))}")
+            self._execute(
+                f"DELETE FROM {self.table} WHERE dataset_name = {lit(name)} AND dataset_version = {lit(int(version))}"
+            )
             for start in range(0, len(rows), self.batch_size):
-                self._execute(f"INSERT INTO {self.table} (dataset_name, dataset_version, record_key, dataset_record_id, "
-                              f"inputs_json, expectations_json, tags_json, captured_at) VALUES "
-                              + ", ".join(rows[start:start + self.batch_size]))
+                self._execute(
+                    f"INSERT INTO {self.table} (dataset_name, dataset_version, record_key, dataset_record_id, "
+                    f"inputs_json, expectations_json, tags_json, captured_at) VALUES "
+                    + ", ".join(rows[start : start + self.batch_size])
+                )
         except Exception as exc:
             reason = f"snapshot table unavailable ({type(exc).__name__}); apply migration 0008"
-            self.logger.warning("dataset_snapshot_skipped", extra={
-                "dataset": name, "dataset_version": version, "error_type": type(exc).__name__,
-                "error_category": "dataset_snapshot"})
+            self.logger.warning(
+                "dataset_snapshot_skipped",
+                extra={
+                    "dataset": name,
+                    "dataset_version": version,
+                    "error_type": type(exc).__name__,
+                    "error_category": "dataset_snapshot",
+                },
+            )
             return f"skipped: {reason}"
-        self.logger.info("dataset_snapshot_written", extra={
-            "dataset": name, "dataset_version": version, "records": len(rows),
-            "kpi_name": "dataset_versions_with_own_snapshot", "kpi_value": 1})
+        self.logger.info(
+            "dataset_snapshot_written",
+            extra={
+                "dataset": name,
+                "dataset_version": version,
+                "records": len(rows),
+                "kpi_name": "dataset_versions_with_own_snapshot",
+                "kpi_value": 1,
+            },
+        )
         return "written"
 
     def load(self, name: str, version: int) -> list[dict] | None:
         lit = self.dialect.literal
         try:
-            rows = self._query(f"SELECT record_key, dataset_record_id, inputs_json, expectations_json, tags_json "
-                               f"FROM {self.table} WHERE dataset_name = {lit(name)} AND dataset_version = {lit(int(version))} "
-                               f"ORDER BY record_key")
+            rows = self._query(
+                f"SELECT record_key, dataset_record_id, inputs_json, expectations_json, tags_json "
+                f"FROM {self.table} WHERE dataset_name = {lit(name)} AND dataset_version = {lit(int(version))} "
+                f"ORDER BY record_key"
+            )
         except Exception as exc:
-            self.logger.warning("dataset_snapshot_read_failed", extra={"dataset": name, "error_type": type(exc).__name__})
+            self.logger.warning(
+                "dataset_snapshot_read_failed", extra={"dataset": name, "error_type": type(exc).__name__}
+            )
             return None
         if not rows:
             return None
-        return [{"dataset_record_id": r.get("dataset_record_id"), "inputs": _json(r.get("inputs_json")),
-                 "expectations": _json(r.get("expectations_json")), "tags": _json(r.get("tags_json"))} for r in rows]
+        return [
+            {
+                "dataset_record_id": r.get("dataset_record_id"),
+                "inputs": _json(r.get("inputs_json")),
+                "expectations": _json(r.get("expectations_json")),
+                "tags": _json(r.get("tags_json")),
+            }
+            for r in rows
+        ]
 
     def versions(self, name: str) -> set[int]:
         try:
-            rows = self._query(f"SELECT DISTINCT dataset_version FROM {self.table} "
-                               f"WHERE dataset_name = {self.dialect.literal(name)}")
+            rows = self._query(
+                f"SELECT DISTINCT dataset_version FROM {self.table} WHERE dataset_name = {self.dialect.literal(name)}"
+            )
         except Exception:
-            return set()                             # table missing: no snapshots yet
+            return set()  # table missing: no snapshots yet
         return {int(r["dataset_version"]) for r in rows}
 
 
@@ -158,12 +198,20 @@ class DeltaTimeTravel:
 
     def history(self, table: str) -> list[dict]:
         rows = self._query(f"DESCRIBE HISTORY {table}")
-        return [{"delta_version": int(r["version"]), "timestamp": r.get("timestamp"), "operation": r.get("operation"),
-                 "user": r.get("userName")} for r in rows]
+        return [
+            {
+                "delta_version": int(r["version"]),
+                "timestamp": r.get("timestamp"),
+                "operation": r.get("operation"),
+                "user": r.get("userName"),
+            }
+            for r in rows
+        ]
 
     def rows_at(self, table: str, delta_version: int) -> list[dict]:
-        return self._query(f"SELECT dataset_record_id, inputs, expectations, tags FROM {table} "
-                           f"VERSION AS OF {int(delta_version)}")
+        return self._query(
+            f"SELECT dataset_record_id, inputs, expectations, tags FROM {table} VERSION AS OF {int(delta_version)}"
+        )
 
 
 def _json(value) -> dict:
@@ -185,6 +233,9 @@ def diff_records(before: Iterable[dict], after: Iterable[dict]) -> dict:
     new = {record_key(r): strip(r) for r in after}
     common = old.keys() & new.keys()
     changed = [{"key": k, "before": old[k], "after": new[k]} for k in sorted(common) if old[k] != new[k]]
-    return {"added": [dict(new[k], key=k) for k in sorted(new.keys() - old.keys())],
-            "removed": [dict(old[k], key=k) for k in sorted(old.keys() - new.keys())],
-            "changed": changed, "unchanged": len(common) - len(changed)}
+    return {
+        "added": [dict(new[k], key=k) for k in sorted(new.keys() - old.keys())],
+        "removed": [dict(old[k], key=k) for k in sorted(old.keys() - new.keys())],
+        "changed": changed,
+        "unchanged": len(common) - len(changed),
+    }

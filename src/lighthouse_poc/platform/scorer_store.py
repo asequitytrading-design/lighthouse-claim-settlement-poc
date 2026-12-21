@@ -11,6 +11,7 @@ changes without a release. A file is written once and never changed or deleted. 
 Keys are ``<org>/<use case>/scorers/<name>/v<N>.yaml``, relative to the root: the tables hold the key
 only, so the files can move to other storage without changing a row.
 """
+
 from __future__ import annotations
 
 import io
@@ -24,7 +25,9 @@ from typing import Any
 from ..config import PROJECT_ROOT, PlatformConfig
 from ..exceptions import ConfigurationError, LighthouseError
 
-_KEY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,99}/[a-z0-9][a-z0-9_-]{0,99}/scorers/[a-z][a-z0-9_]{0,63}/v[1-9][0-9]{0,5}\.yaml$")
+_KEY = re.compile(
+    r"^[a-z0-9][a-z0-9_-]{0,99}/[a-z0-9][a-z0-9_-]{0,99}/scorers/[a-z][a-z0-9_]{0,63}/v[1-9][0-9]{0,5}\.yaml$"
+)
 
 
 class ScorerStoreUnavailable(LighthouseError):
@@ -93,7 +96,7 @@ class LocalScorerStore(ScorerStore):
             with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as f:
                 temporary = f.name
                 f.write(content)
-            os.link(temporary, target)               # appears complete or not at all; fails when it exists
+            os.link(temporary, target)  # appears complete or not at all; fails when it exists
         except FileExistsError as exc:
             raise ScorerFileExists(key) from exc
         except OSError as exc:
@@ -141,8 +144,9 @@ class S3ScorerStore(ScorerStore):
     def _create(self, key: str, content: bytes) -> None:
         client = self.client
         try:
-            client.put_object(Bucket=self.bucket, Key=self._path(key), Body=content,
-                              ContentType="application/yaml", IfNoneMatch="*")      # only when the key is free
+            client.put_object(
+                Bucket=self.bucket, Key=self._path(key), Body=content, ContentType="application/yaml", IfNoneMatch="*"
+            )  # only when the key is free
         except Exception as exc:
             if self._code(exc) in ("PreconditionFailed", "ConditionalRequestConflict", "412", "409"):
                 raise ScorerFileExists(key) from exc
@@ -165,18 +169,22 @@ class VolumeScorerStore(ScorerStore):
 
     def __init__(self, root: str, files: Any = None):
         if not re.fullmatch(r"/Volumes(/[^/]+){3,}/?", root) or ".." in root.split("/"):
-            raise ConfigurationError("platform.scorer_root must be /Volumes/<catalog>/<schema>/<volume> for scorer_store uc_volume")
+            raise ConfigurationError(
+                "platform.scorer_root must be /Volumes/<catalog>/<schema>/<volume> for scorer_store uc_volume"
+            )
         self.root, self._files = root.rstrip("/"), files
 
     @property
     def files(self) -> Any:
         if self._files is None:
             from databricks.sdk import WorkspaceClient
+
             self._files = WorkspaceClient().files
         return self._files
 
     def _create(self, key: str, content: bytes) -> None:
         from databricks.sdk.errors import ResourceConflict
+
         path = f"{self.root}/{key}"
         try:
             self.files.create_directory(path.rsplit("/", 1)[0])
@@ -188,6 +196,7 @@ class VolumeScorerStore(ScorerStore):
 
     def _read(self, key: str) -> bytes:
         from databricks.sdk.errors import NotFound
+
         try:
             return self.files.download(f"{self.root}/{key}").contents.read()
         except NotFound as exc:

@@ -1,4 +1,5 @@
 """Review gate: evidence checks, approval records and alias moves (offline, fakes)."""
+
 import io
 import json
 import logging
@@ -24,17 +25,25 @@ def prompt(label="2", source="registry"):
     return ResolvedPrompt(NAME, label, "t", source, label)
 
 
-def run(version="2", verdict=READY, gate_rate=1.0, status="FINISHED", kind="eval",
-        scorer_version=None, run_id="run-2"):
+def run(version="2", verdict=READY, gate_rate=1.0, status="FINISHED", kind="eval", scorer_version=None, run_id="run-2"):
     return SimpleNamespace(
         info=SimpleNamespace(run_id=run_id, experiment_id="7", status=status),
         data=SimpleNamespace(
-            params={"prompt_name": NAME, "prompt_version": version, "eval_spec": "claim_intake_triage",
-                    "scorer_version": scorer_version or SPEC.scorer_version,
-                    "model_service": "small", "judge_model": "judge",
-                    "dataset": "golden.jsonl", "dataset_version": "1.0.0", "git_commit": "abc123"},
+            params={
+                "prompt_name": NAME,
+                "prompt_version": version,
+                "eval_spec": "claim_intake_triage",
+                "scorer_version": scorer_version or SPEC.scorer_version,
+                "model_service": "small",
+                "judge_model": "judge",
+                "dataset": "golden.jsonl",
+                "dataset_version": "1.0.0",
+                "git_commit": "abc123",
+            },
             tags={"lighthouse.kind": kind, "lighthouse.verdict": verdict},
-            metrics={"lighthouse/hard_gate_pass_rate": gate_rate, "lighthouse/combined_score": 0.91}))
+            metrics={"lighthouse/hard_gate_pass_rate": gate_rate, "lighthouse/combined_score": 0.91},
+        ),
+    )
 
 
 def failed(checks):
@@ -46,22 +55,26 @@ def test_ready_run_of_the_same_version_passes_all_checks():
     assert failed(evidence_checks(prompt(), run(), SPEC.scorer_version, APPROVE)) == set()
 
 
-@pytest.mark.parametrize("p,r,current,expected", [
-    (prompt("draft-ab12cd34", "file"), run(), SPEC.scorer_version, {"registered_version", "same_prompt"}),
-    (prompt(), run(version="1"), SPEC.scorer_version, {"same_prompt"}),
-    (prompt(), run(verdict=NEEDS_WORK), SPEC.scorer_version, {"verdict_ready"}),
-    (prompt(), run(verdict=BLOCKED, gate_rate=0.9), SPEC.scorer_version, {"verdict_ready", "hard_gates_all_pass"}),
-    (prompt(), run(status="FAILED"), SPEC.scorer_version, {"run_finished"}),
-    (prompt(), run(kind=None), SPEC.scorer_version, {"eval_run"}),
-    (prompt(), run(scorer_version="spec:claim_intake_triage:00000000"), SPEC.scorer_version, {"spec_unchanged"}),
-    (prompt(), run(), None, {"spec_unchanged"}),
-])
+@pytest.mark.parametrize(
+    "p,r,current,expected",
+    [
+        (prompt("draft-ab12cd34", "file"), run(), SPEC.scorer_version, {"registered_version", "same_prompt"}),
+        (prompt(), run(version="1"), SPEC.scorer_version, {"same_prompt"}),
+        (prompt(), run(verdict=NEEDS_WORK), SPEC.scorer_version, {"verdict_ready"}),
+        (prompt(), run(verdict=BLOCKED, gate_rate=0.9), SPEC.scorer_version, {"verdict_ready", "hard_gates_all_pass"}),
+        (prompt(), run(status="FAILED"), SPEC.scorer_version, {"run_finished"}),
+        (prompt(), run(kind=None), SPEC.scorer_version, {"eval_run"}),
+        (prompt(), run(scorer_version="spec:claim_intake_triage:00000000"), SPEC.scorer_version, {"spec_unchanged"}),
+        (prompt(), run(), None, {"spec_unchanged"}),
+    ],
+)
 def test_approval_is_refused_without_matching_evidence(p, r, current, expected):
     assert failed(evidence_checks(p, r, current, APPROVE)) == expected
 
 
 def _spec_with(tmp_path, name, *changes):
     from lighthouse_poc.rubric import SPEC_DIR
+
     text = (SPEC_DIR / f"{name}.yaml").read_text(encoding="utf-8")
     for old, new in changes:
         assert old in text
@@ -72,14 +85,25 @@ def _spec_with(tmp_path, name, *changes):
 
 
 def test_describing_an_agent_keeps_the_evidence_valid(tmp_path):
-    changed = _spec_with(tmp_path, NAME, ("display_name: Claim Intake Triage", "display_name: Another name"),
-                         ("risk_tier: medium", "risk_tier: high"))
+    changed = _spec_with(
+        tmp_path,
+        NAME,
+        ("display_name: Claim Intake Triage", "display_name: Another name"),
+        ("risk_tier: medium", "risk_tier: high"),
+    )
     assert changed == SPEC.scorer_version
     assert failed(evidence_checks(prompt(), run(), changed, APPROVE)) == set()
 
 
-@pytest.mark.parametrize("old, new", [("pass_threshold: 0.8", "pass_threshold: 0.5"), ("safety: true", "safety: false"),
-                                      ("judge_weight: 0.4", "judge_weight: 0.1"), ("weight: 1", "weight: 2")])
+@pytest.mark.parametrize(
+    "old, new",
+    [
+        ("pass_threshold: 0.8", "pass_threshold: 0.5"),
+        ("safety: true", "safety: false"),
+        ("judge_weight: 0.4", "judge_weight: 0.1"),
+        ("weight: 1", "weight: 2"),
+    ],
+)
 def test_a_changed_scoring_rule_still_blocks_the_approval(tmp_path, old, new):
     before = load_spec("studio_scorer_draft").scorer_version
     assert _spec_with(tmp_path, "studio_scorer_draft", (old, new)) != before
@@ -91,10 +115,11 @@ def test_rules_after_the_agent_entry_count_and_an_unclear_entry_falls_back_to_th
 
     def digest(text):
         return scoring_digest(text, yaml.safe_load(text))
+
     spec = "name: a\n\n# who runs it\nagent:\n  agent_id: x\n\n  notes: n\n{}"
     assert digest(spec.format("scoring: 1\n")) == digest("name: a\nscoring: 1\n")
     assert digest(spec.format("scoring: 1\n")) != digest(spec.format("scoring: 2\n"))
-    flow = "name: a\nagent: {{agent_id: {},\nnotes: n}}\n"                  # cannot be cut out: every change counts
+    flow = "name: a\nagent: {{agent_id: {},\nnotes: n}}\n"  # cannot be cut out: every change counts
     assert digest(flow.format("x")) != digest(flow.format("y"))
 
 
@@ -140,22 +165,30 @@ class FakeRegistry:
 
 
 def service(client, champion=None):
-    return ApprovalService(LOGGER, FakeRegistry(champion), client,
-                           clock=lambda: datetime(2026, 11, 25, 12, 0, tzinfo=timezone.utc),
-                           user=lambda: "tester")
+    return ApprovalService(
+        LOGGER,
+        FakeRegistry(champion),
+        client,
+        clock=lambda: datetime(2026, 11, 25, 12, 0, tzinfo=timezone.utc),
+        user=lambda: "tester",
+    )
 
 
 def test_tag_keys_are_valid_for_unity_catalog_prompt_versions():
     import re
-    record = service(FakeClient()).build_record(prompt(), run(), APPROVE, "R",
-                                                "A sufficiently long rationale.", "champion", [])
+
+    record = service(FakeClient()).build_record(
+        prompt(), run(), APPROVE, "R", "A sufficiently long rationale.", "champion", []
+    )
     assert all(re.fullmatch(r"[A-Za-z0-9_]+", key) for key in record.summary_tags())
 
 
 def test_a_decision_on_a_run_from_before_the_rename_gets_the_current_model_names():
     old = run()
     old.data.params.update(model_service="claims-medium", judge_model="claims-judge")
-    record = service(FakeClient()).build_record(prompt(), old, APPROVE, "R", "A sufficiently long rationale.", "champion", [])
+    record = service(FakeClient()).build_record(
+        prompt(), old, APPROVE, "R", "A sufficiently long rationale.", "champion", []
+    )
     assert (record.model_service, record.judge_model) == ("medium", "judge")
 
 
@@ -163,8 +196,15 @@ def test_approval_writes_record_tags_then_moves_alias():
     client = FakeClient()
     svc = service(client, champion=1)
     checks = evidence_checks(prompt(), run(), SPEC.scorer_version, APPROVE)
-    record = svc.build_record(prompt(), run(), APPROVE, "A. Reviewer, claims SME",
-                              "Read all judge rationales and the two weak cases.", "champion", checks)
+    record = svc.build_record(
+        prompt(),
+        run(),
+        APPROVE,
+        "A. Reviewer, claims SME",
+        "Read all judge rationales and the two weak cases.",
+        "champion",
+        checks,
+    )
     svc.write(record)
     stored = client.texts[("run-2", f"approvals/{record.record_id}.json")]
     assert stored["decision"] == "approved" and stored["previous_alias_version"] == "1"
@@ -179,8 +219,15 @@ def test_approval_writes_record_tags_then_moves_alias():
 def test_rejection_records_without_alias_change():
     client = FakeClient()
     svc = service(client, champion=1)
-    record = svc.build_record(prompt(), run(verdict=BLOCKED), REJECT, "A. Reviewer, claims SME",
-                              "Blocked: decision language in two replies.", "champion", [])
+    record = svc.build_record(
+        prompt(),
+        run(verdict=BLOCKED),
+        REJECT,
+        "A. Reviewer, claims SME",
+        "Blocked: decision language in two replies.",
+        "champion",
+        [],
+    )
     svc.write(record)
     assert record.alias is None and record.previous_alias_version is None
     assert client.aliases == {} and client.run_tags["lighthouse_approval_decision"] == "rejected"
@@ -204,12 +251,15 @@ def test_record_write_failure_moves_nothing():
     assert client.aliases == {} and client.run_tags == {}
 
 
-@pytest.mark.parametrize("reviewer,rationale,alias", [
-    ("", "A sufficiently long rationale.", "champion"),
-    ("R", "too short", "champion"),
-    ("R", "A sufficiently long rationale.", "latest"),
-    ("R", "A sufficiently long rationale.", "bad alias!"),
-])
+@pytest.mark.parametrize(
+    "reviewer,rationale,alias",
+    [
+        ("", "A sufficiently long rationale.", "champion"),
+        ("R", "too short", "champion"),
+        ("R", "A sufficiently long rationale.", "latest"),
+        ("R", "A sufficiently long rationale.", "bad alias!"),
+    ],
+)
 def test_record_inputs_are_validated(reviewer, rationale, alias):
     with pytest.raises(ConfigurationError):
         service(FakeClient()).build_record(prompt(), run(), APPROVE, reviewer, rationale, alias, [])
@@ -223,22 +273,28 @@ def test_unknown_run_is_a_configuration_error():
 # ---------------------------------------------------------------- CLI
 class CliRegistry(FakeRegistry):
     def load(self, name, version):
-        return SimpleNamespace(version=version, template="t", aliases=[], commit_message="c",
-                               creation_timestamp=None, tags={})
+        return SimpleNamespace(
+            version=version, template="t", aliases=[], commit_message="c", creation_timestamp=None, tags={}
+        )
 
 
 def run_promote(argv, evidence_run):
     client = FakeClient()
     client.get_run = lambda run_id: evidence_run
     out = io.StringIO()
-    ctx = cli.Context(load_profile("local", env={}), LOGGER, CliRegistry(champion=1), NAME, out,
-                      tracking_client=client)
+    ctx = cli.Context(load_profile("local", env={}), LOGGER, CliRegistry(champion=1), NAME, out, tracking_client=client)
     code = cli.main(["promote", *argv], out=out, context_factory=lambda args, o: ctx)
     return code, out.getvalue(), client
 
 
-BASE = ["--run", "run-2", "--reviewer", "A. Reviewer, claims SME",
-        "--rationale", "Reviewed judge rationales and failing cases."]
+BASE = [
+    "--run",
+    "run-2",
+    "--reviewer",
+    "A. Reviewer, claims SME",
+    "--rationale",
+    "Reviewed judge rationales and failing cases.",
+]
 
 
 def test_cli_promote_approves_and_reports_alias_move():

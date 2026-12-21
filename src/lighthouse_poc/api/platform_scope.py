@@ -3,6 +3,7 @@
 A change here reaches all organizations, so the permission counts in Platform Team only: superadmins and the organization
 admins of Platform Team pass, another organization's admin does not, whatever organization is active.
 """
+
 from __future__ import annotations
 
 from fastapi import HTTPException, Request
@@ -39,5 +40,6 @@ def record_for_all(request: Request, permission: str, kind: str, name: str, chan
     runtime: AccessRuntime | None = getattr(request.state, "access_runtime", None)
     ctx = getattr(request.state, "access", None)
     if runtime is not None and runtime.store is not None and runtime.mode is not AccessMode.OFF:
-        runtime.store.record_event(permission, ctx.principal.principal_id if ctx else None, DEFAULT_ORG_ID, kind, name,
-                                   "allow", change)
+        runtime.store.record_event(
+            permission, ctx.principal.principal_id if ctx else None, DEFAULT_ORG_ID, kind, name, "allow", change
+        )

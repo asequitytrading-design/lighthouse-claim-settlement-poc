@@ -12,6 +12,7 @@ The copilot's tools are declared by logical name (``get_claim_case``, ``search_g
 
 A provider returns ``None`` for a tool it cannot serve; the agent then runs without it.
 """
+
 from __future__ import annotations
 
 import logging
@@ -60,7 +61,11 @@ class DatabricksManagedMcp(ToolProvider):
         if tool == "search_guidance":
             return McpEndpoint(self.host, vector_search_path(self.names.catalog, self.names.knowledge))
         if tool == "ask_portfolio":
-            return McpEndpoint(self.host, genie_path(self.genie_space_id), timeout_seconds=90) if self.genie_space_id else None
+            return (
+                McpEndpoint(self.host, genie_path(self.genie_space_id), timeout_seconds=90)
+                if self.genie_space_id
+                else None
+            )
         raise ConfigurationError(f"unknown tool {tool!r}; known: {', '.join(TOOLS)}")
 
 
@@ -84,8 +89,11 @@ class ConfiguredMcpServers(ToolProvider):
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.netloc:
             raise ConfigurationError(f"platform.mcp_servers.{tool} must be an http(s) URL")
-        return McpEndpoint(f"{parts.scheme}://{parts.netloc}", parts.path or "/",
-                           timeout_seconds=90 if tool == "ask_portfolio" else 45.0)
+        return McpEndpoint(
+            f"{parts.scheme}://{parts.netloc}",
+            parts.path or "/",
+            timeout_seconds=90 if tool == "ask_portfolio" else 45.0,
+        )
 
 
 def tool_provider_for(profile, names, host: str, genie_space_id: str | None = None) -> ToolProvider:
@@ -96,5 +104,6 @@ def tool_provider_for(profile, names, host: str, genie_space_id: str | None = No
         return DatabricksManagedMcp(host, names, genie_space_id)
     if key == ConfiguredMcpServers.key:
         return ConfiguredMcpServers(dict(getattr(platform, "mcp_servers", None) or {}))
-    raise ConfigurationError(f"platform.tool_provider must be one of "
-                             f"{[DatabricksManagedMcp.key, ConfiguredMcpServers.key]} (got {key!r})")
+    raise ConfigurationError(
+        f"platform.tool_provider must be one of {[DatabricksManagedMcp.key, ConfiguredMcpServers.key]} (got {key!r})"
+    )

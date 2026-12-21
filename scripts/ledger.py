@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """The team ledger (`docs/ledger/`, X-60): read and write it cheaply, the same way with any assistant or by hand.
 
-    python3 scripts/ledger.py status [--role SDE3]       active board rows (not done or dropped), highest
+    python3 scripts/ledger.py status [--role SDE3] [--area web]
+                                                         active board rows (not done or dropped), highest
                                                          priority first (P0, P1, P2), next free numbers and the
-                                                         newest Progress log entries
+                                                         newest Progress log entries; --area keeps the rows of
+                                                         one module (core, api, worker, web, docs; Q12)
     python3 scripts/ledger.py find X-58                  one item's row, on the board or in the archive
     python3 scripts/ledger.py log --role Lead --item X-60 --title "ledger split" [--text "- ..."]
                                                          a new Progress log entry (one file, never an edit of
@@ -16,6 +18,7 @@ Layout (`docs/ledger/README.md` explains the rules): `board.md` (Work board, one
 Progress log entry, `YYYY-MM-DD-NN-<role>-<item>.md`, NN counting up within the day), `archive/` (older rows).
 Standard library only; it never commits or pushes.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -33,7 +36,9 @@ ROLES = ("Lead", "TL", "SDE3")
 CLOSED = ("done", "dropped")
 NEXT_FREE = re.compile(r"^\*\*Next free:\*\*.*$", re.M)
 ENTRY = re.compile(r"^(?P<day>\d{4}-\d{2}-\d{2})-(?P<seq>\d{2})-.+\.md$")
-PRIORITY = 7                                        # the last column (X-61); older archived rows have none
+PRIORITY = 7  # X-61; older archived rows have none
+AREA = 8  # the last column (Q12): core, api, worker, web, docs; a row
+AREAS = ("core", "api", "worker", "web", "docs")  # may name several ("api, worker"); older rows have none
 
 
 class LedgerError(Exception):
@@ -78,16 +83,27 @@ def slug(text: str, limit: int = 48) -> str:
 
 
 # ------------------------------------------------------------------ commands
-def status(role: str | None, newest: int = 3) -> str:
+def areas(row: list[str]) -> set[str]:
+    """The modules a row touches (the *Area* column); empty for rows from before Q12."""
+    value = row[AREA] if len(row) > AREA else ""
+    return {a.strip() for a in value.split(",") if a.strip() in AREAS}
+
+
+def status(role: str | None, newest: int = 3, area: str | None = None) -> str:
     text = BOARD.read_text(encoding="utf-8") if BOARD.exists() else ""
     lines = board_lines()
     rows = [line for line in lines if is_row(line) and not closed(cells(line))]
     if role:
         rows = [line for line in rows if role in cells(line)[2]]
-    rows = sorted(rows, key=lambda line: priority(cells(line)))         # stable: board order within a priority
+    if area:
+        rows = [line for line in rows if area in areas(cells(line))]
+    rows = sorted(rows, key=lambda line: priority(cells(line)))  # stable: board order within a priority
     found = NEXT_FREE.search(text)
-    out = [found.group(0) if found else "(no 'Next free' line on the board)", "",
-           f"Active rows{f' for {role}' if role else ''} ({len(rows)}):"]
+    out = [
+        found.group(0) if found else "(no 'Next free' line on the board)",
+        "",
+        f"Active rows{f' for {role}' if role else ''}{f' in area {area}' if area else ''} ({len(rows)}):",
+    ]
     out += [line for line in lines if line.startswith("| Item ") or line.startswith("|---")][:2] + rows
     out += ["", f"Newest Progress log entries (read them before starting; {len(entries())} in all):"]
     for path in reversed(entries()[-newest:]):
@@ -123,22 +139,30 @@ def archive(keep: int = 10) -> int:
     lines = board_lines()
     done = [i for i, line in enumerate(lines) if is_row(line) and closed(cells(line))]
     by_date = sorted(done, key=lambda i: (cells(lines[i])[5] if len(cells(lines[i])) > 5 else "", i))
-    moving = set(by_date[:max(0, len(by_date) - keep)])
+    moving = set(by_date[: max(0, len(by_date) - keep)])
     if not moving:
         return 0
     ARCHIVE.mkdir(parents=True, exist_ok=True)
-    head = next((line for line in lines if line.startswith("| Item ")), "| Item | What | Owner | Status | Branch | Updated | Notes |")
+    head = next(
+        (line for line in lines if line.startswith("| Item ")),
+        "| Item | What | Owner | Status | Branch | Updated | Notes |",
+    )
     divider = "|" + "---|" * len(cells(head))
     for i in sorted(moving):
         row = cells(lines[i])
         month = (row[5] if len(row) > 5 and re.match(r"\d{4}-\d{2}", row[5]) else date.today().isoformat())[:7]
         target = ARCHIVE / f"board-{month}.md"
         if not target.exists():
-            target.write_text(f"# Work board archive, {month}\n\nDone and dropped rows moved off the board "
-                              "(`scripts/ledger.py archive`). Same columns as the board.\n\n"
-                              f"{head}\n{divider}\n", encoding="utf-8")
-        width = len(cells(next(line for line in target.read_text(encoding="utf-8").splitlines() if line.startswith("| Item "))))
-        with target.open("a", encoding="utf-8") as fh:              # an older archive has no Priority column
+            target.write_text(
+                f"# Work board archive, {month}\n\nDone and dropped rows moved off the board "
+                "(`scripts/ledger.py archive`). Same columns as the board.\n\n"
+                f"{head}\n{divider}\n",
+                encoding="utf-8",
+            )
+        width = len(
+            cells(next(line for line in target.read_text(encoding="utf-8").splitlines() if line.startswith("| Item ")))
+        )
+        with target.open("a", encoding="utf-8") as fh:  # an older archive has no Priority column
             fh.write("| " + " | ".join(row[:width]) + " |\n")
     BOARD.write_text("\n".join(line for i, line in enumerate(lines) if i not in moving) + "\n", encoding="utf-8")
     return len(moving)
@@ -150,6 +174,7 @@ def main(argv: list[str] | None = None) -> int:
     st = sub.add_parser("status", help="active rows, next free numbers, newest log entries")
     st.add_argument("--role", choices=ROLES)
     st.add_argument("--newest", type=int, default=3)
+    st.add_argument("--area", choices=AREAS, help="only rows whose Area names this module")
     fd = sub.add_parser("find", help="one item's row, on the board or in the archive")
     fd.add_argument("item")
     lg = sub.add_parser("log", help="write a new Progress log entry")
@@ -162,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "status":
-            print(status(args.role, args.newest))
+            print(status(args.role, args.newest, args.area))
         elif args.command == "find":
             print(find(args.item))
         elif args.command == "log":

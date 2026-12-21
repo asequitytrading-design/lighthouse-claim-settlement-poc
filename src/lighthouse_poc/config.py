@@ -5,6 +5,7 @@ environment variables as ``${VAR}`` (required) or ``${VAR:-default}``. Unset req
 variables only fail when the value is actually needed, so a Databricks profile can be
 loaded to run the mock model without Unity Gateway variables present.
 """
+
 from __future__ import annotations
 
 import os
@@ -65,8 +66,7 @@ def _interpolate(value: Any, env: Mapping[str, str]) -> Any:
 def require(value: str | None, what: str) -> str:
     """Return a resolved config value or raise a ConfigurationError naming the variable."""
     if isinstance(value, _Unresolved):
-        raise ConfigurationError(
-            f"{what} needs environment variable(s) {', '.join(value.missing)} (from '{value}')")
+        raise ConfigurationError(f"{what} needs environment variable(s) {', '.join(value.missing)} (from '{value}')")
     if value is None or value == "":
         raise ConfigurationError(f"{what} is not configured")
     return value
@@ -77,7 +77,7 @@ class AuthConfig:
     type: str = "none"
     header: str | None = None
     env: str | None = None
-    value: str | None = field(default=None, repr=False)   # type "stored" (ADR-042); None: cannot be read
+    value: str | None = field(default=None, repr=False)  # type "stored" (ADR-042); None: cannot be read
 
 
 GATEWAY_ADMIN_KINDS = {"none", "kong"}
@@ -86,15 +86,16 @@ GATEWAY_ADMIN_KINDS = {"none", "kong"}
 @dataclass(frozen=True)
 class GatewayAdminConfig:
     """How Nebula changes the gateway's settings (GatewayAdmin port, ADR-039). ``none``: it does not."""
-    kind: str = "none"                             # none | kong (Admin API)
-    url: str | None = None                         # Admin API, reachable from the platform only
-    token_env: str | None = None                   # name of the env var with the Admin API token (paid Kong)
-    workspace: str | None = None                   # Kong workspace (paid Kong); None = default
-    environment: str = "local"                     # names this deployment's objects; unique per shared gateway
-    check_seconds: float = 60.0                    # compare the gateway with the registry this often; 0 = only on request
-    models: tuple[str, ...] = ()                   # models an alias may be moved to (the gateway must reach them)
-    token_stored: bool = False                     # the token was entered in the app (ADR-042)
-    token: str | None = field(default=None, repr=False)    # its value; None with token_stored: cannot be read
+
+    kind: str = "none"  # none | kong (Admin API)
+    url: str | None = None  # Admin API, reachable from the platform only
+    token_env: str | None = None  # name of the env var with the Admin API token (paid Kong)
+    workspace: str | None = None  # Kong workspace (paid Kong); None = default
+    environment: str = "local"  # names this deployment's objects; unique per shared gateway
+    check_seconds: float = 60.0  # compare the gateway with the registry this often; 0 = only on request
+    models: tuple[str, ...] = ()  # models an alias may be moved to (the gateway must reach them)
+    token_stored: bool = False  # the token was entered in the app (ADR-042)
+    token: str | None = field(default=None, repr=False)  # its value; None with token_stored: cannot be read
 
 
 @dataclass(frozen=True)
@@ -110,13 +111,14 @@ class GatewayConfig:
 @dataclass(frozen=True)
 class ModelRoute:
     """A logical model name and how this environment's gateway serves it."""
+
     alias: str
     kind: str = "gateway"
     route: str | None = None
     upstream_model: str | None = None
     params: Mapping[str, Any] = field(default_factory=dict)
     model_uri: str | None = None  # kind=mlflow_uri only, e.g. "databricks" managed judge
-    task: str = "chat"            # chat | embeddings
+    task: str = "chat"  # chat | embeddings
 
     def request_model(self) -> str:
         """Value for the OpenAI ``model`` field. Empty lets a pinning gateway choose."""
@@ -128,6 +130,7 @@ class ModelRoute:
 @dataclass(frozen=True)
 class EvaluationConfig:
     """Concurrency limits for mlflow.genai.evaluate (local models need low values)."""
+
     max_workers: int | None = None
     max_scorer_workers: int | None = None
     judge_timeout_seconds: int | None = None
@@ -146,27 +149,49 @@ class EvaluationConfig:
 @dataclass(frozen=True)
 class PlatformConfig:
     """Unity Catalog data platform of the AI Marketplace (Databricks profile only)."""
+
     catalog: str
     schema_prefix: str = ""
     warehouse_id: str | None = None
     vector_search_endpoint: str = "lighthouse-vs"
     embedding_model: str = "embed-default"
-    use_case: str = "claim_settlement_assistant"   # request tag lh_use_case of application calls
-    environment: str = "dev"                       # request tag lh_environment (dev | ci | prod)
-    genie_space_id: str | None = None              # claims copilot portfolio tool (Genie)
+    use_case: str = "claim_settlement_assistant"  # request tag lh_use_case of application calls
+    environment: str = "dev"  # request tag lh_environment (dev | ci | prod)
+    genie_space_id: str | None = None  # claims copilot portfolio tool (Genie)
     # Vendor ports (R13, ADR-021, docs/portability.md): chosen here, never in code.
-    dialect: str = "databricks"                    # PlatformStore SQL dialect (platform/dialect.py)
+    dialect: str = "databricks"  # PlatformStore SQL dialect (platform/dialect.py)
     usage_source: str = "databricks_system_table"  # UsageSource (platform/usage_source.py)
-    usage_log: str | None = None                   # usage_source kong_log: the file Kong writes one line per call to
-    usage_collect_seconds: float = 15.0            # usage_source kong_log: the app reads it this often; 0 = only on request
+    usage_log: str | None = None  # usage_source kong_log: the file Kong writes one line per call to
+    usage_collect_seconds: float = 15.0  # usage_source kong_log: the app reads it this often; 0 = only on request
     tool_provider: str = "databricks_managed_mcp"  # ToolProvider (agents/tools/providers.py)
-    mcp_servers: Mapping[str, str] = field(default_factory=dict)   # tool -> MCP URL (tool_provider mcp_servers)
-    identity: str = "databricks_apps"              # Identity (api/identity.py): who pressed the button
-    identity_header: str | None = None             # identity oidc_header: the proxy's user header
-    dataset_store: str = "unity_catalog"           # DatasetStore: unity_catalog (MLflow datasets in UC) | platform (own tables)
-    scorer_store: str = "none"                     # ScorerStore (platform/scorer_store.py): local | s3 | uc_volume | none
-    scorer_root: str | None = None                 # folder, s3://bucket/prefix or /Volumes/<catalog>/<schema>/<volume>
-    database_url: str | None = None                # dialect postgres: SQLAlchemy URL of the platform database
+    mcp_servers: Mapping[str, str] = field(default_factory=dict)  # tool -> MCP URL (tool_provider mcp_servers)
+    identity: str = "databricks_apps"  # Identity (api/identity.py): who pressed the button
+    identity_header: str | None = None  # identity oidc_header: the proxy's user header
+    dataset_store: str = "unity_catalog"  # DatasetStore: unity_catalog (MLflow datasets in UC) | platform (own tables)
+    scorer_store: str = "none"  # ScorerStore (platform/scorer_store.py): local | s3 | uc_volume | none
+    scorer_root: str | None = None  # folder, s3://bucket/prefix or /Volumes/<catalog>/<schema>/<volume>
+    database_url: str | None = None  # dialect postgres: SQLAlchemy URL of the platform database
+
+
+OPS_STORE_KINDS = {"none", "postgres", "lakebase"}
+
+
+@dataclass(frozen=True)
+class OpsStoreConfig:
+    """Operational store for background jobs (ADR-048, QD-2): Postgres with our `job` tables and PgQueuer's queue.
+
+    ``none`` reports SKIPPED and jobs run in-process (QD-9); ``postgres`` connects with ``url``; ``lakebase`` uses the
+    database resource bound to the app (PGHOST, PGDATABASE, PGUSER, PGPORT) with a short-lived OAuth token.
+    """
+
+    kind: str = "none"
+    url: str | None = None  # kind postgres: SQLAlchemy or libpq URL (no secrets committed)
+    schema: str = "lighthouse_ops"  # our tables and PgQueuer's, one schema
+    prefix: str = "lh_"  # PgQueuer's table prefix
+    lakebase_instance: str | None = None  # kind lakebase: instance name for the database credential
+    host: str | None = None  # kind lakebase outside the app (laptop, notebook, job); else PGHOST
+    database: str | None = None  # kind lakebase: else PGDATABASE, else databricks_postgres
+    user: str | None = None  # kind lakebase: the identity the token is for; else PGUSER
 
 
 ACCESS_MODES = {"off", "audit", "enforce"}
@@ -175,30 +200,32 @@ ACCESS_MODES = {"off", "audit", "enforce"}
 @dataclass(frozen=True)
 class AccessConfig:
     """Access control (ADR-028): rollout mode and the role catalog. ``off`` until AC5 enforces."""
-    mode: str = "off"                              # off | audit | enforce
-    roles_file: str | None = None                  # default config/access/roles.yaml
-    session_hours: float = 8.0                     # absolute session lifetime
-    idle_minutes: float = 60.0                     # a session unused this long ends
-    bootstrap_superadmins: tuple[str, ...] = ()    # "email:<addr>" or "<issuer>|<subject>": first superadmin
-    personas_file: str | None = None               # identity dev: default config/access/dev_personas.yaml
-    groups_claim: str = "groups"                   # identity oidc / oidc_header: claim holding the groups
-    trust_unsigned_headers: bool = False           # identity oidc_header: accept plain headers (no ALB JWT)
-    alb_region: str | None = None                  # identity oidc_header: region of the ALB signing keys
-    oidc_issuer: str | None = None                 # identity oidc (AC4)
+
+    mode: str = "off"  # off | audit | enforce
+    roles_file: str | None = None  # default config/access/roles.yaml
+    session_hours: float = 8.0  # absolute session lifetime
+    idle_minutes: float = 60.0  # a session unused this long ends
+    bootstrap_superadmins: tuple[str, ...] = ()  # "email:<addr>" or "<issuer>|<subject>": first superadmin
+    personas_file: str | None = None  # identity dev: default config/access/dev_personas.yaml
+    groups_claim: str = "groups"  # identity oidc / oidc_header: claim holding the groups
+    trust_unsigned_headers: bool = False  # identity oidc_header: accept plain headers (no ALB JWT)
+    alb_region: str | None = None  # identity oidc_header: region of the ALB signing keys
+    oidc_issuer: str | None = None  # identity oidc (AC4)
     oidc_client_id: str | None = None
-    oidc_client_secret_env: str | None = None      # name of the env var holding the client secret
+    oidc_client_secret_env: str | None = None  # name of the env var holding the client secret
     oidc_redirect_uri: str | None = None
     oidc_scopes: str = "openid email profile"
-    identity: str | None = None                    # sign-in provider when the profile has no platform section
-    seed_group_mappings: bool = False              # local only: write the personas file's orgs + group mappings for the IdP issuer
+    identity: str | None = None  # sign-in provider when the profile has no platform section
+    seed_group_mappings: bool = False  # local only: write the personas file's orgs + group mappings for the IdP issuer
 
 
 @dataclass(frozen=True)
 class TraceStorageConfig:
     """Unity Catalog tables for the experiment's traces (Databricks only, ADR-017)."""
+
     catalog: str
     schema: str
-    table_prefix: str | None = None       # default: lh_<experiment name>
+    table_prefix: str | None = None  # default: lh_<experiment name>
 
 
 @dataclass(frozen=True)
@@ -217,10 +244,11 @@ class Profile:
     registry_uri: str | None = None
     platform: PlatformConfig | None = None
     trace_storage: "TraceStorageConfig | None" = None
-    experiment_per_use_case: bool = False         # evaluations log to <experiment>-<use case> (ADR-030, US2)
+    experiment_per_use_case: bool = False  # evaluations log to <experiment>-<use case> (ADR-030, US2)
     access: AccessConfig = field(default_factory=AccessConfig)
-    catalog: Any = field(default=None, repr=False, compare=False)   # models saved in the app (platform/live.py, ADR-041)
-    connection: Any = field(default=None, repr=False, compare=False)   # the Kong connection saved in the app (ADR-042)
+    ops_store: OpsStoreConfig = field(default_factory=OpsStoreConfig)
+    catalog: Any = field(default=None, repr=False, compare=False)  # models saved in the app (platform/live.py, ADR-041)
+    connection: Any = field(default=None, repr=False, compare=False)  # the Kong connection saved in the app (ADR-042)
 
     def model(self, alias: str | None = None) -> ModelRoute:
         alias = current_model_name(alias or self.default_app_model)
@@ -228,8 +256,8 @@ class Profile:
             return self.models[alias]
         except KeyError:
             raise ConfigurationError(
-                f"Model '{alias}' is not defined in profile '{self.name}'. "
-                f"Available: {sorted(self.models)}") from None
+                f"Model '{alias}' is not defined in profile '{self.name}'. Available: {sorted(self.models)}"
+            ) from None
 
     def base_url_for(self, route: ModelRoute) -> str:
         base = require(self.gateway.base_url, "gateway.base_url").rstrip("/")
@@ -238,14 +266,25 @@ class Profile:
     def lineage(self, route: ModelRoute) -> dict[str, str]:
         """Log-safe description of where a model call goes (no secrets)."""
         if route.kind == "mock":
-            return {"environment": self.environment, "gateway": "none",
-                    "model_alias": route.alias, "gateway_route": "mock"}
-        if route.kind == "mlflow_uri":
-            return {"environment": self.environment, "gateway": "mlflow",
-                    "model_alias": route.alias, "gateway_route": str(route.model_uri)}
-        return {"environment": self.environment, "gateway": self.gateway.kind,
+            return {
+                "environment": self.environment,
+                "gateway": "none",
                 "model_alias": route.alias,
-                "gateway_route": route.route or str(route.upstream_model)}
+                "gateway_route": "mock",
+            }
+        if route.kind == "mlflow_uri":
+            return {
+                "environment": self.environment,
+                "gateway": "mlflow",
+                "model_alias": route.alias,
+                "gateway_route": str(route.model_uri),
+            }
+        return {
+            "environment": self.environment,
+            "gateway": self.gateway.kind,
+            "model_alias": route.alias,
+            "gateway_route": route.route or str(route.upstream_model),
+        }
 
 
 def workspace_host(profile: "Profile", env: Mapping[str, str] | None = None, required: bool = True) -> str:
@@ -296,9 +335,15 @@ def _gateway_admin(raw: Any, environment: str) -> GatewayAdminConfig:
     models = raw.get("models") or []
     if not isinstance(models, list) or not all(isinstance(m, str) and m.strip() for m in models):
         raise ConfigurationError("gateway.admin.models must be a list of model names")
-    return GatewayAdminConfig(models=tuple(models), kind=kind, url=str(raw["url"]).rstrip("/") if raw.get("url") else None,
-                              token_env=raw.get("token_env") or None, workspace=raw.get("workspace") or None,
-                              environment=named, check_seconds=check)
+    return GatewayAdminConfig(
+        models=tuple(models),
+        kind=kind,
+        url=str(raw["url"]).rstrip("/") if raw.get("url") else None,
+        token_env=raw.get("token_env") or None,
+        workspace=raw.get("workspace") or None,
+        environment=named,
+        check_seconds=check,
+    )
 
 
 def _parse(name: str, data: Mapping, source: Path) -> Profile:
@@ -325,10 +370,15 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
         task = spec.get("task", "chat")
         if task not in MODEL_TASKS:
             raise ConfigurationError(f"models.{alias}.task must be one of {sorted(MODEL_TASKS)}")
-        models[alias] = ModelRoute(alias=alias, kind=kind, route=spec.get("route"),
-                                   upstream_model=spec.get("upstream_model"),
-                                   params=dict(spec.get("params") or {}),
-                                   model_uri=spec.get("model_uri"), task=task)
+        models[alias] = ModelRoute(
+            alias=alias,
+            kind=kind,
+            route=spec.get("route"),
+            upstream_model=spec.get("upstream_model"),
+            params=dict(spec.get("params") or {}),
+            model_uri=spec.get("model_uri"),
+            task=task,
+        )
 
     defaults = data.get("defaults") or {}
     evaluation = data.get("evaluation") or {}
@@ -357,7 +407,8 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
             dataset_store=str(platform.get("dataset_store") or "unity_catalog"),
             scorer_store=str(platform.get("scorer_store") or "none"),
             scorer_root=str(platform.get("scorer_root") or "") or None,
-            database_url=str(platform.get("database_url") or "") or None)
+            database_url=str(platform.get("database_url") or "") or None,
+        )
     access = data.get("access") or {}
     if not isinstance(access, Mapping):
         raise ConfigurationError(f"Profile {source.name}: access must be a mapping")
@@ -372,34 +423,67 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
         registry_uri=mlflow_cfg.get("registry_uri"),
         experiment=mlflow_cfg.get("experiment"),
         experiment_per_use_case=str(mlflow_cfg.get("experiment_per_use_case") or "").lower() == "true",
-        trace_storage=(TraceStorageConfig(
-            catalog=str(mlflow_cfg["trace_storage"]["catalog"]),
-            schema=str(mlflow_cfg["trace_storage"]["schema"]),
-            table_prefix=str(mlflow_cfg["trace_storage"].get("table_prefix") or "") or None)
-            if isinstance(mlflow_cfg.get("trace_storage"), Mapping) else None),
+        trace_storage=(
+            TraceStorageConfig(
+                catalog=str(mlflow_cfg["trace_storage"]["catalog"]),
+                schema=str(mlflow_cfg["trace_storage"]["schema"]),
+                table_prefix=str(mlflow_cfg["trace_storage"].get("table_prefix") or "") or None,
+            )
+            if isinstance(mlflow_cfg.get("trace_storage"), Mapping)
+            else None
+        ),
         prompt_name=registry.get("prompt_name"),
         gateway=GatewayConfig(
-            kind=gateway_kind, base_url=gateway.get("base_url"),
+            kind=gateway_kind,
+            base_url=gateway.get("base_url"),
             auth=AuthConfig(type=auth["type"], header=auth.get("header"), env=auth.get("env")),
             timeout_seconds=float(gateway.get("timeout_seconds", 120)),
             max_retries=int(gateway.get("max_retries", 1)),
-            admin=_gateway_admin(gateway.get("admin"), str(data.get("environment") or name))),
+            admin=_gateway_admin(gateway.get("admin"), str(data.get("environment") or name)),
+        ),
         models=models,
         default_app_model=defaults.get("app_model", "mock"),
         default_judge_model=defaults.get("judge_model", ""),
         source=source,
         evaluation=EvaluationConfig(
             max_workers=int(evaluation["max_workers"]) if evaluation.get("max_workers") else None,
-            max_scorer_workers=(int(evaluation["max_scorer_workers"])
-                                if evaluation.get("max_scorer_workers") else None),
-            judge_timeout_seconds=(int(evaluation["judge_timeout_seconds"])
-                                   if evaluation.get("judge_timeout_seconds") else None)),
+            max_scorer_workers=(
+                int(evaluation["max_scorer_workers"]) if evaluation.get("max_scorer_workers") else None
+            ),
+            judge_timeout_seconds=(
+                int(evaluation["judge_timeout_seconds"]) if evaluation.get("judge_timeout_seconds") else None
+            ),
+        ),
         platform=platform_config,
+        ops_store=_ops_store_config(data.get("ops_store"), source.name),
     )
     profile.model(profile.default_app_model)  # fail fast on a dangling default
     if profile.default_judge_model:
         profile.model(profile.default_judge_model)
     return profile
+
+
+def _ops_store_config(raw: Any, source_name: str) -> OpsStoreConfig:
+    if raw is None:
+        return OpsStoreConfig()
+    if not isinstance(raw, Mapping):
+        raise ConfigurationError(f"Profile {source_name}: ops_store must be a mapping")
+    kind = str(raw.get("kind") or "none").lower()
+    if kind not in OPS_STORE_KINDS:
+        raise ConfigurationError(f"Profile {source_name}: ops_store.kind must be one of {sorted(OPS_STORE_KINDS)}")
+    url = str(raw.get("url") or "") or None
+    if kind == "postgres" and not url:
+        raise ConfigurationError(f"Profile {source_name}: ops_store.kind postgres needs ops_store.url")
+    return OpsStoreConfig(
+        kind=kind,
+        url=url,
+        schema=str(raw.get("schema") or "lighthouse_ops"),
+        prefix=str(raw.get("prefix") or "lh_"),
+        lakebase_instance=str(raw.get("lakebase_instance") or "") or None,
+        host=str(raw.get("host") or "") or None,
+        database=str(raw.get("database") or "") or None,
+        user=str(raw.get("user") or "") or None,
+    )
 
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -461,11 +545,11 @@ def _apply_workspace(profile: Profile, workspace_file: Path | None) -> Profile:
     if profile.environment != "databricks":
         return profile
     from .platform.workspace_config import filled_model_routes, load_optional_workspace_config
+
     workspace = load_optional_workspace_config(workspace_file)
     if workspace is None:
         return profile
-    experiment = (profile.experiment if workspace.is_placeholder(workspace.experiment)
-                  else workspace.experiment)
+    experiment = profile.experiment if workspace.is_placeholder(workspace.experiment) else workspace.experiment
     models = dict(profile.models)
     for alias, service in filled_model_routes(workspace).items():
         if alias in models and models[alias].kind == "gateway":
@@ -479,19 +563,31 @@ def _access_config(access: Mapping[str, Any], mode: str) -> AccessConfig:
     if isinstance(boot, str):
         boot = [b for b in boot.split(",")]
     return AccessConfig(
-        mode=mode, roles_file=text("roles_file"),
-        session_hours=float(access.get("session_hours") or 8), idle_minutes=float(access.get("idle_minutes") or 60),
+        mode=mode,
+        roles_file=text("roles_file"),
+        session_hours=float(access.get("session_hours") or 8),
+        idle_minutes=float(access.get("idle_minutes") or 60),
         bootstrap_superadmins=tuple(str(b).strip() for b in boot if str(b).strip()),
-        personas_file=text("personas_file"), groups_claim=str(access.get("groups_claim") or "groups"),
+        personas_file=text("personas_file"),
+        groups_claim=str(access.get("groups_claim") or "groups"),
         trust_unsigned_headers=str(access.get("trust_unsigned_headers") or "").lower() in ("1", "true", "yes"),
-        alb_region=text("alb_region"), oidc_issuer=text("oidc_issuer"), oidc_client_id=text("oidc_client_id"),
-        oidc_client_secret_env=text("oidc_client_secret_env"), oidc_redirect_uri=text("oidc_redirect_uri"),
-        oidc_scopes=str(access.get("oidc_scopes") or "openid email profile"), identity=text("identity"),
-        seed_group_mappings=str(access.get("seed_group_mappings") or "").lower() in ("1", "true", "yes"))
+        alb_region=text("alb_region"),
+        oidc_issuer=text("oidc_issuer"),
+        oidc_client_id=text("oidc_client_id"),
+        oidc_client_secret_env=text("oidc_client_secret_env"),
+        oidc_redirect_uri=text("oidc_redirect_uri"),
+        oidc_scopes=str(access.get("oidc_scopes") or "openid email profile"),
+        identity=text("identity"),
+        seed_group_mappings=str(access.get("seed_group_mappings") or "").lower() in ("1", "true", "yes"),
+    )
 
 
-def load_profile(name: str | None = None, env: Mapping[str, str] | None = None,
-                 profile_dir: Path | None = None, workspace_file: Path | None = None) -> Profile:
+def load_profile(
+    name: str | None = None,
+    env: Mapping[str, str] | None = None,
+    profile_dir: Path | None = None,
+    workspace_file: Path | None = None,
+) -> Profile:
     """Load a profile by name (or path). Falls back to $LIGHTHOUSE_PROFILE, then 'local'.
 
     The profile directory defaults to the repository's config/profiles and can be
@@ -518,8 +614,11 @@ def load_profile(name: str | None = None, env: Mapping[str, str] | None = None,
 def _deep_merge(base: Mapping, override: Mapping) -> dict:
     merged = dict(base)
     for key, value in override.items():
-        merged[key] = (_deep_merge(base[key], value)
-                       if isinstance(value, Mapping) and isinstance(base.get(key), Mapping) else value)
+        merged[key] = (
+            _deep_merge(base[key], value)
+            if isinstance(value, Mapping) and isinstance(base.get(key), Mapping)
+            else value
+        )
     return merged
 
 

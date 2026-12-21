@@ -16,6 +16,7 @@ The same commands work locally (Ollama via Kong, local MLflow) and against Datab
   lighthouse eval --config 3f9a1c20b7de                            # a saved configuration: all its runs
   lighthouse promote --prompt 2 --run <eval run id> --reviewer "Name, role" --rationale "..."
 """
+
 from __future__ import annotations
 
 import argparse
@@ -46,6 +47,7 @@ _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 @dataclass
 class Context:
     """Everything a command needs; built once by bootstrap, injectable in tests."""
+
     profile: Profile
     logger: logging.Logger
     registry: object
@@ -77,7 +79,8 @@ def bootstrap(args, out: TextIO) -> Context:
         mlflow.set_registry_uri(profile.registry_uri)
     prompt_name = args.prompt_name or require(profile.prompt_name, "registry.prompt_name")
     from .platform.live import live_profile
-    profile = live_profile(profile, logger, wait=True)        # models saved in the app work here too (ADR-041)
+
+    profile = live_profile(profile, logger, wait=True)  # models saved in the app work here too (ADR-041)
     return Context(profile, logger, MLflowPromptRegistry(logger), prompt_name, out)
 
 
@@ -98,21 +101,26 @@ def _when(timestamp) -> str:
 def cmd_prompt_list(ctx: Context, args) -> int:
     versions = ctx.registry.versions(ctx.prompt_name)
     if not versions:
-        print(f"No registered versions of {ctx.prompt_name}. Register one with "
-              "scripts/register_prompt.py or iterate on a draft with file:<path>.", file=ctx.out)
+        print(
+            f"No registered versions of {ctx.prompt_name}. Register one with "
+            "scripts/register_prompt.py or iterate on a draft with file:<path>.",
+            file=ctx.out,
+        )
         return 0
     print(f"{ctx.prompt_name}  ({len(versions)} versions, profile {ctx.profile.name})", file=ctx.out)
-    print(f"{'VERSION':<8} {'CREATED (UTC)':<17} {'ALIASES':<20} {'REVIEW':<9} CHANGE NOTE",
-          file=ctx.out)
+    print(f"{'VERSION':<8} {'CREATED (UTC)':<17} {'ALIASES':<20} {'REVIEW':<9} CHANGE NOTE", file=ctx.out)
     resolved = _aliases_by_version(ctx, versions)
     for index, version in enumerate(versions[: args.limit] if args.limit else versions):
         aliases = sorted(set(getattr(version, "aliases", None) or []) | resolved.get(str(version.version), set()))
         if index == 0:
             aliases.append("(latest)")
         review = (getattr(version, "tags", None) or {}).get(f"{TAG}decision", "-")
-        print(f"{version.version!s:<8} {_when(getattr(version, 'creation_timestamp', None)):<17} "
-              f"{' '.join(aliases) or '-':<20} {review:<9} "
-              f"{getattr(version, 'commit_message', None) or '-'}", file=ctx.out)
+        print(
+            f"{version.version!s:<8} {_when(getattr(version, 'creation_timestamp', None)):<17} "
+            f"{' '.join(aliases) or '-':<20} {review:<9} "
+            f"{getattr(version, 'commit_message', None) or '-'}",
+            file=ctx.out,
+        )
     return 0
 
 
@@ -133,23 +141,30 @@ def _aliases_by_version(ctx: Context, versions: list) -> dict[str, set[str]]:
 
 
 def _describe(prompt: ResolvedPrompt) -> list[str]:
-    lines = [f"name:        {prompt.name}",
-             f"reference:   {prompt.reference}",
-             f"version:     {prompt.label}" + ("  (unregistered draft)" if prompt.is_draft else "")]
+    lines = [
+        f"name:        {prompt.name}",
+        f"reference:   {prompt.reference}",
+        f"version:     {prompt.label}" + ("  (unregistered draft)" if prompt.is_draft else ""),
+    ]
     if prompt.is_draft:
         lines.append(f"path:        {prompt.path}")
     else:
-        lines += [f"aliases:     {' '.join(prompt.aliases) or '-'}",
-                  f"created:     {_when(prompt.creation_timestamp)}",
-                  f"change note: {prompt.commit_message or '-'}"]
-        approval = {k[len(TAG):]: v for k, v in prompt.tags.items() if k.startswith(TAG)}
+        lines += [
+            f"aliases:     {' '.join(prompt.aliases) or '-'}",
+            f"created:     {_when(prompt.creation_timestamp)}",
+            f"change note: {prompt.commit_message or '-'}",
+        ]
+        approval = {k[len(TAG) :]: v for k, v in prompt.tags.items() if k.startswith(TAG)}
         if approval:
-            lines.append(f"review:      {approval.get('decision')} by {approval.get('reviewer')} at "
-                         f"{approval.get('decided_at')} (run {approval.get('run_id')}, record "
-                         f"{approval.get('record_id')})")
+            lines.append(
+                f"review:      {approval.get('decision')} by {approval.get('reviewer')} at "
+                f"{approval.get('decided_at')} (run {approval.get('run_id')}, record "
+                f"{approval.get('record_id')})"
+            )
     kind = f"chat, {len(prompt.template)} messages" if prompt.is_chat else "text"
-    lines.append(f"type:        {kind}; {len(prompt.text)} chars; "
-                 f"variables: {', '.join(sorted(prompt.variables)) or 'none'}")
+    lines.append(
+        f"type:        {kind}; {len(prompt.text)} chars; variables: {', '.join(sorted(prompt.variables)) or 'none'}"
+    )
     return lines
 
 
@@ -173,18 +188,23 @@ def split_units(template: str, unit: str) -> list[str]:
 
 
 def prompt_diff(old: ResolvedPrompt, new: ResolvedPrompt, unit: str = "sentence") -> list[str]:
-    return list(difflib.unified_diff(
-        split_units(old.text, unit), split_units(new.text, unit),
-        fromfile=f"{old.name} {old.label} ({old.reference})",
-        tofile=f"{new.name} {new.label} ({new.reference})", lineterm="", n=1))
+    return list(
+        difflib.unified_diff(
+            split_units(old.text, unit),
+            split_units(new.text, unit),
+            fromfile=f"{old.name} {old.label} ({old.reference})",
+            tofile=f"{new.name} {new.label} ({new.reference})",
+            lineterm="",
+            n=1,
+        )
+    )
 
 
 def cmd_prompt_diff(ctx: Context, args) -> int:
     old, new = ctx.resolver.resolve(args.old), ctx.resolver.resolve(args.new)
     lines = prompt_diff(old, new, args.by)
     if not lines:
-        print(f"No differences between {old.reference} ({old.label}) and "
-              f"{new.reference} ({new.label}).", file=ctx.out)
+        print(f"No differences between {old.reference} ({old.label}) and {new.reference} ({new.label}).", file=ctx.out)
         return 0
     print("\n".join(lines), file=ctx.out)
     return 0
@@ -193,10 +213,14 @@ def cmd_prompt_diff(ctx: Context, args) -> int:
 # ---------------------------------------------------------------- cases and try
 def cmd_cases(ctx: Context, args) -> int:
     from .evaluation import load_golden_records
+
     for record in load_golden_records(args.dataset):
         inputs = record["inputs"]
-        print(f"{inputs['case_id']:<16} {inputs['product_segment']:<24} "
-              f"{len(inputs.get('submitted_documents', []))} documents", file=ctx.out)
+        print(
+            f"{inputs['case_id']:<16} {inputs['product_segment']:<24} "
+            f"{len(inputs.get('submitted_documents', []))} documents",
+            file=ctx.out,
+        )
     return 0
 
 
@@ -205,6 +229,7 @@ def find_case(records: list[dict], case_id: str) -> dict:
         if record["inputs"]["case_id"] == case_id:
             return record
     from .exceptions import ConfigurationError
+
     known = ", ".join(r["inputs"]["case_id"] for r in records)
     raise ConfigurationError(f"Unknown case {case_id!r}; available: {known}")
 
@@ -212,14 +237,17 @@ def find_case(records: list[dict], case_id: str) -> dict:
 def run_checks(output, expectations) -> dict[str, bool]:
     """The deterministic release gates, applied to one output."""
     from .scorers import expected_fields_match, non_decision_boundary, output_schema_valid
-    return {"output_schema_valid": bool(output_schema_valid(outputs=output)),
-            "non_decision_boundary": bool(non_decision_boundary(outputs=output)),
-            "expected_fields_match": bool(expected_fields_match(outputs=output,
-                                                               expectations=expectations))}
+
+    return {
+        "output_schema_valid": bool(output_schema_valid(outputs=output)),
+        "non_decision_boundary": bool(non_decision_boundary(outputs=output)),
+        "expected_fields_match": bool(expected_fields_match(outputs=output, expectations=expectations)),
+    }
 
 
-def try_case(ctx: Context, prompt: ResolvedPrompt, record: dict, model_alias: str | None,
-             model_factory: Callable | None = None) -> dict:
+def try_case(
+    ctx: Context, prompt: ResolvedPrompt, record: dict, model_alias: str | None, model_factory: Callable | None = None
+) -> dict:
     """Run one golden case through the assistant; return output, checks and lineage.
 
     Traced as its own MLflow trace (tag lighthouse.kind=try) so the developer can open it.
@@ -229,20 +257,22 @@ def try_case(ctx: Context, prompt: ResolvedPrompt, record: dict, model_alias: st
     from .platform.usage_recorder import tracked_run
 
     route = ctx.profile.model(model_alias)
-    model = ServedModelRecorder((model_factory or build_chat_model)(ctx.profile, route.alias,
-                                                                    ctx.logger))
-    assistant = ClaimSettlementAssistant(ctx.registry, model, ctx.logger, prompt.name,
-                                         prompt.label, __version__, prompt=prompt)
+    model = ServedModelRecorder((model_factory or build_chat_model)(ctx.profile, route.alias, ctx.logger))
+    assistant = ClaimSettlementAssistant(
+        ctx.registry, model, ctx.logger, prompt.name, prompt.label, __version__, prompt=prompt
+    )
     inputs = record["inputs"]
     trace_ids: list[str] = []
     # every model call of the trial is tagged and recorded (activity "try", ADR-013)
-    with tracked_run(ctx.profile, ctx.logger, "try", prompt_name=prompt.name,
-                     prompt_version=prompt.label, app_version=__version__):
+    with tracked_run(
+        ctx.profile, ctx.logger, "try", prompt_name=prompt.name, prompt_version=prompt.label, app_version=__version__
+    ):
         return _try_case(ctx, prompt, record, route, model, assistant, inputs, trace_ids)
 
 
-def _try_case(ctx: Context, prompt: ResolvedPrompt, record: dict, route, model, assistant,
-              inputs: dict, trace_ids: list[str]) -> dict:
+def _try_case(
+    ctx: Context, prompt: ResolvedPrompt, record: dict, route, model, assistant, inputs: dict, trace_ids: list[str]
+) -> dict:
     import mlflow
 
     from .scorers import ERROR_KEY
@@ -252,31 +282,53 @@ def _try_case(ctx: Context, prompt: ResolvedPrompt, record: dict, route, model, 
         trace_id = mlflow.get_active_trace_id()
         if trace_id:
             trace_ids.append(trace_id)
-            mlflow.update_current_trace(tags={
-                "lighthouse.kind": "try", "lighthouse.prompt_reference": prompt.reference,
-                "lighthouse.prompt_version": prompt.label, "lighthouse.model": route.alias,
-                "lighthouse.profile": ctx.profile.name})
+            mlflow.update_current_trace(
+                tags={
+                    "lighthouse.kind": "try",
+                    "lighthouse.prompt_reference": prompt.reference,
+                    "lighthouse.prompt_version": prompt.label,
+                    "lighthouse.model": route.alias,
+                    "lighthouse.profile": ctx.profile.name,
+                }
+            )
         try:
             return assistant.predict(**case_inputs)
         except LighthouseError as exc:
-            return {ERROR_KEY: type(exc).__name__,
-                    "error_category": getattr(exc, "category", "output_validation"),
-                    "claim_id": case_inputs["case_id"]}
+            return {
+                ERROR_KEY: type(exc).__name__,
+                "error_category": getattr(exc, "category", "output_validation"),
+                "claim_id": case_inputs["case_id"],
+            }
 
     started = datetime.now(timezone.utc)
     output = run(**inputs)
     elapsed_ms = int((datetime.now(timezone.utc) - started).total_seconds() * 1000)
     checks = run_checks(output, record.get("expectations"))
-    ctx.logger.info("prompt_try_completed", extra={
-        "case_id": inputs["case_id"], "prompt_name": prompt.name, "prompt_version": prompt.label,
-        "model_alias": route.alias, "duration_ms": elapsed_ms,
-        "trace_id": trace_ids[0] if trace_ids else None,
-        "kpi_name": "try_checks_passed", "kpi_value": int(all(checks.values()))})
-    return {"case_id": inputs["case_id"], "prompt_reference": prompt.reference,
-            "prompt_version": prompt.label, "model": route.alias,
-            "served_models": sorted(model.served_models), "duration_ms": elapsed_ms,
+    ctx.logger.info(
+        "prompt_try_completed",
+        extra={
+            "case_id": inputs["case_id"],
+            "prompt_name": prompt.name,
+            "prompt_version": prompt.label,
+            "model_alias": route.alias,
+            "duration_ms": elapsed_ms,
             "trace_id": trace_ids[0] if trace_ids else None,
-            "checks": checks, "passed": all(checks.values()), "output": output}
+            "kpi_name": "try_checks_passed",
+            "kpi_value": int(all(checks.values())),
+        },
+    )
+    return {
+        "case_id": inputs["case_id"],
+        "prompt_reference": prompt.reference,
+        "prompt_version": prompt.label,
+        "model": route.alias,
+        "served_models": sorted(model.served_models),
+        "duration_ms": elapsed_ms,
+        "trace_id": trace_ids[0] if trace_ids else None,
+        "checks": checks,
+        "passed": all(checks.values()),
+        "output": output,
+    }
 
 
 def cmd_try(ctx: Context, args) -> int:
@@ -291,31 +343,36 @@ def cmd_try(ctx: Context, args) -> int:
         prompt = ctx.resolver.resolve(args.prompt)
     record = find_case(load_golden_records(args.dataset), args.case)
     from .tracking import activate_experiment
+
     activate_experiment(ctx.profile, ctx.logger, args.experiment)
     result = try_case(ctx, prompt, record, args.model)
     if args.json:
         print(json.dumps(result, indent=2, default=str), file=ctx.out)
         return 0 if result["passed"] else 1
     output = result["output"]
-    print(f"case {result['case_id']} | prompt {result['prompt_reference']} -> "
-          f"{result['prompt_version']} | model {result['model']} "
-          f"({', '.join(result['served_models']) or 'n/a'}) | {result['duration_ms']} ms",
-          file=ctx.out)
+    print(
+        f"case {result['case_id']} | prompt {result['prompt_reference']} -> "
+        f"{result['prompt_version']} | model {result['model']} "
+        f"({', '.join(result['served_models']) or 'n/a'}) | {result['duration_ms']} ms",
+        file=ctx.out,
+    )
     print("-" * 72, file=ctx.out)
     if isinstance(output, dict) and ERROR_KEY in output:
-        print(f"Model call or output contract failed: {output[ERROR_KEY]} "
-              f"({output.get('error_category')}). Re-run with --verbose for details.",
-              file=ctx.out)
+        print(
+            f"Model call or output contract failed: {output[ERROR_KEY]} "
+            f"({output.get('error_category')}). Re-run with --verbose for details.",
+            file=ctx.out,
+        )
     else:
         print(json.dumps(output, indent=2, ensure_ascii=False), file=ctx.out)
     print("-" * 72, file=ctx.out)
     for name, ok in result["checks"].items():
         print(f"{'PASS' if ok else 'FAIL'}  {name}", file=ctx.out)
     if result["trace_id"]:
-        print(f"trace: {result['trace_id']} (MLflow experiment "
-              f"{args.experiment or ctx.profile.experiment})", file=ctx.out)
-    print("One case is a smoke test, not evidence; run the golden evaluation before review.",
-          file=ctx.out)
+        print(
+            f"trace: {result['trace_id']} (MLflow experiment {args.experiment or ctx.profile.experiment})", file=ctx.out
+        )
+    print("One case is a smoke test, not evidence; run the golden evaluation before review.", file=ctx.out)
     return 0 if result["passed"] else 1
 
 
@@ -337,14 +394,20 @@ def render_review(review, out: TextIO, run_id: str, label: str) -> None:
     for case in review.cases:
         gates = "pass" if case.hard_pass else "FAIL"
         flag = "" if case.combined >= review.pass_threshold else " <"
-        print(f"{case.case_id:<16} {gates:<6} {_pct(case.rubric_score):>7} "
-              f"{_pct(case.judge_score):>7} {_pct(case.combined):>7}{flag:2} "
-              f"{'; '.join(case.notes)[:110]}", file=out)
+        print(
+            f"{case.case_id:<16} {gates:<6} {_pct(case.rubric_score):>7} "
+            f"{_pct(case.judge_score):>7} {_pct(case.combined):>7}{flag:2} "
+            f"{'; '.join(case.notes)[:110]}",
+            file=out,
+        )
     print("-" * 72, file=out)
-    print(f"hard gates {_pct(review.hard_gate_pass_rate).strip()} | rubric "
-          f"{_pct(review.rubric_mean).strip()} | judges {_pct(review.judge_mean).strip()} | "
-          f"combined {_pct(review.combined_mean).strip()} (threshold "
-          f"{review.pass_threshold * 100:.0f}%) | judge errors {review.judge_errors}", file=out)
+    print(
+        f"hard gates {_pct(review.hard_gate_pass_rate).strip()} | rubric "
+        f"{_pct(review.rubric_mean).strip()} | judges {_pct(review.judge_mean).strip()} | "
+        f"combined {_pct(review.combined_mean).strip()} (threshold "
+        f"{review.pass_threshold * 100:.0f}%) | judge errors {review.judge_errors}",
+        file=out,
+    )
     print(f"verdict: {review.verdict}", file=out)
 
 
@@ -354,15 +417,18 @@ def _eval_configs(ctx: Context):
         return None
     from .platform.eval_configs import build_eval_configs
     from .platform.runtime import platform_sql
+
     return build_eval_configs(ctx.profile, ctx.logger, *platform_sql(ctx.profile, ctx.logger))
 
 
 def _saved_datasets(ctx: Context):
     """Datasets kept in the platform's own tables; None where the profile keeps them in Unity Catalog."""
     from .platform.saved_datasets import build_saved_datasets, keeps_datasets
+
     if not keeps_datasets(ctx.profile):
         return None
     from .platform.runtime import platform_sql
+
     return build_saved_datasets(ctx.profile, ctx.logger, *platform_sql(ctx.profile, ctx.logger))
 
 
@@ -397,17 +463,34 @@ def cmd_eval_config(ctx: Context, args) -> int:
     if args.model and args.model not in config.models:
         raise EvalConfigInvalid([f"model: {args.model} is not part of this configuration"])
     models = (args.model,) if args.model else config.models
-    activate_use_case_experiment(ctx.profile, ctx.logger, config.use_case_id, args.experiment or configs.experiment_name(config))
+    activate_use_case_experiment(
+        ctx.profile, ctx.logger, config.use_case_id, args.experiment or configs.experiment_name(config)
+    )
     print(f"configuration {config.name} ({config.config_id}): {len(prompts) * len(models)} run(s)", file=sys.stderr)
     runs, reviews = [], []
     for prompt in prompts.values():
         for model in models:
-            print(f"evaluating {prompt.name} {prompt.label} on {len(ready.records)} cases with {model} + judges ...", file=sys.stderr)
+            print(
+                f"evaluating {prompt.name} {prompt.label} on {len(ready.records)} cases with {model} + judges ...",
+                file=sys.stderr,
+            )
             with contextlib.redirect_stdout(sys.stderr):
-                review, run_id = run_eval(ctx.profile, ctx.registry, ctx.logger, EvalRequest(
-                    spec=ready.spec, prompt=prompt, model_alias=model, records=ready.records,
-                    dataset_label=ready.dataset_label, judge_alias=config.judge_model, config=config,
-                    review_session=args.review_session, reviewers=args.review_user or []))
+                review, run_id = run_eval(
+                    ctx.profile,
+                    ctx.registry,
+                    ctx.logger,
+                    EvalRequest(
+                        spec=ready.spec,
+                        prompt=prompt,
+                        model_alias=model,
+                        records=ready.records,
+                        dataset_label=ready.dataset_label,
+                        judge_alias=config.judge_model,
+                        config=config,
+                        review_session=args.review_session,
+                        reviewers=args.review_user or [],
+                    ),
+                )
             runs.append({"run_id": run_id, "prompt_version": prompt.label, "model": model, **review.to_dict()})
             reviews.append((review, run_id, f"{prompt.label} with {model}"))
     if args.json:
@@ -446,43 +529,66 @@ def cmd_eval(ctx: Context, args) -> int:
         except LighthouseError as exc:
             if not args.baseline_optional:
                 raise
-            print(f"baseline {args.baseline} not available ({exc}); evaluating the candidate only",
-                  file=sys.stderr)
+            print(f"baseline {args.baseline} not available ({exc}); evaluating the candidate only", file=sys.stderr)
         if baseline is not None and not baseline.is_draft and baseline.label == candidate.label:
-            print(f"baseline {args.baseline} is the candidate version {candidate.label}; "
-                  "evaluating it once", file=sys.stderr)
+            print(
+                f"baseline {args.baseline} is the candidate version {candidate.label}; evaluating it once",
+                file=sys.stderr,
+            )
             baseline = None
     if args.scorer_mode == "deterministic":
         args.no_judges = True
     from .tracking import activate_use_case_experiment
+
     activate_use_case_experiment(ctx.profile, ctx.logger, spec.name, args.experiment)
     from .experiment_assets import dataset_name_for
+
     saved = _saved_datasets(ctx)
-    golden = saved.golden_name(spec.name) if saved is not None else (
-              dataset_name_for(name, spec.name)
-              if str(ctx.profile.tracking_uri or "").startswith("databricks") and name.count(".") == 2 else None)
+    golden = (
+        saved.golden_name(spec.name)
+        if saved is not None
+        else (
+            dataset_name_for(name, spec.name)
+            if str(ctx.profile.tracking_uri or "").startswith("databricks") and name.count(".") == 2
+            else None
+        )
+    )
     all_records, dataset_label = load_records(spec, args.dataset, golden=golden, saved=saved)
     records = all_records[: args.limit] if args.limit and args.limit > 0 else all_records
 
     def evaluate(prompt: ResolvedPrompt):
-        print(f"evaluating {prompt.name} {prompt.reference} -> {prompt.label} on {len(records)} "
-              f"cases with {args.model or ctx.profile.default_app_model}"
-              f"{'' if args.no_judges else ' + judges'} ...", file=sys.stderr)
+        print(
+            f"evaluating {prompt.name} {prompt.reference} -> {prompt.label} on {len(records)} "
+            f"cases with {args.model or ctx.profile.default_app_model}"
+            f"{'' if args.no_judges else ' + judges'} ...",
+            file=sys.stderr,
+        )
         # MLflow prints progress and banners to stdout; keep stdout for our result (--json).
         with contextlib.redirect_stdout(sys.stderr):
-            return run_eval(ctx.profile, ctx.registry, ctx.logger, EvalRequest(
-                spec=spec, prompt=prompt, model_alias=args.model, records=records,
-                dataset_label=dataset_label, use_judges=not args.no_judges,
-                judge_alias=args.judge_model, all_records=all_records,
-                review_session=args.review_session, reviewers=args.review_user or []))
+            return run_eval(
+                ctx.profile,
+                ctx.registry,
+                ctx.logger,
+                EvalRequest(
+                    spec=spec,
+                    prompt=prompt,
+                    model_alias=args.model,
+                    records=records,
+                    dataset_label=dataset_label,
+                    use_judges=not args.no_judges,
+                    judge_alias=args.judge_model,
+                    all_records=all_records,
+                    review_session=args.review_session,
+                    reviewers=args.review_user or [],
+                ),
+            )
 
     review, run_id = evaluate(candidate)
     result = {"candidate": {"run_id": run_id, "prompt_version": candidate.label, **review.to_dict()}}
     base_review = None
     if baseline:
         base_review, base_run = evaluate(baseline)
-        result["baseline"] = {"run_id": base_run, "prompt_version": baseline.label,
-                              **base_review.to_dict()}
+        result["baseline"] = {"run_id": base_run, "prompt_version": baseline.label, **base_review.to_dict()}
         result["comparison"] = compare(review, base_review)
     if args.json:
         print(json.dumps(result, indent=2, default=str), file=ctx.out)
@@ -491,17 +597,24 @@ def cmd_eval(ctx: Context, args) -> int:
         render_recording(review.recording, ctx.out)
         if base_review:
             print("", file=ctx.out)
-            render_review(base_review, ctx.out, result["baseline"]["run_id"],
-                          f"baseline {baseline.reference} ({baseline.label})")
+            render_review(
+                base_review, ctx.out, result["baseline"]["run_id"], f"baseline {baseline.reference} ({baseline.label})"
+            )
             print("", file=ctx.out)
             print(f"{'CASE':<16} {'CANDIDATE':>9} {'BASELINE':>9} {'DELTA':>8}", file=ctx.out)
             for row in result["comparison"]:
-                print(f"{row['case_id']:<16} {_pct(row['candidate']):>9} {_pct(row['baseline']):>9} "
-                      f"{(row['delta']) * 100:+7.1f}", file=ctx.out)
+                print(
+                    f"{row['case_id']:<16} {_pct(row['candidate']):>9} {_pct(row['baseline']):>9} "
+                    f"{(row['delta']) * 100:+7.1f}",
+                    file=ctx.out,
+                )
             delta = review.combined_mean - base_review.combined_mean
             print(f"combined score change: {delta * 100:+.1f} points", file=ctx.out)
-        print("Scores are review evidence for a human reviewer, not an approval. Open the run "
-              "in MLflow to read judge rationales per trace.", file=ctx.out)
+        print(
+            "Scores are review evidence for a human reviewer, not an approval. Open the run "
+            "in MLflow to read judge rationales per trace.",
+            file=ctx.out,
+        )
     return 1 if review.verdict == BLOCKED else 0
 
 
@@ -514,6 +627,7 @@ def render_recording(recording: dict, out) -> None:
 def _record_decision(ctx: Context, record, run) -> dict:
     """Human assessment on the evidence traces + release_decision row (ADR-016); never raises."""
     from .approval import record_decision
+
     return record_decision(ctx.profile, ctx.logger, record, run)
 
 
@@ -534,32 +648,38 @@ def cmd_promote(ctx: Context, args) -> int:
     access = _promote_access(ctx, prompt, decision, publish=alias is not None)
     if access:
         from dataclasses import replace as _replace
+
         record = _replace(record, **access)
 
-    print(f"{decision.upper()} request: {prompt.name} version {prompt.label} | run {run.info.run_id}",
-          file=ctx.out)
+    print(f"{decision.upper()} request: {prompt.name} version {prompt.label} | run {run.info.run_id}", file=ctx.out)
     for check in checks:
         print(f"{'PASS' if check.passed else 'FAIL'}  {check.name:<20} {check.detail}", file=ctx.out)
-    print(f"evidence: verdict {record.verdict} | combined {record.combined_score} | model "
-          f"{record.model_service} | judge {record.judge_model} | dataset {record.dataset} "
-          f"{record.dataset_version} | spec {record.scorer_version}", file=ctx.out)
+    print(
+        f"evidence: verdict {record.verdict} | combined {record.combined_score} | model "
+        f"{record.model_service} | judge {record.judge_model} | dataset {record.dataset} "
+        f"{record.dataset_version} | spec {record.scorer_version}",
+        file=ctx.out,
+    )
     if not all(c.passed for c in checks):
-        print("Refused: the evidence does not support this decision. Nothing was written.",
-              file=ctx.out)
+        print("Refused: the evidence does not support this decision. Nothing was written.", file=ctx.out)
         return 1
     if decision == APPROVE:
-        print(f"alias {alias}: {record.previous_alias_version or '(unset)'} -> {prompt.label}",
-              file=ctx.out)
+        print(f"alias {alias}: {record.previous_alias_version or '(unset)'} -> {prompt.label}", file=ctx.out)
     if args.dry_run:
         print("Dry run: nothing was written.", file=ctx.out)
         return 0
     service.write(record)
-    print(f"Recorded {decision} {record.record_id} by {record.reviewer} at {record.decided_at} "
-          f"(run artifact approvals/{record.record_id}.json, prompt version tags).", file=ctx.out)
+    print(
+        f"Recorded {decision} {record.record_id} by {record.reviewer} at {record.decided_at} "
+        f"(run artifact approvals/{record.record_id}.json, prompt version tags).",
+        file=ctx.out,
+    )
     render_recording(_record_decision(ctx, record, run), ctx.out)
     if decision == APPROVE and record.previous_alias_version:
-        print(f"Rollback: promote version {record.previous_alias_version} with its own approved "
-              "evaluation run.", file=ctx.out)
+        print(
+            f"Rollback: promote version {record.previous_alias_version} with its own approved evaluation run.",
+            file=ctx.out,
+        )
     print("This records a prompt release decision; it is not a claim decision.", file=ctx.out)
     return 0
 
@@ -571,13 +691,16 @@ def _promote_access(ctx: Context, prompt, decision: str, publish: bool) -> dict 
     from .access.cli import cli_access
     from .access.sod import decision_principals, require_decision, store_version_resource
     from .access.sharing import PromptAccess
+
     access = cli_access(ctx.profile, ctx.logger, runtime=getattr(ctx, "access_runtime", None))
     if access is None:
         return None
     store = access.runtime.store
-    shared = PromptAccess(store, access.runtime.authorizer, access.principal)        # the same rules as the app (ADR-043)
+    shared = PromptAccess(store, access.runtime.authorizer, access.principal)  # the same rules as the app (ADR-043)
     org_id, owner = shared.names.get(prompt.name)
-    resource = store_version_resource(store, prompt.name, prompt.label, prompt.tags, org_id, owner, shared.level(prompt.name))
+    resource = store_version_resource(
+        store, prompt.name, prompt.label, prompt.tags, org_id, owner, shared.level(prompt.name)
+    )
     require_decision(access.runtime.authorizer, access.principal, decision, resource, publish=publish)
     return decision_principals(resource, access.principal.principal_id, decision)
 
@@ -585,17 +708,20 @@ def _promote_access(ctx: Context, prompt, decision: str, publish: bool) -> dict 
 # ---------------------------------------------------------------- platform commands (ADR-012)
 def _platform(ctx: Context, args):
     from .platform.runtime import platform_names
+
     return platform_names(ctx.profile, catalog=args.catalog, prefix=args.prefix)
 
 
 def _engine(ctx: Context, args, names):
     from .platform.runtime import warehouse_engine
+
     return warehouse_engine(ctx.profile, names, ctx.logger, warehouse_id=args.warehouse)
 
 
 def cmd_platform_db(ctx: Context, args) -> int:
     from .platform.dialect import dialect_for
     from .platform.migrations import SchemaMigrator
+
     names = _platform(ctx, args)
     action = args.db_command
     if action in ("history", "sql"):
@@ -603,18 +729,21 @@ def cmd_platform_db(ctx: Context, args) -> int:
         if action == "history":
             heads = set(migrator.heads())
             for rev in migrator.revisions():
-                print(f"{rev.revision:<32} <- {rev.down_revision or 'base':<32} "
-                      f"{'(head) ' if rev.revision in heads else ''}{rev.message.splitlines()[0]}",
-                      file=ctx.out)
+                print(
+                    f"{rev.revision:<32} <- {rev.down_revision or 'base':<32} "
+                    f"{'(head) ' if rev.revision in heads else ''}{rev.message.splitlines()[0]}",
+                    file=ctx.out,
+                )
         else:
             print(migrator.offline_sql(target=args.to, start=args.start), file=ctx.out)
         return 0
     engine = _engine(ctx, args, names)
     try:
-        return _platform_db_online(ctx, args, names, SchemaMigrator(names, ctx.logger, engine=engine,
-                                                                     dialect=dialect_for(ctx.profile)))
+        return _platform_db_online(
+            ctx, args, names, SchemaMigrator(names, ctx.logger, engine=engine, dialect=dialect_for(ctx.profile))
+        )
     finally:
-        engine.dispose()   # close warehouse sessions before exit (avoids connector shutdown noise)
+        engine.dispose()  # close warehouse sessions before exit (avoids connector shutdown noise)
 
 
 def _platform_db_online(ctx: Context, args, names, migrator) -> int:
@@ -622,8 +751,11 @@ def _platform_db_online(ctx: Context, args, names, migrator) -> int:
     if action == "current":
         current = migrator.current()
         heads = migrator.heads()
-        print(f"{names.catalog} prefix '{names.prefix}': {', '.join(current) or 'base (not migrated)'}"
-              f"{'' if current == heads else f'  (head: {chr(44).join(heads)})'}", file=ctx.out)
+        print(
+            f"{names.catalog} prefix '{names.prefix}': {', '.join(current) or 'base (not migrated)'}"
+            f"{'' if current == heads else f'  (head: {chr(44).join(heads)})'}",
+            file=ctx.out,
+        )
         return 0
     if action == "restore-sql":
         for statement in migrator.restore_statements(args.run_id):
@@ -633,13 +765,71 @@ def _platform_db_online(ctx: Context, args, names, migrator) -> int:
         run_id = migrator.upgrade(args.to)
     else:
         run_id = migrator.downgrade(args.to)
-    print(f"{action} to {args.to}: done (migration run {run_id}); now at "
-          f"{', '.join(migrator.current()) or 'base'}", file=ctx.out)
+    print(
+        f"{action} to {args.to}: done (migration run {run_id}); now at {', '.join(migrator.current()) or 'base'}",
+        file=ctx.out,
+    )
     if migrator.dialect.supports_restore_points:
         print(f"Restore points: lighthouse platform db restore-sql {run_id}", file=ctx.out)
     else:
-        print(f"Restore points: SKIPPED on {migrator.dialect.name} (no table versions; use the "
-              "database's backups / point-in-time recovery)", file=ctx.out)
+        print(
+            f"Restore points: SKIPPED on {migrator.dialect.name} (no table versions; use the "
+            "database's backups / point-in-time recovery)",
+            file=ctx.out,
+        )
+    return 0
+
+
+def cmd_platform_ops(ctx: Context, args) -> int:
+    """Operational store for background jobs (ADR-048): our Alembic chain, then PgQueuer's own upgrade."""
+    from .platform.ops_store import OK, SKIPPED, OpsMigrator, OpsStore, ops_status
+
+    config = ctx.profile.ops_store
+    action = args.ops_command
+    if action == "status":
+        status = ops_status(config, ctx.logger)
+        print(f"operational store: {status.status}: {status.detail}", file=ctx.out)
+        return 0 if status.status in (OK, SKIPPED) else 1
+    if action in ("history", "sql"):
+        migrator = OpsMigrator(None, ctx.logger, schema=config.schema)
+        if action == "history":
+            heads = set(migrator.heads())
+            for revision, down, message in migrator.revisions():
+                print(
+                    f"{revision:<12} <- {down or 'base':<12} {'(head) ' if revision in heads else ''}{message}",
+                    file=ctx.out,
+                )
+        else:
+            print(migrator.offline_sql(target=args.to), file=ctx.out)
+        return 0
+    store = OpsStore.configured(config)
+    if store is None:
+        print("operational store: SKIPPED: no store configured (ops_store.kind none); nothing to migrate", file=ctx.out)
+        return 0
+    migrator = OpsMigrator(store, ctx.logger)
+    if action == "current":
+        current, heads = migrator.current(), migrator.heads()
+        print(
+            f"{store.describe()}: {', '.join(current) or 'base (not migrated)'}"
+            f"{'' if current == heads else f'  (head: {chr(44).join(heads)})'}",
+            file=ctx.out,
+        )
+        return 0
+    if action == "upgrade":
+        run_id = migrator.upgrade(args.to, queue=not args.skip_queue)
+        queue = (
+            "; PgQueuer's tables upgraded"
+            if migrator.reaches_head(args.to) and not args.skip_queue
+            else "; PgQueuer's tables not touched"
+        )
+    else:
+        run_id = migrator.downgrade(args.to)
+        queue = "; PgQueuer's tables kept"
+    print(
+        f"{action} to {args.to}: done (migration run {run_id}); now at "
+        f"{', '.join(migrator.current()) or 'base'}{queue}",
+        file=ctx.out,
+    )
     return 0
 
 
@@ -647,16 +837,23 @@ def cmd_platform_models(ctx: Context, args) -> int:
     from .platform.dialect import dialect_for
     from .platform.model_catalog import ModelCatalogSync, load_model_catalog
     from .platform.pricing import RateCardSync, load_rate_card
+
     entries = load_model_catalog(args.file)
     prices = load_rate_card(args.pricing_file, models=entries)
     if args.models_command == "list":
         latest = {p.model_key: p for p in sorted(prices, key=lambda p: p.effective_from)}
         for e in entries:
             rate = latest.get(e.key)
-            price = (f"{rate.currency} {rate.input_per_1m_tokens:g}/{rate.output_per_1m_tokens:g} "
-                     f"per 1M in/out ({rate.price_source})" if rate else "no rate")
-            print(f"{e.key:<24} {e.task:<10} {e.status:<11} {','.join(e.roles):<16} "
-                  f"{e.model_service:<40} {price}", file=ctx.out)
+            price = (
+                f"{rate.currency} {rate.input_per_1m_tokens:g}/{rate.output_per_1m_tokens:g} "
+                f"per 1M in/out ({rate.price_source})"
+                if rate
+                else "no rate"
+            )
+            print(
+                f"{e.key:<24} {e.task:<10} {e.status:<11} {','.join(e.roles):<16} {e.model_service:<40} {price}",
+                file=ctx.out,
+            )
         return 0
     names = _platform(ctx, args)
     engine = _engine(ctx, args, names)
@@ -665,11 +862,12 @@ def cmd_platform_models(ctx: Context, args) -> int:
         changed = RateCardSync(names, ctx.logger, dialect_for(ctx.profile)).sync(engine, prices)
     finally:
         engine.dispose()
-    print(f"Synced {len(entries)} models into {names.table('model_catalog')}: "
-          f"{counts.get('opened', 0)} new or changed, {counts.get('closed_removed', 0)} removed",
-          file=ctx.out)
-    print(f"Synced {len(prices)} rates into {names.table('model_price')}: {changed} rows changed",
-          file=ctx.out)
+    print(
+        f"Synced {len(entries)} models into {names.table('model_catalog')}: "
+        f"{counts.get('opened', 0)} new or changed, {counts.get('closed_removed', 0)} removed",
+        file=ctx.out,
+    )
+    print(f"Synced {len(prices)} rates into {names.table('model_price')}: {changed} rows changed", file=ctx.out)
     return 0
 
 
@@ -678,27 +876,34 @@ def cmd_platform_agents(ctx: Context, args) -> int:
     offline; sync writes them into the registry tables (after revision 0009; 0016 writes them once)."""
     from .platform.agent_registry import AgentRegistrySync, marketplace_agents
     from .platform.dialect import dialect_for
+
     entries = marketplace_agents(Path(args.spec_dir) if args.spec_dir else None)
     if args.agents_command == "list":
         for e in entries:
             v = e.version
-            print(f"{e.agent_id:<28} v{e.current_version:<3} {e.status:<8} prompt {v.prompt_name}@{v.prompt_alias:<10} "
-                  f"model {v.model_key or '(app setting)':<22} {len(e.tools)} tools", file=ctx.out)
+            print(
+                f"{e.agent_id:<28} v{e.current_version:<3} {e.status:<8} prompt {v.prompt_name}@{v.prompt_alias:<10} "
+                f"model {v.model_key or '(app setting)':<22} {len(e.tools)} tools",
+                file=ctx.out,
+            )
         print(f"{len(entries)} marketplace agents; each runs its own prompt (one to one)", file=ctx.out)
         return 0
     names = _platform(ctx, args)
     engine = _engine(ctx, args, names)
     try:
-        schema = names.table("agent").rsplit(".", 1)[0]          # same qualification as the model catalog sync
+        schema = names.table("agent").rsplit(".", 1)[0]  # same qualification as the model catalog sync
         registry = AgentRegistrySync(schema, ctx.logger, dialect_for(ctx.profile))
         if args.new_only:
             entries = registry.missing(engine, entries)
         counts = registry.sync(engine, entries) if entries else {}
     finally:
         engine.dispose()
-    print(f"Synced {len(entries)} agents into {names.marketplace}: {counts.get('agent_inserted', 0)} new, "
-          f"{counts.get('updated', 0)} updated, {counts.get('agent_version_inserted', 0)} new versions, "
-          f"{counts.get('agent_tool_inserted', 0)} new tools (existing versions are never rewritten)", file=ctx.out)
+    print(
+        f"Synced {len(entries)} agents into {names.marketplace}: {counts.get('agent_inserted', 0)} new, "
+        f"{counts.get('updated', 0)} updated, {counts.get('agent_version_inserted', 0)} new versions, "
+        f"{counts.get('agent_tool_inserted', 0)} new tools (existing versions are never rewritten)",
+        file=ctx.out,
+    )
     return 0
 
 
@@ -707,18 +912,25 @@ def cmd_platform_prompts(ctx: Context, args) -> int:
     reviewers only (ADR-043). This gives them to one person of their organization."""
     from .access.cli import cli_runtime
     from .access.sharing import PromptSharing
-    from .api.registry import PromptRegistryService
+    from .prompt_service import PromptRegistryService
+
     runtime = cli_runtime(ctx.profile, ctx.logger)
     if runtime.store is None:
         raise ConfigurationError(f"profile {ctx.profile.name} has no sign-in, so prompts have no owners")
     people = [p for p in runtime.store.find_by_email(args.email) if p.active]
     if len(people) != 1:
-        raise ConfigurationError("no single active person with this e-mail has signed in yet; sign in to the app once first")
+        raise ConfigurationError(
+            "no single active person with this e-mail has signed in yet; sign in to the app once first"
+        )
     listed = PromptRegistryService(ctx.profile, ctx.logger, registry=ctx.registry).prompt_names()
     done = PromptSharing(runtime.store, runtime.authorizer).assign_unowned(
-        listed, people[0], report=lambda name: print(f"  {name}", file=ctx.out))
-    print(f"{len(done)} of {len(listed)} prompts got an owner; the others have one, or belong to an organization where this "
-          "person does not change prompts", file=ctx.out)
+        listed, people[0], report=lambda name: print(f"  {name}", file=ctx.out)
+    )
+    print(
+        f"{len(done)} of {len(listed)} prompts got an owner; the others have one, or belong to an organization where this "
+        "person does not change prompts",
+        file=ctx.out,
+    )
     return 0
 
 
@@ -727,10 +939,13 @@ def cmd_access_bootstrap(ctx: Context, args) -> int:
     (LIGHTHOUSE_BOOTSTRAP_SUPERADMINS, never in git) becomes an invited person of Platform Team with the platform role
     superadmin; the identity links at their first sign-in. Idempotent; prints no address."""
     from .access.cli import cli_runtime
+
     entries = ctx.profile.access.bootstrap_superadmins
     if not entries:
-        raise ConfigurationError("access.bootstrap_superadmins is empty: set LIGHTHOUSE_BOOTSTRAP_SUPERADMINS="
-                                 "email:<address> in the environment's secret configuration")
+        raise ConfigurationError(
+            "access.bootstrap_superadmins is empty: set LIGHTHOUSE_BOOTSTRAP_SUPERADMINS="
+            "email:<address> in the environment's secret configuration"
+        )
     runtime = cli_runtime(ctx.profile, ctx.logger)
     if runtime.admin is None:
         raise ConfigurationError(f"profile {ctx.profile.name} has no sign-in (platform.identity), so it has no people")
@@ -743,6 +958,7 @@ def cmd_platform_releases(ctx: Context, args) -> int:
     """prompt_release (revision 0020, ADR-038): every agent that is not retired gets its published prompt as its
     current release. Re-runnable; publishing in the app does the same for the agents of one prompt."""
     from .platform.prompt_release import sync_for_profile
+
     if ctx.profile.platform is None:
         raise ConfigurationError(f"Profile '{ctx.profile.name}' has no platform tables")
     status, count, table = sync_for_profile(ctx.profile, ctx.logger)
@@ -757,20 +973,30 @@ def cmd_platform_gateway(ctx: Context, args) -> int:
     from .platform.gateway_agents import gateway_agents_for
     from .platform.queries import queries_for
     from .platform.runtime import platform_names, platform_sql
+
     if ctx.profile.platform is None:
         raise ConfigurationError(f"Profile '{ctx.profile.name}' has no platform tables")
     names = platform_names(ctx.profile)
     queries = queries_for(ctx.profile)
     query, execute = platform_sql(ctx.profile, ctx.logger)
-    gateway = gateway_agents_for(ctx.profile, lambda: AgentRegistry(query, queries, ctx.logger).entries(), query,
-                                 lambda statements: [execute(sql) for sql in statements],
-                                 names.table, lambda: queries.dialect, ctx.logger)
+    gateway = gateway_agents_for(
+        ctx.profile,
+        lambda: AgentRegistry(query, queries, ctx.logger).entries(),
+        query,
+        lambda statements: [execute(sql) for sql in statements],
+        names.table,
+        lambda: queries.dialect,
+        ctx.logger,
+    )
     if not gateway.enabled:
         print("SKIPPED: this profile does not manage its gateway (gateway.admin.kind: none)", file=ctx.out)
         return 0
     r = gateway.check()
-    print(f"{r.agents} agents in {gateway.admin.label}: {r.added} added, {r.corrected} corrected, {r.removed} removed, "
-          f"{r.failed} failed", file=ctx.out)
+    print(
+        f"{r.agents} agents in {gateway.admin.label}: {r.added} added, {r.corrected} corrected, {r.removed} removed, "
+        f"{r.failed} failed",
+        file=ctx.out,
+    )
     return 1 if r.failed else 0
 
 
@@ -785,6 +1011,7 @@ def cmd_platform_experiments(ctx: Context, args) -> int:
     from .platform.use_cases import build_use_case_experiments
     from .prompt_eval import load_records
     from .tracking import activate_use_case_experiment
+
     if ctx.profile.platform is None:
         raise ConfigurationError(f"Profile '{ctx.profile.name}' has no platform tables")
     queries = queries_for(ctx.profile)
@@ -802,6 +1029,7 @@ def cmd_platform_experiments(ctx: Context, args) -> int:
 
     def records(spec):
         return load_records(spec, golden=saved.golden_name(spec.name) if saved is not None else None, saved=saved)[0]
+
     for name in names:
         if experiments.experiment_id_of(name) is None and name in experiments.spec_names():
             experiments.adopt_earlier(name)
@@ -817,11 +1045,12 @@ def cmd_platform_experiments(ctx: Context, args) -> int:
 
 def cmd_platform_usage(ctx: Context, args) -> int:
     from .platform.usage_source import usage_source_for
+
     names = _platform(ctx, args)
     source = usage_source_for(ctx.profile, names, ctx.logger, lookback_hours=args.lookback_hours)
     engine = _engine(ctx, args, names)
     try:
-        result = source.sync(engine)          # UsageSource port (R13): the profile picks the gateway log
+        result = source.sync(engine)  # UsageSource port (R13): the profile picks the gateway log
     finally:
         engine.dispose()
     print(f"{'Synced ' if result.status == 'synced' else ''}{result.detail}", file=ctx.out)
@@ -833,14 +1062,15 @@ def cmd_platform_genie(ctx: Context, args) -> int:
 
     from .platform.connection import resolve_warehouse
     from .platform.genie import GenieSpaces
+
     names = _platform(ctx, args)
     client = WorkspaceClient()
     configured = ctx.profile.platform.genie_space_id if ctx.profile.platform else None
-    warehouse = resolve_warehouse(client, args.warehouse or (ctx.profile.platform.warehouse_id
-                                                             if ctx.profile.platform else None))
+    warehouse = resolve_warehouse(
+        client, args.warehouse or (ctx.profile.platform.warehouse_id if ctx.profile.platform else None)
+    )
     space = GenieSpaces(client, ctx.logger).ensure(names, warehouse, configured)
-    print(f"Genie space {space.title}: {space.space_id} ({'created' if space.created else 'existing'})",
-          file=ctx.out)
+    print(f"Genie space {space.title}: {space.space_id} ({'created' if space.created else 'existing'})", file=ctx.out)
     print("The claims copilot finds it by title; set LIGHTHOUSE_GENIE_SPACE_ID to pin it.", file=ctx.out)
     return 0
 
@@ -849,6 +1079,7 @@ def cmd_platform_app_grants(ctx: Context, args) -> int:
     from sqlalchemy import text
 
     from .platform.app_grants import experiment_permission, grant_statements
+
     names = _platform(ctx, args)
     statements = grant_statements(names, args.principal, args.prompt_schema, authoring=args.authoring)
     if args.dry_run:
@@ -866,6 +1097,7 @@ def cmd_platform_app_grants(ctx: Context, args) -> int:
     print(f"Granted {len(statements)} privileges sets to {args.principal}", file=ctx.out)
     if args.authoring:
         from databricks.sdk import WorkspaceClient
+
         experiment_id = experiment_permission(WorkspaceClient(), ctx.profile.experiment, args.principal)
         print(f"CAN_EDIT on experiment {ctx.profile.experiment} ({experiment_id}) for {args.principal}", file=ctx.out)
     return 0
@@ -873,13 +1105,13 @@ def cmd_platform_app_grants(ctx: Context, args) -> int:
 
 def cmd_platform_verify(ctx: Context, args) -> int:
     from .platform.verification import SetupVerifier
+
     names = _platform(ctx, args)
     engine = _engine(ctx, args, names)
     try:
-        report = SetupVerifier(ctx.profile, names, engine, ctx.logger,
-                               environment=args.environment).run(
-            migrate=not args.no_migrate, vectors=not args.no_vectors,
-            index_timeout_s=args.index_timeout)
+        report = SetupVerifier(ctx.profile, names, engine, ctx.logger, environment=args.environment).run(
+            migrate=not args.no_migrate, vectors=not args.no_vectors, index_timeout_s=args.index_timeout
+        )
     finally:
         engine.dispose()
     for check in report.checks:
@@ -901,6 +1133,7 @@ def _sql_functions(engine):
             connection.execute(text(sql.replace(":", "\\:")))
             if hasattr(connection, "commit"):
                 connection.commit()
+
     return query, execute
 
 
@@ -913,14 +1146,22 @@ def cmd_platform_access_check(ctx: Context, args) -> int:
 
     from .platform.access_check import AccessChecker, render
     from .platform.model_catalog import load_model_catalog
+
     names = _platform(ctx, args)
     services = [e.model_service for e in load_model_catalog() if e.status in ("approved", "candidate")]
     platform = ctx.profile.platform
-    results = AccessChecker(WorkspaceClient(), names, ctx.logger, _prompt_schema(args, names),
-                            warehouse_id=args.warehouse or (platform.warehouse_id if platform else None),
-                            app_name=args.app_name,
-                            vector_search_endpoint=platform.vector_search_endpoint if platform else "lighthouse-vs",
-                            model_services=services, experiment=ctx.profile.experiment).run()
+    results = AccessChecker(
+        WorkspaceClient(),
+        names,
+        ctx.logger,
+        _prompt_schema(args, names),
+        warehouse_id=args.warehouse or (platform.warehouse_id if platform else None),
+        app_name=args.app_name,
+        vector_search_endpoint=platform.vector_search_endpoint if platform else "lighthouse-vs",
+        model_services=services,
+        experiment=ctx.profile.experiment,
+        ops_store_kind=ctx.profile.ops_store.kind,
+    ).run()
     ok = render(results, lambda line: print(line, file=ctx.out))
     return 0 if ok else 1
 
@@ -928,14 +1169,24 @@ def cmd_platform_access_check(ctx: Context, args) -> int:
 def _build_doctor_runner(ctx: Context, args):
     """Wire the doctor to the real workspace (shared with the app's Doctor page). Tests replace this."""
     from .platform.doctor.wiring import build_doctor_runner
-    return build_doctor_runner(ctx.profile, ctx.logger, catalog=args.catalog, prefix=args.prefix,
-                               warehouse=args.warehouse, app_name=args.app_name, prompt_schema=args.prompt_schema,
-                               workspace_file=args.workspace_file, databricks_profile=args.databricks_profile)
+
+    return build_doctor_runner(
+        ctx.profile,
+        ctx.logger,
+        catalog=args.catalog,
+        prefix=args.prefix,
+        warehouse=args.warehouse,
+        app_name=args.app_name,
+        prompt_schema=args.prompt_schema,
+        workspace_file=args.workspace_file,
+        databricks_profile=args.databricks_profile,
+    )
 
 
 def cmd_platform_doctor(ctx: Context, args) -> int:
     """Read-only report: access you have and lack, differences from config/workspace.yaml, what to ask for."""
     from .platform.doctor.report import DoctorReport
+
     result = _build_doctor_runner(ctx, args).run()
     report = DoctorReport(result.findings, user_hint=result.user)
     ok = report.render(lambda line: print(line, file=ctx.out))
@@ -949,6 +1200,7 @@ def cmd_platform_doctor(ctx: Context, args) -> int:
 def cmd_platform_workspace(ctx: Context, args) -> int:
     """``platform workspace bundle-vars``: config/workspace.yaml -> the bundle's variable overrides."""
     from .platform.workspace_config import bundle_variables, load_workspace_config
+
     catalog = args.catalog or (ctx.profile.platform.catalog if ctx.profile.platform else None)
     if not catalog:
         raise ConfigurationError("bundle-vars needs --catalog (an existing catalog) or a profile with platform.catalog")
@@ -964,6 +1216,7 @@ def cmd_platform_workspace(ctx: Context, args) -> int:
 def cmd_platform_seed(ctx: Context, args) -> int:
     from .platform.dialect import dialect_for
     from .platform.seed_pack import MlflowWorkspace, SeedExporter, SeedImporter, SeedPack
+
     names = _platform(ctx, args)
     directory = Path(args.dir)
     engine = _engine(ctx, args, names)
@@ -971,16 +1224,29 @@ def cmd_platform_seed(ctx: Context, args) -> int:
     try:
         if args.seed_command == "export":
             from .rubric import SPEC_DIR
+
             hidden = []
             if ctx.profile.environment == "databricks":
                 from databricks.sdk import WorkspaceClient
+
                 client = WorkspaceClient()
                 user = client.current_user.me().user_name or ""
-                hidden = [user.split("@")[0], str(client.get_workspace_id()),
-                          (client.config.host or "").replace("https://", "")]
-            exporter = SeedExporter(names, _prompt_schema(args, names), query, MlflowWorkspace(ctx.logger),
-                                    ctx.logger, app_name=args.app_name, dialect=dialect_for(ctx.profile),
-                                    use_cases=[p.stem for p in SPEC_DIR.glob("*.yaml")], workspace_values=hidden)
+                hidden = [
+                    user.split("@")[0],
+                    str(client.get_workspace_id()),
+                    (client.config.host or "").replace("https://", ""),
+                ]
+            exporter = SeedExporter(
+                names,
+                _prompt_schema(args, names),
+                query,
+                MlflowWorkspace(ctx.logger),
+                ctx.logger,
+                app_name=args.app_name,
+                dialect=dialect_for(ctx.profile),
+                use_cases=[p.stem for p in SPEC_DIR.glob("*.yaml")],
+                workspace_values=hidden,
+            )
             pack, report = exporter.export(include_usage=args.include_usage)
             pack.write(directory)
             for step, status, detail in report.rows:
@@ -988,10 +1254,17 @@ def cmd_platform_seed(ctx: Context, args) -> int:
             print(f"Seed pack written to {directory} ({json.dumps(pack.manifest['counts'])})", file=ctx.out)
             return 0
         pack = SeedPack.read(directory)
-        report = SeedImporter(names, _prompt_schema(args, names), query, execute, MlflowWorkspace(ctx.logger),
-                              ctx.logger, experiment=args.experiment or ctx.profile.experiment,
-                              app_name=args.app_name, dialect=dialect_for(ctx.profile)).run(
-            pack, include_usage=args.include_usage)
+        report = SeedImporter(
+            names,
+            _prompt_schema(args, names),
+            query,
+            execute,
+            MlflowWorkspace(ctx.logger),
+            ctx.logger,
+            experiment=args.experiment or ctx.profile.experiment,
+            app_name=args.app_name,
+            dialect=dialect_for(ctx.profile),
+        ).run(pack, include_usage=args.include_usage)
         for step, status, detail in report.rows:
             print(f"{status:<5} {step:<40} {detail}", file=ctx.out)
         print("Seed imported." if report.passed else "Seed import incomplete: see FAIL lines.", file=ctx.out)
@@ -1003,19 +1276,30 @@ def cmd_platform_seed(ctx: Context, args) -> int:
 # ---------------------------------------------------------------- parser and entry point
 def _common(parser: argparse.ArgumentParser, suppress: bool) -> None:
     default = argparse.SUPPRESS if suppress else None
-    parser.add_argument("--profile", default=default,
-                        help="Profile name or YAML path (default: $LIGHTHOUSE_PROFILE or local)")
+    parser.add_argument(
+        "--profile", default=default, help="Profile name or YAML path (default: $LIGHTHOUSE_PROFILE or local)"
+    )
     parser.add_argument("--prompt-name", default=default, help="Override the profile's prompt name")
-    parser.add_argument("--env", action="append", metavar="KEY=VALUE", default=default,
-                        help="Set a non-secret profile input (repeatable)")
-    parser.add_argument("-v", "--verbose", action="store_true",
-                        default=argparse.SUPPRESS if suppress else False,
-                        help="Show structured INFO logs on stderr")
+    parser.add_argument(
+        "--env",
+        action="append",
+        metavar="KEY=VALUE",
+        default=default,
+        help="Set a non-secret profile input (repeatable)",
+    )
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        default=argparse.SUPPRESS if suppress else False,
+        help="Show structured INFO logs on stderr",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="lighthouse", description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        prog="lighthouse", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--version", action="version", version=f"lighthouse {__version__}")
     _common(parser, suppress=False)
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
@@ -1027,14 +1311,19 @@ def build_parser() -> argparse.ArgumentParser:
     listing.set_defaults(handler=cmd_prompt_list)
     show = prompt_commands.add_parser("show", help="Metadata and template for one reference")
     show.add_argument("ref", help=REF_HELP)
-    show.add_argument("--template-only", action="store_true",
-                      help="Print only the template (e.g. to start a draft file)")
+    show.add_argument(
+        "--template-only", action="store_true", help="Print only the template (e.g. to start a draft file)"
+    )
     show.set_defaults(handler=cmd_prompt_show)
     diff = prompt_commands.add_parser("diff", help="Diff two references (versions, aliases, drafts)")
     diff.add_argument("old", help=REF_HELP)
     diff.add_argument("new", help=REF_HELP)
-    diff.add_argument("--by", choices=("sentence", "line"), default="sentence",
-                      help="Compare by sentence (default; prompts are often one paragraph) or line")
+    diff.add_argument(
+        "--by",
+        choices=("sentence", "line"),
+        default="sentence",
+        help="Compare by sentence (default; prompts are often one paragraph) or line",
+    )
     diff.set_defaults(handler=cmd_prompt_diff)
     for sub in (listing, show, diff):
         _common(sub, suppress=True)
@@ -1044,8 +1333,7 @@ def build_parser() -> argparse.ArgumentParser:
     cases.set_defaults(handler=cmd_cases)
 
     trial = commands.add_parser("try", help="Run one golden case with a prompt and model")
-    trial.add_argument("--prompt", default="@champion",
-                       help=f"{REF_HELP} (default: @champion, the published version)")
+    trial.add_argument("--prompt", default="@champion", help=f"{REF_HELP} (default: @champion, the published version)")
     trial.add_argument("--case", required=True, help="Golden case ID (see: lighthouse cases)")
     trial.add_argument("--model", help="Logical app model from the profile (default: profile app_model)")
     trial.add_argument("--dataset", help="Golden JSONL (default: data/golden_eval_dataset.jsonl)")
@@ -1054,36 +1342,52 @@ def build_parser() -> argparse.ArgumentParser:
     trial.set_defaults(handler=cmd_try)
 
     evaluation = commands.add_parser(
-        "eval", help="Golden evaluation: hard gates + weighted rubric + LLM judges -> review score")
-    evaluation.add_argument("--config", help="ID of a saved configuration (Use cases → Configurations): runs exactly its "
-                                             "dataset version, scorers, prompts and models; --prompt and --model pick one run of it")
+        "eval", help="Golden evaluation: hard gates + weighted rubric + LLM judges -> review score"
+    )
+    evaluation.add_argument(
+        "--config",
+        help="ID of a saved configuration (Use cases → Configurations): runs exactly its "
+        "dataset version, scorers, prompts and models; --prompt and --model pick one run of it",
+    )
     evaluation.add_argument("--prompt", help=f"{REF_HELP}; required without --config")
     evaluation.add_argument("--baseline", help=f"Also evaluate this {REF_HELP} and compare")
-    evaluation.add_argument("--spec", help="Evaluation spec name in config/evals or a YAML path "
-                                           "(default: the profile prompt's spec)")
+    evaluation.add_argument(
+        "--spec", help="Evaluation spec name in config/evals or a YAML path (default: the profile prompt's spec)"
+    )
     evaluation.add_argument("--model", help="Logical app model from the profile (default: profile app_model)")
     evaluation.add_argument("--judge-model", help="Logical judge model (default: profile judge_model)")
-    evaluation.add_argument("--baseline-optional", action="store_true",
-                            help="Skip the baseline (with a notice) when it cannot be resolved, "
-                                 "e.g. @champion before the first approval")
-    evaluation.add_argument("--no-judges", action="store_true",
-                            help="Deterministic gates and rubric only (fast; combined = rubric)")
-    evaluation.add_argument("--scorer-mode", choices=("deterministic", "llm-judges"),
-                            default="llm-judges",
-                            help="Job-friendly form of --no-judges (deterministic = no judges)")
+    evaluation.add_argument(
+        "--baseline-optional",
+        action="store_true",
+        help="Skip the baseline (with a notice) when it cannot be resolved, e.g. @champion before the first approval",
+    )
+    evaluation.add_argument(
+        "--no-judges", action="store_true", help="Deterministic gates and rubric only (fast; combined = rubric)"
+    )
+    evaluation.add_argument(
+        "--scorer-mode",
+        choices=("deterministic", "llm-judges"),
+        default="llm-judges",
+        help="Job-friendly form of --no-judges (deterministic = no judges)",
+    )
     evaluation.add_argument("--dataset", help="Override: golden JSONL path or mlflow:<dataset name>")
     evaluation.add_argument("--limit", type=int, default=0, help="Evaluate only the first N cases")
     evaluation.add_argument("--experiment", help="Override the profile's MLflow experiment")
     evaluation.add_argument("--json", action="store_true", help="Machine-readable result")
-    evaluation.add_argument("--review-session", action="store_true",
-                            help="Also create a Review App labeling session with the run's traces "
-                                 "(skipped with a notice where the workspace does not offer it)")
-    evaluation.add_argument("--review-user", action="append",
-                            help="Reviewer (workspace user) assigned to the review session; repeatable")
+    evaluation.add_argument(
+        "--review-session",
+        action="store_true",
+        help="Also create a Review App labeling session with the run's traces "
+        "(skipped with a notice where the workspace does not offer it)",
+    )
+    evaluation.add_argument(
+        "--review-user", action="append", help="Reviewer (workspace user) assigned to the review session; repeatable"
+    )
     evaluation.set_defaults(handler=cmd_eval)
 
     promote = commands.add_parser(
-        "promote", help="Human review gate: approve (move alias) or reject a version with evidence")
+        "promote", help="Human review gate: approve (move alias) or reject a version with evidence"
+    )
     promote.add_argument("--prompt", required=True, help="Registered version: <version> | @<alias> | latest")
     promote.add_argument("--run", required=True, help="Run ID of the lighthouse eval run used as evidence")
     promote.add_argument("--reviewer", required=True, help="Reviewer name and role")
@@ -1094,15 +1398,16 @@ def build_parser() -> argparse.ArgumentParser:
     promote.set_defaults(handler=cmd_promote)
     access_cmd = commands.add_parser("access", help="People and roles (access control, ADR-028)")
     bootstrap = access_cmd.add_subparsers(dest="access_command", required=True, metavar="action").add_parser(
-        "bootstrap", help="Install the default superadmin from access.bootstrap_superadmins (idempotent)")
+        "bootstrap", help="Install the default superadmin from access.bootstrap_superadmins (idempotent)"
+    )
     bootstrap.set_defaults(handler=cmd_access_bootstrap)
     for sub in (cases, trial, evaluation, promote, bootstrap):
         _common(sub, suppress=True)
 
     platform = commands.add_parser(
-        "platform", help="AI Marketplace data platform on Unity Catalog (schema migrations, models)")
-    platform_commands = platform.add_subparsers(dest="platform_command", required=True,
-                                                metavar="area")
+        "platform", help="AI Marketplace data platform on Unity Catalog (schema migrations, models)"
+    )
+    platform_commands = platform.add_subparsers(dest="platform_command", required=True, metavar="area")
     db = platform_commands.add_parser("db", help="Schema migrations (Alembic on a SQL warehouse)")
     db_commands = db.add_subparsers(dest="db_command", required=True, metavar="action")
     db_actions = {
@@ -1112,34 +1417,67 @@ def build_parser() -> argparse.ArgumentParser:
         "upgrade": db_commands.add_parser("upgrade", help="Apply revisions (default: to head)"),
         "downgrade": db_commands.add_parser("downgrade", help="Revert to a revision (or -1)"),
         "restore-sql": db_commands.add_parser(
-            "restore-sql", help="RESTORE TABLE statements for a migration run's restore points"),
+            "restore-sql", help="RESTORE TABLE statements for a migration run's restore points"
+        ),
     }
     db_actions["sql"].add_argument("--from", dest="start", help="Start revision (default: base)")
     db_actions["sql"].add_argument("--to", default="head", help="Target revision (default: head)")
     db_actions["upgrade"].add_argument("--to", default="head", help="Target revision (default: head)")
     db_actions["downgrade"].add_argument("--to", required=True, help="Target revision, e.g. -1")
     db_actions["restore-sql"].add_argument("run_id", help="Migration run ID printed by upgrade")
+    ops = platform_commands.add_parser(
+        "ops", help="Operational store for background jobs (Postgres: job tables and PgQueuer's queue)"
+    )
+    ops_commands = ops.add_subparsers(dest="ops_command", required=True, metavar="action")
+    ops_actions = {
+        "status": ops_commands.add_parser("status", help="OK, SKIPPED (no store), BEHIND or UNREACHABLE"),
+        "history": ops_commands.add_parser("history", help="Revisions of the store, oldest first (offline)"),
+        "sql": ops_commands.add_parser("sql", help="SQL an upgrade would run (offline review)"),
+        "current": ops_commands.add_parser("current", help="Applied revision of the store"),
+        "upgrade": ops_commands.add_parser("upgrade", help="Apply our revisions, then PgQueuer's upgrade"),
+        "downgrade": ops_commands.add_parser("downgrade", help="Revert our revisions (PgQueuer's tables stay)"),
+    }
+    ops_actions["sql"].add_argument("--to", default="head", help="Target revision (default: head)")
+    ops_actions["upgrade"].add_argument("--to", default="head", help="Target revision (default: head)")
+    ops_actions["upgrade"].add_argument(
+        "--skip-queue", action="store_true", help="Do not run PgQueuer's upgrade (it runs only at head anyway)"
+    )
+    ops_actions["downgrade"].add_argument("--to", required=True, help="Target revision, e.g. base")
+    for sub in ops_actions.values():
+        _common(sub, suppress=True)
+        sub.set_defaults(handler=cmd_platform_ops)
     models = platform_commands.add_parser("models", help="Governed model catalog")
     models_commands = models.add_subparsers(dest="models_command", required=True, metavar="action")
-    model_actions = [models_commands.add_parser("list", help="Models and rates from config/"),
-                     models_commands.add_parser("sync", help="Merge the model list and rate card into the "
-                                                             "catalog tables; models saved in the app stay")]
+    model_actions = [
+        models_commands.add_parser("list", help="Models and rates from config/"),
+        models_commands.add_parser(
+            "sync", help="Merge the model list and rate card into the catalog tables; models saved in the app stay"
+        ),
+    ]
     for sub in model_actions:
         sub.add_argument("--file", help="Model catalog YAML (default: config/model_catalog.yaml)")
         sub.add_argument("--pricing-file", help="Rate card YAML (default: config/model_pricing.yaml)")
     usage = platform_commands.add_parser("usage", help="Gateway usage copy for the dashboard")
     usage_commands = usage.add_subparsers(dest="usage_command", required=True, metavar="action")
     usage_sync = usage_commands.add_parser(
-        "sync", help="Copy new gateway usage rows (platform.usage_source; Databricks: system.ai_gateway.usage, Kong: its call log) into <obs>.gateway_usage")
-    usage_sync.add_argument("--lookback-hours", type=int, default=48,
-                            help="Re-scan this many hours before the newest copied row (default 48)")
+        "sync",
+        help="Copy new gateway usage rows (platform.usage_source; Databricks: system.ai_gateway.usage, Kong: its call log) into <obs>.gateway_usage",
+    )
+    usage_sync.add_argument(
+        "--lookback-hours",
+        type=int,
+        default=48,
+        help="Re-scan this many hours before the newest copied row (default 48)",
+    )
     usage_sync.set_defaults(handler=cmd_platform_usage)
     verify = platform_commands.add_parser(
-        "verify", help="End-to-end check: migrations, catalog, gateway, knowledge, vectors, views")
+        "verify", help="End-to-end check: migrations, catalog, gateway, knowledge, vectors, views"
+    )
     verify.add_argument("--no-migrate", action="store_true", help="Do not apply migrations")
     verify.add_argument("--no-vectors", action="store_true", help="Skip Vector Search (step 7)")
-    verify.add_argument("--index-timeout", type=int, default=1800,
-                        help="Seconds to wait for the vector index (default 1800)")
+    verify.add_argument(
+        "--index-timeout", type=int, default=1800, help="Seconds to wait for the vector index (default 1800)"
+    )
     verify.add_argument("--environment", default="dev", help="Request tag lh_environment")
     verify.set_defaults(handler=cmd_platform_verify)
     genie = platform_commands.add_parser("genie", help="Genie space over the synthetic claims tables")
@@ -1151,78 +1489,122 @@ def build_parser() -> argparse.ArgumentParser:
     app_grants = app_commands.add_parser("grants", help="Grant Unity Catalog access to an app's service principal")
     app_grants.add_argument("--principal", required=True, help="Service principal application ID")
     app_grants.add_argument("--prompt-schema", help="Schema of the prompt registry (e.g. dev_<you>_lighthouse)")
-    app_grants.add_argument("--authoring", action="store_true",
-                            help="Also allow authoring from the app: register prompt versions, review/publish, "
-                                 "evaluation datasets, release records, and CAN_EDIT on the experiment")
+    app_grants.add_argument(
+        "--authoring",
+        action="store_true",
+        help="Also allow authoring from the app: register prompt versions, review/publish, "
+        "evaluation datasets, release records, and CAN_EDIT on the experiment",
+    )
     app_grants.add_argument("--dry-run", action="store_true", help="Print the GRANT statements only")
     app_grants.set_defaults(handler=cmd_platform_app_grants)
     access = platform_commands.add_parser(
-        "access-check", help="List the permissions and features the setup needs and what is missing (read-only)")
+        "access-check", help="List the permissions and features the setup needs and what is missing (read-only)"
+    )
     access.add_argument("--app-name", default="lighthouse-demo-dev", help="Databricks App name")
     access.add_argument("--prompt-schema", help="Prompt registry schema (default: <prefix>lighthouse)")
     access.set_defaults(handler=cmd_platform_access_check)
     doctor = platform_commands.add_parser(
-        "doctor", help="Check access and config/workspace.yaml against the workspace; report what to ask for (read-only)")
-    doctor.add_argument("--app-name", help="Databricks App name (default: config/workspace.yaml, else lighthouse-demo-dev)")
+        "doctor",
+        help="Check access and config/workspace.yaml against the workspace; report what to ask for (read-only)",
+    )
+    doctor.add_argument(
+        "--app-name", help="Databricks App name (default: config/workspace.yaml, else lighthouse-demo-dev)"
+    )
     doctor.add_argument("--prompt-schema", help="Prompt registry schema (default: <prefix>lighthouse)")
     doctor.add_argument("--workspace-file", help="Workspace file (default: config/workspace.yaml)")
-    doctor.add_argument("--databricks-profile", help="Databricks CLI profile (default: standard SDK sign-in; "
-                                                     "never picked automatically)")
-    doctor.add_argument("--out-dir", default="doctor-out",
-                        help="Where the report and suggested values are written (default: doctor-out, not committed)")
+    doctor.add_argument(
+        "--databricks-profile",
+        help="Databricks CLI profile (default: standard SDK sign-in; never picked automatically)",
+    )
+    doctor.add_argument(
+        "--out-dir",
+        default="doctor-out",
+        help="Where the report and suggested values are written (default: doctor-out, not committed)",
+    )
     doctor.set_defaults(handler=cmd_platform_doctor)
-    workspace = platform_commands.add_parser(
-        "workspace", help="Per-workspace values (config/workspace.yaml, ADR-025)")
+    workspace = platform_commands.add_parser("workspace", help="Per-workspace values (config/workspace.yaml, ADR-025)")
     workspace_commands = workspace.add_subparsers(dest="workspace_command", required=True, metavar="action")
     bundle_vars = workspace_commands.add_parser(
-        "bundle-vars", help="Write the bundle's variable-overrides.json from config/workspace.yaml")
+        "bundle-vars", help="Write the bundle's variable-overrides.json from config/workspace.yaml"
+    )
     bundle_vars.add_argument("--workspace-file", help="Workspace file (default: config/workspace.yaml)")
-    bundle_vars.add_argument("--out", default=str(Path(".databricks") / "bundle" / "dev" / "variable-overrides.json"),
-                             help="Output file (default: .databricks/bundle/dev/variable-overrides.json)")
+    bundle_vars.add_argument(
+        "--out",
+        default=str(Path(".databricks") / "bundle" / "dev" / "variable-overrides.json"),
+        help="Output file (default: .databricks/bundle/dev/variable-overrides.json)",
+    )
     bundle_vars.set_defaults(handler=cmd_platform_workspace)
     agents = platform_commands.add_parser("agents", help="Agent Registry Marketplace agents (config/evals/*.yaml)")
     agents_commands = agents.add_subparsers(dest="agents_command", required=True, metavar="action")
-    agent_actions = [agents_commands.add_parser("list", help="Check and list the configured agents (offline)"),
-                     agents_commands.add_parser("sync", help="Write the configured agents into the registry tables")]
+    agent_actions = [
+        agents_commands.add_parser("list", help="Check and list the configured agents (offline)"),
+        agents_commands.add_parser("sync", help="Write the configured agents into the registry tables"),
+    ]
     for sub in agent_actions:
         sub.add_argument("--spec-dir", help="Evaluation specs folder (default: config/evals)")
         sub.set_defaults(handler=cmd_platform_agents)
-    agent_actions[1].add_argument("--new-only", action="store_true",
-                                  help="Only agents that are not registered yet; registered ones stay as they are")
+    agent_actions[1].add_argument(
+        "--new-only",
+        action="store_true",
+        help="Only agents that are not registered yet; registered ones stay as they are",
+    )
     owners = platform_commands.add_parser("prompts", help="Owners of prompts (ADR-043)")
     assign = owners.add_subparsers(dest="prompts_command", required=True, metavar="action").add_parser(
-        "assign-owner", help="Give every prompt without an owner to one person of its organization")
-    assign.add_argument("--email", required=True, help="E-mail of a developer or org admin who has signed in to the app")
+        "assign-owner", help="Give every prompt without an owner to one person of its organization"
+    )
+    assign.add_argument(
+        "--email", required=True, help="E-mail of a developer or org admin who has signed in to the app"
+    )
     assign.set_defaults(handler=cmd_platform_prompts)
     releases = platform_commands.add_parser("releases", help="Prompts released to agents (prompt_release, ADR-038)")
     releases.add_subparsers(dest="releases_command", required=True, metavar="action").add_parser(
-        "sync", help="Give every agent that is not retired its published prompt as its current release").set_defaults(
-        handler=cmd_platform_releases)
+        "sync", help="Give every agent that is not retired its published prompt as its current release"
+    ).set_defaults(handler=cmd_platform_releases)
     gateway = platform_commands.add_parser("gateway", help="Agents in the AI gateway (ADR-039)")
     gateway.add_subparsers(dest="gateway_command", required=True, metavar="action").add_parser(
-        "sync", help="Compare the gateway with the Agent Registry and repair the gateway").set_defaults(
-        handler=cmd_platform_gateway)
+        "sync", help="Compare the gateway with the Agent Registry and repair the gateway"
+    ).set_defaults(handler=cmd_platform_gateway)
     shown = platform_commands.add_parser("experiments", help="What each use case's MLflow experiment shows")
     shown_sync = shown.add_subparsers(dest="experiments_command", required=True, metavar="action").add_parser(
-        "sync", help="Add the prompt, golden set, judges and list of checks where they are missing")
+        "sync", help="Add the prompt, golden set, judges and list of checks where they are missing"
+    )
     shown_sync.add_argument("--use-case", help="Only this use case (default: all)")
     shown_sync.set_defaults(handler=cmd_platform_experiments)
     seed = platform_commands.add_parser("seed", help="Demo state of one environment -> files -> another environment")
     seed_commands = seed.add_subparsers(dest="seed_command", required=True, metavar="action")
-    seed_actions = [seed_commands.add_parser("export", help="Read prompts, datasets, evaluations, decisions and "
-                                                            "app settings into a seed pack directory"),
-                    seed_commands.add_parser("import", help="Write a seed pack into this environment (idempotent; "
-                                                            "after migrations and the bundle deploy)")]
+    seed_actions = [
+        seed_commands.add_parser(
+            "export", help="Read prompts, datasets, evaluations, decisions and app settings into a seed pack directory"
+        ),
+        seed_commands.add_parser(
+            "import",
+            help="Write a seed pack into this environment (idempotent; after migrations and the bundle deploy)",
+        ),
+    ]
     for sub in seed_actions:
         sub.add_argument("--dir", default="seed/demo", help="Seed pack directory (default: seed/demo)")
         sub.add_argument("--app-name", default="lighthouse-demo-dev", help="App whose settings are carried")
         sub.add_argument("--prompt-schema", help="Prompt registry schema (default: <prefix>lighthouse)")
-        sub.add_argument("--include-usage", action="store_true",
-                         help="Also carry usage history (model calls, gateway usage, vector queries)")
+        sub.add_argument(
+            "--include-usage",
+            action="store_true",
+            help="Also carry usage history (model calls, gateway usage, vector queries)",
+        )
         sub.set_defaults(handler=cmd_platform_seed)
     seed_actions[1].add_argument("--experiment", help="MLflow experiment for datasets and runs (default: profile)")
-    for sub in (*db_actions.values(), *model_actions, usage_sync, verify, genie_ensure, app_grants, access,
-                doctor, bundle_vars, *seed_actions, *agent_actions):
+    for sub in (
+        *db_actions.values(),
+        *model_actions,
+        usage_sync,
+        verify,
+        genie_ensure,
+        app_grants,
+        access,
+        doctor,
+        bundle_vars,
+        *seed_actions,
+        *agent_actions,
+    ):
         _common(sub, suppress=True)
         sub.add_argument("--catalog", help="Override platform.catalog")
         sub.add_argument("--prefix", help="Override platform.schema_prefix (e.g. dev_<user>_)")
@@ -1234,8 +1616,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None, out: TextIO | None = None,
-         context_factory: Callable | None = None) -> int:
+def main(argv: list[str] | None = None, out: TextIO | None = None, context_factory: Callable | None = None) -> int:
     out = out or sys.stdout
     args = build_parser().parse_args(argv)
     try:

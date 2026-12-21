@@ -4,6 +4,7 @@ An e-mail address is unique across the platform, compared by ``email_key``: Unic
 person's name is 1-100 characters without control or invisible characters. Statuses: ``invited`` (added, has not
 signed in yet), ``active``, ``suspended`` (``disabled`` before revision 0035).
 """
+
 from __future__ import annotations
 
 import re
@@ -20,43 +21,55 @@ _SPACES = re.compile(r"\s+")
 
 class PersonInvalid(AccessError):
     """An e-mail address or name breaks the rule (format, length, characters)."""
+
     rule = "person_invalid"
 
 
 class PersonInOtherOrg(AccessError):
     """The address belongs to a person of another organization (UM-D3). ``notice_message`` names that organization
     and is set only for superadmins."""
+
     rule = "person_in_other_org"
 
     def __init__(self, message: str, org_name: str | None = None):
         super().__init__(message)
-        self.notice_message = (f"This address belongs to a person of {org_name}. People belong to one organization, "
-                               "so nothing was changed.") if org_name else None
+        self.notice_message = (
+            (
+                f"This address belongs to a person of {org_name}. People belong to one organization, "
+                "so nothing was changed."
+            )
+            if org_name
+            else None
+        )
 
 
 class PersonNotFound(AccessError):
     """No such person in this organization (another organization's person gets the same answer: no hint)."""
+
     rule = "person_not_found"
 
 
 class PeopleManagedByOrgAdmin(AccessError):
     """A superadmin changes the people of an organization only where it has no active org admin (UM-D6)."""
+
     rule = "org_has_admin"
 
 
 class PersonNotInvited(AccessError):
     """Only a person who never signed in can be removed or have their e-mail address changed (UM-D9)."""
+
     rule = "not_invited"
 
 
 class EmailTaken(AccessError):
     """Another person took this address at the same moment (the unique index, or the re-read after writing)."""
+
     rule = "email_taken"
 
 
 def _clean(text: str | None) -> str:
     normal = unicodedata.normalize("NFKC", text or "").strip()
-    if any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in normal):     # tabs, newlines, bidi, zero-width
+    if any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in normal):  # tabs, newlines, bidi, zero-width
         raise PersonInvalid("no control or invisible characters")
     return normal
 

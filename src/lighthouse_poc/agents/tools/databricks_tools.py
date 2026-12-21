@@ -10,6 +10,7 @@
 
 The MCP tool names are discovered once (tools/list) and mapped to these stable names.
 """
+
 from __future__ import annotations
 
 import json
@@ -35,9 +36,12 @@ class ClaimCaseTool:
         "Fetch one synthetic claim case file by case ID (e.g. CSET-LTD-002): product line, status, "
         "dates, a short summary and every document with its status (received, missing, "
         "conflicting). Use it before saying anything about a specific claim.",
-        {"type": "object", "properties": {"case_id": {"type": "string",
-                                                      "description": "Claim case ID, e.g. CSET-LTD-002"}},
-         "required": ["case_id"]})
+        {
+            "type": "object",
+            "properties": {"case_id": {"type": "string", "description": "Claim case ID, e.g. CSET-LTD-002"}},
+            "required": ["case_id"],
+        },
+    )
 
     def __init__(self, client: McpHttpClient):
         self._client = client
@@ -56,9 +60,14 @@ class ClaimCaseTool:
                 return ToolResult(self.spec.name, "empty", case, f"{case_id}: not found")
             docs = case.get("documents") or []
             missing = sum(d.get("status") == "missing" for d in docs)
-            return ToolResult(self.spec.name, "ok", case,
-                              f"{case['case_id']}: {len(docs)} documents, {missing} missing",
-                              data={"case_id": case["case_id"]})
+            return ToolResult(
+                self.spec.name,
+                "ok",
+                case,
+                f"{case['case_id']}: {len(docs)} documents, {missing} missing",
+                data={"case_id": case["case_id"]},
+            )
+
         return timed(self.spec.name, call)
 
 
@@ -68,14 +77,25 @@ class GuidanceSearchTool:
         "Search the claims examiner guidance (evidence checklists per product, handoff format). "
         "Returns passages with their source document; returns nothing when the guidance does "
         "not cover the question.",
-        {"type": "object", "properties": {"query": {"type": "string",
-                                                    "description": "What to look up, in plain words"}},
-         "required": ["query"]})
+        {
+            "type": "object",
+            "properties": {"query": {"type": "string", "description": "What to look up, in plain words"}},
+            "required": ["query"],
+        },
+    )
 
     # floor 0.52: measured 2026-11-27, off-topic questions 0.42-0.52, sample questions 0.53-0.72
-    def __init__(self, client: McpHttpClient, embedder: Any, floor: float = 0.52, k: int = 3,
-                 answerer: Any = None, cache: Any = None, cache_namespace: str = "guidance",
-                 cache_threshold: float = 0.95):
+    def __init__(
+        self,
+        client: McpHttpClient,
+        embedder: Any,
+        floor: float = 0.52,
+        k: int = 3,
+        answerer: Any = None,
+        cache: Any = None,
+        cache_namespace: str = "guidance",
+        cache_threshold: float = 0.95,
+    ):
         """answerer: platform.grounding.GroundedAnswerer. When set, the passages must actually
         answer the question (model check + verbatim quotes), else the tool returns no guidance:
         retrieval alone lets look-alikes through (pet insurance scores like a claims question)."""
@@ -96,12 +116,20 @@ class GuidanceSearchTool:
             result = self._search(query, vector)
             if self._cache is not None and result.status in ("ok", "empty"):
                 try:
-                    self._cache.store(self._namespace, vector, {
-                        "status": result.status, "content": result.content,
-                        "summary": result.summary, "data": result.data})
-                except Exception:          # the cache must never break the answer
+                    self._cache.store(
+                        self._namespace,
+                        vector,
+                        {
+                            "status": result.status,
+                            "content": result.content,
+                            "summary": result.summary,
+                            "data": result.data,
+                        },
+                    )
+                except Exception:  # the cache must never break the answer
                     pass
             return result
+
         return timed(self.spec.name, call)
 
     def _cached(self, vector: list[float]) -> ToolResult | None:
@@ -114,46 +142,71 @@ class GuidanceSearchTool:
         if hit is None:
             return None
         p = hit["payload"]
-        return ToolResult(self.spec.name, p["status"], p["content"], f"{p['summary']} · cache hit",
-                          data={**p.get("data", {}), "cache": {"hit": True,
-                                                              "similarity": round(hit["similarity"], 3)}})
+        return ToolResult(
+            self.spec.name,
+            p["status"],
+            p["content"],
+            f"{p['summary']} · cache hit",
+            data={**p.get("data", {}), "cache": {"hit": True, "similarity": round(hit["similarity"], 3)}},
+        )
 
     def _search(self, query: str, vector: list[float]) -> ToolResult:
         self._tool = self._tool or _discover(self._client, "__document_chunk_index")
-        hits = sorted(json.loads(self._client.call_tool(
-            self._tool, {"query_vector": vector, "num_results": self._k})),
-            key=lambda h: -float(h.get("score", 0)))
-        passages = [{"chunk_id": h["chunk_id"], "doc_id": h["doc_id"], "text": h["text"],
-                     "score": round(float(h["score"]), 3)}
-                    for h in hits if float(h.get("score", 0)) >= self._floor][: self._k]
+        hits = sorted(
+            json.loads(self._client.call_tool(self._tool, {"query_vector": vector, "num_results": self._k})),
+            key=lambda h: -float(h.get("score", 0)),
+        )
+        passages = [
+            {"chunk_id": h["chunk_id"], "doc_id": h["doc_id"], "text": h["text"], "score": round(float(h["score"]), 3)}
+            for h in hits
+            if float(h.get("score", 0)) >= self._floor
+        ][: self._k]
         # the server may return more than num_results: keep the best k
         if not passages:
             best = max((float(h.get("score", 0)) for h in hits), default=0.0)
-            return ToolResult(self.spec.name, "empty", {"result": NO_GUIDANCE},
-                              f"no passage above {self._floor} (best {best:.2f})",
-                              data={"best_score": round(best, 3)})
+            return ToolResult(
+                self.spec.name,
+                "empty",
+                {"result": NO_GUIDANCE},
+                f"no passage above {self._floor} (best {best:.2f})",
+                data={"best_score": round(best, 3)},
+            )
         if self._answerer is None:
-            return ToolResult(self.spec.name, "ok", {"passages": passages},
-                              f"{len(passages)} passages ({', '.join(p['doc_id'] for p in passages)})",
-                              data={"citations": passages})
+            return ToolResult(
+                self.spec.name,
+                "ok",
+                {"passages": passages},
+                f"{len(passages)} passages ({', '.join(p['doc_id'] for p in passages)})",
+                data={"citations": passages},
+            )
         return self._grounded(query, passages)
 
     def _grounded(self, query: str, passages: list[dict]) -> ToolResult:
         from ...platform.retrieval import Hit
+
         # chunk_index 0: each passage is a chunk scored by its own (dense) similarity
         hits = [Hit(i, p["doc_id"], p["chunk_id"], 0, p["score"], p["text"]) for i, p in enumerate(passages, 1)]
         grounded = self._answerer.answer(query, hits, hits)
         if not grounded.grounded:
-            return ToolResult(self.spec.name, "empty", {"result": NO_GUIDANCE},
-                              f"not answered by the guidance ({grounded.refusal_reason})",
-                              data={"grounding_score": 0.0, "refusal_reason": grounded.refusal_reason})
+            return ToolResult(
+                self.spec.name,
+                "empty",
+                {"result": NO_GUIDANCE},
+                f"not answered by the guidance ({grounded.refusal_reason})",
+                data={"grounding_score": 0.0, "refusal_reason": grounded.refusal_reason},
+            )
         cited = [p for p in passages if p["chunk_id"] in grounded.cited_chunks]
-        return ToolResult(self.spec.name, "ok",
-                          {"passages": cited, "verified_quotes": grounded.verified_quotes,
-                           "grounded_summary": grounded.answer},
-                          f"{len(cited)} cited passages, grounding {grounded.grounding_score:.2f}",
-                          data={"citations": cited, "grounding_score": grounded.grounding_score,
-                                "verified_quotes": grounded.verified_quotes})
+        return ToolResult(
+            self.spec.name,
+            "ok",
+            {"passages": cited, "verified_quotes": grounded.verified_quotes, "grounded_summary": grounded.answer},
+            f"{len(cited)} cited passages, grounding {grounded.grounding_score:.2f}",
+            data={
+                "citations": cited,
+                "grounding_score": grounded.grounding_score,
+                "verified_quotes": grounded.verified_quotes,
+            },
+        )
 
 
 class PortfolioTool:
@@ -162,12 +215,16 @@ class PortfolioTool:
         "Answer aggregate questions across all synthetic claims (counts, lists, statuses, missing "
         "documents by product) by asking the claims Genie space, which writes and runs SQL on "
         "Unity Catalog. Not for a single claim's details (use get_claim_case).",
-        {"type": "object", "properties": {"question": {"type": "string",
-                                                       "description": "The aggregate question"}},
-         "required": ["question"]})
+        {
+            "type": "object",
+            "properties": {"question": {"type": "string", "description": "The aggregate question"}},
+            "required": ["question"],
+        },
+    )
 
-    def __init__(self, client: McpHttpClient, poll_seconds: float = 2.0, max_wait_seconds: float = 60.0,
-                 sleep=time.sleep):
+    def __init__(
+        self, client: McpHttpClient, poll_seconds: float = 2.0, max_wait_seconds: float = 60.0, sleep=time.sleep
+    ):
         self._client, self._poll, self._max_wait, self._sleep = client, poll_seconds, max_wait_seconds, sleep
         self._query_tool: str | None = None
         self._poll_tool: str | None = None
@@ -186,20 +243,37 @@ class PortfolioTool:
             while reply.get("status") not in ("COMPLETED", "FAILED", "CANCELLED") and waited < self._max_wait:
                 self._sleep(self._poll)
                 waited += self._poll
-                reply = json.loads(self._client.call_tool(self._poll_tool, {
-                    "conversation_id": reply["conversationId"], "message_id": reply["messageId"]}))
+                reply = json.loads(
+                    self._client.call_tool(
+                        self._poll_tool, {"conversation_id": reply["conversationId"], "message_id": reply["messageId"]}
+                    )
+                )
             if reply.get("status") != "COMPLETED":
-                return ToolResult(self.spec.name, "error", {"error": f"Genie status {reply.get('status')}"},
-                                  f"Genie {reply.get('status', 'timeout')}", error_category="genie")
+                return ToolResult(
+                    self.spec.name,
+                    "error",
+                    {"error": f"Genie status {reply.get('status')}"},
+                    f"Genie {reply.get('status', 'timeout')}",
+                    error_category="genie",
+                )
             content = reply.get("content") or {}
             text = " ".join(content.get("textAttachments") or [])
             queries = content.get("queryAttachments") or []
             sql = queries[0].get("query") if queries else None
             rows = _rows(queries[0]) if queries else []
-            return ToolResult(self.spec.name, "ok", {"answer": text, "rows": rows[:20]},
-                              f"{len(rows)} rows" + (" (SQL)" if sql else ""),
-                              data={"sql": sql, "rows": rows[:20], "columns": _columns(queries[0]) if queries else [],
-                                    "suggested_questions": content.get("suggestedQuestions") or []})
+            return ToolResult(
+                self.spec.name,
+                "ok",
+                {"answer": text, "rows": rows[:20]},
+                f"{len(rows)} rows" + (" (SQL)" if sql else ""),
+                data={
+                    "sql": sql,
+                    "rows": rows[:20],
+                    "columns": _columns(queries[0]) if queries else [],
+                    "suggested_questions": content.get("suggestedQuestions") or [],
+                },
+            )
+
         return timed(self.spec.name, call)
 
 

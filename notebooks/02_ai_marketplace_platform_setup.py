@@ -46,14 +46,15 @@ logger = configure_logging()
 me = WorkspaceClient().current_user.me().user_name
 
 dbutils.widgets.text("catalog", "workspace")
-dbutils.widgets.text("schema_prefix", dev_prefix(me))      # personal dev schemas; "" for shared
-dbutils.widgets.text("warehouse_id", "")                    # empty: first available warehouse
+dbutils.widgets.text("schema_prefix", dev_prefix(me))  # personal dev schemas; "" for shared
+dbutils.widgets.text("warehouse_id", "")  # empty: first available warehouse
 dbutils.widgets.text("vector_search_endpoint", "lighthouse-vs")
 dbutils.widgets.dropdown("apply_migrations", "true", ["true", "false"])
 dbutils.widgets.dropdown("vector_search", "true", ["true", "false"])
 dbutils.widgets.dropdown("environment", "dev", ["dev", "ci", "prod"])
 
 import os
+
 os.environ["LIGHTHOUSE_CATALOG"] = dbutils.widgets.get("catalog").strip()
 os.environ["LIGHTHOUSE_PLATFORM_PREFIX"] = dbutils.widgets.get("schema_prefix").strip()
 os.environ["DATABRICKS_WAREHOUSE_ID"] = dbutils.widgets.get("warehouse_id").strip()
@@ -107,6 +108,13 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | 0034_org_name_key | New column `organization.name_key`, filled from the names: organization names become unique across the platform (a duplicate is reported in the log, never renamed; an administrator renames one and re-runs) |
 # MAGIC | 0035_people | New column `principal.email_key` (e-mail addresses unique across the platform; a shared address is logged, never merged); `disabled` becomes `suspended`; every person gets a home organization (Platform Team when they have a role there, else their oldest role's); people can be added before their first sign-in (ADR-044) |
 # MAGIC
+# MAGIC The operational store for background jobs (Postgres only: Lakebase in the POC phase, ADR-048) has its own chain in
+# MAGIC `src/lighthouse_poc/platform/alembic_ops/versions`, applied by the cell *Operational store* below:
+# MAGIC
+# MAGIC | Revision | Adds |
+# MAGIC |---|---|
+# MAGIC | ops_0001 | Schema `lighthouse_ops` with `job` (one row per background action: kind, organization, person, status, progress, notice, result reference; dedupe key unique per kind) and `job_event` (its progress lines, no prompt text); then `pgq upgrade` adds PgQueuer's queue tables (prefix `lh_`) |
+# MAGIC
 # MAGIC **Upgrading a workspace that is already set up** (new revisions in a release): run the cells
 # MAGIC down to *Apply pending migrations*, which applies only what is missing and prints the
 # MAGIC restore points; the full verification below is optional then. Apply the migrations
@@ -123,8 +131,11 @@ engine = warehouse_engine(profile, names, logger)
 migrator = SchemaMigrator(names, logger, engine=engine)
 print("Revisions:", " -> ".join(r.revision for r in migrator.revisions()))
 print("Applied:  ", ", ".join(migrator.current()) or "base (not migrated yet)")
-print(migrator.offline_sql(start=(migrator.current() or [None])[0]) if migrator.current() != migrator.heads()
-      else "Up to date: nothing to run.")
+print(
+    migrator.offline_sql(start=(migrator.current() or [None])[0])
+    if migrator.current() != migrator.heads()
+    else "Up to date: nothing to run."
+)
 
 # COMMAND ----------
 
@@ -146,6 +157,24 @@ else:
 # COMMAND ----------
 
 # MAGIC %md
+# MAGIC ## Operational store
+# MAGIC Background jobs (ADR-048): our `ops_*` revisions, then PgQueuer's own upgrade; both are idempotent. Without a store
+# MAGIC (`ops_store.kind: none`, the default until the worker is wired) this reports SKIPPED and changes nothing.
+# MAGIC CLI: `lighthouse --profile databricks platform ops upgrade` (and `... platform ops status`).
+
+# COMMAND ----------
+
+from lighthouse_poc.platform.ops_store import OpsMigrator, OpsStore, ops_status
+
+ops = OpsStore.configured(profile.ops_store)
+if ops is not None and dbutils.widgets.get("apply_migrations") == "true":
+    run_id = OpsMigrator(ops, logger).upgrade("head")
+    print(f"Operational store upgraded (migration run {run_id})")
+print("Operational store:", (status := ops_status(profile.ops_store, logger)).status, "-", status.detail)
+
+# COMMAND ----------
+
+# MAGIC %md
 # MAGIC Hand each agent its published prompt (`prompt_release`, revision 0020, ADR-038). Re-runnable; publishing in the
 # MAGIC app does the same for the agents of one prompt. CLI: `lighthouse --profile databricks platform releases sync`.
 
@@ -153,6 +182,7 @@ else:
 
 if migrator.current() == migrator.heads():
     from lighthouse_poc.platform.prompt_release import sync_for_profile
+
     status, count, table = sync_for_profile(profile, logger)
     print(f"Released {count} published prompts to their agents in {table}: {status}")
 else:
@@ -167,10 +197,9 @@ else:
 
 from lighthouse_poc.platform.verification import SetupVerifier
 
-report = SetupVerifier(profile, names, engine, logger,
-                       environment=dbutils.widgets.get("environment")).run(
-    migrate=dbutils.widgets.get("apply_migrations") == "true",
-    vectors=dbutils.widgets.get("vector_search") == "true")
+report = SetupVerifier(profile, names, engine, logger, environment=dbutils.widgets.get("environment")).run(
+    migrate=dbutils.widgets.get("apply_migrations") == "true", vectors=dbutils.widgets.get("vector_search") == "true"
+)
 display(spark.createDataFrame(report.rows()))
 
 # COMMAND ----------
@@ -184,12 +213,24 @@ display(spark.createDataFrame(report.rows()))
 # COMMAND ----------
 
 mkt, obs = f"{names.catalog}.{names.marketplace}", f"{names.catalog}.{names.observability}"
-display(spark.sql(f"SELECT model_key, task, status, roles, model_service, embedding_dimensions, verified_on "
-                  f"FROM {mkt}.v_model_catalog_current ORDER BY task, status, model_key"))
-display(spark.sql(f"SELECT * FROM {obs}.v_model_usage_daily WHERE event_date >= current_date() - 1 "
-                  f"ORDER BY event_date DESC, calls DESC"))
-display(spark.sql(f"SELECT migration_run_id, intent, count(*) AS tables, max(recorded_at) AS recorded_at "
-                  f"FROM {mkt}.schema_migration_audit GROUP BY 1, 2 ORDER BY recorded_at DESC LIMIT 10"))
+display(
+    spark.sql(
+        f"SELECT model_key, task, status, roles, model_service, embedding_dimensions, verified_on "
+        f"FROM {mkt}.v_model_catalog_current ORDER BY task, status, model_key"
+    )
+)
+display(
+    spark.sql(
+        f"SELECT * FROM {obs}.v_model_usage_daily WHERE event_date >= current_date() - 1 "
+        f"ORDER BY event_date DESC, calls DESC"
+    )
+)
+display(
+    spark.sql(
+        f"SELECT migration_run_id, intent, count(*) AS tables, max(recorded_at) AS recorded_at "
+        f"FROM {mkt}.schema_migration_audit GROUP BY 1, 2 ORDER BY recorded_at DESC LIMIT 10"
+    )
+)
 
 # COMMAND ----------
 
@@ -209,6 +250,7 @@ if dbutils.widgets.get("demo_round_trip") == "true":
     print("After upgrade:  ", migrator.current())
     from lighthouse_poc.platform.model_catalog import load_model_catalog
     from lighthouse_poc.platform.pricing import RateCardSync, load_rate_card
+
     rates = RateCardSync(names, logger).sync(engine, load_rate_card(models=load_model_catalog()))
     print("Rate card re-loaded:", rates, "rows")
 

@@ -3,6 +3,7 @@
 A ``GET .../impact`` route answers with this for the confirmation dialog. It uses the checks of the action
 itself, so a dialog that shows no blocker and the action that follows agree. It never changes anything.
 """
+
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
@@ -14,6 +15,7 @@ SHOWN = 5
 @dataclass
 class Impact:
     """``blockers``: why it cannot be done yet; ``next``: what to do first; ``effects``: what else it changes."""
+
     blockers: list[str] = field(default_factory=list)
     next: list[str] = field(default_factory=list)
     effects: list[str] = field(default_factory=list)

@@ -1,4 +1,5 @@
 """Client hand-over zip rules (scripts/build_handover.py): allow-list, exclusions, rewrites and the scan."""
+
 import importlib.util
 import io
 import zipfile
@@ -12,27 +13,83 @@ handover = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(handover)
 
 
-@pytest.mark.parametrize("path", ["src/lighthouse_poc/config.py", "notebooks/00_workspace_setup.py", "databricks.yml", "app.yaml",
-                                  "seed/demo/manifest.json", "docs/deployment-runbook.md", "scripts/lighthouse.py",
-                                  "apps/lighthouse_demo/serve.py", "apps/lighthouse_demo/web/public/icon.svg"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "src/lighthouse_poc/config.py",
+        "notebooks/00_workspace_setup.py",
+        "databricks.yml",
+        "app.yaml",
+        "seed/demo/manifest.json",
+        "docs/deployment-runbook.md",
+        "scripts/lighthouse.py",
+        "apps/lighthouse_demo/serve.py",
+        "apps/lighthouse_demo/web/public/icon.svg",
+        "src/lighthouse_poc/AGENTS.md",
+        "src/lighthouse_poc/api/AGENTS.md",  # Q12
+        "apps/lighthouse_demo/web/AGENTS.md",
+        "apps/lighthouse_demo/web/openapi.json",
+        "apps/lighthouse_demo/web/src/generated/openapi.ts",
+        "scripts/export_openapi.py",
+    ],
+)
 def test_client_files_are_shipped(path):
     assert handover.shipped(path)
 
 
-@pytest.mark.parametrize("path", ["CLAUDE.md", "CLAUDE_HANDOFF.md", "CLAUDE.local.md", ".claude/settings.json",
-                                  "docs/ledger.md", "docs/ledger/board.md", "docs/ledger/log/2026-12-20-01-lead-x-60.md",
-                                  "scripts/ledger.py", "tests/test_ledger_tool.py", ".github/copilot-instructions.md",
-                                  "docs/spec-workspace-v2.md", "docs/demo-script.md",
-                                  "docs/architecture/lighthouse-architecture-aws-databricks-kong.html",
-                                  "docs/architecture/lighthouse-architecture-databricks-kong.html", "docs/decisions.md", "README.md",
-                                  "app/demo.html", "docker-compose.yml", "kong/kong.yaml", ".env.example", "LICENSE",
-                                  ".github/workflows/ci.yml", "apps/lighthouse_demo/fallback/0-start.png",
-                                  "apps/lighthouse_demo/run_local.sh", "scripts/demo_env.py", "scripts/seed_ui_demo.py",
-                                  "scripts/build_handover.py", "tests/test_build_handover.py", "notes.txt",
-                                  "scripts/setup_local.py", "docker/demo-pg/01-lighthouse-database.sql",
-                                  "tests/test_setup_local.py", "scripts/kit_sync_check.py", "tests/test_agent_kits.py",
-                                  ".claude/skills/review-pr/SKILL.md", "handover/copilot/AGENTS.md", ".github/workflows/pr-ready.yml",
-                                  "tests/screenshot.png", "src/shot.jpg", "notebooks/recording.mov"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "CLAUDE.md",
+        "CLAUDE_HANDOFF.md",
+        "CLAUDE.local.md",
+        ".claude/settings.json",
+        "docs/ledger.md",
+        "docs/ledger/board.md",
+        "docs/ledger/log/2026-12-20-01-lead-x-60.md",
+        "scripts/ledger.py",
+        "tests/test_ledger_tool.py",
+        ".github/copilot-instructions.md",
+        "scripts/spike_pgqueuer.py",
+        "tests/test_spike_pgqueuer.py",
+        "docs/spec-workspace-v2.md",
+        "docs/demo-script.md",
+        "docs/architecture/lighthouse-architecture-aws-databricks-kong.html",
+        "docs/architecture/lighthouse-architecture-databricks-kong.html",
+        "docs/decisions.md",
+        "README.md",
+        "app/demo.html",
+        "docker-compose.yml",
+        "kong/kong.yaml",
+        ".env.example",
+        "LICENSE",
+        ".github/workflows/ci.yml",
+        "apps/lighthouse_demo/fallback/0-start.png",
+        "apps/lighthouse_demo/run_local.sh",
+        "scripts/demo_env.py",
+        "scripts/seed_ui_demo.py",
+        "scripts/build_handover.py",
+        "tests/test_build_handover.py",
+        "notes.txt",
+        "scripts/setup_local.py",
+        "docker/demo-pg/01-lighthouse-database.sql",
+        "tests/test_setup_local.py",
+        "scripts/kit_sync_check.py",
+        "tests/test_agent_kits.py",
+        ".claude/skills/review-pr/SKILL.md",
+        "handover/copilot/AGENTS.md",
+        ".github/workflows/pr-ready.yml",
+        "tests/screenshot.png",
+        "src/shot.jpg",
+        "notebooks/recording.mov",
+        "src/lighthouse_poc/CLAUDE.md",
+        "src/lighthouse_poc/api/CLAUDE.md",  # Q12
+        "apps/lighthouse_demo/web/CLAUDE.md",
+        "docs/rules/engineering.md",
+        "docs/rules/team-workflow.md",
+        ".github/instructions/core.instructions.md",
+    ],
+)
 def test_internal_files_and_screenshots_are_left_out(path):
     assert not handover.shipped(path)
 
@@ -43,10 +100,12 @@ def test_local_setup_hint_is_dropped_from_shipped_code():
 
 
 def test_references_to_unshipped_docs_are_rewritten():
-    text = ("See [the portability map](docs/portability.md) and `docs/decisions.md`; rules in CLAUDE.md. "
-            "Set up with docs/deployment-runbook.md. Clone https://github.com/acct/lighthouse-claim-settlement-poc.git. "
-            "Plan: (spec-workspace-v2 A5). Prompt file:/var/folders/1k/abc123/T/draft.txt. "
-            "Open the app once, or run `python scripts/demo_env.py up` locally.")
+    text = (
+        "See [the portability map](docs/portability.md) and `docs/decisions.md`; rules in CLAUDE.md. "
+        "Set up with docs/deployment-runbook.md. Clone https://github.com/acct/lighthouse-claim-settlement-poc.git. "
+        "Plan: (spec-workspace-v2 A5). Prompt file:/var/folders/1k/abc123/T/draft.txt. "
+        "Open the app once, or run `python scripts/demo_env.py up` locally."
+    )
     out = handover.rewrite(text)
     assert "the portability map" in out and "docs/portability.md" not in out and "docs/decisions.md" not in out
     assert "CLAUDE" not in out and "docs/deployment-runbook.md" in out and "<repository URL>" in out
@@ -63,13 +122,18 @@ def _zip(files: dict) -> zipfile.ZipFile:
 
 
 def test_scan_finds_internal_material():
-    found = handover.scan(_zip({
-        "src/a.py": "# path /Users/dev/projects/x and C:\\Users\\dev\\x",
-        "src/b.py": "# see docs/ledger.md, Work board, owner SDE3",
-        "docs/demo-script.md": "demo",
-        "src/c.png": b"\x89PNG\0",
-        "src/d.py": "name = 'Someone'",
-    }), deny=["someone"])
+    found = handover.scan(
+        _zip(
+            {
+                "src/a.py": "# path /Users/dev/projects/x and C:\\Users\\dev\\x",
+                "src/b.py": "# see docs/ledger.md, Work board, owner SDE3",
+                "docs/demo-script.md": "demo",
+                "src/c.png": b"\x89PNG\0",
+                "src/d.py": "name = 'Someone'",
+            }
+        ),
+        deny=["someone"],
+    )
     joined = "\n".join(found)
     assert "src/a.py: developer machine path" in joined
     assert "src/b.py: internal planning reference" in joined
@@ -79,15 +143,31 @@ def test_scan_finds_internal_material():
 
 
 def test_scan_accepts_a_clean_zip():
-    assert handover.scan(_zip({"src/a.py": "root = '/Workspace/Users/{me}/project'; exp = '/Users/a/new'", "RELEASE_NOTES.md": "notes",
-                               "docs/deployment-runbook.md": "steps"}), deny=["someone"]) == []
+    assert (
+        handover.scan(
+            _zip(
+                {
+                    "src/a.py": "root = '/Workspace/Users/{me}/project'; exp = '/Users/a/new'",
+                    "RELEASE_NOTES.md": "notes",
+                    "docs/deployment-runbook.md": "steps",
+                }
+            ),
+            deny=["someone"],
+        )
+        == []
+    )
 
 
 def test_the_repository_passes_the_scan_today():
     """A made-up e-mail address or path in a shipped file is found in the pull request that adds it, not when a
     client zip is built. Use an example.com address. Terms given with --deny are checked only at the build."""
     import subprocess
-    listed = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
-    files = {f: handover.cleaned(f, (ROOT / f).read_bytes()) for f in listed if handover.shipped(f) and (ROOT / f).is_file()}
+
+    listed = subprocess.run(
+        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.splitlines()
+    files = {
+        f: handover.cleaned(f, (ROOT / f).read_bytes()) for f in listed if handover.shipped(f) and (ROOT / f).is_file()
+    }
     assert len(files) > 200
     assert handover.scan(_zip(files), []) == []

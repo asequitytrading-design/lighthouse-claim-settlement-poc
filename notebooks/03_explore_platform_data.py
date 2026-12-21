@@ -83,13 +83,13 @@ me = WorkspaceClient().current_user.me().user_name
 default_prefix = "dev_" + (re.sub(r"[^a-z0-9]+", "_", me.split("@")[0].lower()).strip("_") or "user") + "_"
 
 dbutils.widgets.text("catalog", "workspace")
-dbutils.widgets.text("schema_prefix", default_prefix)      # "" for the shared schemas
+dbutils.widgets.text("schema_prefix", default_prefix)  # "" for the shared schemas
 
 CATALOG = dbutils.widgets.get("catalog").strip()
 PREFIX = dbutils.widgets.get("schema_prefix").strip()
-MKT = f"{CATALOG}.{PREFIX}ai_marketplace"       # governed reference data
-OBS = f"{CATALOG}.{PREFIX}ai_observability"     # usage and quality events
-KN = f"{CATALOG}.{PREFIX}ai_knowledge"          # knowledge base
+MKT = f"{CATALOG}.{PREFIX}ai_marketplace"  # governed reference data
+OBS = f"{CATALOG}.{PREFIX}ai_observability"  # usage and quality events
+KN = f"{CATALOG}.{PREFIX}ai_knowledge"  # knowledge base
 
 
 def q(sql: str, limit: int = 100):
@@ -144,14 +144,15 @@ q(f"SHOW TABLES IN {MKT}")
 
 # DBTITLE 1,1B. Marketplace queries with filters
 # Filters: change and re-run. None = no filter.
-TASK = "chat"                 # chat | embeddings | None
-STATUS = "approved"           # approved | candidate | unavailable | retired | None
-MODEL_KEY = "medium"   # a model key for the history and price queries
+TASK = "chat"  # chat | embeddings | None
+STATUS = "approved"  # approved | candidate | unavailable | retired | None
+MODEL_KEY = "medium"  # a model key for the history and price queries
 MIGRATION_DAYS = 30
 
-where = " AND ".join(f for f in [
-    f"task = '{TASK}'" if TASK else None,
-    f"status = '{STATUS}'" if STATUS else None] if f) or "true"
+where = (
+    " AND ".join(f for f in [f"task = '{TASK}'" if TASK else None, f"status = '{STATUS}'" if STATUS else None] if f)
+    or "true"
+)
 
 # current models, filtered by task and status; roles is an array: array_contains() filters it
 q(f"""
@@ -201,14 +202,17 @@ ORDER BY c.task, c.status, c.model_key
 
 # 2) as-of join: which catalog version and price were in force when each restore point was
 #    recorded (the same pattern prices any event at its own time)
-q(f"""
+q(
+    f"""
 SELECT a.migration_run_id, a.recorded_at, c.model_key, c.status, c.record_hash
 FROM (SELECT DISTINCT migration_run_id, recorded_at FROM {MKT}.schema_migration_audit) a
 JOIN {MKT}.model_catalog c
   ON a.recorded_at >= c.valid_from AND (c.valid_to IS NULL OR a.recorded_at < c.valid_to)
 WHERE c.model_key = '{MODEL_KEY}'
 ORDER BY a.recorded_at DESC
-""", limit=20)
+""",
+    limit=20,
+)
 
 # 3) release decisions with their use case and the catalog entry of the model they approved
 #    (empty until `lighthouse promote` writes release_decision: next phase)
@@ -277,18 +281,23 @@ q(f"SHOW TABLES IN {OBS}")
 
 # DBTITLE 1,2B. Observability queries with filters
 # Filters: change and re-run. None = no filter.
-DAYS = 7                      # look-back window
-MODEL_KEY = None              # e.g. "medium"
-USE_CASE = None               # e.g. "claim_settlement_demo", "platform_setup_verification"
-PURPOSE = None                # app | judge | embedding_index | embedding_query | probe
-STATUS = None                 # ok | error
+DAYS = 7  # look-back window
+MODEL_KEY = None  # e.g. "medium"
+USE_CASE = None  # e.g. "claim_settlement_demo", "platform_setup_verification"
+PURPOSE = None  # app | judge | embedding_index | embedding_query | probe
+STATUS = None  # ok | error
 
-filters = " AND ".join(f for f in [
-    f"event_time >= current_timestamp() - INTERVAL {DAYS} DAYS",
-    f"model_key = '{MODEL_KEY}'" if MODEL_KEY else None,
-    f"use_case_id = '{USE_CASE}'" if USE_CASE else None,
-    f"purpose = '{PURPOSE}'" if PURPOSE else None,
-    f"status = '{STATUS}'" if STATUS else None] if f)
+filters = " AND ".join(
+    f
+    for f in [
+        f"event_time >= current_timestamp() - INTERVAL {DAYS} DAYS",
+        f"model_key = '{MODEL_KEY}'" if MODEL_KEY else None,
+        f"use_case_id = '{USE_CASE}'" if USE_CASE else None,
+        f"purpose = '{PURPOSE}'" if PURPOSE else None,
+        f"status = '{STATUS}'" if STATUS else None,
+    ]
+    if f
+)
 
 # raw application events (what our code recorded)
 q(f"""
@@ -425,9 +434,9 @@ q(f"SHOW TABLES IN {KN}")
 
 # DBTITLE 1,3B. Knowledge queries with filters
 # Filters: change and re-run. None = no filter.
-PRODUCT_LINE = "life"         # std | ltd | life | accident | critical_illness | dental | all | None
-DOC_ID = "kb-life-evidence"   # a document for the chunk query
-TEXT_CONTAINS = "beneficiary" # case-insensitive text filter on chunks
+PRODUCT_LINE = "life"  # std | ltd | life | accident | critical_illness | dental | all | None
+DOC_ID = "kb-life-evidence"  # a document for the chunk query
+TEXT_CONTAINS = "beneficiary"  # case-insensitive text filter on chunks
 
 q(f"""
 SELECT doc_id, title, doc_type, product_line, version, classification, status, ingested_at
@@ -529,7 +538,7 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path.cwd().parent / "src"))       # project code next to notebooks/
+sys.path.insert(0, str(Path.cwd().parent / "src"))  # project code next to notebooks/
 
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.notebook_support import notebook_profile
@@ -537,15 +546,21 @@ from lighthouse_poc.logging_config import configure_logging
 from lighthouse_poc.platform.knowledge import vector_search_client
 from lighthouse_poc.platform.model_catalog import load_model_catalog
 from lighthouse_poc.platform.naming import PlatformNames
-from lighthouse_poc.platform.retrieval import (KnowledgeCorpus, build_explorer, load_sample_queries,
-                                               rank_matrix, recommend, result_rows, summarise)
-from lighthouse_poc.platform.runtime import (catalog_chat_client, catalog_embedding_client,
-                                             warehouse_engine)
+from lighthouse_poc.platform.retrieval import (
+    KnowledgeCorpus,
+    build_explorer,
+    load_sample_queries,
+    rank_matrix,
+    recommend,
+    result_rows,
+    summarise,
+)
+from lighthouse_poc.platform.runtime import catalog_chat_client, catalog_embedding_client, warehouse_engine
 
 STRATEGIES = ["dense", "hybrid", "filtered_hybrid", "parent_document", "llm_rerank"]
 dbutils.widgets.dropdown("strategy", "hybrid", STRATEGIES)
 dbutils.widgets.dropdown("top_k", "3", ["1", "3", "5"])
-dbutils.widgets.text("custom_query", "")                 # empty = run the 15 sample queries
+dbutils.widgets.text("custom_query", "")  # empty = run the 15 sample queries
 dbutils.widgets.dropdown("record_usage", "true", ["true", "false"])
 dbutils.widgets.text("vector_search_endpoint", "lighthouse-vs")
 
@@ -558,21 +573,31 @@ names = PlatformNames(CATALOG, PREFIX)
 # what the strategies need besides the index: product lines (router) and chunk texts (parent docs)
 corpus = KnowledgeCorpus.from_rows(
     [r.asDict() for r in spark.sql(f"SELECT doc_id, title, product_line FROM {KN}.source_document").collect()],
-    [r.asDict() for r in spark.sql(f"SELECT doc_id, chunk_index, text FROM {KN}.document_chunk").collect()])
+    [r.asDict() for r in spark.sql(f"SELECT doc_id, chunk_index, text FROM {KN}.document_chunk").collect()],
+)
 
 models = {m.key: m for m in load_model_catalog()}
 embed_model, rerank_model = models["embed-default"], models["small"]
 index = vector_search_client().get_index(
-    endpoint_name=dbutils.widgets.get("vector_search_endpoint").strip(), index_name=names.vector_index)
-explorer = build_explorer(index, names.vector_index, corpus,
-                          embed_model, catalog_embedding_client(profile, embed_model, logger),
-                          rerank_model, catalog_chat_client(profile, rerank_model, logger), logger)
+    endpoint_name=dbutils.widgets.get("vector_search_endpoint").strip(), index_name=names.vector_index
+)
+explorer = build_explorer(
+    index,
+    names.vector_index,
+    corpus,
+    embed_model,
+    catalog_embedding_client(profile, embed_model, logger),
+    rerank_model,
+    catalog_chat_client(profile, rerank_model, logger),
+    logger,
+)
 sample_queries = load_sample_queries()
 
 # grounded answers (cell 4E): answer only from the retrieved knowledge, else "I do not have this information"
 from lighthouse_poc.platform.grounding import GroundedAnswerer
+
 answerer = GroundedAnswerer(rerank_model, catalog_chat_client(profile, rerank_model, logger), logger)
-explorer.event_sources.append(answerer)          # its model calls are recorded with the others
+explorer.event_sources.append(answerer)  # its model calls are recorded with the others
 
 
 def record_usage():
@@ -586,8 +611,10 @@ def record_usage():
         engine.dispose()
 
 
-print(f"Index {names.vector_index}: {index.describe().get('status', {}).get('indexed_row_count')} chunks;"
-      f" {len(corpus.product_lines)} documents; {len(sample_queries)} sample queries")
+print(
+    f"Index {names.vector_index}: {index.describe().get('status', {}).get('indexed_row_count')} chunks;"
+    f" {len(corpus.product_lines)} documents; {len(sample_queries)} sample queries"
+)
 print("Selected strategy:", dbutils.widgets.get("strategy"))
 
 # COMMAND ----------
@@ -612,8 +639,10 @@ results = explorer.run([strategy], queries, k=top_k)
 print(f"Strategy {strategy}: {explorer.strategies[strategy].summary}")
 if not custom:
     [s] = summarise(results)
-    print(f"hit@1 {s.hit_at_1:.0%} | hit@{min(3, top_k)} {sum(r.hit_at(3) for r in results) / len(results):.0%}"
-          f" | MRR {s.mrr:.3f} | avg latency {s.avg_latency_ms:.0f} ms")
+    print(
+        f"hit@1 {s.hit_at_1:.0%} | hit@{min(3, top_k)} {sum(r.hit_at(3) for r in results) / len(results):.0%}"
+        f" | MRR {s.mrr:.3f} | avg latency {s.avg_latency_ms:.0f} ms"
+    )
 # one row per retrieved chunk (or document); expected = it is the document that answers the query
 display(spark.createDataFrame(result_rows(results)))
 record_usage()
@@ -629,10 +658,14 @@ display(spark.createDataFrame([s.as_row() for s in summaries]))
 display(spark.createDataFrame(rank_matrix(results)))
 
 best, best_free = recommend(summaries), recommend(summaries, allow_extra_calls=False)
-print(f"Best overall:                   {best.strategy} (MRR {best.mrr:.3f}, hit@1 {best.hit_at_1:.0%}, "
-      f"{best.avg_latency_ms:.0f} ms, {best.extra_model_calls} extra model calls)")
-print(f"Best without extra model calls: {best_free.strategy} (MRR {best_free.mrr:.3f}, "
-      f"hit@1 {best_free.hit_at_1:.0%}, {best_free.avg_latency_ms:.0f} ms)")
+print(
+    f"Best overall:                   {best.strategy} (MRR {best.mrr:.3f}, hit@1 {best.hit_at_1:.0%}, "
+    f"{best.avg_latency_ms:.0f} ms, {best.extra_model_calls} extra model calls)"
+)
+print(
+    f"Best without extra model calls: {best_free.strategy} (MRR {best_free.mrr:.3f}, "
+    f"hit@1 {best_free.hit_at_1:.0%}, {best_free.avg_latency_ms:.0f} ms)"
+)
 record_usage()
 
 # COMMAND ----------
@@ -759,34 +792,47 @@ report = run_single(explorer, QUERY, STRATEGY, k=TOP_K, samples=sample_queries)
 r = report.result
 print(f"Query     : {report.query.query}  [{report.query.query_id}]")
 print(f"Strategy  : {STRATEGY}: {explorer.strategies[STRATEGY].summary}")
-print(f"Step 1    : query embedded with {embed_model.key} ({embed_model.model_service}, "
-      f"{embed_model.embedding_dimensions}-d) through Unity Gateway"
-      + (f" in {report.embedding_ms} ms" if report.embedding_ms else " (cached from an earlier run)"))
-print(f"Step 2    : products detected by the router: {report.routed_products or 'none'}"
-      f"{'  | ' + r.note if r.note else ''}")
-print(f"Step 3    : {len(r.hits)} results in {r.latency_ms} ms"
-      f"{f', {r.model_calls} extra model call(s)' if r.model_calls else ''}")
-display(spark.createDataFrame(result_rows([r], snippet=220)) if r.hits else spark.createDataFrame(
-    [{"result": "no results"}]))
+print(
+    f"Step 1    : query embedded with {embed_model.key} ({embed_model.model_service}, "
+    f"{embed_model.embedding_dimensions}-d) through Unity Gateway"
+    + (f" in {report.embedding_ms} ms" if report.embedding_ms else " (cached from an earlier run)")
+)
+print(
+    f"Step 2    : products detected by the router: {report.routed_products or 'none'}"
+    f"{'  | ' + r.note if r.note else ''}"
+)
+print(
+    f"Step 3    : {len(r.hits)} results in {r.latency_ms} ms"
+    f"{f', {r.model_calls} extra model call(s)' if r.model_calls else ''}"
+)
+display(
+    spark.createDataFrame(result_rows([r], snippet=220))
+    if r.hits
+    else spark.createDataFrame([{"result": "no results"}])
+)
 score = "n/a" if report.dense_top_score is None else f"{report.dense_top_score:.3f}"
-print(f"Step 4    : relevance = {report.relevance}  (best dense similarity {score} -> "
-      f"{report.dense_top_doc}; thresholds 0.50 / 0.55)")
+print(
+    f"Step 4    : relevance = {report.relevance}  (best dense similarity {score} -> "
+    f"{report.dense_top_doc}; thresholds 0.50 / 0.55)"
+)
 print(f"Step 5    : {report.expected_check()}")
 
 from lighthouse_poc.platform.grounding import ground
 
-g = ground(answerer, report)                 # step 6: answer only from the retrieved passages
-print(f"Step 6    : grounding score = {g.grounding_score:.2f}  (retrieval confidence "
-      f"{g.retrieval_confidence:.2f}; {'model checked' if g.model_called else 'no model call needed'}"
-      + (f", {g.latency_ms} ms" if g.latency_ms else "") + ")")
+g = ground(answerer, report)  # step 6: answer only from the retrieved passages
+print(
+    f"Step 6    : grounding score = {g.grounding_score:.2f}  (retrieval confidence "
+    f"{g.retrieval_confidence:.2f}; {'model checked' if g.model_called else 'no model call needed'}"
+    + (f", {g.latency_ms} ms" if g.latency_ms else "")
+    + ")"
+)
 print(f"  Answer  : {g.answer}")
 if g.grounded:
     print(f"  Sources : passages {g.citations} -> {', '.join(g.cited_chunks)}")
     for quote in g.verified_quotes:
-        print(f"  Quote OK: \"{quote}\"")
+        print(f'  Quote OK: "{quote}"')
 else:
     print(f"  Why     : {g.refusal_reason}")
 for quote in g.unverified_quotes:
-    print(f"  Quote NOT found in the passages: \"{quote}\"")
-record_usage()   # the embedding (and rerank) calls are tracked like every other model call
-
+    print(f'  Quote NOT found in the passages: "{quote}"')
+record_usage()  # the embedding (and rerank) calls are tracked like every other model call

@@ -9,6 +9,7 @@ Four schemas per environment, all in one catalog:
   <prefix>ai_claims         synthetic claims data the agents read (stand-in for the client's
                             claims lakehouse) and the agent tool functions (managed MCP)
 """
+
 from __future__ import annotations
 
 import re
@@ -37,7 +38,8 @@ class PlatformNames:
             raise ConfigurationError(f"Invalid catalog name {self.catalog!r}")
         if not _PREFIX.match(self.prefix):
             raise ConfigurationError(
-                f"Invalid schema prefix {self.prefix!r}: lowercase letters, digits and _ ending in _")
+                f"Invalid schema prefix {self.prefix!r}: lowercase letters, digits and _ ending in _"
+            )
 
     # schemas (unqualified, as Alembic and information_schema use them)
     @property
@@ -77,11 +79,13 @@ class PlatformNames:
         ``qualified`` (Unity Catalog): catalog.schema. Unqualified for targets where the catalog is
         the connection's database (Postgres: CREATE SCHEMA takes no database name)."""
         q = f"{self.catalog}." if qualified else ""
-        return {"catalog": self.catalog,
-                "mkt": f"{q}{self.marketplace}",
-                "obs": f"{q}{self.observability}",
-                "kn": f"{q}{self.knowledge}",
-                "clm": f"{q}{self.claims}"}
+        return {
+            "catalog": self.catalog,
+            "mkt": f"{q}{self.marketplace}",
+            "obs": f"{q}{self.observability}",
+            "kn": f"{q}{self.knowledge}",
+            "clm": f"{q}{self.claims}",
+        }
 
     @property
     def vector_index(self) -> str:
@@ -107,7 +111,7 @@ TABLE_SCHEMAS = {
     "agent": lambda n: n.marketplace,
     "agent_version": lambda n: n.marketplace,
     "agent_tool": lambda n: n.marketplace,
-    "organization": lambda n: n.marketplace,                 # access control (0010, ADR-028)
+    "organization": lambda n: n.marketplace,  # access control (0010, ADR-028)
     "principal": lambda n: n.marketplace,
     "principal_identity": lambda n: n.marketplace,
     "role_binding": lambda n: n.marketplace,
@@ -115,14 +119,14 @@ TABLE_SCHEMAS = {
     "org_resource": lambda n: n.marketplace,
     "auth_session": lambda n: n.marketplace,
     "access_audit": lambda n: n.marketplace,
-    "resource_share": lambda n: n.marketplace,               # prompts shared with people (0033, ADR-043)
-    "scorer": lambda n: n.marketplace,                       # scorer files: references (0013, ADR-030)
+    "resource_share": lambda n: n.marketplace,  # prompts shared with people (0033, ADR-043)
+    "scorer": lambda n: n.marketplace,  # scorer files: references (0013, ADR-030)
     "scorer_version": lambda n: n.marketplace,
-    "eval_config": lambda n: n.marketplace,                  # evaluation configurations (0015, ADR-030)
-    "prompt_release": lambda n: n.marketplace,               # prompts released to agents (0020, ADR-038)
-    "gateway_agent": lambda n: n.marketplace,                # agents in the AI gateway (0022, ADR-039)
-    "gateway_model": lambda n: n.marketplace,                # the model behind each gateway alias (0024, ADR-039)
-    "gateway_connection": lambda n: n.marketplace,           # the Kong connection given in the app (0030, ADR-042)
+    "eval_config": lambda n: n.marketplace,  # evaluation configurations (0015, ADR-030)
+    "prompt_release": lambda n: n.marketplace,  # prompts released to agents (0020, ADR-038)
+    "gateway_agent": lambda n: n.marketplace,  # agents in the AI gateway (0022, ADR-039)
+    "gateway_model": lambda n: n.marketplace,  # the model behind each gateway alias (0024, ADR-039)
+    "gateway_connection": lambda n: n.marketplace,  # the Kong connection given in the app (0030, ADR-042)
     "claim_case": lambda n: n.claims,
     "claim_document": lambda n: n.claims,
 }

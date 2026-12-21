@@ -9,6 +9,7 @@ Who may decide is checked by the caller (permission, separation of duties); the 
 itself are here. An approved judge is also registered in the use case's MLflow experiment, without
 credentials. That copy is for MLflow's own pages: if it fails the approval stands and the reason is shown.
 """
+
 from __future__ import annotations
 
 import logging
@@ -51,12 +52,16 @@ class JudgeMirror:
             model = self._model_uri()
             if not model:
                 return {"status": "skipped", "detail": "the judge model is not served by Databricks"}
-            judge = judge_scorer(scorer, {"model": model})                   # never the gateway key
+            judge = judge_scorer(scorer, {"model": model})  # never the gateway key
             if use_case_of(use_case_id) != use_case_id:
                 judge = judge.model_copy(update={"name": f"{judge.name}_{use_case_id}"})
             judge.register(name=judge.name, experiment_id=experiment_id)
-            return {"status": "done", "detail": f"{judge.name} registered", "name": judge.name,
-                    "version": self._version(judge.name, experiment_id)}
+            return {
+                "status": "done",
+                "detail": f"{judge.name} registered",
+                "name": judge.name,
+                "version": self._version(judge.name, experiment_id),
+            }
         except Exception as exc:
             self._logger.warning("judge_registration_failed", extra={"error_type": type(exc).__name__})
             return {"status": "skipped", "detail": f"MLflow did not accept it ({type(exc).__name__})"}
@@ -64,9 +69,10 @@ class JudgeMirror:
     @staticmethod
     def _version(name: str, experiment_id: str) -> int | None:
         from mlflow.genai.scorers.registry import list_scorer_versions
+
         try:
             return max(int(v) for _, v in list_scorer_versions(name=name, experiment_id=experiment_id))
-        except Exception:                        # Databricks may not list versions: the name is enough
+        except Exception:  # Databricks may not list versions: the name is enough
             return None
 
 
@@ -81,14 +87,32 @@ class ScorerReview:
         probe_pattern(scorer)
         return scorer
 
-    def save(self, org_id: str, use_case_id: str, text: str, *, author_principal_id: str | None = None,
-             change_note: str | None = None, ai_drafted: bool = False) -> ScorerVersion:
+    def save(
+        self,
+        org_id: str,
+        use_case_id: str,
+        text: str,
+        *,
+        author_principal_id: str | None = None,
+        change_note: str | None = None,
+        ai_drafted: bool = False,
+    ) -> ScorerVersion:
         scorer = self.validate(text)
-        return self.repository.save(org_id, use_case_id, scorer.name, scorer.kind, text, change_note=change_note,
-                                    author_principal_id=author_principal_id, ai_drafted=ai_drafted)
+        return self.repository.save(
+            org_id,
+            use_case_id,
+            scorer.name,
+            scorer.kind,
+            text,
+            change_note=change_note,
+            author_principal_id=author_principal_id,
+            ai_drafted=ai_drafted,
+        )
 
     def version(self, org_id: str, use_case_id: str, name: str, version: int) -> ScorerVersion:
-        found = next((v for v in self.repository.versions(org_id, use_case_id, name) if v.version == int(version)), None)
+        found = next(
+            (v for v in self.repository.versions(org_id, use_case_id, name) if v.version == int(version)), None
+        )
         if found is None:
             raise ScorerNotFound(f"{name} v{version}")
         return found
@@ -101,12 +125,27 @@ class ScorerReview:
         scorer = parse(self.repository.load(org_id, use_case_id, name, version))
         results = self._checker.run(scorer, use_case_id=use_case_id, org_id=org_id)
         wrong = [str(r.example) for r in results if not r.correct]
-        summary = (f"{len(results) - len(wrong)} of {len(results)} examples correct"
-                   + (f"; wrong: {', '.join(wrong)}" if wrong else "")) if results else "no examples"
-        self.repository.update(org_id, use_case_id, name, version, DRAFT, {
-            "check_status": "failed" if wrong else "passed", "check_summary": summary,
-            "check_model": self._checker.judge_model if scorer.kind == "judge" else None,
-            "checked_at": datetime.now(timezone.utc)})
+        summary = (
+            (
+                f"{len(results) - len(wrong)} of {len(results)} examples correct"
+                + (f"; wrong: {', '.join(wrong)}" if wrong else "")
+            )
+            if results
+            else "no examples"
+        )
+        self.repository.update(
+            org_id,
+            use_case_id,
+            name,
+            version,
+            DRAFT,
+            {
+                "check_status": "failed" if wrong else "passed",
+                "check_summary": summary,
+                "check_model": self._checker.judge_model if scorer.kind == "judge" else None,
+                "checked_at": datetime.now(timezone.utc),
+            },
+        )
         return results
 
     def trial(self, org_id: str, use_case_id: str, scorer: ScorerFile, records: list[dict]) -> Trial:
@@ -115,10 +154,25 @@ class ScorerReview:
         filled, cases = trial_file(scorer, records)
         if filled is None:
             return nothing_to_try(scorer, records)
-        return read_trial(filled, cases, self._checker.run(filled, use_case_id=use_case_id, org_id=org_id, kpi="scorer_trial_accepted"))
+        return read_trial(
+            filled,
+            cases,
+            self._checker.run(filled, use_case_id=use_case_id, org_id=org_id, kpi="scorer_trial_accepted"),
+        )
 
-    def decide(self, org_id: str, use_case_id: str, name: str, version: int, decision: str, *, note: str,
-               reviewer: str | None, self_approved: bool, experiment_id: str | None) -> dict[str, Any]:
+    def decide(
+        self,
+        org_id: str,
+        use_case_id: str,
+        name: str,
+        version: int,
+        decision: str,
+        *,
+        note: str,
+        reviewer: str | None,
+        self_approved: bool,
+        experiment_id: str | None,
+    ) -> dict[str, Any]:
         found = self.version(org_id, use_case_id, name, version)
         if found.status != _FROM[decision]:
             raise ScorerAlreadyDecided(f"{name} v{version} is {found.status}")
@@ -126,9 +180,20 @@ class ScorerReview:
             raise ScorerCheckNeeded(f"{name} v{version}")
         scorer = parse(self.repository.load(org_id, use_case_id, name, version)) if decision == APPROVED else None
         # only from the expected state: of two reviewers deciding at once, the first one counts
-        self.repository.update(org_id, use_case_id, name, version, _FROM[decision], {
-            "status": decision, "decided_by": reviewer, "decided_at": datetime.now(timezone.utc),
-            "self_approved": self_approved, "decision_note": note})
+        self.repository.update(
+            org_id,
+            use_case_id,
+            name,
+            version,
+            _FROM[decision],
+            {
+                "status": decision,
+                "decided_by": reviewer,
+                "decided_at": datetime.now(timezone.utc),
+                "self_approved": self_approved,
+                "decision_note": note,
+            },
+        )
         now = self.version(org_id, use_case_id, name, version)
         if now.status != decision or now.decided_by != reviewer:
             raise ScorerAlreadyDecided(f"{name} v{version} is {now.status}")
@@ -136,6 +201,12 @@ class ScorerReview:
             return {"version": now, "mlflow": None}
         mirrored = self._mirror.register(scorer, experiment_id, use_case_id)
         if mirrored["status"] == "done":
-            self.repository.update(org_id, use_case_id, name, version, APPROVED, {
-                "mlflow_scorer_name": mirrored["name"], "mlflow_scorer_version": mirrored["version"]})
+            self.repository.update(
+                org_id,
+                use_case_id,
+                name,
+                version,
+                APPROVED,
+                {"mlflow_scorer_name": mirrored["name"], "mlflow_scorer_version": mirrored["version"]},
+            )
         return {"version": self.version(org_id, use_case_id, name, version), "mlflow": mirrored}

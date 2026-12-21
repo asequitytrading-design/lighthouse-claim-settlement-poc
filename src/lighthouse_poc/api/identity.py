@@ -15,6 +15,7 @@ Only a host that authenticates the user may set these headers; the app trusts th
 not reachable around that host (Databricks Apps, a private load balancer). On-behalf-of-user
 credentials (acting *as* the user against Unity Catalog, roadmap R4) build on this resolver.
 """
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -73,7 +74,7 @@ def identity_named(key: str | None, header: str | None = None) -> IdentityResolv
         return DatabricksAppsIdentity()
     if name == OidcHeaderIdentity.key:
         return OidcHeaderIdentity(header)
-    if name in (NoIdentity.key, "dev", "oidc"):      # session sign-in (ADR-028): no per-request header
+    if name in (NoIdentity.key, "dev", "oidc"):  # session sign-in (ADR-028): no per-request header
         return NoIdentity()
     known = [DatabricksAppsIdentity.key, OidcHeaderIdentity.key, NoIdentity.key, "dev", "oidc"]
     raise ConfigurationError(f"platform.identity must be one of {known} (got {key!r})")

@@ -6,6 +6,7 @@ their SHA-256, the gates against the version they had, and that every scorer is 
 differs the run stops (``EvalConfigOutdated``) instead of quietly measuring something else. The same test
 decides whether a run of it still counts as evidence for approving a prompt (``current_version``).
 """
+
 from __future__ import annotations
 
 import json
@@ -16,9 +17,23 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from ..builtin_gates import BUILTIN_JUDGES, GateSettings
-from ..eval_config import (CONFIG_ID, CUSTOM, MAX_RUNS, MIN_THRESHOLD, PROMPT_REF, SPEC, EvalConfig, EvalConfigInvalid,
-                           EvalConfigNotFound, EvalConfigOutdated, ScorerPin, base_spec, records_digest, settings_version,
-                           spec_for)
+from ..eval_config import (
+    CONFIG_ID,
+    CUSTOM,
+    MAX_RUNS,
+    MIN_THRESHOLD,
+    PROMPT_REF,
+    SPEC,
+    EvalConfig,
+    EvalConfigInvalid,
+    EvalConfigNotFound,
+    EvalConfigOutdated,
+    ScorerPin,
+    base_spec,
+    records_digest,
+    settings_version,
+    spec_for,
+)
 from ..exceptions import ConfigurationError, LighthouseError
 from ..rubric import EvalSpec, Scoring, load_spec
 from ..scorer_format import ScorerFile, parse
@@ -28,13 +43,14 @@ from .scorer_review import APPROVED
 @dataclass(frozen=True)
 class Selection:
     """What a person chose; nothing in it is trusted."""
+
     name: str
     prompt_name: str
     prompts: tuple[str, ...]
     models: tuple[str, ...]
     dataset_name: str
     dataset_version: str
-    scorers: tuple[tuple[str, str, str], ...]        # (source, kind, name)
+    scorers: tuple[tuple[str, str, str], ...]  # (source, kind, name)
     scoring: Scoring
 
 
@@ -51,8 +67,18 @@ def seed_dataset(use_case_id: str) -> str:
 
 
 class EvalConfigs:
-    def __init__(self, query: Callable[[str], list[dict]], execute: Callable[[str], Any], queries: Callable[[], Any],
-                 experiments, scorers, snapshots, models: dict, judge_model: str, logger: logging.Logger):
+    def __init__(
+        self,
+        query: Callable[[str], list[dict]],
+        execute: Callable[[str], Any],
+        queries: Callable[[], Any],
+        experiments,
+        scorers,
+        snapshots,
+        models: dict,
+        judge_model: str,
+        logger: logging.Logger,
+    ):
         self._query, self._execute, self._queries = query, execute, queries
         self.experiments, self._scorers, self._snapshots = experiments, scorers, snapshots
         self._models, self._judge_model, self._logger = models, judge_model, logger
@@ -78,6 +104,7 @@ class EvalConfigs:
             if spec.dataset_path is None or version != spec.dataset_version:
                 raise EvalConfigOutdated([f"golden dataset: {name} is no longer at {version}"])
             from ..evaluation import load_golden_records
+
             return load_golden_records(spec.dataset_path)
         number = version[1:] if version.startswith("v") else ""
         found = self._snapshots.load(name, int(number)) if number.isdigit() else None
@@ -91,29 +118,54 @@ class EvalConfigs:
         versions: [{version, records}]}] are those of the organization; the seed file is added here."""
         base, _ = self.base(use_case_id)
         if base.dataset_path is not None:
-            seed = {"name": seed_dataset(use_case_id), "label": "golden set (seed file)",
-                    "versions": [{"version": base.dataset_version,
-                                  "records": len(self.records(use_case_id, seed_dataset(use_case_id), base.dataset_version))}]}
+            seed = {
+                "name": seed_dataset(use_case_id),
+                "label": "golden set (seed file)",
+                "versions": [
+                    {
+                        "version": base.dataset_version,
+                        "records": len(self.records(use_case_id, seed_dataset(use_case_id), base.dataset_version)),
+                    }
+                ],
+            }
             datasets = [seed, *datasets]
         scorers = [{"source": SPEC, "kind": "rubric", "name": c.name, "weight": c.weight} for c in base.rubric]
-        scorers += [{"source": SPEC, "kind": "judge", "name": k, "weight": 1.0} for k in base.judge_kinds() if k not in BUILTIN_JUDGES]
-        scorers += [{"source": CUSTOM, "kind": s["kind"], "name": s["name"], "version": int(s["approved_version"])}
-                    for s in self._scorers.list(org_id, use_case_id) if s.get("approved_version")]
-        return {"prompts": prompts, "datasets": datasets, "scorers": scorers,
-                "always": [g.name for g in base.hard_gates] + list(BUILTIN_JUDGES),
-                "models": sorted(k for k, m in self._models.items() if m.kind == "gateway"),   # canned answers are no evidence
-                "judge_model": self._judge_model,
-                "scoring": {"rubric_weight": base.scoring.rubric_weight, "judge_weight": base.scoring.judge_weight,
-                            "pass_threshold": base.scoring.pass_threshold},
-                "min_threshold": self._min_threshold(base), "max_runs": MAX_RUNS}
+        scorers += [
+            {"source": SPEC, "kind": "judge", "name": k, "weight": 1.0}
+            for k in base.judge_kinds()
+            if k not in BUILTIN_JUDGES
+        ]
+        scorers += [
+            {"source": CUSTOM, "kind": s["kind"], "name": s["name"], "version": int(s["approved_version"])}
+            for s in self._scorers.list(org_id, use_case_id)
+            if s.get("approved_version")
+        ]
+        return {
+            "prompts": prompts,
+            "datasets": datasets,
+            "scorers": scorers,
+            "always": [g.name for g in base.hard_gates] + list(BUILTIN_JUDGES),
+            "models": sorted(
+                k for k, m in self._models.items() if m.kind == "gateway"
+            ),  # canned answers are no evidence
+            "judge_model": self._judge_model,
+            "scoring": {
+                "rubric_weight": base.scoring.rubric_weight,
+                "judge_weight": base.scoring.judge_weight,
+                "pass_threshold": base.scoring.pass_threshold,
+            },
+            "min_threshold": self._min_threshold(base),
+            "max_runs": MAX_RUNS,
+        }
 
     @staticmethod
     def _min_threshold(base: EvalSpec) -> float:
         """A reviewed spec's threshold cannot be lowered by a configuration."""
         return MIN_THRESHOLD if base.source == "platform" else base.scoring.pass_threshold
 
-    def create(self, org_id: str, use_case_id: str, choice: Selection, options: dict[str, Any],
-               created_by: str | None) -> EvalConfig:
+    def create(
+        self, org_id: str, use_case_id: str, choice: Selection, options: dict[str, Any], created_by: str | None
+    ) -> EvalConfig:
         """EvalConfigInvalid lists everything that is wrong with the choice."""
         errors = self._errors(org_id, use_case_id, choice, options)
         if errors:
@@ -123,13 +175,28 @@ class EvalConfigs:
         records = self.records(use_case_id, choice.dataset_name, choice.dataset_version)
         _, base_version = self.base(use_case_id, choice.prompt_name)
         config = EvalConfig(
-            uuid.uuid4().hex[:12], org_id, use_case_id, choice.name.strip(), choice.prompt_name,
-            tuple(dict.fromkeys(choice.prompts)), tuple(dict.fromkeys(choice.models)), self._judge_model,
-            choice.dataset_name, choice.dataset_version, records_digest(records), pins, base_version, choice.scoring,
-            created_by, datetime.now(timezone.utc))
+            uuid.uuid4().hex[:12],
+            org_id,
+            use_case_id,
+            choice.name.strip(),
+            choice.prompt_name,
+            tuple(dict.fromkeys(choice.prompts)),
+            tuple(dict.fromkeys(choice.models)),
+            self._judge_model,
+            choice.dataset_name,
+            choice.dataset_version,
+            records_digest(records),
+            pins,
+            base_version,
+            choice.scoring,
+            created_by,
+            datetime.now(timezone.utc),
+        )
         self._execute(self._queries().insert_row("eval_config", config.row()))
-        self._logger.info("eval_config_saved", extra={"reason": f"{use_case_id}/{config.config_id}",
-                                                      "kpi_name": "eval_configs_saved", "kpi_value": 1})
+        self._logger.info(
+            "eval_config_saved",
+            extra={"reason": f"{use_case_id}/{config.config_id}", "kpi_name": "eval_configs_saved", "kpi_value": 1},
+        )
         return config
 
     def _errors(self, org_id: str, use_case_id: str, c: Selection, options: dict[str, Any]) -> list[str]:
@@ -163,7 +230,9 @@ class EvalConfigs:
         s = c.scoring
         if min(s.rubric_weight, s.judge_weight) < 0 or s.rubric_weight + s.judge_weight <= 0:
             errors.append("weights: must be 0 or more, and not both 0")
-        elif (rubric and s.rubric_weight == 0) or (any(kind == "judge" for _, kind, _ in c.scorers) and s.judge_weight == 0):
+        elif (rubric and s.rubric_weight == 0) or (
+            any(kind == "judge" for _, kind, _ in c.scorers) and s.judge_weight == 0
+        ):
             errors.append("weights: a chosen prompt scorer would count for nothing; raise its weight or leave it out")
         if not options["min_threshold"] <= s.pass_threshold <= 1:
             errors.append(f"pass threshold: between {options['min_threshold']:.0%} and 100%")
@@ -174,9 +243,14 @@ class EvalConfigs:
     def _pin(self, org_id: str, use_case_id: str, offered: dict) -> ScorerPin:
         if offered["source"] == SPEC:
             return ScorerPin(SPEC, offered["kind"], offered["name"])
-        pin = ScorerPin(CUSTOM, offered["kind"], offered["name"], offered["version"],
-                        self._approved(org_id, use_case_id, offered["name"], offered["version"]).sha256)
-        self._scorers.load(org_id, use_case_id, pin.name, pin.version)          # the file is there and unchanged
+        pin = ScorerPin(
+            CUSTOM,
+            offered["kind"],
+            offered["name"],
+            offered["version"],
+            self._approved(org_id, use_case_id, offered["name"], offered["version"]).sha256,
+        )
+        self._scorers.load(org_id, use_case_id, pin.name, pin.version)  # the file is there and unchanged
         return pin
 
     def _approved(self, org_id: str, use_case_id: str, name: str, version: int):
@@ -192,7 +266,10 @@ class EvalConfigs:
 
     def using(self, prompt_name: str) -> list[str]:
         """Names of every configuration (not archived) of the prompt, whatever versions it chose."""
-        return [f"{r['name']} ({r['use_case_id']})" for r in self._query(self._queries().eval_configs_of_prompt(prompt_name))]
+        return [
+            f"{r['name']} ({r['use_case_id']})"
+            for r in self._query(self._queries().eval_configs_of_prompt(prompt_name))
+        ]
 
     def pinning(self, prompt_name: str, version: str) -> list[str]:
         """Names of the configurations (not archived) that pin this exact version number; ``latest`` and
@@ -209,8 +286,11 @@ class EvalConfigs:
 
     def using_scorer(self, org_id: str, use_case_id: str, name: str, version: int) -> list[str]:
         """Names of the use case's configurations (not archived) that chose this version of a custom scorer."""
-        return [c.name for c in self.list(org_id, use_case_id)
-                if any((p.source, p.name, p.version) == (CUSTOM, name, version) for p in c.scorers)]
+        return [
+            c.name
+            for c in self.list(org_id, use_case_id)
+            if any((p.source, p.name, p.version) == (CUSTOM, name, version) for p in c.scorers)
+        ]
 
     def using_model(self, key: str) -> int:
         """How many configurations (not archived), in every organization, run or judge with this model."""
@@ -263,7 +343,9 @@ class EvalConfigs:
             raise EvalConfigOutdated(["models: one of them is not set up in this environment any more"])
         records = self.records(config.use_case_id, config.dataset_name, config.dataset_version)
         if records_digest(records) != config.dataset_digest:
-            raise EvalConfigOutdated([f"golden dataset: the records of {config.dataset_name} {config.dataset_version} changed"])
+            raise EvalConfigOutdated(
+                [f"golden dataset: the records of {config.dataset_name} {config.dataset_version} changed"]
+            )
         seed = config.dataset_name == seed_dataset(config.use_case_id)
         label = base.dataset_path.name if seed else f"mlflow:{config.dataset_name}"
         return ReadyConfig(config, spec_for(config, base, files), records, label)
@@ -306,10 +388,16 @@ def build_eval_configs(profile, logger: logging.Logger, query, execute, experime
     from .scorer_repository import ScorerRepository
     from .scorer_store import build_scorer_store
     from .use_cases import build_use_case_experiments
+
     queries, names = queries_for(profile), platform_names(profile)
     return EvalConfigs(
-        query, execute, lambda: queries,
+        query,
+        execute,
+        lambda: queries,
         experiments or build_use_case_experiments(profile, logger, query, execute, lambda: queries),
         scorers or ScorerRepository(build_scorer_store(profile.platform), query, execute, lambda: queries, logger),
         SqlSnapshotStore(names.table("eval_dataset_snapshot"), query, execute, logger, queries.dialect),
-        OfferedModels(profile), profile.default_judge_model, logger)
+        OfferedModels(profile),
+        profile.default_judge_model,
+        logger,
+    )

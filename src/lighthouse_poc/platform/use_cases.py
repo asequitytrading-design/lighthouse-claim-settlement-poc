@@ -11,6 +11,7 @@ Three kinds of experiment:
 organization may see a use case is enforced from ``org_resource``, like prompts and datasets; the two are
 written together, ``org_resource`` first, so a failure in between never widens access.
 """
+
 from __future__ import annotations
 
 import json
@@ -25,8 +26,8 @@ from ..access.model import DEFAULT_ORG_ID
 from ..exceptions import LighthouseError
 from .scd2 import new_row, retire_values
 
-CREATED_TAG = "lighthouse.use_case"   # on experiments made by the app: lets a failed creation be repeated
-MAX_EXPERIMENTS = 5000           # read from MLflow at most; the page says when the list was cut
+CREATED_TAG = "lighthouse.use_case"  # on experiments made by the app: lets a failed creation be repeated
+MAX_EXPERIMENTS = 5000  # read from MLflow at most; the page says when the list was cut
 
 
 class ExperimentNotFound(LighthouseError):
@@ -51,7 +52,7 @@ class UseCaseHasScorers(LighthouseError):
 
 def same_path(name: str) -> str:
     """Databricks may return /Shared/x for an experiment created as /Workspace/Shared/x."""
-    return name[len("/Workspace"):] if name.startswith("/Workspace/") else name
+    return name[len("/Workspace") :] if name.startswith("/Workspace/") else name
 
 
 @dataclass(frozen=True)
@@ -63,14 +64,11 @@ class Experiment:
 
 
 class ExperimentSource(Protocol):
-    def list(self, limit: int) -> list[Experiment]:
-        ...
+    def list(self, limit: int) -> list[Experiment]: ...
 
-    def create(self, name: str, tags: dict[str, str]) -> str:
-        ...
+    def create(self, name: str, tags: dict[str, str]) -> str: ...
 
-    def rename(self, experiment_id: str, name: str) -> None:
-        ...
+    def rename(self, experiment_id: str, name: str) -> None: ...
 
 
 class MlflowExperiments:
@@ -78,25 +76,28 @@ class MlflowExperiments:
 
     def list(self, limit: int) -> list[Experiment]:
         import mlflow
+
         found = mlflow.search_experiments(max_results=limit, order_by=["last_update_time DESC"])
         return [Experiment(str(e.experiment_id), e.name, dict(e.tags or {}), e.last_update_time) for e in found]
 
     def create(self, name: str, tags: dict[str, str]) -> str:
         import mlflow
+
         return str(mlflow.MlflowClient().create_experiment(name, tags=tags))
 
     def rename(self, experiment_id: str, name: str) -> None:
         import mlflow
+
         mlflow.MlflowClient().rename_experiment(experiment_id, name)
 
 
 @dataclass(frozen=True)
 class UseCaseExperiment:
     experiment_id: str
-    name: str                                # the experiment's name in MLflow
-    kind: str                                # spec | system | external
+    name: str  # the experiment's name in MLflow
+    kind: str  # spec | system | external
     updated_ms: int | None = None
-    use_case_id: str | None = None           # set once labelled or assigned (or the spec's name)
+    use_case_id: str | None = None  # set once labelled or assigned (or the spec's name)
     label: str | None = None
     managed: bool = False
     org_id: str = DEFAULT_ORG_ID
@@ -119,16 +120,32 @@ def slug_for(name: str, experiment_id: str, taken: Iterable[str]) -> str:
 def build_use_case_experiments(profile, logger: logging.Logger, query, execute, queries) -> "UseCaseExperiments":
     from ..rubric import SPEC_DIR, use_case_of
     from ..tracking import use_case_experiment
+
     return UseCaseExperiments(
-        MlflowExperiments(), query, execute, queries, profile.experiment,
-        lambda: {p.stem: use_case_experiment(profile, p.stem) for p in SPEC_DIR.glob("*.yaml")}, logger,
-        use_case_of=use_case_of)
+        MlflowExperiments(),
+        query,
+        execute,
+        queries,
+        profile.experiment,
+        lambda: {p.stem: use_case_experiment(profile, p.stem) for p in SPEC_DIR.glob("*.yaml")},
+        logger,
+        use_case_of=use_case_of,
+    )
 
 
 class UseCaseExperiments:
-    def __init__(self, source: ExperimentSource, query: Callable[[str], list[dict]], execute: Callable[[str], Any],
-                 queries: Callable[[], Any], shared: str, spec_experiments: Callable[[], dict[str, str]],
-                 logger: logging.Logger, ttl: float = 30.0, use_case_of: Callable[[str], str] = lambda spec: spec):
+    def __init__(
+        self,
+        source: ExperimentSource,
+        query: Callable[[str], list[dict]],
+        execute: Callable[[str], Any],
+        queries: Callable[[], Any],
+        shared: str,
+        spec_experiments: Callable[[], dict[str, str]],
+        logger: logging.Logger,
+        ttl: float = 30.0,
+        use_case_of: Callable[[str], str] = lambda spec: spec,
+    ):
         self._source, self._query, self._execute = source, query, execute
         self._queries, self._shared, self._specs, self.logger = queries, shared, spec_experiments, logger
         self._ttl, self._cached = ttl, None
@@ -147,18 +164,35 @@ class UseCaseExperiments:
         """Every experiment with what the platform knows about it."""
         rows = {str(r["experiment_id"]): r for r in self._query(self._queries().linked_use_cases())}
         shared = same_path(self._shared)
-        specs = {same_path(experiment): self._use_case_of(spec) for spec, experiment in self._specs().items() if experiment != self._shared}
+        specs = {
+            same_path(experiment): self._use_case_of(spec)
+            for spec, experiment in self._specs().items()
+            if experiment != self._shared
+        }
         out = []
         for e in self._experiments():
             if same_path(e.name) in specs:
-                out.append(UseCaseExperiment(e.experiment_id, e.name, "spec", e.updated_ms, specs[same_path(e.name)], managed=True))
+                out.append(
+                    UseCaseExperiment(
+                        e.experiment_id, e.name, "spec", e.updated_ms, specs[same_path(e.name)], managed=True
+                    )
+                )
             elif same_path(e.name) == shared or e.tags.get("mlflow.experiment.isGateway") == "true":
                 out.append(UseCaseExperiment(e.experiment_id, e.name, "system", e.updated_ms))
             else:
                 row = rows.get(e.experiment_id) or {}
-                out.append(UseCaseExperiment(
-                    e.experiment_id, e.name, "external", e.updated_ms, row.get("use_case_id"), row.get("label"),
-                    bool(row.get("managed")), (row.get("org_id") or DEFAULT_ORG_ID) if row.get("managed") else DEFAULT_ORG_ID))
+                out.append(
+                    UseCaseExperiment(
+                        e.experiment_id,
+                        e.name,
+                        "external",
+                        e.updated_ms,
+                        row.get("use_case_id"),
+                        row.get("label"),
+                        bool(row.get("managed")),
+                        (row.get("org_id") or DEFAULT_ORG_ID) if row.get("managed") else DEFAULT_ORG_ID,
+                    )
+                )
         return out
 
     def managed(self) -> list[UseCaseExperiment]:
@@ -168,7 +202,9 @@ class UseCaseExperiments:
     def spec_ids(self) -> dict[str, str]:
         """use case of config/evals -> experiment ID, where the experiment exists already."""
         by_name = {same_path(e.name): e.experiment_id for e in self._experiments()}
-        return {use_case: by_name[same_path(name)] for use_case, name in self._specs().items() if same_path(name) in by_name}
+        return {
+            use_case: by_name[same_path(name)] for use_case, name in self._specs().items() if same_path(name) in by_name
+        }
 
     def _spec_use_cases(self) -> set[str]:
         """Names taken by config/evals: the specs and their use cases."""
@@ -205,7 +241,11 @@ class UseCaseExperiments:
 
     def is_shared(self, experiment_id: str) -> bool:
         """The experiment that use cases without one of their own log to."""
-        return any(same_path(e.name) == same_path(self._shared) for e in self._experiments() if e.experiment_id == str(experiment_id))
+        return any(
+            same_path(e.name) == same_path(self._shared)
+            for e in self._experiments()
+            if e.experiment_id == str(experiment_id)
+        )
 
     def forget(self) -> None:
         """Read the experiments again: one was made elsewhere."""
@@ -219,12 +259,20 @@ class UseCaseExperiments:
 
     # --------------------------------------------------------------- use cases
     def _row(self, use_case_id: str) -> dict | None:
-        return next((r for r in self._query(self._queries().linked_use_cases())
-                     if r["use_case_id"] == use_case_id and r.get("managed")), None)
+        return next(
+            (
+                r
+                for r in self._query(self._queries().linked_use_cases())
+                if r["use_case_id"] == use_case_id and r.get("managed")
+            ),
+            None,
+        )
 
     def names(self) -> set[str]:
         """Every use case: of config/evals and made or assigned in the app."""
-        return set(self._specs()) | {r["use_case_id"] for r in self._query(self._queries().linked_use_cases()) if r.get("managed")}
+        return set(self._specs()) | {
+            r["use_case_id"] for r in self._query(self._queries().linked_use_cases()) if r.get("managed")
+        }
 
     def require_use_case(self, use_case_id: str) -> None:
         if use_case_id not in self._specs() and self._row(use_case_id) is None:
@@ -233,8 +281,11 @@ class UseCaseExperiments:
     def in_app(self) -> list[dict]:
         """Use cases made or assigned in the app, with their settings."""
         specs = self._specs()
-        return [{"name": r["use_case_id"], "label": r.get("label"), **self._settings_of(r)}
-                for r in self._query(self._queries().linked_use_cases()) if r.get("managed") and r["use_case_id"] not in specs]
+        return [
+            {"name": r["use_case_id"], "label": r.get("label"), **self._settings_of(r)}
+            for r in self._query(self._queries().linked_use_cases())
+            if r.get("managed") and r["use_case_id"] not in specs
+        ]
 
     def use_case_row(self, use_case_id: str) -> dict | None:
         """Settings of a use case kept in the table; None for one of config/evals (its spec holds them)."""
@@ -243,9 +294,12 @@ class UseCaseExperiments:
     @staticmethod
     def _settings_of(row: dict) -> dict:
         load = lambda column, empty: json.loads(row[column]) if row.get(column) else empty
-        return {"variables": load("variables", []), "output_fields": load("output_fields", []),
-                "decision_field": load("gate_settings", {}).get("decision_field"),
-                "field_meanings": load("gate_settings", {}).get("field_meanings") or {}}
+        return {
+            "variables": load("variables", []),
+            "output_fields": load("output_fields", []),
+            "decision_field": load("gate_settings", {}).get("decision_field"),
+            "field_meanings": load("gate_settings", {}).get("field_meanings") or {},
+        }
 
     def experiment_id_of(self, use_case_id: str) -> str | None:
         row = None if use_case_id in self._specs() else self._row(use_case_id)
@@ -253,24 +307,30 @@ class UseCaseExperiments:
 
     @staticmethod
     def _setting_columns(settings: dict[str, Any]) -> dict[str, Any]:
-        return {"variables": json.dumps(settings["variables"]), "output_fields": json.dumps(settings["output_fields"]),
-                "gate_settings": json.dumps({"decision_field": settings["decision_field"],
-                                             "field_meanings": settings.get("field_meanings") or {}})}
+        return {
+            "variables": json.dumps(settings["variables"]),
+            "output_fields": json.dumps(settings["output_fields"]),
+            "gate_settings": json.dumps(
+                {"decision_field": settings["decision_field"], "field_meanings": settings.get("field_meanings") or {}}
+            ),
+        }
 
     def set_settings(self, use_case_id: str, settings: dict[str, Any]) -> dict:
         if self._row(use_case_id) is None or use_case_id in self._specs():
-            raise UseCaseNotFound(use_case_id)              # a spec's settings change in its file
+            raise UseCaseNotFound(use_case_id)  # a spec's settings change in its file
         for sql in self._queries().update_use_case(
-                use_case_id, {**self._setting_columns(settings), "updated_at": datetime.now(timezone.utc)}):
+            use_case_id, {**self._setting_columns(settings), "updated_at": datetime.now(timezone.utc)}
+        ):
             self._execute(sql)
         return self.use_case_row(use_case_id)
 
-    def create(self, name: str, label: str, org_id: str, claim: Callable[[str], None],
-               settings: dict[str, Any]) -> UseCaseExperiment:
+    def create(
+        self, name: str, label: str, org_id: str, claim: Callable[[str], None], settings: dict[str, Any]
+    ) -> UseCaseExperiment:
         """A new use case and its experiment. ``claim(use_case_id)`` gives it to the organization; it runs
         before the row is written. After a failure the same name can be used again."""
         experiment = f"{self._shared.rstrip('/')}-{name}"
-        self._cached = None                                  # names are checked against the live list
+        self._cached = None  # names are checked against the live list
         taken = {r["use_case_id"] for r in self._query(self._queries().use_case_ids())} | self._spec_use_cases()
         existing = next((e for e in self._experiments() if same_path(e.name) == same_path(experiment)), None)
         if name in taken or (existing is not None and existing.tags.get(CREATED_TAG) != name):
@@ -278,8 +338,13 @@ class UseCaseExperiments:
         experiment_id = existing.experiment_id if existing else self._source.create(experiment, {CREATED_TAG: name})
         self._cached = None
         claim(name)
-        return self._save(UseCaseExperiment(experiment_id, experiment, "external", use_case_id=name),
-                          label=label.strip() or None, managed=True, org_id=org_id, extra=self._setting_columns(settings))
+        return self._save(
+            UseCaseExperiment(experiment_id, experiment, "external", use_case_id=name),
+            label=label.strip() or None,
+            managed=True,
+            org_id=org_id,
+            extra=self._setting_columns(settings),
+        )
 
     # ----------------------------------------------------------------- changes
     def set_label(self, experiment_id: str, label: str | None) -> UseCaseExperiment:
@@ -328,10 +393,24 @@ class UseCaseExperiments:
                 self._execute(sql)
             return replace(found, **changes)
         new = replace(found, use_case_id=found.use_case_id or self._new_id(found), **changes)
-        self._execute(self._queries().insert_row("use_case", {
-            "use_case_id": new.use_case_id, "name": new.use_case_id, "label": new.label, "experiment_id": new.experiment_id,
-            "managed": new.managed, "org_id": new.org_id, "status": "active", "created_at": now, "updated_at": now,
-            **new_row(now, "active"), **(extra or {})}))
+        self._execute(
+            self._queries().insert_row(
+                "use_case",
+                {
+                    "use_case_id": new.use_case_id,
+                    "name": new.use_case_id,
+                    "label": new.label,
+                    "experiment_id": new.experiment_id,
+                    "managed": new.managed,
+                    "org_id": new.org_id,
+                    "status": "active",
+                    "created_at": now,
+                    "updated_at": now,
+                    **new_row(now, "active"),
+                    **(extra or {}),
+                },
+            )
+        )
         return new
 
     # ----------------------------------------------------------------- retire (ADR-037)
@@ -339,10 +418,16 @@ class UseCaseExperiments:
         """use case -> {status, retired_at, retired_by} for every use case with a row; others are active."""
         try:
             rows = self._query(self._queries().use_case_states())
-        except Exception:                          # schema behind 0021: nothing is retired yet
+        except Exception:  # schema behind 0021: nothing is retired yet
             return {}
-        return {r["use_case_id"]: {"status": r.get("status") or "active", "retired_at": r.get("retired_at"),
-                                   "retired_by": r.get("retired_by")} for r in rows}
+        return {
+            r["use_case_id"]: {
+                "status": r.get("status") or "active",
+                "retired_at": r.get("retired_at"),
+                "retired_by": r.get("retired_by"),
+            }
+            for r in rows
+        }
 
     def is_retired(self, use_case_id: str) -> bool:
         return (self.states().get(use_case_id) or {}).get("status") == "retired"
@@ -352,11 +437,26 @@ class UseCaseExperiments:
         A use case of config/evals gets its first row here, retired, so the retirement is recorded too."""
         now = datetime.now(timezone.utc)
         if use_case_id in self.states():
-            for sql in self._queries().update_use_case(use_case_id, retire_values(actor, now), only_if="status <> 'retired'"):
+            for sql in self._queries().update_use_case(
+                use_case_id, retire_values(actor, now), only_if="status <> 'retired'"
+            ):
                 self._execute(sql)
         else:
-            self._execute(self._queries().insert_row("use_case", {
-                "use_case_id": use_case_id, "name": use_case_id, "experiment_id": self.spec_ids().get(use_case_id),
-                "managed": False, "org_id": DEFAULT_ORG_ID, "created_at": now, **retire_values(actor, now),
-                **{k: v for k, v in new_row(now, "retired").items() if k not in ("retired_at", "retired_by")}}))
-        self.logger.info("use_case_retired", extra={"use_case_id": use_case_id, "kpi_name": "use_cases_retired", "kpi_value": 1})
+            self._execute(
+                self._queries().insert_row(
+                    "use_case",
+                    {
+                        "use_case_id": use_case_id,
+                        "name": use_case_id,
+                        "experiment_id": self.spec_ids().get(use_case_id),
+                        "managed": False,
+                        "org_id": DEFAULT_ORG_ID,
+                        "created_at": now,
+                        **retire_values(actor, now),
+                        **{k: v for k, v in new_row(now, "retired").items() if k not in ("retired_at", "retired_by")},
+                    },
+                )
+            )
+        self.logger.info(
+            "use_case_retired", extra={"use_case_id": use_case_id, "kpi_name": "use_cases_retired", "kpi_value": 1}
+        )

@@ -8,6 +8,7 @@ inputs, so the dataset is not duplicated. Examples:
   python scripts/load_eval_dataset.py --profile databricks --file ... \\
       --name workspace.dev_<user>_lighthouse.claim_intake_triage_golden --experiment <path>
 """
+
 import argparse
 import json
 import logging
@@ -54,8 +55,7 @@ def read_records(path: Path) -> list[dict]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--profile", help="Profile name or YAML path (default: $LIGHTHOUSE_PROFILE or local)")
     parser.add_argument("--file", required=True, type=Path, help="Golden JSONL")
     parser.add_argument("--name", required=True, help="Dataset name (Databricks: catalog.schema.table)")
@@ -70,16 +70,17 @@ def main() -> int:
         mlflow.set_tracking_uri(require(profile.tracking_uri, "mlflow.tracking_uri"))
         experiment = mlflow.set_experiment(args.experiment)
         records = read_records(args.file)
-        dataset = upsert_eval_dataset(args.name, experiment.experiment_id, records,
-                                      {"source_file": args.file.name, "synthetic": "true"})
-        logger.info("eval_dataset_loaded", extra={"kpi_name": "eval_dataset_records",
-                                                  "kpi_value": len(records)})
-        print(f"Dataset {args.name} ({dataset.dataset_id}) in experiment {args.experiment}: "
-              f"{len(records)} records merged from {args.file}")
+        dataset = upsert_eval_dataset(
+            args.name, experiment.experiment_id, records, {"source_file": args.file.name, "synthetic": "true"}
+        )
+        logger.info("eval_dataset_loaded", extra={"kpi_name": "eval_dataset_records", "kpi_value": len(records)})
+        print(
+            f"Dataset {args.name} ({dataset.dataset_id}) in experiment {args.experiment}: "
+            f"{len(records)} records merged from {args.file}"
+        )
         return 0
     except LighthouseError as exc:
-        logger.error("load_eval_dataset_failed", exc_info=True,
-                     extra={"error_type": type(exc).__name__})
+        logger.error("load_eval_dataset_failed", exc_info=True, extra={"error_type": type(exc).__name__})
         return 1
 
 

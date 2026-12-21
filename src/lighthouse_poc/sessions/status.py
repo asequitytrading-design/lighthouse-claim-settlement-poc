@@ -5,6 +5,7 @@ the connection, schema, pgvector extension and table row counts. Names and count
 text, no credentials. A failure is reported in the result (category), never raised, so health keeps
 answering.
 """
+
 from __future__ import annotations
 
 import logging
@@ -22,20 +23,28 @@ def lakebase_status(store: Any, effective_mode: str, logger: logging.Logger | No
     """effective_mode: ``settings.session_store`` after make_store (the mode it actually built)."""
     requested = requested_mode(effective_mode)
     status: dict[str, Any] = {
-        "requested": requested, "backend": store.describe(),
-        "fallback": effective_mode != requested, "connected": False}
+        "requested": requested,
+        "backend": store.describe(),
+        "fallback": effective_mode != requested,
+        "connected": False,
+    }
     probe = getattr(store, "probe", None)
     if probe is None:
-        status["detail"] = ("Lakebase is not the session store (LIGHTHOUSE_SESSION_STORE="
-                            f"{requested})." if requested == "sqlite"
-                            else "Lakebase unavailable: the app fell back to sqlite.")
+        status["detail"] = (
+            f"Lakebase is not the session store (LIGHTHOUSE_SESSION_STORE={requested})."
+            if requested == "sqlite"
+            else "Lakebase unavailable: the app fell back to sqlite."
+        )
         return status
     try:
         status.update(probe())
         status["connected"] = True
-    except Exception as exc:          # health must keep answering
+    except Exception as exc:  # health must keep answering
         if logger is not None:
-            logger.warning("lakebase_status_failed", exc_info=True,
-                           extra={"error_type": type(exc).__name__, "error_category": "session_store"})
+            logger.warning(
+                "lakebase_status_failed",
+                exc_info=True,
+                extra={"error_type": type(exc).__name__, "error_category": "session_store"},
+            )
         status["error"] = type(exc).__name__
     return status

@@ -33,6 +33,14 @@ platform:
   scorer_root: ${LIGHTHOUSE_SCORER_ROOT:-.lighthouse/scorers}      # git-ignored; scorer files are never committed
   identity: dev                          # dev personas (config/access/dev_personas.yaml); local profiles only
 
+# Operational store for background jobs (ADR-048): our job tables and PgQueuer's queue in schema lighthouse_ops
+# of the same local database; `lighthouse platform ops upgrade` (setup_local.py runs it). none = jobs in-process.
+ops_store:
+  kind: ${LIGHTHOUSE_OPS_STORE:-postgres}
+  url: ${LIGHTHOUSE_OPS_DB_URL:-postgresql+psycopg://lighthouse:lighthouse-local-only@127.0.0.1:5434/lighthouse}
+  schema: lighthouse_ops
+  prefix: lh_
+
 # Access control (ADR-028): audit records what enforce would refuse, and never blocks
 access:
   mode: ${LIGHTHOUSE_ACCESS_MODE:-audit}

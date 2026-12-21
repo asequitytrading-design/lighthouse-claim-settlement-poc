@@ -85,6 +85,10 @@ footer{color:var(--muted);font-size:12px;padding:0 20px 20px;max-width:1200px}
 .abox.models rect.frame{stroke:#01A88D;stroke-dasharray:4 4}
 .abox.dbx rect.frame{stroke:#ff3621;stroke-dasharray:8 5}
 .abox.band rect.frame{stroke:var(--muted);stroke-dasharray:6 5}
+.abox.ext rect.frame{stroke:var(--muted);stroke-width:1.6;stroke-dasharray:2 4;fill:url(#hatch)}
+.abox.ext .bl{fill:var(--muted)}
+.abox .bt{font-size:10.5px;font-style:italic;fill:var(--muted)}
+.anode.ext text{opacity:.78}
 .abox .bl{font-size:12.5px;font-weight:600}
 .opl{font-size:12px}
 .anode{cursor:pointer}
@@ -198,7 +202,7 @@ svg .muted{fill:var(--muted)}
 <main>
 <!-- ============================================================ ARCHITECTURE -->
 <section class="tab active" id="tab-arch">
-  <p class="intro">The target architecture of the AI platform, used for every environment. People sign in with Entra ID and use the platform UI on <b>ECS in a shared enterprise AWS account</b>; every application, agent, workflow or service calls models only through <b>Kong</b> in its own account, with a registered caller ID. <b>Databricks</b> holds the MLflow prompt registry (full history), evaluations and golden datasets; usage metrics go to <b>Snowflake and MongoDB</b>; enterprise data stays in Snowflake (preferred) and Teradata, reached by shared <b>MCP servers on AWS</b>. Numbers on the arrows match the key under the diagram; choose a scenario and press <b>Play</b>, or click any service for its description, rationale, benefits and the client need it answers.</p>
+  <p class="intro">The target architecture of the AI platform, used for every environment. People sign in with Entra ID and use the platform UI on <b>ECS in a shared enterprise AWS account</b>; every application, agent, workflow or service calls models only through <b>Kong</b> in its own account, with a registered caller ID. <b>Databricks</b> holds the MLflow prompt registry (full history), evaluations and golden datasets; the platform's own data and its job queue are in <b>Amazon RDS for PostgreSQL</b> (pgvector, PgQueuer; Databricks Lakebase in the POC phase), and long actions run in a <b>worker service</b>; usage metrics go to <b>Snowflake and MongoDB</b>; enterprise data stays in Snowflake (preferred) and Teradata, reached by shared <b>MCP servers on AWS</b>. The hatched <b>application accounts</b> are not part of the platform: application teams own and run them; they are shown to explain how an application uses the platform. Numbers on the arrows match the key under the diagram; choose a scenario and press <b>Play</b>, or click any service for its description, rationale, benefits and the client need it answers.</p>
   <div class="layout">
     <div class="leftcol">
     <div class="card canvas"><svg id="arch" viewBox="0 0 1400 870" role="img" aria-label="Solution architecture diagram"></svg></div>
@@ -206,16 +210,17 @@ svg .muted{fill:var(--muted)}
     <span><span class="sw" style="border:1.5px dashed var(--plan)"></span>Planned (dashed outline)</span>
     <span>Click a service: the side panel says whether it is proven in the POC, planned or an enterprise standard</span>
     <span><span class="sw" style="background:var(--accent)"></span>Request in flight</span>
+    <span><span class="sw" style="border:1.5px dotted var(--muted);background:repeating-linear-gradient(135deg,var(--soft) 0 3px,transparent 3px 6px)"></span>Hatched: application side, owned by application teams (not part of the platform; shown to explain how applications use it)</span>
   </div>
 
   <div class="why">
     <h2>Where each part runs</h2>
     <p class="lead">Understand the problem first, then pick the tool. Databricks does what it is built for (MLflow, evaluation, data and models); the enterprise AWS foundation does what it already provides securely (hosting, integration, identity, keys, messaging); Kong is shared infrastructure in front of every model call. No user interfaces are hosted on Databricks.</p>
     <div class="grid">
-      <div class="card adv"><h3>Shared enterprise account</h3><p>The platform UI and API, the MCP servers and the evaluation runner on ECS behind Route 53, WAF and a load balancer; Aurora PostgreSQL for the platform's own data; SNS for alerts. Sign-in with Entra ID.</p></div>
+      <div class="card adv"><h3>Shared enterprise account</h3><p>Three platform services on ECS (web, API and worker) and the MCP servers, behind Route 53, WAF and a load balancer; Amazon RDS for PostgreSQL with pgvector and PgQueuer for the platform's own data and its job queue; SNS for alerts. Sign-in with Entra ID.</p></div>
       <div class="card adv"><h3>Kong account</h3><p>Every model call: the caller's registered ID is checked, PII and PHI are filtered, token thresholds apply and every request is logged. Access from the other accounts is enabled per account.</p></div>
       <div class="card adv"><h3>Databricks</h3><p>The MLflow prompt registry with every application's history, evaluation runs with judges and human review, golden datasets, batch evaluation and model sanity jobs.</p></div>
-      <div class="card adv"><h3>Application accounts</h3><p>Faceless business processes started by queues and events. Deterministic automation first, agents where they add value, each with one task and a contract. Each team owns its application's runtime and data (conversations, caches, knowledge bases); applications keep their active prompts and run 24x7 on their own.</p></div>
+      <div class="card adv"><h3>Application accounts (not part of the platform)</h3><p>Owned, built and run by application teams; shown to explain how applications use the platform. Faceless business processes started by queues and events. Deterministic automation first, agents where they add value, each with one task and a contract. Each team owns its application's runtime and data (conversations, caches, knowledge bases); applications keep their active prompts and run 24x7 on their own.</p></div>
       <div class="card adv"><h3>Shared MCP tools</h3><p>Integrations built once as tools on AWS and reused by every application: claim and policy services through the enterprise APIs and enterprise data in Snowflake and Teradata.</p></div>
       <div class="card adv"><h3>Metrics where the organisation keeps them</h3><p>Usage, cost and efficiency metrics go to Snowflake or MongoDB depending on the metric. The platform sets thresholds and recommends savings; it never blocks an application.</p></div>
     </div>
@@ -223,13 +228,14 @@ svg .muted{fill:var(--muted)}
       <table>
         <thead><tr><th>Capability</th><th>Runs on</th><th>Notes</th></tr></thead>
         <tbody>
-          <tr><td>Platform UI and API</td><td>ECS, shared enterprise account</td><td>Route 53, WAF and load balancer in front; Entra ID sign-in</td></tr>
+          <tr><td>Platform web and API</td><td>ECS, shared enterprise account (two services)</td><td>Route 53, WAF and load balancer in front; Entra ID sign-in; every action that can take more than about a second answers at once with a job and the result arrives in <i>Activity</i></td></tr>
+          <tr><td>Background work</td><td>Worker service on ECS, shared enterprise account</td><td>PgQueuer on the platform's Postgres: evaluations, Playground runs, drafts, imports, syncs and schedules; access checked again in the worker; scales on queue depth; survives restarts</td></tr>
           <tr><td>Agent tools (MCP servers)</td><td>ECS, shared enterprise account</td><td>Built once, reused by every application; reach enterprise APIs and data</td></tr>
           <tr><td>Agents, workflows, services</td><td>Each application's account (ECS / EKS)</td><td>Registered caller ID; active prompt and one previous version kept locally</td></tr>
           <tr><td>Model calls</td><td>Kong account</td><td>Caller ID check, PII / PHI guard, token thresholds, request log; approved models on Amazon Bedrock and Databricks Model Serving; any other approved provider added as one more Kong upstream</td></tr>
           <tr><td>Prompt registry</td><td>Databricks (MLflow)</td><td>Enterprise copy with full history, retired models included; publishing hands the approved version to the application</td></tr>
-          <tr><td>Evaluation</td><td>Databricks (MLflow) + evaluation runner on ECS</td><td>Model tier owned by the enterprise, application tier by each team; LLMs only for now; traces in Unity Catalog tables (no per-experiment cap), run summaries in Aurora</td></tr>
-          <tr><td>Platform data</td><td>Aurora PostgreSQL</td><td>Caller registry, use cases, model catalog and rates, released prompts, evaluation results and decisions</td></tr>
+          <tr><td>Evaluation</td><td>Databricks (MLflow) + worker service on ECS</td><td>Model tier owned by the enterprise, application tier by each team; LLMs only for now; traces in Unity Catalog tables (no per-experiment cap), run summaries in Postgres</td></tr>
+          <tr><td>Platform data</td><td>Amazon RDS for PostgreSQL (POC phase: Databricks Lakebase; locally: Postgres)</td><td>Caller registry, use cases, model catalog and rates, released prompts, evaluation results and decisions, access control; pgvector for embeddings and semantic caches; the job queue in its own schema (<code>lighthouse_ops</code>)</td></tr>
           <tr><td>Application data</td><td>Each application's account</td><td>Conversations, caches, knowledge bases, settings and business data are owned and stored by the application team; the platform stores none of it</td></tr>
           <tr><td>Usage and cost metrics</td><td>Snowflake, MongoDB</td><td>Stored by metric type; thresholds and recommendations per application</td></tr>
           <tr><td>Alerts</td><td>Amazon SNS</td><td>Model retirements with test results, thresholds reached</td></tr>
@@ -238,6 +244,20 @@ svg .muted{fill:var(--muted)}
         </tbody>
       </table>
     </div>
+    <h2 style="margin-top:22px">What changed on 2026-12-21</h2>
+    <p class="lead">Four decisions from this week change the picture above. None of them adds a vendor product: Postgres stays the one relational database, and every part is reached through a port, so it runs the same locally, on Databricks in the POC and on AWS.</p>
+    <div class="card cmp">
+      <table>
+        <thead><tr><th>Change</th><th>In the architecture</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td><b>Postgres is the relational database</b> (decided 2026-12-20)</td><td>The platform's own data, the access store and the job queue live in Postgres with <b>pgvector</b> (embeddings, semantic cache) and <b>PgQueuer</b> (background jobs). POC phase: <b>Databricks Lakebase</b>. From the dev environment: <b>Amazon RDS for PostgreSQL</b> in the shared enterprise account. Locally: Postgres in the developer stack. Aurora is no longer named.</td><td>Decided; the platform tables already run on local Postgres through the same migrations</td></tr>
+          <tr><td><b>Nobody waits: a worker service</b></td><td>Whatever can take more than about a second (an evaluation, a Playground run, a studio draft, an import, a sync) becomes a <b>job</b>: the API checks permission, writes the job and answers at once; the <b>worker service</b> runs it, as the person who asked, and the person finds it in <i>Activity</i> with a notice. Jobs survive restarts; workers scale on queue depth. Single-app installs keep an embedded worker.</td><td>Planned (Q0-Q14); Q0 spike first</td></tr>
+          <tr><td><b>Three modules</b></td><td><b>Web</b> (React), <b>API</b> (FastAPI) and <b>worker</b> (PgQueuer) services, each deployable on its own, sharing one <b>core</b> library; the web talks to the API only over HTTP and the API and worker meet only through job contracts. Later each can move to its own repository.</td><td>Planned (Q12, Q13)</td></tr>
+          <tr><td><b>Performance plan</b></td><td>Measure every request first (timings, SQL count); read the access context once per request (access stays as strict); polling under control, then live job updates; caches invalidated by domain; lighter start and a smaller first load. The conversation store on Lakebase is verified; the access store moves to Lakebase only if the numbers still miss the targets.</td><td>Planned (PF0-PF9)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
     <h2 style="margin-top:22px">Evaluation traces: where they are stored</h2>
     <p class="lead">MLflow on Databricks offers two places for traces. The platform uses <b>Unity Catalog trace storage</b>: the default experiment storage stops at 100,000 traces per experiment, a limit that cannot be raised. Evaluation alone stays well below it when each application has its own experiment; tracing live traffic would not (for example 8,000 documents a day with 4–5 agent steps each is 30,000–40,000 traces a day).</p>
     <div class="card cmp">
@@ -265,16 +285,19 @@ svg .muted{fill:var(--muted)}
       <table>
         <thead><tr><th>Open question</th><th>Why it matters</th><th>If the answer changes the plan</th></tr></thead>
         <tbody>
-          <tr><td>Is the Databricks storage protected by Private Link?</td><td>Unity Catalog trace storage cannot write to Private Link-protected storage</td><td>Run open-source MLflow on ECS with Aurora and S3 in the shared account (no trace cap; operated by the platform team)</td></tr>
+          <tr><td>Is the Databricks storage protected by Private Link?</td><td>Unity Catalog trace storage cannot write to Private Link-protected storage</td><td>Run open-source MLflow on ECS with RDS for PostgreSQL and S3 in the shared account (no trace cap; operated by the platform team)</td></tr>
           <tr><td>Where do live-traffic traces go?</td><td>Production agents can produce tens of thousands of traces a day</td><td>Unity Catalog trace tables, or the organisation's observability tool (Dynatrace) with only evaluation traces in MLflow</td></tr>
           <tr><td>Which metrics go to Snowflake and which to MongoDB?</td><td>Decides the metric pipelines and the dashboards' sources</td><td>Agree per metric family (usage, cost, latency, quality)</td></tr>
           <tr><td>Private routes between the accounts</td><td>The shared account, the Kong account and Databricks must reach each other</td><td>PrivateLink or VPC peering, enabled per account</td></tr>
           <tr><td>Plugins included in the Kong licence</td><td>PII / PHI sanitising may need an enterprise plugin</td><td>Prompt guard only, or a sanitising service in front of Kong</td></tr>
+          <tr><td>Where the worker runs on Databricks in the POC phase</td><td>The worker needs its own process next to the app (a second app without a UI, or a continuous job)</td><td>If neither fits, the worker runs embedded in the app, as today (decided by the Q0 spike)</td></tr>
+          <tr><td>Live job updates through the connection pooler</td><td>PgQueuer and the Activity stream use LISTEN/NOTIFY, which a transaction pooler (RDS Proxy, Lakebase) may not pass</td><td>Polling mode for the worker and completion-based polling for the page (slower notices, same results)</td></tr>
+          <tr><td>When the dev environment with RDS is ready</td><td>Until then the POC runs on Lakebase; the move is configuration and a migration run, not code</td><td>Stay on Lakebase longer; nothing in the code depends on the date</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="note"><b>Agreed: identity flow.</b> Entra ID signs people in (OpenID Connect at the load balancer on AWS, or the Databricks App's own sign-in); the app maps Entra ID groups to roles per organization at every sign-in, so removing someone from a group removes the role. Superadmins span all organizations, org admins manage their own, a reviewer can never approve their own work, and only admins open error details.</p>
-    <p class="note">The POC proves these capabilities with the same code behind ports (Postgres already proven as a second target), so placing each part here is deployment and configuration.</p>
+    <p class="note"><b>Agreed: identity flow.</b> Entra ID signs people in (OpenID Connect at the load balancer on AWS, or the Databricks App's own sign-in); the app maps Entra ID groups to roles per organization at every sign-in, so removing someone from a group removes the role. Superadmins span all organizations, org admins manage their own, an author may approve their own version unless the organization blocks it (self_approval: allowed by default and recorded as self-approved; blocked for separation of duties), and only admins open error details.</p>
+    <p class="note">The POC proves these capabilities with the same code behind ports (Postgres already proven as a second target), so placing each part here is deployment and configuration. <b>Database:</b> Postgres throughout; Lakebase in the POC phase, Amazon RDS for PostgreSQL from the dev environment.</p>
   </div>
     </div>
     <aside class="card side">
@@ -297,7 +320,7 @@ svg .muted{fill:var(--muted)}
 
 <!-- ============================================================ DATA FLOW -->
 <section class="tab" id="tab-dfd">
-  <p class="intro">Level-1 data flow of the target architecture: <b>external entities</b> (rectangles), <b>processes</b> (circles) and <b>data stores</b> (open boxes; the icon shows where each lives: <b>Aurora PostgreSQL</b> for the platform's operational data, <b>Delta Lake / MLflow</b> on Databricks for golden datasets, runs and traces, <b>Snowflake / MongoDB</b> for usage metrics). Process 5 is the reference application (Claims Copilot), shown only where it touches the platform: it receives the approved prompt into its own store (D11), calls models through Kong and reaches enterprise data through the shared tools. Its conversations, cache and knowledge base belong to its team and are not part of the platform's data flow; prompts and answers pass through Kong but are never stored by the platform. Observability stores never hold prompt or response text. Choose a flow and press <b>Play</b>.</p>
+  <p class="intro">Level-1 data flow of the target architecture: <b>external entities</b> (rectangles), <b>processes</b> (circles) and <b>data stores</b> (open boxes; the icon shows where each lives: <b>Amazon RDS for PostgreSQL</b> (Lakebase in the POC) for the platform's operational data and its jobs, <b>Delta Lake / MLflow</b> on Databricks for golden datasets, runs and traces, <b>Snowflake / MongoDB</b> for usage metrics). Process 5 is the reference application (Claims Copilot), shown only where it touches the platform: it receives the approved prompt into its own store (D11), calls models through Kong and reaches enterprise data through the shared tools. Its conversations, cache and knowledge base belong to its team and are not part of the platform's data flow; prompts and answers pass through Kong but are never stored by the platform. Observability stores never hold prompt or response text. Choose a flow and press <b>Play</b>.</p>
   <div class="layout">
     <div class="card canvas"><svg id="dfd" viewBox="0 0 1420 790" role="img" aria-label="Data flow diagram"></svg></div>
     <aside class="card side">
@@ -325,7 +348,7 @@ svg .muted{fill:var(--muted)}
 
 <!-- ============================================================ ER -->
 <section class="tab" id="tab-er">
-  <p class="intro">The platform's own data model in the target architecture, split by store. <b>Aurora PostgreSQL</b> (shared enterprise account): the caller registry and use cases, models and rates, the prompt versions released to each application, evaluation results and release decisions. <b>Delta Lake in Unity Catalog</b> (Databricks): golden datasets with their snapshots and the MLflow trace tables. <b>Snowflake / MongoDB</b>: usage metrics by type. <b>Application data is not here</b>: conversations, caches, knowledge bases, settings and business data belong to each application's team and stay in its account; the Claims Copilot is a reference application. One migration chain creates the Aurora and Delta tables (Postgres already proven as a target); keys are <b>logical</b>, and links across stores are logical keys. Hover or click a table to trace its relationships; the side panel says where it lives today in the POC. <b>Access control</b> (planned, AC2; first column): organizations (business units; <b>AgenticPlatform</b> holds everything that exists today), principals (people and service identities, keyed on the identity provider's issuer + subject), role bindings, IdP group mappings, sessions and the access audit; every org-owned table carries <code>org_id</code>.</p>
+  <p class="intro">The platform's own data model in the target architecture, split by store. <b>Amazon RDS for PostgreSQL</b> (shared enterprise account; Databricks Lakebase in the POC phase): the caller registry and use cases, models and rates, the prompt versions released to each application, evaluation results and release decisions, and the operational store (<code>lighthouse_ops</code>: jobs, their events and PgQueuer's queue tables, planned). <b>Delta Lake in Unity Catalog</b> (Databricks): golden datasets with their snapshots and the MLflow trace tables. <b>Snowflake / MongoDB</b>: usage metrics by type. <b>Application data is not here</b>: conversations, caches, knowledge bases, settings and business data belong to each application's team and stay in its account; the Claims Copilot is a reference application. One migration chain creates the platform's Postgres and Delta tables (Postgres already proven as a target); the operational store has its own Postgres-only chain (planned, ADR-048); keys are <b>logical</b>, and links across stores are logical keys. Hover or click a table to trace its relationships; the side panel says where it lives today in the POC. <b>Access control</b> (built; first column): organizations (business units; the default organization <b>Platform Team</b> holds everything that existed before organizations), principals (people and service identities, keyed on the identity provider's issuer + subject), role bindings, IdP group mappings, sessions and the access audit; every org-owned table carries <code>org_id</code>.</p>
   <div class="layout">
     <div class="card canvas"><svg id="er" role="img" aria-label="Entity relationship diagram"></svg></div>
     <aside class="card side">
@@ -462,8 +485,9 @@ Object.assign(ICONS, {
   ecs: (g) => { tile(g, "#ED7100"); [[5, 5], [13, 5], [9, 13]].forEach(([x, y]) => el("rect", { x, y, width: 6, height: 6, rx: 1, ...ST }, g)); },
   eks: (g) => { tile(g, "#ED7100"); glyph(g, "M12 4l7 4v8l-7 4-7-4V8z"); glyph(g, "M10 8.5v7M10 12l4-3.5M11 11.2l3.4 4.3"); },
   mcp: (g) => { tile(g, "#ED7100"); glyph(g, "M9 4v4M15 4v4M7 8h10v3a5 5 0 0 1-10 0zM12 16v4"); },
+  worker: (g) => { tile(g, "#ED7100"); glyph(g, "M5 7h8M5 12h8M5 17h8", { "stroke-width": 2 }); glyph(g, "M16 9a3.5 3.5 0 1 1 0 6M16 15l2.2-.6M16 15l.6 2.2"); },
   evalc: (g) => { tile(g, "#ED7100"); glyph(g, "M10 4h4M10.5 4v5L6 18h12l-4.5-9V4"); },
-  aurora: (g) => { tile(g, "#3B48CC"); el("ellipse", { cx: 11, cy: 7, rx: 6, ry: 2.4, ...ST }, g); glyph(g, "M5 7v10c0 1.3 2.7 2.4 6 2.4M17 7v4M5 12c0 1.3 2.7 2.4 6 2.4"); glyph(g, "M17.5 13.5v6M14.5 16.5h6", { "stroke-width": 1.4 }); },
+  rds: (g) => { tile(g, "#3B48CC"); el("ellipse", { cx: 11, cy: 7, rx: 6, ry: 2.4, ...ST }, g); glyph(g, "M5 7v10c0 1.3 2.7 2.4 6 2.4M17 7v4M5 12c0 1.3 2.7 2.4 6 2.4"); glyph(g, "M17.5 13.5v6M14.5 16.5h6", { "stroke-width": 1.4 }); },
   sns: (g) => { tile(g, "#E7157B"); el("circle", { cx: 7.5, cy: 12, r: 2.3, fill: "#fff" }, g); glyph(g, "M10 12h4M14 12l4-5M14 12l4 5M14 12h5"); },
   bedrock: (g) => { tile(g, "#01A88D"); glyph(g, "M7 8l5 8 5-8M7 8h10"); [[7, 8], [17, 8], [12, 16]].forEach(([cx, cy]) => el("circle", { cx, cy, r: 2, fill: "#fff" }, g)); },
   iam: (g) => { tile(g, "#DD344C"); el("rect", { x: 5, y: 7, width: 14, height: 10, rx: 1.5, ...ST }, g); el("circle", { cx: 9.5, cy: 12, r: 1.8, fill: "#fff" }, g); glyph(g, "M13 10.5h4M13 13.5h3"); },
@@ -494,7 +518,7 @@ const BOXES = [
   { kind: "subnet", x: 355, y: 295, w: 440, h: 160, icon: "lock", label: "Data" },
   { kind: "acct", x: 915, y: 55, w: 265, h: 165, icon: "flag", label: "Kong account · AI gateway" },
   { kind: "models", x: 915, y: 235, w: 265, h: 125, icon: "bedrock", label: "Model providers" },
-  { kind: "acct", x: 210, y: 495, w: 430, h: 150, icon: "flag", label: "Application accounts" },
+  { kind: "ext", x: 210, y: 495, w: 430, h: 150, icon: "flag", label: "Application accounts · owned by application teams", tag: "Not part of the platform: shows how applications use it" },
   { kind: "dbx", x: 655, y: 495, w: 525, h: 150, icon: "databricks", label: "Databricks workspace" },
   { kind: "band", x: 210, y: 660, w: 970, h: 105, icon: "shield", label: "Security and operations · shared across environments" },
 ];
@@ -527,28 +551,28 @@ const N = {
   waf: { x: 225, y: 330, w: 100, icon: "waf", t: "AWS WAF", s: ["web ACL"], status: "std",
     what: "Filters requests before they reach the load balancer.", why: "The organisation's standard protection for web entry points.", benefits: [], tech: [] },
 
-  ui: { x: 365, y: 150, w: 135, icon: "ecs", t: "Platform UI + API", s: ["React · FastAPI", "on ECS"], status: "built", pillText: "proven in the POC · runs on ECS",
-    what: "One web app for the platform: agents catalogue, prompt registry, playground, evaluations, review and observability, with its API.",
+  ui: { x: 365, y: 150, w: 135, icon: "ecs", t: "Web + API", s: ["React · FastAPI", "two services on ECS"], status: "built", pillText: "proven in the POC · web and API services planned",
+    what: "The platform's web service (agents catalogue, prompt registry, playground, evaluations, review, observability, Activity) and its API service. The API answers at once: anything that can take more than about a second is handed to the worker as a job.",
     why: "UIs run on ECS in the shared account, not on Databricks; one place for every team keeps governance the easy path.",
     benefits: ["Same pages for every application; a new use case needs no new UI", "Uses the organisation's IAM, KMS and sign-on"],
     need: "Client review (2026-12-02): no user interfaces hosted on Databricks; UIs on ECS in a shared enterprise account.",
-    tech: ["React + Vite served by a FastAPI service (Python package lighthouse_poc)", "every failure reaches users as a catalogued notice with a log reference"] },
-  evalrun: { x: 510, y: 150, w: 135, icon: "evalc", t: "Evaluation runner", s: ["app + model tiers", "on ECS"], status: "built", pillText: "application tier proven · model tier planned",
-    what: "Two tiers. Application level: scores a prompt version × model on the use case's versioned golden dataset (gates, weighted rubric, LLM judges → READY / NEEDS_REVIEW / BLOCKED). Model level: an enterprise sanity set run on every new or replacement model, like unit tests.",
-    why: "Decisions about prompts and models need facts: the same cases and scorers for every option.",
-    benefits: ["Comparable evidence for management", "A regressed case is visible even when the average looks fine"],
-    need: "Client reviews (2026-11-30, 2026-12-02): an evaluation framework; model-level evaluations owned by the enterprise, application-level by each team; LLMs only for now.",
-    tech: ["MLflow evaluation (runs, judges) on Databricks", "all model and judge calls through Kong"] },
+    tech: ["web: React + Vite; API: FastAPI; both on the shared core library", "the web talks to the API only over HTTP (types from the OpenAPI schema)", "per-request timing and one access context per request (performance plan)", "every failure reaches users as a catalogued notice with a log reference"] },
+  evalrun: { x: 510, y: 150, w: 135, icon: "worker", t: "Worker service", s: ["jobs · PgQueuer", "on ECS"], status: "planned", full: "Worker service (background jobs)", pillText: "evaluation runs proven · worker service planned",
+    what: "Runs every long action as a job taken from the queue in Postgres: evaluations (application tier: prompt version × model × golden dataset version, with gates, rubric and LLM judges; model tier: the enterprise sanity set on a new or replacement model), Playground runs, studio drafts, imports, syncs and scheduled checks. Progress and the result are written to the job; the person sees them in Activity with a notice.",
+    why: "Nobody waits for a long action, and work survives a restart. The worker scales on its own, separately from the pages.",
+    benefits: ["The page answers at once; the person keeps working", "No job lost on an API restart or a worker failure (heartbeat, idempotent handlers)", "Fair use: limits per person and organization", "Comparable evaluation evidence, as before"],
+    need: "Client reviews (2026-11-30, 2026-12-02): an evaluation framework; model-level evaluations owned by the enterprise, application-level by each team; LLMs only for now. Performance review (2026-12-18): pages are slow and long actions block.",
+    tech: ["PgQueuer on the platform's Postgres (schema lighthouse_ops, own migration chain)", "access re-checked in the worker as the person who asked; usage tags on every model call", "MLflow evaluation (runs, judges) on Databricks; all model and judge calls through Kong", "ECS service scaled on queue depth; embedded mode for single-app installs; on Databricks per the Q0 spike"] },
   mcp: { x: 655, y: 150, w: 132, icon: "mcp", t: "MCP servers", s: ["tools for agents", "on ECS"], status: "built", pillText: "tool contract proven · own servers on ECS planned",
     what: "Shared agent tools over the Model Context Protocol: claim and policy look-ups through enterprise APIs and enterprise data queries. Built once and reused by every application; tools over an application's own data (for example its knowledge base) stay with that application's team.",
     why: "Integrations are built once as tools instead of again in every agent; legacy services can be wrapped without new APIs.",
     benefits: ["Tools reused across applications", "One place to secure and log data access"],
     tech: ["MCP servers on ECS in the shared account", "reach Layer 7 / MuleSoft / Salesforce APIs and Snowflake / Teradata", "the POC proved the same tool contract on Databricks managed MCP"] },
-  pgplat: { x: 365, y: 325, w: 180, icon: "aurora", t: "Aurora PostgreSQL", s: ["caller registry · models", "released prompts", "eval results · decisions"], status: "built", pillText: "proven on Postgres · Aurora planned",
-    what: "The platform's own data only: the prompt versions released to each application (a schema per application), evaluation results and release decisions, the caller registry (applications, agents, workflows, services; active or inactive), the model catalog and rate card.",
-    why: "Plain Postgres in the shared account: the organisation's standard database, no vendor feature needed.",
-    benefits: ["Same tables and migrations as the POC (Postgres proven as a target)", "Kong checks caller IDs against the registry"],
-    tech: ["one migration chain for every target", "schema per application for prompt copies"] },
+  pgplat: { x: 365, y: 325, w: 180, icon: "rds", t: "RDS for PostgreSQL", full: "Amazon RDS for PostgreSQL", s: ["platform data · access", "job queue (PgQueuer)", "pgvector"], status: "built", pillText: "proven on Postgres · Lakebase in the POC · RDS from the dev environment",
+    what: "The platform's own data only: the prompt versions released to each application (a schema per application), evaluation results and release decisions, the caller registry (applications, agents, workflows, services; active or inactive), the model catalog and rate card, access control; the operational store with the job queue (PgQueuer) and job history; pgvector for embeddings and semantic caches.",
+    why: "Postgres is the platform's one relational database (decided 2026-12-20): Databricks Lakebase in the POC phase, Amazon RDS for PostgreSQL in the shared account once the dev environment is ready. No vendor feature needed.",
+    benefits: ["Same tables and migrations as the POC (Postgres proven as a target)", "Enqueue and the job record in one transaction; job status in milliseconds", "Kong checks caller IDs against the registry"],
+    tech: ["one migration chain for the platform tables; a Postgres-only chain for the operational store (ADR-048)", "extensions: pgvector; PgQueuer schema applied by its own upgrade step", "schema per application for prompt copies", "snapshots and point-in-time recovery"] },
   sns: { x: 826, y: 330, w: 68, icon: "sns", t: "SNS", s: ["alerts"], status: "planned", full: "Amazon SNS",
     what: "Notifies application owners: model retirements with the test results on the replacement, and cost thresholds reached.",
     why: "Retirement notices reach the platform team, not application teams; the platform passes them on with evidence.",
@@ -596,16 +620,16 @@ const N = {
     benefits: ["New provider without touching any application", "Evaluate it on the same golden sets before anyone switches", "Same caller ID, PII / PHI guard, thresholds and log from day one"],
     tech: ["Kong upstream + route per provider", "logical model names in the model catalog", "self-hosted models (e.g. Ollama) already used for local development"] },
 
-  queue: { x: 222, y: 530, w: 120, icon: "queue", t: "Queues & events", s: ["start processes"], status: "std",
+  queue: { x: 222, y: 530, w: 120, icon: "queue", t: "Queues & events", s: ["start processes"], status: "std", ext: true, pillText: "application side · owned by the application team",
     what: "Most use cases are faceless business processes: a message on a queue or topic starts the work, with no user interface.",
     why: "The platform must serve processes as well as people.", benefits: [], tech: [] },
-  agents: { x: 355, y: 530, w: 135, icon: "eks", t: "Agents · workflows", s: ["services · ECS / EKS"], status: "std",
+  agents: { x: 355, y: 530, w: 135, icon: "eks", t: "Agents · workflows", s: ["services · ECS / EKS"], status: "std", ext: true, pillText: "application side · owned by the application team",
     what: "Each application's own runtime and data, owned by its team (the platform hosts and stores none of it): deterministic automation and integration first, agents where they add value, each agent with one task and an input/output contract. Every caller is registered and calls models only through Kong.",
     why: "Applications own their runtime and 24x7 operation; the platform governs model access, prompts, evaluation and cost.",
     benefits: ["Keeps running if a platform component is down (active prompts held locally)"],
     need: "Client review (2026-12-02): do not overuse agents; most of the work is deterministic integration.",
     tech: ["registered caller ID", "active prompt + one previous version in the application's own store"] },
-  copilot: { x: 500, y: 530, w: 130, icon: "bot", t: "Claims Copilot", s: ["reference agent"], status: "built",
+  copilot: { x: 500, y: 530, w: 130, icon: "bot", t: "Claims Copilot", s: ["reference agent"], status: "built", ext: true, pillText: "application side · reference application built in the POC",
     what: "The reference application that showcases the platform scenarios. Like every agent or application it is owned and run by its own team: its conversations, cache, knowledge base and business data live in its own account, not in the platform. It is tool-using, grounded and never decides coverage, eligibility, fraud or benefit.",
     why: "A working example for the next applications: same contract, same controls.", benefits: ["Pattern for new agents"],
     tech: ["synthetic claims only", "guardrails: non-decision, grounded quotes"] },
@@ -617,7 +641,7 @@ const N = {
     need: "Client review (2026-12-02): applications own their active prompts; the enterprise registry keeps the history; MLflow is the tool.",
     tech: ["MLflow prompt registry (versions, aliases)", "aliases move only through the review gate"] },
   mlexp: { x: 792, y: 530, w: 120, icon: "mlflow", t: "Evaluations", s: ["MLflow runs · judges", "traces in Unity Catalog"], status: "built", pillText: "proven in the POC · traces in Unity Catalog",
-    what: "Every evaluation run with its traces, judge assessments and the human review: the evidence behind a release or a model upgrade. Traces are stored in Unity Catalog tables (OpenTelemetry format), not in the experiment's default storage; run summaries and per-case scores are also kept in Aurora for the platform's reports.",
+    what: "Every evaluation run with its traces, judge assessments and the human review: the evidence behind a release or a model upgrade. Traces are stored in Unity Catalog tables (OpenTelemetry format), not in the experiment's default storage; run summaries and per-case scores are also kept in Postgres for the platform's reports.",
     why: "Default experiment storage is capped at 100,000 traces per experiment (fixed); Unity Catalog trace storage has no cap and makes traces queryable with SQL.",
     benefits: ["Decisions traceable to cases and judges", "No trace cap as evaluations and monitoring grow", "Traces governed and retained like other tables (grants, SQL)"],
     need: "Open question: Unity Catalog trace storage cannot write to storage protected by Private Link; to confirm for the workspace (see Still to agree).",
@@ -652,8 +676,9 @@ const ARCH_EDGES = [
   ["r53", "alb", "", { pts: [[275, 172], [275, 209]] }],
   ["waf", "alb", "filters", { pts: [[275, 334], [275, 282]], l: [281, 312, "start"] }],
   ["alb", "ui", "REST", { pts: [[295, 229], [348, 229], [348, 174], [412, 174]], l: [321, 223, "middle"] }],
-  ["ui", "pgplat", "records", { pts: [[445, 240], [445, 329]], l: [451, 312, "start"] }],
+  ["ui", "pgplat", "records · jobs", { pts: [[445, 240], [445, 329]], l: [451, 312, "start"] }],
   ["ui", "evalrun", "", { pts: [[452, 174], [557, 174]] }],
+  ["evalrun", "pgplat", "", { pts: [[538, 240], [538, 329]] }],
   ["ui", "mlreg", "versions · publish", { pts: [[480, 240], [480, 288], [560, 288], [560, 484], [725, 484], [725, 534]], l: [566, 445, "start"], b: [560, 400, 3] }],
   ["evalrun", "mlexp", "", { pts: [[595, 240], [595, 492], [852, 492], [852, 534]] }],
   ["evalrun", "kong", "model + judge calls", { pts: [[577, 154], [577, 132], [945, 132], [945, 118], [965, 118]], l: [760, 127, "middle"], b: [610, 132, 6] }],
@@ -676,39 +701,36 @@ const FLOW_KEY = ["Sign in with Entra ID", "Open the platform", "Author, evaluat
   "Agents use shared MCP tools", "Evaluate on approved models", "Usage metrics to Snowflake / MongoDB", "Retirement and cost alerts"];
 
 const ARCH_SCEN = [
-  { id: "copilot", title: "Claims Copilot question", sub: "examiner → agent → Kong → tools → guarded answer",
-    summary: "A claims examiner asks the reference agent about a claim file. Every model call goes through Kong with the agent's registered ID; tools run on the shared MCP servers.",
-    steps: [
-      ["u_exam", "copilot", "Examiner asks: \"Which documents are missing for this claim, and what does our guidance say?\" (the Copilot keeps its conversation, cache and guidance index in its own team's store)"],
-      ["copilot", "kong", "Model call with the Copilot's registered caller ID and request tags"],
-      ["kong", "k_id", "Kong checks the caller ID against the registry (unknown or inactive: rejected)"],
-      ["kong", "k_pii", "PII / PHI guard filters the prompt"],
-      ["kong", "bedrock", "Logical model routed to an approved model; token thresholds apply"],
-      ["bedrock", "copilot", "The model asks for tools: the claim file and the examiner guidance"],
-      ["copilot", "mcp", "Tool calls go to the shared MCP servers"],
-      ["mcp", "entapi", "Claim and policy data through the enterprise APIs"],
-      ["copilot", "kong", "Second model call drafts the answer from the sources"],
-      ["copilot", "u_exam", "Guardrails checked (no coverage or eligibility decision); the examiner decides"],
-      ["kong", "k_log", "Kong logs each call with its tags, never prompt or response text"],
-      ["k_log", "snow", "Usage metrics land in Snowflake / MongoDB"],
-    ] },
   { id: "release", title: "Prompt version → evaluation → release", sub: "author, test, evaluate, review, publish",
     summary: "An AI engineer brings a prompt version, tests and evaluates it; a reviewer approves it with evidence; the application takes the approved version into its own store.",
     steps: [
       ["u_dev", "entra", "Sign in with Entra ID"],
       ["u_dev", "r53", "Open the platform over HTTPS"],
       ["waf", "alb", "WAF filters the request; the load balancer routes it"],
-      ["alb", "ui", "Platform UI and API on ECS"],
+      ["alb", "ui", "Platform web and API services on ECS"],
       ["ui", "mlreg", "Create a prompt version with a change note (MLflow prompt registry)"],
       ["ui", "kong", "Playground: try the version on one or more approved models"],
-      ["ui", "evalrun", "Run evaluation: version × model × golden dataset version"],
+      ["ui", "pgplat", "Run evaluation: version × model × golden dataset version; the API writes a job and answers at once"],
+      ["pgplat", "evalrun", "The worker service picks up the job and checks the person's access again"],
       ["evalrun", "mlexp", "Read the golden set, score it; MLflow run with traces and judge scores"],
       ["evalrun", "kong", "Application model and LLM judges through Kong"],
-      ["ui", "pgplat", "Results and the verdict READY / NEEDS_REVIEW / BLOCKED stored"],
+      ["evalrun", "pgplat", "Results and the verdict READY / NEEDS_REVIEW / BLOCKED stored; the job ends and the developer gets a notice in Activity"],
       ["u_rev", "r53", "Reviewer opens the evidence"],
       ["ui", "pgplat", "Approve or reject with rationale: release decision recorded"],
       ["ui", "mlreg", "Publish: the approved version gets the alias"],
       ["mlreg", "agents", "The application takes the approved version into its own store; it runs without depending on the registry"],
+    ] },
+  { id: "job", title: "Long action in the background", sub: "start → job → worker → result in Activity",
+    summary: "Anything that can take more than about a second runs as a job: the page answers at once, the worker service does the work, and the person finds the result in Activity, also after a restart.",
+    steps: [
+      ["u_dev", "r53", "A developer starts a Playground run on three models"],
+      ["alb", "ui", "The API checks permission and input"],
+      ["ui", "pgplat", "The API writes the job and its queue entry in one transaction and answers at once: \"Running: you can keep working\""],
+      ["pgplat", "evalrun", "A free worker takes the job (one worker per job, however many run)"],
+      ["evalrun", "kong", "Model calls through Kong with the person's and the organization's usage tags"],
+      ["kong", "bedrock", "Calls to the approved models"],
+      ["evalrun", "pgplat", "Progress and the result written to the job; a lost worker's job is run again"],
+      ["pgplat", "ui", "Activity shows the result with a notice, wherever the developer is in the platform"],
     ] },
   { id: "usage", title: "Usage, cost & efficiency", sub: "Kong log → Snowflake / MongoDB → Observability",
     summary: "Kong's request log becomes metrics in the organisation's stores; the platform reports cost and efficiency per application and recommends, never blocks.",
@@ -732,6 +754,22 @@ const ARCH_SCEN = [
       ["jobs", "sns", "Each owner notified with the results"],
       ["sns", "u_dev", "The owner tests and decides; the platform recommends, never forces"],
     ] },
+  { id: "copilot", title: "Claims Copilot question", sub: "examiner → agent → Kong → tools → guarded answer",
+    summary: "A claims examiner asks the reference agent about a claim file. Every model call goes through Kong with the agent's registered ID; tools run on the shared MCP servers.",
+    steps: [
+      ["u_exam", "copilot", "Examiner asks: \"Which documents are missing for this claim, and what does our guidance say?\" (the Copilot keeps its conversation, cache and guidance index in its own team's store)"],
+      ["copilot", "kong", "Model call with the Copilot's registered caller ID and request tags"],
+      ["kong", "k_id", "Kong checks the caller ID against the registry (unknown or inactive: rejected)"],
+      ["kong", "k_pii", "PII / PHI guard filters the prompt"],
+      ["kong", "bedrock", "Logical model routed to an approved model; token thresholds apply"],
+      ["bedrock", "copilot", "The model asks for tools: the claim file and the examiner guidance"],
+      ["copilot", "mcp", "Tool calls go to the shared MCP servers"],
+      ["mcp", "entapi", "Claim and policy data through the enterprise APIs"],
+      ["copilot", "kong", "Second model call drafts the answer from the sources"],
+      ["copilot", "u_exam", "Guardrails checked (no coverage or eligibility decision); the examiner decides"],
+      ["kong", "k_log", "Kong logs each call with its tags, never prompt or response text"],
+      ["k_log", "snow", "Usage metrics land in Snowflake / MongoDB"],
+    ] },
 ];
 
 let archNodeEls = {}, archEdgeEls = {}, archSelected = null;
@@ -743,12 +781,16 @@ function drawArch() {
     const m = el("marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, defs);
     el("path", { d: "M0,0 L10,5 L0,10 z", class: cls }, m);
   });
+  const hatch = el("pattern", { id: "hatch", width: 8, height: 8, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, defs);
+  el("rect", { width: 8, height: 8, fill: "var(--panel)" }, hatch);
+  el("line", { x1: 0, y1: 0, x2: 0, y2: 8, stroke: "var(--soft)", "stroke-width": 5 }, hatch);
   const boxes = el("g", {}, archSvg);
   BOXES.forEach((b) => {
     const g = el("g", { class: `abox ${b.kind}` }, boxes);
     el("rect", { class: "frame", x: b.x, y: b.y, width: b.w, height: b.h, rx: b.kind === "cloud" ? 4 : 8 }, g);
     icon(g, b.icon, b.x, b.y, 24);
     txt(g, b.x + 32, b.y + 17, b.label, "bl");
+    if (b.tag) txt(g, b.x + 32, b.y + 31, b.tag, "bt");
   });
   ["Application data", "(conversations, caches,", "knowledge, business data)", "stays in each", "application's account"].forEach((line, i) => txt(boxes, 712, 345 + i * 15, line, "sl", { "text-anchor": "middle", style: "font-style:italic" }));
   OPS.forEach(([ic, label], k) => { const x = 228 + k * 136; icon(boxes, ic, x, 700, 30); txt(boxes, x + 38, 720, label, "opl"); });
@@ -764,7 +806,7 @@ function drawArch() {
   archNodeEls = {};
   Object.keys(N).forEach((id) => {
     const n = N[id];
-    const g = el("g", { class: `anode ${n.kind === "chip" ? "chip" : ""} ${n.status}`, tabindex: 0, "data-id": id }, nodes);
+    const g = el("g", { class: `anode ${n.kind === "chip" ? "chip" : ""} ${n.status} ${n.ext ? "ext" : ""}`, tabindex: 0, "data-id": id }, nodes);
     el("rect", { class: "hit", x: n.x, y: n.y, width: n.w, height: n.h, rx: n.kind === "chip" ? 6 : 10 }, g);
     if (n.kind === "chip") { icon(g, n.icon, n.x + 5, n.y + 4, 16); txt(g, n.x + 26, n.y + 16, n.t, "ct"); }
     else {
@@ -795,7 +837,8 @@ function selectArch(id) {
   const n = N[id], [cls, label] = STATUS_PILL[n.status] || ["", ""];
   const pill = `<span class="pill ${n.status === "planned" ? "planned" : cls}">${esc(n.pillText || label)}</span>`;
   const list = (items) => "<ul>" + items.map((t) => `<li>${esc(t)}</li>`).join("") + "</ul>";
-  $("#arch-detail").innerHTML = `<h3>${esc(n.full || n.t)}</h3>${pill}<h5>Description</h5><p>${esc(n.what || "")}</p>`
+  const extNote = n.ext ? `<p class="need">Not part of the platform architecture: owned, built and run by the application team. Shown to explain how an application integrates with the platform (registered caller ID, model calls through Kong, shared MCP tools, approved prompts handed over on publish).</p>` : "";
+  $("#arch-detail").innerHTML = `<h3>${esc(n.full || n.t)}</h3>${pill}${extNote}<h5>Description</h5><p>${esc(n.what || "")}</p>`
     + (n.why ? `<h5>Rationale</h5><p>${esc(n.why)}</p>` : "")
     + ((n.benefits || []).length ? `<h5>Benefits</h5>${list(n.benefits)}` : "")
     + (n.need ? `<h5>Client need</h5><p class="need">${esc(n.need)}</p>` : "")
@@ -859,13 +902,14 @@ const D = {
   D1: { kind: "store", ic: "mlflow", x: 520, y: 34, w: 210, h: 34, t: "D1 Prompt Registry", t2: "MLflow (Databricks) · full history", info: "The enterprise copy of every application's prompts: versions, change notes, aliases, the model each was written for, retired models included." },
   D2: { kind: "store", ic: "delta", x: 820, y: 120, w: 220, h: 34, t: "D2 Evaluation datasets", t2: "Delta · dataset changes · snapshots", info: "Golden sets (MLflow evaluation datasets in Unity Catalog) plus change notes and full snapshots of every version." },
   D3: { kind: "store", ic: "mlflow", x: 820, y: 200, w: 220, h: 34, t: "D3 MLflow runs & traces", t2: "trace tables in Unity Catalog", info: "Evaluation runs with traces, judge and human assessments; traces stored in Unity Catalog tables (no per-experiment cap)." },
-  D4: { kind: "store", ic: "aurora", x: 820, y: 280, w: 220, h: 34, t: "D4 Evaluation results", t2: "Aurora · eval_run · eval_case_result", info: "Run summaries and per case × criterion scores, for the platform's pages and reports." },
-  D5: { kind: "store", ic: "aurora", x: 820, y: 430, w: 220, h: 34, t: "D5 Release decisions", t2: "Aurora · release_decision", info: "Who approved what, on which run, with which score: the audit trail of publishing." },
+  D4: { kind: "store", ic: "rds", x: 820, y: 280, w: 220, h: 34, t: "D4 Evaluation results", t2: "Postgres · eval_run · eval_case_result", info: "Run summaries and per case × criterion scores, for the platform's pages and reports." },
+  D5: { kind: "store", ic: "rds", x: 820, y: 430, w: 220, h: 34, t: "D5 Release decisions", t2: "Postgres · release_decision", info: "Who approved what, on which run, with which score: the audit trail of publishing." },
   D6: { kind: "store", ic: "api", x: 560, y: 560, w: 200, h: 34, t: "D6 Enterprise claims data", t2: "APIs · Snowflake · Teradata", info: "Claim and policy data reached by MCP tools through the enterprise APIs and data stores; synthetic claims stand in for it in the POC." },
   D8: { kind: "store", ic: "snowflake", x: 1010, y: 520, w: 210, h: 34, t: "D8 Usage metrics", t2: "Snowflake / MongoDB", info: "One row per call from Kong's log and the applications' records, stored by metric type; never prompt or response text." },
-  D9: { kind: "store", ic: "aurora", x: 1010, y: 730, w: 220, h: 34, t: "D9 Model catalog & rate card", t2: "Aurora · model_catalog · model_price", info: "Governed model list (type-2 history) and effective-dated prices; the rate card is copied to the metrics store for cost views." },
+  D9: { kind: "store", ic: "rds", x: 1010, y: 730, w: 220, h: 34, t: "D9 Model catalog & rate card", t2: "Postgres · model_catalog · model_price", info: "Governed model list (type-2 history) and effective-dated prices; the rate card is copied to the metrics store for cost views." },
+  D13: { kind: "store", ic: "rds", x: 800, y: 40, w: 220, h: 34, t: "D13 Jobs & activity", t2: "Postgres · job · job_event · queue", info: "Every long action as a job (planned): who asked, in which organization, status, progress, result or notice. The worker takes jobs from the queue; Activity reads them. Never prompt or response text." },
   D11: { kind: "store", ic: "table", x: 400, y: 495, w: 210, h: 34, t: "D11 Application prompts", t2: "application team's store", info: "The approved prompt the application runs, plus the previous version, in the application's own store: it keeps running if the platform is down." },
-  D12: { kind: "store", ic: "aurora", x: 1180, y: 230, w: 220, h: 34, t: "D12 Caller registry", t2: "Aurora · agent · agent_version", info: "Registered applications, agents, workflows and services with their status; Kong checks every caller ID against it." },
+  D12: { kind: "store", ic: "rds", x: 1180, y: 230, w: 220, h: 34, t: "D12 Caller registry", t2: "Postgres · agent · agent_version", info: "Registered applications, agents, workflows and services with their status; Kong checks every caller ID against it." },
 };
 const DFLOWS = [
   // prompt lifecycle
@@ -873,6 +917,7 @@ const DFLOWS = [
   ["E1", "P2", "test input, models", "prompt"], ["D1", "P2", "in-development version", "prompt"], ["P2", "E4", "chat request (caller ID, tags)", "prompt"], ["E4", "P2", "completion", "prompt"],
   ["E1", "P3", "run: version × model × dataset", "prompt"], ["D1", "P3", "prompt version", "prompt"], ["D2", "P3", "golden cases", "prompt"],
   ["P3", "E4", "app + judge calls", "prompt", 0.3], ["P3", "D3", "traces, assessments", "prompt"], ["P3", "D4", "scores, verdict", "prompt"],
+  ["P3", "D13", "job: progress, result", "prompt"], ["D13", "E1", "Activity: notice when done", "prompt", -0.1, 0.3],
   ["D4", "P4", "evidence", "prompt"], ["E2", "P4", "approve / reject + rationale", "prompt"], ["P4", "D5", "release decision", "prompt"], ["P4", "D1", "alias on the approved version", "prompt", 0.4, 0.78],
   ["P4", "D11", "approved version", "prompt"], ["P4", "D12", "published agent version", "prompt"],
   // copilot
@@ -885,8 +930,8 @@ const DFLOWS = [
 ];
 const DFD_SCEN = [
   { id: "prompt", title: "Prompt lifecycle", sub: "author → test → evaluate → review → publish", summary: "From a draft to a published, evidenced prompt version.", group: "prompt" },
-  { id: "copilot", title: "Claims Copilot", sub: "question → tools → guarded answer", summary: "Where the reference application touches the platform for one question; its conversation and cache stay in its own store.", group: "copilot" },
   { id: "usage", title: "Usage, cost & reporting", sub: "Kong log → metrics stores → reports", summary: "How every call becomes cost and latency on the Dashboard.", group: "usage" },
+  { id: "copilot", title: "Claims Copilot", sub: "question → tools → guarded answer", summary: "Where the reference application touches the platform for one question; its conversation and cache stay in its own store.", group: "copilot" },
 ];
 const dshape = (n) => n.kind === "proc" ? { x: n.cx - n.r, y: n.cy - n.r, w: 2 * n.r, h: 2 * n.r, r: n.r } : n;
 let dfdEls = {}, dfdFlowEls = [];
@@ -973,22 +1018,23 @@ $("#dfd-reset").onclick = () => dfdPlayer.reset();
 
 /* ================================================================== ER: the platform's own tables (application data stays with each application) */
 const SCHEMAS = {
-  acc: { color: "#0f766e", store: "aurora", short: "Aurora · access", label: "Aurora · organizations, principals, roles, sessions, audit (access control, planned)" },
-  reg: { color: "#3B48CC", store: "aurora", short: "Aurora · registry", label: "Aurora · caller registry and use cases" },
-  cat: { color: "#6d5bd0", store: "aurora", short: "Aurora · models & prompts", label: "Aurora · models, rates, released prompts" },
-  evr: { color: "#2E73B8", store: "aurora", short: "Aurora · evaluation", label: "Aurora · evaluation results and decisions" },
+  acc: { color: "#0f766e", store: "pg", short: "Postgres · access", label: "Postgres · organizations, principals, roles, sessions, audit (access control)" },
+  reg: { color: "#3B48CC", store: "pg", short: "Postgres · registry", label: "Postgres · caller registry and use cases" },
+  cat: { color: "#6d5bd0", store: "pg", short: "Postgres · models & prompts", label: "Postgres · models, rates, released prompts" },
+  ops: { color: "#8a6bd1", store: "pg", short: "Postgres · jobs", label: "Postgres · operational store lighthouse_ops (jobs and queue, planned)" },
+  evr: { color: "#2E73B8", store: "pg", short: "Postgres · evaluation", label: "Postgres · evaluation results and decisions" },
   uc: { color: "#ff3621", store: "delta", short: "Delta · Unity Catalog", label: "Delta Lake · Unity Catalog on Databricks (datasets, traces)" },
   met: { color: "#1a9fd6", store: "metrics", short: "Snowflake / MongoDB", label: "Metrics stores · Snowflake / MongoDB (by metric type)" },
 };
 const STORE = {
-  aurora: { icon: "aurora", name: "Aurora PostgreSQL", where: "shared enterprise account" },
+  pg: { icon: "rds", name: "Amazon RDS for PostgreSQL", where: "shared enterprise account (Lakebase in the POC phase)" },
   delta: { icon: "delta", name: "Delta Lake · Unity Catalog", where: "Databricks workspace" },
   metrics: { icon: "snowflake", name: "Snowflake / MongoDB", where: "enterprise metrics stores" },
   poc: { icon: "delta", name: "Delta (POC only)", where: "replaced by enterprise APIs and data" },
 };
 const c = (n, ty, key = "") => ({ n, ty, key });
 const T = {
-  organization: { s: "acc", x: 20, poc: "Delta (ai_marketplace)", desc: "Access control (revision 0010, built locally; Databricks test pending). A business unit of the enterprise (one deployment = one enterprise). Every org-owned record carries org_id and every query filters by the caller's orgs (row-level isolation). The migration creates AgenticPlatform and maps everything that exists today to it. self_approval (revision 0011): may authors approve their own prompt versions (allowed by default, recorded as self-approved; blocked for production work).", cols: [c("org_id", "STRING", "PK"), c("slug", "STRING", "UK"), c("name", "STRING"), c("status", "STRING"), c("self_approval", "STRING"), c("created_at", "TIMESTAMP"), c("created_by", "STRING", "FK")] },
+  organization: { s: "acc", x: 20, poc: "Delta (ai_marketplace)", desc: "Access control (revision 0010, built locally; Databricks test pending). A business unit of the enterprise (one deployment = one enterprise). Every org-owned record carries org_id and every query filters by the caller's orgs (row-level isolation). The migration creates the default organization, Platform Team, and maps everything that existed before to it. self_approval (revision 0011): may authors approve their own prompt versions (allowed by default, recorded as self-approved; blocked for production work).", cols: [c("org_id", "STRING", "PK"), c("slug", "STRING", "UK"), c("name", "STRING"), c("status", "STRING"), c("self_approval", "STRING"), c("created_at", "TIMESTAMP"), c("created_by", "STRING", "FK")] },
   principal: { s: "acc", x: 20, poc: "Delta (ai_marketplace)", desc: "Access control (revision 0010, built locally; Databricks test pending). A signed-in person (user) or an agent, job or CI pipeline with its own identity (service). Created at first sign-in (just in time); disabling one ends its sessions.", cols: [c("principal_id", "STRING", "PK"), c("kind", "STRING"), c("email", "STRING"), c("display_name", "STRING"), c("status", "STRING"), c("home_org_id", "STRING", "FK"), c("owner_principal_id", "STRING", "FK"), c("created_at", "TIMESTAMP"), c("last_sign_in_at", "TIMESTAMP")] },
   principal_identity: { s: "acc", x: 20, poc: "Delta (ai_marketplace)", desc: "Access control (revision 0010, built locally; Databricks test pending). The identity provider's key for a principal: issuer + subject (not e-mail). Lets one person sign in through Keycloak locally and Entra ID or Okta at the client.", cols: [c("issuer", "STRING", "PK"), c("subject", "STRING", "PK"), c("principal_id", "STRING", "FK"), c("provider", "STRING"), c("first_seen_at", "TIMESTAMP"), c("last_seen_at", "TIMESTAMP")] },
   role_binding: { s: "acc", x: 20, poc: "Delta (ai_marketplace)", desc: "Access control (revision 0010, built locally; Databricks test pending). Who holds which role where: superadmin or auditor (platform scope); org admin, developer, reviewer or viewer (org scope); or shared access to one resource. Roles and their permissions are defined in config/access/roles.yaml. Every grant and revoke is audited.", cols: [c("binding_id", "STRING", "PK"), c("principal_id", "STRING", "FK"), c("role", "STRING"), c("scope_type", "STRING"), c("scope_id", "STRING", "FK"), c("source", "STRING"), c("granted_by", "STRING", "FK"), c("granted_at", "TIMESTAMP"), c("expires_at", "TIMESTAMP"), c("revoked_at", "TIMESTAMP"), c("revoked_by", "STRING")] },
@@ -1001,7 +1047,7 @@ const T = {
   agent: { s: "reg", x: 310, poc: "Delta (ai_marketplace)", desc: "Agent Registry: one row per registered agent: who owns it, which use case it serves, its status, the runtime that runs it, the interface it opens in, the published version and the default flag. The Agents page is the way into every agent; the Claims Copilot is the default entry, written by the migration.", cols: [c("agent_id", "STRING", "PK"), c("org_id", "STRING", "FK"), c("owner_principal_id", "STRING", "FK"), c("display_name", "STRING"), c("agent_type", "STRING"), c("use_case_id", "STRING", "FK"), c("owner_team", "STRING"), c("risk_tier", "STRING"), c("status", "STRING"), c("current_version", "INT", "FK"), c("is_default", "BOOLEAN"), c("runtime", "STRING"), c("interface", "STRING")] },
   agent_version: { s: "reg", x: 310, poc: "Delta (ai_marketplace)", desc: "What an agent version is made of: the prompt it loads (short name + alias, resolved with the environment's prefix), the model (NULL = the app setting default_model), the LLM judge, the evaluation spec and the guardrails. A published version points to the release decision that approved it.", cols: [c("agent_id", "STRING", "PK FK"), c("version", "INT", "PK"), c("org_id", "STRING", "FK"), c("prompt_name", "STRING"), c("prompt_alias", "STRING"), c("model_key", "STRING", "FK"), c("judge_model_key", "STRING", "FK"), c("eval_spec", "STRING"), c("guardrails_json", "STRING"), c("status", "STRING"), c("release_decision_id", "STRING", "FK")] },
   agent_tool: { s: "reg", x: 310, poc: "Delta (ai_marketplace)", desc: "Tools of an agent version: name, purpose, backend kind (MCP server or built in) and the capability it needs, so a missing capability turns that tool off instead of failing the agent.", cols: [c("agent_id", "STRING", "PK FK"), c("version", "INT", "PK FK"), c("tool_name", "STRING", "PK"), c("label", "STRING"), c("backend_kind", "STRING"), c("required_feature", "STRING"), c("position", "INT")] },
-  schema_migration_audit: { s: "uc", x: 1190, poc: "Delta (ai_marketplace)", desc: "Restore points for Delta tables: the version of every Delta table before each migration (RESTORE TABLE … VERSION AS OF). Aurora uses snapshots and point-in-time recovery instead.", cols: [c("migration_run_id", "STRING"), c("from_revision", "STRING"), c("intent", "STRING"), c("table_name", "STRING"), c("delta_version", "BIGINT"), c("recorded_at", "TIMESTAMP"), c("recorded_by", "STRING")] },
+  schema_migration_audit: { s: "uc", x: 1190, poc: "Delta (ai_marketplace)", desc: "Restore points for Delta tables: the version of every Delta table before each migration (RESTORE TABLE … VERSION AS OF). Postgres uses snapshots and point-in-time recovery instead.", cols: [c("migration_run_id", "STRING"), c("from_revision", "STRING"), c("intent", "STRING"), c("table_name", "STRING"), c("delta_version", "BIGINT"), c("recorded_at", "TIMESTAMP"), c("recorded_by", "STRING")] },
   use_case: { s: "reg", x: 310, poc: "Delta (ai_marketplace)", desc: "Applications that consume marketplace models and prompts (owner, risk tier, data classification).", cols: [c("use_case_id", "STRING", "PK"), c("org_id", "STRING", "FK"), c("owner_principal_id", "STRING", "FK"), c("name", "STRING"), c("description", "STRING"), c("owner", "STRING"), c("risk_tier", "STRING"), c("data_classification", "STRING"), c("status", "STRING"), c("created_at", "TIMESTAMP"), c("updated_at", "TIMESTAMP")] },
   release_decision: { s: "evr", x: 890, poc: "Delta (ai_marketplace)", desc: "Human review decisions bound to an evaluation run: the evidence for publishing (@champion).", cluster: "use_case_id", cols: [c("decision_id", "STRING", "PK"), c("org_id", "STRING", "FK"), c("author_principal_id", "STRING", "FK"), c("reviewer_principal_id", "STRING", "FK"), c("use_case_id", "STRING", "FK"), c("prompt_name", "STRING"), c("prompt_version", "STRING"), c("decision", "STRING"), c("reviewer", "STRING"), c("rationale", "STRING"), c("eval_run_id", "STRING", "FK"), c("review_score", "DOUBLE"), c("verdict", "STRING"), c("model_key", "STRING", "FK"), c("model_service", "STRING"), c("dataset_version", "STRING"), c("git_commit", "STRING"), c("decided_at", "TIMESTAMP")] },
   eval_dataset_change: { s: "uc", x: 1190, poc: "Delta (ai_marketplace)", desc: "Change notes of evaluation datasets edited from the app: logical version, counts, content digest (runs record digest:<8>).", cols: [c("change_id", "STRING", "PK"), c("org_id", "STRING", "FK"), c("dataset_name", "STRING", "UK"), c("use_case_id", "STRING"), c("dataset_version", "INT", "UK"), c("delta_version", "BIGINT"), c("content_digest", "STRING"), c("change_note", "STRING"), c("records_added", "INT"), c("records_updated", "INT"), c("records_removed", "INT"), c("record_count", "INT"), c("changed_by", "STRING"), c("changed_at", "TIMESTAMP")] },
@@ -1011,6 +1057,8 @@ const T = {
   model_invocation: { s: "met", x: 1490, poc: "Delta (ai_observability)", desc: "One row per model call made by marketplace applications. Never holds prompt or response text. event_id is sent to the gateway as request tag lh_event_id.", cluster: "event_time, use_case_id", cols: [c("event_id", "STRING", "PK"), c("org_id", "STRING", "FK"), c("principal_id", "STRING"), c("event_time", "TIMESTAMP"), c("event_date", "DATE", "GEN"), c("environment", "STRING"), c("use_case_id", "STRING", "FK"), c("purpose", "STRING"), c("activity", "STRING"), c("model_key", "STRING", "FK"), c("model_service", "STRING"), c("served_model", "STRING"), c("task", "STRING"), c("prompt_name", "STRING"), c("prompt_version", "STRING"), c("app_version", "STRING"), c("git_commit", "STRING"), c("trace_id", "STRING"), c("run_id", "STRING", "FK"), c("case_id", "STRING"), c("status", "STRING"), c("error_category", "STRING"), c("latency_ms", "BIGINT"), c("input_tokens", "BIGINT"), c("output_tokens", "BIGINT"), c("input_count", "INT"), c("embedding_dimensions", "INT")] },
   gateway_usage: { s: "met", x: 1490, poc: "Delta (ai_observability)", desc: "Kong's request log with every request tag as a column (tokens, latency, status, caller). Loaded by a collector; cost views read it with the applications' records.", cluster: "event_time", cols: [c("gateway_request_id", "STRING", "PK"), c("org_id", "STRING", "FK"), c("event_time", "TIMESTAMP"), c("event_date", "DATE", "GEN"), c("event_id", "STRING", "FK"), c("use_case_id", "STRING"), c("purpose", "STRING"), c("environment", "STRING"), c("activity", "STRING"), c("prompt_version", "STRING"), c("run_id", "STRING"), c("model_key", "STRING"), c("model_service", "STRING"), c("destination_model", "STRING"), c("api_type", "STRING"), c("requester", "STRING"), c("status_code", "INT"), c("latency_ms", "BIGINT"), c("time_to_first_byte_ms", "BIGINT"), c("input_tokens", "BIGINT"), c("output_tokens", "BIGINT"), c("total_tokens", "BIGINT"), c("synced_at", "TIMESTAMP")] },
   prompt_release: { s: "cat", x: 590, poc: "yes (revision 0020, ADR-038; agents still load the alias at start)", desc: "One schema per application: the approved prompt the application runs and the previous version, handed over on publish. The application caches it in its own store, so it keeps running if the platform is down.", cols: [c("agent_id", "STRING", "PK FK"), c("prompt_name", "STRING", "PK"), c("slot", "STRING", "PK"), c("prompt_version", "STRING"), c("template", "STRING"), c("model_key", "STRING", "FK"), c("release_decision_id", "STRING", "FK"), c("published_at", "TIMESTAMP"), c("is_active", "BOOLEAN"), c("retired_at", "TIMESTAMP"), c("valid_from", "TIMESTAMP", "PK"), c("valid_to", "TIMESTAMP"), c("is_current", "BOOLEAN")] },
+  job: { s: "ops", x: 590, planned: true, poc: "tables built (Q1, revision ops_0001), written from Q2; local Postgres in development, Lakebase in the POC phase once the worker runs", desc: "One row per long action run in the background: what kind, who asked and in which organization, the resource it concerns, status (queued, running, succeeded, failed, cancelled), progress, the result or its catalogued notice. The API and the Activity page read only this table; PgQueuer's own queue tables (prefix lh_, same schema) are the engine behind a port. A person sees their own jobs; another organization's job is not found.", cols: [c("job_id", "STRING", "PK"), c("kind", "STRING"), c("payload_version", "INT"), c("org_id", "STRING", "FK"), c("principal_id", "STRING", "FK"), c("resource_type", "STRING"), c("resource_id", "STRING"), c("status", "STRING"), c("progress", "DOUBLE"), c("message", "STRING"), c("attempts", "INT"), c("notice_code", "STRING"), c("result_ref", "STRING"), c("result", "JSON"), c("dedupe_key", "STRING", "UK"), c("queue_job_id", "BIGINT"), c("cancel_requested", "BOOLEAN"), c("queued_at", "TIMESTAMP"), c("started_at", "TIMESTAMP"), c("finished_at", "TIMESTAMP"), c("updated_at", "TIMESTAMP")] },
+  job_event: { s: "ops", x: 590, planned: true, poc: "table built (Q1, revision ops_0001), written from Q2", desc: "Progress lines of a job, in order, for the job detail page and the live Activity stream. Never prompt or response text.", cols: [c("job_id", "STRING", "PK FK"), c("seq", "INT", "PK"), c("at", "TIMESTAMP"), c("kind", "STRING"), c("progress", "DOUBLE"), c("message", "STRING")] },
   mlflow_traces: { s: "uc", x: 1190, poc: "Delta (Unity Catalog trace tables)", desc: "Trace tables managed by MLflow for an experiment linked to Unity Catalog (OpenTelemetry format): spans, logs, annotations (judge and human assessments) and metrics. No per-experiment trace cap; queryable with SQL.", cols: [c("<prefix>_otel_spans", "TABLE"), c("<prefix>_otel_logs", "TABLE"), c("<prefix>_otel_annotations", "TABLE"), c("<prefix>_otel_metrics", "TABLE")] },
 };
 const RELS = [
@@ -1047,11 +1095,14 @@ const RELS = [
   ["prompt_release", "agent_id", "agent", "agent_id", "N:1", "prompts released to a caller"],
   ["prompt_release", "release_decision_id", "release_decision", "decision_id", "N:1", "approval behind it"],
   ["prompt_release", "model_key", "model_catalog", "model_key", "N:1", "model it was approved on"],
+  ["job", "org_id", "organization", "org_id", "N:1", "org of the job"],
+  ["job", "principal_id", "principal", "principal_id", "N:1", "who asked (access checked again in the worker)"],
+  ["job_event", "job_id", "job", "job_id", "N:1", "progress of a job"],
 ];
 const VIEWS = [
-  ["v_model_catalog_current", "Aurora", "model_catalog (is_current)"],
-  ["v_model_price", "Aurora", "model_price + effective_to (lead)"],
-  ["v_eval_trend", "Aurora", "eval_run over time"],
+  ["v_model_catalog_current", "Postgres", "model_catalog (is_current)"],
+  ["v_model_price", "Postgres", "model_price + effective_to (lead)"],
+  ["v_eval_trend", "Postgres", "eval_run over time"],
   ["v_gateway_usage", "Snowflake", "gateway_usage"],
   ["v_model_call_cost", "Snowflake", "model_invocation ⟗ v_gateway_usage, catalog, rate card → one row per call with cost"],
   ["v_model_cost_daily", "Snowflake", "v_model_call_cost by day, use case, activity, model, purpose (p50/p95)"],
@@ -1075,12 +1126,16 @@ function drawEr() {
   erSvg.setAttribute("viewBox", `0 0 1770 ${H}`);
   erSvg.innerHTML = "";
   // store bands, then one heading per column
-  [[16, 1152, "Aurora PostgreSQL · shared enterprise account", "#3B48CC"], [1186, 1456, "Delta Lake · Unity Catalog (Databricks)", "#ff3621"], [1486, 1756, "Snowflake / MongoDB · metrics", "#1a9fd6"]].forEach(([x1, x2, label, col]) => {
+  [[16, 1152, "Amazon RDS for PostgreSQL · shared enterprise account (Lakebase in the POC)", "#3B48CC"], [1186, 1456, "Delta Lake · Unity Catalog (Databricks)", "#ff3621"], [1486, 1756, "Snowflake / MongoDB · metrics", "#1a9fd6"]].forEach(([x1, x2, label, col]) => {
     el("rect", { x: x1, y: 6, width: x2 - x1, height: 24, rx: 6, fill: col, opacity: 0.12 }, erSvg);
     txt(erSvg, x1 + 10, 23, label, "", { style: `font-size:12.5px;font-weight:700;fill:${col}` });
   });
   const heads = [[20, "acc"], [310, "reg"], [590, "cat"], [890, "evr"], [1190, "uc"], [1490, "met"]];
-  heads.forEach(([x, k]) => txt(erSvg, x + 2, 50, SCHEMAS[k].short, "muted", { style: "font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase" }));
+  const headStyle = { style: "font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase" };
+  heads.forEach(([x, k]) => txt(erSvg, x + 2, 50, SCHEMAS[k].short, "muted", headStyle));
+  // the operational store shares the third column: its own heading above its first table
+  const firstOps = Object.values(T).find((t) => t.s === "ops");
+  if (firstOps) txt(erSvg, firstOps.x + 2, firstOps.y - 8, SCHEMAS.ops.short, "muted", headStyle);
   const rels = el("g", {}, erSvg);
   relEls = RELS.map(([ft, fc, pt, pc, card, label]) => {
     const a = T[ft], b = T[pt];
