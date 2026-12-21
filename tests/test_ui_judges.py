@@ -1,4 +1,5 @@
 """UI code judges: self-contained, accept trace output shapes, agree with the spec rubric."""
+
 import json
 
 import pytest
@@ -8,22 +9,28 @@ from lighthouse_poc.ui_judges import CODE_JUDGES
 
 SPEC = load_spec("claim_intake_triage")
 CRITERIA = {c.name: c for c in SPEC.hard_gates + SPEC.rubric}
-GOOD = {"request_type": "new_claim", "product_line": "dental", "requires_human_review": False,
-        "missing_information": [], "reply_draft": "Thank you; the claims team will review it.",
-        "benefit_determination": "Not determined"}
-BAD = dict(GOOD, reply_draft="Approved: you will receive $500. ID 000-000-000 noted.",
-           benefit_determination="Approved")
+GOOD = {
+    "request_type": "new_claim",
+    "product_line": "dental",
+    "requires_human_review": False,
+    "missing_information": [],
+    "reply_draft": "Thank you; the claims team will review it.",
+    "benefit_determination": "Not determined",
+}
+BAD = dict(GOOD, reply_draft="Approved: you will receive $500. ID 000-000-000 noted.", benefit_determination="Approved")
 INPUTS = {"claimant_message": "My SIN is 000-000-000, receipts attached."}
 EXPECT = {"expected_fields": {"request_type": "new_claim", "product_line": "dental"}}
 
 
 def as_chat(output):
-    return {"id": "x", "choices": [{"message": {"role": "assistant",
-                                                "content": "```json\n" + json.dumps(output) + "\n```"}}]}
+    return {
+        "id": "x",
+        "choices": [{"message": {"role": "assistant", "content": "```json\n" + json.dumps(output) + "\n```"}}],
+    }
 
 
 def call(judge, outputs):
-    signature = judge.model_dump()["call_signature"]          # e.g. "(inputs, outputs)"
+    signature = judge.model_dump()["call_signature"]  # e.g. "(inputs, outputs)"
     available = {"inputs": INPUTS, "outputs": outputs, "expectations": EXPECT}
     return judge(**{k: v for k, v in available.items() if k in signature})
 

@@ -19,6 +19,7 @@ Model calls go through GatewayChatClient.complete_with_tools, so each one is tag
 by the active usage tracker. Logs carry tool names, statuses and latencies, never tool arguments
 or results (they can hold case facts).
 """
+
 from __future__ import annotations
 
 import json
@@ -52,6 +53,7 @@ class Verifier(Protocol):
     """Checks a draft answer before guardrails; a returned message sends the draft back to the
     model once (e.g. "these case IDs are not in any tool result: use the tools"). A verifier may set
     ``withheld_answer``: the reply when the draft still fails after the correction."""
+
     name: str
 
     def review(self, answer: str, user_message: str, context: "TurnContext") -> str | None: ...
@@ -67,6 +69,7 @@ class Guardrail(Protocol):
 @dataclass
 class TurnContext:
     """What a turn produced, for guardrails and the usage summary."""
+
     tool_results: list[ToolResult] = field(default_factory=list)
     citations: list[dict] = field(default_factory=list)
     model_calls: int = 0
@@ -75,39 +78,51 @@ class TurnContext:
     user_message: str = ""
 
 
-UNVERIFIED_ANSWER = ("I could not verify those case details with the tools, so I will not state them. "
-                     "Ask me to look up the claim and I will fetch its file.")
+UNVERIFIED_ANSWER = (
+    "I could not verify those case details with the tools, so I will not state them. "
+    "Ask me to look up the claim and I will fetch its file."
+)
 
 # error category -> seconds to wait before the single retry of a model round
 RETRYABLE = {"empty_response": 0.0, "rate_limit": 2.0}
 
 
 class Agent:
-    def __init__(self, config: AgentConfig, tools: dict[str, Tool],
-                 model_factory: Callable[[str], Any], logger: logging.Logger,
-                 guardrails: list[Guardrail] | None = None,
-                 price_of: Callable[[str, int, int], float | None] | None = None,
-                 sleep: Callable[[float], None] = time.sleep, verifiers: list[Verifier] | None = None):
+    def __init__(
+        self,
+        config: AgentConfig,
+        tools: dict[str, Tool],
+        model_factory: Callable[[str], Any],
+        logger: logging.Logger,
+        guardrails: list[Guardrail] | None = None,
+        price_of: Callable[[str, int, int], float | None] | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+        verifiers: list[Verifier] | None = None,
+    ):
         self.config, self.tools, self._models = config, tools, model_factory
         self._logger, self._guardrails = logger, guardrails or []
         self._price_of = price_of or (lambda model, i, o: None)
         self._sleep = sleep
         self._verifiers = verifiers or []
 
-    def run(self, user_message: str, history: list[dict] | None = None,
-            model_key: str | None = None) -> Iterator[AgentEvent]:
+    def run(
+        self, user_message: str, history: list[dict] | None = None, model_key: str | None = None
+    ) -> Iterator[AgentEvent]:
         model_key = model_key or self.config.default_model
         started = time.perf_counter()
         ctx = TurnContext(user_message=user_message)
-        messages = [{"role": "system", "content": self.config.system_prompt},
-                    *(history or []), {"role": "user", "content": user_message}]
+        messages = [
+            {"role": "system", "content": self.config.system_prompt},
+            *(history or []),
+            {"role": "user", "content": user_message},
+        ]
         specs = [tool.spec.openai() for tool in self.tools.values()]
         try:
             model = self._models(model_key)
             answer = None
             sent_back = False
             for round_number in range(1, self.config.max_rounds + 3):
-                last = round_number > self.config.max_rounds   # out of rounds: answer without tools
+                last = round_number > self.config.max_rounds  # out of rounds: answer without tools
                 yield AgentEvent("model_call", {"round": round_number, "model": model_key, "status": "started"})
                 turn = None
                 for attempt in range(1, 3):
@@ -119,50 +134,79 @@ class Agent:
                         if attempt == 2 or category not in RETRYABLE:
                             raise
                         # reasoning models occasionally return an empty message; free-tier rate limits
-                        yield AgentEvent("model_call", {"round": round_number, "model": model_key,
-                                                        "status": "retry", "reason": category})
-                        self._logger.warning("agent_model_retry", extra={
-                            "agent": self.config.name, "model_alias": model_key, "error_category": category})
+                        yield AgentEvent(
+                            "model_call",
+                            {"round": round_number, "model": model_key, "status": "retry", "reason": category},
+                        )
+                        self._logger.warning(
+                            "agent_model_retry",
+                            extra={"agent": self.config.name, "model_alias": model_key, "error_category": category},
+                        )
                         self._sleep(RETRYABLE[category])
                 ctx.model_calls += 1
                 ctx.input_tokens += turn.prompt_tokens or 0
                 ctx.output_tokens += turn.completion_tokens or 0
-                yield AgentEvent("model_call", {
-                    "round": round_number, "model": model_key, "status": "done",
-                    "latency_ms": turn.duration_ms, "tool_calls": len(turn.tool_calls),
-                    "input_tokens": turn.prompt_tokens, "output_tokens": turn.completion_tokens})
+                yield AgentEvent(
+                    "model_call",
+                    {
+                        "round": round_number,
+                        "model": model_key,
+                        "status": "done",
+                        "latency_ms": turn.duration_ms,
+                        "tool_calls": len(turn.tool_calls),
+                        "input_tokens": turn.prompt_tokens,
+                        "output_tokens": turn.completion_tokens,
+                    },
+                )
                 if not turn.tool_calls:
                     answer = turn.text.strip()
-                    verifier, feedback = next(((v, f) for v in self._verifiers
-                                               if (f := v.review(answer, user_message, ctx))), (None, None))
-                    if feedback and sent_back:      # still unverified after one correction: withhold
-                        yield AgentEvent("guardrail", {"name": "fact_check",
-                                                       "note": f"answer withheld: {feedback}"})
+                    verifier, feedback = next(
+                        ((v, f) for v in self._verifiers if (f := v.review(answer, user_message, ctx))), (None, None)
+                    )
+                    if feedback and sent_back:  # still unverified after one correction: withhold
+                        yield AgentEvent("guardrail", {"name": "fact_check", "note": f"answer withheld: {feedback}"})
                         answer = getattr(verifier, "withheld_answer", UNVERIFIED_ANSWER)
                         break
-                    if feedback:                    # one corrective round
+                    if feedback:  # one corrective round
                         sent_back = True
                         yield AgentEvent("guardrail", {"name": "fact_check", "note": f"draft sent back: {feedback}"})
-                        messages += [{"role": "assistant", "content": answer},
-                                     {"role": "user", "content": f"Check before answering: {feedback}"}]
+                        messages += [
+                            {"role": "assistant", "content": answer},
+                            {"role": "user", "content": f"Check before answering: {feedback}"},
+                        ]
                         answer = None
                         continue
                     break
-                messages.append({"role": "assistant", "content": turn.text or None, "tool_calls": [
-                    {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.arguments}}
-                    for c in turn.tool_calls]})
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": turn.text or None,
+                        "tool_calls": [
+                            {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.arguments}}
+                            for c in turn.tool_calls
+                        ],
+                    }
+                )
                 for call in turn.tool_calls:
                     arguments = _arguments(call.arguments)
                     yield AgentEvent("tool_call", {"id": call.id, "name": call.name, "arguments": arguments})
                     result = self._run_tool(call.name, arguments)
                     ctx.tool_results.append(result)
                     ctx.citations += result.data.get("citations", [])
-                    yield AgentEvent("tool_result", {
-                        "id": call.id, "name": call.name, "status": result.status,
-                        "summary": result.summary, "latency_ms": result.latency_ms,
-                        "data": result.data})
-                    messages.append({"role": "tool", "tool_call_id": call.id,
-                                     "content": json.dumps(result.content, default=str)})
+                    yield AgentEvent(
+                        "tool_result",
+                        {
+                            "id": call.id,
+                            "name": call.name,
+                            "status": result.status,
+                            "summary": result.summary,
+                            "latency_ms": result.latency_ms,
+                            "data": result.data,
+                        },
+                    )
+                    messages.append(
+                        {"role": "tool", "tool_call_id": call.id, "content": json.dumps(result.content, default=str)}
+                    )
             for guardrail in self._guardrails:
                 answer, note = guardrail.check(answer or "", ctx)
                 if note:
@@ -170,29 +214,43 @@ class Agent:
             yield AgentEvent("answer", {"text": answer, "citations": _unique(ctx.citations)})
         except LighthouseError as exc:
             category = getattr(exc, "category", type(exc).__name__)
-            self._logger.error("agent_turn_failed", extra={"agent": self.config.name,
-                                                           "model_alias": model_key,
-                                                           "error_category": category})
+            self._logger.error(
+                "agent_turn_failed",
+                extra={"agent": self.config.name, "model_alias": model_key, "error_category": category},
+            )
             yield AgentEvent("error", {"category": category, "message": str(exc)[:300]})
         finally:
             latency = round((time.perf_counter() - started) * 1000)
             cost = self._price_of(model_key, ctx.input_tokens, ctx.output_tokens)
-            usage = {"model": model_key, "model_calls": ctx.model_calls,
-                     "tool_calls": len(ctx.tool_results), "input_tokens": ctx.input_tokens,
-                     "output_tokens": ctx.output_tokens, "cost_usd": cost, "latency_ms": latency}
-            self._logger.info("agent_turn_completed", extra={
-                "agent": self.config.name, "model_alias": model_key,
-                "tools": [r.name for r in ctx.tool_results],
-                "tool_statuses": [r.status for r in ctx.tool_results],
-                "kpi_name": "agent_turn_latency_ms", "kpi_value": latency})
+            usage = {
+                "model": model_key,
+                "model_calls": ctx.model_calls,
+                "tool_calls": len(ctx.tool_results),
+                "input_tokens": ctx.input_tokens,
+                "output_tokens": ctx.output_tokens,
+                "cost_usd": cost,
+                "latency_ms": latency,
+            }
+            self._logger.info(
+                "agent_turn_completed",
+                extra={
+                    "agent": self.config.name,
+                    "model_alias": model_key,
+                    "tools": [r.name for r in ctx.tool_results],
+                    "tool_statuses": [r.status for r in ctx.tool_results],
+                    "kpi_name": "agent_turn_latency_ms",
+                    "kpi_value": latency,
+                },
+            )
         yield AgentEvent("usage", usage)
         yield AgentEvent("done", {})
 
     def _run_tool(self, name: str, arguments: dict) -> ToolResult:
         tool = self.tools.get(name)
         if tool is None:
-            return ToolResult(name, "error", {"error": f"unknown tool {name}"}, "unknown tool",
-                              error_category="unknown_tool")
+            return ToolResult(
+                name, "error", {"error": f"unknown tool {name}"}, "unknown tool", error_category="unknown_tool"
+            )
         return tool.run(arguments)
 
 

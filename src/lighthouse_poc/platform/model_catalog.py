@@ -5,6 +5,7 @@ So the list is not an Alembic migration: it is synced. A changed entry closes it
 (valid_to, is_current = false) and opens a new one, so every evaluation run and invocation can be
 traced to the catalog entry that was in force at the time. A model saved in the app (``edited_by``, ADR-041) is left as it is.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -40,12 +41,12 @@ class ModelEntry:
     embedding_dimensions: int | None = None
     verified: str | None = None
     notes: str | None = None
-    gateway_route: str | None = None               # given in the app only (ADR-041); None: the profile's route
+    gateway_route: str | None = None  # given in the app only (ADR-041); None: the profile's route
     gateway_model: str | None = None
 
     def record_hash(self) -> str:
         values = asdict(self)
-        for name in ("gateway_route", "gateway_model"):        # left out when empty: the files' hashes stay the same
+        for name in ("gateway_route", "gateway_model"):  # left out when empty: the files' hashes stay the same
             if values[name] is None:
                 del values[name]
         payload = json.dumps(values, sort_keys=True, default=list)
@@ -83,11 +84,18 @@ def _entry(raw: dict, index: int) -> ModelEntry:
             date.fromisoformat(str(verified))
         except ValueError:
             raise ConfigurationError(f"{where}: verified must be YYYY-MM-DD") from None
-    return ModelEntry(key=str(raw["key"]), model_service=str(raw["model_service"]),
-                      task=raw["task"], status=raw["status"], roles=roles,
-                      family=raw.get("family"), provider=raw.get("provider"),
-                      embedding_dimensions=dims, verified=str(verified) if verified else None,
-                      notes=raw.get("notes"))
+    return ModelEntry(
+        key=str(raw["key"]),
+        model_service=str(raw["model_service"]),
+        task=raw["task"],
+        status=raw["status"],
+        roles=roles,
+        family=raw.get("family"),
+        provider=raw.get("provider"),
+        embedding_dimensions=dims,
+        verified=str(verified) if verified else None,
+        notes=raw.get("notes"),
+    )
 
 
 def load_model_catalog(path: Path | None = None, workspace_file: Path | None = None) -> list[ModelEntry]:
@@ -103,6 +111,7 @@ def load_model_catalog(path: Path | None = None, workspace_file: Path | None = N
     entries = [_entry(raw, i) for i, raw in enumerate(data.get("models") or [])]
     if use_workspace:
         from .workspace_config import filled_model_routes, load_optional_workspace_config
+
         workspace = load_optional_workspace_config(workspace_file)
         routes = filled_model_routes(workspace) if workspace else {}
         entries = [replace(e, model_service=routes[e.key]) if e.key in routes else e for e in entries]
@@ -120,6 +129,7 @@ class ModelCatalogSync:
 
     def __init__(self, names: PlatformNames, logger: logging.Logger, dialect: Any = None):
         from .dialect import DatabricksDialect
+
         self._table = names.table("model_catalog")
         self._logger = logger
         self._dialect = dialect or DatabricksDialect()
@@ -128,14 +138,30 @@ class ModelCatalogSync:
         lit = self._dialect.literal if self._dialect.name != "databricks" else literal
         rows = []
         for e in entries:
-            rows.append("(" + ", ".join([
-                lit(e.key), lit(e.model_service), lit(e.task), lit(e.family),
-                lit(e.provider), lit(list(e.roles)), lit(e.status),
-                f"CAST({lit(e.embedding_dimensions)} AS INT)",
-                f"CAST({lit(e.verified)} AS DATE)", lit(e.notes),
-                lit(e.record_hash())]) + ")")
-        return self._dialect.values(rows, "s(model_key, model_service, task, family, provider, roles, "
-                                          "status, embedding_dimensions, verified_on, notes, record_hash)")
+            rows.append(
+                "("
+                + ", ".join(
+                    [
+                        lit(e.key),
+                        lit(e.model_service),
+                        lit(e.task),
+                        lit(e.family),
+                        lit(e.provider),
+                        lit(list(e.roles)),
+                        lit(e.status),
+                        f"CAST({lit(e.embedding_dimensions)} AS INT)",
+                        f"CAST({lit(e.verified)} AS DATE)",
+                        lit(e.notes),
+                        lit(e.record_hash()),
+                    ]
+                )
+                + ")"
+            )
+        return self._dialect.values(
+            rows,
+            "s(model_key, model_service, task, family, provider, roles, "
+            "status, embedding_dimensions, verified_on, notes, record_hash)",
+        )
 
     def statements(self, entries: list[ModelEntry]) -> list[str]:
         incoming = self._incoming(entries)
@@ -178,15 +204,22 @@ class ModelCatalogSync:
 
     def sync(self, engine: Any, entries: list[ModelEntry]) -> dict[str, int]:
         from sqlalchemy import text
+
         counts = {}
         with engine.connect() as connection:
-            for label, statement in zip(("closed_changed", "closed_removed", "opened"),
-                                        self.statements(entries)):
+            for label, statement in zip(("closed_changed", "closed_removed", "opened"), self.statements(entries)):
                 result = connection.execute(text(statement.replace(":", "\\:")))
                 counts[label] = max(int(getattr(result, "rowcount", 0) or 0), 0)
-        self._logger.info("model_catalog_synced", extra={
-            "table": self._table, "models": len(entries), **counts,
-            "kpi_name": "model_catalog_changes", "kpi_value": counts.get("opened", 0)})
+        self._logger.info(
+            "model_catalog_synced",
+            extra={
+                "table": self._table,
+                "models": len(entries),
+                **counts,
+                "kpi_name": "model_catalog_changes",
+                "kpi_value": counts.get("opened", 0),
+            },
+        )
         return counts
 
 

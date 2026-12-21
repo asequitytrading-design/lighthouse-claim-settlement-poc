@@ -1,4 +1,5 @@
 """Claims copilot phase 1: synthetic claims data, migration 0005, MCP client and tools (offline)."""
+
 import json
 import logging
 from types import SimpleNamespace
@@ -6,8 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from lighthouse_poc.agents.claims_copilot.synthetic_claims import CHECKLISTS, GOLDEN, generate
-from lighthouse_poc.agents.tools.databricks_tools import (NO_GUIDANCE, ClaimCaseTool,
-                                                          GuidanceSearchTool, PortfolioTool)
+from lighthouse_poc.agents.tools.databricks_tools import NO_GUIDANCE, ClaimCaseTool, GuidanceSearchTool, PortfolioTool
 from lighthouse_poc.agents.tools.mcp_client import McpError, McpHttpClient
 from lighthouse_poc.platform.genie import GenieSpaces, serialized_space, space_title
 from lighthouse_poc.platform.migrations import SchemaMigrator
@@ -25,7 +25,7 @@ def test_synthetic_claims_are_deterministic_and_cover_every_product():
     assert {c.product_line for c in cases} == set(CHECKLISTS)
     assert {g[0] for g in GOLDEN} <= {c.case_id for c in cases}
     assert all(c.synthetic for c in cases)
-    assert len({(d.case_id, d.document_type) for d in docs}) == len(docs)      # merge keys unique
+    assert len({(d.case_id, d.document_type) for d in docs}) == len(docs)  # merge keys unique
     assert all(d.received_date is None for d in docs if d.doc_status == "missing")
 
 
@@ -35,7 +35,7 @@ def test_revision_0005_creates_the_claims_schema_tables_function_and_data():
     assert "workspace.dev_alex_ai_claims.claim_case" in sql and "claim_document" in sql
     assert "FUNCTION workspace.dev_alex_ai_claims.get_claim_case" in sql
     assert "'CSET-LTD-002'" in sql and "WHEN NOT MATCHED BY SOURCE THEN DELETE" in sql
-    assert "HAVING count(c.case_id) > 0" in sql                      # unknown ID -> "case not found"
+    assert "HAVING count(c.case_id) > 0" in sql  # unknown ID -> "case not found"
     assert NAMES.sql_names()["clm"] == "workspace.dev_alex_ai_claims"
 
 
@@ -67,6 +67,7 @@ def test_mcp_client_lists_and_calls_tools_with_auth():
         if method == "tools/list":
             return {"result": {"tools": [{"name": "c__s__get_claim_case", "inputSchema": {}}]}}
         return {"result": {"content": [{"type": "text", "text": '{"rows": [["x"]]}'}]}}
+
     client, http = _client(handler)
     assert [t.name for t in client.list_tools()] == ["c__s__get_claim_case"]
     assert client.call_tool("c__s__get_claim_case", {"case_id": "A"}) == '{"rows": [["x"]]}'
@@ -85,16 +86,22 @@ def test_mcp_errors_are_typed():
 
 
 # ---------------------------------------------------------------- tools
-CASE = {"case_id": "CSET-LTD-002", "documents": [{"document_type": "x", "status": "missing"},
-                                                  {"document_type": "y", "status": "received"}]}
+CASE = {
+    "case_id": "CSET-LTD-002",
+    "documents": [{"document_type": "x", "status": "missing"}, {"document_type": "y", "status": "received"}],
+}
 
 
 def _uc(case_json):
     def handler(method, params):
         if method == "tools/list":
             return {"result": {"tools": [{"name": "workspace__s__get_claim_case"}]}}
-        return {"result": {"content": [{"type": "text",
-                                        "text": json.dumps({"columns": ["output"], "rows": [[case_json]]})}]}}
+        return {
+            "result": {
+                "content": [{"type": "text", "text": json.dumps({"columns": ["output"], "rows": [[case_json]]})}]
+            }
+        }
+
     return _client(handler)[0]
 
 
@@ -119,6 +126,7 @@ def _vs(scores):
             return {"result": {"tools": [{"name": "workspace__kn__document_chunk_index"}]}}
         assert "query_text" not in params["arguments"] and params["arguments"]["query_vector"]
         return {"result": {"content": [{"type": "text", "text": json.dumps(hits)}]}}
+
     return _client(handler)[0]
 
 
@@ -135,19 +143,33 @@ def test_guidance_search_refuses_off_topic_questions():
 
 
 def test_portfolio_tool_polls_genie_until_complete():
-    replies = iter([
-        {"status": "EXECUTING_QUERY", "conversationId": "c", "messageId": "m"},
-        {"status": "COMPLETED", "content": {
-            "textAttachments": ["There are **5** claims."],
-            "queryAttachments": [{"query": "SELECT 5", "statement_response": {
-                "manifest": {"schema": {"columns": [{"name": "claims"}]}},
-                "result": {"data_array": [{"values": [{"string_value": "5"}]}]}}}],
-            "suggestedQuestions": ["next?"]}}])
+    replies = iter(
+        [
+            {"status": "EXECUTING_QUERY", "conversationId": "c", "messageId": "m"},
+            {
+                "status": "COMPLETED",
+                "content": {
+                    "textAttachments": ["There are **5** claims."],
+                    "queryAttachments": [
+                        {
+                            "query": "SELECT 5",
+                            "statement_response": {
+                                "manifest": {"schema": {"columns": [{"name": "claims"}]}},
+                                "result": {"data_array": [{"values": [{"string_value": "5"}]}]},
+                            },
+                        }
+                    ],
+                    "suggestedQuestions": ["next?"],
+                },
+            },
+        ]
+    )
 
     def handler(method, params):
         if method == "tools/list":
             return {"result": {"tools": [{"name": "query_space_x"}, {"name": "poll_response_x"}]}}
         return {"result": {"content": [{"type": "text", "text": json.dumps(next(replies))}]}}
+
     result = PortfolioTool(_client(handler)[0], sleep=lambda s: None).run({"question": "how many?"})
     assert result.status == "ok" and result.content["answer"] == "There are **5** claims."
     assert result.data["sql"] == "SELECT 5" and result.data["rows"] == [["5"]]
@@ -164,20 +186,28 @@ def test_tool_failures_become_error_results_not_exceptions():
 def test_genie_space_definition_and_lookup_picks_the_oldest_by_title_prefix():
     space = json.loads(serialized_space(NAMES))
     assert [t["identifier"] for t in space["data_sources"]["tables"]] == [
-        "workspace.dev_alex_ai_claims.claim_case", "workspace.dev_alex_ai_claims.claim_document"]
+        "workspace.dev_alex_ai_claims.claim_case",
+        "workspace.dev_alex_ai_claims.claim_document",
+    ]
     title = space_title(NAMES)
-    spaces = [SimpleNamespace(space_id="new", title=f"{title} 2026-11-27 12:15", create_time="2026-11-27T12:15"),
-              SimpleNamespace(space_id="old", title=title, create_time="2026-11-27T12:00"),
-              SimpleNamespace(space_id="x", title="Bakehouse", create_time="2026-11-01")]
-    client = SimpleNamespace(genie=SimpleNamespace(
-        list_spaces=lambda page_token=None: SimpleNamespace(spaces=spaces, next_page_token=None),
-        create_space=lambda **kw: pytest.fail("must not create when one exists")))
+    spaces = [
+        SimpleNamespace(space_id="new", title=f"{title} 2026-11-27 12:15", create_time="2026-11-27T12:15"),
+        SimpleNamespace(space_id="old", title=title, create_time="2026-11-27T12:00"),
+        SimpleNamespace(space_id="x", title="Bakehouse", create_time="2026-11-01"),
+    ]
+    client = SimpleNamespace(
+        genie=SimpleNamespace(
+            list_spaces=lambda page_token=None: SimpleNamespace(spaces=spaces, next_page_token=None),
+            create_space=lambda **kw: pytest.fail("must not create when one exists"),
+        )
+    )
     assert GenieSpaces(client, LOG).ensure(NAMES, "wh").space_id == "old"
     assert GenieSpaces(client, LOG).ensure(NAMES, "wh", configured_id="pinned").space_id == "pinned"
 
 
 def test_guidance_search_with_grounding_returns_only_answered_and_cited_passages():
     from lighthouse_poc.platform.grounding import GroundedAnswer
+
     calls = []
 
     class _Answerer:
@@ -188,8 +218,10 @@ def test_guidance_search_with_grounding_returns_only_answered_and_cited_passages
             calls.append([p.chunk_id for p in passages])
             if not self.grounded:
                 return GroundedAnswer.refused(question, "model: passages do not contain the answer", 0.5)
-            return GroundedAnswer(question, "Request the FCE.", True, 0.8, 0.9,
-                                  cited_chunks=["c1"], verified_quotes=["t1 quote"])
+            return GroundedAnswer(
+                question, "Request the FCE.", True, 0.8, 0.9, cited_chunks=["c1"], verified_quotes=["t1 quote"]
+            )
+
     ok = GuidanceSearchTool(_vs([0.55, 0.70]), _Embedder(), answerer=_Answerer(True)).run({"query": "fce"})
     assert ok.status == "ok" and [p["chunk_id"] for p in ok.content["passages"]] == ["c1"]
     assert ok.data["verified_quotes"] == ["t1 quote"] and calls[-1] == ["c1", "c0"]
@@ -201,6 +233,7 @@ def test_guidance_search_with_grounding_returns_only_answered_and_cited_passages
 def test_app_grants_are_least_privilege_and_reject_odd_principals():
     from lighthouse_poc.platform.app_grants import grant_statements
     from lighthouse_poc.exceptions import ConfigurationError
+
     sql = grant_statements(NAMES, "1234-abcd", "dev_alex_lighthouse")
     assert sql[0] == "GRANT USE CATALOG ON CATALOG workspace TO `1234-abcd`"
     assert "GRANT USE SCHEMA, SELECT, EXECUTE ON SCHEMA workspace.dev_alex_ai_claims TO `1234-abcd`" in sql
@@ -210,8 +243,10 @@ def test_app_grants_are_least_privilege_and_reject_odd_principals():
         grant_statements(NAMES, "x`; DROP TABLE y")
     authoring = grant_statements(NAMES, "1234-abcd", "dev_alex_lighthouse", authoring=True)
     assert "GRANT USE SCHEMA, SELECT, MODIFY ON SCHEMA workspace.dev_alex_ai_marketplace TO `1234-abcd`" in authoring
-    assert authoring[-1] == ("GRANT USE SCHEMA, EXECUTE, SELECT, MODIFY, CREATE TABLE, CREATE FUNCTION, MANAGE "
-                             "ON SCHEMA workspace.dev_alex_lighthouse TO `1234-abcd`")
+    assert authoring[-1] == (
+        "GRANT USE SCHEMA, EXECUTE, SELECT, MODIFY, CREATE TABLE, CREATE FUNCTION, MANAGE "
+        "ON SCHEMA workspace.dev_alex_lighthouse TO `1234-abcd`"
+    )
     with pytest.raises(ConfigurationError):
         grant_statements(NAMES, "1234-abcd", "x; DROP")
 
@@ -219,18 +254,27 @@ def test_app_grants_are_least_privilege_and_reject_odd_principals():
 def test_experiment_permission_gives_the_app_can_edit():
     from types import SimpleNamespace
     from lighthouse_poc.platform.app_grants import experiment_permission
+
     calls = []
-    client = SimpleNamespace(experiments=SimpleNamespace(
-        get_by_name=lambda name: SimpleNamespace(experiment=SimpleNamespace(experiment_id="42")),
-        update_permissions=lambda experiment_id, access_control_list: calls.append((experiment_id, access_control_list))))
+    client = SimpleNamespace(
+        experiments=SimpleNamespace(
+            get_by_name=lambda name: SimpleNamespace(experiment=SimpleNamespace(experiment_id="42")),
+            update_permissions=lambda experiment_id, access_control_list: calls.append(
+                (experiment_id, access_control_list)
+            ),
+        )
+    )
     assert experiment_permission(client, "/Shared/x", "1234-abcd") == "42"
     [(experiment_id, [acl])] = calls
-    assert experiment_id == "42" and acl.service_principal_name == "1234-abcd" and acl.permission_level.value == "CAN_EDIT"
+    assert (
+        experiment_id == "42" and acl.service_principal_name == "1234-abcd" and acl.permission_level.value == "CAN_EDIT"
+    )
 
 
 def test_eval_job_child_can_import_the_package():
     import os
     from lighthouse_poc.api.jobs import _pythonpath
+
     first = _pythonpath().split(os.pathsep)[0]
     assert os.path.isfile(os.path.join(first, "lighthouse_poc", "cli.py"))
 
@@ -242,10 +286,14 @@ def test_experiment_permission_creates_the_experiment_in_a_fresh_workspace():
 
     class NotFound(Exception):
         pass
+
     created, granted = [], []
-    client = NS(experiments=NS(
-        get_by_name=lambda name: (_ for _ in ()).throw(NotFound("missing")),
-        create_experiment=lambda name: created.append(name) or NS(experiment_id="7"),
-        update_permissions=lambda eid, access_control_list: granted.append(eid)))
+    client = NS(
+        experiments=NS(
+            get_by_name=lambda name: (_ for _ in ()).throw(NotFound("missing")),
+            create_experiment=lambda name: created.append(name) or NS(experiment_id="7"),
+            update_permissions=lambda eid, access_control_list: granted.append(eid),
+        )
+    )
     assert experiment_permission(client, "/Shared/lighthouse", "00000000-0000-0000-0000-000000000001") == "7"
     assert created == ["/Shared/lighthouse"] and granted == ["7"]

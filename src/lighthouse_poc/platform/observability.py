@@ -6,6 +6,7 @@ Gateway as request tag `lh_event_id` (with use case, purpose and environment) an
 run, synthetic case ID. The dashboard view joins both, preferring the gateway's token and latency
 values. Never store prompt text, responses, claim narratives or health details here.
 """
+
 from __future__ import annotations
 
 import logging
@@ -29,8 +30,8 @@ def utc_now() -> datetime:
 @dataclass
 class ModelInvocation:
     event_id: str
-    status: str                         # ok | error
-    purpose: str                        # app | judge | embedding_index | embedding_query | rerank | grounded_answer | probe
+    status: str  # ok | error
+    purpose: str  # app | judge | embedding_index | embedding_query | rerank | grounded_answer | probe
     model_key: str
     model_service: str
     task: str = "chat"
@@ -51,16 +52,23 @@ class ModelInvocation:
     input_count: int | None = None
     embedding_dimensions: int | None = None
     served_model: str | None = None
-    activity: str | None = None         # app | try | eval | demo | explorer | verify | notebook
-    org_id: str | None = None           # revision 0010 (ADR-028): the organization charged
-    principal_id: str | None = None     # who started the call (opaque ID)
+    activity: str | None = None  # app | try | eval | demo | explorer | verify | notebook
+    org_id: str | None = None  # revision 0010 (ADR-028): the organization charged
+    principal_id: str | None = None  # who started the call (opaque ID)
 
     def request_tags(self) -> dict[str, str]:
         """Tags for the Databricks-Ai-Gateway-Request-Tags header (non-secret identifiers)."""
-        tags = {"lh_event_id": self.event_id, "lh_purpose": self.purpose,
-                "lh_use_case": self.use_case_id, "lh_environment": self.environment,
-                "lh_prompt_version": self.prompt_version, "lh_activity": self.activity, "lh_org": self.org_id,
-                "lh_model_key": self.model_key, "lh_run_id": self.run_id}
+        tags = {
+            "lh_event_id": self.event_id,
+            "lh_purpose": self.purpose,
+            "lh_use_case": self.use_case_id,
+            "lh_environment": self.environment,
+            "lh_prompt_version": self.prompt_version,
+            "lh_activity": self.activity,
+            "lh_org": self.org_id,
+            "lh_model_key": self.model_key,
+            "lh_run_id": self.run_id,
+        }
         return {k: v for k, v in tags.items() if v}
 
 
@@ -103,9 +111,11 @@ class EventWriter:
     def vector_query_insert(self, rows: list[VectorQuery]) -> str:
         return _insert(self._names.table("vector_query"), rows, self._dialect)
 
-    def write(self, engine: Any, invocations: list[ModelInvocation] | None = None,
-              queries: list[VectorQuery] | None = None) -> int:
+    def write(
+        self, engine: Any, invocations: list[ModelInvocation] | None = None, queries: list[VectorQuery] | None = None
+    ) -> int:
         from sqlalchemy import text
+
         statements = []
         if invocations:
             statements.append(self.invocation_insert(invocations))
@@ -115,7 +125,13 @@ class EventWriter:
             for statement in statements:
                 connection.execute(text(statement.replace(":", "\\:")))
         written = len(invocations or []) + len(queries or [])
-        self._logger.info("usage_events_written", extra={
-            "invocations": len(invocations or []), "vector_queries": len(queries or []),
-            "kpi_name": "usage_events_written", "kpi_value": written})
+        self._logger.info(
+            "usage_events_written",
+            extra={
+                "invocations": len(invocations or []),
+                "vector_queries": len(queries or []),
+                "kpi_name": "usage_events_written",
+                "kpi_value": written,
+            },
+        )
         return written

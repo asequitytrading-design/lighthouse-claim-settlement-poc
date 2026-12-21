@@ -31,8 +31,8 @@ Postgres is the platform's relational database, with **pgvector** (embeddings, s
   New work that is not planned yet first gets a row through a small backlog-only pull request (`Backlog: ...`).
 - **Edit only your own rows.** Add a progress entry at the top of *Progress* in `docs/backlog.md` (date, item, what
   changed, what was and was not tested, steps after pulling). On a conflict in `docs/backlog.md` keep both sides.
-- **Before review:** run `python3 scripts/check_before_pr.py` on the branch (conflict check, ruff, full `pytest`
-  including the Postgres platform tests, UI checks when the UI changed) and paste its summary (all ✅) into the
+- **Before review:** run `python3 scripts/check_before_pr.py` on the branch (conflict check, ruff and `ruff format --check`, full `pytest`
+  including the Postgres platform tests, UI checks including `npm run format:check` when the UI changed) and paste its summary (all ✅) into the
   pull request's *How it was tested*. The check `pr-ready` fails a ready pull request without it or without the
   `done #<pr>` row.
 - **Review and merge:** a teammate reviews with the `review-pr` skill (findings: must fix / should fix / notes);

@@ -1,0 +1,3 @@
+# Commits that only change layout (X-17), so `git blame` points at the real author:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# The squash commit of X-17 on `dev` is added here in a follow-up (its hash exists only after the merge).

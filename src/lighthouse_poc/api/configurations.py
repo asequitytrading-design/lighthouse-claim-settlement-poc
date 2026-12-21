@@ -8,6 +8,7 @@
 
 Only prompts and datasets of the use case's organization are offered, and only what is offered can be saved.
 """
+
 from __future__ import annotations
 
 from dataclasses import asdict
@@ -27,7 +28,7 @@ from .auth import _notice
 from .errors import CATALOG
 from .org_scope import OrgScope, locate, prompt_access, short
 
-RUNS_SHOWN = 24                  # per configuration: the newest result of each version and model
+RUNS_SHOWN = 24  # per configuration: the newest result of each version and model
 
 
 class ScorerChoice(BaseModel):
@@ -58,6 +59,7 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
         body = err.body()
         body["detail"]["errors"] = exc.errors
         return JSONResponse(body, status_code=err.status)
+
     app.add_exception_handler(EvalConfigInvalid, with_points)
     app.add_exception_handler(EvalConfigOutdated, with_points)
 
@@ -79,7 +81,9 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
         if not runtime.enforced or (who is not None and config.created_by == who.principal_id):
             return True
         owner = locate(runtime.store, "usecase", config.use_case_id)[1]
-        return runtime.authorizer.allows(who, "usecase.edit", Resource("usecase", config.use_case_id, org_id=config.org_id, owner_id=owner))
+        return runtime.authorizer.allows(
+            who, "usecase.edit", Resource("usecase", config.use_case_id, org_id=config.org_id, owner_id=owner)
+        )
 
     def works_on(request: Request):
         """Evaluating a prompt adds evidence to it: the person must own it, have it as "can edit", or see every prompt."""
@@ -99,9 +103,18 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
         allowed = works_on(request)
         listed = [p for p in listed if allowed(p["name"])]
         listed.sort(key=lambda p: (short(p["name"]) != use_case, p["name"]))
-        return [{"name": p["name"], "published_version": p.get("published_version"),
-                 "versions": [str(v["version"]) for v in services.registry_service.versions(p["name"])
-                              if v.get("status") != "retired"]} for p in listed]                     # never offer a retired one
+        return [
+            {
+                "name": p["name"],
+                "published_version": p.get("published_version"),
+                "versions": [
+                    str(v["version"])
+                    for v in services.registry_service.versions(p["name"])
+                    if v.get("status") != "retired"
+                ],
+            }
+            for p in listed
+        ]  # never offer a retired one
 
     def datasets_of(use_case: str, org_id: str) -> list[dict]:
         """Saved versions that have their own copy of the records."""
@@ -111,12 +124,21 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
         for d in store.list([use_case], strict=True):
             golden = d["name"] == store.golden_name(use_case)
             # names only share a prefix: "intake" would also find the sets of "intake_triage"
-            if not golden and (runtime.store is None or locate(runtime.store, "dataset", d["name"])[0] != org_id
-                               or any(short(d["name"]).startswith(f"{u}_") for u in longer_names(use_case))):
+            if not golden and (
+                runtime.store is None
+                or locate(runtime.store, "dataset", d["name"])[0] != org_id
+                or any(short(d["name"]).startswith(f"{u}_") for u in longer_names(use_case))
+            ):
                 continue
-            versions = [{"version": f"v{v['version']}", "records": v.get("records")} for v in store.versions(d["name"]) if v.get("snapshot")]
+            versions = [
+                {"version": f"v{v['version']}", "records": v.get("records")}
+                for v in store.versions(d["name"])
+                if v.get("snapshot")
+            ]
             if versions:
-                found.append({"name": d["name"], "label": "golden set" if golden else d["short_name"], "versions": versions})
+                found.append(
+                    {"name": d["name"], "label": "golden set" if golden else d["short_name"], "versions": versions}
+                )
         return found
 
     def longer_names(use_case: str) -> list[str]:
@@ -127,12 +149,22 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
 
     def shown(config: EvalConfig, request: Request, runs: list[dict]) -> dict:
         newest: dict[tuple, dict] = {}
-        for r in runs:                                             # newest first
+        for r in runs:  # newest first
             if r["config_id"] == config.config_id:
                 newest.setdefault((r["prompt_version"], r["model_key"]), r)
-        body = {k: v for k, v in asdict(config).items() if k not in ("created_by", "dataset_digest", "base_version", "org_id")}
-        return {**body, "scorers": [{"kind": s.kind, "source": s.source, "name": s.name, "version": s.version} for s in config.scorers],
-                "can_archive": may_archive(request, config), "runs": list(newest.values())[:RUNS_SHOWN]}
+        body = {
+            k: v
+            for k, v in asdict(config).items()
+            if k not in ("created_by", "dataset_digest", "base_version", "org_id")
+        }
+        return {
+            **body,
+            "scorers": [
+                {"kind": s.kind, "source": s.source, "name": s.name, "version": s.version} for s in config.scorers
+            ],
+            "can_archive": may_archive(request, config),
+            "runs": list(newest.values())[:RUNS_SHOWN],
+        }
 
     @app.get("/api/usecases/{name}/configurations")
     def listed(name: str, request: Request):
@@ -148,38 +180,65 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
     def create(name: str, body: ConfigurationRequest, request: Request):
         org_id = org_of(name)
         who = principal(request)
-        choice = Selection(body.name, body.prompt_name, tuple(body.prompts), tuple(body.models), body.dataset_name,
-                           body.dataset_version, tuple((s.source, s.kind, s.name) for s in body.scorers),
-                           Scoring(body.rubric_weight, body.judge_weight, body.pass_threshold))
-        saved = configs().create(org_id, name, choice, options_for(name, org_id, request), who.principal_id if who else None)
+        choice = Selection(
+            body.name,
+            body.prompt_name,
+            tuple(body.prompts),
+            tuple(body.models),
+            body.dataset_name,
+            body.dataset_version,
+            tuple((s.source, s.kind, s.name) for s in body.scorers),
+            Scoring(body.rubric_weight, body.judge_weight, body.pass_threshold),
+        )
+        saved = configs().create(
+            org_id, name, choice, options_for(name, org_id, request), who.principal_id if who else None
+        )
         return shown(saved, request, [])
 
     @app.post("/api/usecases/{name}/configurations/{config_id}/run")
     def run(name: str, config_id: str, request: Request):
         from ..prompt_eval import check_variables
         from ..prompts import PromptResolver
+
         ready = configs().prepare(configs().get(org_of(name), name, config_id))
         config = ready.config
         if not works_on(request)(config.prompt_name):
-            raise HTTPException(403, f"The prompt {short(config.prompt_name)} of this configuration is not shared with you as "
-                                     "Can edit, so nothing was started. Please ask its owner to share it.")
+            raise HTTPException(
+                403,
+                f"The prompt {short(config.prompt_name)} of this configuration is not shared with you as "
+                "Can edit, so nothing was started. Please ask its owner to share it.",
+            )
         resolver = PromptResolver(services.registry_service.registry, config.prompt_name)
         prompts = {}
         for ref in config.prompts:
             try:
                 found = resolver.resolve(ref)
             except PromptRegistryError as exc:
-                raise EvalConfigInvalid([f"prompt: {config.prompt_name} has no {'published version' if ref == '@champion' else ref}"]) from exc
+                raise EvalConfigInvalid(
+                    [f"prompt: {config.prompt_name} has no {'published version' if ref == '@champion' else ref}"]
+                ) from exc
             prompts[found.label] = found
-        for prompt in prompts.values():                            # before the first job starts
+        for prompt in prompts.values():  # before the first job starts
             try:
                 check_variables(ready.spec, prompt, ready.records)
             except ConfigurationError as exc:
                 raise EvalConfigInvalid([f"prompt and golden dataset: {exc}"]) from exc
         who = getattr(principal(request), "display_name", None)
-        jobs = [services.eval_jobs.submit(config.prompt_name, label, model, True, None, who, config.dataset_name,
-                                          config_id=config.config_id, config_name=config.name)
-                for label in prompts for model in config.models]
+        jobs = [
+            services.eval_jobs.submit(
+                config.prompt_name,
+                label,
+                model,
+                True,
+                None,
+                who,
+                config.dataset_name,
+                config_id=config.config_id,
+                config_name=config.name,
+            )
+            for label in prompts
+            for model in config.models
+        ]
         return {"jobs": [j.as_dict() for j in jobs]}
 
     @app.post("/api/usecases/{name}/configurations/{config_id}/archive")
@@ -187,7 +246,10 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
         config = configs().get(org_of(name), name, config_id)
         who = principal(request)
         if not may_archive(request, config):
-            runtime.authorizer.require(who, "usecase.edit", Resource(
-                "usecase", name, org_id=config.org_id, owner_id=locate(runtime.store, "usecase", name)[1]))
+            runtime.authorizer.require(
+                who,
+                "usecase.edit",
+                Resource("usecase", name, org_id=config.org_id, owner_id=locate(runtime.store, "usecase", name)[1]),
+            )
         configs().archive(config, who.principal_id if who else None)
         return {"archived": config_id}

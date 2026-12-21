@@ -1,12 +1,24 @@
 """UM3: bulk onboarding of people by CSV (docs/spec-user-org-management.md). Test people use made-up names at example
 domains."""
+
 import csv
 import io
 
 import pytest
 
-from lighthouse_poc.access.onboarding import (MAX_BYTES, MAX_ROWS, FileRow, ImportRateLimited, PeopleFile,
-                                              PeopleFileInvalid, RowResult, UploadLimiter, result_csv, safe_cell, template_csv)
+from lighthouse_poc.access.onboarding import (
+    MAX_BYTES,
+    MAX_ROWS,
+    FileRow,
+    ImportRateLimited,
+    PeopleFile,
+    PeopleFileInvalid,
+    RowResult,
+    UploadLimiter,
+    result_csv,
+    safe_cell,
+    template_csv,
+)
 from tests.test_access_enforcement import Person, _app
 
 AP, GB = "/api/access/orgs/agenticplatform/people", "/api/access/orgs/group-benefits/people"
@@ -18,8 +30,11 @@ def _file(*rows, head=HEAD, prefix=b""):
 
 
 def _upload(person, base, data, check=True, name="people.csv"):
-    return person.client.post(f"{base}/import{'?check=1' if check else ''}", files={"file": (name, data, "text/csv")},
-                              headers={"x-lighthouse-csrf": person.client.cookies.get("lh_csrf")})
+    return person.client.post(
+        f"{base}/import{'?check=1' if check else ''}",
+        files={"file": (name, data, "text/csv")},
+        headers={"x-lighthouse-csrf": person.client.cookies.get("lh_csrf")},
+    )
 
 
 def _outcomes(response):
@@ -39,20 +54,37 @@ def test_the_template_parses_back_with_no_fault():
     assert template.status_code == 200 and template.headers["content-type"].startswith("text/csv")
     assert "attachment" in template.headers["content-disposition"]
     rows = list(csv.reader(io.StringIO(template.text)))
-    assert rows[0] == ["email", "display_name", "roles"] and len(rows) == 4 and all("@example.com" in r[0] for r in rows[1:])
+    assert (
+        rows[0] == ["email", "display_name", "roles"]
+        and len(rows) == 4
+        and all("@example.com" in r[0] for r in rows[1:])
+    )
     checked = _upload(admin, AP, template.content)
-    assert checked.status_code == 200 and checked.json()["summary"] == {"rows": 3, "add": 3, "update": 0, "unchanged": 0, "faults": 0}
+    assert checked.status_code == 200 and checked.json()["summary"] == {
+        "rows": 3,
+        "add": 3,
+        "update": 0,
+        "unchanged": 0,
+        "faults": 0,
+    }
 
 
 def test_the_template_needs_a_signed_in_person():
     app, _, _ = _app()
-    assert Person(app, "ap-admin").client.__class__(app).get("/api/access/people/template.csv").status_code in (401, 403)
+    assert Person(app, "ap-admin").client.__class__(app).get("/api/access/people/template.csv").status_code in (
+        401,
+        403,
+    )
 
 
 def test_a_byte_order_mark_and_windows_line_ends_are_accepted():
-    rows = PeopleFile.parse(_file("jane@example.com,Jane Doe,viewer", "sam@example.com,Sam Lee,developer;reviewer", prefix=b"\xef\xbb\xbf"))
-    assert [(r.number, r.email, r.roles) for r in rows] == [(2, "jane@example.com", ("viewer",)),
-                                                            (3, "sam@example.com", ("developer", "reviewer"))]
+    rows = PeopleFile.parse(
+        _file("jane@example.com,Jane Doe,viewer", "sam@example.com,Sam Lee,developer;reviewer", prefix=b"\xef\xbb\xbf")
+    )
+    assert [(r.number, r.email, r.roles) for r in rows] == [
+        (2, "jane@example.com", ("viewer",)),
+        (3, "sam@example.com", ("developer", "reviewer")),
+    ]
 
 
 def test_columns_may_come_in_any_order_and_quoted_cells_keep_their_commas():
@@ -60,17 +92,20 @@ def test_columns_may_come_in_any_order_and_quoted_cells_keep_their_commas():
     assert rows == [FileRow(2, "jane@example.com", "Doe, Jane", ("viewer",))]
 
 
-@pytest.mark.parametrize("data, reason", [
-    (b"", "empty"),
-    (HEAD.encode(), "no_rows"),
-    (b"mail,name,roles\nx@example.com,X,viewer\n", "header"),
-    (b"email,display_name\nx@example.com,X\n", "header"),
-    (b"email,display_name,roles,more\nx@example.com,X,viewer,1\n", "header"),
-    (b"email,display_name,roles\nx@example.com,X\n", "columns"),
-    (b"email,display_name,roles\n\xff\xfe,X,viewer\n", "not_utf8"),
-    (b"email,display_name,roles\nx@example.com,X\x00,viewer\n", "binary"),
-    (b'email,display_name,roles\nx@example.com,"X,viewer\n', "malformed"),
-])
+@pytest.mark.parametrize(
+    "data, reason",
+    [
+        (b"", "empty"),
+        (HEAD.encode(), "no_rows"),
+        (b"mail,name,roles\nx@example.com,X,viewer\n", "header"),
+        (b"email,display_name\nx@example.com,X\n", "header"),
+        (b"email,display_name,roles,more\nx@example.com,X,viewer,1\n", "header"),
+        (b"email,display_name,roles\nx@example.com,X\n", "columns"),
+        (b"email,display_name,roles\n\xff\xfe,X,viewer\n", "not_utf8"),
+        (b"email,display_name,roles\nx@example.com,X\x00,viewer\n", "binary"),
+        (b'email,display_name,roles\nx@example.com,"X,viewer\n', "malformed"),
+    ],
+)
 def test_a_file_that_does_not_follow_the_template_is_refused_whole(data, reason):
     with pytest.raises(PeopleFileInvalid) as raised:
         PeopleFile.parse(data)
@@ -101,7 +136,16 @@ def test_a_cell_a_spreadsheet_would_run_refuses_the_file(cell, column):
 
 
 def test_results_written_back_escape_what_a_spreadsheet_would_run():
-    assert [safe_cell(c) for c in ("=1", "+1", "-1", "@a", "\tx", "\rx", "plain", "")] == ["'=1", "'+1", "'-1", "'@a", "'\tx", "'\rx", "plain", ""]
+    assert [safe_cell(c) for c in ("=1", "+1", "-1", "@a", "\tx", "\rx", "plain", "")] == [
+        "'=1",
+        "'+1",
+        "'-1",
+        "'@a",
+        "'\tx",
+        "'\rx",
+        "plain",
+        "",
+    ]
     text = result_csv([RowResult(2, "=cmd@example.com", "-Jane", "viewer", "fault", "invalid email")])
     cells = list(csv.reader(io.StringIO(text)))[1]
     assert cells[1:4] == ["'=cmd@example.com", "'-Jane", "viewer"] and cells[4] == "not added"
@@ -115,21 +159,27 @@ def test_the_template_text_is_made_of_the_roles_it_is_given():
 # ----------------------------------------------------------------- the check
 def test_every_kind_of_fault_is_named_on_its_row():
     app, runtime, _ = _app()
-    Person(app, "gb-developer")                                            # a person of Benefits Team
+    Person(app, "gb-developer")  # a person of Benefits Team
     admin = Person(app, "ap-admin")
-    data = _file("good@example.com,Good Person,viewer",                    # 2
-                 "not-an-address,Bad Mail,viewer",                         # 3
-                 "name@example.com,Bad <Name>,viewer",                     # 4
-                 "role@example.com,Role Person,wizard",                    # 5
-                 "plat@example.com,Plat Person,superadmin",                # 6
-                 "plat2@example.com,Plat Two,viewer;auditor",              # 7
-                 "gb.developer@corp.example,Other Org,viewer",             # 8
-                 "good@example.com,Good Again,viewer",                     # 9
-                 "none@example.com,No Role,")                              # 10
+    data = _file(
+        "good@example.com,Good Person,viewer",  # 2
+        "not-an-address,Bad Mail,viewer",  # 3
+        "name@example.com,Bad <Name>,viewer",  # 4
+        "role@example.com,Role Person,wizard",  # 5
+        "plat@example.com,Plat Person,superadmin",  # 6
+        "plat2@example.com,Plat Two,viewer;auditor",  # 7
+        "gb.developer@corp.example,Other Org,viewer",  # 8
+        "good@example.com,Good Again,viewer",  # 9
+        "none@example.com,No Role,",
+    )  # 10
     out = _outcomes(_upload(admin, AP, data))
     assert out[2] == ("add", None)
     assert out[3] == ("fault", "invalid email") and out[4] == ("fault", "invalid name")
-    assert out[5] == ("fault", "unknown role") and out[6] == ("fault", "platform role") and out[7] == ("fault", "platform role")
+    assert (
+        out[5] == ("fault", "unknown role")
+        and out[6] == ("fault", "platform role")
+        and out[7] == ("fault", "platform role")
+    )
     assert out[8] == ("fault", "in another organization") and out[9] == ("fault", "duplicate in file")
     assert out[10] == ("fault", "no role")
 
@@ -161,7 +211,9 @@ def test_a_person_who_may_not_manage_people_gets_no_preview():
 def test_apply_adds_the_rows_without_a_fault_and_skips_the_rest():
     app, runtime, _ = _app()
     admin = Person(app, "ap-admin")
-    data = _file("jane@example.com,Jane Doe,developer;reviewer", "bad,Bad Mail,viewer", "sam@example.com,Sam Lee,viewer")
+    data = _file(
+        "jane@example.com,Jane Doe,developer;reviewer", "bad,Bad Mail,viewer", "sam@example.com,Sam Lee,viewer"
+    )
     done = _upload(admin, AP, data, check=False)
     assert done.status_code == 200 and done.json()["checked"] is False
     assert done.json()["summary"] == {"rows": 3, "add": 2, "update": 0, "unchanged": 0, "faults": 1}
@@ -199,23 +251,34 @@ def test_a_file_cannot_reach_another_organization_or_give_a_platform_role():
     Person(app, "gb-developer")
     gb_before = _emails(runtime, "group-benefits")
     admin = Person(app, "ap-admin")
-    refused = _upload(admin, GB, _file("jane@example.com,Jane Doe,viewer"), check=False)         # another org's path
+    refused = _upload(admin, GB, _file("jane@example.com,Jane Doe,viewer"), check=False)  # another org's path
     assert refused.status_code == 404
-    done = _upload(admin, AP, _file("gb.developer@corp.example,Other Org,viewer", "root@example.com,Root Person,superadmin"),
-                   check=False)
+    done = _upload(
+        admin,
+        AP,
+        _file("gb.developer@corp.example,Other Org,viewer", "root@example.com,Root Person,superadmin"),
+        check=False,
+    )
     assert done.json()["summary"]["faults"] == 2 and done.json()["summary"]["add"] == 0
     assert _emails(runtime, "group-benefits") == gb_before
     assert runtime.store.find_by_email_key("root@example.com") == []
-    assert [b for p in runtime.store.find_by_email_key("gb.developer@corp.example")
-            for b in runtime.store.bindings_for(p.principal_id) if b.scope.type.value == "platform"] == []
+    assert [
+        b
+        for p in runtime.store.find_by_email_key("gb.developer@corp.example")
+        for b in runtime.store.bindings_for(p.principal_id)
+        if b.scope.type.value == "platform"
+    ] == []
 
 
 def test_a_body_cannot_carry_an_organization():
     app, runtime, _ = _app()
     admin = Person(app, "ap-admin")
-    response = admin.client.post(f"{AP}/import?check=1&org_id=group-benefits", files={"file": ("p.csv", _file("a@example.com,A B,viewer"))},
-                                 headers={"x-lighthouse-csrf": admin.client.cookies.get("lh_csrf")})
-    assert response.status_code == 200 and response.json()["rows"][0]["outcome"] == "add"       # the query is ignored
+    response = admin.client.post(
+        f"{AP}/import?check=1&org_id=group-benefits",
+        files={"file": ("p.csv", _file("a@example.com,A B,viewer"))},
+        headers={"x-lighthouse-csrf": admin.client.cookies.get("lh_csrf")},
+    )
+    assert response.status_code == 200 and response.json()["rows"][0]["outcome"] == "add"  # the query is ignored
     _upload(admin, AP, _file("a@example.com,A B,viewer"), check=False)
     assert runtime.store.find_by_email_key("a@example.com")[0].home_org_id == "agenticplatform"
 
@@ -237,13 +300,20 @@ def test_a_refused_file_is_a_catalogued_notice_and_adds_nothing():
     assert _emails(runtime, "agenticplatform") == before
     big = _upload(admin, AP, b"x" * (MAX_BYTES + 1000))
     assert big.status_code == 400 and big.json()["detail"]["code"] == "people_file_invalid"
-    assert [e["reason"] for e in runtime.store.events if e["action"] == "person.import" and e["outcome"] == "deny"][:2] == ["formula", "too_large"]
+    assert [e["reason"] for e in runtime.store.events if e["action"] == "person.import" and e["outcome"] == "deny"][
+        :2
+    ] == ["formula", "too_large"]
 
 
 def test_the_audit_has_one_event_per_person_and_one_for_the_file_with_counts_only():
     app, runtime, _ = _app()
     admin = Person(app, "ap-admin")
-    _upload(admin, AP, _file("jane@example.com,Jane Doe,viewer", "sam@example.com,Sam Lee,viewer", "bad,Bad,viewer"), check=False)
+    _upload(
+        admin,
+        AP,
+        _file("jane@example.com,Jane Doe,viewer", "sam@example.com,Sam Lee,viewer", "bad,Bad,viewer"),
+        check=False,
+    )
     events = runtime.store.events
     assert sum(e["action"] == "person.add" and e["outcome"] == "allow" for e in events) == 2
     file_events = [e for e in events if e["action"] == "person.import"]
@@ -266,7 +336,9 @@ def test_ten_uploads_an_hour_for_each_administrator():
     assert all(_upload(admin, AP, data).status_code == 200 for _ in range(10))
     limited = _upload(admin, AP, data)
     assert limited.status_code == 429 and limited.json()["detail"]["code"] == "import_rate_limited"
-    assert _upload(Person(app, "platform-admin"), AP, data).status_code != 429          # another administrator has their own count
+    assert (
+        _upload(Person(app, "platform-admin"), AP, data).status_code != 429
+    )  # another administrator has their own count
 
 
 def test_the_limiter_forgets_after_an_hour():
@@ -276,7 +348,7 @@ def test_the_limiter_forgets_after_an_hour():
     limiter.hit("p", "check")
     with pytest.raises(ImportRateLimited):
         limiter.hit("p", "check")
-    limiter.hit("p", "apply")                                                              # the other kind has its own count
+    limiter.hit("p", "apply")  # the other kind has its own count
     now[0] = 3601.0
     limiter.hit("p", "check")
 
@@ -284,14 +356,24 @@ def test_the_limiter_forgets_after_an_hour():
 def test_an_org_admin_gives_no_role_to_a_superadmin_by_file_or_by_hand():
     """UM-D6: people with a platform role are managed by superadmins; adding roles is managing them too."""
     from tests.test_people import AP, Person, _app
+
     app, _, _ = _app()
     root = Person(app, "platform-admin")
-    root.post("/api/access/platform/people", {"email": "second.root@example.com", "display_name": "Second",
-                                              "role": "superadmin"})
+    root.post(
+        "/api/access/platform/people",
+        {"email": "second.root@example.com", "display_name": "Second", "role": "superadmin"},
+    )
     admin = Person(app, "ap-admin")
-    assert admin.post(AP, {"email": "second.root@example.com", "display_name": "Second",
-                           "roles": ["org_admin"]}).status_code == 403
+    assert (
+        admin.post(
+            AP, {"email": "second.root@example.com", "display_name": "Second", "roles": ["org_admin"]}
+        ).status_code
+        == 403
+    )
     data = b"email,display_name,roles\r\nsecond.root@example.com,Second,org_admin\r\n"
-    preview = admin.client.post(f"{AP}/import?check=1", files={"file": ("p.csv", data, "text/csv")},
-                                headers={"x-lighthouse-csrf": admin.client.cookies.get("lh_csrf")})
+    preview = admin.client.post(
+        f"{AP}/import?check=1",
+        files={"file": ("p.csv", data, "text/csv")},
+        headers={"x-lighthouse-csrf": admin.client.cookies.get("lh_csrf")},
+    )
     assert preview.status_code == 200 and preview.json()["rows"][0]["fault"] == "managed by a superadmin"

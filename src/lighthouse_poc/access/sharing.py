@@ -10,6 +10,7 @@ prompt of their organization (``prompt.view.all``: org admins, reviewers and the
 
 A share never gives more than the person's role allows, and one given inside the organization ends with the membership.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -17,8 +18,19 @@ from typing import Callable, Iterable
 
 from .authorizer import Authorizer
 from .errors import AccessError, NotSignedIn
-from .model import (DEFAULT_ORG_ID, EDIT, FULL, NO_ACCESS, OUTSIDE, VIEW, Principal, PrincipalKind, Resource, ScopeType,
-                    Share)
+from .model import (
+    DEFAULT_ORG_ID,
+    EDIT,
+    FULL,
+    NO_ACCESS,
+    OUTSIDE,
+    VIEW,
+    Principal,
+    PrincipalKind,
+    Resource,
+    ScopeType,
+    Share,
+)
 from .policy import RbacPolicyEngine
 
 PROMPT = "prompt"
@@ -62,7 +74,11 @@ class PromptAccess:
 
     def __init__(self, store, authorizer: Authorizer, principal: Principal):
         self.store, self.principal = store, principal
-        self._engine = authorizer.engine if isinstance(authorizer.engine, RbacPolicyEngine) else RbacPolicyEngine(authorizer.catalog)
+        self._engine = (
+            authorizer.engine
+            if isinstance(authorizer.engine, RbacPolicyEngine)
+            else RbacPolicyEngine(authorizer.catalog)
+        )
         now = authorizer.clock()
         self._held = [b for b in authorizer.bindings.bindings_for(principal.principal_id) if b.effective(now)]
         self._now = now
@@ -81,7 +97,9 @@ class PromptAccess:
     def _shared(self, key: str) -> list[Share]:
         if self._shares is None:
             self._shares = {}
-            for s in self.store.shares_for(PROMPT, self.principal.principal_id, sorted(i for i in self._member_of if i)):
+            for s in self.store.shares_for(
+                PROMPT, self.principal.principal_id, sorted(i for i in self._member_of if i)
+            ):
                 self._shares.setdefault(s.resource_name, []).append(s)
         return self._shares.get(key, [])
 
@@ -92,7 +110,9 @@ class PromptAccess:
 
     def _sees_all(self, org_id: str) -> bool:
         if org_id not in self._broad:
-            self._broad[org_id] = SEE_ALL in self._engine.effective_permissions(self.principal, self._held, org_id, self._now).all
+            self._broad[org_id] = (
+                SEE_ALL in self._engine.effective_permissions(self.principal, self._held, org_id, self._now).all
+            )
         return self._broad[org_id]
 
     def level(self, name: str) -> str:
@@ -114,13 +134,15 @@ class PromptAccess:
     def resource(self, name: str) -> Resource:
         org_id, owner = self.names.get(name)
         org = self.org(org_id)
-        return Resource(PROMPT, name, org_id=org_id, owner_id=owner, org_active=org.active if org else True,
-                        level=self.level(name))
+        return Resource(
+            PROMPT, name, org_id=org_id, owner_id=owner, org_active=org.active if org else True, level=self.level(name)
+        )
 
 
 @dataclass(frozen=True)
 class Member:
     """A person of the organization a prompt can be shared with or given to."""
+
     principal_id: str
     name: str
     email: str | None
@@ -152,8 +174,17 @@ class PromptSharing:
             role = self.authorizer.catalog.role(r["role"])
             edits = bool(role and role.grants("prompt.edit"))
             found = people.get(r["principal_id"])
-            people[r["principal_id"]] = replace(found, roles=tuple(sorted({*found.roles, r["role"]})), can_edit=found.can_edit or edits) \
-                if found else Member(r["principal_id"], r.get("display_name") or r.get("email") or "Unnamed person", r.get("email"), (r["role"],), edits)
+            people[r["principal_id"]] = (
+                replace(found, roles=tuple(sorted({*found.roles, r["role"]})), can_edit=found.can_edit or edits)
+                if found
+                else Member(
+                    r["principal_id"],
+                    r.get("display_name") or r.get("email") or "Unnamed person",
+                    r.get("email"),
+                    (r["role"],),
+                    edits,
+                )
+            )
         return sorted(people.values(), key=lambda m: m.name.lower())
 
     def listing(self, actor: Principal | None, name: str) -> dict:
@@ -167,28 +198,50 @@ class PromptSharing:
         for s in self._active(name):
             member = by_id.get(s.grantee_id)
             person = None if s.grantee_type == ORG else self.store.get_principal(s.grantee_id)
-            shares.append({"share_id": s.share_id, "grantee_type": s.grantee_type, "grantee_id": s.grantee_id, "access": s.access,
-                           "outside": s.outside and member is None,
-                           "name": f"Everyone in {org.name if org else resource.org_id}" if s.grantee_type == ORG
-                           else (person.display_name or person.email or "Unnamed person") if person else "Unknown person",
-                           "email": person.email if person else None,
-                           "can_edit": s.grantee_type == ORG or bool(member and member.can_edit),
-                           # shared inside the organization with someone who has left it, or whose account is disabled
-                           "active": s.grantee_type == ORG or bool(person and person.active and (member or s.outside))})
+            shares.append(
+                {
+                    "share_id": s.share_id,
+                    "grantee_type": s.grantee_type,
+                    "grantee_id": s.grantee_id,
+                    "access": s.access,
+                    "outside": s.outside and member is None,
+                    "name": f"Everyone in {org.name if org else resource.org_id}"
+                    if s.grantee_type == ORG
+                    else (person.display_name or person.email or "Unnamed person")
+                    if person
+                    else "Unknown person",
+                    "email": person.email if person else None,
+                    "can_edit": s.grantee_type == ORG or bool(member and member.can_edit),
+                    # shared inside the organization with someone who has left it, or whose account is disabled
+                    "active": s.grantee_type == ORG or bool(person and person.active and (member or s.outside)),
+                }
+            )
         owner = self.store.get_principal(resource.owner_id) if resource.owner_id else None
-        return {"name": name, "org": {"org_id": resource.org_id, "name": org.name if org else resource.org_id},
-                "owner": {"principal_id": owner.principal_id, "name": owner.display_name or owner.email or "Unnamed person"} if owner else None,
-                "shares": sorted(shares, key=lambda s: (s["grantee_type"] != ORG, s["outside"], s["name"].lower())),
-                "people": [m.__dict__ for m in members if m.principal_id != resource.owner_id],
-                "can_assign_owner": self.authorizer.allows(actor, ASSIGN_OWNER, resource)}
+        return {
+            "name": name,
+            "org": {"org_id": resource.org_id, "name": org.name if org else resource.org_id},
+            "owner": {"principal_id": owner.principal_id, "name": owner.display_name or owner.email or "Unnamed person"}
+            if owner
+            else None,
+            "shares": sorted(shares, key=lambda s: (s["grantee_type"] != ORG, s["outside"], s["name"].lower())),
+            "people": [m.__dict__ for m in members if m.principal_id != resource.owner_id],
+            "can_assign_owner": self.authorizer.allows(actor, ASSIGN_OWNER, resource),
+        }
 
     def _active(self, name: str) -> list[Share]:
         names = ResourceNames(self.store.resource_map(PROMPT))
         return self.store.shares_of(PROMPT, names.key(name) or name)
 
     # ----------------------------------------------------------------- share
-    def share(self, actor: Principal | None, name: str, access: str, principal_id: str | None = None,
-              email: str | None = None, everyone: bool = False) -> None:
+    def share(
+        self,
+        actor: Principal | None,
+        name: str,
+        access: str,
+        principal_id: str | None = None,
+        email: str | None = None,
+        everyone: bool = False,
+    ) -> None:
         """With a member (``principal_id``), everyone in the organization, or a person outside it by e-mail. Sharing
         again with the same one changes the access."""
         resource = self._resource(actor, name)
@@ -205,22 +258,36 @@ class PromptSharing:
             if grantee == resource.owner_id:
                 raise ShareRefused("This person owns the prompt, so they already have full access.")
             if member is None and principal_id:
-                raise ShareRefused("This person is not a member of the organization any more. Please reload and choose again.")
+                raise ShareRefused(
+                    "This person is not a member of the organization any more. Please reload and choose again."
+                )
             outside = member is None
             if outside and access != "view":
-                raise ShareRefused("This person is not in the prompt's organization. Outside the organization a prompt "
-                                   "can only be shared as Can view.")
+                raise ShareRefused(
+                    "This person is not in the prompt's organization. Outside the organization a prompt "
+                    "can only be shared as Can view."
+                )
             if member is not None and access == "edit" and not member.can_edit:
-                raise ShareRefused(f"{member.name} has a role that does not change prompts. Please share it as Can view, or "
-                                   "ask an administrator of the organization for a developer role first.")
+                raise ShareRefused(
+                    f"{member.name} has a role that does not change prompts. Please share it as Can view, or "
+                    "ask an administrator of the organization for a developer role first."
+                )
         key = self._own_row(name, resource.org_id, resource.owner_id)
-        same = [s for s in self.store.shares_of(PROMPT, key) if (s.grantee_type, s.grantee_id) == (grantee_type, grantee)]
+        same = [
+            s for s in self.store.shares_of(PROMPT, key) if (s.grantee_type, s.grantee_id) == (grantee_type, grantee)
+        ]
         if len(same) == 1 and (same[0].access, same[0].outside) == (access, outside):
             return
         for earlier in same:
             self.store.revoke_share(earlier.share_id, actor.principal_id)
         self.store.add_share(PROMPT, key, resource.org_id, grantee_type, grantee, access, outside, actor.principal_id)
-        self._audit(SHARE, actor.principal_id, resource.org_id, key, f"{access} {'outside' if outside else grantee_type} {grantee}")
+        self._audit(
+            SHARE,
+            actor.principal_id,
+            resource.org_id,
+            key,
+            f"{access} {'outside' if outside else grantee_type} {grantee}",
+        )
 
     def _by_email(self, email: str | None) -> str:
         wanted = (email or "").strip()
@@ -228,8 +295,10 @@ class PromptSharing:
             raise ShareRefused("Choose a person, or enter their e-mail address.")
         found = [p for p in self.store.find_by_email(wanted) if p.active]
         if len(found) != 1:
-            raise ShareRefused("No active person with this e-mail address has signed in yet. Please check the address, or "
-                               "ask them to sign in once and share again.")
+            raise ShareRefused(
+                "No active person with this e-mail address has signed in yet. Please check the address, or "
+                "ask them to sign in once and share again."
+            )
         return found[0].principal_id
 
     def stop(self, actor: Principal | None, name: str, share_id: str) -> None:
@@ -237,9 +306,15 @@ class PromptSharing:
         self.authorizer.require(actor, SHARE, resource)
         found = next((s for s in self._active(name) if s.share_id == share_id), None)
         if found is None:
-            return                                            # ended already: what the person asked for
+            return  # ended already: what the person asked for
         self.store.revoke_share(share_id, actor.principal_id)
-        self._audit(SHARE, actor.principal_id, resource.org_id, found.resource_name, f"stopped {found.grantee_type} {found.grantee_id}")
+        self._audit(
+            SHARE,
+            actor.principal_id,
+            resource.org_id,
+            found.resource_name,
+            f"stopped {found.grantee_type} {found.grantee_id}",
+        )
 
     # ----------------------------------------------------------------- owner
     def set_owner(self, actor: Principal | None, name: str, principal_id: str) -> None:
@@ -248,8 +323,10 @@ class PromptSharing:
         self.authorizer.require(actor, ASSIGN_OWNER, resource)
         member = next((m for m in self.members(resource.org_id) if m.principal_id == principal_id), None)
         if member is None or not member.can_edit:
-            raise ShareRefused("The owner must be a member of the prompt's organization with a role that changes prompts "
-                               "(developer or organization administrator).")
+            raise ShareRefused(
+                "The owner must be a member of the prompt's organization with a role that changes prompts "
+                "(developer or organization administrator)."
+            )
         if principal_id != resource.owner_id:
             self._give(name, resource.org_id, resource.owner_id, principal_id, actor.principal_id)
 
@@ -259,15 +336,20 @@ class PromptSharing:
             self.store.reown_resource(PROMPT, name, org_id, owner)
         else:
             self.store.assign_resource(PROMPT, name, org_id, owner)
-        for s in self.store.shares_of(PROMPT, key):           # the new owner needs no share
+        for s in self.store.shares_of(PROMPT, key):  # the new owner needs no share
             if (s.grantee_type, s.grantee_id) in ((PERSON, owner), (PERSON, former)):
                 self.store.revoke_share(s.share_id, by)
         if former:
             self.store.add_share(PROMPT, key, org_id, PERSON, former, "edit", False, by)
         self._audit(ASSIGN_OWNER, None if by == "system" else by, org_id, key, f"owner {owner}")
 
-    def assign_unowned(self, names: Iterable[str], owner: Principal, by: str = "system",
-                       report: Callable[[str], None] = lambda name: None) -> list[str]:
+    def assign_unowned(
+        self,
+        names: Iterable[str],
+        owner: Principal,
+        by: str = "system",
+        report: Callable[[str], None] = lambda name: None,
+    ) -> list[str]:
         """Give every prompt without an owner to a member of its organization (command line and local setup: whoever
         runs it already holds the database). Prompts of other organizations are left alone."""
         done = []

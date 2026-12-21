@@ -3,13 +3,14 @@
 Plain frozen dataclasses with no I/O: the policy engine decides from these alone, so it can be
 tested table-driven and replaced (OPA, Cedar) behind the same port.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 
-DEFAULT_ORG_ID = "agenticplatform"      # AC-D9: everything that exists today belongs to it
+DEFAULT_ORG_ID = "agenticplatform"  # AC-D9: everything that exists today belongs to it
 DEFAULT_ORG_NAME = "Platform Team"
 
 
@@ -30,6 +31,7 @@ class PrincipalKind(str, Enum):
 
 class AccessMode(str, Enum):
     """``off``: no checks; ``audit``: evaluate and log what would be denied; ``enforce``: deny."""
+
     OFF = "off"
     AUDIT = "audit"
     ENFORCE = "enforce"
@@ -38,7 +40,7 @@ class AccessMode(str, Enum):
 @dataclass(frozen=True)
 class Scope:
     type: ScopeType
-    id: str | None = None          # org_id, or "<resource_type>:<resource_id>"; None for platform
+    id: str | None = None  # org_id, or "<resource_type>:<resource_id>"; None for platform
 
     @classmethod
     def platform(cls) -> "Scope":
@@ -56,24 +58,26 @@ class Scope:
 @dataclass(frozen=True)
 class Principal:
     """Who acts: a signed-in person or a service identity (agent, job, CI)."""
+
     principal_id: str
     kind: PrincipalKind = PrincipalKind.USER
     email: str | None = None
     display_name: str | None = None
     active: bool = True
-    status: str = "active"                 # active | invited (added, not signed in yet) | suspended (UM2)
-    home_org_id: str | None = None         # the one organization the person belongs to (UM-D1)
+    status: str = "active"  # active | invited (added, not signed in yet) | suspended (UM2)
+    home_org_id: str | None = None  # the one organization the person belongs to (UM-D1)
     last_sign_in_at: datetime | None = None
 
 
 @dataclass(frozen=True)
 class Binding:
     """A role held at a scope. Org-scope roles in an org; resource scope shares one resource."""
+
     principal_id: str
     role: str
     scope: Scope
     binding_id: str | None = None
-    source: str = "manual"                 # manual | idp_group | bootstrap
+    source: str = "manual"  # manual | idp_group | bootstrap
     expires_at: datetime | None = None
     revoked_at: datetime | None = None
 
@@ -91,6 +95,7 @@ class Resource:
     the dataset version an evaluation used): they approve or publish it only when ``self_approval``
     is set, i.e. their organization allows self-approval (AC-D11, ADR-029).
     """
+
     type: str
     id: str | None = None
     org_id: str | None = None
@@ -98,7 +103,7 @@ class Resource:
     author_ids: frozenset[str] = field(default_factory=frozenset)
     org_active: bool = True
     self_approval: bool = False
-    level: str | None = None               # prompts: how far this person's access goes; None: not a prompt
+    level: str | None = None  # prompts: how far this person's access goes; None: not a prompt
 
     def self_approved_by(self, principal_id: str | None) -> bool:
         """True when ``principal_id`` is an author of this work (an approval would be a self-approval)."""
@@ -116,14 +121,15 @@ class Resource:
 @dataclass(frozen=True)
 class Share:
     """A prompt shared with a person, or with everyone in its organization (ADR-043)."""
+
     share_id: str
     resource_type: str
     resource_name: str
-    org_id: str                            # the prompt's organization
-    grantee_type: str                      # person | org
+    org_id: str  # the prompt's organization
+    grantee_type: str  # person | org
     grantee_id: str
-    access: str                            # view | edit
-    outside: bool = False                  # with a person outside the organization: view only
+    access: str  # view | edit
+    outside: bool = False  # with a person outside the organization: view only
     shared_by: str | None = None
     shared_at: datetime | None = None
 
@@ -131,13 +137,14 @@ class Share:
 @dataclass(frozen=True)
 class Decision:
     """The outcome of one check. ``rule`` names why (a stable, log-safe label)."""
+
     allowed: bool
     permission: str
     rule: str
     reason: str
     principal_id: str | None = None
     org_id: str | None = None
-    enforced: bool = True                  # False: audit mode let a denied check through
+    enforced: bool = True  # False: audit mode let a denied check through
 
     def __bool__(self) -> bool:
         return self.allowed

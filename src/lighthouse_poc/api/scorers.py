@@ -15,6 +15,7 @@
 The organization is the use case's (the route guard checked the permission there). A new version of an
 existing scorer also needs ``scorer.edit`` on that scorer; approving applies separation of duties.
 """
+
 from __future__ import annotations
 
 from dataclasses import asdict
@@ -48,7 +49,7 @@ class ContentRequest(BaseModel):
 
 class SaveRequest(ContentRequest):
     change_note: str = Field(default="", max_length=500)
-    ai_drafted: bool = False                      # the studio wrote it and nobody changed it
+    ai_drafted: bool = False  # the studio wrote it and nobody changed it
 
 
 class ScorerDecision(BaseModel):
@@ -60,7 +61,9 @@ class SettingsRequest(BaseModel):
     variables: list[str] = _FIELDS
     output_fields: list[str] = _FIELDS
     decision_field: str | None = Field(default=None, max_length=100)
-    field_meanings: dict[str, Annotated[str, Field(max_length=300)]] = Field(default_factory=dict, max_length=50)   # output field -> what belongs in it
+    field_meanings: dict[str, Annotated[str, Field(max_length=300)]] = Field(
+        default_factory=dict, max_length=50
+    )  # output field -> what belongs in it
 
 
 class UseCaseRequest(SettingsRequest):
@@ -75,7 +78,11 @@ def _version(v: ScorerVersion) -> dict:
 def as_parts(content: str) -> dict:
     """A valid file as fields the studio page edits one by one, and written out again (it sends them as JSON)."""
     fields = yaml.safe_load(content)
-    written = content if not content.lstrip().startswith("{") else yaml.safe_dump(fields, sort_keys=False, allow_unicode=True, width=100)
+    written = (
+        content
+        if not content.lstrip().startswith("{")
+        else yaml.safe_dump(fields, sort_keys=False, allow_unicode=True, width=100)
+    )
     return {"fields": fields, "content": written}
 
 
@@ -105,8 +112,15 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
 
     def scorer_resource(org_id: str, use_case: str, row: dict, authors=()) -> Resource:
         active, self_approval = org_policy(runtime.store, org_id)
-        return Resource("scorer", f"{use_case}/{row['name']}", org_id=org_id, owner_id=row.get("owner_principal_id"),
-                        author_ids=frozenset(a for a in authors if a), org_active=active, self_approval=self_approval)
+        return Resource(
+            "scorer",
+            f"{use_case}/{row['name']}",
+            org_id=org_id,
+            owner_id=row.get("owner_principal_id"),
+            author_ids=frozenset(a for a in authors if a),
+            org_active=active,
+            self_approval=self_approval,
+        )
 
     def scorer_row(org_id: str, use_case: str, scorer: str) -> dict | None:
         return next((r for r in review().repository.list(org_id, use_case) if r["name"] == scorer), None)
@@ -117,7 +131,12 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
 
     @app.get("/api/scorers/format")
     def scorer_format():
-        return {"starters": STARTERS, "schema": json_schema(), "builtin": DESCRIPTIONS, "decision_field": DECISION_FIELD}
+        return {
+            "starters": STARTERS,
+            "schema": json_schema(),
+            "builtin": DESCRIPTIONS,
+            "decision_field": DECISION_FIELD,
+        }
 
     @app.post("/api/scorers/validate")
     def validate(body: ContentRequest):
@@ -125,8 +144,14 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
             found = review().validate(body.content)
         except ScorerFormatError as exc:
             return {"valid": False, "errors": exc.errors}
-        return {"valid": True, "errors": [], "name": found.name, "kind": found.kind, "examples": len(found.examples),
-                **as_parts(body.content)}
+        return {
+            "valid": True,
+            "errors": [],
+            "name": found.name,
+            "kind": found.kind,
+            "examples": len(found.examples),
+            **as_parts(body.content),
+        }
 
     @app.get("/api/usecases/{name}/scorers")
     def scorers(name: str, request: Request):
@@ -134,12 +159,19 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
         org_id = org_of(name)
         row = services.experiments.use_case_row(name)
         rows = found.repository.list(org_id, name)
-        return {"custom": [{**r, "can_edit": allowed(request, "scorer.edit", scorer_resource(org_id, name, r))} for r in rows],
-                "builtin": [] if row is None else [
-                    {"name": g.name, "description": DESCRIPTIONS[g.name], **g.options}
-                    for g in builtin_gates(GateSettings(tuple(row["output_fields"]), row["decision_field"]))]
-                + [{"name": j, "description": DESCRIPTIONS[j]} for j in BUILTIN_JUDGES],
-                "settings": row}                                  # None: gates come from the evaluation spec
+        return {
+            "custom": [
+                {**r, "can_edit": allowed(request, "scorer.edit", scorer_resource(org_id, name, r))} for r in rows
+            ],
+            "builtin": []
+            if row is None
+            else [
+                {"name": g.name, "description": DESCRIPTIONS[g.name], **g.options}
+                for g in builtin_gates(GateSettings(tuple(row["output_fields"]), row["decision_field"]))
+            ]
+            + [{"name": j, "description": DESCRIPTIONS[j]} for j in BUILTIN_JUDGES],
+            "settings": row,
+        }  # None: gates come from the evaluation spec
 
     @app.post("/api/usecases/{name}/scorers")
     def save(name: str, body: SaveRequest, request: Request):
@@ -151,9 +183,15 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
         if existing is not None and (who is not None or runtime.enforced):
             runtime.authorizer.require(who, "scorer.edit", scorer_resource(org_id, name, existing))
         try:
-            saved = found.save(org_id, name, body.content, change_note=body.change_note.strip() or None,
-                               author_principal_id=who.principal_id if who else None, ai_drafted=body.ai_drafted)
-        except ValueError as exc:                                 # the name exists with the other kind
+            saved = found.save(
+                org_id,
+                name,
+                body.content,
+                change_note=body.change_note.strip() or None,
+                author_principal_id=who.principal_id if who else None,
+                ai_drafted=body.ai_drafted,
+            )
+        except ValueError as exc:  # the name exists with the other kind
             raise HTTPException(400, str(exc)) from exc
         return {"name": scorer.name, **_version(saved)}
 
@@ -173,9 +211,15 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
         listed = []
         for v in review().repository.versions(org_id, name, scorer):
             resource = scorer_resource(org_id, name, row, [v.author_principal_id])
-            listed.append({**_version(v), "can_approve": allowed(request, "scorer.version.approve", resource),
-                           "can_reject": allowed(request, "scorer.version.reject", resource),
-                           "own": principal(request) is not None and resource.self_approved_by(principal(request).principal_id)})
+            listed.append(
+                {
+                    **_version(v),
+                    "can_approve": allowed(request, "scorer.version.approve", resource),
+                    "can_reject": allowed(request, "scorer.version.reject", resource),
+                    "own": principal(request) is not None
+                    and resource.self_approved_by(principal(request).principal_id),
+                }
+            )
         return {"name": scorer, "kind": row["kind"], "versions": listed}
 
     @app.get("/api/usecases/{name}/scorers/{scorer}/versions/{version}")
@@ -186,8 +230,10 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
     def check(name: str, scorer: str, version: int):
         org_id = org_of(name)
         results = review().check(org_id, name, scorer, version)
-        return {"results": [{**asdict(r), "correct": r.correct} for r in results],
-                "version": _version(review().version(org_id, name, scorer, version))}
+        return {
+            "results": [{**asdict(r), "correct": r.correct} for r in results],
+            "version": _version(review().version(org_id, name, scorer, version)),
+        }
 
     def retire_impact(org_id: str, name: str, scorer: str, version: int) -> Impact:
         """A configuration pins its scorer versions and cannot run without them (``EvalConfigOutdated``)."""
@@ -196,8 +242,10 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
         if configs is not None and load_lifecycle().checks("scorer", "saved_configuration"):
             used = configs.using_scorer(org_id, name, scorer, version)
             if used:
-                found.block(f"saved configurations use version {version} ({named(used)})",
-                            "archive those configurations first, or save them again with another version")
+                found.block(
+                    f"saved configurations use version {version} ({named(used)})",
+                    "archive those configurations first, or save them again with another version",
+                )
         return found
 
     @app.get("/api/usecases/{name}/scorers/{scorer}/versions/{version}/impact")
@@ -210,21 +258,37 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
         row = scorer_row(org_id, name, scorer)
         if row is None:
             raise ScorerNotFound(scorer)
-        resource = scorer_resource(org_id, name, row, [review().version(org_id, name, scorer, version).author_principal_id])
+        resource = scorer_resource(
+            org_id, name, row, [review().version(org_id, name, scorer, version).author_principal_id]
+        )
         who = principal(request)
         if who is not None or runtime.enforced:
-            runtime.authorizer.require(who, "scorer.version.approve" if body.decision == APPROVED else "scorer.version.reject", resource)
+            runtime.authorizer.require(
+                who, "scorer.version.approve" if body.decision == APPROVED else "scorer.version.reject", resource
+            )
         if body.decision == RETIRED:
             found = retire_impact(org_id, name, scorer, version)
             if found.blockers:
-                services.logger.info("scorer_retire_refused", extra={"use_case_id": name, "scorer": scorer, "version": version})
-                raise HTTPException(409, f"{scorer} version {version} was not retired because {'; '.join(found.blockers)}. "
-                                         f"Nothing was changed. Please {', and '.join(found.next)}.")
-        done = review().decide(org_id, name, scorer, version, body.decision, note=body.note.strip(),
-                               reviewer=who.principal_id if who else None,
-                               self_approved=body.decision == APPROVED and resource.self_approved_by(who.principal_id if who else None),
-                               experiment_id=services.experiments.experiment_id_of(name) if body.decision == APPROVED else None)
-        if body.decision != REJECTED:                             # the list of checks in MLflow changed
+                services.logger.info(
+                    "scorer_retire_refused", extra={"use_case_id": name, "scorer": scorer, "version": version}
+                )
+                raise HTTPException(
+                    409,
+                    f"{scorer} version {version} was not retired because {'; '.join(found.blockers)}. "
+                    f"Nothing was changed. Please {', and '.join(found.next)}.",
+                )
+        done = review().decide(
+            org_id,
+            name,
+            scorer,
+            version,
+            body.decision,
+            note=body.note.strip(),
+            reviewer=who.principal_id if who else None,
+            self_approved=body.decision == APPROVED and resource.self_approved_by(who.principal_id if who else None),
+            experiment_id=services.experiments.experiment_id_of(name) if body.decision == APPROVED else None,
+        )
+        if body.decision != REJECTED:  # the list of checks in MLflow changed
             services.experiment_view.checks_changed(name)
         return {"version": _version(done["version"]), "mlflow": done["mlflow"]}
 
@@ -238,6 +302,7 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
         def claim(use_case_id: str) -> None:
             if runtime.store is not None:
                 runtime.store.assign_resource("usecase", use_case_id, org_id, who.principal_id if who else None)
+
         made = services.experiments.create(body.name, body.label, org_id, claim, settings=_settings(body))
         services.experiment_view.checks_changed(body.name)
         return made.as_dict()
@@ -255,6 +320,10 @@ def _settings(body: SettingsRequest) -> dict:
     decision = (body.decision_field or "").strip() or None
     outputs = clean(body.output_fields)
     if decision and decision not in outputs:
-        outputs.append(decision)                                  # a decision field is always a required field
-    return {"variables": clean(body.variables), "output_fields": outputs, "decision_field": decision,
-            "field_meanings": {f: m.strip() for f, m in body.field_meanings.items() if f in outputs and m.strip()}}
+        outputs.append(decision)  # a decision field is always a required field
+    return {
+        "variables": clean(body.variables),
+        "output_fields": outputs,
+        "decision_field": decision,
+        "field_meanings": {f: m.strip() for f, m in body.field_meanings.items() if f in outputs and m.strip()},
+    }

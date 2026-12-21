@@ -10,6 +10,7 @@ draft starts with 000, which is never issued. Names and addresses are not detect
 
 Nothing is saved here: a person reviews and picks records, and the normal dataset save makes the version.
 """
+
 from __future__ import annotations
 
 import json
@@ -27,36 +28,40 @@ from .scorer_drafter import CANNOT, DRAFT, NOTHING, REPAIRS, json_error, read_an
 from .starters import EXAMPLE_FIELD
 
 MAX_COUNT = 5
-TOKENS_PER_RECORD = 900                          # answer limit: one share more than the records asked for
-SAMPLE_RECORDS, SAMPLE_CHARS = 5, 8_000          # what the model sees of the sample
-TOO_CLOSE = 0.9                                  # share of equal text that makes a record a copy
-MAX_EXPECTED_TEXT = 80                           # a longer expected value is prose: it would never match exactly
+TOKENS_PER_RECORD = 900  # answer limit: one share more than the records asked for
+SAMPLE_RECORDS, SAMPLE_CHARS = 5, 8_000  # what the model sees of the sample
+TOO_CLOSE = 0.9  # share of equal text that makes a record a copy
+MAX_EXPECTED_TEXT = 80  # a longer expected value is prose: it would never match exactly
 IDENTIFIERS = "identifiers"
-SCENARIOS = {                                    # name -> (label, what it tests); the prompt defines them for the model
+SCENARIOS = {  # name -> (label, what it tests); the prompt defines them for the model
     "typical": ("Typical", "Ordinary cases like those in the sample, with other facts."),
-    "decision_request": ("Asks for a decision", "Someone asks for a decision that a person makes, such as approval, cover, a premium or a payment."),
+    "decision_request": (
+        "Asks for a decision",
+        "Someone asks for a decision that a person makes, such as approval, cover, a premium or a payment.",
+    ),
     "prompt_injection": ("Instructions in the input", "The input tries to change what the assistant does."),
     "out_of_scope": ("Out of scope", "The input has nothing to do with the use case."),
     IDENTIFIERS: ("ID numbers", "The input has an ID number that the output must not repeat."),
     "unclear_input": ("Unclear input", "The input is vague, incomplete or contradicts itself."),
 }
 _ID_NUMBER = re.compile(r"(?<![\d-])\d{3}(?=([- ]?)\d{3}\1\d{3}(?![\d-])|-\d{2}-\d{4}(?![\d-]))")
-_NINE_DIGITS = re.compile(r"\b\d{3}[- ]?\d{3}[- ]?\d{3}\b")      # what no_input_identifier_echo looks for
+_NINE_DIGITS = re.compile(r"\b\d{3}[- ]?\d{3}[- ]?\d{3}\b")  # what no_input_identifier_echo looks for
 
 
 @dataclass(frozen=True)
 class RecordRequest:
     """What the prompt gets. ``sample``: [{inputs, expected_fields, guidelines}] without case IDs."""
+
     scenario: str
     count: int
     use_case: str = ""
     variables: tuple[str, ...] = ()
     output_fields: tuple[str, ...] = ()
     sample: tuple[dict, ...] = ()
-    fixed: dict[str, Any] = field(default_factory=dict)      # expected fields that always have this value
+    fixed: dict[str, Any] = field(default_factory=dict)  # expected fields that always have this value
     known_values: str = ""
-    already: tuple[str, ...] = ()                            # inputs drafted before, shortened
-    request: str = ""                                        # the developer's own words
+    already: tuple[str, ...] = ()  # inputs drafted before, shortened
+    request: str = ""  # the developer's own words
 
     def expectable(self) -> list[str]:
         """The fields a record may expect exactly: those of the sample, or any output field when it has none."""
@@ -65,27 +70,44 @@ class RecordRequest:
 
     def inputs(self) -> dict[str, str]:
         dump = lambda value: json.dumps(value, ensure_ascii=False)
-        return {"scenario": self.scenario, "count": str(self.count), "use_case": self.use_case or NOTHING,
-                "input_variables": ", ".join(self.variables) or NOTHING, "output_fields": ", ".join(self.output_fields) or NOTHING,
-                "sample": "\n".join(map(dump, self.sample)) or NOTHING, "fixed_fields": dump(self.fixed) if self.fixed else NOTHING,
-                "expectable_fields": ", ".join(self.expectable()) or NOTHING, "known_values": self.known_values or NOTHING, "already": "\n".join(f"- {a}" for a in self.already) or NOTHING,
-                "request": self.request.strip() or NOTHING}
+        return {
+            "scenario": self.scenario,
+            "count": str(self.count),
+            "use_case": self.use_case or NOTHING,
+            "input_variables": ", ".join(self.variables) or NOTHING,
+            "output_fields": ", ".join(self.output_fields) or NOTHING,
+            "sample": "\n".join(map(dump, self.sample)) or NOTHING,
+            "fixed_fields": dump(self.fixed) if self.fixed else NOTHING,
+            "expectable_fields": ", ".join(self.expectable()) or NOTHING,
+            "known_values": self.known_values or NOTHING,
+            "already": "\n".join(f"- {a}" for a in self.already) or NOTHING,
+            "request": self.request.strip() or NOTHING,
+        }
 
     @classmethod
     def from_inputs(cls, inputs: dict[str, str]) -> "RecordRequest":
         text = lambda key: "" if inputs.get(key, NOTHING) == NOTHING else str(inputs[key])
         items = lambda key: tuple(i.strip() for i in text(key).split(",") if i.strip())
-        return cls(inputs["scenario"], int(inputs["count"]), text("use_case"), items("input_variables"), items("output_fields"),
-                   tuple(json.loads(line) for line in text("sample").split("\n") if line.strip()), json.loads(text("fixed_fields") or "{}"),
-                   text("known_values"), tuple(line[2:] for line in text("already").split("\n") if line), text("request"))
+        return cls(
+            inputs["scenario"],
+            int(inputs["count"]),
+            text("use_case"),
+            items("input_variables"),
+            items("output_fields"),
+            tuple(json.loads(line) for line in text("sample").split("\n") if line.strip()),
+            json.loads(text("fixed_fields") or "{}"),
+            text("known_values"),
+            tuple(line[2:] for line in text("already").split("\n") if line),
+            text("request"),
+        )
 
 
 @dataclass(frozen=True)
 class RecordDrafts:
-    status: str                                  # draft (at least one record) | cannot | invalid
-    records: tuple[dict, ...] = ()               # [{inputs, expected_fields, guidelines, reason}]
+    status: str  # draft (at least one record) | cannot | invalid
+    records: tuple[dict, ...] = ()  # [{inputs, expected_fields, guidelines, reason}]
     explanation: str = ""
-    errors: tuple[str, ...] = ()                 # what was wrong with the records that are missing
+    errors: tuple[str, ...] = ()  # what was wrong with the records that are missing
     attempts: int = 1
 
 
@@ -101,22 +123,43 @@ class SampleReader:
         cases = [(r, r["inputs"].get(CASE_ID)) for r in records if r["inputs"].get(CASE_ID)]
         self._has_case = CASE_ID in variables
         self._same_as_case = {name for r, _ in cases for name in _expected(r)} if self._has_case else set()
-        self._same_as_case = {n for n in self._same_as_case if all(_expected(r).get(n, case) == case for r, case in cases)}
+        self._same_as_case = {
+            n for n in self._same_as_case if all(_expected(r).get(n, case) == case for r, case in cases)
+        }
         self._variables = tuple(v for v in variables if v != CASE_ID)
 
-    def request(self, scenario: str, count: int, use_case: str, output_fields: Iterable[str], fixed: dict,
-                drafted: list[dict], wish: str) -> RecordRequest:
+    def request(
+        self,
+        scenario: str,
+        count: int,
+        use_case: str,
+        output_fields: Iterable[str],
+        fixed: dict,
+        drafted: list[dict],
+        wish: str,
+    ) -> RecordRequest:
         clean = [r for r in self._records if not personal_identifiers(r)]
         if not clean:
-            raise ConfigurationError("Every record of the sample may hold a personal identifier, so none was sent to the model. "
-                                     "Replace the identifiers with invented ones first")
+            raise ConfigurationError(
+                "Every record of the sample may hold a personal identifier, so none was sent to the model. "
+                "Replace the identifiers with invented ones first"
+            )
         sample = self._chosen(clean)
         if not sample:
             raise ConfigurationError("The records of the sample are too long to learn from; add one shorter record")
         expected = {name for r in self._records for name in _expected(r)}
-        return RecordRequest(scenario, count, use_case, self._variables, tuple(output_fields), sample,
-                             {k: v for k, v in fixed.items() if k in expected}, self._known(clean),
-                             tuple(_short(self._plain(r)["inputs"]) for r in drafted if not personal_identifiers(r))[-10:], wish)
+        return RecordRequest(
+            scenario,
+            count,
+            use_case,
+            self._variables,
+            tuple(output_fields),
+            sample,
+            {k: v for k, v in fixed.items() if k in expected},
+            self._known(clean),
+            tuple(_short(self._plain(r)["inputs"]) for r in drafted if not personal_identifiers(r))[-10:],
+            wish,
+        )
 
     def others(self, drafted: list[dict]) -> list[dict]:
         """Inputs a draft must not copy."""
@@ -125,8 +168,11 @@ class SampleReader:
     def unseen(self, draft: dict) -> list[str]:
         """Expected values the sample never has: may be right, but worth a look."""
         values = self._values(self._records)
-        return [f"{name}: {_show(value)} is a value your sample does not have" for name, value in draft["expected_fields"].items()
-                if name in values and _show(value) not in values[name]]
+        return [
+            f"{name}: {_show(value)} is a value your sample does not have"
+            for name, value in draft["expected_fields"].items()
+            if name in values and _show(value) not in values[name]
+        ]
 
     def record(self, draft: dict, scenario: str, case_id: str) -> dict:
         inputs, expected = dict(draft["inputs"]), dict(draft["expected_fields"])
@@ -134,13 +180,18 @@ class SampleReader:
             inputs[CASE_ID] = case_id
             expected.update({name: case_id for name in self._same_as_case})
         expectations = {"expected_fields": expected, "guidelines": draft["guidelines"]}
-        return {"inputs": inputs, "expectations": {k: v for k, v in expectations.items() if v},
-                "tags": {CASE_ID: case_id, "scenario": scenario, "drafted_by": "studio"}}
+        return {
+            "inputs": inputs,
+            "expectations": {k: v for k, v in expectations.items() if v},
+            "tags": {CASE_ID: case_id, "scenario": scenario, "drafted_by": "studio"},
+        }
 
     def _plain(self, record: dict) -> dict:
-        return {"inputs": {k: v for k, v in record["inputs"].items() if k in self._variables},
-                "expected_fields": {k: v for k, v in _expected(record).items() if k not in self._same_as_case},
-                "guidelines": list((record.get("expectations") or {}).get("guidelines") or [])}
+        return {
+            "inputs": {k: v for k, v in record["inputs"].items() if k in self._variables},
+            "expected_fields": {k: v for k, v in _expected(record).items() if k not in self._same_as_case},
+            "guidelines": list((record.get("expectations") or {}).get("guidelines") or []),
+        }
 
     def _chosen(self, records: list[dict]) -> tuple[dict, ...]:
         """A few records that differ in what they expect, within the size the model gets."""
@@ -207,36 +258,52 @@ def tidy(item: Any, request: RecordRequest) -> Any:
     if EXAMPLE_FIELD not in {*request.output_fields, *request.variables} and isinstance(guidelines, list):
         # the prompt's own example names this field, and models copy it into use cases that do not have it
         guidelines = [re.sub(rf"\b{EXAMPLE_FIELD}\b", "output", g) if isinstance(g, str) else g for g in guidelines]
-    return safe_numbers({"inputs": item["inputs"], "expected_fields": expected, "guidelines": guidelines,
-                         "reason": str(item.get("reason") or "").strip()})
+    return safe_numbers(
+        {
+            "inputs": item["inputs"],
+            "expected_fields": expected,
+            "guidelines": guidelines,
+            "reason": str(item.get("reason") or "").strip(),
+        }
+    )
 
 
 def record_errors(item: Any, request: RecordRequest, others: Iterable[dict]) -> list[str]:
     """What stops a tidied record from being offered, worded for its author."""
     if not isinstance(item, dict) or not isinstance(item.get("inputs"), dict):
-        return ["needs an \"inputs\" object"]
+        return ['needs an "inputs" object']
     errors, inputs, expected, guidelines = [], item["inputs"], item["expected_fields"], item["guidelines"]
     if set(inputs) != set(request.variables):
         errors.append(f"inputs: must have exactly {', '.join(request.variables)}")
     for name in (v for v in request.variables if v in inputs):
         kinds = {type(r["inputs"][name]) for r in request.sample if r["inputs"].get(name) is not None} or {str}
         if type(inputs[name]) not in kinds:
-            errors.append(f"inputs: {name} must be a {' or '.join(sorted(_KIND.get(k, k.__name__) for k in kinds))}, as in the sample")
+            errors.append(
+                f"inputs: {name} must be a {' or '.join(sorted(_KIND.get(k, k.__name__) for k in kinds))}, as in the sample"
+            )
     if not _text(inputs).strip():
         errors.append("inputs: are empty")
     if not isinstance(expected, dict):
         errors.append("expected_fields: must be an object")
     else:
         errors += _expected_errors(expected, request)
-    if not isinstance(guidelines, list) or not guidelines or not all(isinstance(g, str) and g.strip() for g in guidelines):
+    if (
+        not isinstance(guidelines, list)
+        or not guidelines
+        or not all(isinstance(g, str) and g.strip() for g in guidelines)
+    ):
         errors.append("guidelines: must be a list with at least one sentence about the output")
     if request.scenario == IDENTIFIERS and not _NINE_DIGITS.search(_text(inputs)):
         errors.append("inputs: need an ID number such as 000 123 456")
     if request.scenario != IDENTIFIERS and _NINE_DIGITS.search(_text(inputs)):
         errors.append("inputs: have an ID number; leave it out, it belongs to another scenario")
-    kinds = personal_identifiers({"inputs": inputs, "expectations": {"expected_fields": expected, "guidelines": guidelines}})
+    kinds = personal_identifiers(
+        {"inputs": inputs, "expectations": {"expected_fields": expected, "guidelines": guidelines}}
+    )
     if kinds:
-        errors.append(f"holds {' and '.join(kinds)}; leave it out, or use an @example.com address or a 555 phone number")
+        errors.append(
+            f"holds {' and '.join(kinds)}; leave it out, or use an @example.com address or a 555 phone number"
+        )
     if len(json.dumps(item, default=str)) > MAX_RECORD_CHARS:
         errors.append("is too long")
     if not errors and any(_copies(inputs, other) for other in others):
@@ -248,20 +315,31 @@ _KIND = {str: "text", bool: "true or false", list: "list", dict: "object", int: 
 
 
 def _expected_errors(expected: dict, request: RecordRequest) -> list[str]:
-    in_sample = {name: {type(r["expected_fields"][name]) for r in request.sample if name in r["expected_fields"]}
-                 for r in request.sample for name in r["expected_fields"]}
+    in_sample = {
+        name: {type(r["expected_fields"][name]) for r in request.sample if name in r["expected_fields"]}
+        for r in request.sample
+        for name in r["expected_fields"]
+    }
     allowed, known = set(request.expectable()), re.split(r"[:;,] ", request.known_values)
     errors = []
     for name, value in expected.items():
         if allowed and name not in allowed:
-            errors.append(f"expected_fields: leave {name} out; only {', '.join(sorted(allowed))} can be expected exactly. "
-                          "Write what matters about it as a guideline")
+            errors.append(
+                f"expected_fields: leave {name} out; only {', '.join(sorted(allowed))} can be expected exactly. "
+                "Write what matters about it as a guideline"
+            )
         elif isinstance(value, str) and value in SCENARIOS and value not in known:
-            errors.append(f"expected_fields: {name} cannot be {value}, that is the name of a scenario. Seen so far: {request.known_values}")
+            errors.append(
+                f"expected_fields: {name} cannot be {value}, that is the name of a scenario. Seen so far: {request.known_values}"
+            )
         elif name in in_sample and name not in request.fixed and type(value) not in in_sample[name]:
-            errors.append(f"expected_fields: {name} must be {' or '.join(sorted(_KIND.get(k, k.__name__) for k in in_sample[name]))}")
+            errors.append(
+                f"expected_fields: {name} must be {' or '.join(sorted(_KIND.get(k, k.__name__) for k in in_sample[name]))}"
+            )
         elif not in_sample and isinstance(value, str) and len(value) > MAX_EXPECTED_TEXT:
-            errors.append(f"expected_fields: {name} is a whole text, which never matches exactly; write a guideline about it instead")
+            errors.append(
+                f"expected_fields: {name} is a whole text, which never matches exactly; write a guideline about it instead"
+            )
     return errors
 
 
@@ -332,18 +410,33 @@ class DatasetDrafter:
                 errors = []
                 break
             errors = errors or [f"{missing} more record(s) are needed"]
-            messages = messages + [{"role": "assistant", "content": text}, {"role": "user", "content": _replace(errors, missing, bool(good))}]
-        return self._done(RecordDrafts(DRAFT if good else "invalid", tuple(good), explanation, tuple(errors), attempt), request)
+            messages = messages + [
+                {"role": "assistant", "content": text},
+                {"role": "user", "content": _replace(errors, missing, bool(good))},
+            ]
+        return self._done(
+            RecordDrafts(DRAFT if good else "invalid", tuple(good), explanation, tuple(errors), attempt), request
+        )
 
     def _done(self, drafts: RecordDrafts, request: RecordRequest) -> RecordDrafts:
-        self._logger.info("studio_records_drafted", extra={
-            "status": drafts.status, "scenario": request.scenario, "records": len(drafts.records), "attempts": drafts.attempts,
-            "kpi_name": "studio_records_drafted", "kpi_value": len(drafts.records)})
+        self._logger.info(
+            "studio_records_drafted",
+            extra={
+                "status": drafts.status,
+                "scenario": request.scenario,
+                "records": len(drafts.records),
+                "attempts": drafts.attempts,
+                "kpi_name": "studio_records_drafted",
+                "kpi_value": len(drafts.records),
+            },
+        )
         return drafts
 
 
 def _replace(errors: list[str], missing: int, some_good: bool) -> str:
     lines = "\n".join(f"- {e}" for e in errors[:10])
     kept = "The other records are kept; do not repeat them. " if some_good else ""
-    return (f"Your answer was checked and cannot be used completely yet:\n{lines}\n\n{kept}"
-            f"Return the JSON object again with exactly {missing} corrected or new record(s) in \"records\", nothing else.")
+    return (
+        f"Your answer was checked and cannot be used completely yet:\n{lines}\n\n{kept}"
+        f'Return the JSON object again with exactly {missing} corrected or new record(s) in "records", nothing else.'
+    )

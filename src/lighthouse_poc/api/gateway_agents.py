@@ -13,6 +13,7 @@
 The rules live in :mod:`lighthouse_poc.platform.gateway_agents`. A key leaves the server in the answer of the POST
 only; the answer is never cached and never logged.
 """
+
 from __future__ import annotations
 
 from typing import Callable
@@ -26,11 +27,11 @@ from ..platform.gateway_models import ModelChangeRefused
 from .org_scope import scope_of
 from .platform_view import safe_url
 
-REFUSED_STATUS = {"alias_unknown": 404, "model_not_offered": 422}        # the others: 409
+REFUSED_STATUS = {"alias_unknown": 404, "model_not_offered": 422}  # the others: 409
 
 
 class AllowedModels(BaseModel):
-    models: list[str] | None = Field(max_length=100)      # None: every alias
+    models: list[str] | None = Field(max_length=100)  # None: every alias
 
 
 class Stop(BaseModel):
@@ -54,19 +55,28 @@ def behind(seen: dict, published: dict | None) -> str | None:
     if not seen.get("prompt_name") or not published:
         return None
     name, version = str(published["prompt_name"]).rsplit(".", 1)[-1], str(published["prompt_version"])
-    same = (str(seen["prompt_name"]).rsplit(".", 1)[-1], str(seen["prompt_version"]).removeprefix("v")) == (name, version)
+    same = (str(seen["prompt_name"]).rsplit(".", 1)[-1], str(seen["prompt_version"]).removeprefix("v")) == (
+        name,
+        version,
+    )
     return None if same else f"{name}@{version}"
 
 
-def install_gateway_agents(app: FastAPI, services, find: Callable, authorize: Callable, actor: Callable, agent_path) -> None:
+def install_gateway_agents(
+    app: FastAPI, services, find: Callable, authorize: Callable, actor: Callable, agent_path
+) -> None:
     """``find``, ``authorize`` and ``actor`` are the Agent Registry's own (api/marketplace_admin.py)."""
 
     def last_check() -> dict | None:
         last = services.gateway_agents.last
         if last.at is None:
             return None
-        return {"at": last.at.isoformat(), "error": REASONS.get(last.error, REASONS["refused"]) if last.error else None,
-                "changes": last.result.changes if last.result else 0, "failed": last.result.failed if last.result else 0}
+        return {
+            "at": last.at.isoformat(),
+            "error": REASONS.get(last.error, REASONS["refused"]) if last.error else None,
+            "changes": last.result.changes if last.result else 0,
+            "failed": last.result.failed if last.result else 0,
+        }
 
     def usage() -> dict[str, dict] | None:
         """Each agent's logged calls of the last 7 days; None where the gateway's log is not read."""
@@ -74,35 +84,45 @@ def install_gateway_agents(app: FastAPI, services, find: Callable, authorize: Ca
             return None
         try:
             return {r["agent_id"]: r for r in services._query(services.queries.gateway_agent_usage(), ttl=15)}
-        except Exception as exc:                  # the list still shows; the calls stay empty
+        except Exception as exc:  # the list still shows; the calls stay empty
             services.logger.warning("gateway_agent_usage_unavailable", extra={"error_type": type(exc).__name__})
             return None
 
     def published() -> dict[str, dict]:
         try:
             return {r["agent_id"]: r for r in services._query(services.queries.published_prompts(), ttl=15)}
-        except Exception as exc:                  # the list still shows, without the comparison
+        except Exception as exc:  # the list still shows, without the comparison
             services.logger.warning("published_prompts_unavailable", extra={"error_type": type(exc).__name__})
             return {}
 
     @app.get("/api/platform/gateway/agents")
     def gateway_agents_list(request: Request):
         gateway = services.gateway_agents
-        body = {"enabled": gateway.enabled, "gateway": gateway.admin.label, "agents": [], "last_check": None,
-                "base_url": safe_url(services.profile.gateway.base_url), "key_header": services.profile.gateway.auth.header,
-                "prompt_header": PROMPT_HEADER, "aliases": list(gateway.routes)}
+        body = {
+            "enabled": gateway.enabled,
+            "gateway": gateway.admin.label,
+            "agents": [],
+            "last_check": None,
+            "base_url": safe_url(services.profile.gateway.base_url),
+            "key_header": services.profile.gateway.auth.header,
+            "prompt_header": PROMPT_HEADER,
+            "aliases": list(gateway.routes),
+        }
         if not gateway.enabled:
             return body
         entries, registry = services.agent_registry.entries()
         if registry.get("source") != "registry":
-            return {**body, "last_check": {"at": None, "error": REASONS["registry_unavailable"], "changes": 0, "failed": 0}}
+            return {
+                **body,
+                "last_check": {"at": None, "error": REASONS["registry_unavailable"], "changes": 0, "failed": 0},
+            }
         scope = scope_of(request)
         listed = gateway.status_of(e for e in entries if scope is None or e.visible_in(scope.org_id))
         calls = usage()
         live = published() if calls else {}
         for row in listed:
             seen = (calls or {}).get(row["agent_id"]) or {}
-            row["calls"] = int(seen.get("calls") or 0) if calls is not None else None      # None: not measured here
+            row["calls"] = int(seen.get("calls") or 0) if calls is not None else None  # None: not measured here
             row["errors"] = int(seen.get("errors") or 0) if calls is not None else None
             row["prompt_seen"] = f"{seen['prompt_name']}@{seen['prompt_version']}" if seen.get("prompt_name") else None
             row["prompt_behind"] = behind(seen, live.get(row["agent_id"]))
@@ -130,8 +150,13 @@ def install_gateway_agents(app: FastAPI, services, find: Callable, authorize: Ca
     def gateway_key_create(request: Request, response: Response, agent_id: str = agent_path):
         issued = services.gateway_agents.issue_key(editable(request, agent_id), actor(request))
         response.headers["Cache-Control"] = "no-store"
-        return {"agent_id": agent_id, "key": issued.key, "created_at": issued.created_at.isoformat(),
-                "replaced": issued.replaced, "old_key_removed": issued.old_key_removed}
+        return {
+            "agent_id": agent_id,
+            "key": issued.key,
+            "created_at": issued.created_at.isoformat(),
+            "replaced": issued.replaced,
+            "old_key_removed": issued.old_key_removed,
+        }
 
     @app.delete("/api/agents/marketplace/{agent_id}/gateway-key")
     def gateway_key_remove(request: Request, agent_id: str = agent_path):
@@ -143,9 +168,20 @@ def install_gateway_agents(app: FastAPI, services, find: Callable, authorize: Ca
         entry, gateway = editable(request, agent_id), services.gateway_agents
         unknown = sorted(set(body.models or ()) - set(gateway.routes))
         if unknown or body.models == []:
-            raise HTTPException(422, {"code": "models_not_valid", "message": f"There is no model {unknown[0]} in this gateway."
-                                      if unknown else "Choose at least one model, or remove the agent's key instead."})
-        return {"agent_id": agent_id, "models": body.models, "status": gateway.set_models(entry, body.models, actor(request))}
+            raise HTTPException(
+                422,
+                {
+                    "code": "models_not_valid",
+                    "message": f"There is no model {unknown[0]} in this gateway."
+                    if unknown
+                    else "Choose at least one model, or remove the agent's key instead.",
+                },
+            )
+        return {
+            "agent_id": agent_id,
+            "models": body.models,
+            "status": gateway.set_models(entry, body.models, actor(request)),
+        }
 
     # the route's own permission is an administrator's (api/permissions.py); ``find`` keeps to the active organization
     @app.post("/api/agents/marketplace/{agent_id}/gateway-stop")
@@ -166,8 +202,12 @@ def install_gateway_agents(app: FastAPI, services, find: Callable, authorize: Ca
         rows = models.listed()
         for row in rows:
             row["reason"] = REASONS.get(row["reason"], REASONS["refused"]) if row["reason"] else None
-        return {"enabled": True, "aliases": rows, "choices": list(models.choices),
-                "judges": sorted({a.fixed_model for a in models.aliases if a.fixed_model})}
+        return {
+            "enabled": True,
+            "aliases": rows,
+            "choices": list(models.choices),
+            "judges": sorted({a.fixed_model for a in models.aliases if a.fixed_model}),
+        }
 
     @app.put("/api/platform/gateway/models/{route}")
     def gateway_model_change(request: Request, route: str, body: AliasModel):

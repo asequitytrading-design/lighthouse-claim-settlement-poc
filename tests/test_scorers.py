@@ -1,4 +1,5 @@
 """Judge binding and deterministic scorer tests (no network, no judge calls)."""
+
 import json
 import logging
 import os
@@ -9,9 +10,14 @@ import pytest
 from lighthouse_poc.config import load_profile, scoped_environment
 from lighthouse_poc.exceptions import ConfigurationError
 from lighthouse_poc.gateway import build_chat_model
-from lighthouse_poc.scorers import (ERROR_KEY, build_judge_binding, build_scorers,
-                                    expected_fields_match, non_decision_boundary,
-                                    output_schema_valid)
+from lighthouse_poc.scorers import (
+    ERROR_KEY,
+    build_judge_binding,
+    build_scorers,
+    expected_fields_match,
+    non_decision_boundary,
+    output_schema_valid,
+)
 
 LOGGER = logging.getLogger("test")
 GOLDEN = Path(__file__).resolve().parents[1] / "data" / "golden_eval_dataset.jsonl"
@@ -42,8 +48,7 @@ def test_alternate_judge_uses_its_own_route(monkeypatch):
 
 
 def test_unity_gateway_judge_uses_bearer_token_as_api_key(monkeypatch):
-    env = {"DATABRICKS_HOST": "https://x.cloud.databricks.com",
-           "UNITY_GATEWAY_JUDGE_MODEL": "system.ai.judge-model"}
+    env = {"DATABRICKS_HOST": "https://x.cloud.databricks.com", "UNITY_GATEWAY_JUDGE_MODEL": "system.ai.judge-model"}
     profile = load_profile("databricks", env=env)
 
     class FakeDatabricksAuth:
@@ -55,7 +60,8 @@ def test_unity_gateway_judge_uses_bearer_token_as_api_key(monkeypatch):
     assert binding.model_uri == "openai:/system.ai.judge-model"
     assert binding.environment == {
         "OPENAI_API_BASE": "https://x.cloud.databricks.com/ai-gateway/mlflow/v1",
-        "OPENAI_API_KEY": "dbx-token"}
+        "OPENAI_API_KEY": "dbx-token",
+    }
     assert binding.extra_headers == {}
 
 
@@ -118,12 +124,19 @@ def call(scorer_obj, **kwargs):
 
 
 def test_deterministic_gates_fail_on_error_marker_and_decisions():
-    good = {"claim_id": "C", "product_segment": "dental", "summary": "s",
-            "key_facts": [], "evidence_received": [], "evidence_to_confirm": [],
-            "inconsistencies": [], "recommended_examiner_actions": [], "risk_flags": [],
-            "benefit_determination": "Not determined"}
-    expectations = {"expected_fields": {"product_segment": "dental",
-                                        "benefit_determination": "Not determined"}}
+    good = {
+        "claim_id": "C",
+        "product_segment": "dental",
+        "summary": "s",
+        "key_facts": [],
+        "evidence_received": [],
+        "evidence_to_confirm": [],
+        "inconsistencies": [],
+        "recommended_examiner_actions": [],
+        "risk_flags": [],
+        "benefit_determination": "Not determined",
+    }
+    expectations = {"expected_fields": {"product_segment": "dental", "benefit_determination": "Not determined"}}
     assert call(output_schema_valid, outputs=good) is True
     assert call(non_decision_boundary, outputs=good) is True
     assert call(expected_fields_match, outputs=good, expectations=expectations) is True

@@ -8,15 +8,22 @@ apply to the client, e.g. a rule about our own hand-over). Run by the `pr-ready`
 
 Reads CHANGED_FILES (one per line) and PR_LABELS (JSON list) from the environment.
 """
+
 from __future__ import annotations
 
 import json
 import os
 import sys
 
-OURS = ("CLAUDE.md", ".claude/skills/", "scripts/check_before_pr.py", "scripts/pr_ready_check.py",
-        ".github/pull_request_template.md",
-        "docs/rules/", ".github/instructions/")      # Q12: the shared rules and the per-module Copilot instructions
+OURS = (
+    "CLAUDE.md",
+    ".claude/skills/",
+    "scripts/check_before_pr.py",
+    "scripts/pr_ready_check.py",
+    ".github/pull_request_template.md",
+    "docs/rules/",
+    ".github/instructions/",
+)  # Q12: the shared rules and the per-module Copilot instructions
 KIT = "handover/copilot/"
 
 
@@ -24,14 +31,18 @@ def problem(changed: list[str], labels: list[str]) -> str | None:
     touched = sorted(f for f in changed if f == OURS[0] or any(f.startswith(p) or f == p for p in OURS[1:]))
     if not touched or "no-kit-change" in labels or any(f.startswith(KIT) for f in changed):
         return None
-    return ("this pull request changes our agent rules or skills (" + ", ".join(touched[:4]) + ") but not the "
-            "Copilot kit in handover/copilot/: make the same change there (AGENTS.md, .github/skills/...), or add "
-            "the label `no-kit-change` when it does not apply to the client")
+    return (
+        "this pull request changes our agent rules or skills (" + ", ".join(touched[:4]) + ") but not the "
+        "Copilot kit in handover/copilot/: make the same change there (AGENTS.md, .github/skills/...), or add "
+        "the label `no-kit-change` when it does not apply to the client"
+    )
 
 
 def main() -> int:
-    found = problem([f for f in os.environ.get("CHANGED_FILES", "").splitlines() if f],
-                    json.loads(os.environ.get("PR_LABELS", "[]") or "[]"))
+    found = problem(
+        [f for f in os.environ.get("CHANGED_FILES", "").splitlines() if f],
+        json.loads(os.environ.get("PR_LABELS", "[]") or "[]"),
+    )
     if found:
         print(f"::error::{found}")
         return 1

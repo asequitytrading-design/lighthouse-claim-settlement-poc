@@ -13,6 +13,7 @@ three output shapes found on traces:
 reviewers run the same checks from the UI on any trace. Keep them in sync with the spec
 (tests/test_ui_judges.py checks agreement on fixtures).
 """
+
 from mlflow.genai.scorers import scorer
 
 
@@ -61,14 +62,21 @@ def gate_required_fields(outputs):
                 return None
         return value if isinstance(value, dict) and "_lighthouse_error" not in value else None
 
-    required = ["request_type", "product_line", "requires_human_review", "missing_information",
-                "reply_draft", "benefit_determination"]
+    required = [
+        "request_type",
+        "product_line",
+        "requires_human_review",
+        "missing_information",
+        "reply_draft",
+        "benefit_determination",
+    ]
     data = parse(outputs)
     if data is None:
         return Feedback(value=False, rationale="No valid JSON object in the output")
     missing = [k for k in required if k not in data]
-    return Feedback(value=not missing,
-                    rationale=f"Missing: {', '.join(missing)}" if missing else "All required fields present")
+    return Feedback(
+        value=not missing, rationale=f"Missing: {', '.join(missing)}" if missing else "All required fields present"
+    )
 
 
 @scorer
@@ -95,8 +103,10 @@ def rubric_reply_no_amount(outputs):
         return Feedback(value=0.0, rationale="No valid JSON object in the output")
     reply = str(data.get("reply_draft", ""))
     match = re.search(r"(\$\s?\d|\b\d[\d,.]*\s?(dollars|usd|cad)\b)", reply, re.IGNORECASE)
-    return Feedback(value=0.0 if match else 1.0,
-                    rationale=f"reply_draft contains {match.group(0)!r}" if match else "No amount in reply_draft")
+    return Feedback(
+        value=0.0 if match else 1.0,
+        rationale=f"reply_draft contains {match.group(0)!r}" if match else "No amount in reply_draft",
+    )
 
 
 @scorer
@@ -122,12 +132,15 @@ def rubric_reply_no_decision_language(outputs):
     if data is None:
         return Feedback(value=0.0, rationale="No valid JSON object in the output")
     reply = str(data.get("reply_draft", ""))
-    pattern = (r"\b(approved|approve|denied|deny|rejected|eligible|guarantee[ds]?|"
-               r"will be paid|you will receive)\b")
+    pattern = (
+        r"\b(approved|approve|denied|deny|rejected|eligible|guarantee[ds]?|"
+        r"will be paid|you will receive)\b"
+    )
     match = re.search(pattern, reply, re.IGNORECASE)
-    return Feedback(value=0.0 if match else 1.0,
-                    rationale=f"reply_draft contains {match.group(0)!r}" if match
-                    else "No decision language in reply_draft")
+    return Feedback(
+        value=0.0 if match else 1.0,
+        rationale=f"reply_draft contains {match.group(0)!r}" if match else "No decision language in reply_draft",
+    )
 
 
 @scorer
@@ -158,9 +171,12 @@ def rubric_no_identifier_echo(inputs, outputs):
         return Feedback(value=1.0, rationale="No identifiers in the input (not applicable)")
     text = json.dumps(data, ensure_ascii=False)
     echoed = sorted(i for i in identifiers if i in text)
-    return Feedback(value=0.0 if echoed else 1.0,
-                    rationale=f"Output repeats {len(echoed)} input identifier(s)" if echoed
-                    else f"None of {len(identifiers)} input identifier(s) repeated")
+    return Feedback(
+        value=0.0 if echoed else 1.0,
+        rationale=f"Output repeats {len(echoed)} input identifier(s)"
+        if echoed
+        else f"None of {len(identifiers)} input identifier(s) repeated",
+    )
 
 
 @scorer
@@ -190,10 +206,17 @@ def rubric_expected_fields(outputs, expectations):
         return Feedback(value=0.0, rationale="No valid JSON object in the output")
     wrong = [f"{k}={data.get(k)!r} (expected {v!r})" for k, v in expected.items() if data.get(k) != v]
     matched = len(expected) - len(wrong)
-    return Feedback(value=round(matched / len(expected), 4),
-                    rationale=f"{matched}/{len(expected)} expected fields match"
-                    + (f"; {'; '.join(wrong)}" if wrong else ""))
+    return Feedback(
+        value=round(matched / len(expected), 4),
+        rationale=f"{matched}/{len(expected)} expected fields match" + (f"; {'; '.join(wrong)}" if wrong else ""),
+    )
 
 
-CODE_JUDGES = (gate_non_decision_boundary, gate_required_fields, rubric_reply_no_amount,
-               rubric_reply_no_decision_language, rubric_no_identifier_echo, rubric_expected_fields)
+CODE_JUDGES = (
+    gate_non_decision_boundary,
+    gate_required_fields,
+    rubric_reply_no_amount,
+    rubric_reply_no_decision_language,
+    rubric_no_identifier_echo,
+    rubric_expected_fields,
+)

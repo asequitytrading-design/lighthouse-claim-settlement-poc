@@ -4,6 +4,7 @@ Same commands as the installed ``lighthouse`` console script, for runtimes where
 is not installed (the bundle syncs src/ next to this file):
   python scripts/lighthouse.py --profile databricks eval --prompt 3 --baseline @champion ...
 """
+
 import sys
 from pathlib import Path
 

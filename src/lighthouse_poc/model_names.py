@@ -2,6 +2,7 @@
 
 Until 2026-12-16 they were ``claims-small`` and so on. Files and commands people wrote before may still have the
 old names: they are read as the new ones here, in one place. Nothing writes them any more."""
+
 from __future__ import annotations
 
 _RENAMED = {f"claims-{name}": name for name in ("small", "medium", "judge", "judge-alt", "alt-qwen-next", "alt-llama")}

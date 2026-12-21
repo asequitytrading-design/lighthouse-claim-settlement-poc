@@ -1,4 +1,5 @@
 """MLflow Prompt Registry adapter."""
+
 import logging
 from dataclasses import dataclass
 
@@ -24,8 +25,9 @@ class MLflowPromptRegistry:
 
     def register(self, name: str, template: str, change_note: str, tags=None) -> PromptReference:
         try:
-            prompt = mlflow.genai.register_prompt(name=name, template=template,
-                                                 commit_message=change_note, tags=tags or {})
+            prompt = mlflow.genai.register_prompt(
+                name=name, template=template, commit_message=change_note, tags=tags or {}
+            )
             result = _reference(name, prompt.version)
             self._logger.info("prompt_registered", extra={"prompt_name": name, "prompt_version": result.version})
             return result
@@ -61,13 +63,12 @@ class MLflowPromptRegistry:
                     break
         except Exception as exc:
             from mlflow.exceptions import MlflowException
-            if (isinstance(exc, MlflowException)
-                    and exc.error_code in {"RESOURCE_DOES_NOT_EXIST", "NOT_FOUND"}):
+
+            if isinstance(exc, MlflowException) and exc.error_code in {"RESOURCE_DOES_NOT_EXIST", "NOT_FOUND"}:
                 return []
             self._logger.exception("prompt_versions_lookup_failed", extra={"prompt_name": name})
             raise PromptRegistryError(f"Could not list versions of {name}") from exc
-        return sorted(self._with_details(client, name, versions),
-                      key=lambda v: int(v.version), reverse=True)
+        return sorted(self._with_details(client, name, versions), key=lambda v: int(v.version), reverse=True)
 
     def _with_details(self, client, name: str, versions: list) -> list:
         """search_prompt_versions omits aliases (MLflow server); fetch each version fully."""
@@ -79,8 +80,11 @@ class MLflowPromptRegistry:
             try:
                 detailed.append(getter(name, version.version))
             except Exception:  # keep the search entry; aliases are a display detail
-                self._logger.warning("prompt_version_details_failed", exc_info=True, extra={
-                    "prompt_name": name, "prompt_version": str(version.version)})
+                self._logger.warning(
+                    "prompt_version_details_failed",
+                    exc_info=True,
+                    extra={"prompt_name": name, "prompt_version": str(version.version)},
+                )
                 detailed.append(version)
         return detailed
 
@@ -90,7 +94,9 @@ class MLflowPromptRegistry:
         try:
             mlflow.MlflowClient().delete_prompt_version(name, str(version))
         except Exception as exc:
-            self._logger.exception("prompt_version_delete_failed", extra={"prompt_name": name, "prompt_version": str(version)})
+            self._logger.exception(
+                "prompt_version_delete_failed", extra={"prompt_name": name, "prompt_version": str(version)}
+            )
             raise PromptRegistryError(f"Could not delete {name} version {version}") from exc
         self._logger.info("prompt_version_deleted", extra={"prompt_name": name, "prompt_version": str(version)})
 
@@ -129,15 +135,16 @@ class MLflowPromptRegistry:
         try:
             prompt = mlflow.genai.load_prompt(name_or_uri=f"prompts:/{name}@{alias}")
         except Exception as exc:
-            self._logger.exception("prompt_alias_load_failed",
-                                   extra={"prompt_name": name, "prompt_version": f"@{alias}"})
+            self._logger.exception(
+                "prompt_alias_load_failed", extra={"prompt_name": name, "prompt_version": f"@{alias}"}
+            )
             raise PromptRegistryError(f"Could not load {name}@{alias}") from exc
-        self._logger.info("prompt_loaded", extra={"prompt_name": name,
-                                                  "prompt_version": str(prompt.version)})
+        self._logger.info("prompt_loaded", extra={"prompt_name": name, "prompt_version": str(prompt.version)})
         return prompt
 
-    def register_if_changed(self, name: str, template: str, change_note: str,
-                            tags=None) -> tuple[PromptReference, bool]:
+    def register_if_changed(
+        self, name: str, template: str, change_note: str, tags=None
+    ) -> tuple[PromptReference, bool]:
         """Register a new version only when the template differs from the latest one.
 
         Versions are immutable, so repeated CI deploys of an unchanged template reuse the
@@ -146,8 +153,7 @@ class MLflowPromptRegistry:
         current = self.latest(name)
         if current is not None and current.template == template:
             ref = _reference(name, current.version)
-            self._logger.info("prompt_unchanged", extra={"prompt_name": name,
-                                                         "prompt_version": ref.version})
+            self._logger.info("prompt_unchanged", extra={"prompt_name": name, "prompt_version": ref.version})
             return ref, False
         return self.register(name, template, change_note, tags), True
 

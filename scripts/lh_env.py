@@ -30,6 +30,7 @@ Generated files (never edit them by hand; edit the environment file and render a
 Secrets are never stored in the environment files. For ``runtime: docker`` the token comes from the
 shell (DATABRICKS_TOKEN) or from the existing ``.env``, and is written only to ``.env``.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -51,14 +52,27 @@ END = "# END GENERATED"
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 
 REQUIRED = (
-    "env", "runtime",
-    "workspace.bundle_target", "workspace.app_name", "workspace.catalog",
-    "workspace.warehouse_id", "workspace.platform_prefix", "workspace.prompt_schema",
-    "workspace.app_prompt_schema", "workspace.experiment",
-    "lakebase.project", "lakebase.branch", "lakebase.database", "lakebase.session_store",
+    "env",
+    "runtime",
+    "workspace.bundle_target",
+    "workspace.app_name",
+    "workspace.catalog",
+    "workspace.warehouse_id",
+    "workspace.platform_prefix",
+    "workspace.prompt_schema",
+    "workspace.app_prompt_schema",
+    "workspace.experiment",
+    "lakebase.project",
+    "lakebase.branch",
+    "lakebase.database",
+    "lakebase.session_store",
     "lakebase.bind_as_app_resource",
-    "models.small", "models.medium", "models.judge",
-    "platform.profile", "platform.gateway_usage_source", "platform.embeddings",
+    "models.small",
+    "models.medium",
+    "models.judge",
+    "platform.profile",
+    "platform.gateway_usage_source",
+    "platform.embeddings",
 )
 # may stay a placeholder / empty: features that are switched off
 OPTIONAL_PLACEHOLDER = {"models.embed"}
@@ -78,9 +92,13 @@ class EnvError(Exception):
 
 # ------------------------------------------------------------------ loading
 
+
 def active_env_name(cli_value: str | None = None) -> str:
-    name = cli_value or os.environ.get("LIGHTHOUSE_ENV") or (
-        ACTIVE_FILE.read_text(encoding="utf-8").strip() if ACTIVE_FILE.is_file() else "")
+    name = (
+        cli_value
+        or os.environ.get("LIGHTHOUSE_ENV")
+        or (ACTIVE_FILE.read_text(encoding="utf-8").strip() if ACTIVE_FILE.is_file() else "")
+    )
     if not name:
         raise EnvError("No environment selected: use --env, LIGHTHOUSE_ENV or config/active_env")
     return name
@@ -140,8 +158,11 @@ def load_env(name: str, with_local: bool = True) -> dict:
     """The environment; ``with_local=False`` keeps the LOCAL_ONLY placeholders (the committed form)."""
     path = env_path(name)
     if not path.is_file():
-        known = ", ".join(sorted(p.stem for p in ENV_DIR.glob("*.yaml")
-                                 if not p.stem.startswith("_") and not p.stem.endswith(".local")))
+        known = ", ".join(
+            sorted(
+                p.stem for p in ENV_DIR.glob("*.yaml") if not p.stem.startswith("_") and not p.stem.endswith(".local")
+            )
+        )
         raise EnvError(f"Environment file {path.relative_to(ROOT)} not found (known: {known})")
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
@@ -154,9 +175,15 @@ def load_env(name: str, with_local: bool = True) -> dict:
         data = merge(data, overlay)
     problems = validate(data, name, allow_local_placeholders=not with_local)
     if with_local:
-        problems = [p + (f" (put it in {shown(local)}, git-ignored)"
-                         if any(p.startswith(f"placeholder not replaced: {k} ") for k in LOCAL_ONLY) else "")
-                    for p in problems]
+        problems = [
+            p
+            + (
+                f" (put it in {shown(local)}, git-ignored)"
+                if any(p.startswith(f"placeholder not replaced: {k} ") for k in LOCAL_ONLY)
+                else ""
+            )
+            for p in problems
+        ]
     if problems:
         raise EnvError(f"{path.relative_to(ROOT)}:\n  - " + "\n  - ".join(problems))
     resolve_host(data)
@@ -169,8 +196,9 @@ def validate(data: dict, name: str, allow_local_placeholders: bool = False) -> l
         if allow_local_placeholders and key in LOCAL_ONLY and is_placeholder(str(get(data, key, ""))):
             continue
         value = get(data, key)
-        if value is None or (isinstance(value, str) and not value.strip() and key not in
-                             ("workspace.platform_prefix",)):
+        if value is None or (
+            isinstance(value, str) and not value.strip() and key not in ("workspace.platform_prefix",)
+        ):
             problems.append(f"missing value: {key}")
         elif isinstance(value, str) and value.startswith("<") and value.endswith(">"):
             problems.append(f"placeholder not replaced: {key} = {value}")
@@ -196,9 +224,10 @@ def validate(data: dict, name: str, allow_local_placeholders: bool = False) -> l
 
 # ------------------------------------------------------------------ renderers
 
+
 def render_workspace_yaml(d: dict) -> str:
     embed = get(d, "models.embed", "<endpoint-for-embed-default>")
-    return f"""# GENERATED by scripts/lh_env.py from config/environments/{d['env']}.yaml: do not edit by hand.
+    return f"""# GENERATED by scripts/lh_env.py from config/environments/{d["env"]}.yaml: do not edit by hand.
 # Edit the environment file and run `python scripts/lh_env.py render`.
 #
 # Per-workspace values of the app (spec-workspace-v2 D-7, ADR-025). `lighthouse platform doctor`
@@ -208,13 +237,13 @@ def render_workspace_yaml(d: dict) -> str:
 # Client demo scope: models are called straight at Databricks serving endpoints, with no Kong and
 # no Unity Gateway (ADR-027), so `secrets`, `gateway` and `services` are "not-used".
 
-host: {d['workspace']['host']}
-app_name: {d['workspace']['app_name']}
+host: {d["workspace"]["host"]}
+app_name: {d["workspace"]["app_name"]}
 lakebase:
-  project: {d['lakebase']['project']}
-  branch: {d['lakebase']['branch']}
-  database: {d['lakebase']['database']}
-experiment: {d['workspace']['experiment']}
+  project: {d["lakebase"]["project"]}
+  branch: {d["lakebase"]["branch"]}
+  database: {d["lakebase"]["database"]}
+experiment: {d["workspace"]["experiment"]}
 secrets:
   scope: not-used
   key: not-used
@@ -223,9 +252,9 @@ gateway:
 
 # Logical model name (used by code) -> serving endpoint name in this workspace (Serving > endpoints).
 model_routes:
-  small: {d['models']['small']}
-  medium: {d['models']['medium']}
-  judge: {d['models']['judge']}
+  small: {d["models"]["small"]}
+  medium: {d["models"]["medium"]}
+  judge: {d["models"]["judge"]}
   embed-default: {embed}
 
 # Which implementation runs each service here. Not read by the app; empty in the client demo.
@@ -260,12 +289,12 @@ def render_variable_overrides(d: dict) -> str:
 
 def render_lakebase_resource(d: dict) -> str:
     if not d["lakebase"]["bind_as_app_resource"]:
-        return f"""# GENERATED by scripts/lh_env.py (environment {d['env']}: lakebase.bind_as_app_resource = false).
+        return f"""# GENERATED by scripts/lh_env.py (environment {d["env"]}: lakebase.bind_as_app_resource = false).
 # Autoscaling Lakebase projects cannot be bound with the `database` app resource type (404), so the
 # app resource is left out. Kept as an empty file so the databricks.yml include always matches.
 resources: {{}}
 """
-    return f"""# GENERATED by scripts/lh_env.py (environment {d['env']}: lakebase.bind_as_app_resource = true).
+    return f"""# GENERATED by scripts/lh_env.py (environment {d["env"]}: lakebase.bind_as_app_resource = true).
 # Binds a PROVISIONED Lakebase instance to the app (sets PGHOST, PGDATABASE, PGUSER, PGPORT).
 # Not generated for autoscaling Lakebase projects: the `database` resource type returns 404 for them.
 resources:
@@ -307,7 +336,7 @@ def render_app_yaml(d: dict) -> str:
     """app.yaml: what the Databricks Apps runtime reads when you press Deploy in the UI (a bundle deploy
     uses the same values from resources/lighthouse.yml). Literal values only: variables are not resolved here."""
     lines = "".join(f"  - name: {k}\n    value: {json.dumps(v)}\n" for k, v in app_env(d))
-    return f"""# GENERATED by scripts/lh_env.py from config/environments/{d['env']}.yaml: do not edit by hand.
+    return f"""# GENERATED by scripts/lh_env.py from config/environments/{d["env"]}.yaml: do not edit by hand.
 # Runtime configuration of the Databricks App: the UI "Deploy" button reads this file from the app's source folder.
 # `valueFrom` names a resource bound to the app (resources/lighthouse.yml, created by `bundle deploy`).
 command: ["python", "apps/lighthouse_demo/serve.py"]
@@ -322,38 +351,38 @@ env:
 def render_notebook_block(d: dict) -> str:
     w, lb, m, p = d["workspace"], d["lakebase"], d["models"], d["platform"]
     q = json.dumps
-    return f"""{BEGIN}, environment "{d['env']}" (config/environments/{d['env']}.yaml). Do not edit here.
+    return f"""{BEGIN}, environment "{d["env"]}" (config/environments/{d["env"]}.yaml). Do not edit here.
 CONFIG = {{
     # --- workspace ---
-    "host": {q("<FILL>" if is_placeholder(w['host']) else w['host'])},   # from DATABRICKS_HOST when rendered
-    "catalog": {q(w['catalog'])},
-    "warehouse_id": {q(w['warehouse_id'])},
-    "schema_prefix": {q(w['platform_prefix'])},
-    "prompt_schema": {q(w['prompt_schema'])},
-    "deployed_prompt_schema": {q(w['app_prompt_schema'])},
+    "host": {q("<FILL>" if is_placeholder(w["host"]) else w["host"])},  # from DATABRICKS_HOST when rendered
+    "catalog": {q(w["catalog"])},
+    "warehouse_id": {q(w["warehouse_id"])},
+    "schema_prefix": {q(w["platform_prefix"])},
+    "prompt_schema": {q(w["prompt_schema"])},
+    "deployed_prompt_schema": {q(w["app_prompt_schema"])},
     # --- app ---
-    "app_name": {q(w['app_name'])},
-    "bundle_target": {q(w['bundle_target'])},
+    "app_name": {q(w["app_name"])},
+    "bundle_target": {q(w["bundle_target"])},
     # --- MLflow ---
-    "experiment": {q(w['experiment'])},
+    "experiment": {q(w["experiment"])},
     # --- Lakebase ---
-    "lakebase_instance": {q(lb['project'])},
-    "lakebase_database": {q(lb['database'])},
-    "lakebase_host": {q(lb.get('host') or '')},
-    "session_store": {q(lb['session_store'])},
+    "lakebase_instance": {q(lb["project"])},
+    "lakebase_database": {q(lb["database"])},
+    "lakebase_host": {q(lb.get("host") or "")},
+    "session_store": {q(lb["session_store"])},
     # --- models: SERVING ENDPOINT NAMES (Serving -> endpoints), no gateway ---
-    "endpoint_small": {q(m['small'])},
-    "endpoint_medium": {q(m['medium'])},
-    "endpoint_judge": {q(m['judge'])},
+    "endpoint_small": {q(m["small"])},
+    "endpoint_medium": {q(m["medium"])},
+    "endpoint_judge": {q(m["judge"])},
     # --- features ---
-    "features": {q(d.get('features') or '')},
+    "features": {q(d.get("features") or "")},
 }}
-PROFILE = {q(p['profile'])}
-AFTER_DEPLOY = {bool(p.get('after_deploy', True))}
-RUN_MODEL_PROBE = True                   # cell 6 makes one tiny call to each endpoint
-CREATE_EXTENSION = False                 # set True only with Lakebase owner rights (vector_search is off)
-GATEWAY_USAGE_SOURCE = {q(p['gateway_usage_source'])}   # none | system_table (migrations 0001/0004)
-EMBEDDINGS_SKIPPED = {p['embeddings'] == 'skipped'}      # accept verify steps 5/6 failing
+PROFILE = {q(p["profile"])}
+AFTER_DEPLOY = {bool(p.get("after_deploy", True))}
+RUN_MODEL_PROBE = True  # cell 6 makes one tiny call to each endpoint
+CREATE_EXTENSION = False  # set True only with Lakebase owner rights (vector_search is off)
+GATEWAY_USAGE_SOURCE = {q(p["gateway_usage_source"])}  # none | system_table (migrations 0001/0004)
+EMBEDDINGS_SKIPPED = {p["embeddings"] == "skipped"}  # accept verify steps 5/6 failing
 {END}
 """
 
@@ -368,10 +397,10 @@ def patch_notebook(text: str, block: str) -> str:
     match = re.search(r"^CREATE_EXTENSION = .*$", text[start:], re.M)
     if not match:
         raise EnvError("notebook 08: cannot find the settings block to replace")
-    return text[:start] + block.rstrip("\n") + text[start + match.end():]
+    return text[:start] + block.rstrip("\n") + text[start + match.end() :]
 
 
-DOCKER_WORKSPACE_FILE = ".lighthouse/workspace.{env}.yaml"   # .lighthouse/ is gitignored
+DOCKER_WORKSPACE_FILE = ".lighthouse/workspace.{env}.yaml"  # .lighthouse/ is gitignored
 
 DOCKER_ENV_HEADER = """# GENERATED by scripts/lh_env.py for environment "{env}" (runtime: docker). Gitignored.
 # Edit config/environments/{env}.yaml and run `python scripts/lh_env.py render`; only the token is kept by hand.
@@ -429,14 +458,17 @@ def plan(d: dict) -> list[tuple[Path, str | None]]:
     if d["runtime"] == "docker":
         # Docker environments never touch the tracked files of the client environment: the workspace
         # file goes to a gitignored folder and .env points the app at it (LIGHTHOUSE_WORKSPACE_FILE).
-        return [(ROOT / DOCKER_WORKSPACE_FILE.format(env=d["env"]), render_workspace_yaml(d)),
-                (ROOT / ".env", render_dotenv(d))]
+        return [
+            (ROOT / DOCKER_WORKSPACE_FILE.format(env=d["env"]), render_workspace_yaml(d)),
+            (ROOT / ".env", render_dotenv(d)),
+        ]
     out: list[tuple[Path, str | None]] = [
         (ROOT / "config" / "workspace.yaml", render_workspace_yaml(d)),
-        (ROOT / ".databricks" / "bundle" / d["workspace"]["bundle_target"] / "variable-overrides.json",
-         render_variable_overrides(d)),
-        (ROOT / "resources" / "generated" / "lakebase.yml",
-         render_lakebase_resource(d)),
+        (
+            ROOT / ".databricks" / "bundle" / d["workspace"]["bundle_target"] / "variable-overrides.json",
+            render_variable_overrides(d),
+        ),
+        (ROOT / "resources" / "generated" / "lakebase.yml", render_lakebase_resource(d)),
         (NOTEBOOK, patch_notebook(NOTEBOOK.read_text(encoding="utf-8"), render_notebook_block(d))),
         (ROOT / "app.yaml", render_app_yaml(d)),
     ]
@@ -453,12 +485,14 @@ def committed_form(name: str) -> dict:
 def apply(d: dict, dry_run: bool, tracked_only: bool = False) -> int:
     changed = 0
     if not tracked_only and is_placeholder(d["workspace"]["host"]):
-        print("note: workspace.host is not set (export DATABRICKS_HOST=https://<workspace> to fill it in); "
-              "the generated files keep the placeholder")
+        print(
+            "note: workspace.host is not set (export DATABRICKS_HOST=https://<workspace> to fill it in); "
+            "the generated files keep the placeholder"
+        )
     for path, content in plan(d):
         rel = shown(path)
         if tracked_only and (".databricks" in path.parts or d["runtime"] == "docker"):
-            continue                                  # git-ignored outputs keep the real values
+            continue  # git-ignored outputs keep the real values
         current = path.read_text(encoding="utf-8") if path.is_file() else None
         if content is None:
             if current is not None:
@@ -482,10 +516,13 @@ def apply(d: dict, dry_run: bool, tracked_only: bool = False) -> int:
 
 # ------------------------------------------------------------------ commands
 
+
 def cmd_show(d: dict, name: str) -> None:
     print(f"environment : {name}   ({d.get('description', '')})")
-    print(f"selected by : {'--env' if False else 'LIGHTHOUSE_ENV' if os.environ.get('LIGHTHOUSE_ENV') else 'config/active_env'}")
-    print(yaml.safe_dump({k: v for k, v in d.items() if k not in ('env', 'description')}, sort_keys=False))
+    print(
+        f"selected by : {'--env' if False else 'LIGHTHOUSE_ENV' if os.environ.get('LIGHTHOUSE_ENV') else 'config/active_env'}"
+    )
+    print(yaml.safe_dump({k: v for k, v in d.items() if k not in ("env", "description")}, sort_keys=False))
 
 
 def cmd_deploy(d: dict, profile: str | None, run: bool) -> int:
@@ -538,8 +575,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"environment: {name}")
             apply(d, args.dry_run)
             if not args.dry_run and d["runtime"] == "databricks_app" and local_path(name).is_file():
-                print("note: tracked files now hold this workspace's identifiers; run "
-                      "`python scripts/lh_env.py clean` before committing")
+                print(
+                    "note: tracked files now hold this workspace's identifiers; run "
+                    "`python scripts/lh_env.py clean` before committing"
+                )
         elif args.command == "deploy":
             print(f"environment: {name}")
             apply(d, False)

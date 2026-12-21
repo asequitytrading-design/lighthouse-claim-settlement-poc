@@ -1,4 +1,5 @@
 """Keep unit tests hermetic: no writes to a real MLflow server or the repo directory."""
+
 import os
 import tempfile
 from pathlib import Path
@@ -33,10 +34,12 @@ def _no_real_gateway(monkeypatch):
     profiles loaded with ``env={}`` use the defaults, where the local gateway is switched on."""
     from lighthouse_poc.exceptions import GatewayAdminUnreachable
     from lighthouse_poc.platform.gateway_admin import KongGatewayAdmin
+
     real = KongGatewayAdmin._http
 
     def guarded(self):
         if self._client is None and (self._config.url or "").startswith(("http://localhost", "http://127.")):
             raise GatewayAdminUnreachable("tests never call a real gateway")
         return real(self)
+
     monkeypatch.setattr(KongGatewayAdmin, "_http", guarded)

@@ -16,6 +16,7 @@ Lakebase:  PGQUEUER_DSN=postgresql://<identity>:<token>@<host>:5432/databricks_p
 
 Needs `pgqueuer` (`pip install -e ".[jobs]"`). Payloads hold timings only; nothing is logged but the JSON summary.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -34,7 +35,7 @@ from datetime import timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LOCAL_DSN = "postgresql://lighthouse:lighthouse-local-only@127.0.0.1:5434/lighthouse"     # compose default (demo-pg)
+LOCAL_DSN = "postgresql://lighthouse:lighthouse-local-only@127.0.0.1:5434/lighthouse"  # compose default (demo-pg)
 SAFE = set("abcdefghijklmnopqrstuvwxyz0123456789_")
 
 
@@ -69,7 +70,7 @@ def percentile(values: list[float], pct: float) -> float | None:
     if not values:
         return None
     ordered = sorted(values)
-    rank = max(1, -(-len(ordered) * pct // 100))          # ceil without float drift
+    rank = max(1, -(-len(ordered) * pct // 100))  # ceil without float drift
     return ordered[int(rank) - 1]
 
 
@@ -78,8 +79,13 @@ def summarise_ms(values_s: list[float]) -> dict:
     if not values_s:
         return {"n": 0}
     ms = [v * 1000 for v in values_s]
-    return {"n": len(ms), "p50_ms": round(percentile(ms, 50), 1), "p95_ms": round(percentile(ms, 95), 1),
-            "max_ms": round(max(ms), 1), "mean_ms": round(statistics.fmean(ms), 1)}
+    return {
+        "n": len(ms),
+        "p50_ms": round(percentile(ms, 50), 1),
+        "p95_ms": round(percentile(ms, 95), 1),
+        "max_ms": round(max(ms), 1),
+        "mean_ms": round(statistics.fmean(ms), 1),
+    }
 
 
 def tail(path: Path, chars: int = 800) -> str:
@@ -107,22 +113,24 @@ class Target:
 
     @property
     def env(self) -> dict[str, str]:
-        return {**os.environ, "PGQUEUER_DSN": self.dsn, "PGQUEUER_SCHEMA": self.schema,
-                "PGQUEUER_PREFIX": self.prefix}
+        return {**os.environ, "PGQUEUER_DSN": self.dsn, "PGQUEUER_SCHEMA": self.schema, "PGQUEUER_PREFIX": self.prefix}
 
     def settings(self):
         from pgqueuer import DBSettings
+
         return DBSettings(prefix=self.prefix, db_schema=self.schema)
 
 
 async def connect(target: Target):
     import psycopg
+
     return await psycopg.AsyncConnection.connect(target.dsn, autocommit=True)
 
 
 def queries_for(conn, target: Target):
     from pgqueuer import Queries
     from pgqueuer.db import PsycopgDriver
+
     return Queries(PsycopgDriver(conn), target.settings())
 
 
@@ -149,12 +157,14 @@ async def worker_main(args: argparse.Namespace) -> None:
         payload = json.loads(job.payload or b"{}")
         await record_conn.execute(
             f"INSERT INTO {run_table} (job_id, worker, kind, enqueued_at, started_at) VALUES (%s, %s, %s, %s, %s)",
-            (int(job.id), args.name, kind, payload.get("t", 0.0), time.time()))
+            (int(job.id), args.name, kind, payload.get("t", 0.0), time.time()),
+        )
 
     async def record_end(job: Job) -> None:
         await record_conn.execute(
             f"UPDATE {run_table} SET finished_at = %s WHERE job_id = %s AND worker = %s AND finished_at IS NULL",
-            (time.time(), int(job.id), args.name))
+            (time.time(), int(job.id), args.name),
+        )
 
     @pgq.entrypoint("spike.work", concurrency_limit=0)
     async def work(job: Job) -> None:
@@ -168,9 +178,14 @@ async def worker_main(args: argparse.Namespace) -> None:
         await asyncio.sleep(args.slow_s)
         await record_end(job)
 
-    runner = asyncio.create_task(pgq.run(
-        dequeue_timeout=timedelta(seconds=args.dequeue_timeout), batch_size=args.batch,
-        max_concurrent_tasks=args.max_concurrent, heartbeat_timeout=timedelta(seconds=args.heartbeat)))
+    runner = asyncio.create_task(
+        pgq.run(
+            dequeue_timeout=timedelta(seconds=args.dequeue_timeout),
+            batch_size=args.batch,
+            max_concurrent_tasks=args.max_concurrent,
+            heartbeat_timeout=timedelta(seconds=args.heartbeat),
+        )
+    )
     await pgq.qm.listening.wait()
     print("READY", flush=True)
     stop = asyncio.Event()
@@ -188,13 +203,41 @@ class Workers:
     procs: list[subprocess.Popen] = field(default_factory=list)
     logs: list[Path] = field(default_factory=list)
 
-    def start(self, name: str, *, dequeue_timeout: float = 30, heartbeat: float = 30, batch: int = 4,
-              max_concurrent: int = 4, work_ms: int = 50, slow_s: float = 15,
-              ready_timeout: float = 90) -> subprocess.Popen:
-        cmd = [sys.executable, str(Path(__file__).resolve()), "worker", "--name", name,
-               "--schema", self.target.schema, "--prefix", self.target.prefix,
-               "--dequeue-timeout", str(dequeue_timeout), "--heartbeat", str(heartbeat), "--batch", str(batch),
-               "--max-concurrent", str(max_concurrent), "--work-ms", str(work_ms), "--slow-s", str(slow_s)]
+    def start(
+        self,
+        name: str,
+        *,
+        dequeue_timeout: float = 30,
+        heartbeat: float = 30,
+        batch: int = 4,
+        max_concurrent: int = 4,
+        work_ms: int = 50,
+        slow_s: float = 15,
+        ready_timeout: float = 90,
+    ) -> subprocess.Popen:
+        cmd = [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            "worker",
+            "--name",
+            name,
+            "--schema",
+            self.target.schema,
+            "--prefix",
+            self.target.prefix,
+            "--dequeue-timeout",
+            str(dequeue_timeout),
+            "--heartbeat",
+            str(heartbeat),
+            "--batch",
+            str(batch),
+            "--max-concurrent",
+            str(max_concurrent),
+            "--work-ms",
+            str(work_ms),
+            "--slow-s",
+            str(slow_s),
+        ]
         log = Path(tempfile.mkstemp(prefix=f"spike-{name}-", suffix=".log")[1])
         self.logs.append(log)
         with log.open("w") as err:
@@ -236,10 +279,17 @@ async def step_upgrade(target: Target) -> dict:
     rc2, applied, t2 = pgq_cli(target, "upgrade")
     rc3, plan_after, t3 = pgq_cli(target, "upgrade", "--plan")
     rc4, verified, t4 = pgq_cli(target, "verify", "--expect", "present")
-    result = {"plan_before_rc": rc1, "upgrade_rc": rc2, "plan_after_rc": rc3, "verify_rc": rc4,
-              "upgrade_s": round(t2, 2), "plan_after_empty": plan_is_empty(plan_after) or not plan_after,
-              "plan_before_excerpt": plan_before[:400], "plan_after_excerpt": plan_after[:300],
-              "verify_excerpt": verified[:300]}
+    result = {
+        "plan_before_rc": rc1,
+        "upgrade_rc": rc2,
+        "plan_after_rc": rc3,
+        "verify_rc": rc4,
+        "upgrade_s": round(t2, 2),
+        "plan_after_empty": plan_is_empty(plan_after) or not plan_after,
+        "plan_before_excerpt": plan_before[:400],
+        "plan_after_excerpt": plan_after[:300],
+        "verify_excerpt": verified[:300],
+    }
     if rc2 != 0:
         raise SpikeError(f"pgq upgrade failed: {applied[:500]}")
     return result
@@ -260,6 +310,7 @@ async def queue_count(conn, target: Target, entrypoint: str) -> int:
 
 async def step_atomic(conn, target: Target) -> dict:
     import psycopg
+
     queries = queries_for(conn, target)
     try:
         async with conn.transaction():
@@ -276,8 +327,12 @@ async def step_atomic(conn, target: Target) -> dict:
     cur = await conn.execute(f"SELECT count(*) FROM {target.schema}.spike_job")
     own_rows = (await cur.fetchone())[0]
     await conn.execute(f"DELETE FROM {target.schema}.{target.settings().queue_table} WHERE entrypoint = 'spike.atomic'")
-    return {"queue_rows_after_rollback": after_rollback, "queue_rows_after_commit": after_commit,
-            "own_rows_after_both": own_rows, "atomic": after_rollback == 0 and after_commit == 1 and own_rows == 1}
+    return {
+        "queue_rows_after_rollback": after_rollback,
+        "queue_rows_after_commit": after_commit,
+        "own_rows_after_both": own_rows,
+        "atomic": after_rollback == 0 and after_commit == 1 and own_rows == 1,
+    }
 
 
 async def step_dedupe(conn, target: Target) -> dict:
@@ -287,12 +342,16 @@ async def step_dedupe(conn, target: Target) -> dict:
     try:
         await queries.enqueue("spike.dedupe", b"{}", dedupe_key="same-request")
         raised = None
-    except Exception as exc:          # noqa: BLE001 - the type is the measurement
+    except Exception as exc:  # noqa: BLE001 - the type is the measurement
         raised = type(exc).__name__
     rows = await queue_count(conn, target, "spike.dedupe")
     await conn.execute(f"DELETE FROM {target.schema}.{target.settings().queue_table} WHERE entrypoint = 'spike.dedupe'")
-    return {"first_id_returned": bool(first and first[0]), "second_with_skip": "None" if skipped == [None] else str(skipped),
-            "second_default_raises": raised, "queue_rows": rows}
+    return {
+        "first_id_returned": bool(first and first[0]),
+        "second_with_skip": "None" if skipped == [None] else str(skipped),
+        "second_default_raises": raised,
+        "queue_rows": rows,
+    }
 
 
 async def wait_for_runs(conn, target: Target, kind: str, count: int, timeout: float, *, finished: bool = True) -> None:
@@ -300,7 +359,8 @@ async def wait_for_runs(conn, target: Target, kind: str, count: int, timeout: fl
     column = "finished_at" if finished else "started_at"
     while time.monotonic() < deadline:
         cur = await conn.execute(
-            f"SELECT count(*) FROM {target.schema}.spike_run WHERE kind = %s AND {column} IS NOT NULL", (kind,))
+            f"SELECT count(*) FROM {target.schema}.spike_run WHERE kind = %s AND {column} IS NOT NULL", (kind,)
+        )
         if (await cur.fetchone())[0] >= count:
             return
         await asyncio.sleep(0.05)
@@ -328,15 +388,16 @@ async def step_wakeup(conn, target: Target, workers: Workers, jobs: int, dequeue
         for i in range(jobs):
             await queries.enqueue("spike.work", json.dumps({"t": time.time()}).encode())
             await wait_for_runs(conn, target, "work", i + 1, timeout=dequeue_timeout * 2 + 10, finished=False)
-            await asyncio.sleep(0.7 + (i % 3) * 0.6)          # idle between jobs, spread over the poll cycle
+            await asyncio.sleep(0.7 + (i % 3) * 0.6)  # idle between jobs, spread over the poll cycle
         out[mode] = summarise_ms(await latencies(conn, target, "work"))
         workers.stop_all()
     await notify_trigger(conn, target, enabled=True)
     return out
 
 
-async def step_throughput(conn, target: Target, workers: Workers, jobs: int, worker_counts: list[int],
-                          per_worker: int, work_ms: int) -> dict:
+async def step_throughput(
+    conn, target: Target, workers: Workers, jobs: int, worker_counts: list[int], per_worker: int, work_ms: int
+) -> dict:
     queries = queries_for(conn, target)
     out = {"jobs": jobs, "work_ms": work_ms, "concurrent_per_worker": per_worker}
     for count in worker_counts:
@@ -348,15 +409,23 @@ async def step_throughput(conn, target: Target, workers: Workers, jobs: int, wor
         await queries.enqueue(["spike.work"] * jobs, payloads, [0] * jobs)
         await wait_for_runs(conn, target, "work", jobs, timeout=600)
         elapsed = time.perf_counter() - started
-        cur = await conn.execute(f"SELECT worker, count(*) FROM {target.schema}.spike_run GROUP BY worker ORDER BY worker")
+        cur = await conn.execute(
+            f"SELECT worker, count(*) FROM {target.schema}.spike_run GROUP BY worker ORDER BY worker"
+        )
         per = {row[0]: row[1] for row in await cur.fetchall()}
         cur = await conn.execute(
-            f"SELECT count(*) FROM (SELECT job_id FROM {target.schema}.spike_run GROUP BY job_id HAVING count(*) > 1) d")
+            f"SELECT count(*) FROM (SELECT job_id FROM {target.schema}.spike_run GROUP BY job_id HAVING count(*) > 1) d"
+        )
         twice = (await cur.fetchone())[0]
         ideal = jobs * work_ms / 1000 / (count * per_worker)
-        out[f"workers_{count}"] = {"elapsed_s": round(elapsed, 2), "jobs_per_s": round(jobs / elapsed, 1),
-                                   "ideal_s": round(ideal, 2), "queue_wait": summarise_ms(await latencies(conn, target, "work")),
-                                   "jobs_per_worker": per, "jobs_run_twice": twice}
+        out[f"workers_{count}"] = {
+            "elapsed_s": round(elapsed, 2),
+            "jobs_per_s": round(jobs / elapsed, 1),
+            "ideal_s": round(ideal, 2),
+            "queue_wait": summarise_ms(await latencies(conn, target, "work")),
+            "jobs_per_worker": per,
+            "jobs_run_twice": twice,
+        }
         workers.stop_all()
     return out
 
@@ -374,25 +443,36 @@ async def step_heartbeat(conn, target: Target, workers: Workers, heartbeat: floa
     await wait_for_runs(conn, target, "slow", 2, timeout=heartbeat * 4 + 30, finished=False)
     cur = await conn.execute(
         f"SELECT worker, started_at, finished_at FROM {target.schema}.spike_run WHERE job_id = %s ORDER BY started_at",
-        (int(job_id),))
+        (int(job_id),),
+    )
     rows = await cur.fetchall()
     rerun_after = rows[-1][1] - killed_at if len(rows) > 1 else None
     await wait_for_runs(conn, target, "slow", 1, timeout=slow_s + 30)
     workers.stop_all()
-    return {"heartbeat_timeout_s": heartbeat, "runs_of_the_job": len(rows), "rerun_by": rows[-1][0] if rows else None,
-            "rerun_after_kill_s": round(rerun_after, 2) if rerun_after is not None else None,
-            "first_run_finished": rows[0][2] is not None if rows else None}
+    return {
+        "heartbeat_timeout_s": heartbeat,
+        "runs_of_the_job": len(rows),
+        "rerun_by": rows[-1][0] if rows else None,
+        "rerun_after_kill_s": round(rerun_after, 2) if rerun_after is not None else None,
+        "first_run_finished": rows[0][2] is not None if rows else None,
+    }
 
 
 async def run_all(args: argparse.Namespace) -> dict:
     import pgqueuer
+
     target = Target(plain_dsn(args.dsn), spike_schema(args.schema), identifier(args.prefix), args.label)
     conn = await connect(target)
     cur = await conn.execute("SELECT current_setting('server_version')")
     server = (await cur.fetchone())[0]
     workers = Workers(target)
-    report: dict = {"label": target.label, "pgqueuer": pgqueuer.__version__, "postgres": server,
-                    "schema": target.schema, "prefix": target.prefix}
+    report: dict = {
+        "label": target.label,
+        "pgqueuer": pgqueuer.__version__,
+        "postgres": server,
+        "schema": target.schema,
+        "prefix": target.prefix,
+    }
     try:
         await prepare(conn, target)
         report["upgrade"] = await step_upgrade(target)
@@ -400,8 +480,9 @@ async def run_all(args: argparse.Namespace) -> dict:
         report["atomic"] = await step_atomic(conn, target)
         report["dedupe"] = await step_dedupe(conn, target)
         report["wakeup"] = await step_wakeup(conn, target, workers, args.wakeup_jobs, args.dequeue_timeout)
-        report["throughput"] = await step_throughput(conn, target, workers, args.jobs, [1, 3], args.per_worker,
-                                                     args.work_ms)
+        report["throughput"] = await step_throughput(
+            conn, target, workers, args.jobs, [1, 3], args.per_worker, args.work_ms
+        )
         report["heartbeat"] = await step_heartbeat(conn, target, workers, args.heartbeat, args.slow_s)
     finally:
         workers.stop_all()
@@ -416,7 +497,9 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True)
     every = sub.add_parser("all", help="run every step and print the JSON report")
-    every.add_argument("--dsn", default=os.environ.get("PGQUEUER_DSN") or os.environ.get("LIGHTHOUSE_TEST_PG_URL") or LOCAL_DSN)
+    every.add_argument(
+        "--dsn", default=os.environ.get("PGQUEUER_DSN") or os.environ.get("LIGHTHOUSE_TEST_PG_URL") or LOCAL_DSN
+    )
     every.add_argument("--label", default="local")
     every.add_argument("--schema", default="lighthouse_ops_spike")
     every.add_argument("--prefix", default="lh_")

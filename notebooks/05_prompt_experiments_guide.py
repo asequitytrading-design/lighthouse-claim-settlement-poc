@@ -96,21 +96,34 @@ dbutils.widgets.dropdown("eval_cases", "3", ["1", "2", "3", "6", "0"])
 dbutils.widgets.dropdown("register_draft", "false", ["false", "true"])
 dbutils.widgets.dropdown("promote_for_real", "false", ["false", "true"])
 
-W = {k: dbutils.widgets.get(k).strip() for k in
-     ("catalog", "prompt_schema", "platform_prefix", "experiment", "app_model", "judge_model",
-      "eval_cases", "register_draft", "promote_for_real")}
+W = {
+    k: dbutils.widgets.get(k).strip()
+    for k in (
+        "catalog",
+        "prompt_schema",
+        "platform_prefix",
+        "experiment",
+        "app_model",
+        "judge_model",
+        "eval_cases",
+        "register_draft",
+        "promote_for_real",
+    )
+}
 
 # The same non-secret inputs the bundle job passes (--env KEY=VALUE); no credentials here:
 # the notebook's own identity authenticates (databricks-sdk unified auth).
-os.environ.update({
-    "DATABRICKS_HOST": HOST,
-    "LIGHTHOUSE_CATALOG": W["catalog"],
-    "LIGHTHOUSE_SCHEMA": W["prompt_schema"],
-    "LIGHTHOUSE_EXPERIMENT": W["experiment"],
-    "LIGHTHOUSE_PLATFORM_PREFIX": W["platform_prefix"],
-    "LIGHTHOUSE_ENVIRONMENT": "dev",
-    **model_service_env(),                    # UNITY_GATEWAY_*_MODEL from config/model_catalog.yaml
-})
+os.environ.update(
+    {
+        "DATABRICKS_HOST": HOST,
+        "LIGHTHOUSE_CATALOG": W["catalog"],
+        "LIGHTHOUSE_SCHEMA": W["prompt_schema"],
+        "LIGHTHOUSE_EXPERIMENT": W["experiment"],
+        "LIGHTHOUSE_PLATFORM_PREFIX": W["platform_prefix"],
+        "LIGHTHOUSE_ENVIRONMENT": "dev",
+        **model_service_env(),  # UNITY_GATEWAY_*_MODEL from config/model_catalog.yaml
+    }
+)
 PROMPT = f"{W['catalog']}.{W['prompt_schema']}.claim_settlement_review"
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.notebook_support import notebook_profile
@@ -124,8 +137,11 @@ mlflow.set_registry_uri("databricks-uc")
 experiment, trace_storage = activate_experiment(load_profile(notebook_profile()), logger, W["experiment"])
 print("Prompt:     ", PROMPT)
 print("Experiment: ", W["experiment"], "->", experiment_url(HOST, experiment.experiment_id))
-print("Traces:     ", trace_storage.location
-      + ("" if trace_storage.in_unity_catalog else f"  (Unity Catalog not used: {trace_storage.detail})"))
+print(
+    "Traces:     ",
+    trace_storage.location
+    + ("" if trace_storage.in_unity_catalog else f"  (Unity Catalog not used: {trace_storage.detail})"),
+)
 print("Usage to:   ", f"{W['catalog']}.{W['platform_prefix']}ai_observability")
 
 # COMMAND ----------
@@ -151,8 +167,12 @@ registry = MLflowPromptRegistry(logger)
 if not registry.versions(PROMPT):
     spark.sql(f"CREATE SCHEMA IF NOT EXISTS {W['catalog']}.{W['prompt_schema']}")
     template = (PROJECT / "prompts" / "claim_settlement_v1.txt").read_text(encoding="utf-8")
-    ref = registry.register(PROMPT, template, "Bundled synthetic claim settlement prompt (notebook 05)",
-                            {"use_case": "claim_settlement_preparation", "non_decisional": "true"})
+    ref = registry.register(
+        PROMPT,
+        template,
+        "Bundled synthetic claim settlement prompt (notebook 05)",
+        {"use_case": "claim_settlement_preparation", "non_decisional": "true"},
+    )
     print("Registered", PROMPT, "version", ref.version)
 
 run_cli(["prompt", "list"])
@@ -170,8 +190,10 @@ run_cli(["prompt", "show", "latest"])
 
 import tempfile
 
-CHANGE = ("When two documents disagree on a date or name, list both values and the documents they "
-          "come from under conflicting_items; never choose between them.")
+CHANGE = (
+    "When two documents disagree on a date or name, list both values and the documents they "
+    "come from under conflicting_items; never choose between them."
+)
 
 latest = run_cli(["prompt", "show", "latest", "--template-only"], echo=False).output
 draft_path = Path(tempfile.gettempdir()) / "claim_settlement_review_draft.txt"
@@ -204,10 +226,12 @@ trial = run_cli(["try", "--prompt", DRAFT, "--case", "CSET-LIFE-003", "--model",
 
 CANDIDATE = DRAFT
 if W["register_draft"] == "true":
-    ref = registry.register(PROMPT, draft_path.read_text(encoding="utf-8"),
-                            f"Experiment (notebook 05): {CHANGE[:120]}",
-                            {"use_case": "claim_settlement_preparation", "non_decisional": "true",
-                             "source": "notebook_05"})
+    ref = registry.register(
+        PROMPT,
+        draft_path.read_text(encoding="utf-8"),
+        f"Experiment (notebook 05): {CHANGE[:120]}",
+        {"use_case": "claim_settlement_preparation", "non_decisional": "true", "source": "notebook_05"},
+    )
     CANDIDATE = str(ref.version)
     print("Registered version", CANDIDATE)
 else:
@@ -247,17 +271,36 @@ else:
 
 has_champion = any("champion" in (getattr(v, "aliases", None) or []) for v in registry.versions(PROMPT))
 BASELINE = "@champion" if has_champion else "latest"
-evaluation = run_cli(["eval", "--prompt", CANDIDATE, "--baseline", BASELINE, "--baseline-optional",
-                      "--model", W["app_model"], "--judge-model", W["judge_model"],
-                      "--limit", W["eval_cases"], "--review-session", "--review-user", me, "--json"],
-                     echo=False)
+evaluation = run_cli(
+    [
+        "eval",
+        "--prompt",
+        CANDIDATE,
+        "--baseline",
+        BASELINE,
+        "--baseline-optional",
+        "--model",
+        W["app_model"],
+        "--judge-model",
+        W["judge_model"],
+        "--limit",
+        W["eval_cases"],
+        "--review-session",
+        "--review-user",
+        me,
+        "--json",
+    ],
+    echo=False,
+)
 result = evaluation.data
 for role in ("candidate", "baseline"):
     if role in result:
         r = result[role]
-        print(f"{role:<9} prompt {r['prompt_version']:<12} run {r['run_id']}  combined "
-              f"{r.get('combined_mean', 0):.1%}  verdict {r.get('verdict')}")
-        for item in r.get("recording", {}).values():   # done, or skipped with the reason
+        print(
+            f"{role:<9} prompt {r['prompt_version']:<12} run {r['run_id']}  combined "
+            f"{r.get('combined_mean', 0):.1%}  verdict {r.get('verdict')}"
+        )
+        for item in r.get("recording", {}).values():  # done, or skipped with the reason
             print(f"          recorded  {item['name']:<20} {item['status'].upper():<8} {item['detail']}")
 if "comparison" in result:
     display(spark.createDataFrame(result["comparison"]))
@@ -284,14 +327,20 @@ if "comparison" in result:
 
 # COMMAND ----------
 
-links = [f'<p><a href="{experiment_url(HOST, experiment.experiment_id)}" target="_blank">Experiment: {W["experiment"]}</a></p>']
+links = [
+    f'<p><a href="{experiment_url(HOST, experiment.experiment_id)}" target="_blank">Experiment: {W["experiment"]}</a></p>'
+]
 for role in ("candidate", "baseline"):
     if role in result:
-        links.append(f'<p><a href="{experiment_url(HOST, experiment.experiment_id, result[role]["run_id"])}" '
-                     f'target="_blank">{role} run ({result[role]["prompt_version"]})</a></p>')
+        links.append(
+            f'<p><a href="{experiment_url(HOST, experiment.experiment_id, result[role]["run_id"])}" '
+            f'target="_blank">{role} run ({result[role]["prompt_version"]})</a></p>'
+        )
 session = result.get("candidate", {}).get("recording", {}).get("review_session", {})
 if session.get("status") == "done" and "https://" in session.get("detail", ""):
-    links.append(f'<p><a href="{session["detail"].split(": ", 1)[-1]}" target="_blank">Review App labeling session (candidate)</a></p>')
+    links.append(
+        f'<p><a href="{session["detail"].split(": ", 1)[-1]}" target="_blank">Review App labeling session (candidate)</a></p>'
+    )
 displayHTML("".join(links))
 
 # COMMAND ----------
@@ -317,8 +366,17 @@ RATIONALE = "Reviewed per-case judge rationales and failed criteria in MLflow; n
 if CANDIDATE.startswith("file:"):
     print("The candidate is a draft: set register_draft = true and re-run steps 4-5 to promote it.")
 else:
-    args = ["promote", "--prompt", CANDIDATE, "--run", result["candidate"]["run_id"],
-            "--reviewer", REVIEWER, "--rationale", RATIONALE]
+    args = [
+        "promote",
+        "--prompt",
+        CANDIDATE,
+        "--run",
+        result["candidate"]["run_id"],
+        "--reviewer",
+        REVIEWER,
+        "--rationale",
+        RATIONALE,
+    ]
     run_cli(args if W["promote_for_real"] == "true" else args + ["--dry-run"])
 
 # COMMAND ----------
@@ -354,40 +412,50 @@ OBS = f"{names.catalog}.{names.observability}"
 profile = load_profile(notebook_profile())
 engine = warehouse_engine(profile, names, logger)
 try:
-    print("gateway usage now:", usage_source_for(profile, names, logger).sync(engine).detail)   # UsageSource port
+    print("gateway usage now:", usage_source_for(profile, names, logger).sync(engine).detail)  # UsageSource port
 finally:
     engine.dispose()
 
 run_ids = ", ".join(f"'{result[r]['run_id']}'" for r in ("candidate", "baseline") if r in result)
 # per run, purpose and model: calls, tokens and cost (judge rows appear once the gateway delivers them)
-display(spark.sql(f"""
+display(
+    spark.sql(f"""
 SELECT run_id, activity, purpose, model_key, count(*) AS calls, sum(is_error) AS errors,
        sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens,
        round(sum(total_cost_usd), 6) AS cost_usd, sum(CAST(app_recorded AS INT)) AS app_events,
        sum(CAST(gateway_confirmed AS INT)) AS gateway_rows
 FROM {OBS}.v_model_call_cost
 WHERE run_id IN ({run_ids or "''"}) OR (activity = 'try' AND event_time > current_timestamp() - INTERVAL 2 HOURS)
-GROUP BY ALL ORDER BY run_id, purpose, model_key"""))
+GROUP BY ALL ORDER BY run_id, purpose, model_key""")
+)
 MKT = f"{names.catalog}.{names.marketplace}"
 # evaluation runs and review decisions in Unity Catalog (MLflow keeps traces and rationales)
-display(spark.sql(f"""
+display(
+    spark.sql(f"""
 SELECT run_id, prompt_version, model_key, judge_model_key, dataset_name, cases,
        round(combined_score, 3) AS combined_score, verdict, started_at, finished_at
-FROM {OBS}.eval_run WHERE run_id IN ({run_ids or "''"})"""))
-display(spark.sql(f"""
+FROM {OBS}.eval_run WHERE run_id IN ({run_ids or "''"})""")
+)
+display(
+    spark.sql(f"""
 SELECT case_id, kind, criterion, score, passed, run_id
 FROM {OBS}.eval_case_result WHERE run_id IN ({run_ids or "''"})
-ORDER BY run_id, case_id, kind, criterion"""))
-display(spark.sql(f"""
+ORDER BY run_id, case_id, kind, criterion""")
+)
+display(
+    spark.sql(f"""
 SELECT decided_at, prompt_name, prompt_version, decision, reviewer, eval_run_id, review_score, verdict
-FROM {MKT}.release_decision ORDER BY decided_at DESC LIMIT 20"""))
+FROM {MKT}.release_decision ORDER BY decided_at DESC LIMIT 20""")
+)
 # the assistant's call events of this session (no prompt or response text is stored)
-display(spark.sql(f"""
+display(
+    spark.sql(f"""
 SELECT event_time, activity, purpose, model_key, prompt_version, case_id, status, latency_ms,
        input_tokens, output_tokens, run_id, trace_id
 FROM {OBS}.model_invocation
 WHERE activity IN ('try', 'eval') AND event_time > current_timestamp() - INTERVAL 2 HOURS
-ORDER BY event_time DESC"""))
+ORDER BY event_time DESC""")
+)
 
 # COMMAND ----------
 
@@ -417,16 +485,19 @@ cand = result.get("candidate", {})
 gate_checks = [
     ("registered version", not CANDIDATE.startswith("file:"), f"candidate {CANDIDATE}"),
     ("verdict ready", cand.get("verdict") == "READY FOR HUMAN REVIEW", f"verdict {cand.get('verdict')}"),
-    ("no hard gate failed", cand.get("hard_gate_pass_rate") == 1.0,
-     f"hard gate pass rate {cand.get('hard_gate_pass_rate', 0):.0%}"),
-    ("score >= 80%", (cand.get("combined_mean") or 0) >= MIN_SCORE,
-     f"combined {cand.get('combined_mean', 0):.1%}"),
+    (
+        "no hard gate failed",
+        cand.get("hard_gate_pass_rate") == 1.0,
+        f"hard gate pass rate {cand.get('hard_gate_pass_rate', 0):.0%}",
+    ),
+    ("score >= 80%", (cand.get("combined_mean") or 0) >= MIN_SCORE, f"combined {cand.get('combined_mean', 0):.1%}"),
 ]
 for name, ok, detail in gate_checks:
     print(f"{'PASS' if ok else 'FAIL'}  {name:<20} {detail}")
 if all(ok for _, ok, _ in gate_checks):
-    promotion = run_cli(["promote", "--prompt", CANDIDATE, "--run", cand["run_id"],
-                         "--reviewer", REVIEWER, "--rationale", RATIONALE])
+    promotion = run_cli(
+        ["promote", "--prompt", CANDIDATE, "--run", cand["run_id"], "--reviewer", REVIEWER, "--rationale", RATIONALE]
+    )
     print("PROMOTED" if promotion.exit_code == 0 else "NOT PROMOTED: promote refused (see its checks above)")
 else:
     print("NOT PROMOTED: fix the failing checks (prompt, cases), re-run steps 2-5, then this cell.")

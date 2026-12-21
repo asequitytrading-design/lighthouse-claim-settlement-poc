@@ -9,6 +9,7 @@ Needs ``usecase.experiment.assign`` **in Platform Team**, whatever organization 
 and Platform Team org admins (US-D2). An org admin sees the experiments of Platform Team and the
 unassigned ones; once assigned elsewhere, only a platform administrator sees or moves them. Changes are audited.
 """
+
 from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException, Request
@@ -56,15 +57,19 @@ def _link(services):
 def experiments_of_use_cases(services, runtime: AccessRuntime, request: Request, scope) -> dict:
     """What the Use cases page adds to the evaluation specs: the experiment of each, the experiments
     assigned to the organization, and a notice when they could not be read."""
-    body: dict = {"managed": [], "spec_experiments": {}, "can_assign": _may_assign(services, runtime, request),
-                  "notice": None}
+    body: dict = {
+        "managed": [],
+        "spec_experiments": {},
+        "can_assign": _may_assign(services, runtime, request),
+        "notice": None,
+    }
     if services.experiments is None:
         return body
     link = _link(services)
     try:
         managed = [{**e.as_dict(), "url": link(e.experiment_id)} for e in services.experiments.managed()]
         specs = {name: {"experiment_id": i, "url": link(i)} for name, i in services.experiments.spec_ids().items()}
-    except Exception as exc:                 # MLflow or the platform tables: the specs still list, and the page says so
+    except Exception as exc:  # MLflow or the platform tables: the specs still list, and the page says so
         notice = CATALOG.classify(exc)
         services.logger.warning("use_case_experiments_unavailable", extra={"error_type": type(exc).__name__})
         return {**body, "notice": notice.body()["detail"]}
@@ -78,7 +83,7 @@ def install_experiments(app: FastAPI, services, runtime: AccessRuntime) -> None:
     @app.exception_handler(ExperimentNotAssignable)
     @app.exception_handler(UseCaseHasScorers)
     async def refused(request: Request, exc: Exception):
-        return _notice(exc, services.logger)         # an expected answer, not a failure of the app
+        return _notice(exc, services.logger)  # an expected answer, not a failure of the app
 
     def administer(request: Request):
         """(context, sees every organization). Raises unless the person may assign experiments."""
@@ -109,8 +114,15 @@ def install_experiments(app: FastAPI, services, runtime: AccessRuntime) -> None:
 
     def audited(ctx, experiment, change: str) -> dict:
         if runtime.store is not None and runtime.mode is not AccessMode.OFF:
-            runtime.store.record_event(PERMISSION, ctx.principal.principal_id if ctx else None, experiment.org_id,
-                                       "experiment", experiment.experiment_id, "allow", change)
+            runtime.store.record_event(
+                PERMISSION,
+                ctx.principal.principal_id if ctx else None,
+                experiment.org_id,
+                "experiment",
+                experiment.experiment_id,
+                "allow",
+                change,
+            )
         return experiment.as_dict()
 
     @app.get("/api/experiments")
@@ -118,14 +130,22 @@ def install_experiments(app: FastAPI, services, runtime: AccessRuntime) -> None:
         _, everything = administer(request)
         limit, offset = max(1, min(int(limit), 100)), max(0, int(offset))
         needle = q.strip().lower()
-        found = [e for e in services.experiments.all() if visible(e, everything)
-                 and (not needle or needle in e.name.lower() or needle in (e.label or "").lower())]
+        found = [
+            e
+            for e in services.experiments.all()
+            if visible(e, everything) and (not needle or needle in e.name.lower() or needle in (e.label or "").lower())
+        ]
         link = _link(services)
         orgs = runtime.store.list_orgs(500, 0)[0] if runtime.store is not None else []
-        return {"experiments": [{**e.as_dict(), "org_id": org_of(e), "url": link(e.experiment_id)}
-                                for e in found[offset:offset + limit]],
-                "total": len(found), "truncated": services.experiments.truncated,
-                "orgs": [{"org_id": o.org_id, "name": o.name} for o in orgs if o.active]}
+        return {
+            "experiments": [
+                {**e.as_dict(), "org_id": org_of(e), "url": link(e.experiment_id)}
+                for e in found[offset : offset + limit]
+            ],
+            "total": len(found),
+            "truncated": services.experiments.truncated,
+            "orgs": [{"org_id": o.org_id, "name": o.name} for o in orgs if o.active],
+        }
 
     @app.post("/api/experiments/{experiment_id}/label")
     def label(experiment_id: str, body: LabelRequest, request: Request):

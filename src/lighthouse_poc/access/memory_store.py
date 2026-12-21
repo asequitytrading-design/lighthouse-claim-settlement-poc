@@ -3,6 +3,7 @@
 Used by the dev sign-in on profiles without a platform store (profile ``local``) and by offline tests.
 Everything is lost on restart; never used with a real identity provider (the runtime refuses it).
 """
+
 from __future__ import annotations
 
 import logging
@@ -15,21 +16,45 @@ from typing import Callable, Sequence
 from .errors import AccessError
 from .names import OrgNameTaken, org_name_key, validate_org_name
 from .people import ACTIVE, INVITED, SUSPENDED, EmailTaken
-from .model import DEFAULT_ORG_ID, DEFAULT_ORG_NAME, AccessMode, Binding, Decision, Principal, PrincipalKind, Resource, Scope, Share
-from .store import SLUG, DuplicateOrg, GroupMapping, Organization, OrgNotFound, SessionRecord, ORG_STATUSES, SELF_APPROVAL
+from .model import (
+    DEFAULT_ORG_ID,
+    DEFAULT_ORG_NAME,
+    AccessMode,
+    Binding,
+    Decision,
+    Principal,
+    PrincipalKind,
+    Resource,
+    Scope,
+    Share,
+)
+from .store import (
+    SLUG,
+    DuplicateOrg,
+    GroupMapping,
+    Organization,
+    OrgNotFound,
+    SessionRecord,
+    ORG_STATUSES,
+    SELF_APPROVAL,
+)
 from .model import utcnow
 
 
 class MemoryAccessStore:
-    def __init__(self, logger: logging.Logger | None = None, clock: Callable[[], datetime] = utcnow,
-                 new_id: Callable[[], str] = lambda: uuid.uuid4().hex):
+    def __init__(
+        self,
+        logger: logging.Logger | None = None,
+        clock: Callable[[], datetime] = utcnow,
+        new_id: Callable[[], str] = lambda: uuid.uuid4().hex,
+    ):
         self.logger = logger or logging.getLogger("lighthouse_poc.access")
         self.clock, self.new_id = clock, new_id
         self._lock = threading.RLock()
         self.orgs = {DEFAULT_ORG_ID: Organization(DEFAULT_ORG_ID, DEFAULT_ORG_ID, DEFAULT_ORG_NAME)}
         self.principals: dict[str, Principal] = {}
         self.identities: dict[tuple[str, str], str] = {}
-        self.email_keys: dict[str, str] = {}                 # principal_id -> email_key (UM-D3)
+        self.email_keys: dict[str, str] = {}  # principal_id -> email_key (UM-D3)
         self.bindings: dict[str, Binding] = {}
         self.mappings: dict[str, GroupMapping] = {}
         self.resources: dict[tuple[str, str], tuple[str, str | None]] = {}
@@ -48,9 +73,10 @@ class MemoryAccessStore:
         return org
 
     def list_orgs(self, limit: int = 10, offset: int = 0, org_ids: Sequence[str] | None = None):
-        orgs = sorted((o for o in self.orgs.values() if org_ids is None or o.org_id in org_ids),
-                      key=lambda o: (o.name, o.org_id))
-        return orgs[offset:offset + limit], len(orgs)
+        orgs = sorted(
+            (o for o in self.orgs.values() if org_ids is None or o.org_id in org_ids), key=lambda o: (o.name, o.org_id)
+        )
+        return orgs[offset : offset + limit], len(orgs)
 
     def create_org(self, slug: str, name: str, created_by: str) -> Organization:
         slug = slug.strip().lower()
@@ -91,22 +117,36 @@ class MemoryAccessStore:
         return self.principals.get(principal_id)
 
     def find_by_email(self, email: str) -> list[Principal]:
-        return [p for p in self.principals.values() if (p.email or "").lower() == email.lower()
-                and p.kind is PrincipalKind.USER]
+        return [
+            p
+            for p in self.principals.values()
+            if (p.email or "").lower() == email.lower() and p.kind is PrincipalKind.USER
+        ]
 
     def find_by_identity(self, issuer: str, subject: str) -> Principal | None:
         pid = self.identities.get((issuer, subject))
         return self.principals.get(pid) if pid else None
 
     def find_by_email_key(self, key):
-        return [self.principals[pid] for pid, k in self.email_keys.items()
-                if key and k == key and pid in self.principals and self.principals[pid].kind is PrincipalKind.USER]
+        return [
+            self.principals[pid]
+            for pid, k in self.email_keys.items()
+            if key and k == key and pid in self.principals and self.principals[pid].kind is PrincipalKind.USER
+        ]
 
     def email_key_free(self, key, except_principal=None) -> bool:
         return not any(p.principal_id != except_principal for p in self.find_by_email_key(key))
 
-    def create_principal(self, kind: PrincipalKind = PrincipalKind.USER, email=None, display_name=None,
-                         home_org_id=None, owner_principal_id=None, status: str = ACTIVE, email_key=None) -> Principal:
+    def create_principal(
+        self,
+        kind: PrincipalKind = PrincipalKind.USER,
+        email=None,
+        display_name=None,
+        home_org_id=None,
+        owner_principal_id=None,
+        status: str = ACTIVE,
+        email_key=None,
+    ) -> Principal:
         with self._lock:
             if email_key and not self.email_key_free(email_key):
                 raise EmailTaken("another person has this e-mail address")
@@ -121,8 +161,9 @@ class MemoryAccessStore:
 
     def record_sign_in(self, principal: Principal, issuer: str, subject: str) -> None:
         old = self.principals[principal.principal_id]
-        self.principals[principal.principal_id] = replace(old, email=principal.email, display_name=principal.display_name,
-                                                          last_sign_in_at=self.clock())
+        self.principals[principal.principal_id] = replace(
+            old, email=principal.email, display_name=principal.display_name, last_sign_in_at=self.clock()
+        )
 
     def set_principal_active(self, principal_id: str, active: bool) -> None:
         self.set_principal_status(principal_id, ACTIVE if active else SUSPENDED)
@@ -148,8 +189,9 @@ class MemoryAccessStore:
                 if email_key and not self.email_key_free(email_key, principal_id):
                     raise EmailTaken("another person has this e-mail address")
                 self.email_keys[principal_id] = email_key
-            self.principals[principal_id] = replace(old, display_name=display_name,
-                                                    email=email if email is not None else old.email)
+            self.principals[principal_id] = replace(
+                old, display_name=display_name, email=email if email is not None else old.email
+            )
 
     def set_home_org(self, principal_id: str, org_id: str) -> None:
         self.principals[principal_id] = replace(self.principals[principal_id], home_org_id=org_id)
@@ -168,11 +210,15 @@ class MemoryAccessStore:
         self.email_keys.pop(principal_id, None)
 
     def _people(self, where) -> list[Principal]:
-        return sorted((p for p in self.principals.values() if where(p)),
-                      key=lambda p: ((p.display_name or p.email or p.principal_id).lower(), p.principal_id))
+        return sorted(
+            (p for p in self.principals.values() if where(p)),
+            key=lambda p: ((p.display_name or p.email or p.principal_id).lower(), p.principal_id),
+        )
 
     def _of_org(self, org_id: str):
-        return lambda p: p.home_org_id == org_id or any(b.scope == Scope.org(org_id) for b in self.bindings_for(p.principal_id))
+        return lambda p: (
+            p.home_org_id == org_id or any(b.scope == Scope.org(org_id) for b in self.bindings_for(p.principal_id))
+        )
 
     @staticmethod
     def _matches(p: Principal, q) -> bool:
@@ -181,7 +227,7 @@ class MemoryAccessStore:
     def people(self, org_id, limit=10, offset=0, q=None, status=None):
         of_org = self._of_org(org_id)
         found = self._people(lambda p: of_org(p) and (not status or p.status == status) and self._matches(p, q))
-        return [(p, self.bindings_for(p.principal_id)) for p in found[offset:offset + limit]], len(found)
+        return [(p, self.bindings_for(p.principal_id)) for p in found[offset : offset + limit]], len(found)
 
     def people_by_status(self, org_id) -> dict[str, int]:
         counts: dict[str, int] = {}
@@ -190,9 +236,12 @@ class MemoryAccessStore:
         return counts
 
     def platform_people(self, limit=10, offset=0, q=None):
-        found = self._people(lambda p: any(b.scope.type.value == "platform" for b in self.bindings_for(p.principal_id))
-                             and self._matches(p, q))
-        return [(p, self.bindings_for(p.principal_id)) for p in found[offset:offset + limit]], len(found)
+        found = self._people(
+            lambda p: (
+                any(b.scope.type.value == "platform" for b in self.bindings_for(p.principal_id)) and self._matches(p, q)
+            )
+        )
+        return [(p, self.bindings_for(p.principal_id)) for p in found[offset : offset + limit]], len(found)
 
     def open_sessions(self, principal_id: str) -> int:
         now = self.clock()
@@ -223,12 +272,22 @@ class MemoryAccessStore:
             if b.scope != Scope.org(org_id) or b.revoked_at is not None:
                 continue
             p = self.principals.get(b.principal_id)
-            rows.append({"binding_id": b.binding_id, "principal_id": b.principal_id, "role": b.role,
-                         "scope_type": b.scope.type.value, "scope_id": b.scope.id, "source": b.source,
-                         "expires_at": b.expires_at, "email": p.email if p else None,
-                         "display_name": p.display_name if p else None, "kind": p.kind.value if p else None,
-                         "principal_status": p.status if p else None})
-        return rows[offset:offset + limit], len(rows)
+            rows.append(
+                {
+                    "binding_id": b.binding_id,
+                    "principal_id": b.principal_id,
+                    "role": b.role,
+                    "scope_type": b.scope.type.value,
+                    "scope_id": b.scope.id,
+                    "source": b.source,
+                    "expires_at": b.expires_at,
+                    "email": p.email if p else None,
+                    "display_name": p.display_name if p else None,
+                    "kind": p.kind.value if p else None,
+                    "principal_status": p.status if p else None,
+                }
+            )
+        return rows[offset : offset + limit], len(rows)
 
     def org_ids_of(self, principal_id: str) -> list[str]:
         return sorted({b.scope.id for b in self.bindings_for(principal_id) if b.scope.type.value == "org"})
@@ -272,8 +331,7 @@ class MemoryAccessStore:
         if (resource_type, resource_name) not in self.resources:
             return None
         actor = getattr(self, "retired", {}).get((resource_type, resource_name), False)
-        return {"status": "active" if actor is False else "retired", "retired_at": None,
-                "retired_by": actor or None}
+        return {"status": "active" if actor is False else "retired", "retired_at": None, "retired_by": actor or None}
 
     def resource_map(self, resource_type: str) -> dict[str, tuple[str, str | None]]:
         return {n: v for (t, n), v in self.resources.items() if t == resource_type}
@@ -283,15 +341,34 @@ class MemoryAccessStore:
 
     # shares
     def shares_for(self, resource_type, principal_id, org_ids) -> list[Share]:
-        return [s for s in self.shares.values() if s.resource_type == resource_type and (
-            (s.grantee_type == "person" and s.grantee_id == principal_id) or (s.grantee_type == "org" and s.grantee_id in set(org_ids)))]
+        return [
+            s
+            for s in self.shares.values()
+            if s.resource_type == resource_type
+            and (
+                (s.grantee_type == "person" and s.grantee_id == principal_id)
+                or (s.grantee_type == "org" and s.grantee_id in set(org_ids))
+            )
+        ]
 
     def shares_of(self, resource_type, resource_name) -> list[Share]:
         return [s for s in self.shares.values() if (s.resource_type, s.resource_name) == (resource_type, resource_name)]
 
-    def add_share(self, resource_type, resource_name, org_id, grantee_type, grantee_id, access, outside, shared_by) -> Share:
-        share = Share(self.new_id(), resource_type, resource_name, org_id, grantee_type, grantee_id, access, outside,
-                      shared_by, self.clock())
+    def add_share(
+        self, resource_type, resource_name, org_id, grantee_type, grantee_id, access, outside, shared_by
+    ) -> Share:
+        share = Share(
+            self.new_id(),
+            resource_type,
+            resource_name,
+            org_id,
+            grantee_type,
+            grantee_id,
+            access,
+            outside,
+            shared_by,
+            self.clock(),
+        )
         self.shares[share.share_id] = share
         return share
 
@@ -311,8 +388,11 @@ class MemoryAccessStore:
     def touch_session(self, session_hash: str, active_org_id: str | None = None) -> None:
         s = self.sessions.get(session_hash)
         if s and s.revoked_at is None:
-            self.sessions[session_hash] = replace(s, last_seen_at=self.clock(),
-                                                  active_org_id=active_org_id if active_org_id is not None else s.active_org_id)
+            self.sessions[session_hash] = replace(
+                s,
+                last_seen_at=self.clock(),
+                active_org_id=active_org_id if active_org_id is not None else s.active_org_id,
+            )
 
     def revoke_session(self, session_hash: str) -> None:
         s = self.sessions.get(session_hash)
@@ -322,15 +402,34 @@ class MemoryAccessStore:
     # audit
     def record(self, decision: Decision, resource: Resource, mode: AccessMode) -> None:
         outcome = "would_deny" if not decision.enforced else ("allow" if decision.allowed else "deny")
-        self.record_event(decision.permission, decision.principal_id, decision.org_id, resource.type,
-                          resource.id, outcome, decision.rule)
+        self.record_event(
+            decision.permission,
+            decision.principal_id,
+            decision.org_id,
+            resource.type,
+            resource.id,
+            outcome,
+            decision.rule,
+        )
 
-    def record_event(self, action, actor_principal_id, org_id, target_type, target_id, outcome, reason=None,
-                     request_id=None) -> None:
-        self.events.append({"event_id": self.new_id(), "occurred_at": self.clock(), "actor_principal_id": actor_principal_id,
-                            "action": action, "org_id": org_id, "target_type": target_type,
-                            "target_id": target_id, "outcome": outcome, "reason": reason, "request_id": request_id})
+    def record_event(
+        self, action, actor_principal_id, org_id, target_type, target_id, outcome, reason=None, request_id=None
+    ) -> None:
+        self.events.append(
+            {
+                "event_id": self.new_id(),
+                "occurred_at": self.clock(),
+                "actor_principal_id": actor_principal_id,
+                "action": action,
+                "org_id": org_id,
+                "target_type": target_type,
+                "target_id": target_id,
+                "outcome": outcome,
+                "reason": reason,
+                "request_id": request_id,
+            }
+        )
 
     def audit(self, limit: int = 10, offset: int = 0, org_ids=None):
         rows = [e for e in reversed(self.events) if org_ids is None or e["org_id"] in set(org_ids)]
-        return rows[offset:offset + limit], len(rows)
+        return rows[offset : offset + limit], len(rows)

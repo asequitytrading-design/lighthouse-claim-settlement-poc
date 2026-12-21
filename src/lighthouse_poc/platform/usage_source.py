@@ -12,6 +12,7 @@ latency, requester). The views and the dashboard read only **our** copy, ``<obs>
 Chosen by ``platform.usage_source`` in the profile; a new gateway (Kong logs, Bedrock invocation
 logs, Snowflake account usage) is one new class that writes the same columns.
 """
+
 from __future__ import annotations
 
 import logging
@@ -25,7 +26,7 @@ from .naming import PlatformNames
 
 @dataclass(frozen=True)
 class UsageSyncResult:
-    status: str          # "synced" | "skipped"
+    status: str  # "synced" | "skipped"
     rows: int
     detail: str
 
@@ -34,7 +35,7 @@ class UsageSource(ABC):
     """Port: copy the gateway's call log into ``<obs>.gateway_usage``."""
 
     key: str = "abstract"
-    label: str = "gateway usage"          # where the rows come from, for messages
+    label: str = "gateway usage"  # where the rows come from, for messages
 
     def __init__(self, names: PlatformNames, logger: logging.Logger, lookback_hours: int = 48):
         if lookback_hours < 1:
@@ -58,13 +59,16 @@ class DatabricksSystemTableUsage(UsageSource):
 
     def statement(self) -> str:
         from .gateway_usage import GatewayUsageSync
+
         return GatewayUsageSync(self.names, self.logger, self.lookback_hours).statement()
 
     def sync(self, engine: Any) -> UsageSyncResult:
         from .gateway_usage import GatewayUsageSync
+
         rows = GatewayUsageSync(self.names, self.logger, self.lookback_hours).sync(engine)
-        return UsageSyncResult("synced", rows, f"{self.label} -> {self.target}: {rows} new rows "
-                                               f"(lookback {self.lookback_hours} h)")
+        return UsageSyncResult(
+            "synced", rows, f"{self.label} -> {self.target}: {rows} new rows (lookback {self.lookback_hours} h)"
+        )
 
 
 class NoUsageSource(UsageSource):
@@ -74,23 +78,30 @@ class NoUsageSource(UsageSource):
     label = "no gateway usage source"
 
     def sync(self, engine: Any) -> UsageSyncResult:
-        detail = (f"SKIPPED: platform.usage_source is 'none'; {self.target} is not refreshed and calls show "
-                  "gateway_confirmed = false")
+        detail = (
+            f"SKIPPED: platform.usage_source is 'none'; {self.target} is not refreshed and calls show "
+            "gateway_confirmed = false"
+        )
         self.logger.info("gateway_usage_sync_skipped", extra={"reason": detail})
         return UsageSyncResult("skipped", 0, detail)
 
 
 def _kong_log(names: PlatformNames, logger: logging.Logger, lookback_hours: int, platform: Any = None) -> UsageSource:
     from .kong_usage import KongLogUsage
-    return KongLogUsage(names, logger, lookback_hours, getattr(platform, "usage_log", None),
-                        getattr(platform, "dialect", "postgres"))
+
+    return KongLogUsage(
+        names, logger, lookback_hours, getattr(platform, "usage_log", None), getattr(platform, "dialect", "postgres")
+    )
 
 
-USAGE_SOURCES: dict[str, Any] = {c.key: c for c in (DatabricksSystemTableUsage, NoUsageSource)} | {"kong_log": _kong_log}
+USAGE_SOURCES: dict[str, Any] = {c.key: c for c in (DatabricksSystemTableUsage, NoUsageSource)} | {
+    "kong_log": _kong_log
+}
 
 
-def usage_source_named(key: str | None, names: PlatformNames, logger: logging.Logger,
-                       lookback_hours: int = 48, platform: Any = None) -> UsageSource:
+def usage_source_named(
+    key: str | None, names: PlatformNames, logger: logging.Logger, lookback_hours: int = 48, platform: Any = None
+) -> UsageSource:
     name = (key or "databricks_system_table").lower()
     if name not in USAGE_SOURCES:
         raise ConfigurationError(f"platform.usage_source must be one of {sorted(USAGE_SOURCES)} (got {key!r})")

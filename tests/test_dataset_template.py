@@ -1,4 +1,5 @@
 """The upload template (X-45): what is downloaded is read back by the upload without a remark but its own."""
+
 import json
 
 import pytest
@@ -10,14 +11,27 @@ from lighthouse_poc.api.dataset_routes import read_upload
 from lighthouse_poc.dataset_template import FORMATS, template_file
 
 SHAPES = {
-    "fields": {"input_variables": ["letter", "product"], "output_fields": ["category", "urgent", "topics", "score"], "decision_field": None},
+    "fields": {
+        "input_variables": ["letter", "product"],
+        "output_fields": ["category", "urgent", "topics", "score"],
+        "decision_field": None,
+    },
     "same name": {"input_variables": ["summary"], "output_fields": ["summary"], "decision_field": None},
     "case id is an input": {"input_variables": ["case_id", "documents"], "output_fields": ["benefit_determination"]},
-    "own decision field": {"input_variables": ["request"], "output_fields": ["reply", "outcome"], "decision_field": "outcome"},
+    "own decision field": {
+        "input_variables": ["request"],
+        "output_fields": ["reply", "outcome"],
+        "decision_field": "outcome",
+    },
     "free text": {"input_variables": ["question"], "output_fields": []},
     "nothing defined": {"input_variables": [], "output_fields": []},
 }
-KNOWN = [{"inputs": {"documents": ["secret form"]}, "expectations": {"expected_fields": {"urgent": True, "topics": ["secret"], "score": 3}}}]
+KNOWN = [
+    {
+        "inputs": {"documents": ["secret form"]},
+        "expectations": {"expected_fields": {"urgent": True, "topics": ["secret"], "score": 3}},
+    }
+]
 
 
 @pytest.mark.parametrize("kind", FORMATS)
@@ -25,12 +39,14 @@ KNOWN = [{"inputs": {"documents": ["secret form"]}, "expectations": {"expected_f
 def test_the_upload_reads_its_own_template(name, kind):
     shape = SHAPES[name]
     text = template_file(shape, kind, KNOWN)
-    assert "secret" not in text                                                  # kinds of values, never content
+    assert "secret" not in text  # kinds of values, never content
     records, _, roles = read_upload(text, None, None, shape)
     assert di.IGNORE not in (roles or {}).values()
     reviewed = di.review(records, shape["input_variables"], shape["output_fields"], (), shape.get("decision_field"))
     assert [r["errors"] for r in reviewed] == [[], []]
-    assert {w for r in reviewed for w in r["warnings"]} == {"still holds example text from the template; replace it with your own"}
+    assert {w for r in reviewed for w in r["warnings"]} == {
+        "still holds example text from the template; replace it with your own"
+    }
     assert not any(r["picked"] for r in reviewed)
     assert [r["record"]["tags"]["case_id"] for r in reviewed] == ["EXAMPLE-001", "EXAMPLE-002"]
     for r in records:
@@ -40,12 +56,20 @@ def test_the_upload_reads_its_own_template(name, kind):
         for field, value in (("benefit_determination", "Not determined"), ("outcome", "Not determined")):
             assert expected.get(field, value) == value
         if name == "fields":
-            assert isinstance(expected["urgent"], bool) and isinstance(expected["topics"], list) and isinstance(expected["score"], int)
+            assert (
+                isinstance(expected["urgent"], bool)
+                and isinstance(expected["topics"], list)
+                and isinstance(expected["score"], int)
+            )
 
 
 def test_a_replaced_example_is_picked_and_a_left_over_one_is_not():
     own = {"inputs": {"letter": "Hi"}, "expectations": {"guidelines": ["Polite"]}, "tags": {}}
-    left = {"inputs": {"letter": "Hello"}, "expectations": {"guidelines": ["Example 1: replace with a rule a good answer follows"]}, "tags": {}}
+    left = {
+        "inputs": {"letter": "Hello"},
+        "expectations": {"guidelines": ["Example 1: replace with a rule a good answer follows"]},
+        "tags": {},
+    }
     assert [r["picked"] for r in di.review([own, left], ["letter"], [])] == [True, False]
 
 

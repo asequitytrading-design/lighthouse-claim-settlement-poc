@@ -6,6 +6,7 @@ else. The shipped file holds placeholders (``<name>``); the developer replaces t
 ``lighthouse platform doctor``. The loader keeps the line of every value so the doctor can report
 ``file:line``. Secret *values* never appear here, only the scope and key names.
 """
+
 from __future__ import annotations
 
 import os
@@ -20,8 +21,9 @@ from ..model_names import current_model_name
 
 # LIGHTHOUSE_WORKSPACE_FILE points at another file (scripts/lh_env.py writes one per docker environment,
 # so switching to `local` never rewrites the tracked config/workspace.yaml of the client environment).
-WORKSPACE_FILE = Path(os.environ.get("LIGHTHOUSE_WORKSPACE_FILE")
-                      or Path(__file__).resolve().parents[3] / "config" / "workspace.yaml")
+WORKSPACE_FILE = Path(
+    os.environ.get("LIGHTHOUSE_WORKSPACE_FILE") or Path(__file__).resolve().parents[3] / "config" / "workspace.yaml"
+)
 
 # (dotted path in the YAML file, attribute name on WorkspaceConfig)
 _SCALAR_KEYS = (
@@ -54,9 +56,9 @@ class WorkspaceConfig:
     secret_scope: str
     secret_key: str
     gateway_base_url: str
-    model_routes: dict[str, str]          # logical model name -> gateway route
-    services: dict[str, str]              # service -> active implementation
-    field_lines: dict[str, int] = field(default_factory=dict)   # attribute -> 1-based line
+    model_routes: dict[str, str]  # logical model name -> gateway route
+    services: dict[str, str]  # service -> active implementation
+    field_lines: dict[str, int] = field(default_factory=dict)  # attribute -> 1-based line
     source: str = ""
 
     @staticmethod
@@ -77,11 +79,17 @@ def filled_model_routes(config: WorkspaceConfig) -> dict[str, str]:
 
 
 # logical model -> `databricks.yml` variable that carries its route
-BUNDLE_MODEL_VARIABLES = {"small": "small_model_service", "medium": "medium_model_service",
-                          "judge": "judge_model_service"}
+BUNDLE_MODEL_VARIABLES = {
+    "small": "small_model_service",
+    "medium": "medium_model_service",
+    "judge": "judge_model_service",
+}
 # the same routes as serving endpoint names for the direct profile (databricks-serving, ADR-027)
-BUNDLE_SERVING_VARIABLES = {"small": "small_serving_endpoint", "medium": "medium_serving_endpoint",
-                            "judge": "judge_serving_endpoint"}
+BUNDLE_SERVING_VARIABLES = {
+    "small": "small_serving_endpoint",
+    "medium": "medium_serving_endpoint",
+    "judge": "judge_serving_endpoint",
+}
 
 
 def bundle_variables(config: WorkspaceConfig, catalog: str, warehouse_id: str = "") -> dict[str, str]:

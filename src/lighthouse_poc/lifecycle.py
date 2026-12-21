@@ -4,6 +4,7 @@ Which use cases and prompts the app protects, what blocks a retirement, the stat
 prompt releases are written are read here, so another organization changes a file, not the code. The status
 codes themselves stay fixed (``retired``, ``live``, ``published``): stored rows and other code rely on them.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -17,14 +18,18 @@ from .config import PROJECT_ROOT
 from .exceptions import ConfigurationError
 
 LIFECYCLE_FILE = PROJECT_ROOT / "config" / "lifecycle.yaml"
-CHECKS = {"prompt": {"live_agent", "saved_configuration", "running_evaluation"},
-          "use_case": {"live_agent", "open_prompt", "running_evaluation"},
-          "scorer": {"saved_configuration"}}
-TONES = {"ok", "warn", "bad", "accent", "muted"}          # the brand's badge tones (ui.tsx TONES)
+CHECKS = {
+    "prompt": {"live_agent", "saved_configuration", "running_evaluation"},
+    "use_case": {"live_agent", "open_prompt", "running_evaluation"},
+    "scorer": {"saved_configuration"},
+}
+TONES = {"ok", "warn", "bad", "accent", "muted"}  # the brand's badge tones (ui.tsx TONES)
 STATUS_CODES = ("live", "active", "draft", "paused", "retired")
-FILTER_VALUES = {"agents": {"all", "live", "draft", "paused", "retired"},
-                 "prompts": {"all", "published", "retired"},
-                 "use_cases": {"all", "active", "paused", "retired"}}
+FILTER_VALUES = {
+    "agents": {"all", "live", "draft", "paused", "retired"},
+    "prompts": {"all", "published", "retired"},
+    "use_cases": {"all", "active", "paused", "retired"},
+}
 
 
 @dataclass(frozen=True)
@@ -41,21 +46,32 @@ class Lifecycle:
     protected_use_cases: frozenset[str] = frozenset({"use_case_studio"})
     protected_prompts: frozenset[str] = frozenset({"studio_scorer_draft", "studio_dataset_draft"})
     protect_default_agent: bool = True
-    refuse_while: dict[str, frozenset[str]] = field(default_factory=lambda: {k: frozenset(v) for k, v in CHECKS.items()})
+    refuse_while: dict[str, frozenset[str]] = field(
+        default_factory=lambda: {k: frozenset(v) for k, v in CHECKS.items()}
+    )
     freeze_retired_use_cases: bool = True
-    filters: dict[str, Filter] = field(default_factory=lambda: {
-        "agents": Filter(("all", "live", "retired"), "all"), "prompts": Filter(("all", "published", "retired"), "all"),
-        "use_cases": Filter(("all", "active", "retired"), "all")})
+    filters: dict[str, Filter] = field(
+        default_factory=lambda: {
+            "agents": Filter(("all", "live", "retired"), "all"),
+            "prompts": Filter(("all", "published", "retired"), "all"),
+            "use_cases": Filter(("all", "active", "retired"), "all"),
+        }
+    )
     releases_enabled: bool = True
     keep_previous: bool = True
     slot_current: str = "current"
     slot_previous: str = "previous"
     sync_actor: str = "lighthouse-sync"
     app_actor: str = "lighthouse-app"
-    statuses: dict[str, dict[str, str]] = field(default_factory=lambda: {
-        "live": {"label": "live", "tone": "ok"}, "active": {"label": "active", "tone": "ok"},
-        "draft": {"label": "draft", "tone": "muted"}, "paused": {"label": "paused", "tone": "warn"},
-        "retired": {"label": "retired", "tone": "bad"}})
+    statuses: dict[str, dict[str, str]] = field(
+        default_factory=lambda: {
+            "live": {"label": "live", "tone": "ok"},
+            "active": {"label": "active", "tone": "ok"},
+            "draft": {"label": "draft", "tone": "muted"},
+            "paused": {"label": "paused", "tone": "warn"},
+            "retired": {"label": "retired", "tone": "bad"},
+        }
+    )
     use_case_status_column: bool = True
 
     def display(self) -> dict:
@@ -94,7 +110,9 @@ def parse(data: dict, where: str = "lifecycle.yaml") -> Lifecycle:
         chosen = (retire.get("refuse_while") or {}).get(kind, sorted(allowed))
         names = _names(chosen, f"{where}: retire.refuse_while.{kind}")
         if names - allowed:
-            raise ConfigurationError(f"{where}: retire.refuse_while.{kind} knows only {sorted(allowed)}, not {sorted(names - allowed)}")
+            raise ConfigurationError(
+                f"{where}: retire.refuse_while.{kind} knows only {sorted(allowed)}, not {sorted(names - allowed)}"
+            )
         refuse[kind] = names
     filters = dict(base.filters)
     for page, raw in (data.get("filters") or {}).items():
@@ -103,8 +121,9 @@ def parse(data: dict, where: str = "lifecycle.yaml") -> Lifecycle:
         options = tuple(raw.get("options") or ())
         default = raw.get("default", options[0] if options else None)
         if not options or set(options) - FILTER_VALUES[page] or default not in options:
-            raise ConfigurationError(f"{where}: filters.{page} needs options from {sorted(FILTER_VALUES[page])} "
-                                     "and a default among them")
+            raise ConfigurationError(
+                f"{where}: filters.{page} needs options from {sorted(FILTER_VALUES[page])} and a default among them"
+            )
         filters[page] = Filter(options, default)
     statuses = {k: dict(v) for k, v in base.statuses.items()}
     for code, raw in (data.get("statuses") or {}).items():
@@ -113,8 +132,10 @@ def parse(data: dict, where: str = "lifecycle.yaml") -> Lifecycle:
         tone = raw.get("tone", statuses[code]["tone"])
         if tone not in TONES:
             raise ConfigurationError(f"{where}: statuses.{code}.tone must be one of {sorted(TONES)}")
-        statuses[code] = {"label": _text(raw.get("label"), statuses[code]["label"], f"{where}: statuses.{code}.label"),
-                          "tone": tone}
+        statuses[code] = {
+            "label": _text(raw.get("label"), statuses[code]["label"], f"{where}: statuses.{code}.label"),
+            "tone": tone,
+        }
     columns = (data.get("columns") or {}).get("use_cases") or {}
     slots = releases.get("slots") or {}
     current = _text(slots.get("current"), base.slot_current, f"{where}: releases.slots.current")
@@ -122,15 +143,25 @@ def parse(data: dict, where: str = "lifecycle.yaml") -> Lifecycle:
     if current == previous:
         raise ConfigurationError(f"{where}: releases.slots.current and previous must differ")
     return Lifecycle(
-        protected_use_cases=_names(protected.get("use_cases", sorted(base.protected_use_cases)), f"{where}: retire.protected.use_cases"),
-        protected_prompts=_names(protected.get("prompts", sorted(base.protected_prompts)), f"{where}: retire.protected.prompts"),
+        protected_use_cases=_names(
+            protected.get("use_cases", sorted(base.protected_use_cases)), f"{where}: retire.protected.use_cases"
+        ),
+        protected_prompts=_names(
+            protected.get("prompts", sorted(base.protected_prompts)), f"{where}: retire.protected.prompts"
+        ),
         protect_default_agent=bool(protected.get("default_agent", True)),
-        refuse_while=refuse, freeze_retired_use_cases=bool(retire.get("freeze_retired_use_cases", True)),
-        filters=filters, releases_enabled=bool(releases.get("enabled", True)),
-        keep_previous=bool(releases.get("keep_previous", True)), slot_current=current, slot_previous=previous,
+        refuse_while=refuse,
+        freeze_retired_use_cases=bool(retire.get("freeze_retired_use_cases", True)),
+        filters=filters,
+        releases_enabled=bool(releases.get("enabled", True)),
+        keep_previous=bool(releases.get("keep_previous", True)),
+        slot_current=current,
+        slot_previous=previous,
         sync_actor=_text(releases.get("sync_actor"), base.sync_actor, f"{where}: releases.sync_actor"),
         app_actor=_text(releases.get("app_actor"), base.app_actor, f"{where}: releases.app_actor"),
-        statuses=statuses, use_case_status_column=bool(columns.get("status", True)))
+        statuses=statuses,
+        use_case_status_column=bool(columns.get("status", True)),
+    )
 
 
 @lru_cache(maxsize=4)

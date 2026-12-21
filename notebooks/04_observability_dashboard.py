@@ -163,7 +163,7 @@ from lighthouse_poc.platform.usage_source import usage_source_for
 models = load_model_catalog()
 prices = load_rate_card(models=models)
 # refresh the local copy of system.ai_gateway.usage the views read (revision 0004)
-print("gateway usage:", usage_source_for(profile, names, logger).sync(engine).detail)   # UsageSource port
+print("gateway usage:", usage_source_for(profile, names, logger).sync(engine).detail)  # UsageSource port
 ModelCatalogSync(names, logger).sync(engine, models)
 changed = RateCardSync(names, logger).sync(engine, prices)
 print(f"{len(prices)} rates in the YAML, {changed} rows changed in {MKT}.model_price")
@@ -189,10 +189,14 @@ from lighthouse_poc.platform.sample_traffic import SampleTrafficGenerator
 rounds = int(dbutils.widgets.get("sample_traffic_rounds"))
 if rounds:
     generator = SampleTrafficGenerator(
-        models, names, engine, logger,
+        models,
+        names,
+        engine,
+        logger,
         chat_factory=lambda m: catalog_chat_client(profile, m, logger),
         embed_factory=lambda m: catalog_embedding_client(profile, m, logger),
-        environment="dev")
+        environment="dev",
+    )
     print(generator.run(rounds=rounds))
 else:
     print("Skipped (sample_traffic_rounds = 0).")
@@ -228,20 +232,24 @@ else:
 
 # COMMAND ----------
 
-display(spark.sql(f"""
+display(
+    spark.sql(f"""
 SELECT event_time, use_case_id, purpose, model_key, status, status_code, latency_ms,
        input_tokens, output_tokens, input_usd_per_1m_tokens, output_usd_per_1m_tokens,
        input_cost_usd, output_cost_usd, total_cost_usd, gateway_confirmed, app_recorded
-FROM {OBS}.v_model_call_cost ORDER BY event_time DESC LIMIT 20"""))
+FROM {OBS}.v_model_call_cost ORDER BY event_time DESC LIMIT 20""")
+)
 
 # Sanity check: totals per model. These are the numbers the dashboard counters must show
 # (all dates, no filters).
-display(spark.sql(f"""
+display(
+    spark.sql(f"""
 SELECT model_key, count(*) AS calls, sum(is_error) AS errors,
        sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens,
        round(sum(input_cost_usd), 6) AS input_cost_usd, round(sum(output_cost_usd), 6) AS output_cost_usd,
        round(sum(total_cost_usd), 6) AS total_cost_usd, sum(CASE WHEN priced THEN 0 ELSE 1 END) AS unpriced
-FROM {OBS}.v_model_call_cost GROUP BY model_key ORDER BY total_cost_usd DESC"""))
+FROM {OBS}.v_model_call_cost GROUP BY model_key ORDER BY total_cost_usd DESC""")
+)
 
 # COMMAND ----------
 
@@ -320,8 +328,12 @@ display(spark.createDataFrame(dashboard.widget_rows()))
 from lighthouse_poc.platform.dashboard import DashboardPublisher
 
 deployed = DashboardPublisher(w, logger).deploy(
-    DASHBOARD_NAME, dbutils.widgets.get("dashboard_folder"), dashboard.serialized(), WAREHOUSE_ID,
-    publish=dbutils.widgets.get("publish") == "true")
+    DASHBOARD_NAME,
+    dbutils.widgets.get("dashboard_folder"),
+    dashboard.serialized(),
+    WAREHOUSE_ID,
+    publish=dbutils.widgets.get("publish") == "true",
+)
 engine.dispose()
 
 print(("Created" if deployed.created else "Updated"), deployed.path)
