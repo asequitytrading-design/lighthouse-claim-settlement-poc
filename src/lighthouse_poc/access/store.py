@@ -614,10 +614,14 @@ class AccessStore:
 
     def resource_map(self, resource_type: str) -> dict[str, tuple[str, str | None]]:
         """name -> (org_id, owner) of every assigned resource of a type (unlisted: Platform Team)."""
-        return {
-            r["resource_name"]: (r["org_id"], r.get("owner_principal_id"))
-            for r in self._query(self.q.resource_orgs(resource_type))
-        }
+        found = reused(
+            ("resource_map", resource_type),
+            lambda: {
+                r["resource_name"]: (r["org_id"], r.get("owner_principal_id"))
+                for r in self._query(self.q.resource_orgs(resource_type))
+            },
+        )
+        return dict(found)
 
     def resources_of(self, resource_type: str, org_ids: Sequence[str]) -> list[str]:
         return [r["resource_name"] for r in self._query(self.q.org_resources(resource_type, org_ids))]
@@ -625,7 +629,11 @@ class AccessStore:
     # ----------------------------------------------------------------- shares
     def shares_for(self, resource_type: str, principal_id: str, org_ids: Sequence[str]) -> list[Share]:
         """Shares in force with this person, or with everyone in one of their organizations."""
-        return [_share(r) for r in self._query(self.q.shares_for(resource_type, principal_id, org_ids))]
+        found = reused(
+            ("shares_for", resource_type, principal_id, tuple(org_ids)),
+            lambda: tuple(_share(r) for r in self._query(self.q.shares_for(resource_type, principal_id, org_ids))),
+        )
+        return list(found)
 
     def shares_of(self, resource_type: str, resource_name: str) -> list[Share]:
         return [_share(r) for r in self._query(self.q.shares_of(resource_type, resource_name))]
