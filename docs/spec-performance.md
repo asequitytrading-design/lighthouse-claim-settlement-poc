@@ -87,6 +87,8 @@ needs at most two statements (from at least seven) and the access tests pass on 
 
 ### PF2: polling under control
 
+**Status:** built 2026-12-21 (#182, in review).
+
 **Builds:** the jobs provider polls only while a job it knows of is running or the Evaluations page is open; nothing
 in hidden tabs (resume on `visibilitychange`); the next poll is scheduled after the previous one finishes, never two
 at once; on failure a bounded backoff and, after repeated failures, a catalogued notice instead of silence; a manual

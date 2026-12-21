@@ -17,8 +17,8 @@ What it runs (the same as CI's `test` job, so a pull request is green before any
                   docker run -d -p 5434:5432 -e POSTGRES_DB=lighthouse -e POSTGRES_USER=lighthouse \
                       -e POSTGRES_PASSWORD=lighthouse-local-only pgvector/pgvector:0.8.0-pg16
   4. UI           when files under apps/lighthouse_demo/web changed: tsc, npm run lint (no errors), Prettier
-                  (npm run format:check), npm run build, and the API types the build regenerates from openapi.json
-                  are committed
+                  (npm run format:check), the UI unit tests (npm test), npm run build, and the API types the build
+                  regenerates from openapi.json are committed
 
 At the end it prints a summary to paste into the pull request's *How it was tested*. Exit code 0 only when
 every check passed. Local only: it never touches a Databricks workspace. `BASE_BRANCH` overrides the base.
@@ -200,6 +200,7 @@ def check_ui() -> list[Result]:
         ("tsc", ["npx", "tsc", "--noEmit", "-p", "."]),
         ("UI lint", ["npm", "run", "-s", "lint"]),
         ("UI format", ["npm", "run", "-s", "format:check"]),
+        ("UI tests", ["npm", "test", "--silent"]),
         ("UI build", ["npm", "run", "-s", "build"]),
     ):
         out = run(cmd, cwd=WEB)
