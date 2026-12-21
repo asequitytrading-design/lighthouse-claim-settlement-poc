@@ -2,7 +2,7 @@
 
 The platform's domain and its adapters: configuration and profiles, prompts and the prompt service, evaluation and
 scorers, access control, agents and their tools, the platform store with its migrations, the operational store for
-background jobs, usage tracking. The API is one consumer of core; the worker (background jobs) will be another.
+background jobs, usage tracking. The API is one consumer of core; the worker (`src/lighthouse_worker`, background jobs) is another.
 
 The project rules in the rules file at the repository root apply here in full. Particular to this module:
 

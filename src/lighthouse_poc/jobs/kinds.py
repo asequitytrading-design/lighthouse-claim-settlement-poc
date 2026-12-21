@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Callable
+from typing import Any, Callable
 
 from pydantic import BaseModel, ValidationError
 
@@ -37,6 +37,7 @@ class JobKind:
     dedupe: Callable[[BaseModel], str | None] | None = None  # request -> key; None: every request is a new job
     resource_type: str | None = None  # what the job works on, for the Activity page and links
     resource_id: Callable[[BaseModel], str | None] | None = None
+    handler: Callable[..., Any] | None = None  # (JobContext, payload) -> dict | JobResult | None; sync or async
 
     def __post_init__(self):
         if not _KIND.match(self.name):

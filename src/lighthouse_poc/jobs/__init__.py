@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 
 from .access import AuthorizerJobAccess, JobAccess, OpenJobAccess
+from .context import JobCancelRequested, JobContext, JobResult
 from .errors import (
     JobAccessChanged,
     JobCancelled,
@@ -38,6 +39,8 @@ __all__ = [
     "JobAccess",
     "JobAccessChanged",
     "JobCancelled",
+    "JobCancelRequested",
+    "JobContext",
     "JobError",
     "JobEvent",
     "JobFailed",
@@ -49,6 +52,7 @@ __all__ = [
     "JobPage",
     "JobPayloadInvalid",
     "JobQueue",
+    "JobResult",
     "JobService",
     "JobStatus",
     "JobStore",
@@ -59,6 +63,7 @@ __all__ = [
     "REGISTRY",
     "Requester",
     "UnknownJobKind",
+    "build_job_access",
     "build_job_service",
 ]
 
@@ -82,3 +87,20 @@ def build_job_service(
     else:
         store, queue = PostgresJobStore(ops.connect, ops.schema), PgQueuerJobQueue(ops.schema, ops.prefix)
     return JobService(store, queue, kinds, access=access, fair_use=fair_use, logger=logger)
+
+
+def build_job_access(profile, logger: logging.Logger) -> JobAccess:
+    """The access check for processes outside the API (the worker, QD-5): the same role catalogue and store."""
+    if profile.access.mode == "off":
+        return OpenJobAccess()
+    from ..access.runtime import AccessRuntime
+    from ..platform.runtime import platform_sql
+
+    runtime = AccessRuntime.build(profile, lambda: platform_sql(profile, logger), logger)
+    store = runtime.store
+
+    def org_active(org_id: str) -> bool:
+        org = store.get_org(org_id) if store is not None else None
+        return bool(org and org.active)
+
+    return AuthorizerJobAccess(runtime.authorizer, store.get_principal if store else (lambda _pid: None), org_active)
