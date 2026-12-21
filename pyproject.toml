@@ -9,7 +9,7 @@ dependencies = ["mlflow[databricks]>=3.18,<4", "openai>=1.0", "databricks-sdk>=0
 lighthouse = "lighthouse_poc.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff==0.17.7"]
+dev = ["pytest>=8", "ruff==0.17.7", "import-linter>=2.1,<3"]
 # AI Marketplace data platform on Unity Catalog (ADR-012/013): schema migrations, Vector Search.
 platform = ["alembic>=1.13,<2", "databricks-sqlalchemy>=2.0.8,<3", "databricks-vectorsearch>=0.57"]
 # Demo app: API layer and server (docs/demo-thin-ui.md); psycopg for Postgres/Lakebase sessions.
@@ -48,3 +48,55 @@ ignore = [
 "notebooks/*" = ["E402"]                            # each cell imports what it needs
 "scripts/*" = ["E402"]                              # the path to src is set first
 "tests/*" = ["E402"]
+
+# Module boundaries (Q12, ADR-049, spec-async-jobs QD-10): `lint-imports` runs in scripts/check_before_pr.py and CI.
+# Core is every package of lighthouse_poc except the API; tests/test_module_boundaries.py fails when a new package is
+# in neither list, and when the jobs contracts or the worker package appear without their contract below.
+[tool.importlinter]
+root_packages = ["lighthouse_poc"]
+include_external_packages = false
+
+[[tool.importlinter.contracts]]
+id = "core-never-imports-api"
+name = "Core never imports the API (the API is one consumer of core; the worker will be another)"
+type = "forbidden"
+source_modules = [
+    "lighthouse_poc.access",
+    "lighthouse_poc.agent",
+    "lighthouse_poc.agents",
+    "lighthouse_poc.approval",
+    "lighthouse_poc.builtin_gates",
+    "lighthouse_poc.cli",
+    "lighthouse_poc.config",
+    "lighthouse_poc.dataset_import",
+    "lighthouse_poc.dataset_records",
+    "lighthouse_poc.dataset_template",
+    "lighthouse_poc.eval_config",
+    "lighthouse_poc.evaluation",
+    "lighthouse_poc.exceptions",
+    "lighthouse_poc.experiment_assets",
+    "lighthouse_poc.features",
+    "lighthouse_poc.gateway",
+    "lighthouse_poc.guidance",
+    "lighthouse_poc.impact",
+    "lighthouse_poc.lifecycle",
+    "lighthouse_poc.logging_config",
+    "lighthouse_poc.model_names",
+    "lighthouse_poc.notebook_support",
+    "lighthouse_poc.platform",
+    "lighthouse_poc.prompt_eval",
+    "lighthouse_poc.prompt_registry",
+    "lighthouse_poc.prompt_service",
+    "lighthouse_poc.prompts",
+    "lighthouse_poc.review",
+    "lighthouse_poc.rubric",
+    "lighthouse_poc.runtime",
+    "lighthouse_poc.scorer_check",
+    "lighthouse_poc.scorer_format",
+    "lighthouse_poc.scorers",
+    "lighthouse_poc.sessions",
+    "lighthouse_poc.tracking",
+    "lighthouse_poc.ui_judges",
+    "lighthouse_poc.usage",
+]
+forbidden_modules = ["lighthouse_poc.api"]

@@ -333,7 +333,7 @@ def test_the_command_gives_unowned_prompts_to_a_person(world, monkeypatch):
     out = io.StringIO()
     ctx = SimpleNamespace(profile=world.app.state.services.profile, logger=LOG, registry=None, out=out)
     monkeypatch.setattr("lighthouse_poc.access.cli.cli_runtime", lambda profile, logger: world.runtime)
-    monkeypatch.setattr("lighthouse_poc.api.registry.PromptRegistryService",
+    monkeypatch.setattr("lighthouse_poc.prompt_service.PromptRegistryService",
                         lambda *a, **k: SimpleNamespace(prompt_names=lambda: [LEGACY, MINE]))
     assert cli.cmd_platform_prompts(ctx, SimpleNamespace(email="ap.developer@corp.example")) == 0
     assert LEGACY in out.getvalue() and "1 of 2 prompts" in out.getvalue() and "@" not in out.getvalue()

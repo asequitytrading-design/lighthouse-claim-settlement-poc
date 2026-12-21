@@ -16,7 +16,8 @@ What it runs (the same as CI's `test` job, so a pull request is green before any
                   own schema prefix and drops it). Any Postgres 16 will do, e.g.
                   docker run -d -p 5434:5432 -e POSTGRES_DB=lighthouse -e POSTGRES_USER=lighthouse \
                       -e POSTGRES_PASSWORD=lighthouse-local-only pgvector/pgvector:0.8.0-pg16
-  4. UI           when files under apps/lighthouse_demo/web changed: tsc, npm run lint (no errors), npm run build
+  4. UI           when files under apps/lighthouse_demo/web changed: tsc, npm run lint (no errors), npm run build,
+                  and the API types the build regenerates from openapi.json are committed
 
 At the end it prints a summary to paste into the pull request's *How it was tested*. Exit code 0 only when
 every check passed. Local only: it never touches a Databricks workspace. `BASE_BRANCH` overrides the base.
@@ -159,6 +160,10 @@ def check_ui() -> list[Result]:
         problems = re.search(r"\((\d+) errors?, (\d+) warnings?\)", text)
         detail = f"{problems.group(1)} errors, {problems.group(2)} warnings" if problems else ("ok" if out.returncode == 0 else text[-400:])
         results.append(Result(name, out.returncode == 0, detail))
+    # The build regenerates the API types from openapi.json (Q12): a change it makes was not committed.
+    stale = run(["git", "status", "--porcelain", "--", "src/generated"], cwd=WEB).stdout.strip()
+    results.append(Result("API types", not stale, "match openapi.json" if not stale else
+                          "src/generated/openapi.ts changed when built from openapi.json: commit it"))
     return results
 
 
