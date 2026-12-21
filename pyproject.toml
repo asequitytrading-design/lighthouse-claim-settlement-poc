@@ -83,6 +83,7 @@ source_modules = [
     "lighthouse_poc.gateway",
     "lighthouse_poc.guidance",
     "lighthouse_poc.impact",
+    "lighthouse_poc.jobs",
     "lighthouse_poc.lifecycle",
     "lighthouse_poc.logging_config",
     "lighthouse_poc.model_names",
@@ -104,3 +105,10 @@ source_modules = [
     "lighthouse_poc.usage",
 ]
 forbidden_modules = ["lighthouse_poc.api"]
+
+[[tool.importlinter.contracts]]
+id = "api-and-worker-only-through-jobs"
+name = "The jobs package is the meeting point of the API and the worker: it imports neither, nor the CLI"
+type = "forbidden"
+source_modules = ["lighthouse_poc.jobs"]
+forbidden_modules = ["lighthouse_poc.api", "lighthouse_poc.cli"]

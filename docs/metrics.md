@@ -270,6 +270,17 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Operational store status | Result of the capability check | OK / SKIPPED / BEHIND / UNREACHABLE | `lighthouse platform ops status`, setup readiness, notebook 02 | baseline local `OK` (ops_0001, queue tables present); Databricks `SKIPPED` until the worker is wired (Q3); target `OK` wherever a store is configured, never `BEHIND` after a deploy | Lead |
 | Operational store upgrade time | Wall time of `lighthouse platform ops upgrade` (our revisions and `pgq upgrade`) | s | CLI run | baseline local 1.6 s when already at head, CLI start included; target under 30 s on Lakebase | Lead |
 
+### Background jobs: core module (Q2, spec-async-jobs QD-3 to QD-6)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Jobs queued | Jobs written with their queue entry, per kind | count per day | log event `job queued` (`kpi_name` `jobs_queued`, `job_kind`) | baseline 0 (no kind registered until Q6-Q11); target: every long action of the app goes through it after Q11 | Lead |
+| Dedupe hits | Requests answered with the first job instead of a new one | % of enqueue calls | `jobs_deduplicated` / (`jobs_queued` + `jobs_deduplicated`) | measured from Q6; a double click never makes two jobs (tests: 4 simultaneous requests, 1 job and 1 queue entry) | Lead |
+| Enqueue atomicity | Jobs without a queue entry, or queue entries without a job | count | `tests/test_postgres_jobs.py`; later a doctor check (Q10) | target 0 | Lead |
+| Waiting-limit refusals | Enqueues refused because the person has `jobs.queued_per_person` jobs of the kind waiting | count per day | log event `job waiting limit` (`kpi_name` `jobs_waiting_limit`) | target: rare (< 1 % of enqueues); a rising count means the limit or the workers need raising | Lead |
+| Refused on re-check | Queued jobs failed with `job_access_changed` before they started (suspended, role removed, organization changed) | count per day | log event `job refused on recheck` (`kpi_name` `jobs_refused_on_recheck`) | target: only after real access changes; never for a person who still has the permission | Lead |
+| Cancellations | Jobs cancelled while queued or asked to stop while running | count per day | log event `job cancel` (`kpi_name` `jobs_cancelled`) | baseline from Q5 (cancel in the UI) | Lead |
+
 ### Module boundaries (Q12, ADR-049)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |

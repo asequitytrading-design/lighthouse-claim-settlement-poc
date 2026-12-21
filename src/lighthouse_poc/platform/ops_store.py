@@ -152,6 +152,15 @@ class OpsStore:
 
         return create_engine("postgresql+psycopg://", creator=connect, pool_pre_ping=True)
 
+    def connect(self):
+        """A psycopg connection in autocommit (PgQueuer's driver requires it); a transaction is opened explicitly
+        with ``connection.transaction()``. The caller closes it. On Lakebase it carries a fresh token."""
+        import psycopg
+
+        if self.config.kind == "postgres":
+            return psycopg.connect(plain_dsn(self.config.url or ""), autocommit=True)
+        return psycopg.connect(**self._lakebase(), password=self._password(), sslmode="require", autocommit=True)
+
     def pgq_env(self) -> dict[str, str]:
         """Environment for the ``pgq`` command: DSN without the password; on Lakebase the token in PGPASSWORD."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("PGQUEUER_")}
