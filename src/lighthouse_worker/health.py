@@ -1,0 +1,48 @@
+"""``/health`` and ``/metrics`` for the worker service (spec-async-jobs Q3): a few lines of HTTP, no web framework.
+
+``/health`` answers 200 with the mode, whether the run loop polls and how many jobs run (a platform's liveness
+probe); ``/metrics`` is Prometheus text (AWS scales the service on the queue depth and these counters).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Callable
+
+from .metrics import WorkerMetrics
+
+
+async def serve_health(port: int, metrics: WorkerMetrics, describe: Callable[[], dict], host: str = "0.0.0.0"):
+    """Start the server; returns the ``asyncio.Server`` (close it on shutdown)."""
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            request = (await asyncio.wait_for(reader.readline(), timeout=5)).decode("latin-1").split()
+            path = request[1].split("?")[0] if len(request) > 1 else "/"
+            if path == "/health":
+                body = json.dumps(
+                    {
+                        "status": "ok",
+                        **describe(),
+                        "polling": metrics.polling,
+                        "running": metrics.busy,
+                        "idle_seconds": round(metrics.idle_for(), 1),
+                    }
+                ).encode()
+                status, kind = "200 OK", "application/json"
+            elif path == "/metrics":
+                body, status, kind = metrics.prometheus().encode(), "200 OK", "text/plain; version=0.0.4"
+            else:
+                body, status, kind = b'{"status": "not found"}', "404 Not Found", "application/json"
+            writer.write(
+                f"HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
+                + body
+            )
+            await writer.drain()
+        except (asyncio.TimeoutError, ConnectionError):
+            pass
+        finally:
+            writer.close()
+
+    return await asyncio.start_server(handle, host, port)

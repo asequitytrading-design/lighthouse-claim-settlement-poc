@@ -1,0 +1,53 @@
+"""What a job handler gets (spec-async-jobs Q3): the contract between the modules that own the work and the worker.
+
+A handler is ``handler(ctx: JobContext, payload) -> dict | JobResult | None``, sync or async, registered on its
+``JobKind``. It reports progress with counts and stages (never prompt or response text), checks ``ctx.cancelled`` at
+safe points (or calls ``ctx.raise_if_cancelled()``), and is idempotent: a job picked again after a lost worker runs
+the handler once more. Model calls inside it carry the job's organization and person (the worker sets the usage scope).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from pydantic import BaseModel
+
+from .errors import JobError
+from .model import Job, Requester
+
+
+class JobCancelRequested(JobError):
+    """Raised inside a handler at a safe point once someone asked the job to stop."""
+
+
+@dataclass(frozen=True)
+class JobResult:
+    """A handler's result: a small JSON value (``result_kind: small``) and/or a reference such as a run ID."""
+
+    result: dict[str, Any] | None = None
+    ref: str | None = None
+
+
+@dataclass
+class JobContext:
+    job: Job
+    payload: BaseModel
+    attempt: int
+    _progress: Callable[[float | None, str | None], None]
+    _cancelled: Callable[[], bool]
+
+    @property
+    def requester(self) -> Requester:
+        return Requester(self.job.principal_id, self.job.org_id)
+
+    def progress(self, fraction: float | None, message: str | None = None) -> None:
+        self._progress(fraction, message)
+
+    @property
+    def cancelled(self) -> bool:
+        return self._cancelled()
+
+    def raise_if_cancelled(self) -> None:
+        if self._cancelled():
+            raise JobCancelRequested(f"job {self.job.job_id} was asked to stop")

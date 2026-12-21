@@ -79,6 +79,7 @@ class JobService:
         self.logger = logger or logging.getLogger("lighthouse_poc.jobs")
         self.clock = clock
         self.new_id = new_id
+        self._listeners: list[Callable[[Job], None]] = []
 
     # ------------------------------------------------------------------ enqueue
     def enqueue(
@@ -129,7 +130,16 @@ class JobService:
                 "queue_job_id": queue_id,
             },
         )
+        for listener in list(self._listeners):  # after the commit: the embedded worker wakes up (Q3)
+            try:
+                listener(job)
+            except Exception:  # noqa: BLE001 - a listener never fails the enqueue; the worker also polls
+                self.logger.exception("job listener failed", extra={"job_id": job.job_id, "job_kind": kind.name})
         return Enqueued(job, True)
+
+    def on_enqueued(self, listener: Callable[[Job], None]) -> None:
+        """Call ``listener`` with every new job once it is committed (the embedded worker's wake-up, Q3)."""
+        self._listeners.append(listener)
 
     def _deduped(self, first: Job) -> Enqueued:
         self.logger.info(
@@ -241,6 +251,31 @@ class JobService:
                 return Admission(False, "per_org", tx.ahead(job))
         return Admission(True)
 
+    def claim(self, job_id: str) -> tuple[Job, Admission]:
+        """Start a queued job if fair use allows it (QD-6), as one step under a lock per kind and organization, so two
+        workers picking at the same moment cannot both pass the limit. A running job (picked again after a lost
+        worker) restarts without counting itself. Returns the job as it now is and the admission."""
+        with self.store.transaction() as tx:
+            job = tx.get(job_id)
+            if job is None:
+                raise JobNotFound(f"job {job_id} not found")
+            kind = self.kinds.get(job.kind)
+            tx.lock_scope(f"lighthouse_job:{kind.name}:{job.org_id or '-'}")
+            job = tx.get(job_id, lock=True)
+            if not job.status.open:
+                return job, Admission(False, job.status.value)
+            if job.status is JobStatus.QUEUED:
+                per_person, per_org = self.fair_use.limits(kind)
+                running = (JobStatus.RUNNING,)
+                if job.principal_id and tx.count(kind.name, running, principal_id=job.principal_id) >= per_person:
+                    return job, Admission(False, "per_person", tx.ahead(job))
+                if job.org_id and tx.count(kind.name, running, org_id=job.org_id) >= per_org:
+                    return job, Admission(False, "per_org", tx.ahead(job))
+            again = job.status is JobStatus.RUNNING
+            job = tx.update(job_id, status=JobStatus.RUNNING, started_at=self.clock(), attempts=job.attempts + 1)
+            tx.add_event(job_id, "restarted" if again else "started")
+        return job, Admission(True)
+
     def recheck(self, job_id: str) -> Job:
         """QD-5: may the person who asked still do this? If not, the job fails with ``job_access_changed``."""
         with self.store.transaction() as tx:
@@ -260,15 +295,29 @@ class JobService:
         return self._finish(job_id, JobStatus.FAILED, NOTICE_ACCESS_CHANGED, event="failed")
 
     def start(self, job_id: str) -> Job:
+        """Queued → running. A running job is picked again after its worker was lost (heartbeat): it runs once more,
+        which is why handlers are idempotent (QD-4). A finished job is left as it is (the caller skips it)."""
         with self.store.transaction() as tx:
             job = tx.get(job_id, lock=True)
             if job is None:
                 raise JobNotFound(f"job {job_id} not found")
-            if job.status is not JobStatus.QUEUED:
-                return job  # cancelled meanwhile, or picked again after a crash: as it is
+            if not job.status.open:
+                return job
+            again = job.status is JobStatus.RUNNING
             job = tx.update(job_id, status=JobStatus.RUNNING, started_at=self.clock(), attempts=job.attempts + 1)
-            tx.add_event(job_id, "started")
+            tx.add_event(job_id, "restarted" if again else "started")
         return job
+
+    def requeue(self, job_id: str, message: str | None = None) -> Job:
+        """Running → queued: the attempt failed and the kind retries it (the worker re-queues the entry)."""
+        return self._transition(
+            job_id, (JobStatus.RUNNING,), "retry", {"status": JobStatus.QUEUED, "message": message}, message=message
+        )
+
+    def peek(self, job_id: str) -> Job | None:
+        """The job as stored, without a viewer (the worker's own reads; never for people)."""
+        with self.store.transaction() as tx:
+            return tx.get(job_id)
 
     def progress(self, job_id: str, fraction: float | None, message: str | None = None) -> Job:
         """Progress lines carry counts and stages, never prompt or response text. Only a running job takes them."""

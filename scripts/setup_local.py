@@ -484,6 +484,21 @@ def readiness(env: dict) -> int:
         check(True, ops, "")
     except SetupFailed as exc:
         check(False, "", f"{str(exc).splitlines()[-1]} (python3 scripts/setup_local.py migrates it)")
+    python = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    worker = subprocess.run(
+        [str(python), "-c", "import lighthouse_worker.main, pgqueuer"], env=env, capture_output=True, text=True
+    )
+    check(
+        worker.returncode == 0,
+        "worker installed (Q3): `python -m lighthouse_worker --profile local-postgres` runs it as a service",
+        f"worker does not import: {(worker.stderr.strip().splitlines() or ['?'])[-1]} (python3 scripts/setup_local.py)",
+    )
+    check(
+        http_ok("http://127.0.0.1:8790/health"),
+        "worker service answers on :8790",
+        "worker service not running (optional until job kinds exist, Q6-Q11)",
+        required=False,
+    )
     try:
         runtime, engine = access_store(env)
         try:

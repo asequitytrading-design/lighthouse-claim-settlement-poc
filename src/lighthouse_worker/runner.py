@@ -1,0 +1,191 @@
+"""What happens to one job, whichever engine hands it over (spec-async-jobs Q3, QD-4, QD-5, QD-6).
+
+1. Skip it if our row says it is finished (cancelled while queued, or already done).
+2. Check access again as the person who asked (``JobService.recheck``); refused → failed with ``job_access_changed``.
+3. Fair use (``admission``): over the running limit → hold it back and try again shortly.
+4. Start it, decode the payload with the kind's model, run the handler with progress, a cancel check and the usage
+   scope of the job's organization and person.
+5. Success → ``succeeded`` with the result; ``JobCancelRequested`` or a cancel seen → ``cancelled``; an error →
+   retried while the kind allows it, else ``failed`` with the exception's ``notice_code`` (default ``job_failed``).
+
+The job service is synchronous (one database round trip at a time), so every call runs in a thread and never blocks
+the event loop that sends PgQueuer's heartbeats. Logs carry the job ID, kind, organization and durations, never the
+payload or a result's text.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import inspect
+import json
+import logging
+import time
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any, Callable
+
+from lighthouse_poc.jobs import JobContext, JobKindRegistry, JobResult, JobService
+from lighthouse_poc.jobs.context import JobCancelRequested
+from lighthouse_poc.jobs.errors import JobPayloadInvalid, UnknownJobKind
+from lighthouse_poc.usage import org_scope
+
+from .metrics import WorkerMetrics
+
+
+class Outcome(str, Enum):
+    DONE = "done"  # finished (succeeded, failed or cancelled): the engine forgets the entry
+    RETRY = "retry"  # the attempt failed and the kind retries: the engine runs the entry again after ``delay``
+    HOLD = "hold"  # fair use holds it back: the engine offers it again after ``delay``
+    SKIPPED = "skipped"  # nothing to do (finished or unknown): the engine forgets the entry
+
+
+@dataclass(frozen=True)
+class Verdict:
+    outcome: Outcome
+    delay: float = 0.0
+    reason: str = ""
+
+
+def retry_delay(attempt: int) -> float:
+    """1 s, 2 s, 4 s ... at most 60 s."""
+    return float(min(60, 2 ** max(0, attempt - 1)))
+
+
+class JobRunner:
+    def __init__(
+        self,
+        service: JobService,
+        kinds: JobKindRegistry,
+        *,
+        logger: logging.Logger | None = None,
+        metrics: WorkerMetrics | None = None,
+        hold_delay: float = 5.0,
+        cancel_check: float = 2.0,
+    ):
+        self.service = service
+        self.kinds = kinds
+        self.logger = logger or logging.getLogger("lighthouse_poc.worker")
+        self.metrics = metrics or WorkerMetrics()
+        self.hold_delay = hold_delay
+        self.cancel_check = cancel_check
+
+    async def _call(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        return await asyncio.to_thread(fn, *args, **kwargs)
+
+    async def run(self, job_id: str, payload: bytes | None, *, engine_cancelled: Callable[[], bool] = lambda: False):
+        log = {"job_id": job_id}
+        job = await self._call(self.service.peek, job_id)
+        if job is None or not job.status.open:
+            self.logger.info("job skipped", extra={**log, "status": job.status.value if job else "missing"})
+            return Verdict(Outcome.SKIPPED, reason="finished" if job else "missing")
+        log |= {"job_kind": job.kind, "org_id": job.org_id}
+        try:
+            kind = self.kinds.get(job.kind)
+        except UnknownJobKind:
+            self.logger.error("job kind not registered in this worker", extra=log)
+            await self._call(self.service.fail, job_id)
+            self.metrics.finished(job.kind, "failed")
+            return Verdict(Outcome.DONE, reason="unknown_kind")
+        if kind.handler is None:
+            self.logger.error("job kind has no handler", extra=log)
+            await self._call(self.service.fail, job_id)
+            self.metrics.finished(job.kind, "failed")
+            return Verdict(Outcome.DONE, reason="no_handler")
+        job = await self._call(self.service.recheck, job_id)
+        if not job.status.open:
+            self.metrics.finished(job.kind, job.status.value)
+            return Verdict(Outcome.DONE, reason=job.notice_code or job.status.value)
+        job, admission = await self._call(self.service.claim, job_id)  # fair use and start in one locked step
+        if not job.status.open:
+            return Verdict(Outcome.SKIPPED, reason=job.status.value)
+        if not admission.start:
+            self.metrics.held(job.kind)
+            return Verdict(Outcome.HOLD, self.hold_delay, admission.reason)
+        try:
+            request = kind.validate(_decode(payload))
+        except JobPayloadInvalid:
+            self.logger.error("job payload invalid", extra=log)
+            await self._call(self.service.fail, job_id, "job_payload_invalid")
+            self.metrics.finished(job.kind, "failed")
+            return Verdict(Outcome.DONE, reason="payload")
+        return await self._execute(job, kind, request, engine_cancelled, log)
+
+    async def _execute(self, job, kind, request, engine_cancelled, log) -> Verdict:
+        job_id, started = job.job_id, time.monotonic()
+        asked = asyncio.Event()
+
+        def cancelled() -> bool:
+            return asked.is_set() or engine_cancelled()
+
+        def progress(fraction: float | None, message: str | None = None) -> None:
+            self.service.progress(job_id, fraction, message)
+
+        ctx = JobContext(job, request, job.attempts, progress, cancelled)
+        watcher = asyncio.create_task(self._watch_cancel(job_id, asked))
+        self.metrics.started(kind.name)
+        self.logger.info("job started", extra={**log, "attempt": job.attempts})
+        try:
+            with org_scope(job.org_id, job.principal_id):  # model calls carry the job's org and person (QD-5)
+                if inspect.iscoroutinefunction(kind.handler):
+                    output = await asyncio.wait_for(kind.handler(ctx, request), timeout=kind.timeout_seconds)
+                else:
+                    call = contextvars.copy_context().run
+                    output = await asyncio.wait_for(
+                        asyncio.to_thread(call, kind.handler, ctx, request), timeout=kind.timeout_seconds
+                    )
+        except JobCancelRequested:
+            return await self._end(job, "cancelled", started, log)
+        except Exception as exc:  # noqa: BLE001 - a handler may raise anything; it becomes a notice, never text
+            if cancelled():
+                return await self._end(job, "cancelled", started, log)
+            failure = {**log, "error_type": type(exc).__name__, "attempt": job.attempts}
+            if job.attempts <= kind.retries:
+                self.logger.warning("job attempt failed, retrying", extra=failure, exc_info=True)
+                await self._call(self.service.requeue, job_id, "Retrying after an error")
+                self.metrics.finished(kind.name, "retried")
+                return Verdict(Outcome.RETRY, retry_delay(job.attempts), type(exc).__name__)
+            self.logger.error("job failed", extra=failure, exc_info=True)
+            notice = getattr(exc, "notice_code", None) or "job_failed"
+            return await self._end(job, "failed", started, log, notice=notice)
+        finally:
+            watcher.cancel()
+            self.metrics.ended(kind.name)
+        result, ref = _result(output)
+        await self._call(self.service.succeed, job_id, result=result, result_ref=ref)
+        self.metrics.finished(kind.name, "succeeded", time.monotonic() - started)
+        self.logger.info("job succeeded", extra={**log, "duration_s": round(time.monotonic() - started, 3)})
+        return Verdict(Outcome.DONE)
+
+    async def _end(self, job, status: str, started: float, log: dict, notice: str = "job_failed") -> Verdict:
+        if status == "cancelled":
+            await self._call(self.service.fail, job.job_id, cancelled=True)
+        else:
+            await self._call(self.service.fail, job.job_id, notice)
+        self.metrics.finished(job.kind, status, time.monotonic() - started)
+        self.logger.info(f"job {status}", extra={**log, "duration_s": round(time.monotonic() - started, 3)})
+        return Verdict(Outcome.DONE, reason=status)
+
+    async def _watch_cancel(self, job_id: str, asked: asyncio.Event) -> None:
+        """A cancel asked through the API sets ``cancel_requested`` on our row; the handler sees it at its next
+        safe point (cooperative: a thread cannot be stopped from outside)."""
+        while not asked.is_set():
+            await asyncio.sleep(self.cancel_check)
+            job = await self._call(self.service.peek, job_id)
+            if job is None or job.cancel_requested or not job.status.open:
+                asked.set()
+
+
+def _decode(payload: bytes | None) -> dict:
+    body = json.loads(payload or b"{}")
+    return body.get("payload", body) if isinstance(body, dict) else {}
+
+
+def _result(output: Any) -> tuple[dict | None, str | None]:
+    if output is None:
+        return None, None
+    if isinstance(output, JobResult):
+        return output.result, output.ref
+    if isinstance(output, dict):
+        return output, None
+    raise TypeError(f"a job handler returns a dict, a JobResult or None, not {type(output).__name__}")

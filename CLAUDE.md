@@ -26,7 +26,7 @@ file. They apply to all modules; a module's own file adds only what is particula
 | core | `src/lighthouse_poc` (everything except `api`) | `src/lighthouse_poc/AGENTS.md` | itself; never `lighthouse_poc.api` |
 | api | `src/lighthouse_poc/api` | `src/lighthouse_poc/api/AGENTS.md` | core |
 | web | `apps/lighthouse_demo/web` | `apps/lighthouse_demo/web/AGENTS.md` | nothing outside its folder; the API only over HTTP (`openapi.json`) |
-| worker | `lighthouse_worker` (Q3) | added with the module | core and the jobs contracts; never the API |
+| worker | `src/lighthouse_worker` | `src/lighthouse_worker/AGENTS.md` | core through `lighthouse_poc.jobs`; never the API or the CLI |
 
 Each module folder has `AGENTS.md` (read by Copilot and by Claude Code through the module's `CLAUDE.md`, which imports
 it) and `.github/instructions/<module>.instructions.md` (Copilot, scoped by `applyTo`). The boundaries are enforced by
