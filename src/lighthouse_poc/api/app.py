@@ -312,7 +312,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
                 services.wake_worker()
             return await call_next(request)
 
-        app.add_event_handler("shutdown", services.stop_worker)
+        app.router.add_event_handler("shutdown", services.stop_worker)  # running jobs finish or are picked again
 
     @app.get("/api/health")
     def health():
