@@ -30,7 +30,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | PF0 | Measure: per-request timing, SQL count and time, cache hits (`request_timing`, `Server-Timing`); `scripts/perf_probe.py` | TL | done #179 | `feat/pf0-measure` | 2026-12-21 | After X-17; `docs/spec-performance.md` | P0 | api |
 | PF1 | One access context per request: session, principal, bindings, organizations read once and reused; unused organization count gone | TL | done #184 | `feat/pf1-access-context` | 2026-12-21 | ADR-046; after PF0; access stays as strict (PD-2) | P0 | api |
 | PF2 | Polling under control: no idle or hidden-tab polling, no overlap, backoff and notice, 2-5 s while a job runs | SDE3 | open | – | 2026-12-20 | After X-17; UI | P0 | web |
-| PF3 | Cache invalidated by domain: access and audit writes keep the feature cache; fewer session writes; cache counters | TL | in review #185 | `feat/pf3-cache-domains` | 2026-12-21 | After PF0 | P0 | api |
+| PF3 | Cache invalidated by domain: access and audit writes keep the feature cache; fewer session writes; cache counters | TL | done #185 | `feat/pf3-cache-domains` | 2026-12-21 | After PF0 | P0 | api |
 | PF4 | Lighter start: one bootstrap call, model list once, flags before loaders, Home cards deferred, cheap liveness | SDE3 | open | – | 2026-12-20 | After PF2 (same UI files) | P0 | web |
 | PF5 | People page: org, actor bindings and admin status once per request; joined active-admin query | SDE3 | open | – | 2026-12-20 | After PF1 | P0 | api |
 | PF6 | Smaller first load: lazy pages, compression and cache headers, initial-JavaScript budget in CI | SDE3 | open | – | 2026-12-20 | After PF4 | P0 | web |
