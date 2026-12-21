@@ -6,6 +6,7 @@ A feature that is off is hidden in the UI (the UI reads the map from ``/api/heal
 routes answer with a catalogued "turned off" notice. Nothing is deleted: switching it back on
 restores everything.
 """
+
 from __future__ import annotations
 
 import os
@@ -33,9 +34,9 @@ API_PREFIXES: Mapping[str, tuple[str, ...]] = {
     "scorers": ("/api/scorer-library",),
     "observability": ("/api/dashboard", "/api/usage", "/api/traces"),
     "lakebase": (),
-    "agents": ("/api/chat", "/api/sessions", "/api/cache"),   # agent chat: conversations and the answer cache
-    "agents_old": ("/api/agents",),                     # the earlier Agents page ("Agent Registry Old") and its list
-    "agent_marketplace": ("/api/agents/marketplace",),   # the Agent Registry: more specific than "agents_old"
+    "agents": ("/api/chat", "/api/sessions", "/api/cache"),  # agent chat: conversations and the answer cache
+    "agents_old": ("/api/agents",),  # the earlier Agents page ("Agent Registry Old") and its list
+    "agent_marketplace": ("/api/agents/marketplace",),  # the Agent Registry: more specific than "agents_old"
     "models": ("/api/platform/models",),
     "gateway": ("/api/platform/gateway",),
     "doctor": ("/api/platform/doctor",),
@@ -49,6 +50,7 @@ KNOWN_FEATURES = tuple(API_PREFIXES)
 @dataclass(frozen=True)
 class Features:
     """The resolved on/off state of every feature."""
+
     state: Mapping[str, bool]
 
     def enabled(self, feature: str) -> bool:
@@ -77,7 +79,7 @@ class Features:
 
 def _defaults(path: Path) -> dict[str, bool]:
     if not path.is_file():
-        return {name: True for name in KNOWN_FEATURES}      # no file: everything on (legacy behaviour)
+        return {name: True for name in KNOWN_FEATURES}  # no file: everything on (legacy behaviour)
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:
@@ -104,7 +106,6 @@ def load_features(env: Mapping[str, str] | None = None, path: Path | None = None
         on = not token.startswith("-")
         name = token.lstrip("+-").strip()
         if name not in state:
-            raise ConfigurationError(
-                f"{FEATURES_ENV_VAR}: unknown feature '{name}'. Known: {list(KNOWN_FEATURES)}")
+            raise ConfigurationError(f"{FEATURES_ENV_VAR}: unknown feature '{name}'. Known: {list(KNOWN_FEATURES)}")
         state[name] = on
     return Features(state)

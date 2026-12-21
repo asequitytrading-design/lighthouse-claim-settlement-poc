@@ -1,4 +1,5 @@
 """Operational store (Q1, ADR-048): profile section, capability check, offline SQL and the pgq step, no database."""
+
 import logging
 import subprocess
 from pathlib import Path
@@ -8,8 +9,17 @@ import pytest
 from lighthouse_poc.config import OpsStoreConfig, load_profile
 from lighthouse_poc.exceptions import ConfigurationError
 from lighthouse_poc.platform import ops_store
-from lighthouse_poc.platform.ops_store import (BEHIND, NOT_BOUND, OK, SKIPPED, UNREACHABLE, OpsMigrator, OpsStore,
-                                               OpsStoreError, ops_status)
+from lighthouse_poc.platform.ops_store import (
+    BEHIND,
+    NOT_BOUND,
+    OK,
+    SKIPPED,
+    UNREACHABLE,
+    OpsMigrator,
+    OpsStore,
+    OpsStoreError,
+    ops_status,
+)
 
 LOG = logging.getLogger("test")
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,15 +47,27 @@ def test_ops_store_kind_is_checked(tmp_path):
 
 
 def test_shipped_databricks_profiles_read_the_lakebase_connection_from_the_environment(monkeypatch):
-    for key, value in {"LIGHTHOUSE_OPS_STORE": "lakebase", "LIGHTHOUSE_OPS_PGHOST": "h", "LIGHTHOUSE_OPS_PGUSER": "u",
-                       "LIGHTHOUSE_OPS_PGDATABASE": "d"}.items():
+    for key, value in {
+        "LIGHTHOUSE_OPS_STORE": "lakebase",
+        "LIGHTHOUSE_OPS_PGHOST": "h",
+        "LIGHTHOUSE_OPS_PGUSER": "u",
+        "LIGHTHOUSE_OPS_PGDATABASE": "d",
+    }.items():
         monkeypatch.setenv(key, value)
     config = load_profile("databricks-serving").ops_store
     assert (config.kind, config.host, config.user, config.database) == ("lakebase", "h", "u", "d")
 
 
-@pytest.mark.parametrize("name,kind", [("local-postgres", "postgres"), ("local-oidc", "postgres"),
-                                       ("databricks", "none"), ("databricks-serving", "none"), ("local", "none")])
+@pytest.mark.parametrize(
+    "name,kind",
+    [
+        ("local-postgres", "postgres"),
+        ("local-oidc", "postgres"),
+        ("databricks", "none"),
+        ("databricks-serving", "none"),
+        ("local", "none"),
+    ],
+)
 def test_shipped_profiles(name, kind, monkeypatch):
     monkeypatch.delenv("LIGHTHOUSE_OPS_STORE", raising=False)
     config = load_profile(name).ops_store
@@ -69,8 +91,11 @@ def test_upgrade_on_an_unbound_lakebase_raises_the_same_fault():
 
 
 def test_lakebase_outside_the_app_takes_host_database_and_user_from_the_profile():
-    store = OpsStore(OpsStoreConfig(kind="lakebase", host="lb.example", database="ops", user="me"),
-                     env={"PGHOST": "bound-host"}, token_provider=lambda: "tok")
+    store = OpsStore(
+        OpsStoreConfig(kind="lakebase", host="lb.example", database="ops", user="me"),
+        env={"PGHOST": "bound-host"},
+        token_provider=lambda: "tok",
+    )
     env = store.pgq_env()
     assert "host=lb.example" in env["PGQUEUER_DSN"] and "dbname=ops" in env["PGQUEUER_DSN"]
     assert "user=me" in env["PGQUEUER_DSN"] and store.describe() == "lakebase:lb.example/ops/lighthouse_ops"
@@ -90,14 +115,16 @@ def test_schema_and_prefix_must_be_plain_identifiers(schema):
 def test_describe_never_shows_credentials():
     store = OpsStore(OpsStoreConfig(kind="postgres", url="postgresql+psycopg://u:pw@dbhost:5432/lh?x=1"))
     assert store.describe() == "postgres:dbhost:5432/lh/lighthouse_ops"
-    lake = OpsStore(OpsStoreConfig(kind="lakebase"), env={"PGHOST": "h", "PGUSER": "app"},
-                    token_provider=lambda: "tok")
+    lake = OpsStore(OpsStoreConfig(kind="lakebase"), env={"PGHOST": "h", "PGUSER": "app"}, token_provider=lambda: "tok")
     assert "tok" not in lake.describe()
 
 
 def test_pgq_gets_the_lakebase_token_only_through_pgpassword():
-    lake = OpsStore(OpsStoreConfig(kind="lakebase"), env={"PGHOST": "h", "PGUSER": "app", "PGDATABASE": "db"},
-                    token_provider=lambda: "tok")
+    lake = OpsStore(
+        OpsStoreConfig(kind="lakebase"),
+        env={"PGHOST": "h", "PGUSER": "app", "PGDATABASE": "db"},
+        token_provider=lambda: "tok",
+    )
     env = lake.pgq_env()
     assert env["PGPASSWORD"] == "tok" and "tok" not in env["PGQUEUER_DSN"]
     assert "sslmode=require" in env["PGQUEUER_DSN"]
@@ -114,7 +141,7 @@ def test_one_chain_with_its_own_version_table_and_no_hyphen_in_ids():
     revisions = migrator.revisions()
     assert revisions[0][0] == "ops_0001" and revisions[0][1] is None
     assert len(migrator.heads()) == 1
-    assert all("-" not in rev for rev, _, _ in revisions)        # "ops-0001" would read as "ops" minus one
+    assert all("-" not in rev for rev, _, _ in revisions)  # "ops-0001" would read as "ops" minus one
 
 
 def test_offline_sql_creates_the_schema_tables_and_the_dedupe_index():
@@ -151,16 +178,19 @@ class _FakeMigrator:
 PG = OpsStoreConfig(kind="postgres", url="postgresql://u:p@h:1/d")
 
 
-@pytest.mark.parametrize("fake,expected", [
-    (_FakeMigrator(["ops_0001"]), OK),
-    (_FakeMigrator([]), BEHIND),
-    (_FakeMigrator(["ops_0001"], ready=False), BEHIND),
-    (_FakeMigrator([], error=OSError("refused")), UNREACHABLE),
-])
+@pytest.mark.parametrize(
+    "fake,expected",
+    [
+        (_FakeMigrator(["ops_0001"]), OK),
+        (_FakeMigrator([]), BEHIND),
+        (_FakeMigrator(["ops_0001"], ready=False), BEHIND),
+        (_FakeMigrator([], error=OSError("refused")), UNREACHABLE),
+    ],
+)
 def test_status_values(fake, expected):
     status = ops_status(PG, LOG, migrator_factory=lambda store: fake)
     assert status.status == expected
-    assert "p@" not in status.detail                             # never the password
+    assert "p@" not in status.detail  # never the password
 
 
 def test_pgq_missing_says_how_to_install(monkeypatch, tmp_path):
@@ -177,6 +207,7 @@ def test_a_failed_pgq_upgrade_raises_with_its_output(monkeypatch, tmp_path):
     def run(cmd, **kwargs):
         seen.update(cmd=cmd, env=kwargs["env"])
         return subprocess.CompletedProcess(cmd, 3, "", "permission denied for schema")
+
     with pytest.raises(OpsStoreError, match="exit 3.*permission denied"):
         OpsMigrator(OpsStore(PG), LOG, run=run).queue_upgrade()
     assert seen["cmd"][1:] == ["upgrade"] and seen["env"]["PGQUEUER_SCHEMA"] == "lighthouse_ops"
@@ -187,8 +218,9 @@ def test_cli_status_and_upgrade_without_a_store():
     from types import SimpleNamespace
 
     from lighthouse_poc.cli import build_parser, cmd_platform_ops
+
     out = io.StringIO()
     ctx = SimpleNamespace(profile=SimpleNamespace(ops_store=OpsStoreConfig()), logger=LOG, out=out)
     for argv in (["platform", "ops", "status"], ["platform", "ops", "upgrade"]):
         assert cmd_platform_ops(ctx, build_parser().parse_args(argv)) == 0
-    assert out.getvalue().count("SKIPPED") == 2                  # never a failure without a store (QD-9)
+    assert out.getvalue().count("SKIPPED") == 2  # never a failure without a store (QD-9)

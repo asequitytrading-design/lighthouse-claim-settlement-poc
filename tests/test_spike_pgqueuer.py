@@ -1,4 +1,5 @@
 """The PgQueuer spike's pure helpers (Q0). The spike itself runs by hand against a database (ADR-048)."""
+
 from __future__ import annotations
 
 import importlib.util
@@ -8,9 +9,10 @@ from pathlib import Path
 import pytest
 
 SPEC = importlib.util.spec_from_file_location(
-    "spike_pgqueuer", Path(__file__).resolve().parents[1] / "scripts" / "spike_pgqueuer.py")
+    "spike_pgqueuer", Path(__file__).resolve().parents[1] / "scripts" / "spike_pgqueuer.py"
+)
 spike = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = spike          # dataclasses resolve the module by name
+sys.modules[SPEC.name] = spike  # dataclasses resolve the module by name
 SPEC.loader.exec_module(spike)
 
 
@@ -77,5 +79,5 @@ def test_a_worker_that_cannot_start_reports_why():
     with pytest.raises(spike.SpikeError) as caught:
         workers.start("broken", ready_timeout=60)
     message = str(caught.value)
-    assert "did not start" in message and "Error" in message          # the worker's own error, not only an exit code
+    assert "did not start" in message and "Error" in message  # the worker's own error, not only an exit code
     workers.remove_logs()

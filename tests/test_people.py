@@ -1,6 +1,7 @@
 """UM2: people are added before their first sign-in, edited and suspended; one home organization; platform roles
 (docs/spec-user-org-management.md, UM-D1 to UM-D3, UM-D6 to UM-D10). Test people use made-up names at example
 domains."""
+
 import logging
 
 import pytest
@@ -27,14 +28,32 @@ def _identity(email, verified=True, subject="sub-1"):
 
 
 # ------------------------------------------------------------------- rules
-@pytest.mark.parametrize("a, b", [("Jane.Doe@Example.com", "jane.doe@example.com"), (" jane@example.com ", "JANE@EXAMPLE.COM"),
-                                  ("ｊａｎｅ@example.com", "jane@example.com")])
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("Jane.Doe@Example.com", "jane.doe@example.com"),
+        (" jane@example.com ", "JANE@EXAMPLE.COM"),
+        ("ｊａｎｅ@example.com", "jane@example.com"),
+    ],
+)
 def test_email_key_folds_case_spaces_and_width(a, b):
     assert email_key(a) == email_key(b)
 
 
-@pytest.mark.parametrize("email", ["", "jane", "jane@", "@example.com", "jane@example", "ja ne@example.com",
-                                   "jane\u202e@example.com", "jane@exa\u200bmple.com", "x" * 250 + "@example.com"])
+@pytest.mark.parametrize(
+    "email",
+    [
+        "",
+        "jane",
+        "jane@",
+        "@example.com",
+        "jane@example",
+        "ja ne@example.com",
+        "jane\u202e@example.com",
+        "jane@exa\u200bmple.com",
+        "x" * 250 + "@example.com",
+    ],
+)
 def test_invalid_addresses_are_refused(email):
     with pytest.raises(PersonInvalid):
         validate_email(email)
@@ -60,11 +79,13 @@ def test_org_admin_adds_a_person_before_their_first_sign_in_and_the_identity_lin
     assert person["status"] == "invited" and sorted(r["role"] for r in person["roles"]) == ["developer", "reviewer"]
     assert runtime.store.get_principal(person["principal_id"]).home_org_id == "group-benefits"
     listed = admin.get(f"{GB}?status=invited").json()
-    assert [p["principal_id"] for p in listed["people"]] == [person["principal_id"]] and listed["counts"]["invited"] == 1
-    token, ctx = runtime.signin.sign_in(_identity("jane.doe@example.com"))      # verified, in another spelling
+    assert [p["principal_id"] for p in listed["people"]] == [person["principal_id"]] and listed["counts"][
+        "invited"
+    ] == 1
+    token, ctx = runtime.signin.sign_in(_identity("jane.doe@example.com"))  # verified, in another spelling
     assert ctx.principal.principal_id == person["principal_id"] and [o.org_id for o in ctx.orgs] == ["group-benefits"]
     assert runtime.store.get_principal(person["principal_id"]).status == "active"
-    _, again = runtime.signin.sign_in(_identity("jane.doe@example.com"))        # found by issuer and subject now
+    _, again = runtime.signin.sign_in(_identity("jane.doe@example.com"))  # found by issuer and subject now
     assert again.principal.principal_id == person["principal_id"]
 
 
@@ -80,7 +101,7 @@ def test_an_unverified_address_never_takes_over_an_invitation():
 
 def test_an_unverified_sign_in_claims_no_address_so_adding_it_later_makes_a_new_person():
     app, runtime, _ = _app()
-    with pytest.raises(AccessError):                                            # no role yet: refused, but a principal exists
+    with pytest.raises(AccessError):  # no role yet: refused, but a principal exists
         runtime.signin.sign_in(_identity("victim@example.com", verified=False, subject="attacker"))
     added = _add(Person(app, "ap-admin"), AP, "victim@example.com").json()
     assert added["outcome"] == "invited"
@@ -89,18 +110,23 @@ def test_an_unverified_sign_in_claims_no_address_so_adding_it_later_makes_a_new_
 
 def test_the_unverified_notice_is_catalogued():
     app, runtime, _ = _app()
-    _add(Person(app, "ap-admin"), AP, "ap.reviewer@corp.example", ("viewer",))     # the persona has not signed in yet
+    _add(Person(app, "ap-admin"), AP, "ap.reviewer@corp.example", ("viewer",))  # the persona has not signed in yet
     from lighthouse_poc.api.errors import CATALOG
+
     assert CATALOG.classify(EmailNotVerified()).code == "email_not_verified"
 
 
 # --------------------------------------------------------- one organization
 def test_an_address_of_another_org_is_refused_in_any_spelling_and_only_superadmins_learn_which():
     app, runtime, _ = _app()
-    Person(app, "gb-developer")                                                 # home: Benefits Team
+    Person(app, "gb-developer")  # home: Benefits Team
     refused = _add(Person(app, "ap-admin"), AP, "  GB.Developer@CORP.example ")
     detail = refused.json()["detail"]
-    assert refused.status_code == 409 and detail["code"] == "person_in_other_org" and "Benefits Team" not in detail["message"]
+    assert (
+        refused.status_code == 409
+        and detail["code"] == "person_in_other_org"
+        and "Benefits Team" not in detail["message"]
+    )
     root = Person(app, "platform-admin")
     assert root.post("/api/access/orgs", {"org_id": "dental", "name": "Dental"}).status_code == 200
     named = _add(root, "/api/access/orgs/dental/people", "gb.developer@corp.example")
@@ -130,14 +156,19 @@ def test_another_orgs_person_or_org_is_not_found():
 
 
 # ------------------------------------------------------- who manages whom
-@pytest.mark.parametrize("persona, org, status", [
-    ("ap-admin", None, 200),                       # org admin of the org
-    ("platform-admin", None, 200),                 # superadmin: everywhere (ADR-045)
-    ("ap-developer", None, 403), ("ap-viewer", None, 403), ("auditor", None, 403),
-])
+@pytest.mark.parametrize(
+    "persona, org, status",
+    [
+        ("ap-admin", None, 200),  # org admin of the org
+        ("platform-admin", None, 200),  # superadmin: everywhere (ADR-045)
+        ("ap-developer", None, 403),
+        ("ap-viewer", None, 403),
+        ("auditor", None, 403),
+    ],
+)
 def test_who_may_add_people(persona, org, status):
     app, _, _ = _app()
-    Person(app, "ap-admin")                        # the org admin exists (signed in)
+    Person(app, "ap-admin")  # the org admin exists (signed in)
     response = _add(Person(app, persona, org=org), AP, "jane@example.com")
     assert response.status_code == status, response.text
     if status == 409:
@@ -149,10 +180,12 @@ def test_superadmin_manages_people_everywhere():
     root = Person(app, "platform-admin")
     root.post("/api/access/orgs", {"org_id": "dental", "name": "Dental"})
     first = _add(root, "/api/access/orgs/dental/people", "lead@example.com", ("org_admin",))
-    assert first.status_code == 200 and root.get("/api/access/orgs/dental/people").json()["has_org_admin"] is False  # invited
-    runtime.signin.sign_in(_identity("lead@example.com"))                     # signs in: an active org admin now
+    assert (
+        first.status_code == 200 and root.get("/api/access/orgs/dental/people").json()["has_org_admin"] is False
+    )  # invited
+    runtime.signin.sign_in(_identity("lead@example.com"))  # signs in: an active org admin now
     listing = root.get("/api/access/orgs/dental/people").json()
-    assert listing["has_org_admin"] is True and listing["manage"] == "org_admin"        # ADR-045: also with an admin
+    assert listing["has_org_admin"] is True and listing["manage"] == "org_admin"  # ADR-045: also with an admin
     second = _add(root, "/api/access/orgs/dental/people", "dev@example.com")
     assert second.status_code == 200
     gb_dev = Person(app, "gb-developer")
@@ -166,7 +199,12 @@ def test_org_admin_never_gives_or_sees_platform_roles():
     crafted = _add(admin, AP, "jane@example.com", ("superadmin",))
     assert crafted.status_code == 409 and crafted.json()["detail"]["code"] == "role_change_refused"
     assert _add(admin, AP, "jane@example.com", ("auditor",)).status_code == 409
-    assert admin.post("/api/access/platform/people", {"email": "x@example.com", "display_name": "X", "role": "superadmin"}).status_code == 403
+    assert (
+        admin.post(
+            "/api/access/platform/people", {"email": "x@example.com", "display_name": "X", "role": "superadmin"}
+        ).status_code
+        == 403
+    )
     assert admin.get("/api/access/platform/people").status_code == 403
     Person(app, "platform-admin")
     rows = admin.get(f"{AP}?limit=100").json()["people"]
@@ -177,15 +215,17 @@ def test_an_org_admin_never_edits_suspends_or_removes_a_superadmin_of_their_org(
     """UM-D6: platform people are managed by superadmins; their home org's admin cannot lock them out."""
     app, _, _ = _app()
     root = Person(app, "platform-admin")
-    pid = root.post("/api/access/platform/people", {"email": "second.root@example.com", "display_name": "Second",
-                                                    "role": "superadmin"}).json()["person"]["principal_id"]
+    pid = root.post(
+        "/api/access/platform/people",
+        {"email": "second.root@example.com", "display_name": "Second", "role": "superadmin"},
+    ).json()["person"]["principal_id"]
     admin = Person(app, "ap-admin")
     assert admin.post(f"{AP}/{pid}/status", {"status": "suspended"}).status_code == 403
     assert admin.post(f"{AP}/{pid}", {"display_name": "Renamed", "roles": ["viewer"]}).status_code == 403
     assert admin.delete(f"{AP}/{pid}").status_code == 403
     impact = admin.get(f"{AP}/{pid}/impact?action=suspend").json()
     assert any("platform role" in b for b in impact.get("blockers", impact.get("reasons", [])))
-    assert root.post(f"{AP}/{pid}/status", {"status": "suspended"}).status_code == 200     # a superadmin may
+    assert root.post(f"{AP}/{pid}/status", {"status": "suspended"}).status_code == 200  # a superadmin may
 
 
 def test_nobody_edits_or_suspends_themselves():
@@ -201,15 +241,20 @@ def test_nobody_edits_or_suspends_themselves():
 def test_edit_replaces_manual_roles_keeps_group_roles_and_changes_the_email_only_while_invited():
     app, runtime, _ = _app()
     admin = Person(app, "ap-admin")
-    developer = Person(app, "ap-developer")                                     # developer through a group
+    developer = Person(app, "ap-developer")  # developer through a group
     pid = _pid(developer)
     edited = admin.post(f"{AP}/{pid}", {"display_name": "Jane Developer", "roles": ["reviewer"]}).json()
     roles = {(r["role"], r["source"]) for r in edited["person"]["roles"]}
-    assert roles == {("developer", "idp_group"), ("reviewer", "manual")} and edited["person"]["display_name"] == "Jane Developer"
+    assert (
+        roles == {("developer", "idp_group"), ("reviewer", "manual")}
+        and edited["person"]["display_name"] == "Jane Developer"
+    )
     locked = admin.post(f"{AP}/{pid}", {"display_name": "Jane", "roles": ["reviewer"], "email": "new@example.com"})
     assert locked.status_code == 409 and locked.json()["detail"]["code"] == "person_not_invited"
     invited = _add(admin, AP, "jane.typo@example.com").json()["person"]["principal_id"]
-    fixed = admin.post(f"{AP}/{invited}", {"display_name": "Jane", "roles": ["viewer", "developer"], "email": "jane@example.com"})
+    fixed = admin.post(
+        f"{AP}/{invited}", {"display_name": "Jane", "roles": ["viewer", "developer"], "email": "jane@example.com"}
+    )
     assert fixed.status_code == 200 and fixed.json()["person"]["email"] == "jane@example.com"
     assert runtime.store.find_by_email_key("jane@example.com")[0].principal_id == invited
     cut = admin.post(f"{AP}/{invited}", {"display_name": "Jane", "roles": ["viewer"]}).json()
@@ -232,9 +277,9 @@ def test_the_last_superadmin_cannot_be_suspended():
     root = Person(app, "platform-admin")
     runtime.store.set_home_org(_pid(root), "agenticplatform")
     refused = Person(app, "ap-admin").post(f"{AP}/{_pid(root)}/status", {"status": "suspended"})
-    assert refused.status_code == 403                                  # an org admin never acts on a superadmin
+    assert refused.status_code == 403  # an org admin never acts on a superadmin
     blocker = runtime.admin._status_blocker(None, runtime.store.get_principal(_pid(root)))
-    assert blocker is not None and blocker.rule == "last_admin"        # and nobody suspends the last superadmin
+    assert blocker is not None and blocker.rule == "last_admin"  # and nobody suspends the last superadmin
 
 
 def test_two_org_admins_and_two_superadmins_and_an_auditor():
@@ -248,11 +293,18 @@ def test_two_org_admins_and_two_superadmins_and_an_auditor():
         assert added.status_code == 200 and added.json()["person"]["roles"][0]["role"] == role
         assert runtime.store.find_by_email_key(email)[0].home_org_id == "agenticplatform"
     listed = root.get("/api/access/platform/people?limit=25").json()
-    assert listed["total"] == 3 and {r["role"] for p in listed["people"] for r in p["roles"]} == {"superadmin", "auditor"}
+    assert listed["total"] == 3 and {r["role"] for p in listed["people"] for r in p["roles"]} == {
+        "superadmin",
+        "auditor",
+    }
     _, ctx = runtime.signin.sign_in(_identity("second.root@example.com", subject="root-2"))
     assert ctx.platform_roles == ("superadmin",)
-    assert root.post("/api/access/platform/people", {"email": "x@example.com", "display_name": "X",
-                                                     "role": "org_admin"}).status_code == 409
+    assert (
+        root.post(
+            "/api/access/platform/people", {"email": "x@example.com", "display_name": "X", "role": "org_admin"}
+        ).status_code
+        == 409
+    )
 
 
 # --------------------------------------------------------- suspend, remove
@@ -321,16 +373,25 @@ def test_the_cli_installs_the_default_superadmin_and_prints_no_address(monkeypat
     from lighthouse_poc import cli
     from lighthouse_poc.access import cli as access_cli
     from lighthouse_poc.exceptions import ConfigurationError
+
     _, runtime, _ = _app()
     monkeypatch.setattr(access_cli, "cli_runtime", lambda profile, logger: runtime)
     out = io.StringIO()
-    profile = SimpleNamespace(name="local-postgres", access=SimpleNamespace(bootstrap_superadmins=("email:root@example.com",)))
+    profile = SimpleNamespace(
+        name="local-postgres", access=SimpleNamespace(bootstrap_superadmins=("email:root@example.com",))
+    )
     ctx = SimpleNamespace(profile=profile, logger=logging.getLogger("t"), out=out)
     assert cli.cmd_access_bootstrap(ctx, None) == 0 and cli.cmd_access_bootstrap(ctx, None) == 0
     assert out.getvalue() == "default superadmin 1: created\ndefault superadmin 1: already there\n"
     with pytest.raises(ConfigurationError):
-        cli.cmd_access_bootstrap(SimpleNamespace(profile=SimpleNamespace(name="x", access=SimpleNamespace(
-            bootstrap_superadmins=())), logger=ctx.logger, out=out), None)
+        cli.cmd_access_bootstrap(
+            SimpleNamespace(
+                profile=SimpleNamespace(name="x", access=SimpleNamespace(bootstrap_superadmins=())),
+                logger=ctx.logger,
+                out=out,
+            ),
+            None,
+        )
 
 
 def test_a_superadmin_gives_themselves_developer_and_reviewer_and_drops_them_again():
@@ -344,8 +405,12 @@ def test_a_superadmin_gives_themselves_developer_and_reviewer_and_drops_them_aga
     assert {r["role"] for r in added.json()["person"]["roles"]} >= {"developer", "reviewer"}
     other = root.post("/api/access/orgs", {"org_id": "dental", "name": "Dental"})
     assert other.status_code == 200
-    assert root.post("/api/access/orgs/dental/people", {"email": email, "display_name": "Platform Admin",
-                                                        "roles": ["reviewer"]}).status_code == 200
+    assert (
+        root.post(
+            "/api/access/orgs/dental/people", {"email": email, "display_name": "Platform Admin", "roles": ["reviewer"]}
+        ).status_code
+        == 200
+    )
     dropped = root.post(f"{AP}/{me}", {"display_name": "Platform Admin", "roles": ["viewer"]})
     assert dropped.status_code == 200, dropped.text
     assert not {r["role"] for r in dropped.json()["person"]["roles"]} & {"developer", "reviewer"}

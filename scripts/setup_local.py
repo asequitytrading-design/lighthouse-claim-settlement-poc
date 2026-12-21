@@ -19,6 +19,7 @@ Run it after every `git pull`. Each step is idempotent and leaves what is alread
 Local only: the secrets it writes stay in the git-ignored .env, the stack binds to 127.0.0.1, and it
 never touches a Databricks workspace. Standard library only until the virtual environment exists.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -36,29 +37,34 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 VENV = ROOT / ".venv"
 WEB = ROOT / "apps" / "lighthouse_demo" / "web"
-STAMP = VENV / ".lighthouse-installed"          # pyproject.toml content the venv was installed from
+STAMP = VENV / ".lighthouse-installed"  # pyproject.toml content the venv was installed from
 PROFILE = "local-postgres"
 DATABASE = "lighthouse"
-STUDIO_VERSION = 2                              # the shipped prompts/<name>_v<n>.txt of the use case studio (US7, US8)
-STUDIO_PROMPTS = {                              # name -> change note
+STUDIO_VERSION = 2  # the shipped prompts/<name>_v<n>.txt of the use case studio (US7, US8)
+STUDIO_PROMPTS = {  # name -> change note
     "studio_scorer_draft": "Drafts one scorer for any life or medical insurance use case, not only claims",
-    "studio_dataset_draft": "Proposes golden records for any life or medical insurance use case, not only claims"}
+    "studio_dataset_draft": "Proposes golden records for any life or medical insurance use case, not only claims",
+}
 SERVICES = ("mlflow", "kong-db", "kong", "demo-pg", "keycloak")
-OLLAMA_MODELS = ("qwen3.5-4b-32k", "qwen3.5-9b-32k", "gemma4-e4b-32k")   # kong/kong.yaml upstreams
+OLLAMA_MODELS = ("qwen3.5-4b-32k", "qwen3.5-9b-32k", "gemma4-e4b-32k")  # kong/kong.yaml upstreams
 # .env keys generated when empty. KONG_PG_PASSWORD is left alone on purpose: its compose default is
 # baked into an existing kong-db volume, and a new value would lock Kong out of it.
-SECRETS = {"KONG_API_KEY": 24, "MLFLOW_CRYPTO_KEK_PASSPHRASE": 32, "LIGHTHOUSE_SESSION_SECRET": 32,
-           "LIGHTHOUSE_SECRETS_KEY": 32}
+SECRETS = {
+    "KONG_API_KEY": 24,
+    "MLFLOW_CRYPTO_KEK_PASSPHRASE": 32,
+    "LIGHTHOUSE_SESSION_SECRET": 32,
+    "LIGHTHOUSE_SECRETS_KEY": 32,
+}
 
 
-EARLY_FAILURES: list[str] = []                 # failed checks before the readiness step (--check)
+EARLY_FAILURES: list[str] = []  # failed checks before the readiness step (--check)
 
 
 class SetupFailed(RuntimeError):
     """A step that the rest depends on did not work; the message says what to do."""
 
 
-EXTRAS = "dev,platform,app,jobs"          # jobs: PgQueuer for the operational store (ADR-048)
+EXTRAS = "dev,platform,app,jobs"  # jobs: PgQueuer for the operational store (ADR-048)
 
 
 def say(mark: str, text: str) -> None:
@@ -69,10 +75,10 @@ def step(title: str) -> None:
     print(f"\n{title}", flush=True)
 
 
-def run(cmd: list[str], *, env: dict | None = None, quiet: bool = True, cwd: Path = ROOT,
-        check: bool = True) -> subprocess.CompletedProcess:
-    result = subprocess.run(cmd, cwd=cwd, env=env, text=True,
-                            capture_output=quiet, encoding="utf-8", errors="replace")
+def run(
+    cmd: list[str], *, env: dict | None = None, quiet: bool = True, cwd: Path = ROOT, check: bool = True
+) -> subprocess.CompletedProcess:
+    result = subprocess.run(cmd, cwd=cwd, env=env, text=True, capture_output=quiet, encoding="utf-8", errors="replace")
     if check and result.returncode != 0:
         tail = "\n".join(((result.stdout or "") + (result.stderr or "")).strip().splitlines()[-12:])
         raise SetupFailed(f"`{' '.join(cmd)}` failed (exit {result.returncode})" + (f":\n{tail}" if tail else ""))
@@ -93,8 +99,9 @@ def wait_for(what: str, probe, seconds: int = 180) -> None:
         if probe():
             return
         time.sleep(2)
-    raise SetupFailed(f"{what} did not become ready within {seconds} s: `docker compose ps` and "
-                      f"`docker compose logs {what}` show why")
+    raise SetupFailed(
+        f"{what} did not become ready within {seconds} s: `docker compose ps` and `docker compose logs {what}` show why"
+    )
 
 
 def venv_python() -> Path:
@@ -120,13 +127,13 @@ def stage_one(args) -> int:
             else:
                 base = shutil.which("python3.12") or sys.executable
                 run([base, "-m", "venv", str(VENV)])
-        wanted = (ROOT / "pyproject.toml").read_text(encoding="utf-8") + f"\nextras: {EXTRAS}"   # new extra -> reinstall
+        wanted = (ROOT / "pyproject.toml").read_text(encoding="utf-8") + f"\nextras: {EXTRAS}"  # new extra -> reinstall
         if args.skip_install:
             say("skip", "package install (--skip-install)")
         elif not STAMP.exists() or STAMP.read_text(encoding="utf-8") != wanted:
             say("fix", f"installing the package with extras {EXTRAS} (a few minutes the first time)")
             python = str(venv_python())
-            if uv:                                  # a uv-made venv has no pip
+            if uv:  # a uv-made venv has no pip
                 run([uv, "pip", "install", "-q", "--python", python, "-e", f".[{EXTRAS}]"])
             else:
                 if run([python, "-m", "pip", "--version"], check=False).returncode != 0:
@@ -183,7 +190,10 @@ def ensure_env_file(check: bool) -> dict[str, str]:
         env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
         say("fix", f"generated {', '.join(filled)} (local values, not shown)")
     if not EARLY_FAILURES:
-        say("ok", ".env has KONG_API_KEY, MLFLOW_CRYPTO_KEK_PASSPHRASE, LIGHTHOUSE_SESSION_SECRET, LIGHTHOUSE_SECRETS_KEY")
+        say(
+            "ok",
+            ".env has KONG_API_KEY, MLFLOW_CRYPTO_KEK_PASSPHRASE, LIGHTHOUSE_SESSION_SECRET, LIGHTHOUSE_SECRETS_KEY",
+        )
     return read_env_file(env_file)
 
 
@@ -204,15 +214,18 @@ def compose(*parts: str, env: dict, quiet: bool = True, check: bool = True) -> s
 
 
 def psql(sql: str, env: dict) -> str:
-    return compose("exec", "-T", "demo-pg", "psql", "-U", "lighthouse", "-d", "lighthouse_demo", "-tAc", sql,
-                   env=env).stdout.strip()
+    return compose(
+        "exec", "-T", "demo-pg", "psql", "-U", "lighthouse", "-d", "lighthouse_demo", "-tAc", sql, env=env
+    ).stdout.strip()
 
 
 def remove_renamed_routes(admin: str = "http://127.0.0.1:8101") -> None:
     """Seeding adds routes and never deletes one: the routes named before X-22 go here, after the new ones exist."""
     for name in ("claims-small", "claims-medium", "claims-judge"):
         if http_ok(f"{admin}/routes/{name}"):
-            urllib.request.urlopen(urllib.request.Request(f"{admin}/routes/{name}", method="DELETE"), timeout=10).close()
+            urllib.request.urlopen(
+                urllib.request.Request(f"{admin}/routes/{name}", method="DELETE"), timeout=10
+            ).close()
             say("fix", f"Kong route {name} removed (now {name.removeprefix('claims-')})")
 
 
@@ -220,12 +233,19 @@ def ensure_stack(env: dict) -> None:
     step("3. Local stack (docker compose)")
     if run(["docker", "info"], quiet=True, check=False).returncode != 0:
         raise SetupFailed("Docker is not running: start Docker Desktop and run this again")
-    logs = ROOT / ".lighthouse" / "kong-logs"                 # Kong writes its call log here as its own user (B3)
+    logs = ROOT / ".lighthouse" / "kong-logs"  # Kong writes its call log here as its own user (B3)
     logs.mkdir(parents=True, exist_ok=True)
     logs.chmod(0o777)
     compose("up", "-d", *SERVICES, env=env, quiet=False)
-    wait_for("demo-pg", lambda: compose("exec", "-T", "demo-pg", "pg_isready", "-U", "lighthouse", "-d",
-                                        "lighthouse_demo", env=env, check=False).returncode == 0)
+    wait_for(
+        "demo-pg",
+        lambda: (
+            compose(
+                "exec", "-T", "demo-pg", "pg_isready", "-U", "lighthouse", "-d", "lighthouse_demo", env=env, check=False
+            ).returncode
+            == 0
+        ),
+    )
     say("ok", "demo-pg (Postgres) ready on 127.0.0.1:5434")
     wait_for("kong", lambda: http_ok("http://127.0.0.1:8101/status"))
     compose("--profile", "seed", "run", "--rm", "kong-seed", env=env)
@@ -253,7 +273,7 @@ def ensure_database(env: dict) -> None:
     say("ok", "operational store: " + lighthouse("platform", "ops", "upgrade", env=env).split("; now at ", 1)[-1])
     lighthouse("platform", "models", "sync", env=env)
     say("ok", "model catalog and rate card synced")
-    say("ok", lighthouse("platform", "agents", "sync", "--new-only", env=env))   # edits made in the app stay
+    say("ok", lighthouse("platform", "agents", "sync", "--new-only", env=env))  # edits made in the app stay
 
 
 def access_store(env: dict):
@@ -264,6 +284,7 @@ def access_store(env: dict):
     from lighthouse_poc.access.runtime import AccessRuntime
     from lighthouse_poc.platform.runtime import platform_names, warehouse_engine
     from lighthouse_poc.runtime import load_runtime_profile
+
     logger = logging.getLogger("setup_local")
     logger.addHandler(logging.NullHandler())
     logger.propagate = False
@@ -272,13 +293,16 @@ def access_store(env: dict):
 
     def query(sql):
         from sqlalchemy import text
+
         with engine.connect() as connection:
             return [dict(r._mapping) for r in connection.execute(text(sql))]
 
     def execute(sql):
         from sqlalchemy import text
+
         with engine.begin() as connection:
             connection.execute(text(sql))
+
     return AccessRuntime.build(profile, lambda: (query, execute), logger), engine
 
 
@@ -286,10 +310,13 @@ def ensure_signin(env: dict) -> None:
     step("5. Sign-in data (organizations, group -> role mappings)")
     runtime, engine = access_store(env)
     try:
-        runtime.ensure_directory()      # what the app does at the first sign-in; idempotent
+        runtime.ensure_directory()  # what the app does at the first sign-in; idempotent
         directory = runtime.seed
-        say("ok", f"{len(directory.organizations)} organizations, {len(directory.group_mappings)} group mappings, "
-                  f"{len(directory.personas)} personas (config/access/dev_personas.yaml)")
+        say(
+            "ok",
+            f"{len(directory.organizations)} organizations, {len(directory.group_mappings)} group mappings, "
+            f"{len(directory.personas)} personas (config/access/dev_personas.yaml)",
+        )
     finally:
         engine.dispose()
 
@@ -311,25 +338,49 @@ def ensure_prompt(env: dict) -> None:
 
     from lighthouse_poc.prompt_registry import MLflowPromptRegistry
     from lighthouse_poc.runtime import load_runtime_profile
+
     logger = logging.getLogger("setup_local")
     profile = load_runtime_profile("local", logger)
     mlflow.set_tracking_uri(profile.tracking_uri)
     registry = MLflowPromptRegistry(logger)
-    studio = [(name, ["--name", name, "--template", f"prompts/{name}_v{STUDIO_VERSION}.txt", "--use-case", name, "--change-note", note])
-              for name, note in STUDIO_PROMPTS.items()]
+    studio = [
+        (
+            name,
+            [
+                "--name",
+                name,
+                "--template",
+                f"prompts/{name}_v{STUDIO_VERSION}.txt",
+                "--use-case",
+                name,
+                "--change-note",
+                note,
+            ],
+        )
+        for name, note in STUDIO_PROMPTS.items()
+    ]
     for name, options in ((profile.prompt_name, []), *studio):
         versions = registry.versions(name)
-        shipped = [(ROOT / "prompts" / f"{name}_v{n}.txt").read_text(encoding="utf-8") for n in range(1, STUDIO_VERSION + 1)] \
-            if name in STUDIO_PROMPTS else []
+        shipped = (
+            [(ROOT / "prompts" / f"{name}_v{n}.txt").read_text(encoding="utf-8") for n in range(1, STUDIO_VERSION + 1)]
+            if name in STUDIO_PROMPTS
+            else []
+        )
         if versions and not (shipped and needs_shipped([v.template for v in versions], shipped)):
             say("ok", f"prompt {name} has {len(versions)} version(s); left as it is")
             continue
-        out = run([str(venv_python()), "scripts/register_prompt.py", "--profile", "local", *options],
-                  env={**env, "LIGHTHOUSE_PROFILE": "local"}).stdout.strip().splitlines()
+        out = (
+            run(
+                [str(venv_python()), "scripts/register_prompt.py", "--profile", "local", *options],
+                env={**env, "LIGHTHOUSE_PROFILE": "local"},
+            )
+            .stdout.strip()
+            .splitlines()
+        )
         say("fix", out[0] if out else f"prompt {name} registered")
 
 
-OWNER_PERSONA = "ap-developer"       # owns the prompts nobody owns: shipped, or registered before sign-in
+OWNER_PERSONA = "ap-developer"  # owns the prompts nobody owns: shipped, or registered before sign-in
 
 
 def ensure_owners(env: dict) -> None:
@@ -340,6 +391,7 @@ def ensure_owners(env: dict) -> None:
     from lighthouse_poc.access.sharing import PromptSharing
     from lighthouse_poc.api.registry import PromptRegistryService
     from lighthouse_poc.runtime import load_runtime_profile
+
     runtime, engine = access_store(env)
     try:
         token, signed_in = runtime.signin.sign_in(runtime.provider.identify(OWNER_PERSONA))
@@ -347,8 +399,12 @@ def ensure_owners(env: dict) -> None:
         profile = load_runtime_profile(PROFILE, logging.getLogger("setup_local"))
         names = PromptRegistryService(profile, logging.getLogger("setup_local")).prompt_names()
         done = PromptSharing(runtime.store, runtime.authorizer).assign_unowned(names, signed_in.principal)
-        say("fix" if done else "ok", f"{len(done)} prompts without an owner given to the {OWNER_PERSONA} persona" if done
-            else "every prompt has an owner")
+        say(
+            "fix" if done else "ok",
+            f"{len(done)} prompts without an owner given to the {OWNER_PERSONA} persona"
+            if done
+            else "every prompt has an owner",
+        )
     finally:
         engine.dispose()
 
@@ -356,10 +412,13 @@ def ensure_owners(env: dict) -> None:
 def ensure_experiments(env: dict) -> None:
     """Each use case's MLflow experiment shows its prompt, golden set, judges and checks (X-20)."""
     out = lighthouse("platform", "experiments", "sync", env=env).splitlines()
-    say("ok", f"{sum(1 for line in out if line and not line.startswith(' '))} use cases shown in their MLflow experiments")
-    try:                                                                # prompt_release (ADR-038), after the prompts
+    say(
+        "ok",
+        f"{sum(1 for line in out if line and not line.startswith(' '))} use cases shown in their MLflow experiments",
+    )
+    try:  # prompt_release (ADR-038), after the prompts
         say("ok", lighthouse("platform", "releases", "sync", env=env))
-    except SetupFailed as exc:                                          # releases are written again on every publish
+    except SetupFailed as exc:  # releases are written again on every publish
         say("warn", f"prompt releases not written: {str(exc).splitlines()[-1]}")
 
 
@@ -380,8 +439,10 @@ def ensure_ui(skip: bool) -> None:
 
 # ------------------------------------------------------------------------------------- readiness
 def newest(paths) -> float:
-    return max((p.stat().st_mtime for base in paths for p in (base.rglob("*") if base.is_dir() else [base])
-                if p.is_file()), default=0.0)
+    return max(
+        (p.stat().st_mtime for base in paths for p in (base.rglob("*") if base.is_dir() else [base]) if p.is_file()),
+        default=0.0,
+    )
 
 
 def readiness(env: dict) -> int:
@@ -395,16 +456,26 @@ def readiness(env: dict) -> int:
 
     running = set(compose("ps", "--status", "running", "--services", env=env, check=False).stdout.split())
     down = [s for s in ("mlflow", "kong", "demo-pg") if s not in running]
-    check(not down, "containers running: " + ", ".join(s for s in SERVICES if s in running),
-          f"not running: {', '.join(down)} (python3 scripts/setup_local.py starts them)")
+    check(
+        not down,
+        "containers running: " + ", ".join(s for s in SERVICES if s in running),
+        f"not running: {', '.join(down)} (python3 scripts/setup_local.py starts them)",
+    )
     check(http_ok("http://127.0.0.1:5000/health"), "MLflow answers", "MLflow does not answer on :5000")
     check(http_ok("http://127.0.0.1:8101/status"), "Kong answers", "Kong does not answer on :8101")
-    check(http_ok("http://127.0.0.1:8180/realms/lighthouse"), "Keycloak realm lighthouse answers (profile local-oidc)",
-          "Keycloak does not answer on :8180 (needed only for profile local-oidc)", required=False)
+    check(
+        http_ok("http://127.0.0.1:8180/realms/lighthouse"),
+        "Keycloak realm lighthouse answers (profile local-oidc)",
+        "Keycloak does not answer on :8180 (needed only for profile local-oidc)",
+        required=False,
+    )
     try:
         current = lighthouse("platform", "db", "current", env=env)
-        check("(head:" not in current and "base (not migrated)" not in current, "schema at head: " + current.split(":", 1)[1].strip(),
-              f"schema behind: {current} (python3 scripts/setup_local.py applies the migrations)")
+        check(
+            "(head:" not in current and "base (not migrated)" not in current,
+            "schema at head: " + current.split(":", 1)[1].strip(),
+            f"schema behind: {current} (python3 scripts/setup_local.py applies the migrations)",
+        )
     except SetupFailed as exc:
         check(False, "", f"platform database not reachable: {str(exc).splitlines()[0]}")
         return finish(failures)
@@ -418,31 +489,43 @@ def readiness(env: dict) -> int:
         try:
             store, directory = runtime.store, runtime.seed
             orgs = [org_id for org_id, _ in directory.organizations if store.get_org(org_id) is not None]
-            mapped = {(m.idp_group, m.org_id, m.role) for org in [None, *(o for o, _ in directory.organizations)]
-                      for m in store.mappings_for_org(org) if m.issuer == runtime.seed_issuer}
+            mapped = {
+                (m.idp_group, m.org_id, m.role)
+                for org in [None, *(o for o, _ in directory.organizations)]
+                for m in store.mappings_for_org(org)
+                if m.issuer == runtime.seed_issuer
+            }
             wanted = set(directory.group_mappings)
-            check(len(orgs) == len(directory.organizations) and wanted <= mapped,
-                  f"sign-in ready: {len(orgs)} organizations, {len(wanted)} group mappings; "
-                  f"{sum(not p.hidden for p in directory.personas)} personas on the sign-in page",
-                  "sign-in data incomplete (python3 scripts/setup_local.py writes it)")
+            check(
+                len(orgs) == len(directory.organizations) and wanted <= mapped,
+                f"sign-in ready: {len(orgs)} organizations, {len(wanted)} group mappings; "
+                f"{sum(not p.hidden for p in directory.personas)} personas on the sign-in page",
+                "sign-in data incomplete (python3 scripts/setup_local.py writes it)",
+            )
         finally:
             engine.dispose()
-    except Exception as exc:                 # report, never hide: the check must say what is wrong
+    except Exception as exc:  # report, never hide: the check must say what is wrong
         check(False, "", f"sign-in data not readable ({type(exc).__name__}): run python3 scripts/setup_local.py")
     dist = WEB / "dist" / "index.html"
     sources = [WEB / "src", WEB / "index.html", WEB / "package.json"]
-    check(dist.exists() and dist.stat().st_mtime >= newest(sources), "UI build is current",
-          "UI build missing or older than its sources (python3 scripts/setup_local.py rebuilds it)")
+    check(
+        dist.exists() and dist.stat().st_mtime >= newest(sources),
+        "UI build is current",
+        "UI build missing or older than its sources (python3 scripts/setup_local.py rebuilds it)",
+    )
     try:
         with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=3) as r:
             names = {m.get("name", "").split(":")[0] for m in json.load(r).get("models", [])}
         absent = [m for m in OLLAMA_MODELS if m not in names]
-        check(not absent, "Ollama models present: " + ", ".join(OLLAMA_MODELS),
-              f"Ollama models missing: {', '.join(absent)} (docs/developer-onboarding.md A3; "
-              "sign-in works without them, model calls do not)", required=False)
+        check(
+            not absent,
+            "Ollama models present: " + ", ".join(OLLAMA_MODELS),
+            f"Ollama models missing: {', '.join(absent)} (docs/developer-onboarding.md A3; "
+            "sign-in works without them, model calls do not)",
+            required=False,
+        )
     except (urllib.error.URLError, OSError, ValueError):
-        check(False, "", "Ollama not running on :11434 (sign-in works without it; model calls do not)",
-              required=False)
+        check(False, "", "Ollama not running on :11434 (sign-in works without it; model calls do not)", required=False)
     return finish(failures)
 
 
@@ -450,8 +533,10 @@ def finish(failures: int) -> int:
     if failures:
         print(f"\nNot ready: {failures} check(s) failed (above).")
         return 1
-    print("\nReady. Start the app:  apps/lighthouse_demo/run_local.sh --local   ->  http://localhost:8787\n"
-          "Sign in with any persona on the sign-in page (enforced access: LIGHTHOUSE_ACCESS_MODE=enforce).")
+    print(
+        "\nReady. Start the app:  apps/lighthouse_demo/run_local.sh --local   ->  http://localhost:8787\n"
+        "Sign in with any persona on the sign-in page (enforced access: LIGHTHOUSE_ACCESS_MODE=enforce)."
+    )
     return 0
 
 

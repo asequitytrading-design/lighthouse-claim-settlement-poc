@@ -3,6 +3,7 @@
 Runs only when LIGHTHOUSE_TEST_PG_URL points at a local Postgres (scripts/check_before_pr.py sets it). Each run uses
 its own schema and drops it afterwards. Never point it at a shared database.
 """
+
 import logging
 import os
 import uuid
@@ -20,9 +21,10 @@ def store():
 
     from lighthouse_poc.config import OpsStoreConfig
     from lighthouse_poc.platform.ops_store import OpsStore, sqlalchemy_url
+
     try:
         import pgqueuer  # noqa: F401
-    except ImportError:            # never a silent skip of the Postgres tests (X-50): say what to install
+    except ImportError:  # never a silent skip of the Postgres tests (X-50): say what to install
         pytest.fail("PgQueuer is missing: install the extra 'jobs' (python3 scripts/setup_local.py)")
     schema = f"t_ops_{uuid.uuid4().hex[:8]}"
     yield OpsStore(OpsStoreConfig(kind="postgres", url=URL, schema=schema))
@@ -34,16 +36,23 @@ def store():
 
 def _tables(store):
     from sqlalchemy import text
+
     engine = store.engine()
     with engine.connect() as connection:
-        rows = connection.execute(text("SELECT table_name FROM information_schema.tables WHERE table_schema = :s"),
-                                  {"s": store.schema}).scalars().all()
+        rows = (
+            connection.execute(
+                text("SELECT table_name FROM information_schema.tables WHERE table_schema = :s"), {"s": store.schema}
+            )
+            .scalars()
+            .all()
+        )
     engine.dispose()
     return set(rows)
 
 
 def test_upgrade_downgrade_and_upgrade_again(store):
     from lighthouse_poc.platform.ops_store import BEHIND, OK, OpsMigrator, ops_status
+
     migrator = OpsMigrator(store, LOG)
     assert migrator.current() == []
     migrator.upgrade()
@@ -52,7 +61,7 @@ def test_upgrade_downgrade_and_upgrade_again(store):
     assert ops_status(store.config, LOG).status == OK
     migrator.downgrade("base")
     assert migrator.current() == [] and not {"job", "job_event"} & _tables(store)
-    assert "lh_pgqueuer" in _tables(store)                      # PgQueuer's tables stay
+    assert "lh_pgqueuer" in _tables(store)  # PgQueuer's tables stay
     assert ops_status(store.config, LOG).status == BEHIND
     migrator.upgrade()
     assert migrator.current() == ["ops_0001"] and ops_status(store.config, LOG).status == OK
@@ -60,6 +69,7 @@ def test_upgrade_downgrade_and_upgrade_again(store):
 
 def test_pgqueuer_upgrade_is_idempotent(store):
     from lighthouse_poc.platform.ops_store import OpsMigrator
+
     migrator = OpsMigrator(store, LOG)
     migrator.upgrade()
     before = _tables(store)
@@ -73,25 +83,30 @@ def test_job_rules_hold_in_the_database(store):
     from sqlalchemy.exc import IntegrityError
 
     from lighthouse_poc.platform.ops_store import OpsMigrator
+
     OpsMigrator(store, LOG).upgrade(queue=False)
     engine = store.engine()
     s = store.schema
     try:
         with engine.begin() as c:
-            c.execute(text(f"INSERT INTO {s}.job (job_id, kind, dedupe_key, status) VALUES "
-                           "('j1', 'eval.run', 'k', 'succeeded')"))
+            c.execute(
+                text(
+                    f"INSERT INTO {s}.job (job_id, kind, dedupe_key, status) VALUES "
+                    "('j1', 'eval.run', 'k', 'succeeded')"
+                )
+            )
             c.execute(text(f"INSERT INTO {s}.job_event (job_id, seq, kind, message) VALUES ('j1', 1, 'progress', 'x')"))
-        with pytest.raises(IntegrityError):                       # the same key also after the job finished (QD-4)
+        with pytest.raises(IntegrityError):  # the same key also after the job finished (QD-4)
             with engine.begin() as c:
                 c.execute(text(f"INSERT INTO {s}.job (job_id, kind, dedupe_key) VALUES ('j2', 'eval.run', 'k')"))
-        with engine.begin() as c:                                  # another kind may use the same key
+        with engine.begin() as c:  # another kind may use the same key
             c.execute(text(f"INSERT INTO {s}.job (job_id, kind, dedupe_key) VALUES ('j3', 'dataset.import', 'k')"))
         for bad in ("status", "progress"):
             with pytest.raises(IntegrityError):
                 with engine.begin() as c:
                     value = "'lost'" if bad == "status" else "1.5"
                     c.execute(text(f"INSERT INTO {s}.job (job_id, kind, {bad}) VALUES ('j4', 'x', {value})"))
-        with engine.begin() as c:                                  # events go with their job
+        with engine.begin() as c:  # events go with their job
             c.execute(text(f"DELETE FROM {s}.job WHERE job_id = 'j1'"))
             assert c.execute(text(f"SELECT count(*) FROM {s}.job_event")).scalar() == 0
     finally:

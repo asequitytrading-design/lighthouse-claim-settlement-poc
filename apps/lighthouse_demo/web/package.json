@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "a11y": "node scripts/a11y.mjs",
-    "api:types": "openapi-typescript openapi.json -o src/generated/openapi.ts"
+    "api:types": "openapi-typescript openapi.json -o src/generated/openapi.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
     "@fontsource-variable/open-sans": "5.3.1",
@@ -32,6 +34,7 @@
     "openapi-typescript": "7.13.0",
     "playwright-core": "1.66.0",
     "postcss": "8.4.45",
+    "prettier": "3.10.3",
     "tailwindcss": "3.4.10",
     "typescript": "5.5.4",
     "typescript-eslint": "8.76.0",

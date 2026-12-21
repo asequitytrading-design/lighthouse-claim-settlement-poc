@@ -4,6 +4,7 @@ Used for trusted, repository-controlled data (the model catalog, synthetic knowl
 documents) where a bulk VALUES list is clearer than hundreds of bind parameters. Never pass
 user-supplied text through these helpers into ad-hoc statements.
 """
+
 from __future__ import annotations
 
 import math

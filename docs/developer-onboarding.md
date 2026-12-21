@@ -218,8 +218,8 @@ lifts (the app says so politely). Then work on Track A/B. More: [developer-workf
 |---|---|
 | Start / stop the local stack | `docker compose up -d` / `docker compose down` (data stays in Docker volumes) |
 | Unit tests | `python -m pytest -q` |
-| Python checks | `ruff check .` (`--fix` for the simple ones) |
-| UI checks | `npm run lint` in `apps/lighthouse_demo/web` (errors fail CI, warnings do not) |
+| Python checks | `ruff check .` (`--fix` for the simple ones); layout: `ruff format .` (CI fails on unformatted code) |
+| UI checks | `npm run lint` in `apps/lighthouse_demo/web` (errors fail CI, warnings do not); layout: `npm run format` (Prettier, 140 columns; `npm run format:check` fails CI) |
 | Try a prompt on one case | `lighthouse try --prompt file:<path> --case <id> --model small` |
 | Golden evaluation | `lighthouse eval ...` ([developer-workflow.md](developer-workflow.md)) |
 | Evaluation of a saved configuration | `lighthouse eval --config <id>`; ID on the use case's **Configurations** tab |

@@ -3,6 +3,7 @@
 Never shipped: it names our own files. The kit itself is checked here against the hand-over scan, so a kit file
 that would fail the client zip fails this test first.
 """
+
 from __future__ import annotations
 
 import importlib.util
@@ -14,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OURS = ROOT / ".claude" / "skills"
 KIT = ROOT / "handover" / "copilot"
 SKILLS = {"next-item", "build-item", "ready-for-review", "review-pr", "after-merge"}
-CLIENT_ONLY = {"databricks-setup"}            # the client deploys on Databricks with Copilot (X-54)
+CLIENT_ONLY = {"databricks-setup"}  # the client deploys on Databricks with Copilot (X-54)
 
 
 def _load(name: str):
@@ -50,8 +51,14 @@ def test_the_kit_passes_the_hand_over_scan_and_maps_to_the_zip_root():
     handover = _load("build_handover")
     files = [p for p in KIT.rglob("*") if p.is_file()]
     assert {handover.kit_target(p.relative_to(ROOT).as_posix()) for p in files} >= {
-        "AGENTS.md", ".github/copilot-instructions.md", ".github/workflows/copilot-setup-steps.yml",
-        ".github/workflows/pr-ready.yml", ".github/workflows/ci.yml", "docs/backlog.md", ".gitignore"}
+        "AGENTS.md",
+        ".github/copilot-instructions.md",
+        ".github/workflows/copilot-setup-steps.yml",
+        ".github/workflows/pr-ready.yml",
+        ".github/workflows/ci.yml",
+        "docs/backlog.md",
+        ".gitignore",
+    }
     for path in files:
         data = handover.cleaned(path.name, path.read_bytes())
         assert data == path.read_bytes(), f"{path}: the zip would rewrite it (a reference to an unshipped document)"
@@ -66,7 +73,7 @@ def test_the_kit_points_to_files_that_ship():
     handover = _load("build_handover")
     text = "\n".join(p.read_text() for p in KIT.rglob("*.md"))
     for ref in set(re.findall(r"`((?:src|tests|scripts|config|apps|notebooks)/[\w./-]+\.(?:py|yaml|tsx|css))`", text)):
-        if ref.endswith(".local.yaml"):                  # made by the developer, git-ignored
+        if ref.endswith(".local.yaml"):  # made by the developer, git-ignored
             continue
         assert (ROOT / ref).exists() and handover.shipped(ref), ref
 
@@ -105,7 +112,7 @@ def test_every_module_has_its_context_files():
         text = ours.read_text()
         assert re.search(r'^---\napplyTo: "%s/\*\*' % re.escape(folder), text), module
         assert f"`{folder}/AGENTS.md`" in text
-        assert (KIT / ".github" / "instructions" / ours.name).read_text() == text       # the kit has the same file
+        assert (KIT / ".github" / "instructions" / ours.name).read_text() == text  # the kit has the same file
 
 
 def test_module_files_that_ship_pass_the_hand_over_scan():

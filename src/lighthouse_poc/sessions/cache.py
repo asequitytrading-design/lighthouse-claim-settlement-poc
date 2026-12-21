@@ -6,6 +6,7 @@ entry with cosine similarity >= threshold (0.95 by default) younger than the TTL
 vector search and the grounding model call. Backends: PgSemanticCache (local Postgres / Lakebase,
 pgvector) and MemorySemanticCache (SQLite mode, per process).
 """
+
 from __future__ import annotations
 
 import math
@@ -54,9 +55,10 @@ class MemorySemanticCache:
 
     def store(self, namespace: str, vector: list[float], payload: dict) -> None:
         with self._lock:
-            self._entries.append({"namespace": namespace, "vector": vector, "payload": payload,
-                                  "at": time.monotonic(), "hits": 0})
-            del self._entries[:-self._max]
+            self._entries.append(
+                {"namespace": namespace, "vector": vector, "payload": payload, "at": time.monotonic(), "hits": 0}
+            )
+            del self._entries[: -self._max]
 
     def stats(self) -> dict:
         with self._lock:

@@ -23,16 +23,42 @@ export default function ReviewQueue({ onOpen }: { onOpen: Open }) {
   useEffect(() => {
     let live = true;
     setError(null);
-    api.reviewQueue().then((q) => { if (live) setQueue(q); }).catch((e) => { if (live) { setQueue(null); setError(e); } });
-    return () => { live = false; };
+    api
+      .reviewQueue()
+      .then((q) => {
+        if (live) setQueue(q);
+      })
+      .catch((e) => {
+        if (live) {
+          setQueue(null);
+          setError(e);
+        }
+      });
+    return () => {
+      live = false;
+    };
   }, [tick]);
   const mine = queue ? forMe(queue.pending).length + forMe(queue.approved).length : 0;
-  const refresh = <button onClick={() => setTick((t) => t + 1)} className={btn.secondary} title="Reload the queue"><RefreshCw size={14} /> Refresh</button>;
+  const refresh = (
+    <button onClick={() => setTick((t) => t + 1)} className={btn.secondary} title="Reload the queue">
+      <RefreshCw size={14} /> Refresh
+    </button>
+  );
 
   return (
-    <Page title="Review & Publish" actions={refresh}
-          subtitle="Prompt versions waiting for a person's decision"
-          info={<><span className="block">A version needs a <b>Ready</b> evaluation before it can be approved. The evaluation is evidence; the decision is yours.</span><span className="block">Approved versions are not used until they are published.</span></>}>
+    <Page
+      title="Review & Publish"
+      actions={refresh}
+      subtitle="Prompt versions waiting for a person's decision"
+      info={
+        <>
+          <span className="block">
+            A version needs a <b>Ready</b> evaluation before it can be approved. The evaluation is evidence; the decision is yours.
+          </span>
+          <span className="block">Approved versions are not used until they are published.</span>
+        </>
+      }
+    >
       <ErrorNotice error={error} onRetry={() => setTick((t) => t + 1)} />
       {queue == null && error == null && <Card className="p-4 text-sm text-muted">Loading the review queue…</Card>}
       {queue && (
@@ -45,7 +71,13 @@ export default function ReviewQueue({ onOpen }: { onOpen: Open }) {
           {queue.unavailable.length > 0 && (
             <Card className="p-3 text-sm border-warn/40 bg-warn/5">
               <div className="font-medium text-warn mb-1">Some prompts could not be read, so their versions are not listed</div>
-              <ul className="list-disc pl-5 text-muted">{queue.unavailable.map((u) => <li key={u.name}>{u.short_name}: {u.detail}</li>)}</ul>
+              <ul className="list-disc pl-5 text-muted">
+                {queue.unavailable.map((u) => (
+                  <li key={u.name}>
+                    {u.short_name}: {u.detail}
+                  </li>
+                ))}
+              </ul>
             </Card>
           )}
           <Pending entries={queue.pending} onOpen={onOpen} />
@@ -59,7 +91,12 @@ export default function ReviewQueue({ onOpen }: { onOpen: Open }) {
 
 // The short name, plus the full registry name when it says more (two locations can hold the same short name).
 function PromptName({ e }: { e: QueueEntry }) {
-  return <div><div className="font-medium">{e.short_name}</div>{e.name !== e.short_name && <div className="text-xs text-muted">{e.name}</div>}</div>;
+  return (
+    <div>
+      <div className="font-medium">{e.short_name}</div>
+      {e.name !== e.short_name && <div className="text-xs text-muted">{e.name}</div>}
+    </div>
+  );
 }
 
 function Evidence({ e }: { e: QueueEntry }) {
@@ -73,7 +110,9 @@ function Evidence({ e }: { e: QueueEntry }) {
         <span className="text-xs">{fmt.pct(r.combined_score)}</span>
         {(e.runs ?? 0) > 1 && <span className="text-xs text-muted">latest of {e.runs} runs</span>}
       </div>
-      <div className="text-xs text-muted whitespace-nowrap">{r.model_key ?? "–"} · {fmt.when(r.finished_at)}</div>
+      <div className="text-xs text-muted whitespace-nowrap">
+        {r.model_key ?? "–"} · {fmt.when(r.finished_at)}
+      </div>
     </div>
   );
 }
@@ -99,28 +138,74 @@ function Pending({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) {
   };
   return (
     <Section title="Waiting for review">
-      {entries.length === 0 ? <Empty>Nothing is waiting for review.</Empty> : (
-        <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr><th className={th}>Prompt</th><th className={th}>Version</th><th className={th}>Registered</th>
-            <th className={th}>Change note</th><th className={th}>Evidence</th><th className={th}>Actions</th></tr></thead>
-          <tbody>{visible.map((e) => (
-            <tr key={`${e.name}:${e.version}`} className="border-t border-line">
-              <td className={`${td} whitespace-nowrap`} title={e.name}><PromptName e={e} /></td>
-              <td className={td}><span className="inline-flex items-center gap-2">{ver(e.version)}{e.yours && <Badge tone="muted">yours</Badge>}</span></td>
-              <td className={`${td} whitespace-nowrap text-muted`}>{fmt.when(e.created_ms)}</td>
-              <td className={`${td} max-w-xs`}><span className="line-clamp-2">{e.commit_message || "–"}</span></td>
-              <td className={td}><Evidence e={e} /></td>
-              <td className={`${td} text-right whitespace-nowrap`}>
-                <span className="inline-flex gap-1">
-                  {e.evidence
-                    ? <IconButton icon={ClipboardCheck} label={`Review ${e.short_name} ${ver(e.version)}`} tip="Review the evidence and decide" onClick={() => onOpen(e.name, e.version, e.evidence!.run_id)} />
-                    : can("eval.run") && e.can_evaluate !== false && <IconButton icon={FlaskConical} label={`Run an evaluation of ${e.short_name} ${ver(e.version)}`} tip="Run evaluation" onClick={() => evaluate(e)} />}
-                  {!e.evidence && <OpenButton name={`${e.short_name} ${ver(e.version)}`} tip="Open version" onClick={() => onOpen(e.name, e.version)} />}
-                </span>
-              </td>
-            </tr>
-          ))}</tbody>
-        </table></div>
+      {entries.length === 0 ? (
+        <Empty>Nothing is waiting for review.</Empty>
+      ) : (
+        <div className="overflow-x-auto scrollbar-thin">
+          <table className="w-full text-sm">
+            <thead className="text-xs text-muted">
+              <tr>
+                <th className={th}>Prompt</th>
+                <th className={th}>Version</th>
+                <th className={th}>Registered</th>
+                <th className={th}>Change note</th>
+                <th className={th}>Evidence</th>
+                <th className={th}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((e) => (
+                <tr key={`${e.name}:${e.version}`} className="border-t border-line">
+                  <td className={`${td} whitespace-nowrap`} title={e.name}>
+                    <PromptName e={e} />
+                  </td>
+                  <td className={td}>
+                    <span className="inline-flex items-center gap-2">
+                      {ver(e.version)}
+                      {e.yours && <Badge tone="muted">yours</Badge>}
+                    </span>
+                  </td>
+                  <td className={`${td} whitespace-nowrap text-muted`}>{fmt.when(e.created_ms)}</td>
+                  <td className={`${td} max-w-xs`}>
+                    <span className="line-clamp-2">{e.commit_message || "–"}</span>
+                  </td>
+                  <td className={td}>
+                    <Evidence e={e} />
+                  </td>
+                  <td className={`${td} text-right whitespace-nowrap`}>
+                    <span className="inline-flex gap-1">
+                      {e.evidence ? (
+                        <IconButton
+                          icon={ClipboardCheck}
+                          label={`Review ${e.short_name} ${ver(e.version)}`}
+                          tip="Review the evidence and decide"
+                          onClick={() => onOpen(e.name, e.version, e.evidence!.run_id)}
+                        />
+                      ) : (
+                        can("eval.run") &&
+                        e.can_evaluate !== false && (
+                          <IconButton
+                            icon={FlaskConical}
+                            label={`Run an evaluation of ${e.short_name} ${ver(e.version)}`}
+                            tip="Run evaluation"
+                            onClick={() => evaluate(e)}
+                          />
+                        )
+                      )}
+                      {!e.evidence && (
+                        <OpenButton
+                          name={`${e.short_name} ${ver(e.version)}`}
+                          tip="Open version"
+                          onClick={() => onOpen(e.name, e.version)}
+                        />
+                      )}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {entries.length > 0 && <div className="px-3 pb-2">{control}</div>}
     </Section>
@@ -131,23 +216,48 @@ function Approved({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) 
   const { visible, control } = usePagination(entries);
   return (
     <Section title="Approved, not published">
-      {entries.length === 0 ? <Empty>No approved version is waiting to be published.</Empty> : (
-        <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr><th className={th}>Prompt</th><th className={th}>Version</th><th className={th}>Approved by</th>
-            <th className={th}>Approved</th><th className={th}>Evidence</th><th className={th}>Actions</th></tr></thead>
-          <tbody>{visible.map((e) => (
-            <tr key={`${e.name}:${e.version}`} className="border-t border-line">
-              <td className={`${td} whitespace-nowrap`} title={e.name}><PromptName e={e} /></td>
-              <td className={td}>{ver(e.version)}</td>
-              <td className={td}><Reviewer e={e} /></td>
-              <td className={`${td} whitespace-nowrap text-muted`}>{fmt.when(e.review?.decided_at)}</td>
-              <td className={td}><Evidence e={e} /></td>
-              <td className={`${td} text-right whitespace-nowrap`}>
-                <IconButton icon={Rocket} label={`Open ${e.short_name} ${ver(e.version)} to publish`} tip="Open to publish" onClick={() => onOpen(e.name, e.version, e.review?.run_id ?? e.evidence?.run_id)} />
-              </td>
-            </tr>
-          ))}</tbody>
-        </table></div>
+      {entries.length === 0 ? (
+        <Empty>No approved version is waiting to be published.</Empty>
+      ) : (
+        <div className="overflow-x-auto scrollbar-thin">
+          <table className="w-full text-sm">
+            <thead className="text-xs text-muted">
+              <tr>
+                <th className={th}>Prompt</th>
+                <th className={th}>Version</th>
+                <th className={th}>Approved by</th>
+                <th className={th}>Approved</th>
+                <th className={th}>Evidence</th>
+                <th className={th}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((e) => (
+                <tr key={`${e.name}:${e.version}`} className="border-t border-line">
+                  <td className={`${td} whitespace-nowrap`} title={e.name}>
+                    <PromptName e={e} />
+                  </td>
+                  <td className={td}>{ver(e.version)}</td>
+                  <td className={td}>
+                    <Reviewer e={e} />
+                  </td>
+                  <td className={`${td} whitespace-nowrap text-muted`}>{fmt.when(e.review?.decided_at)}</td>
+                  <td className={td}>
+                    <Evidence e={e} />
+                  </td>
+                  <td className={`${td} text-right whitespace-nowrap`}>
+                    <IconButton
+                      icon={Rocket}
+                      label={`Open ${e.short_name} ${ver(e.version)} to publish`}
+                      tip="Open to publish"
+                      onClick={() => onOpen(e.name, e.version, e.review?.run_id ?? e.evidence?.run_id)}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {entries.length > 0 && <div className="px-3 pb-2">{control}</div>}
     </Section>
@@ -155,8 +265,12 @@ function Approved({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) 
 }
 
 function Reviewer({ e }: { e: QueueEntry }) {
-  return <span className="inline-flex items-center gap-2 whitespace-nowrap">{e.review?.reviewer ?? "–"}
-    {e.review?.self_approved === "true" && <Badge tone="warn">Self-approved</Badge>}</span>;
+  return (
+    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+      {e.review?.reviewer ?? "–"}
+      {e.review?.self_approved === "true" && <Badge tone="warn">Self-approved</Badge>}
+    </span>
+  );
 }
 
 const DECISION_TONE: Record<string, string> = { published: "ok", approved: "accent", rejected: "bad" };
@@ -165,22 +279,49 @@ function Decided({ entries, onOpen }: { entries: QueueEntry[]; onOpen: Open }) {
   const { visible, control } = usePagination(entries);
   return (
     <Section title="Recent decisions">
-      {entries.length === 0 ? <Empty>No decisions recorded yet.</Empty> : (
-        <div className="overflow-x-auto scrollbar-thin"><table className="w-full text-sm">
-          <thead className="text-xs text-muted"><tr><th className={th}>Prompt</th><th className={th}>Version</th><th className={th}>Status</th>
-            <th className={th}>Reviewer</th><th className={th}>Decided</th><th className={th}>Rationale</th><th className={th}>Actions</th></tr></thead>
-          <tbody>{visible.map((e) => (
-            <tr key={`${e.name}:${e.version}`} className="border-t border-line">
-              <td className={`${td} whitespace-nowrap`} title={e.name}><PromptName e={e} /></td>
-              <td className={td}>{ver(e.version)}</td>
-              <td className={td}><Badge tone={DECISION_TONE[e.status] ?? "muted"}>{e.status}</Badge></td>
-              <td className={td}><Reviewer e={e} /></td>
-              <td className={`${td} whitespace-nowrap text-muted`}>{fmt.when(e.review?.decided_at)}</td>
-              <td className={`${td} max-w-sm`}><span className="line-clamp-2" title={e.review?.rationale}>{e.review?.rationale ?? "–"}</span></td>
-              <td className={`${td} text-right`}><OpenButton name={`${e.short_name} ${ver(e.version)}`} onClick={() => onOpen(e.name, e.version, e.review?.run_id)} /></td>
-            </tr>
-          ))}</tbody>
-        </table></div>
+      {entries.length === 0 ? (
+        <Empty>No decisions recorded yet.</Empty>
+      ) : (
+        <div className="overflow-x-auto scrollbar-thin">
+          <table className="w-full text-sm">
+            <thead className="text-xs text-muted">
+              <tr>
+                <th className={th}>Prompt</th>
+                <th className={th}>Version</th>
+                <th className={th}>Status</th>
+                <th className={th}>Reviewer</th>
+                <th className={th}>Decided</th>
+                <th className={th}>Rationale</th>
+                <th className={th}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((e) => (
+                <tr key={`${e.name}:${e.version}`} className="border-t border-line">
+                  <td className={`${td} whitespace-nowrap`} title={e.name}>
+                    <PromptName e={e} />
+                  </td>
+                  <td className={td}>{ver(e.version)}</td>
+                  <td className={td}>
+                    <Badge tone={DECISION_TONE[e.status] ?? "muted"}>{e.status}</Badge>
+                  </td>
+                  <td className={td}>
+                    <Reviewer e={e} />
+                  </td>
+                  <td className={`${td} whitespace-nowrap text-muted`}>{fmt.when(e.review?.decided_at)}</td>
+                  <td className={`${td} max-w-sm`}>
+                    <span className="line-clamp-2" title={e.review?.rationale}>
+                      {e.review?.rationale ?? "–"}
+                    </span>
+                  </td>
+                  <td className={`${td} text-right`}>
+                    <OpenButton name={`${e.short_name} ${ver(e.version)}`} onClick={() => onOpen(e.name, e.version, e.review?.run_id)} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {entries.length > 0 && <div className="px-3 pb-2">{control}</div>}
     </Section>

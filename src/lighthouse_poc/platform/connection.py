@@ -4,6 +4,7 @@ databricks-sdk unified auth covers every place the platform tooling runs: a note
 (runtime identity), a developer laptop (CLI profile, OAuth U2M) and CI (service principal,
 OAuth M2M). No personal access token is stored or put in the connection URL.
 """
+
 from __future__ import annotations
 
 import logging
@@ -17,7 +18,7 @@ HTTP_PATH = "/sql/1.0/warehouses/{warehouse_id}"
 
 @dataclass(frozen=True)
 class WarehouseTarget:
-    host: str              # hostname without scheme
+    host: str  # hostname without scheme
     warehouse_id: str
     catalog: str
 
@@ -35,8 +36,7 @@ def resolve_warehouse(workspace_client: Any, warehouse_id: str | None) -> str:
         return warehouse_id
     warehouses = list(workspace_client.warehouses.list())
     if not warehouses:
-        raise ConfigurationError("No SQL warehouse in this workspace; create one or set "
-                                 "DATABRICKS_WAREHOUSE_ID")
+        raise ConfigurationError("No SQL warehouse in this workspace; create one or set DATABRICKS_WAREHOUSE_ID")
     running = [w for w in warehouses if str(getattr(w, "state", "")).endswith("RUNNING")]
     return (running or warehouses)[0].id
 
@@ -44,8 +44,9 @@ def resolve_warehouse(workspace_client: Any, warehouse_id: str | None) -> str:
 class WarehouseEngineFactory:
     """Builds the engine; the workspace client and engine builder are injectable for tests."""
 
-    def __init__(self, logger: logging.Logger, workspace_client: Any = None,
-                 create_engine: Callable[..., Any] | None = None):
+    def __init__(
+        self, logger: logging.Logger, workspace_client: Any = None, create_engine: Callable[..., Any] | None = None
+    ):
         self._logger = logger
         self._client = workspace_client
         self._create_engine = create_engine
@@ -53,14 +54,14 @@ class WarehouseEngineFactory:
     def _workspace(self):
         if self._client is None:
             from databricks.sdk import WorkspaceClient
+
             self._client = WorkspaceClient()
         return self._client
 
     def target(self, catalog: str, warehouse_id: str | None = None) -> WarehouseTarget:
         client = self._workspace()
         host = client.config.host.replace("https://", "").replace("http://", "").rstrip("/")
-        return WarehouseTarget(host=host, warehouse_id=resolve_warehouse(client, warehouse_id),
-                               catalog=catalog)
+        return WarehouseTarget(host=host, warehouse_id=resolve_warehouse(client, warehouse_id), catalog=catalog)
 
     def engine(self, catalog: str, warehouse_id: str | None = None):
         target = self.target(catalog, warehouse_id)
@@ -68,10 +69,9 @@ class WarehouseEngineFactory:
         create_engine = self._create_engine
         if create_engine is None:
             from sqlalchemy import create_engine
-        self._logger.info("warehouse_engine_created", extra={
-            "warehouse_id": target.warehouse_id, "catalog": catalog})
+        self._logger.info("warehouse_engine_created", extra={"warehouse_id": target.warehouse_id, "catalog": catalog})
         # credentials_provider: a zero-argument callable returning a header factory;
         # Config.authenticate refreshes OAuth tokens as needed.
-        return create_engine(target.url(),
-                             connect_args={"credentials_provider": lambda: config.authenticate},
-                             pool_pre_ping=True)
+        return create_engine(
+            target.url(), connect_args={"credentials_provider": lambda: config.authenticate}, pool_pre_ping=True
+        )

@@ -10,6 +10,7 @@ A clone is a new use case of the active organization with the prompt as its vers
 case, so a copy needs its own to be tried, evaluated and published without touching the original. The rules are in
 ``access/sharing.py``.
 """
+
 from __future__ import annotations
 
 import logging
@@ -60,8 +61,10 @@ class PromptCloner:
         """The use case's golden dataset (its saved one, else the seed file), as new records."""
         keep = ("inputs", "expectations", "tags")
         try:
-            return [{k: r[k] for k in keep if r.get(k)} for r in self.services.known_records(short(name)) if r.get("inputs")]
-        except ConfigurationError:                       # a prompt without a use case has no records
+            return [
+                {k: r[k] for k in keep if r.get(k)} for r in self.services.known_records(short(name)) if r.get("inputs")
+            ]
+        except ConfigurationError:  # a prompt without a use case has no records
             return []
 
     def source(self, name: str, version: str) -> dict:
@@ -77,8 +80,12 @@ class PromptCloner:
         What the team wrote about its fields stays in the organization, like its records."""
         shape = self.shape_of(name)
         variables = list(dict.fromkeys([*shape["input_variables"], *re.findall(r"{{\s*(\w+)\s*}}", template)]))
-        return {"variables": variables, "output_fields": list(shape.get("output_fields") or []),
-                "decision_field": shape.get("decision_field"), "field_meanings": (shape.get("field_meanings") or {}) if inside else {}}
+        return {
+            "variables": variables,
+            "output_fields": list(shape.get("output_fields") or []),
+            "decision_field": shape.get("decision_field"),
+            "field_meanings": (shape.get("field_meanings") or {}) if inside else {},
+        }
 
 
 def install_prompt_sharing(app: FastAPI, services, log: logging.Logger, call: Callable, user, author) -> None:
@@ -115,8 +122,12 @@ def install_prompt_sharing(app: FastAPI, services, log: logging.Logger, call: Ca
         known(name)
         versions = services.registry_service.versions(name)
         if all(v.get("status") == "retired" for v in versions):
-            raise HTTPException(409, "This prompt is retired, so it cannot be shared any more. Existing access stays as it is.")
-        refused(lambda: sharing().share(person(request), name, body.access, body.principal_id, body.email, body.everyone))
+            raise HTTPException(
+                409, "This prompt is retired, so it cannot be shared any more. Existing access stays as it is."
+            )
+        refused(
+            lambda: sharing().share(person(request), name, body.access, body.principal_id, body.email, body.everyone)
+        )
         log.info("prompt_shared", extra={"prompt_name": name, "kpi_name": "prompts_shared", "kpi_value": 1})
         return sharing().listing(person(request), name)
 
@@ -141,14 +152,21 @@ def install_prompt_sharing(app: FastAPI, services, log: logging.Logger, call: Ca
         if not services.datasets_available() or not stays_inside(name, request):
             return False
         scope, runtime = scope_of(request), getattr(services, "access_runtime", None)
-        return scope is None or runtime is None or runtime.authorizer.allows(person(request), "dataset.view", Resource.org(scope.org_id))
+        return (
+            scope is None
+            or runtime is None
+            or runtime.authorizer.allows(person(request), "dataset.view", Resource.org(scope.org_id))
+        )
 
     def stays_inside(name: str, request: Request) -> bool:
         """The copy is made in the organization the prompt and its use case belong to."""
         scope, shared, runtime = scope_of(request), prompt_access(request), getattr(services, "access_runtime", None)
         if scope is None or shared is None:
             return True
-        here = shared.names.get(name)[0] == scope.org_id and locate(runtime.store, "usecase", short(name))[0] == scope.org_id
+        here = (
+            shared.names.get(name)[0] == scope.org_id
+            and locate(runtime.store, "usecase", short(name))[0] == scope.org_id
+        )
         return here and shared.level(name) != OUTSIDE
 
     @app.post("/api/prompts/{name}/clone")
@@ -156,9 +174,14 @@ def install_prompt_sharing(app: FastAPI, services, log: logging.Logger, call: Ca
         """The route needs the right to read the prompt; creating the copy needs the right to build in the active
         organization (a viewer or reviewer reads a shared prompt but makes no copy)."""
         from ..cli import qualify_prompt_name
+
         runtime, ctx = getattr(services, "access_runtime", None), getattr(request.state, "access", None)
         if runtime is not None and ctx is not None:
-            here = Resource.org(ctx.active_org.org_id, ctx.active_org.active) if ctx.active_org is not None else Resource.platform()
+            here = (
+                Resource.org(ctx.active_org.org_id, ctx.active_org.active)
+                if ctx.active_org is not None
+                else Resource.platform()
+            )
             for permission in ("usecase.create", "prompt.create"):
                 runtime.authorizer.require(ctx.principal, permission, here)
         if services.experiments is None:
@@ -174,32 +197,60 @@ def install_prompt_sharing(app: FastAPI, services, log: logging.Logger, call: Ca
         def claimed(use_case_id: str) -> None:
             if runtime is not None and runtime.store is not None:
                 runtime.store.assign_resource("usecase", use_case_id, org_id, who.principal_id if who else None)
+
         settings = cloner.settings(name, found["template"], stays_inside(name, request))
         services.experiments.create(body.name, body.label or body.name, org_id, claimed, settings=settings)
         name_of_user = user(request)
         by = name_of_user() if name_of_user else None
         note = f"Cloned from {short(name)} version {body.version}"
         try:
-            created = services.registry_service.create_prompt(body.name, found["template"], note, user=by, author_principal=author(request),
-                                                              chat=bool(found.get("is_chat")))
+            created = services.registry_service.create_prompt(
+                body.name,
+                found["template"],
+                note,
+                user=by,
+                author_principal=author(request),
+                chat=bool(found.get("is_chat")),
+            )
         except Exception as exc:
-            log.error("prompt_clone_incomplete", exc_info=exc, extra={"prompt_name": copy, "error_type": type(exc).__name__})
-            raise HTTPException(409, f"The use case {body.name} was created, but the prompt could not be saved in it. Please open "
-                                     f"the use case and create its prompt there, or clone again under another name.") from exc
+            log.error(
+                "prompt_clone_incomplete", exc_info=exc, extra={"prompt_name": copy, "error_type": type(exc).__name__}
+            )
+            raise HTTPException(
+                409,
+                f"The use case {body.name} was created, but the prompt could not be saved in it. Please open "
+                f"the use case and create its prompt there, or clone again under another name.",
+            ) from exc
         claim(request, "prompt", created["name"], new=True)
-        result = {"name": created["name"], "version": str(created["version"]), "use_case": body.name, "records": 0, "records_note": None}
+        result = {
+            "name": created["name"],
+            "version": str(created["version"]),
+            "use_case": body.name,
+            "records": 0,
+            "records_note": None,
+        }
         if records:
             try:
-                saved = services.datasets_service.create(body.name, "golden", records, settings["variables"], by,
-                                                         note=f"Copied with {short(name)}: {len(records)} records")
+                saved = services.datasets_service.create(
+                    body.name,
+                    "golden",
+                    records,
+                    settings["variables"],
+                    by,
+                    note=f"Copied with {short(name)}: {len(records)} records",
+                )
                 claim(request, "dataset", saved["name"])
                 result["records"] = len(records)
-            except Exception as exc:                           # the prompt is there; say what is missing
-                log.warning("prompt_clone_records_failed", extra={"prompt_name": copy, "error_type": type(exc).__name__})
-                result["records_note"] = "The prompt was cloned, but its test records could not be copied. You can upload a sample on the use case's page."
+            except Exception as exc:  # the prompt is there; say what is missing
+                log.warning(
+                    "prompt_clone_records_failed", extra={"prompt_name": copy, "error_type": type(exc).__name__}
+                )
+                result["records_note"] = (
+                    "The prompt was cloned, but its test records could not be copied. You can upload a sample on the use case's page."
+                )
         try:
             services.experiment_view.checks_changed(body.name)
-        except Exception as exc:                               # what MLflow shows about the use case is a help, not the copy
+        except Exception as exc:  # what MLflow shows about the use case is a help, not the copy
             log.warning("prompt_clone_view_failed", extra={"prompt_name": copy, "error_type": type(exc).__name__})
         log.info("prompt_cloned", extra={"prompt_name": copy, "kpi_name": "prompts_cloned", "kpi_value": 1})
         return result

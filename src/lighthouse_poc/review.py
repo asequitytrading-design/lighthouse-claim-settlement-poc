@@ -15,6 +15,7 @@ Per run the verdict is review evidence, never an approval:
   NEEDS WORK              mean combined score below the pass threshold
   READY FOR HUMAN REVIEW  all gates pass and the mean combined score meets the threshold
 """
+
 from __future__ import annotations
 
 import math
@@ -74,15 +75,16 @@ class RunReview:
     verdict: str
     criteria_pass_rates: dict[str, float]
     judge_errors: int
-    recording: dict = field(default_factory=dict)   # where the run was recorded (ADR-016)
+    recording: dict = field(default_factory=dict)  # where the run was recorded (ADR-016)
 
     def metrics(self) -> dict[str, float]:
-        values = {"lighthouse/hard_gate_pass_rate": self.hard_gate_pass_rate,
-                  "lighthouse/rubric_score": self.rubric_mean,
-                  "lighthouse/combined_score": self.combined_mean,
-                  "lighthouse/cases_below_threshold": float(sum(
-                      c.combined < self.pass_threshold for c in self.cases)),
-                  "lighthouse/judge_errors": float(self.judge_errors)}
+        values = {
+            "lighthouse/hard_gate_pass_rate": self.hard_gate_pass_rate,
+            "lighthouse/rubric_score": self.rubric_mean,
+            "lighthouse/combined_score": self.combined_mean,
+            "lighthouse/cases_below_threshold": float(sum(c.combined < self.pass_threshold for c in self.cases)),
+            "lighthouse/judge_errors": float(self.judge_errors),
+        }
         if self.judge_mean is not None:
             values["lighthouse/judge_score"] = self.judge_mean
         return values
@@ -96,8 +98,7 @@ def _rationale(row, column: str) -> str:
     return "" if value is None or (isinstance(value, float) and math.isnan(value)) else str(value)
 
 
-def review_case(row, spec: EvalSpec, case_id: str,
-                judge_kinds: list[str] | None = None) -> CaseReview:
+def review_case(row, spec: EvalSpec, case_id: str, judge_kinds: list[str] | None = None) -> CaseReview:
     """Score one evaluation row (a mapping of '<scorer>/value' columns).
 
     ``judge_kinds``: the judges that actually ran (default: all judges in the spec).
@@ -119,8 +120,7 @@ def review_case(row, spec: EvalSpec, case_id: str,
 
     case.hard_pass = all(case.gates.values())
     total_weight = sum(c.weight for c in spec.rubric)
-    case.rubric_score = (sum(c.weight * case.rubric[c.name] for c in spec.rubric) / total_weight
-                         if total_weight else 1.0)
+    case.rubric_score = sum(c.weight * case.rubric[c.name] for c in spec.rubric) / total_weight if total_weight else 1.0
     verdicts = [(spec.judge_weight(n), v) for n, v in case.judges.items() if v is not None]
     case.judge_score = sum(w * v for w, v in verdicts) / sum(w for w, _ in verdicts) if verdicts else None
 
@@ -140,13 +140,14 @@ def review_case(row, spec: EvalSpec, case_id: str,
     if not case.hard_pass:
         case.combined = 0.0
     elif case.judge_score is None:
-        case.combined = case.rubric_score if spec.rubric or not judge_kinds else 0.0    # no evidence is not a pass
+        case.combined = case.rubric_score if spec.rubric or not judge_kinds else 0.0  # no evidence is not a pass
     elif not spec.rubric:
         case.combined = case.judge_score
     else:
         weights = spec.scoring.rubric_weight + spec.scoring.judge_weight
-        case.combined = (spec.scoring.rubric_weight * case.rubric_score
-                         + spec.scoring.judge_weight * case.judge_score) / weights
+        case.combined = (
+            spec.scoring.rubric_weight * case.rubric_score + spec.scoring.judge_weight * case.judge_score
+        ) / weights
     return case
 
 
@@ -159,8 +160,7 @@ def summarize(cases: list[CaseReview], spec: EvalSpec) -> RunReview:
     for criterion in spec.hard_gates:
         rates[f"{GATE_PREFIX}{criterion.name}"] = sum(c.gates[criterion.name] for c in cases) / count
     for criterion in spec.rubric:
-        rates[f"{RUBRIC_PREFIX}{criterion.name}"] = sum(
-            c.rubric[criterion.name] >= 1.0 for c in cases) / count
+        rates[f"{RUBRIC_PREFIX}{criterion.name}"] = sum(c.rubric[criterion.name] >= 1.0 for c in cases) / count
     for kind in sorted({k for c in cases for k in c.judges}):
         values = [c.judges[kind] for c in cases if c.judges.get(kind) is not None]
         if values:
@@ -172,12 +172,17 @@ def summarize(cases: list[CaseReview], spec: EvalSpec) -> RunReview:
     else:
         verdict = READY
     return RunReview(
-        spec=spec.name, cases=cases, hard_gate_pass_rate=hard_rate,
+        spec=spec.name,
+        cases=cases,
+        hard_gate_pass_rate=hard_rate,
         rubric_mean=sum(c.rubric_score for c in cases) / count,
         judge_mean=sum(judged) / len(judged) if judged else None,
-        combined_mean=combined, pass_threshold=spec.scoring.pass_threshold, verdict=verdict,
+        combined_mean=combined,
+        pass_threshold=spec.scoring.pass_threshold,
+        verdict=verdict,
         criteria_pass_rates=rates,
-        judge_errors=sum(v is None for c in cases for v in c.judges.values()))
+        judge_errors=sum(v is None for c in cases for v in c.judges.values()),
+    )
 
 
 def compare(candidate: RunReview, baseline: RunReview) -> list[dict]:
@@ -188,7 +193,14 @@ def compare(candidate: RunReview, baseline: RunReview) -> list[dict]:
         other = base.get(case.case_id)
         if other is None:
             continue
-        rows.append({"case_id": case.case_id, "candidate": case.combined,
-                     "baseline": other.combined, "delta": case.combined - other.combined,
-                     "candidate_hard_pass": case.hard_pass, "baseline_hard_pass": other.hard_pass})
+        rows.append(
+            {
+                "case_id": case.case_id,
+                "candidate": case.combined,
+                "baseline": other.combined,
+                "delta": case.combined - other.combined,
+                "candidate_hard_pass": case.hard_pass,
+                "baseline_hard_pass": other.hard_pass,
+            }
+        )
     return rows

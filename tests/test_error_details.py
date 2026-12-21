@@ -1,4 +1,5 @@
 """Admin error details behind a notice (AC7, ADR-023 + ADR-028): only error.details.view sees them."""
+
 import logging
 
 import pytest
@@ -15,16 +16,20 @@ LOG = logging.getLogger("lighthouse_poc.test")
 def _forget_test_route():
     yield
     from lighthouse_poc.api import permissions
+
     permissions.ROUTES.pop(("GET", "/api/test/boom"), None)
 
 
 def _failing(app, secret="password=hunter2 for ops.person@corp.example"):
     """A route that logs a line and then fails, as a real endpoint would."""
+
     def boom():
         LOG.warning("loading_things", extra={"case_id": "CSET-STD-001"})
         raise RuntimeError(f"database said no ({secret})")
+
     app.router.routes.insert(0, APIRoute("/api/test/boom", boom, methods=["GET"]))
     from lighthouse_poc.api import permissions
+
     permissions.ROUTES[("GET", "/api/test/boom")] = permissions.SIGNED_IN
 
 
@@ -73,14 +78,16 @@ def test_unknown_reference_and_access_off_answer_not_found():
     assert admin.get("/api/errors/not-a-ref").status_code == 404
     off, _, _ = _app("off")
     from fastapi.testclient import TestClient
+
     assert TestClient(off).get("/api/errors/deadbeef").status_code == 404
 
 
 def test_store_is_bounded_and_masks():
     store = ErrorDetailsStore(max_entries=2)
     for ref in ("aaaaaaaa", "bbbbbbbb", "cccccccc"):
-        store.record(ref, ValueError("x"), code="unexpected", status=500, method="GET", path="/p",
-                     org_id=None, principal_id=None)
+        store.record(
+            ref, ValueError("x"), code="unexpected", status=500, method="GET", path="/p", org_id=None, principal_id=None
+        )
     assert store.get("aaaaaaaa") is None and store.get("cccccccc") is not None and len(store) == 2
     assert mask("Authorization: Bearer abcdefghijklmnop") == "Authorization: Bearer ***"
     assert mask("postgresql://user:pw123@host/db") == "postgresql://user:***@host/db"

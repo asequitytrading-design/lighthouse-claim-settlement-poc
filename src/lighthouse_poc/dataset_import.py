@@ -9,6 +9,7 @@ row. A table needs a role per column:
 record what stops it from being saved (errors) and what to look at (warnings). Nothing here stores or logs
 content. Possible personal identifiers are named by kind only, and such records are not picked by default.
 """
+
 from __future__ import annotations
 
 import csv
@@ -22,7 +23,7 @@ from .dataset_template import holds_template_text
 from .exceptions import ConfigurationError
 from .platform.dataset_versions import record_key
 
-MAX_RECORDS = 500                 # per upload
+MAX_RECORDS = 500  # per upload
 MAX_COLUMNS = 60
 MAX_RECORD_CHARS = 30_000
 IGNORE, CASE_ID, GUIDELINES, FACTS = "ignore", "case_id", "guidelines", "expected_facts"
@@ -33,6 +34,7 @@ _JSON_NUMBER = re.compile(r"-?(0|[1-9]\d*)(\.\d+)?")
 @dataclass(frozen=True)
 class Sample:
     """``records`` when the file already has inputs per record, else a table: ``columns`` and ``rows``."""
+
     records: list[dict] | None = None
     columns: tuple[str, ...] = ()
     rows: tuple[dict[str, Any], ...] = ()
@@ -44,13 +46,18 @@ def parse_records(text: str) -> list[dict]:
     records = []
     for number, item in _json_items(text):
         if not isinstance(item, dict) or not isinstance(item.get("inputs"), dict):
-            raise ConfigurationError(f"Record {number}: needs an \"inputs\" object")
+            raise ConfigurationError(f'Record {number}: needs an "inputs" object')
         if "expectations" in item and not isinstance(item["expectations"], dict):
-            raise ConfigurationError(f"Record {number}: \"expectations\" must be an object")
+            raise ConfigurationError(f'Record {number}: "expectations" must be an object')
         if not isinstance(item.get("tags") or {}, dict):
-            raise ConfigurationError(f"Record {number}: \"tags\" must be an object")
-        records.append({"inputs": item["inputs"], "expectations": item.get("expectations") or {},
-                        "tags": {str(k): str(v) for k, v in (item.get("tags") or {}).items()}})
+            raise ConfigurationError(f'Record {number}: "tags" must be an object')
+        records.append(
+            {
+                "inputs": item["inputs"],
+                "expectations": item.get("expectations") or {},
+                "tags": {str(k): str(v) for k, v in (item.get("tags") or {}).items()},
+            }
+        )
     return records
 
 
@@ -104,7 +111,11 @@ def _read_csv(text: str) -> Sample:
     header = text.splitlines()[0]
     delimiter = max(",;\t", key=header.count)
     try:
-        lines = [r for r in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True) if any(c.strip() for c in r)]
+        lines = [
+            r
+            for r in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
+            if any(c.strip() for c in r)
+        ]
     except csv.Error as exc:
         raise ConfigurationError(f"Not a readable CSV file: {exc}") from exc
     columns = tuple(c.strip() for c in lines[0])
@@ -114,8 +125,10 @@ def _read_csv(text: str) -> Sample:
     _limit(len(lines) - 1)
     for number, cells in enumerate(lines[1:], start=1):
         if len(cells) > len(columns):
-            raise ConfigurationError(f"Record {number} has {len(cells)} cells but the header has {len(columns)}; "
-                                     "put text that contains the separator in quotes")
+            raise ConfigurationError(
+                f"Record {number} has {len(cells)} cells but the header has {len(columns)}; "
+                "put text that contains the separator in quotes"
+            )
     return Sample(columns=columns, rows=tuple(dict(zip(columns, cells)) for cells in lines[1:]))
 
 
@@ -176,7 +189,7 @@ def build_records(sample: Sample, roles: dict[str, str]) -> list[dict]:
             if kind == "input":
                 record["inputs"][target] = value
             elif value is None or (isinstance(value, str) and not value.strip()):
-                continue                                             # an empty cell expects nothing
+                continue  # an empty cell expects nothing
             elif kind == "expected":
                 record["expectations"].setdefault("expected_fields", {})[target] = _typed(value)
             elif kind in _LISTS:
@@ -211,11 +224,22 @@ def _as_list(value: Any) -> list:
 
 # -------------------------------------------------------------------- review
 _DIGITS = re.compile(r"(?<!\d)\d(?:[ -]?\d){12,15}(?!\d)")
-_KINDS = (                        # numbers that start with 000 are never issued: they are invented
-    ("an e-mail address", re.compile(r"[\w.+-]+@(?!(?:[\w-]+\.)*(?:example\.(?:com|org|net)|example|test|invalid)\b)[\w-]+(?:\.[\w-]+)+", re.I)),
+_KINDS = (  # numbers that start with 000 are never issued: they are invented
+    (
+        "an e-mail address",
+        re.compile(
+            r"[\w.+-]+@(?!(?:[\w-]+\.)*(?:example\.(?:com|org|net)|example|test|invalid)\b)[\w-]+(?:\.[\w-]+)+", re.I
+        ),
+    ),
     ("a social security number", re.compile(r"(?<![\d-])(?!000)\d{3}-\d{2}-\d{4}(?![\d-])")),
-    ("a government ID number", re.compile(r"(?<![\d-])(?!000)\d{3}([- ])\d{3}\1\d{3}(?![\d-])")),          # as in no_input_identifier_echo
-    ("a phone number", re.compile(r"(?<![\d-])(?:\+?\d{1,2}[ .-]?)?(?:\(\d{3}\) ?|\d{3}[ .-])(?!555)\d{3}[ .-]\d{4}(?![\d-])")),
+    (
+        "a government ID number",
+        re.compile(r"(?<![\d-])(?!000)\d{3}([- ])\d{3}\1\d{3}(?![\d-])"),
+    ),  # as in no_input_identifier_echo
+    (
+        "a phone number",
+        re.compile(r"(?<![\d-])(?:\+?\d{1,2}[ .-]?)?(?:\(\d{3}\) ?|\d{3}[ .-])(?!555)\d{3}[ .-]\d{4}(?![\d-])"),
+    ),
 )
 
 
@@ -257,10 +281,16 @@ def with_case_ids(records: list[dict], taken: Iterable[str] = ()) -> list[dict]:
     return out
 
 
-def review(records: list[dict], variables: list[str], output_fields: list[str], existing: Iterable[dict] = (),
-           decision_field: str | None = None) -> list[dict]:
+def review(
+    records: list[dict],
+    variables: list[str],
+    output_fields: list[str],
+    existing: Iterable[dict] = (),
+    decision_field: str | None = None,
+) -> list[dict]:
     """[{record, errors, warnings, picked}]. ``existing``: records already in the dataset they go into."""
     from .guidance import decision_conflict
+
     existing = list(existing)
     ids = {record_key(r): "a record already in this dataset" for r in existing}
     same = {_inputs(r): "a record already in this dataset" for r in existing}
@@ -294,7 +324,9 @@ def review(records: list[dict], variables: list[str], output_fields: list[str], 
         if expected is not None and not isinstance(expected, dict):
             errors.append("expected_fields must be an object")
         elif output_fields and set(expected or {}) - set(output_fields):
-            warnings.append(f"expects fields the output does not have: {', '.join(sorted(set(expected) - set(output_fields)))}")
+            warnings.append(
+                f"expects fields the output does not have: {', '.join(sorted(set(expected) - set(output_fields)))}"
+            )
         conflict = decision_conflict(record, decision_field) if isinstance(expected, dict) else None
         if conflict:
             warnings.append(conflict)
@@ -305,7 +337,14 @@ def review(records: list[dict], variables: list[str], output_fields: list[str], 
             warnings.append(f"inputs the use case does not define: {', '.join(extra)}")
         if "�" in json.dumps(record, ensure_ascii=False, default=str):
             warnings.append("some characters could not be read; save the file as UTF-8")
-        out.append({"record": record, "errors": errors, "warnings": warnings, "picked": not errors and not identifiers and not example})
+        out.append(
+            {
+                "record": record,
+                "errors": errors,
+                "warnings": warnings,
+                "picked": not errors and not identifiers and not example,
+            }
+        )
     return out
 
 
@@ -319,8 +358,10 @@ def check_inputs(records: list[dict], variables: list[str]) -> None:
     for number, record in enumerate(records, start=1):
         missing = [v for v in variables if v not in record["inputs"]]
         if missing:
-            raise ConfigurationError(f"Record {number} ({record['tags'].get('case_id', 'no case_id')}): "
-                                     f"missing inputs {missing}; the use case's prompts need {variables}")
+            raise ConfigurationError(
+                f"Record {number} ({record['tags'].get('case_id', 'no case_id')}): "
+                f"missing inputs {missing}; the use case's prompts need {variables}"
+            )
 
 
 def check_unique(records: list[dict]) -> None:
@@ -329,8 +370,11 @@ def check_unique(records: list[dict]) -> None:
     for record in records:
         key = record_key(record)
         if key in keys:
-            raise ConfigurationError(f"Two records have the case_id {key}; each needs its own" if not key.startswith("h:")
-                                     else "Two records have the same inputs; keep one of them")
+            raise ConfigurationError(
+                f"Two records have the case_id {key}; each needs its own"
+                if not key.startswith("h:")
+                else "Two records have the same inputs; keep one of them"
+            )
         if _inputs(record) in inputs:
             raise ConfigurationError(f"{inputs[_inputs(record)]} and {key} have the same inputs; keep one of them")
         keys.add(key)

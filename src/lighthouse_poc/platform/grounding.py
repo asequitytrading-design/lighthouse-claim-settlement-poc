@@ -21,6 +21,7 @@ each of which can only lower the score:
 The answer is guidance from the knowledge base for a human examiner. The prompt forbids deciding
 coverage, eligibility, fraud, causation or benefit amounts, as everywhere in this POC.
 """
+
 from __future__ import annotations
 
 import json
@@ -53,6 +54,7 @@ Reply with one JSON object only."""
 class RetrievalConfidence:
     """Dense similarity -> 0..1. Calibrated 2026-11-27 on this index (RelevanceGate): off-topic
     questions 0.42-0.52, sample queries 0.53-0.72."""
+
     floor: float = 0.50
     ceiling: float = 0.70
 
@@ -67,9 +69,9 @@ class GroundedAnswer:
     question: str
     answer: str
     grounded: bool
-    grounding_score: float               # 0 when refused
-    retrieval_confidence: float          # check 1 (best chunk)
-    refusal_reason: str | None = None    # which check refused
+    grounding_score: float  # 0 when refused
+    retrieval_confidence: float  # check 1 (best chunk)
+    refusal_reason: str | None = None  # which check refused
     citations: list[int] = field(default_factory=list)
     verified_quotes: list[str] = field(default_factory=list)
     unverified_quotes: list[str] = field(default_factory=list)
@@ -112,9 +114,15 @@ def verify_quotes(quotes: list, citations: list[int], passages: list[Hit]) -> tu
 class GroundedAnswerer:
     """Answers from retrieved passages or refuses; records its model call as a usage event."""
 
-    def __init__(self, entry: ModelEntry, chat_client: Any, logger: logging.Logger,
-                 environment: str = "dev", confidence: RetrievalConfidence = RetrievalConfidence(),
-                 own_events: bool = True):
+    def __init__(
+        self,
+        entry: ModelEntry,
+        chat_client: Any,
+        logger: logging.Logger,
+        environment: str = "dev",
+        confidence: RetrievalConfidence = RetrievalConfidence(),
+        own_events: bool = True,
+    ):
         """own_events=True: the explorer records its own call events (notebook 03); False: the
         active usage tracker records the call (agents inside tracked_run)."""
         self._entry, self._chat, self._environment = entry, chat_client, environment
@@ -128,60 +136,75 @@ class GroundedAnswerer:
         strategy's own scores may be rank-fused."""
         best = self.confidence.score(max((h.score for h in dense_hits if h.score is not None), default=None))
         if best == 0.0 or not passages:
-            return GroundedAnswer.refused(question, "retrieval: no chunk above the similarity floor "
-                                          f"{self.confidence.floor}", best)
+            return GroundedAnswer.refused(
+                question, f"retrieval: no chunk above the similarity floor {self.confidence.floor}", best
+            )
         started = time.perf_counter()
         reply, error = self._ask(question, passages)
         latency = round((time.perf_counter() - started) * 1000)
         common = {"model_called": True, "latency_ms": latency}
-        if error:                                   # fail closed: no answer without the check
+        if error:  # fail closed: no answer without the check
             return GroundedAnswer.refused(question, f"model call failed ({error})", best, **common)
         if reply is None:
             return GroundedAnswer.refused(question, "model: reply was not JSON", best, **common)
         if reply.get("answerable") is not True:
             return GroundedAnswer.refused(question, "model: passages do not contain the answer", best, **common)
-        citations = list(dict.fromkeys(int(c) for c in reply.get("citations") or []
-                                       if str(c).isdigit() and 1 <= int(c) <= len(passages)))
+        citations = list(
+            dict.fromkeys(
+                int(c) for c in reply.get("citations") or [] if str(c).isdigit() and 1 <= int(c) <= len(passages)
+            )
+        )
         quotes = reply.get("quotes") if isinstance(reply.get("quotes"), list) else []
         verified, unverified = verify_quotes(quotes, citations, passages)
-        extra = {**common, "citations": citations, "verified_quotes": verified,
-                 "unverified_quotes": unverified}
+        extra = {**common, "citations": citations, "verified_quotes": verified, "unverified_quotes": unverified}
         if not citations or not verified:
-            return GroundedAnswer.refused(question, "verification: no quote found in the cited passages",
-                                          best, **extra)
+            return GroundedAnswer.refused(question, "verification: no quote found in the cited passages", best, **extra)
         cited = [passages[i - 1] for i in citations]
         cited_chunks = [h.chunk_id for h in cited]
-        cited_confidence = max((self.confidence.score(self._similarity(h, dense_hits)) for h in cited),
-                               default=0.0)
+        cited_confidence = max((self.confidence.score(self._similarity(h, dense_hits)) for h in cited), default=0.0)
         score = round(cited_confidence * len(verified) / len(quotes), 3)
         if score == 0.0:
-            return GroundedAnswer.refused(question, "retrieval: cited chunks are below the similarity floor",
-                                          best, **extra)
-        return GroundedAnswer(question, str(reply.get("answer") or "").strip(), True, score, best,
-                              cited_chunks=cited_chunks, **extra)
+            return GroundedAnswer.refused(
+                question, "retrieval: cited chunks are below the similarity floor", best, **extra
+            )
+        return GroundedAnswer(
+            question, str(reply.get("answer") or "").strip(), True, score, best, cited_chunks=cited_chunks, **extra
+        )
 
     @staticmethod
     def _similarity(passage: Hit, dense_hits: list[Hit]) -> float | None:
         """Dense similarity of a passage: its chunk's, or for a whole document (parent_document,
         no chunk index) its best chunk's."""
-        scores = [d.score for d in dense_hits if d.score is not None and (
-            d.chunk_id == passage.chunk_id or (passage.chunk_index is None and d.doc_id == passage.doc_id))]
+        scores = [
+            d.score
+            for d in dense_hits
+            if d.score is not None
+            and (d.chunk_id == passage.chunk_id or (passage.chunk_index is None and d.doc_id == passage.doc_id))
+        ]
         return max(scores, default=None)
 
     def _ask(self, question: str, passages: list[Hit]) -> tuple[dict | None, str | None]:
-        event = ModelInvocation(event_id=new_event_id(), status="ok", purpose="grounded_answer",
-                                model_key=self._entry.key, model_service=self._entry.model_service,
-                                environment=self._environment, use_case_id=EXPLORER_USE_CASE,
-                                activity="explorer")
+        event = ModelInvocation(
+            event_id=new_event_id(),
+            status="ok",
+            purpose="grounded_answer",
+            model_key=self._entry.key,
+            model_service=self._entry.model_service,
+            environment=self._environment,
+            use_case_id=EXPLORER_USE_CASE,
+            activity="explorer",
+        )
         text = "\n\n".join(f"[{i}] {h.text}" for i, h in enumerate(passages, 1))
         started = time.perf_counter()
-        messages = [{"role": "system", "content": GROUNDED_SYSTEM},
-                    {"role": "user", "content": f"Question: {question}\n\nPassages:\n{text}"}]
+        messages = [
+            {"role": "system", "content": GROUNDED_SYSTEM},
+            {"role": "user", "content": f"Question: {question}\n\nPassages:\n{text}"},
+        ]
         tags = event.request_tags() if self._own_events else {"lh_purpose": "grounded_answer"}
         try:
             try:
                 result = self._chat.complete_messages(messages, tags=tags)
-            except ModelInvocationError as exc:     # reasoning models: an occasional empty reply
+            except ModelInvocationError as exc:  # reasoning models: an occasional empty reply
                 if exc.category != "empty_response":
                     raise
                 result = self._chat.complete_messages(messages, tags=tags)
@@ -190,8 +213,11 @@ class GroundedAnswerer:
             return parse_reply(result.text), None
         except ModelInvocationError as exc:
             event.status, event.error_category = "error", exc.category
-            self._logger.warning("grounded_answer_failed", extra={
-                "error_category": exc.category, "model_key": self._entry.key}, exc_info=exc)
+            self._logger.warning(
+                "grounded_answer_failed",
+                extra={"error_category": exc.category, "model_key": self._entry.key},
+                exc_info=exc,
+            )
             return None, exc.category
         finally:
             event.latency_ms = round((time.perf_counter() - started) * 1000)

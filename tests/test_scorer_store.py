@@ -1,4 +1,5 @@
 """US3 (ADR-030): scorer files in the ScorerStore, references in scorer / scorer_version."""
+
 import io
 import logging
 from types import SimpleNamespace
@@ -11,9 +12,17 @@ from lighthouse_poc.exceptions import ConfigurationError
 from lighthouse_poc.platform.migrations import SchemaMigrator
 from lighthouse_poc.platform.naming import PlatformNames
 from lighthouse_poc.platform.scorer_repository import ScorerFileChanged, ScorerNotFound, ScorerRepository
-from lighthouse_poc.platform.scorer_store import (LocalScorerStore, NoScorerStore, S3ScorerStore, ScorerFileExists,
-                                                  ScorerFileMissing, ScorerStoreUnavailable, VolumeScorerStore,
-                                                  build_scorer_store, scorer_key)
+from lighthouse_poc.platform.scorer_store import (
+    LocalScorerStore,
+    NoScorerStore,
+    S3ScorerStore,
+    ScorerFileExists,
+    ScorerFileMissing,
+    ScorerStoreUnavailable,
+    VolumeScorerStore,
+    build_scorer_store,
+    scorer_key,
+)
 
 LOG = logging.getLogger("test_scorer_store")
 KEY = scorer_key("agenticplatform", "claim_intake_triage", "polite", 1)
@@ -54,6 +63,7 @@ class FakeFiles:
 
     def upload(self, path, contents, overwrite=None):
         from databricks.sdk.errors import AlreadyExists
+
         if self.fail:
             raise self.fail
         assert overwrite is False
@@ -63,6 +73,7 @@ class FakeFiles:
 
     def download(self, path):
         from databricks.sdk.errors import NotFound
+
         if self.fail:
             raise self.fail
         if path not in self.files:
@@ -72,8 +83,11 @@ class FakeFiles:
 
 @pytest.fixture(params=["local", "s3", "uc_volume"])
 def store(request, tmp_path):
-    return {"local": lambda: LocalScorerStore(tmp_path), "s3": lambda: S3ScorerStore("s3://bucket/lh/", FakeS3()),
-            "uc_volume": lambda: VolumeScorerStore("/Volumes/cat/sch/files", FakeFiles())}[request.param]()
+    return {
+        "local": lambda: LocalScorerStore(tmp_path),
+        "s3": lambda: S3ScorerStore("s3://bucket/lh/", FakeS3()),
+        "uc_volume": lambda: VolumeScorerStore("/Volumes/cat/sch/files", FakeFiles()),
+    }[request.param]()
 
 
 # -------------------------------------------------------------------- stores
@@ -86,8 +100,17 @@ def test_every_store_writes_once_and_reads_back(store):
         store.read(scorer_key("agenticplatform", "claim_intake_triage", "polite", 2))
 
 
-@pytest.mark.parametrize("key", ["../x", "/etc/passwd", "a/b/scorers/../../x/v1.yaml", "a/b/scorers/Upper/v1.yaml",
-                                 "a/b/scorers/x/v0.yaml", "a/b/scorers/x/v1.yaml\n"])
+@pytest.mark.parametrize(
+    "key",
+    [
+        "../x",
+        "/etc/passwd",
+        "a/b/scorers/../../x/v1.yaml",
+        "a/b/scorers/Upper/v1.yaml",
+        "a/b/scorers/x/v0.yaml",
+        "a/b/scorers/x/v1.yaml\n",
+    ],
+)
 def test_no_key_leaves_the_root(store, key):
     for call in (lambda: store.read(key), lambda: store.create(key, b"x")):
         with pytest.raises(ValueError):
@@ -96,12 +119,17 @@ def test_no_key_leaves_the_root(store, key):
 
 def test_a_vendor_failure_is_one_typed_error(tmp_path):
     from databricks.sdk.errors import PermissionDenied
+
     s3, files = FakeS3(), FakeFiles()
     s3.fail, files.fail = "AccessDenied", PermissionDenied("no WRITE VOLUME")
     blocked = tmp_path / "file"
     blocked.write_text("not a folder")
-    for broken in (S3ScorerStore("s3://bucket", s3), VolumeScorerStore("/Volumes/c/s/v", files),
-                   LocalScorerStore(blocked), NoScorerStore()):
+    for broken in (
+        S3ScorerStore("s3://bucket", s3),
+        VolumeScorerStore("/Volumes/c/s/v", files),
+        LocalScorerStore(blocked),
+        NoScorerStore(),
+    ):
         for method, args in ((broken.create, (KEY, b"x")), (broken.read, (KEY,))):
             with pytest.raises(ScorerStoreUnavailable):
                 method(*args)
@@ -121,13 +149,20 @@ def test_the_profile_chooses_the_store():
     assert build_scorer_store(PlatformConfig(catalog="c")).kind == "none"
     s3 = build_scorer_store(PlatformConfig(catalog="c", scorer_store="s3", scorer_root="s3://bucket/p/q"))
     assert (s3.bucket, s3.prefix) == ("bucket", "p/q")
-    for kind, root in (("ftp", "x"), ("local", None), ("s3", "/tmp"), ("uc_volume", "/Volumes/only/two"),
-                       ("uc_volume", "/Volumes/a/b/c/../d")):
+    for kind, root in (
+        ("ftp", "x"),
+        ("local", None),
+        ("s3", "/tmp"),
+        ("uc_volume", "/Volumes/only/two"),
+        ("uc_volume", "/Volumes/a/b/c/../d"),
+    ):
         with pytest.raises(ConfigurationError):
             build_scorer_store(PlatformConfig(catalog="c", scorer_store=kind, scorer_root=root))
 
 
-@pytest.mark.skipif((PROJECT_ROOT / "RELEASE_NOTES.md").exists(), reason="repository only: the client package has no .gitignore")
+@pytest.mark.skipif(
+    (PROJECT_ROOT / "RELEASE_NOTES.md").exists(), reason="repository only: the client package has no .gitignore"
+)
 def test_scorer_files_stay_out_of_git():
     assert ".lighthouse/" in (PROJECT_ROOT / ".gitignore").read_text().split()
 
@@ -139,11 +174,13 @@ class Rows:
     def __init__(self):
         self.tables, self.broken = {"scorer": [], "scorer_version": []}, False
 
-    def scorer(self, scorer_id): return lambda: [r for r in self.tables["scorer"] if r["scorer_id"] == scorer_id]
+    def scorer(self, scorer_id):
+        return lambda: [r for r in self.tables["scorer"] if r["scorer_id"] == scorer_id]
 
     def scorer_versions(self, scorer_id):
-        return lambda: sorted((r for r in self.tables["scorer_version"] if r["scorer_id"] == scorer_id),
-                              key=lambda r: -r["version"])
+        return lambda: sorted(
+            (r for r in self.tables["scorer_version"] if r["scorer_id"] == scorer_id), key=lambda r: -r["version"]
+        )
 
     def scorers(self, org_id, use_case_id):
         def run():
@@ -151,9 +188,18 @@ class Rows:
             for s in self.tables["scorer"]:
                 if (s["org_id"], s["use_case_id"]) == (org_id, use_case_id):
                     versions = self.scorer_versions(s["scorer_id"])()
-                    out.append({**s, "latest_version": versions[0]["version"], "latest_status": versions[0]["status"],
-                                "approved_version": max((v["version"] for v in versions if v["status"] == "approved"), default=None)})
+                    out.append(
+                        {
+                            **s,
+                            "latest_version": versions[0]["version"],
+                            "latest_status": versions[0]["status"],
+                            "approved_version": max(
+                                (v["version"] for v in versions if v["status"] == "approved"), default=None
+                            ),
+                        }
+                    )
             return out
+
         return run
 
     def update_scorer_version(self, scorer_id, version, status, changes):
@@ -161,6 +207,7 @@ class Rows:
             for r in self.tables["scorer_version"]:
                 if (r["scorer_id"], r["version"], r["status"]) == (scorer_id, version, status):
                     r.update(changes)
+
         return run
 
     def insert_row(self, table, row):
@@ -168,6 +215,7 @@ class Rows:
             if self.broken:
                 raise RuntimeError("database down")
             self.tables[table].append(dict(row))
+
         return run
 
 
@@ -191,7 +239,9 @@ def test_each_save_is_a_new_draft_and_old_versions_stay(repo):
 
 
 def test_two_people_saving_at_once_get_different_versions(repo):
-    LocalScorerStore(repo.root).create(scorer_key("agenticplatform", "intake", "polite", 1), b"theirs, not recorded yet")
+    LocalScorerStore(repo.root).create(
+        scorer_key("agenticplatform", "intake", "polite", 1), b"theirs, not recorded yet"
+    )
     assert _save(repo, "mine").version == 2
 
 
@@ -221,8 +271,9 @@ def test_organizations_do_not_share_scorers(repo):
     assert _save(repo, "theirs", org="group-benefits").version == 1
 
 
-@pytest.mark.parametrize("change", [{"kind": "python"}, {"content": " "}, {"content": "x" * 70_000}, {"name": "../x"},
-                                    {"kind": "rubric"}])
+@pytest.mark.parametrize(
+    "change", [{"kind": "python"}, {"content": " "}, {"content": "x" * 70_000}, {"name": "../x"}, {"kind": "rubric"}]
+)
 def test_refused_before_anything_is_recorded(repo, change):
     _save(repo, "first")
     with pytest.raises(ValueError):
@@ -233,18 +284,27 @@ def test_refused_before_anything_is_recorded(repo, change):
 def test_a_bad_name_is_refused_before_any_query(tmp_path):
     def never(_):
         raise AssertionError("queried")
+
     repo = ScorerRepository(LocalScorerStore(tmp_path), never, never, Rows, LOG)
-    for call in (lambda: repo.versions("agenticplatform", "intake", "a:b"), lambda: repo.list("agenticplatform", "x:y"),
-                 lambda: repo.save("agenticplatform", "intake", "a' OR 1=1", "judge", "x")):
+    for call in (
+        lambda: repo.versions("agenticplatform", "intake", "a:b"),
+        lambda: repo.list("agenticplatform", "x:y"),
+        lambda: repo.save("agenticplatform", "intake", "a' OR 1=1", "judge", "x"),
+    ):
         with pytest.raises(ValueError):
             call()
 
 
 # ------------------------------------------------------- notices and migration
-@pytest.mark.parametrize("error, code", [
-    (ScorerStoreUnavailable("S3 write failed (AccessDenied)"), "scorer_store_unavailable"),
-    (ScorerFileChanged("k"), "scorer_file_damaged"), (ScorerFileMissing("k"), "scorer_file_damaged"),
-    (ScorerNotFound("k"), "scorer_not_found")])
+@pytest.mark.parametrize(
+    "error, code",
+    [
+        (ScorerStoreUnavailable("S3 write failed (AccessDenied)"), "scorer_store_unavailable"),
+        (ScorerFileChanged("k"), "scorer_file_damaged"),
+        (ScorerFileMissing("k"), "scorer_file_damaged"),
+        (ScorerNotFound("k"), "scorer_not_found"),
+    ],
+)
 def test_failures_have_a_notice(error, code):
     assert CATALOG.classify(error).code == code
 

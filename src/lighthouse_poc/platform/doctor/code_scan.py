@@ -6,6 +6,7 @@ e-mail addresses are BLOCKING (status MISSING): they also must never be committe
 repository. Catalog names and ``system.ai.*`` model services are ADVISORY (status UNKNOWN) until
 every consumer reads the workspace file.
 """
+
 from __future__ import annotations
 
 import fnmatch
@@ -23,47 +24,85 @@ from .findings import MISSING, UNKNOWN, DoctorFinding
 LOGGER = logging.getLogger(__name__)
 
 SCAN_ROOTS = ("src", "config", "notebooks", "scripts", "web/src", "databricks.yml")
-EXCLUDED_DIRS = {"docs", "tests", "seed", "node_modules", "__pycache__", "dist", "build", ".venv",
-                 "alembic/versions"}
+EXCLUDED_DIRS = {"docs", "tests", "seed", "node_modules", "__pycache__", "dist", "build", ".venv", "alembic/versions"}
 EXCLUDED_FILES = {"config/workspace.yaml", "config/workspace.suggested.yaml", "config/doctor_allowlist.yaml"}
-TEXT_SUFFIXES = {".py", ".yaml", ".yml", ".json", ".toml", ".sql", ".sh", ".ps1", ".ts", ".tsx", ".js",
-                 ".html", ".cfg", ".txt", ".md"}
+TEXT_SUFFIXES = {
+    ".py",
+    ".yaml",
+    ".yml",
+    ".json",
+    ".toml",
+    ".sql",
+    ".sh",
+    ".ps1",
+    ".ts",
+    ".tsx",
+    ".js",
+    ".html",
+    ".cfg",
+    ".txt",
+    ".md",
+}
 MAX_BYTES = 1_000_000
 RESERVED_DOMAINS = ("example.com", "example.org", "example.net", ".invalid", ".test", ".example", ".localhost")
 
 
 @dataclass(frozen=True)
 class _Rule:
-    kind: str                 # key used by the allow-list
-    item: str                 # report label
+    kind: str  # key used by the allow-list
+    item: str  # report label
     pattern: re.Pattern
     status: str
     replace_with: str
-    note: str = ""                               # shown in 'found'; never a request for the administrator
-    suffixes: tuple[str, ...] | None = None     # only these file types (None: every scanned type)
-    skip_comments: bool = False                 # advisory rules: a comment is not a consumer
+    note: str = ""  # shown in 'found'; never a request for the administrator
+    suffixes: tuple[str, ...] | None = None  # only these file types (None: every scanned type)
+    skip_comments: bool = False  # advisory rules: a comment is not a consumer
 
 
 RULES = (
-    _Rule("host", "workspace host",
-          re.compile(r"https?://[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:cloud\.databricks\.com|azuredatabricks\.net|"
-                     r"gcp\.databricks\.com)"),
-          MISSING, "move to config/workspace.yaml key host"),
-    _Rule("id", "workspace or space ID",
-          re.compile(r"(?i)\b(?:workspace|space)[_-]?id\b[\"']?\s*[:=]\s*[\"']?[0-9a-f]{6,}"),
-          MISSING, "set it through config/workspace.yaml or the setup step, never in a tracked file"),
-    _Rule("email", "e-mail address",
-          re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"),
-          MISSING, "remove it (use a role or the placeholder lighthouse-seed)"),
-    _Rule("system_ai", "system.ai model service",
-          re.compile(r"\bsystem\.ai\.[A-Za-z0-9_.-]+"),
-          UNKNOWN, "move to config/workspace.yaml key model_routes.<logical-model>",
-          "advisory until every consumer reads config/workspace.yaml", skip_comments=True),
-    _Rule("catalog", "catalog name",
-          re.compile(r"(?:LIGHTHOUSE_CATALOG:-|\bcatalog:\s*)(?![$<\s])([A-Za-z_][\w-]*)"),
-          UNKNOWN, "pass the existing catalog with --catalog (never hard-code it)",
-          "advisory until every consumer takes the catalog from the command line",
-          suffixes=(".yaml", ".yml", ".json", ".toml"), skip_comments=True),
+    _Rule(
+        "host",
+        "workspace host",
+        re.compile(
+            r"https?://[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:cloud\.databricks\.com|azuredatabricks\.net|"
+            r"gcp\.databricks\.com)"
+        ),
+        MISSING,
+        "move to config/workspace.yaml key host",
+    ),
+    _Rule(
+        "id",
+        "workspace or space ID",
+        re.compile(r"(?i)\b(?:workspace|space)[_-]?id\b[\"']?\s*[:=]\s*[\"']?[0-9a-f]{6,}"),
+        MISSING,
+        "set it through config/workspace.yaml or the setup step, never in a tracked file",
+    ),
+    _Rule(
+        "email",
+        "e-mail address",
+        re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"),
+        MISSING,
+        "remove it (use a role or the placeholder lighthouse-seed)",
+    ),
+    _Rule(
+        "system_ai",
+        "system.ai model service",
+        re.compile(r"\bsystem\.ai\.[A-Za-z0-9_.-]+"),
+        UNKNOWN,
+        "move to config/workspace.yaml key model_routes.<logical-model>",
+        "advisory until every consumer reads config/workspace.yaml",
+        skip_comments=True,
+    ),
+    _Rule(
+        "catalog",
+        "catalog name",
+        re.compile(r"(?:LIGHTHOUSE_CATALOG:-|\bcatalog:\s*)(?![$<\s])([A-Za-z_][\w-]*)"),
+        UNKNOWN,
+        "pass the existing catalog with --catalog (never hard-code it)",
+        "advisory until every consumer takes the catalog from the command line",
+        suffixes=(".yaml", ".yml", ".json", ".toml"),
+        skip_comments=True,
+    ),
 )
 
 
@@ -92,9 +131,17 @@ class CodeScanner:
                         value = match.group(0)
                         if self._ignored(rule, value, relative):
                             continue
-                        findings.append(DoctorFinding(
-                            item=rule.item, file=relative, line=number, value_in_file=value,
-                            found_in_workspace=rule.note, replace_with=rule.replace_with, status=rule.status))
+                        findings.append(
+                            DoctorFinding(
+                                item=rule.item,
+                                file=relative,
+                                line=number,
+                                value_in_file=value,
+                                found_in_workspace=rule.note,
+                                replace_with=rule.replace_with,
+                                status=rule.status,
+                            )
+                        )
         return findings
 
     # ------------------------------------------------------------------ helpers
@@ -123,8 +170,10 @@ class CodeScanner:
     def _ignored(self, rule: _Rule, value: str, relative: str) -> bool:
         if rule.kind == "email" and value.lower().endswith(RESERVED_DOMAINS):
             return True
-        return any(fnmatch.fnmatch(relative, entry["path"]) and (not entry["kinds"] or rule.kind in entry["kinds"])
-                   for entry in self._allow)
+        return any(
+            fnmatch.fnmatch(relative, entry["path"]) and (not entry["kinds"] or rule.kind in entry["kinds"])
+            for entry in self._allow
+        )
 
     @staticmethod
     def _load_allowlist(path: Path | None) -> list[dict]:

@@ -6,6 +6,7 @@ fault one by one through ``AccessAdmin.add_person``, which checks each again. No
 never given an organization or a platform role by a file: the rows join the organization the upload was made for.
 Logs and the audit carry counts only, never e-mail addresses or names.
 """
+
 from __future__ import annotations
 
 import csv
@@ -19,7 +20,7 @@ from typing import Sequence
 from .admin import AccessAdmin, PLATFORM_PEOPLE_ROLES
 from .errors import AccessError, BindingChangeRefused, PermissionDenied
 from .model import Principal
-from .people import (EmailTaken, PersonInOtherOrg, PersonInvalid, email_key)
+from .people import EmailTaken, PersonInOtherOrg, PersonInvalid, email_key
 from .store import Organization
 
 LOG = logging.getLogger("lighthouse_poc.access.onboarding")
@@ -28,9 +29,11 @@ MAX_BYTES, MAX_ROWS = 256 * 1024, 500
 COLUMNS = ("email", "display_name", "roles")
 UPLOADS_PER_HOUR = 10
 FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
-EXAMPLES = (("jane.doe@example.com", "Jane Doe", "developer"),
-            ("sam.lee@example.com", "Sam Lee", "developer;reviewer"),
-            ("alex.kim@example.com", "Alex Kim", "viewer"))
+EXAMPLES = (
+    ("jane.doe@example.com", "Jane Doe", "developer"),
+    ("sam.lee@example.com", "Sam Lee", "developer;reviewer"),
+    ("alex.kim@example.com", "Alex Kim", "viewer"),
+)
 
 # the outcome of a row: what will happen, or what is wrong with it
 ADD, UPDATE, UNCHANGED, FAULT = "add", "update roles", "unchanged", "fault"
@@ -39,22 +42,24 @@ APPLIED = {ADD: "added", UPDATE: "roles added", UNCHANGED: "unchanged"}
 
 class PeopleFileInvalid(AccessError):
     """The whole file is refused (size, encoding, header, formula cell, too many rows). Nothing was read further."""
+
     rule = "people_file_invalid"
 
     def __init__(self, message: str, reason: str):
         super().__init__(message)
-        self.reason = reason                              # a short log-safe label, never file content
+        self.reason = reason  # a short log-safe label, never file content
         self.notice_message = f"{message} Nothing was added."
 
 
 class ImportRateLimited(AccessError):
     """An administrator uploaded more than ``UPLOADS_PER_HOUR`` files in an hour."""
+
     rule = "import_rate_limited"
 
 
 @dataclass(frozen=True)
 class FileRow:
-    number: int                                           # the row's line in the file, the header being 1
+    number: int  # the row's line in the file, the header being 1
     email: str
     display_name: str
     roles: tuple[str, ...]
@@ -66,13 +71,20 @@ class RowResult:
     email: str
     display_name: str
     roles: str
-    outcome: str                                          # add | update roles | unchanged | fault
-    fault: str | None = None                              # why a fault row is skipped, in words
-    applied: str | None = None                            # after applying: added | roles added | unchanged | not added
+    outcome: str  # add | update roles | unchanged | fault
+    fault: str | None = None  # why a fault row is skipped, in words
+    applied: str | None = None  # after applying: added | roles added | unchanged | not added
 
     def as_dict(self) -> dict:
-        return {"row": self.number, "email": self.email, "display_name": self.display_name, "roles": self.roles,
-                "outcome": self.outcome, "fault": self.fault, "applied": self.applied}
+        return {
+            "row": self.number,
+            "email": self.email,
+            "display_name": self.display_name,
+            "roles": self.roles,
+            "outcome": self.outcome,
+            "fault": self.fault,
+            "applied": self.applied,
+        }
 
 
 @dataclass
@@ -84,8 +96,13 @@ class Summary:
     faults: int = 0
 
     def as_dict(self) -> dict:
-        return {"rows": self.rows, "add": self.add, "update": self.update, "unchanged": self.unchanged,
-                "faults": self.faults}
+        return {
+            "rows": self.rows,
+            "add": self.add,
+            "update": self.update,
+            "unchanged": self.unchanged,
+            "faults": self.faults,
+        }
 
 
 def summarize(results: Sequence[RowResult]) -> Summary:
@@ -138,7 +155,7 @@ class PeopleFile:
         if len(data) > MAX_BYTES:
             raise PeopleFileInvalid(f"The file is larger than {MAX_BYTES // 1024} KB.", "too_large")
         try:
-            text = data.decode("utf-8-sig")                        # a byte order mark is accepted
+            text = data.decode("utf-8-sig")  # a byte order mark is accepted
         except UnicodeDecodeError:
             raise PeopleFileInvalid("The file is not UTF-8 text. Save it as CSV UTF-8.", "not_utf8") from None
         if "\x00" in text:
@@ -151,20 +168,27 @@ class PeopleFile:
             raise PeopleFileInvalid("The file is empty.", "empty")
         header = [c.strip().lower() for c in lines[0]]
         if sorted(header) != sorted(COLUMNS):
-            raise PeopleFileInvalid(f"The first row must name the columns {', '.join(COLUMNS)}, as in the template.", "header")
+            raise PeopleFileInvalid(
+                f"The first row must name the columns {', '.join(COLUMNS)}, as in the template.", "header"
+            )
         at = {name: header.index(name) for name in COLUMNS}
         body = [(n, row) for n, row in enumerate(lines[1:], start=2) if any(c.strip() for c in row)]
         if not body:
             raise PeopleFileInvalid("The file has no people in it.", "no_rows")
         if len(body) > MAX_ROWS:
-            raise PeopleFileInvalid(f"The file has more than {MAX_ROWS} people. Split it into smaller files.", "too_many_rows")
+            raise PeopleFileInvalid(
+                f"The file has more than {MAX_ROWS} people. Split it into smaller files.", "too_many_rows"
+            )
         rows: list[FileRow] = []
         for number, row in body:
             if len(row) != len(COLUMNS):
                 raise PeopleFileInvalid(f"Row {number} does not have {len(COLUMNS)} columns.", "columns")
             if any(cell.startswith(FORMULA_START) for cell in row):
-                raise PeopleFileInvalid(f"Row {number} has a cell that starts with = + - @ or a tab, which a spreadsheet "
-                                        "would run as a formula.", "formula")
+                raise PeopleFileInvalid(
+                    f"Row {number} has a cell that starts with = + - @ or a tab, which a spreadsheet "
+                    "would run as a formula.",
+                    "formula",
+                )
             roles = tuple(r.strip() for r in row[at["roles"]].split(";") if r.strip())
             rows.append(FileRow(number, row[at["email"]].strip(), row[at["display_name"]].strip(), roles))
         return rows
@@ -179,8 +203,12 @@ def _fault_of(exc: Exception) -> str:
     if isinstance(exc, PersonInvalid):
         return "invalid email" if "e-mail" in str(exc) else "invalid name"
     if isinstance(exc, BindingChangeRefused):
-        return {"self_change": "would change your own roles", "unknown_role": "unknown role", "not_grantable": "platform role",
-                "no_role": "no role"}.get(exc.rule, "role not allowed")
+        return {
+            "self_change": "would change your own roles",
+            "unknown_role": "unknown role",
+            "not_grantable": "platform role",
+            "no_role": "no role",
+        }.get(exc.rule, "role not allowed")
     if isinstance(exc, PermissionDenied):
         return "managed by a superadmin" if exc.decision.rule == "platform_person" else "role not allowed"
     return "not allowed"
@@ -232,21 +260,36 @@ class OnboardingPlan:
                 result.outcome, result.fault, result.applied = FAULT, _fault_of(exc), "not added"
                 continue
             result.applied = {"invited": "added", "added_existing": "added", "roles_added": "roles added"}.get(
-                change.outcome, "unchanged")
+                change.outcome, "unchanged"
+            )
         summary = summarize(results)
         self.admin.store.record_event(
-            "person.import", actor.principal_id, org.org_id, "file", None, "allow",
+            "person.import",
+            actor.principal_id,
+            org.org_id,
+            "file",
+            None,
+            "allow",
             f"rows={summary.rows} added={sum(r.applied == 'added' for r in results)} "
             f"updated={sum(r.applied == 'roles added' for r in results)} "
-            f"unchanged={sum(r.applied == 'unchanged' for r in results)} faults={summary.faults}")
-        LOG.info("people_imported", extra={"org_id": org.org_id, "principal_id": actor.principal_id, "rows": summary.rows,
-                                           "faults": summary.faults})
+            f"unchanged={sum(r.applied == 'unchanged' for r in results)} faults={summary.faults}",
+        )
+        LOG.info(
+            "people_imported",
+            extra={
+                "org_id": org.org_id,
+                "principal_id": actor.principal_id,
+                "rows": summary.rows,
+                "faults": summary.faults,
+            },
+        )
         return results
 
 
 @dataclass
 class UploadLimiter:
     """At most ``limit`` uploads per administrator per hour and kind (preview or apply), counted in this process."""
+
     limit: int = UPLOADS_PER_HOUR
     window: float = 3600.0
     clock: object = time.monotonic

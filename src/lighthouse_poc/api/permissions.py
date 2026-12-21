@@ -6,6 +6,7 @@ use case named in the path, with its organization and owner from ``org_resource`
 authorizer. A route missing from the map is refused (deny by default) and a test walks every route
 of the app, so a new route cannot ship without a permission.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -13,9 +14,9 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class RouteRule:
-    permission: str | None              # None: no permission (public, or any signed-in person)
-    resource: str | None = None         # prompt | dataset | usecase: named by the path parameter ``name``
-    signed_in: bool = True              # False: public (sign-in pages, health, the single-page app)
+    permission: str | None  # None: no permission (public, or any signed-in person)
+    resource: str | None = None  # prompt | dataset | usecase: named by the path parameter ``name``
+    signed_in: bool = True  # False: public (sign-in pages, health, the single-page app)
 
 
 PUBLIC = RouteRule(None, signed_in=False)
@@ -33,11 +34,11 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/auth/login"): PUBLIC,
     ("GET", "/auth/callback"): PUBLIC,
     ("POST", "/auth/logout"): PUBLIC,
-    ("GET", "/api/me"): PUBLIC,                              # answers "not signed in" itself
-    ("POST", "/api/me/org"): SIGNED_IN,                      # membership checked by the sign-in service
+    ("GET", "/api/me"): PUBLIC,  # answers "not signed in" itself
+    ("POST", "/api/me/org"): SIGNED_IN,  # membership checked by the sign-in service
     ("GET", "/api/health"): PUBLIC,
-    ("GET", "/{path:path}"): PUBLIC,                         # the built UI (its API calls are checked)
-    ("GET", "/assets"): PUBLIC,                              # the built UI's scripts and styles (static mount)
+    ("GET", "/{path:path}"): PUBLIC,  # the built UI (its API calls are checked)
+    ("GET", "/assets"): PUBLIC,  # the built UI's scripts and styles (static mount)
     # admin error details (AC7): the endpoint checks error.details.view in the failed request's org
     ("GET", "/api/errors/{reference}"): SIGNED_IN,
     # access administration (AC6): signed in here; AccessAdmin and the endpoint check the org rules
@@ -53,15 +54,15 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     # people (UM2): AccessAdmin checks who manages whom (UM-D6); another org's person or org answers "not found"
     ("GET", "/api/access/orgs/{org_id}/people"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/people"): SIGNED_IN,
-    ("POST", "/api/access/orgs/{org_id}/people/import"): SIGNED_IN,       # UM3: AccessAdmin checks every row
+    ("POST", "/api/access/orgs/{org_id}/people/import"): SIGNED_IN,  # UM3: AccessAdmin checks every row
     ("GET", "/api/access/people/template.csv"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/people/{principal_id}"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/people/{principal_id}/status"): SIGNED_IN,
     ("GET", "/api/access/orgs/{org_id}/people/{principal_id}/impact"): SIGNED_IN,
     ("DELETE", "/api/access/orgs/{org_id}/people/{principal_id}"): SIGNED_IN,
-    ("GET", "/api/access/platform/people"): _r("access.grant.any"),            # superadmins only
+    ("GET", "/api/access/platform/people"): _r("access.grant.any"),  # superadmins only
     ("POST", "/api/access/platform/people"): _r("access.grant.any"),
-    ("GET", "/api/access/people/{principal_id}/move/impact"): _r("access.grant.any"),    # UM4: superadmins only
+    ("GET", "/api/access/people/{principal_id}/move/impact"): _r("access.grant.any"),  # UM4: superadmins only
     ("POST", "/api/access/people/{principal_id}/move"): _r("access.grant.any"),
     ("DELETE", "/api/access/bindings/{binding_id}"): SIGNED_IN,
     ("GET", "/api/access/orgs/{org_id}/mappings"): SIGNED_IN,
@@ -75,10 +76,10 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/sessions/{session_id}"): _r("agent.invoke"),
     ("DELETE", "/api/sessions/{session_id}"): _r("agent.invoke"),
     ("GET", "/api/agents"): _r("agent.view"),
-    ("GET", "/api/agents/marketplace"): _r("agent.view"),              # active organization's agents only
+    ("GET", "/api/agents/marketplace"): _r("agent.view"),  # active organization's agents only
     ("GET", "/api/agents/marketplace/{agent_id}/prompt"): _r("agent.view"),
     ("GET", "/api/agents/marketplace/options"): _r("agent.view"),
-    ("POST", "/api/agents/marketplace"): _r("agent.create"),                 # in the active organization
+    ("POST", "/api/agents/marketplace"): _r("agent.create"),  # in the active organization
     # edit / delete: the endpoint checks agent.edit on the agent (its org and owner: developers own theirs)
     ("PUT", "/api/agents/marketplace/{agent_id}"): SIGNED_IN,
     ("GET", "/api/agents/marketplace/{agent_id}/impact"): SIGNED_IN,
@@ -87,13 +88,15 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/agents/marketplace/{agent_id}/gateway-key"): SIGNED_IN,
     ("DELETE", "/api/agents/marketplace/{agent_id}/gateway-key"): SIGNED_IN,
     ("PUT", "/api/agents/marketplace/{agent_id}/gateway-models"): SIGNED_IN,
-    ("POST", "/api/agents/marketplace/{agent_id}/gateway-stop"): _r("org.settings.manage"),     # active organization's agents
+    ("POST", "/api/agents/marketplace/{agent_id}/gateway-stop"): _r(
+        "org.settings.manage"
+    ),  # active organization's agents
     ("POST", "/api/agents/marketplace/{agent_id}/gateway-resume"): _r("org.settings.manage"),
     # models, playground
     ("GET", "/api/models"): _r("registry.view"),
     ("POST", "/api/playground"): _r("playground.run"),
     ("POST", "/api/playground/run"): _r("playground.run"),
-    ("GET", "/api/playground/prompts"): _r("registry.view"),   # the published prompts: a read (Home lists them too)
+    ("GET", "/api/playground/prompts"): _r("registry.view"),  # the published prompts: a read (Home lists them too)
     ("GET", "/api/playground/cases"): _r("playground.run"),
     # observability
     ("GET", "/api/usage/summary"): _r("dashboard.view"),
@@ -105,18 +108,21 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/dashboard/calls"): _r("dashboard.view"),
     # platform pages
     ("GET", "/api/platform/models"): _r("registry.view"),
-    ("POST", "/api/platform/models"): SIGNED_IN,               # the endpoint checks model.catalog.edit in Platform Team
+    ("POST", "/api/platform/models"): SIGNED_IN,  # the endpoint checks model.catalog.edit in Platform Team
     ("PUT", "/api/platform/models/{key}"): SIGNED_IN,
     ("GET", "/api/platform/models/{key}/impact"): SIGNED_IN,
     ("POST", "/api/platform/models/{key}/retire"): SIGNED_IN,
     ("GET", "/api/platform/gateway"): _r("dashboard.view"),
-    ("GET", "/api/platform/gateway/connection"): SIGNED_IN,     # the endpoints check gateway.connection.manage in Platform Team
+    (
+        "GET",
+        "/api/platform/gateway/connection",
+    ): SIGNED_IN,  # the endpoints check gateway.connection.manage in Platform Team
     ("POST", "/api/platform/gateway/connection/test"): SIGNED_IN,
     ("PUT", "/api/platform/gateway/connection"): SIGNED_IN,
     ("DELETE", "/api/platform/gateway/connection"): SIGNED_IN,
-    ("GET", "/api/platform/gateway/agents"): _r("agent.view"),         # active organization's agents only
+    ("GET", "/api/platform/gateway/agents"): _r("agent.view"),  # active organization's agents only
     ("GET", "/api/platform/gateway/models"): _r("dashboard.view"),
-    ("PUT", "/api/platform/gateway/models/{route}"): _r("gateway.model.manage"),   # for every organization
+    ("PUT", "/api/platform/gateway/models/{route}"): _r("gateway.model.manage"),  # for every organization
     ("POST", "/api/platform/gateway/check"): _r("org.settings.manage"),
     ("GET", "/api/platform/doctor"): _r("doctor.run"),
     ("POST", "/api/platform/doctor/run"): _r("doctor.run"),
@@ -129,7 +135,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/prompts/{name}/versions"): _r("registry.view", "prompt"),
     ("POST", "/api/prompts/{name}/versions"): _r("prompt.edit", "prompt"),
     ("GET", "/api/prompts/{name}/versions/{version}"): _r("registry.view", "prompt"),
-    ("GET", "/api/prompts/{name}/impact"): _r("prompt.version.retire", "prompt"),        # asked before retiring (X-46)
+    ("GET", "/api/prompts/{name}/impact"): _r("prompt.version.retire", "prompt"),  # asked before retiring (X-46)
     ("POST", "/api/prompts/{name}/versions/retire"): _r("prompt.version.retire", "prompt"),
     ("POST", "/api/prompts/{name}/retire"): _r("prompt.retire", "prompt"),
     # sharing (ADR-043); clone: reading the source here, the endpoint also checks prompt.create in the active organization
@@ -160,7 +166,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     # datasets and use cases
     ("GET", "/api/datasets"): _r("dataset.view"),
     ("POST", "/api/datasets"): _r("dataset.create"),
-    ("POST", "/api/datasets/preview"): _r("dataset.create"),       # use case and dataset of the body: checked in the route
+    ("POST", "/api/datasets/preview"): _r("dataset.create"),  # use case and dataset of the body: checked in the route
     ("GET", "/api/datasets/{name}"): _r("dataset.view", "dataset"),
     ("POST", "/api/datasets/{name}/records"): _r("dataset.record.edit", "dataset"),
     ("POST", "/api/datasets/{name}/changes"): _r("dataset.record.edit", "dataset"),
@@ -170,9 +176,9 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/usecases"): _r("usecase.create"),
     ("POST", "/api/usecases/{name}/settings"): _r("usecase.edit", "usecase"),
     ("GET", "/api/usecases/{name}/impact"): _r("usecase.retire", "usecase"),
-    ("POST", "/api/usecases/{name}/retire"): _r("usecase.retire", "usecase"),        # ADR-037
+    ("POST", "/api/usecases/{name}/retire"): _r("usecase.retire", "usecase"),  # ADR-037
     # scorers: the endpoints also check scorer.edit on an existing scorer, and who may approve (US4)
-    ("GET", "/api/scorer-library"): _r("usecase.view"),                # filtered to the active organization
+    ("GET", "/api/scorer-library"): _r("usecase.view"),  # filtered to the active organization
     ("GET", "/api/scorers/format"): _r("usecase.view"),
     ("POST", "/api/scorers/validate"): _r("scorer.create"),
     ("GET", "/api/usecases/{name}/scorers"): _r("usecase.view", "usecase"),
@@ -182,12 +188,16 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/usecases/{name}/scorers/{scorer}/versions/{version}"): _r("usecase.view", "usecase"),
     ("POST", "/api/usecases/{name}/scorers/{scorer}/versions/{version}/check"): _r("eval.run", "usecase"),
     ("GET", "/api/usecases/{name}/scorers/{scorer}/versions/{version}/impact"): _r("usecase.view", "usecase"),
-    ("POST", "/api/usecases/{name}/scorers/{scorer}/versions/{version}/decision"): _r("scorer.version.reject", "usecase"),
+    ("POST", "/api/usecases/{name}/scorers/{scorer}/versions/{version}/decision"): _r(
+        "scorer.version.reject", "usecase"
+    ),
     # evaluation configurations: saving one chooses what counts as a test, like starting an evaluation (US5);
     # the endpoint lets only its author or someone with usecase.edit archive it
     ("GET", "/api/usecases/{name}/studio"): _r("studio.use", "usecase"),
     ("POST", "/api/usecases/{name}/studio/scorers"): _r("studio.use", "usecase"),
-    ("POST", "/api/usecases/{name}/studio/records"): _r("studio.use", "usecase"),   # a dataset of the body: checked in the route
+    ("POST", "/api/usecases/{name}/studio/records"): _r(
+        "studio.use", "usecase"
+    ),  # a dataset of the body: checked in the route
     ("GET", "/api/usecases/{name}/configurations"): _r("usecase.view", "usecase"),
     ("GET", "/api/usecases/{name}/configurations/options"): _r("eval.run", "usecase"),
     ("POST", "/api/usecases/{name}/configurations"): _r("eval.run", "usecase"),

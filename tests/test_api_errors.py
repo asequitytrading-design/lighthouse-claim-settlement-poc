@@ -1,4 +1,5 @@
 """User-facing error catalogue: every failure becomes a polite, factual notice with a reference."""
+
 import json
 import logging
 
@@ -8,8 +9,7 @@ from fastapi.testclient import TestClient
 
 from lighthouse_poc.api.app import _sse
 from lighthouse_poc.api.errors import CATALOG, FALLBACK, RULES, install_error_handlers
-from lighthouse_poc.exceptions import (ConfigurationError, ModelInvocationError,
-                                       PromptRegistryError)
+from lighthouse_poc.exceptions import ConfigurationError, ModelInvocationError, PromptRegistryError
 from lighthouse_poc.platform.migrations import MigrationError
 
 
@@ -17,32 +17,54 @@ class OperationalError(Exception):
     """Stands in for sqlalchemy.exc.OperationalError (matched by text, not type)."""
 
 
-DAILY = ("(databricks.sql.exc.RequestError) Error during request to server: BAD_REQUEST: Sorry, cannot "
-         "run the resource because you have hit your free daily limit. Please come back again tomorrow.")
+DAILY = (
+    "(databricks.sql.exc.RequestError) Error during request to server: BAD_REQUEST: Sorry, cannot "
+    "run the resource because you have hit your free daily limit. Please come back again tomorrow."
+)
 
 
-@pytest.mark.parametrize("exc, code, status", [
-    (OperationalError(DAILY), "daily_compute_limit", 503),
-    (ModelInvocationError("Too Many Requests", category="rate_limit"), "rate_limited", 429),
-    (RuntimeError("HTTP 429 from gateway"), "rate_limited", 429),
-    (RuntimeError("SQL warehouse abc is STOPPED"), "warehouse_unavailable", 503),
-    (RuntimeError("psycopg.OperationalError: connection to server at host failed"), "session_store_unavailable", 503),
-    (ModelInvocationError("bad token", category="auth"), "signed_out", 401),
-    (RuntimeError("PERMISSION_DENIED: User does not have SELECT on table x"), "permission_denied", 403),
-    (RuntimeError("[TABLE_OR_VIEW_NOT_FOUND] The table or view `w`.`s`.`t` cannot be found"), "setup_incomplete", 503),
-    (MigrationError("schema behind head"), "setup_incomplete", 503),
-    # Postgres schema behind head (a pull without `platform db upgrade`): not a conversation-storage outage
-    (RuntimeError('(psycopg.errors.UndefinedTable) relation "lighthouse.ai_marketplace.organization" does not exist'),
-     "setup_incomplete", 503),
-    (RuntimeError('(psycopg.errors.UndefinedColumn) column "self_approval" does not exist'), "setup_incomplete", 503),
-    (PromptRegistryError("alias not set"), "not_published", 409),
-    (PromptRegistryError("mlflow said no"), "prompt_registry", 502),
-    (ModelInvocationError("endpoint gone", category="not_found"), "model_unavailable", 502),
-    (TimeoutError("read"), "timed_out", 504),
-    (ConnectionError("refused"), "service_unreachable", 503),
-    (ConfigurationError("LIGHTHOUSE_X unset"), "configuration", 500),
-    (KeyError("boom"), "unexpected", 500),
-])
+@pytest.mark.parametrize(
+    "exc, code, status",
+    [
+        (OperationalError(DAILY), "daily_compute_limit", 503),
+        (ModelInvocationError("Too Many Requests", category="rate_limit"), "rate_limited", 429),
+        (RuntimeError("HTTP 429 from gateway"), "rate_limited", 429),
+        (RuntimeError("SQL warehouse abc is STOPPED"), "warehouse_unavailable", 503),
+        (
+            RuntimeError("psycopg.OperationalError: connection to server at host failed"),
+            "session_store_unavailable",
+            503,
+        ),
+        (ModelInvocationError("bad token", category="auth"), "signed_out", 401),
+        (RuntimeError("PERMISSION_DENIED: User does not have SELECT on table x"), "permission_denied", 403),
+        (
+            RuntimeError("[TABLE_OR_VIEW_NOT_FOUND] The table or view `w`.`s`.`t` cannot be found"),
+            "setup_incomplete",
+            503,
+        ),
+        (MigrationError("schema behind head"), "setup_incomplete", 503),
+        # Postgres schema behind head (a pull without `platform db upgrade`): not a conversation-storage outage
+        (
+            RuntimeError(
+                '(psycopg.errors.UndefinedTable) relation "lighthouse.ai_marketplace.organization" does not exist'
+            ),
+            "setup_incomplete",
+            503,
+        ),
+        (
+            RuntimeError('(psycopg.errors.UndefinedColumn) column "self_approval" does not exist'),
+            "setup_incomplete",
+            503,
+        ),
+        (PromptRegistryError("alias not set"), "not_published", 409),
+        (PromptRegistryError("mlflow said no"), "prompt_registry", 502),
+        (ModelInvocationError("endpoint gone", category="not_found"), "model_unavailable", 502),
+        (TimeoutError("read"), "timed_out", 504),
+        (ConnectionError("refused"), "service_unreachable", 503),
+        (ConfigurationError("LIGHTHOUSE_X unset"), "configuration", 500),
+        (KeyError("boom"), "unexpected", 500),
+    ],
+)
 def test_catalogue_maps_failures_to_notices(exc, code, status):
     err = CATALOG.classify(exc)
     assert (err.code, err.status) == (code, status)
@@ -86,6 +108,7 @@ def _app():
     @app.get("/bad")
     def bad():
         raise HTTPException(400, "unknown model: x")
+
     return TestClient(app, raise_server_exceptions=False)
 
 
@@ -112,6 +135,7 @@ def test_chat_stream_errors_become_notices():
     def events():
         yield {"type": "error", "category": "rate_limit", "message": "429 raw upstream text"}
         raise OperationalError(DAILY)
+
     frames = [json.loads(f.split("data: ", 1)[1]) for f in _sse(events())]
     assert [f["code"] for f in frames] == ["rate_limited", "daily_compute_limit"]
     assert all(f["type"] == "error" and "raw upstream" not in f["message"] for f in frames)
@@ -123,9 +147,14 @@ def test_dataset_listing_says_when_saved_datasets_are_missing():
 
     def failing_list(use_cases, strict=False):
         raise OperationalError(DAILY)
-    fake = SimpleNamespace(use_case_shapes=lambda: [{"name": "uc"}], use_cases=lambda: [{"name": "uc", "dataset": {"cases": 3, "version": "seed", "source": "s.jsonl"}}],
-                           datasets_service=SimpleNamespace(list=failing_list), logger=logging.getLogger("t"))
+
+    fake = SimpleNamespace(
+        use_case_shapes=lambda: [{"name": "uc"}],
+        use_cases=lambda: [{"name": "uc", "dataset": {"cases": 3, "version": "seed", "source": "s.jsonl"}}],
+        datasets_service=SimpleNamespace(list=failing_list),
+        logger=logging.getLogger("t"),
+    )
     listing = AppServices.datasets_listing(fake)
-    assert [d["name"] for d in listing["datasets"]] == ["golden:uc"]          # seeds still shown
+    assert [d["name"] for d in listing["datasets"]] == ["golden:uc"]  # seeds still shown
     assert listing["notice"]["code"] == "daily_compute_limit"
     assert "could not be loaded" in listing["notice"]["message"]

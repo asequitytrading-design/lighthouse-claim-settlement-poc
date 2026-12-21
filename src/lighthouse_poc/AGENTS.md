@@ -17,4 +17,4 @@ The project rules in the rules file at the repository root apply here in full. P
   migrations in `platform/alembic_ops/`.
 - Typed exceptions with the cause kept; structured logs without prompt or response text, health details or secrets.
 
-Checks for a change here: `ruff check .`, `lint-imports`, `pytest` (with the Postgres tests).
+Checks for a change here: `ruff check .`, `ruff format --check .`, `lint-imports`, `pytest` (with the Postgres tests).

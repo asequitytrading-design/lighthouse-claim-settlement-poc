@@ -46,14 +46,15 @@ logger = configure_logging()
 me = WorkspaceClient().current_user.me().user_name
 
 dbutils.widgets.text("catalog", "workspace")
-dbutils.widgets.text("schema_prefix", dev_prefix(me))      # personal dev schemas; "" for shared
-dbutils.widgets.text("warehouse_id", "")                    # empty: first available warehouse
+dbutils.widgets.text("schema_prefix", dev_prefix(me))  # personal dev schemas; "" for shared
+dbutils.widgets.text("warehouse_id", "")  # empty: first available warehouse
 dbutils.widgets.text("vector_search_endpoint", "lighthouse-vs")
 dbutils.widgets.dropdown("apply_migrations", "true", ["true", "false"])
 dbutils.widgets.dropdown("vector_search", "true", ["true", "false"])
 dbutils.widgets.dropdown("environment", "dev", ["dev", "ci", "prod"])
 
 import os
+
 os.environ["LIGHTHOUSE_CATALOG"] = dbutils.widgets.get("catalog").strip()
 os.environ["LIGHTHOUSE_PLATFORM_PREFIX"] = dbutils.widgets.get("schema_prefix").strip()
 os.environ["DATABRICKS_WAREHOUSE_ID"] = dbutils.widgets.get("warehouse_id").strip()
@@ -130,8 +131,11 @@ engine = warehouse_engine(profile, names, logger)
 migrator = SchemaMigrator(names, logger, engine=engine)
 print("Revisions:", " -> ".join(r.revision for r in migrator.revisions()))
 print("Applied:  ", ", ".join(migrator.current()) or "base (not migrated yet)")
-print(migrator.offline_sql(start=(migrator.current() or [None])[0]) if migrator.current() != migrator.heads()
-      else "Up to date: nothing to run.")
+print(
+    migrator.offline_sql(start=(migrator.current() or [None])[0])
+    if migrator.current() != migrator.heads()
+    else "Up to date: nothing to run."
+)
 
 # COMMAND ----------
 
@@ -178,6 +182,7 @@ print("Operational store:", (status := ops_status(profile.ops_store, logger)).st
 
 if migrator.current() == migrator.heads():
     from lighthouse_poc.platform.prompt_release import sync_for_profile
+
     status, count, table = sync_for_profile(profile, logger)
     print(f"Released {count} published prompts to their agents in {table}: {status}")
 else:
@@ -192,10 +197,9 @@ else:
 
 from lighthouse_poc.platform.verification import SetupVerifier
 
-report = SetupVerifier(profile, names, engine, logger,
-                       environment=dbutils.widgets.get("environment")).run(
-    migrate=dbutils.widgets.get("apply_migrations") == "true",
-    vectors=dbutils.widgets.get("vector_search") == "true")
+report = SetupVerifier(profile, names, engine, logger, environment=dbutils.widgets.get("environment")).run(
+    migrate=dbutils.widgets.get("apply_migrations") == "true", vectors=dbutils.widgets.get("vector_search") == "true"
+)
 display(spark.createDataFrame(report.rows()))
 
 # COMMAND ----------
@@ -209,12 +213,24 @@ display(spark.createDataFrame(report.rows()))
 # COMMAND ----------
 
 mkt, obs = f"{names.catalog}.{names.marketplace}", f"{names.catalog}.{names.observability}"
-display(spark.sql(f"SELECT model_key, task, status, roles, model_service, embedding_dimensions, verified_on "
-                  f"FROM {mkt}.v_model_catalog_current ORDER BY task, status, model_key"))
-display(spark.sql(f"SELECT * FROM {obs}.v_model_usage_daily WHERE event_date >= current_date() - 1 "
-                  f"ORDER BY event_date DESC, calls DESC"))
-display(spark.sql(f"SELECT migration_run_id, intent, count(*) AS tables, max(recorded_at) AS recorded_at "
-                  f"FROM {mkt}.schema_migration_audit GROUP BY 1, 2 ORDER BY recorded_at DESC LIMIT 10"))
+display(
+    spark.sql(
+        f"SELECT model_key, task, status, roles, model_service, embedding_dimensions, verified_on "
+        f"FROM {mkt}.v_model_catalog_current ORDER BY task, status, model_key"
+    )
+)
+display(
+    spark.sql(
+        f"SELECT * FROM {obs}.v_model_usage_daily WHERE event_date >= current_date() - 1 "
+        f"ORDER BY event_date DESC, calls DESC"
+    )
+)
+display(
+    spark.sql(
+        f"SELECT migration_run_id, intent, count(*) AS tables, max(recorded_at) AS recorded_at "
+        f"FROM {mkt}.schema_migration_audit GROUP BY 1, 2 ORDER BY recorded_at DESC LIMIT 10"
+    )
+)
 
 # COMMAND ----------
 
@@ -234,6 +250,7 @@ if dbutils.widgets.get("demo_round_trip") == "true":
     print("After upgrade:  ", migrator.current())
     from lighthouse_poc.platform.model_catalog import load_model_catalog
     from lighthouse_poc.platform.pricing import RateCardSync, load_rate_card
+
     rates = RateCardSync(names, logger).sync(engine, load_rate_card(models=load_model_catalog()))
     print("Rate card re-loaded:", rates, "rows")
 

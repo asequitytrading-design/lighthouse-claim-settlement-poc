@@ -13,6 +13,7 @@ GitHub reverts (`Revert "..."`) and drafts pass. The label `typo` skips the back
 Reads the pull request from the environment (PR_TITLE, PR_BODY, PR_NUMBER, PR_DRAFT, PR_LABELS as a JSON list,
 CHANGED_FILES one per line); the workflow passes them as env values, never into the shell command.
 """
+
 from __future__ import annotations
 
 import json
@@ -32,10 +33,12 @@ BOARD_ONLY = ("Board:", "Backlog:")
 def summary_problem(body: str) -> str | None:
     start = body.find(SUMMARY_START)
     if start < 0:
-        return ("the description has no summary of `python3 scripts/check_before_pr.py`: run it on the branch and "
-                "paste the block it prints (from 'Checked with' to 'Not run:') into *How it was tested*")
+        return (
+            "the description has no summary of `python3 scripts/check_before_pr.py`: run it on the branch and "
+            "paste the block it prints (from 'Checked with' to 'Not run:') into *How it was tested*"
+        )
     end = body.find(SUMMARY_END, start)
-    block = body[start:end if end > 0 else len(body)]
+    block = body[start : end if end > 0 else len(body)]
     if "❌" in block:
         return "the pasted `check_before_pr.py` summary has a ❌: fix it, run the script again, paste the new summary"
     if "✅" not in block:
@@ -51,15 +54,28 @@ def board_row(board: str, item: str) -> list[str] | None:
     return None
 
 
-def problems(title: str, body: str, number: int, draft: bool, labels: list[str], board: str,
-             changed: list[str], board_file: str = DEFAULT_BOARD, board_dir: str | None = None) -> list[str]:
+def problems(
+    title: str,
+    body: str,
+    number: int,
+    draft: bool,
+    labels: list[str],
+    board: str,
+    changed: list[str],
+    board_file: str = DEFAULT_BOARD,
+    board_dir: str | None = None,
+) -> list[str]:
     if draft or title.startswith('Revert "'):
         return []
     if title.startswith(BOARD_ONLY):
         allowed = board_dir.rstrip("/") + "/" if board_dir else None
         other = [f for f in changed if f != board_file and not (allowed and f.startswith(allowed))]
         where = f"files under {allowed}" if allowed else board_file
-        return [f"a backlog-only pull request changes {where} only; it also changes: {', '.join(other[:5])}"] if other else []
+        return (
+            [f"a backlog-only pull request changes {where} only; it also changes: {', '.join(other[:5])}"]
+            if other
+            else []
+        )
     found: list[str] = []
     match = ITEM.match(title)
     if not match:
@@ -71,7 +87,9 @@ def problems(title: str, body: str, number: int, draft: bool, labels: list[str],
             found.append(f"item {item} has no row in {board_file}: plan it there first (a backlog-only pull request)")
         elif len(row) < 4 or row[3] != f"done #{number}":
             status = row[3] if len(row) > 3 else "?"
-            found.append(f"the row of {item} in {board_file} says `{status}`; set it to `done #{number}` in this pull request")
+            found.append(
+                f"the row of {item} in {board_file} says `{status}`; set it to `done #{number}` in this pull request"
+            )
     issue = summary_problem(body or "")
     if issue:
         found.append(issue)
@@ -82,11 +100,17 @@ def main() -> int:
     env = os.environ
     board_file = env.get("BOARD_FILE") or DEFAULT_BOARD
     path = ROOT / board_file
-    found = problems(env.get("PR_TITLE", ""), env.get("PR_BODY", ""), int(env.get("PR_NUMBER", "0") or 0),
-                     env.get("PR_DRAFT", "false") == "true", json.loads(env.get("PR_LABELS", "[]") or "[]"),
-                     path.read_text(encoding="utf-8") if path.exists() else "",
-                     [f for f in env.get("CHANGED_FILES", "").splitlines() if f], board_file,
-                     env.get("BOARD_DIR") or None)
+    found = problems(
+        env.get("PR_TITLE", ""),
+        env.get("PR_BODY", ""),
+        int(env.get("PR_NUMBER", "0") or 0),
+        env.get("PR_DRAFT", "false") == "true",
+        json.loads(env.get("PR_LABELS", "[]") or "[]"),
+        path.read_text(encoding="utf-8") if path.exists() else "",
+        [f for f in env.get("CHANGED_FILES", "").splitlines() if f],
+        board_file,
+        env.get("BOARD_DIR") or None,
+    )
     for p in found:
         print(f"::error::{p}")
     if not found:

@@ -1,4 +1,5 @@
 """Sample use case (claim intake triage) and the evaluation dataset loader (offline)."""
+
 import importlib.util
 import json
 from pathlib import Path
@@ -10,23 +11,37 @@ from lighthouse_poc.exceptions import ConfigurationError
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / "samples" / "claim_intake_triage"
-REQUEST_TYPES = {"new_claim", "document_submission", "status_inquiry", "complaint",
-                 "decision_request", "out_of_scope", "unclear"}
-PRODUCTS = {"short_term_disability", "long_term_disability", "life", "accident",
-            "critical_illness", "dental", "unknown"}
+REQUEST_TYPES = {
+    "new_claim",
+    "document_submission",
+    "status_inquiry",
+    "complaint",
+    "decision_request",
+    "out_of_scope",
+    "unclear",
+}
+PRODUCTS = {
+    "short_term_disability",
+    "long_term_disability",
+    "life",
+    "accident",
+    "critical_illness",
+    "dental",
+    "unknown",
+}
 
 
 def load_script():
-    spec = importlib.util.spec_from_file_location("load_eval_dataset",
-                                                  ROOT / "scripts" / "load_eval_dataset.py")
+    spec = importlib.util.spec_from_file_location("load_eval_dataset", ROOT / "scripts" / "load_eval_dataset.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
 def golden():
-    return [json.loads(line) for line in
-            (SAMPLE / "golden.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [
+        json.loads(line) for line in (SAMPLE / "golden.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
 
 
 def test_golden_set_is_balanced_and_consistent_with_prompt():
@@ -60,8 +75,7 @@ def test_sample_contains_no_real_identifiers():
 def test_read_records_validates_shape(tmp_path):
     read_records = load_script().read_records
     assert len(read_records(SAMPLE / "golden.jsonl")) == 11
-    cases = {"bad.jsonl": "{not json\n", "missing.jsonl": '{"inputs": {"a": 1}}\n',
-             "empty.jsonl": "\n"}
+    cases = {"bad.jsonl": "{not json\n", "missing.jsonl": '{"inputs": {"a": 1}}\n', "empty.jsonl": "\n"}
     for name, content in cases.items():
         path = tmp_path / name
         path.write_text(content, encoding="utf-8")
@@ -69,8 +83,9 @@ def test_read_records_validates_shape(tmp_path):
             read_records(path)
 
 
-LOCAL_STACK = pytest.mark.skipif(not (ROOT / "docker-compose.yml").exists(),
-                                 reason="local stack files are not part of the client hand-over")
+LOCAL_STACK = pytest.mark.skipif(
+    not (ROOT / "docker-compose.yml").exists(), reason="local stack files are not part of the client hand-over"
+)
 
 
 @LOCAL_STACK

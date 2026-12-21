@@ -3,13 +3,18 @@
 OpsMigrator puts `ops_schema` (and, online, a live `connection`) into config.attributes. Postgres DDL is
 transactional: one transaction per revision, so a failed revision leaves nothing behind.
 """
+
 from alembic import context
 
 from lighthouse_poc.platform.ops_store import VERSION_TABLE
 
 config = context.config
-OPTIONS = {"version_table": VERSION_TABLE, "version_table_schema": config.attributes["ops_schema"],
-           "transactional_ddl": True, "transaction_per_migration": True}
+OPTIONS = {
+    "version_table": VERSION_TABLE,
+    "version_table_schema": config.attributes["ops_schema"],
+    "transactional_ddl": True,
+    "transaction_per_migration": True,
+}
 
 
 def run_offline() -> None:

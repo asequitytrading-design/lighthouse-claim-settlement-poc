@@ -34,7 +34,7 @@ import os
 import sys
 from pathlib import Path
 
-PROJECT = Path.cwd().parent                       # notebooks run with cwd = the notebook folder
+PROJECT = Path.cwd().parent  # notebooks run with cwd = the notebook folder
 sys.path.insert(0, str(PROJECT / "src"))
 
 from databricks.sdk import WorkspaceClient
@@ -46,19 +46,19 @@ from lighthouse_poc.platform.naming import dev_prefix
 w = WorkspaceClient()
 me = w.current_user.me().user_name
 
-dbutils.widgets.text("catalog", "workspace")                  # a catalog you may create schemas in
-dbutils.widgets.text("schema_prefix", dev_prefix(me))         # same default as the bundle's dev target
-dbutils.widgets.text("warehouse_id", "")                      # empty: first available SQL warehouse
+dbutils.widgets.text("catalog", "workspace")  # a catalog you may create schemas in
+dbutils.widgets.text("schema_prefix", dev_prefix(me))  # same default as the bundle's dev target
+dbutils.widgets.text("warehouse_id", "")  # empty: first available SQL warehouse
 dbutils.widgets.text("app_name", "lighthouse-demo-dev")
-dbutils.widgets.dropdown("vector_search", "false", ["true", "false"])   # off in the client demo (docs/feature-flags.md)
-dbutils.widgets.dropdown("genie", "false", ["true", "false"])           # off in the client demo (docs/feature-flags.md)
+dbutils.widgets.dropdown("vector_search", "false", ["true", "false"])  # off in the client demo (docs/feature-flags.md)
+dbutils.widgets.dropdown("genie", "false", ["true", "false"])  # off in the client demo (docs/feature-flags.md)
 dbutils.widgets.dropdown("seed_demo_data", "true", ["true", "false"])
 
 CATALOG = dbutils.widgets.get("catalog").strip()
 PREFIX = dbutils.widgets.get("schema_prefix").strip()
 WAREHOUSE = dbutils.widgets.get("warehouse_id").strip()
 os.environ.setdefault("DATABRICKS_HOST", w.config.host)
-PROFILE = notebook_profile()                                  # databricks-serving: no gateway (ADR-027)
+PROFILE = notebook_profile()  # databricks-serving: no gateway (ADR-027)
 COMMON = ["--catalog", CATALOG, "--prefix", PREFIX] + (["--warehouse", WAREHOUSE] if WAREHOUSE else [])
 print(f"project {PROJECT}\ncatalog {CATALOG} | prefix {PREFIX!r} | warehouse {WAREHOUSE or '(first available)'}")
 
@@ -67,23 +67,46 @@ print(f"project {PROJECT}\ncatalog {CATALOG} | prefix {PREFIX!r} | warehouse {WA
 # Step 0a: setup doctor (read-only). Compares config/workspace.yaml with this workspace and reports the access
 # you have and lack, the values to replace (file:line) and the requests for the workspace admin. The report
 # and suggested values are written to doctor-out/ (never committed or shipped). Re-run after every fix.
-doctor = ["--profile", PROFILE, "platform", "doctor", *COMMON,
-          "--app-name", dbutils.widgets.get("app_name").strip(), "--prompt-schema", f"{PREFIX}lighthouse",
-          "--out-dir", os.path.join(str(PROJECT), "doctor-out")]
+doctor = [
+    "--profile",
+    PROFILE,
+    "platform",
+    "doctor",
+    *COMMON,
+    "--app-name",
+    dbutils.widgets.get("app_name").strip(),
+    "--prompt-schema",
+    f"{PREFIX}lighthouse",
+    "--out-dir",
+    os.path.join(str(PROJECT), "doctor-out"),
+]
 if lighthouse(doctor) != 0:
-    raise RuntimeError("Doctor: something is MISSING or differs from config/workspace.yaml. Replace the values "
-                       "listed above (see doctor-out/workspace.suggested.yaml), send the 'Ask the workspace "
-                       "administrator' list to the client's admin, then re-run this cell.")
+    raise RuntimeError(
+        "Doctor: something is MISSING or differs from config/workspace.yaml. Replace the values "
+        "listed above (see doctor-out/workspace.suggested.yaml), send the 'Ask the workspace "
+        "administrator' list to the client's admin, then re-run this cell."
+    )
 
 # COMMAND ----------
 
 # Step 0b: access check (read-only). MISSING lines come with the exact request for the workspace admin;
 # UNKNOWN lines are verified when their step runs. Re-run after the admin has granted access.
-access = ["--profile", PROFILE, "platform", "access-check", *COMMON,
-          "--app-name", dbutils.widgets.get("app_name").strip(), "--prompt-schema", f"{PREFIX}lighthouse"]
+access = [
+    "--profile",
+    PROFILE,
+    "platform",
+    "access-check",
+    *COMMON,
+    "--app-name",
+    dbutils.widgets.get("app_name").strip(),
+    "--prompt-schema",
+    f"{PREFIX}lighthouse",
+]
 if lighthouse(access) != 0:
-    raise RuntimeError("Access check: something the setup needs is MISSING. Send the 'Ask the workspace "
-                       "administrator' list above to the client's admin, then re-run this cell.")
+    raise RuntimeError(
+        "Access check: something the setup needs is MISSING. Send the 'Ask the workspace "
+        "administrator' list above to the client's admin, then re-run this cell."
+    )
 
 # COMMAND ----------
 
@@ -117,10 +140,11 @@ from lighthouse_poc.logging_config import configure_logging
 
 os.environ["LIGHTHOUSE_CATALOG"], os.environ["LIGHTHOUSE_PLATFORM_PREFIX"] = CATALOG, PREFIX
 warehouse_id = resolve_warehouse(w, WAREHOUSE or None)
-load_profile(PROFILE)                                         # validates the profile on this workspace
+load_profile(PROFILE)  # validates the profile on this workspace
 overrides = bundle_variables(load_workspace_config(), CATALOG, warehouse_id)
 if dbutils.widgets.get("genie") == "true":
     from lighthouse_poc.platform.genie import GenieSpaces
+
     space = GenieSpaces(w, configure_logging()).ensure(PlatformNames(CATALOG, PREFIX), warehouse_id, None)
     overrides["genie_space_id"] = space.space_id
     print(f"Genie space {space.title}: {space.space_id} ({'created' if space.created else 'existing'})")
@@ -137,16 +161,44 @@ print(f"wrote {target}:\n{json.dumps(overrides, indent=2)}")
 app = w.apps.get(dbutils.widgets.get("app_name").strip())
 principal = app.service_principal_client_id
 print(f"app {app.name} runs as service principal {principal}")
-assert lighthouse(["--profile", PROFILE, "platform", "app", "grants", *COMMON,
-                   "--principal", principal, "--prompt-schema", f"{PREFIX}lighthouse", "--authoring"]) == 0
+assert (
+    lighthouse(
+        [
+            "--profile",
+            PROFILE,
+            "platform",
+            "app",
+            "grants",
+            *COMMON,
+            "--principal",
+            principal,
+            "--prompt-schema",
+            f"{PREFIX}lighthouse",
+            "--authoring",
+        ]
+    )
+    == 0
+)
 
 # COMMAND ----------
 
 # Step 4: demo data from the seed pack in the build (seed/demo; synthetic only, people shown as
 # "lighthouse-seed"). Existing prompts, datasets, runs and rows are kept: re-running adds only what is missing.
 if dbutils.widgets.get("seed_demo_data") == "true":
-    seed = ["--profile", PROFILE, "platform", "seed", "import", *COMMON, "--dir", str(PROJECT / "seed" / "demo"),
-            "--app-name", dbutils.widgets.get("app_name").strip(), "--prompt-schema", f"{PREFIX}lighthouse"]
+    seed = [
+        "--profile",
+        PROFILE,
+        "platform",
+        "seed",
+        "import",
+        *COMMON,
+        "--dir",
+        str(PROJECT / "seed" / "demo"),
+        "--app-name",
+        dbutils.widgets.get("app_name").strip(),
+        "--prompt-schema",
+        f"{PREFIX}lighthouse",
+    ]
     assert lighthouse(seed) == 0, "seed import incomplete: see the FAIL lines above"
 else:
     print("seed_demo_data = false: no demo data imported")

@@ -1,4 +1,5 @@
 """The Kong connection entered in the app (ADR-042): the form, the secrets, the checks, who may save."""
+
 import logging
 from dataclasses import replace
 
@@ -17,11 +18,30 @@ from lighthouse_poc.platform.secret_box import SECRETS_ENV, SecretBox
 
 LOG = logging.getLogger("test")
 BOX = SecretBox({SECRETS_ENV: "x" * 40})
-FILE = GatewayConfig("kong", "http://127.0.0.1:8100/ai", AuthConfig("api_key_header", "apikey", "KONG_API_KEY"),
-                     admin=GatewayAdminConfig("kong", "http://127.0.0.1:8101", "KONG_TOKEN", None, "local", 60, ("m1",)))
-FORM = {"base_url": "http://127.0.0.1:8100/ai", "key_header": "apikey", "key": "", "managed": True,
-        "admin_url": "http://127.0.0.1:8101", "token": "", "workspace": "", "environment": "local", "models": "m1\nm2\n m1 "}
-MOVED = {**FORM, "base_url": "https://kong.example.com/ai/", "key": "new-key", "admin_url": "https://admin.example.com", "token": "new-token"}
+FILE = GatewayConfig(
+    "kong",
+    "http://127.0.0.1:8100/ai",
+    AuthConfig("api_key_header", "apikey", "KONG_API_KEY"),
+    admin=GatewayAdminConfig("kong", "http://127.0.0.1:8101", "KONG_TOKEN", None, "local", 60, ("m1",)),
+)
+FORM = {
+    "base_url": "http://127.0.0.1:8100/ai",
+    "key_header": "apikey",
+    "key": "",
+    "managed": True,
+    "admin_url": "http://127.0.0.1:8101",
+    "token": "",
+    "workspace": "",
+    "environment": "local",
+    "models": "m1\nm2\n m1 ",
+}
+MOVED = {
+    **FORM,
+    "base_url": "https://kong.example.com/ai/",
+    "key": "new-key",
+    "admin_url": "https://admin.example.com",
+    "token": "new-token",
+}
 
 
 class Table:
@@ -39,9 +59,10 @@ class Table:
             def literal(self, value):
                 seen[len(seen)] = value
                 return "?"
+
         connection._dialect = Spy()
         connection.statements(draft, "ada@example.com")
-        self.row = dict(zip(COLUMNS, list(seen.values())[:len(COLUMNS)], strict=True))
+        self.row = dict(zip(COLUMNS, list(seen.values())[: len(COLUMNS)], strict=True))
         connection.refresh()
 
 
@@ -57,13 +78,26 @@ def _wrong(form, box=BOX):
 
 
 # ------------------------------------------------------------------ form and secrets
-@pytest.mark.parametrize("change, field", [
-    ({"base_url": "kong"}, "base_url"), ({"base_url": "ftp://h/ai"}, "base_url"), ({"base_url": "http://u:p@127.0.0.1:8100/ai"}, "base_url"),
-    ({"base_url": "http://127.0.0.1:8100/ai?x=1"}, "base_url"), ({"base_url": "http://[x"}, "base_url"), ({"key_header": "a b"}, "key_header"),
-    ({"key_header": "Host"}, "key_header"), ({"key": "a\nb"}, "key"), ({"admin_url": ""}, "admin_url"), ({"environment": "Prod 1"}, "environment"),
-    ({"workspace": "../x"}, "workspace"), ({"models": "x" * 201}, "models"),
-    ({"base_url": "http://127.0.0.1:9/ai"}, "key"), ({"base_url": "https://127.0.0.1:8100/ai"}, "key"),
-    ({"admin_url": "http://other:8101"}, "token")])
+@pytest.mark.parametrize(
+    "change, field",
+    [
+        ({"base_url": "kong"}, "base_url"),
+        ({"base_url": "ftp://h/ai"}, "base_url"),
+        ({"base_url": "http://u:p@127.0.0.1:8100/ai"}, "base_url"),
+        ({"base_url": "http://127.0.0.1:8100/ai?x=1"}, "base_url"),
+        ({"base_url": "http://[x"}, "base_url"),
+        ({"key_header": "a b"}, "key_header"),
+        ({"key_header": "Host"}, "key_header"),
+        ({"key": "a\nb"}, "key"),
+        ({"admin_url": ""}, "admin_url"),
+        ({"environment": "Prod 1"}, "environment"),
+        ({"workspace": "../x"}, "workspace"),
+        ({"models": "x" * 201}, "models"),
+        ({"base_url": "http://127.0.0.1:9/ai"}, "key"),
+        ({"base_url": "https://127.0.0.1:8100/ai"}, "key"),
+        ({"admin_url": "http://other:8101"}, "token"),
+    ],
+)
 def test_what_is_wrong_is_named_per_field(change, field):
     assert list(_wrong({**FORM, **change})) == [field]
 
@@ -78,11 +112,15 @@ def test_a_saved_connection_replaces_them_and_its_secrets_are_encrypted():
     draft = connection.draft(MOVED)
     table.save(connection, draft)
     gateway = LiveGateway(connection)
-    assert (gateway.base_url, gateway.admin.url, gateway.admin.models) == ("https://kong.example.com/ai", "https://admin.example.com", ("m1", "m2"))
+    assert (gateway.base_url, gateway.admin.url, gateway.admin.models) == (
+        "https://kong.example.com/ai",
+        "https://admin.example.com",
+        ("m1", "m2"),
+    )
     assert build_auth(gateway.auth).headers() == {"apikey": "new-key"} and gateway.admin.token == "new-token"
     for shown in (str(table.row), repr(draft), repr(connection.get())):
         assert "new-key" not in shown and "new-token" not in shown
-    table.save(connection, connection.draft({**MOVED, "key": "", "token": ""}))            # left empty: the stored ones stay
+    table.save(connection, connection.draft({**MOVED, "key": "", "token": ""}))  # left empty: the stored ones stay
     assert build_auth(LiveGateway(connection).auth).headers() == {"apikey": "new-key"}
     assert LiveGateway(connection).admin.token == "new-token"
 
@@ -120,7 +158,7 @@ def test_without_a_secrets_key_nothing_secret_is_stored(env):
     box = SecretBox(env)
     assert not box.ready and box.open("x") is None
     assert SECRETS_ENV in _wrong({**FORM, "key": "k"}, box)["key"]
-    _connection(box)[0].draft(FORM)                       # the other fields can still change
+    _connection(box)[0].draft(FORM)  # the other fields can still change
     with pytest.raises(ConfigurationError):
         box.seal("k")
 
@@ -154,7 +192,16 @@ def test_only_kong_has_a_connection_to_enter():
 class Kong:
     """Kong as the probe sees it: the proxy and the Admin API."""
 
-    def __init__(self, keys=("good",), routes=("small", "judge"), open_=(), database="postgres", refuse=(), agents=(), separate=False):
+    def __init__(
+        self,
+        keys=("good",),
+        routes=("small", "judge"),
+        open_=(),
+        database="postgres",
+        refuse=(),
+        agents=(),
+        separate=False,
+    ):
         self.keys, self.routes, self.open, self.database = set(keys), routes, open_, database
         self.refuse, self.agent_names, self.separate, self.consumers, self.calls = refuse, agents, separate, {}, []
 
@@ -173,11 +220,19 @@ class Kong:
         if method in self.refuse:
             return httpx.Response(403, json={})
         if path == "/":
-            return httpx.Response(200, json={"version": "3.9.3", "edition": "community", "configuration": {"database": self.database, "pg_password": "secret"}})
+            return httpx.Response(
+                200,
+                json={
+                    "version": "3.9.3",
+                    "edition": "community",
+                    "configuration": {"database": self.database, "pg_password": "secret"},
+                },
+            )
         if method == "PUT":
             self.consumers[path.split("/")[-1]] = None
         if method == "POST" and path.endswith("/key-auth"):
             import json
+
             self.consumers[path.split("/")[-2]] = key = json.loads(request.content)["key"]
             if not self.separate:
                 self.keys.add(key)
@@ -185,7 +240,9 @@ class Kong:
             self.consumers.pop(path.split("/")[-1], None)
             return httpx.Response(204)
         if path == "/consumers" and method == "GET":
-            return httpx.Response(200, json={"data": [{"id": a, "username": f"nebula:local:{a}", "tags": []} for a in self.agent_names]})
+            return httpx.Response(
+                200, json={"data": [{"id": a, "username": f"nebula:local:{a}", "tags": []} for a in self.agent_names]}
+            )
         if path == "/plugins":
             return httpx.Response(200, json={"data": [{"name": "file-log", "enabled": True}]})
         if path.startswith("/routes/"):
@@ -194,9 +251,18 @@ class Kong:
 
     def probe(self, key="good", **options):
         config = replace(FILE, auth=AuthConfig("stored", "apikey", value=key))
-        admin = KongGatewayAdmin(config.admin, LOG, client=httpx.Client(base_url=config.admin.url, transport=httpx.MockTransport(self.admin)))
-        return GatewayProbe(config, [Route("small"), Route("judge")], LOG, admin=admin, patience=.02,
-                            client=lambda: httpx.Client(transport=httpx.MockTransport(self.proxy)), **options)
+        admin = KongGatewayAdmin(
+            config.admin, LOG, client=httpx.Client(base_url=config.admin.url, transport=httpx.MockTransport(self.admin))
+        )
+        return GatewayProbe(
+            config,
+            [Route("small"), Route("judge")],
+            LOG,
+            admin=admin,
+            patience=0.02,
+            client=lambda: httpx.Client(transport=httpx.MockTransport(self.proxy)),
+            **options,
+        )
 
 
 def _run(kong, **options):
@@ -235,7 +301,9 @@ def test_two_different_kongs_are_noticed():
 def test_a_kong_without_a_database_fails_before_any_change():
     kong = Kong(database="off")
     probe, seen = _run(kong)
-    assert not probe.passed and "no database" in seen["Changes in Kong"].detail and {m for m, _ in kong.calls} == {"GET"}
+    assert (
+        not probe.passed and "no database" in seen["Changes in Kong"].detail and {m for m, _ in kong.calls} == {"GET"}
+    )
 
 
 @pytest.mark.parametrize("refuse", [("GET",), ("PUT",), ("POST",), ("DELETE",)])
@@ -248,11 +316,16 @@ def test_another_nebulas_name_is_refused_before_its_agents_could_be_removed():
     probe, seen = _run(kong, known_agents={"ours"}, new_target=True)
     assert not probe.passed and seen["Environment name"].status == "failed" and {m for m, _ in kong.calls} == {"GET"}
     assert _run(Kong(agents=("ours",)), known_agents={"ours"}, new_target=True)[0].passed
-    assert _run(Kong(agents=("retired",)), known_agents={"ours"})[0].passed              # our own Kong: the check cleans up
+    assert _run(Kong(agents=("retired",)), known_agents={"ours"})[0].passed  # our own Kong: the check cleans up
 
 
-@pytest.mark.parametrize("answer, words", [
-    (httpx.Response(200, text="<html>"), "does not look like Kong"), (httpx.Response(302, headers={"location": "http://169.254.169.254"}), "redirect")])
+@pytest.mark.parametrize(
+    "answer, words",
+    [
+        (httpx.Response(200, text="<html>"), "does not look like Kong"),
+        (httpx.Response(302, headers={"location": "http://169.254.169.254"}), "redirect"),
+    ],
+)
 def test_something_else_than_kong_fails_and_gets_no_second_call(answer, words):
     calls = []
     probe = Kong().probe()
@@ -260,7 +333,10 @@ def test_something_else_than_kong_fails_and_gets_no_second_call(answer, words):
     assert words in probe.run()[0].detail and not probe.passed and len(calls) == 1
 
 
-@pytest.mark.parametrize("url", ["http://169.254.169.254/latest", "http://[fe80::1]/ai", "http://0.0.0.0/ai", "http://[::ffff:169.254.169.254]/ai"])
+@pytest.mark.parametrize(
+    "url",
+    ["http://169.254.169.254/latest", "http://[fe80::1]/ai", "http://0.0.0.0/ai", "http://[::ffff:169.254.169.254]/ai"],
+)
 def test_metadata_addresses_are_never_asked(url):
     probe = Kong().probe()
     probe.config = replace(probe.config, base_url=url, admin=replace(probe.config.admin, kind="none"))
@@ -273,12 +349,19 @@ def test_metadata_addresses_are_never_asked(url):
 def test_only_platform_administrators_see_test_and_save_it():
     from test_access_enforcement import Person
     from test_access_enforcement import _app as app
+
     application, _, _ = app()
     path = "/api/platform/gateway/connection"
-    for who, status in (("gb-admin", 403), ("ap-developer", 403), ("auditor", 403), ("ap-admin", 409), ("platform-admin", 409)):
+    for who, status in (
+        ("gb-admin", 403),
+        ("ap-developer", 403),
+        ("auditor", 403),
+        ("ap-admin", 409),
+        ("platform-admin", 409),
+    ):
         person = Person(application, who)
         head = {"x-lighthouse-csrf": person.client.cookies.get("lh_csrf")}
-        assert person.get(path).status_code == status, who                                # 409: no platform tables here
+        assert person.get(path).status_code == status, who  # 409: no platform tables here
         assert person.post(path + "/test", FORM).status_code == status
         assert person.client.put(path, json=FORM, headers=head).status_code == status
         assert person.client.delete(path, headers=head).status_code == status

@@ -36,6 +36,7 @@ Nothing internal goes to the client: the zip holds only what is needed to set up
 The client developer then follows docs/deployment-runbook.md: unzip, open notebooks/00_workspace_setup,
 run its steps (access check first; demo data last).
 """
+
 import argparse
 import io
 import json
@@ -49,52 +50,145 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / "src"))
 NAME = "lighthouse-claim-settlement-poc"
-SHIP = ("src/", "config/", "notebooks/", "resources/", "data/", "samples/", "seed/", "prompts/", "tests/",
-        "apps/lighthouse_demo/", "scripts/", "databricks.yml", "app.yaml", "pyproject.toml", "requirements.txt",
-        "docs/deployment-runbook.md")
-EXCLUDE = ("apps/lighthouse_demo/fallback/", "apps/lighthouse_demo/run_local.sh", "apps/lighthouse_demo/README.md",
-           "scripts/build_handover.py", "scripts/demo_env.py", "scripts/seed_ui_demo.py", "scripts/setup_local.py",
-           "docker/", "tests/test_setup_local.py",
-           "scripts/kit_sync_check.py", "tests/test_agent_kits.py",              # our own kit sync (X-52)
-           "scripts/ledger.py", "tests/test_ledger_tool.py",                    # our team ledger (X-60)
-           "scripts/spike_pgqueuer.py", "tests/test_spike_pgqueuer.py",          # developer spike (Q0)
-           "scripts/meeting_summariser_iterate.py", "scripts/meeting_summary_format_judge.py",
-           "tests/test_meeting_summariser_iterate.py", "tests/test_meeting_summary_format_judge.py",
-           "tests/test_build_handover.py", "tests/test_handover.py",
-           "doctor-out/")          # doctor output names the workspace: never shipped
-MEDIA = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".svg", ".ico", ".mp4", ".mov",
-         ".webm", ".avi", ".pdf")
-MEDIA_ALLOWED = ("apps/lighthouse_demo/web/public/", "apps/lighthouse_demo/web/src/assets/",
-                 "apps/lighthouse_demo/web/dist/")          # the app's own icons and assets only
+SHIP = (
+    "src/",
+    "config/",
+    "notebooks/",
+    "resources/",
+    "data/",
+    "samples/",
+    "seed/",
+    "prompts/",
+    "tests/",
+    "apps/lighthouse_demo/",
+    "scripts/",
+    "databricks.yml",
+    "app.yaml",
+    "pyproject.toml",
+    "requirements.txt",
+    "docs/deployment-runbook.md",
+)
+EXCLUDE = (
+    "apps/lighthouse_demo/fallback/",
+    "apps/lighthouse_demo/run_local.sh",
+    "apps/lighthouse_demo/README.md",
+    "scripts/build_handover.py",
+    "scripts/demo_env.py",
+    "scripts/seed_ui_demo.py",
+    "scripts/setup_local.py",
+    "docker/",
+    "tests/test_setup_local.py",
+    "scripts/kit_sync_check.py",
+    "tests/test_agent_kits.py",  # our own kit sync (X-52)
+    "scripts/ledger.py",
+    "tests/test_ledger_tool.py",  # our team ledger (X-60)
+    "scripts/spike_pgqueuer.py",
+    "tests/test_spike_pgqueuer.py",  # developer spike (Q0)
+    "scripts/meeting_summariser_iterate.py",
+    "scripts/meeting_summary_format_judge.py",
+    "tests/test_meeting_summariser_iterate.py",
+    "tests/test_meeting_summary_format_judge.py",
+    "tests/test_build_handover.py",
+    "tests/test_handover.py",
+    "doctor-out/",
+)  # doctor output names the workspace: never shipped
+MEDIA = (
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".bmp",
+    ".tif",
+    ".tiff",
+    ".heic",
+    ".svg",
+    ".ico",
+    ".mp4",
+    ".mov",
+    ".webm",
+    ".avi",
+    ".pdf",
+)
+MEDIA_ALLOWED = (
+    "apps/lighthouse_demo/web/public/",
+    "apps/lighthouse_demo/web/src/assets/",
+    "apps/lighthouse_demo/web/dist/",
+)  # the app's own icons and assets only
 GENERATED = ("RELEASE_NOTES.md",)
-KIT = "handover/copilot/"          # the client's agent kit (X-52): AGENTS.md, .github (skills, workflows), backlog
+KIT = "handover/copilot/"  # the client's agent kit (X-52): AGENTS.md, .github (skills, workflows), backlog
 DIST = PROJECT / "apps" / "lighthouse_demo" / "web" / "dist"
-TEXT = (".md", ".py", ".yaml", ".yml", ".toml", ".txt", ".json", ".jsonl", ".sh", ".ps1", ".html", ".tsx",
-        ".ts", ".js", ".css", ".cfg", ".ini", ".sql", ".example")
+TEXT = (
+    ".md",
+    ".py",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".txt",
+    ".json",
+    ".jsonl",
+    ".sh",
+    ".ps1",
+    ".html",
+    ".tsx",
+    ".ts",
+    ".js",
+    ".css",
+    ".cfg",
+    ".ini",
+    ".sql",
+    ".example",
+)
 SHIPPED_DOCS = ("deployment-runbook.md", "backlog.md", "kpis.md", "decision-log.md", "databricks-with-copilot.md")
-REWRITES = (                                        # (pattern, replacement), applied to text files in order
+REWRITES = (  # (pattern, replacement), applied to text files in order
     (re.compile(r"https://github\.com/[\w.-]+/lighthouse-claim-settlement-poc(\.git)?"), "<repository URL>"),
-    (re.compile(r"\[([^\]]+)\]\((?:\.\./)?(?:docs/)?(?!(?:%s)\b)[\w./-]+\.(?:md|html)(?:#[\w-]*)?(?:, \"[^\"]*\")?\)"
-                % "|".join(re.escape(d) for d in SHIPPED_DOCS)), r"\1"),     # [text](unshipped.md) -> text
+    (
+        re.compile(
+            r"\[([^\]]+)\]\((?:\.\./)?(?:docs/)?(?!(?:%s)\b)[\w./-]+\.(?:md|html)(?:#[\w-]*)?(?:, \"[^\"]*\")?\)"
+            % "|".join(re.escape(d) for d in SHIPPED_DOCS)
+        ),
+        r"\1",
+    ),  # [text](unshipped.md) -> text
     (re.compile(r"`?CLAUDE(?:_HANDOFF)?\.md`?"), "internal documentation"),
-    (re.compile(r"`?docs/(?!(?:%s)\b)[\w./-]+\.(?:md|html)`?" % "|".join(re.escape(d) for d in SHIPPED_DOCS)),
-     "internal documentation"),
+    (
+        re.compile(r"`?docs/(?!(?:%s)\b)[\w./-]+\.(?:md|html)`?" % "|".join(re.escape(d) for d in SHIPPED_DOCS)),
+        "internal documentation",
+    ),
     (re.compile(r" \(locally: python3? scripts/setup_local\.py\)"), ""),
-    (re.compile(r"`?(?:apps/lighthouse_demo/run_local\.sh|scripts/(?:demo_env|seed_ui_demo|setup_local)\.py)`?"), "local tooling"),
+    (
+        re.compile(r"`?(?:apps/lighthouse_demo/run_local\.sh|scripts/(?:demo_env|seed_ui_demo|setup_local)\.py)`?"),
+        "local tooling",
+    ),
     (re.compile(r",? ?or run `python local tooling up` locally"), ""),
     (re.compile(r"\bspec-[a-z0-9-]+-v\d+\b(?:\.md)?"), "internal plan"),
-    (re.compile(r"(?:/private)?/var/folders/[\w.-]+/[\w.-]+/T/"), "<temp>/"),      # a developer's temp folder (seed runs)
+    (re.compile(r"(?:/private)?/var/folders/[\w.-]+/[\w.-]+/T/"), "<temp>/"),  # a developer's temp folder (seed runs)
 )
 EXAMPLE_DOMAINS = ("example.com", "example.org", "corp.example", "client.example", "corp.com", "x.com", "b.com")
 SCAN = (
     (re.compile(rb"[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})"), "e-mail address"),
-    (re.compile(rb"dbc-[0-9a-f]{8}-[0-9a-f]{4}\.cloud\.databricks\.com|[\w-]+-\d{8,}\.[\w.]*databricksapps\.com"), "workspace host"),
-    (re.compile(rb"co-authored-by|generated with \[?claude|claude code|anthropic\.com|CLAUDE\.md|CLAUDE_HANDOFF|\.claude/",
-                re.IGNORECASE), "assistant reference"),
-    (re.compile(rb"(?<![Ww]orkspace)/Users/[A-Za-z][\w.-]+/|/home/[a-z][\w-]*/|[A-Za-z]:\\\\?Users\\\\?[A-Za-z]|/private/tmp/|/var/folders/"),
-     "developer machine path"),
-    (re.compile(rb"docs/ledger|work board|spec-workspace|docs/spec-|\bSDE3\b|team workflow|engineering-guide",
-                re.IGNORECASE), "internal planning reference"),
+    (
+        re.compile(rb"dbc-[0-9a-f]{8}-[0-9a-f]{4}\.cloud\.databricks\.com|[\w-]+-\d{8,}\.[\w.]*databricksapps\.com"),
+        "workspace host",
+    ),
+    (
+        re.compile(
+            rb"co-authored-by|generated with \[?claude|claude code|anthropic\.com|CLAUDE\.md|CLAUDE_HANDOFF|\.claude/",
+            re.IGNORECASE,
+        ),
+        "assistant reference",
+    ),
+    (
+        re.compile(
+            rb"(?<![Ww]orkspace)/Users/[A-Za-z][\w.-]+/|/home/[a-z][\w-]*/|[A-Za-z]:\\\\?Users\\\\?[A-Za-z]|/private/tmp/|/var/folders/"
+        ),
+        "developer machine path",
+    ),
+    (
+        re.compile(
+            rb"docs/ledger|work board|spec-workspace|docs/spec-|\bSDE3\b|team workflow|engineering-guide", re.IGNORECASE
+        ),
+        "internal planning reference",
+    ),
 )
 
 
@@ -104,7 +198,7 @@ def shipped(path: str) -> bool:
         return False
     if any(path == p or (p.endswith("/") and path.startswith(p)) for p in EXCLUDE):
         return False
-    if path.rsplit("/", 1)[-1] == "CLAUDE.md":      # a module's assistant pointer (Q12); its AGENTS.md ships
+    if path.rsplit("/", 1)[-1] == "CLAUDE.md":  # a module's assistant pointer (Q12); its AGENTS.md ships
         return False
     return not path.lower().endswith(MEDIA) or path.startswith(MEDIA_ALLOWED)
 
@@ -122,9 +216,13 @@ def _git(*args: str) -> str:
 def _without_people(name: str, data: bytes) -> bytes:
     """Person fields of a seed file -> the seed placeholder (zip only; the repository keeps them)."""
     from lighthouse_poc.platform.seed_pack import without_people
+
     if name.endswith(".jsonl"):
-        lines = [json.dumps(without_people(json.loads(line)), sort_keys=True, ensure_ascii=False)
-                 for line in data.decode("utf-8").splitlines() if line.strip()]
+        lines = [
+            json.dumps(without_people(json.loads(line)), sort_keys=True, ensure_ascii=False)
+            for line in data.decode("utf-8").splitlines()
+            if line.strip()
+        ]
         return ("".join(line + "\n" for line in lines)).encode("utf-8")
     return (json.dumps(without_people(json.loads(data)), indent=1, sort_keys=True, ensure_ascii=False) + "\n").encode()
 
@@ -220,7 +318,7 @@ MISSING / SKIPPED), and the reference shown in any error notice in the app.
 
 def kit_target(path: str) -> str | None:
     """Where a file of the Copilot kit goes in the zip (``handover/copilot/AGENTS.md`` -> ``AGENTS.md``)."""
-    return path[len(KIT):] if path.startswith(KIT) and len(path) > len(KIT) else None
+    return path[len(KIT) :] if path.startswith(KIT) and len(path) > len(KIT) else None
 
 
 def scan(archive: zipfile.ZipFile, deny: list[str], kit: frozenset[str] = frozenset()) -> list[str]:
@@ -236,7 +334,7 @@ def scan(archive: zipfile.ZipFile, deny: list[str], kit: frozenset[str] = frozen
             found.append(f"{name}: doctor output (names the workspace)")
         data = archive.read(name)
         if not name.endswith(TEXT) and b"\0" in data[:4096]:
-            data = b""                              # binary (images): names are checked, not bytes
+            data = b""  # binary (images): names are checked, not bytes
         for pattern, label in SCAN:
             for match in pattern.finditer(data):
                 if label == "e-mail address" and match.group(1).decode().lower().endswith(EXAMPLE_DOMAINS):
@@ -249,11 +347,14 @@ def scan(archive: zipfile.ZipFile, deny: list[str], kit: frozenset[str] = frozen
     return found
 
 
-def build(out: Path, ref: str = "HEAD", build_ui: bool = True, version: str = "v4",
-          deny: list[str] | None = None) -> dict:
+def build(
+    out: Path, ref: str = "HEAD", build_ui: bool = True, version: str = "v4", deny: list[str] | None = None
+) -> dict:
     if not _git("ls-tree", "-r", "--name-only", ref, "seed/demo/manifest.json"):
-        raise SystemExit(f"seed/demo is not committed at {ref}: run `lighthouse --profile databricks platform seed "
-                         "export --dir seed/demo` and commit it first")
+        raise SystemExit(
+            f"seed/demo is not committed at {ref}: run `lighthouse --profile databricks platform seed "
+            "export --dir seed/demo` and commit it first"
+        )
     web = DIST.parent
     if subprocess.run(["git", "diff", "--quiet", ref, "--", "apps/lighthouse_demo/web"], cwd=PROJECT).returncode:
         raise SystemExit(f"apps/lighthouse_demo/web differs from {ref}: commit or stash the UI changes first")
@@ -265,8 +366,9 @@ def build(out: Path, ref: str = "HEAD", build_ui: bool = True, version: str = "v
         raise SystemExit("apps/lighthouse_demo/web/dist is missing: run without --skip-ui-build")
     commit = _git("rev-parse", "--short", ref)
     files = [f for f in _git("ls-tree", "-r", "--name-only", ref).splitlines() if shipped(f)]
-    raw = subprocess.run(["git", "archive", "--format=zip", ref, "--", *files], cwd=PROJECT,
-                         capture_output=True, check=True).stdout
+    raw = subprocess.run(
+        ["git", "archive", "--format=zip", ref, "--", *files], cwd=PROJECT, capture_output=True, check=True
+    ).stdout
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(io.BytesIO(raw)) as source, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
         counts = json.loads(source.read("seed/demo/manifest.json"))["counts"]
@@ -303,12 +405,20 @@ def main() -> int:
     parser.add_argument("--out", help="Zip path (default ~/Downloads/lighthouse-claim-settlement-poc-<version>.zip)")
     parser.add_argument("--ref", default="HEAD", help="Git commit, tag or branch to package (default HEAD)")
     parser.add_argument("--skip-ui-build", action="store_true", help="Reuse apps/lighthouse_demo/web/dist as it is")
-    parser.add_argument("--deny", action="append", default=[], metavar="TERM",
-                        help="Fail if this text appears anywhere in the zip (people's names; repeatable)")
+    parser.add_argument(
+        "--deny",
+        action="append",
+        default=[],
+        metavar="TERM",
+        help="Fail if this text appears anywhere in the zip (people's names; repeatable)",
+    )
     args = parser.parse_args()
     out = Path(args.out).expanduser() if args.out else Path.home() / "Downloads" / f"{NAME}-{args.version}.zip"
-    print(json.dumps(build(out, args.ref, build_ui=not args.skip_ui_build, version=args.version, deny=args.deny),
-                     indent=2))
+    print(
+        json.dumps(
+            build(out, args.ref, build_ui=not args.skip_ui_build, version=args.version, deny=args.deny), indent=2
+        )
+    )
     return 0
 
 

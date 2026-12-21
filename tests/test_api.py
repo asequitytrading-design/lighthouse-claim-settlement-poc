@@ -1,4 +1,5 @@
 """Demo API (FastAPI) with fake copilot, models and warehouse (offline)."""
+
 import json
 import logging
 from types import SimpleNamespace
@@ -24,8 +25,17 @@ class _Copilot:
     def run(self, message, history=None, model_key=None):
         self.calls.append((message, history, model_key))
         yield AgentEvent("tool_call", {"id": "c0", "name": "get_claim_case", "arguments": {"case_id": "A"}})
-        yield AgentEvent("tool_result", {"id": "c0", "name": "get_claim_case", "status": "ok",
-                                         "summary": "A: 2 documents", "latency_ms": 5, "data": {}})
+        yield AgentEvent(
+            "tool_result",
+            {
+                "id": "c0",
+                "name": "get_claim_case",
+                "status": "ok",
+                "summary": "A: 2 documents",
+                "latency_ms": 5,
+                "data": {},
+            },
+        )
         yield AgentEvent("answer", {"text": f"answer to {message}", "citations": [{"doc_id": "kb"}]})
         yield AgentEvent("usage", {"model": model_key, "model_calls": 2, "cost_usd": 0.0001})
         yield AgentEvent("done", {})
@@ -42,21 +52,34 @@ class _Model:
 
 
 def _client(queries=None):
-    profile = load_profile("databricks", env={"DATABRICKS_HOST": "https://h", "UNITY_GATEWAY_SMALL_MODEL": "system.ai.s",
-                                              "UNITY_GATEWAY_MEDIUM_MODEL": "system.ai.m",
-                                              "UNITY_GATEWAY_JUDGE_MODEL": "system.ai.j",
-                                              "LIGHTHOUSE_PLATFORM_PREFIX": "dev_alex_",
-                                              "LIGHTHOUSE_RECORD_USAGE": "false"})
+    profile = load_profile(
+        "databricks",
+        env={
+            "DATABRICKS_HOST": "https://h",
+            "UNITY_GATEWAY_SMALL_MODEL": "system.ai.s",
+            "UNITY_GATEWAY_MEDIUM_MODEL": "system.ai.m",
+            "UNITY_GATEWAY_JUDGE_MODEL": "system.ai.j",
+            "LIGHTHOUSE_PLATFORM_PREFIX": "dev_alex_",
+            "LIGHTHOUSE_RECORD_USAGE": "false",
+        },
+    )
     seen = []
 
     def query(sql):
         seen.append(sql)
         return (queries or {}).get(next((k for k in (queries or {}) if k in sql), ""), [])
+
     copilot = _Copilot()
-    services = AppServices(profile, AppSettings(session_store="sqlite", sqlite_path=":memory:"),
-                           SqliteSessionStore(":memory:"), LOG, copilot_factory=lambda: copilot,
-                           model_factory=_Model, query=query,
-                           registry_service=SimpleNamespace(list_prompts=lambda: []))
+    services = AppServices(
+        profile,
+        AppSettings(session_store="sqlite", sqlite_path=":memory:"),
+        SqliteSessionStore(":memory:"),
+        LOG,
+        copilot_factory=lambda: copilot,
+        model_factory=_Model,
+        query=query,
+        registry_service=SimpleNamespace(list_prompts=lambda: []),
+    )
     return TestClient(create_app(services)), copilot, seen
 
 
@@ -76,8 +99,10 @@ def test_chat_streams_events_and_keeps_the_conversation():
     session_id = first[0]["session_id"]
     second = _events(client.post("/api/chat", json={"message": "and B?", "session_id": session_id}))
     assert second[0]["session_id"] == session_id
-    assert copilot.calls[1][1] == [{"role": "user", "content": "Prepare A"},
-                                   {"role": "assistant", "content": "answer to Prepare A"}]
+    assert copilot.calls[1][1] == [
+        {"role": "user", "content": "Prepare A"},
+        {"role": "assistant", "content": "answer to Prepare A"},
+    ]
     history = client.get(f"/api/sessions/{session_id}").json()
     assert [m["role"] for m in history["messages"]] == ["user", "assistant", "user", "assistant"]
     assert history["messages"][1]["meta"]["tools"][0]["name"] == "get_claim_case"
@@ -101,25 +126,33 @@ def test_models_list_app_models_with_prices():
 
 def test_playground_compares_models_and_reports_failures():
     client, _, _ = _client()
-    results = client.post("/api/playground", json={"models": ["small", "alt-llama"],
-                                                   "prompt": "hi"}).json()["results"]
+    results = client.post("/api/playground", json={"models": ["small", "alt-llama"], "prompt": "hi"}).json()["results"]
     assert results[0]["status"] == "ok" and results[0]["text"] == "small: hi"
     assert results[0]["cost_usd"] == round((10 * 0.07 + 5 * 0.30) / 1e6, 6)
-    assert results[1] == {"model": "alt-llama", "status": "error", "error": "rate_limit",
-                          "latency_ms": results[1]["latency_ms"]}
+    assert results[1] == {
+        "model": "alt-llama",
+        "status": "error",
+        "error": "rate_limit",
+        "latency_ms": results[1]["latency_ms"],
+    }
     assert client.post("/api/playground", json={"models": ["nope"], "prompt": "x"}).status_code == 400
 
 
 def test_usage_and_evals_read_unity_catalog_views():
-    client, _, seen = _client({"GROUP BY model_key": [{"model_key": "small", "calls": 3}],
-                               "FROM workspace.dev_alex_ai_observability.eval_run ORDER BY":
-                                   [{"run_id": "r1", "experiment_id": "7", "verdict": "READY FOR HUMAN REVIEW"}]})
+    client, _, seen = _client(
+        {
+            "GROUP BY model_key": [{"model_key": "small", "calls": 3}],
+            "FROM workspace.dev_alex_ai_observability.eval_run ORDER BY": [
+                {"run_id": "r1", "experiment_id": "7", "verdict": "READY FOR HUMAN REVIEW"}
+            ],
+        }
+    )
     summary = client.get("/api/usage/summary?hours=6").json()
     assert summary["by_model"][0]["calls"] == 3 and "INTERVAL 6 HOURS" in seen[0]
     assert "dev_alex_ai_observability.v_model_call_cost" in seen[0]
     runs = client.get("/api/evals/runs").json()["runs"]
     assert runs[0]["mlflow_url"] == "https://h/ml/experiments/7/runs/r1"
-    assert client.get("/api/usage/summary?use_case=x' OR 1=1 --").status_code == 400   # no SQL injection
+    assert client.get("/api/usage/summary?use_case=x' OR 1=1 --").status_code == 400  # no SQL injection
     assert client.get("/api/evals/runs/missing").status_code == 404
 
 
@@ -139,6 +172,7 @@ def test_unreachable_postgres_store_falls_back_to_sqlite(monkeypatch):
     import mlflow
 
     from lighthouse_poc.api.app import default_services
+
     # default_services points MLflow at the profile's workspace; keep that out of later tests
     monkeypatch.setattr(mlflow, "set_tracking_uri", lambda uri: None)
     monkeypatch.setattr(mlflow, "set_registry_uri", lambda uri: None)
@@ -153,20 +187,27 @@ def test_live_settings_are_read_validated_and_applied():
     from lighthouse_poc.platform.app_config import AppConfig, upsert_sql, validate
     from lighthouse_poc.platform.naming import PlatformNames
     from lighthouse_poc.exceptions import ConfigurationError
-    rows = [{"config_key": "default_model", "config_value": "alt-llama"},
-            {"config_key": "semantic_cache", "config_value": "off"},
-            {"config_key": "session_store", "config_value": "lakebase"},
-            {"config_key": "genie", "config_value": "maybe"}]                 # invalid: ignored
+
+    rows = [
+        {"config_key": "default_model", "config_value": "alt-llama"},
+        {"config_key": "semantic_cache", "config_value": "off"},
+        {"config_key": "session_store", "config_value": "lakebase"},
+        {"config_key": "genie", "config_value": "maybe"},
+    ]  # invalid: ignored
     client, copilot, seen = _client({"app_config": rows})
     health = client.get("/api/health").json()
     assert health["live_settings"]["default_model"] == "alt-llama"
     assert health["live_settings"]["semantic_cache"] == "off" and health["semantic_cache"] == "off"
-    assert health["live_settings"]["genie"] == "on"                             # invalid row ignored
+    assert health["live_settings"]["genie"] == "on"  # invalid row ignored
     assert any("app_config" in sql and "lighthouse-demo-local" in sql for sql in seen)
     models = {m["key"]: m for m in client.get("/api/models").json()["models"]}
     assert models["alt-llama"]["default"] and not models["alt-qwen-next"]["default"]
-    sql = upsert_sql(PlatformNames("workspace", "dev_alex_"), "lighthouse-demo-dev",
-                     {"session_store": "lakebase", "cache_threshold": "0.9"}, "me@x.com")
+    sql = upsert_sql(
+        PlatformNames("workspace", "dev_alex_"),
+        "lighthouse-demo-dev",
+        {"session_store": "lakebase", "cache_threshold": "0.9"},
+        "me@x.com",
+    )
     assert "workspace.dev_alex_ai_marketplace.app_config" in sql and "'0.90'" in sql
     with pytest.raises(ConfigurationError):
         validate("session_store", "mysql")
@@ -177,15 +218,25 @@ def test_live_settings_are_read_validated_and_applied():
 
 def test_switching_the_session_store_uses_the_factory_without_restart():
     from lighthouse_poc.platform.app_config import AppConfig
-    profile = load_profile("databricks", env={"DATABRICKS_HOST": "https://h", "LIGHTHOUSE_PLATFORM_PREFIX": "dev_alex_"})
+
+    profile = load_profile(
+        "databricks", env={"DATABRICKS_HOST": "https://h", "LIGHTHOUSE_PLATFORM_PREFIX": "dev_alex_"}
+    )
     calls = []
 
     def factory(mode):
         calls.append(mode)
         return SqliteSessionStore(":memory:"), None, f"{mode}-test"
-    services = AppServices(profile, AppSettings(session_store="sqlite", sqlite_path=":memory:"),
-                           SqliteSessionStore(":memory:"), LOG, store_factory=factory, query=lambda sql: [])
+
+    services = AppServices(
+        profile,
+        AppSettings(session_store="sqlite", sqlite_path=":memory:"),
+        SqliteSessionStore(":memory:"),
+        LOG,
+        store_factory=factory,
+        query=lambda sql: [],
+    )
     services.apply_config(AppConfig(session_store="lakebase"))
     assert calls == ["lakebase"] and services.settings.session_store == "lakebase-test"
     services.apply_config(AppConfig(session_store="lakebase", genie="off"))
-    assert calls == ["lakebase"]                                                 # store unchanged
+    assert calls == ["lakebase"]  # store unchanged

@@ -19,6 +19,7 @@ so the app can list each use case's datasets from ``information_schema.tables`` 
 managed-evals API offers no search by name). Records are synthetic only:
 ``{"inputs": {...the prompt variables...}, "expectations": {...}, "tags": {"case_id": "..."}}``.
 """
+
 from __future__ import annotations
 
 import logging
@@ -29,8 +30,7 @@ from typing import Any, Callable
 from ..dataset_records import dataset_record, record_payload
 from ..dataset_import import check_inputs, parse_records  # noqa: F401  (parse_records: used by the routes)
 from ..exceptions import ConfigurationError
-from ..platform.dataset_versions import (DatasetVersionStore, DeltaTimeTravel, NoSnapshots, VersionRef,
-                                         diff_records)
+from ..platform.dataset_versions import DatasetVersionStore, DeltaTimeTravel, NoSnapshots, VersionRef, diff_records
 from ..platform.dialect import DatabricksDialect, SqlDialect
 from ..platform.saved_datasets import DatasetChanged
 
@@ -55,34 +55,63 @@ def compatibility(variables: list[str], records: list[dict], output_fields: list
     inputs = sorted({k for r in records for k in (r.get("inputs") or {})})
     unused = [k for k in inputs if variables and k not in variables]
     if unused:
-        warnings.append(f"inputs the prompt does not use: {', '.join(unused)} (they reach the model only when the prompt has no variables)")
+        warnings.append(
+            f"inputs the prompt does not use: {', '.join(unused)} (they reach the model only when the prompt has no variables)"
+        )
     if output_fields:
-        unknown = sorted({k for r in records for k in ((r.get("expectations") or {}).get("expected_fields") or {})
-                          if k not in output_fields})
+        unknown = sorted(
+            {
+                k
+                for r in records
+                for k in ((r.get("expectations") or {}).get("expected_fields") or {})
+                if k not in output_fields
+            }
+        )
         if unknown:
-            warnings.append(f"expected_fields name fields the use case's output does not define: {', '.join(unknown)} "
-                            "(the expected_fields rubric will count them as misses)")
-    return {"ok": not errors, "errors": errors, "warnings": warnings, "prompt_variables": variables,
-            "dataset_inputs": inputs, "cases": len(records)}
+            warnings.append(
+                f"expected_fields name fields the use case's output does not define: {', '.join(unknown)} "
+                "(the expected_fields rubric will count them as misses)"
+            )
+    return {
+        "ok": not errors,
+        "errors": errors,
+        "warnings": warnings,
+        "prompt_variables": variables,
+        "dataset_inputs": inputs,
+        "cases": len(records),
+    }
 
 
 class DatasetService:
-    def __init__(self, catalog: str, schema: str, logger: logging.Logger,
-                 query: Callable[[str], list[dict]], experiment_id: Callable[[], str],
-                 datasets_api: Any = None, execute: Callable[[str], None] | None = None,
-                 change_table: str | None = None, clock: Callable[[], Any] | None = None,
-                 snapshots: DatasetVersionStore | None = None, dialect: SqlDialect | None = None,
-                 time_travel: DeltaTimeTravel | None = None):
+    def __init__(
+        self,
+        catalog: str,
+        schema: str,
+        logger: logging.Logger,
+        query: Callable[[str], list[dict]],
+        experiment_id: Callable[[], str],
+        datasets_api: Any = None,
+        execute: Callable[[str], None] | None = None,
+        change_table: str | None = None,
+        clock: Callable[[], Any] | None = None,
+        snapshots: DatasetVersionStore | None = None,
+        dialect: SqlDialect | None = None,
+        time_travel: DeltaTimeTravel | None = None,
+    ):
         self.catalog, self.schema, self.logger = catalog, schema, logger
         self.dialect = dialect or DatabricksDialect()
         self.snapshots = snapshots or NoSnapshots()
         # Delta time travel is a Databricks-only extra (older versions, commits outside the app)
-        self.time_travel = time_travel if time_travel is not None else (
-            DeltaTimeTravel(query) if self.dialect.name == "databricks" else None)
+        self.time_travel = (
+            time_travel
+            if time_travel is not None
+            else (DeltaTimeTravel(query) if self.dialect.name == "databricks" else None)
+        )
         self._query, self._experiment_id = query, experiment_id
         self._execute = execute
         self.change_table = change_table
         from datetime import datetime, timezone
+
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._api = datasets_api
         self._records: dict[str, tuple[float, list[dict]]] = {}
@@ -91,6 +120,7 @@ class DatasetService:
     def api(self):
         if self._api is None:
             from mlflow.genai import datasets
+
             self._api = datasets
         return self._api
 
@@ -124,13 +154,20 @@ class DatasetService:
         for row in rows:
             table = row["table_name"]
             use_case = max((u for u in use_cases if table.startswith(f"{u}_")), key=len)
-            out.append({"name": f"{self.catalog}.{self.schema}.{table}", "short_name": table, "use_case": use_case,
-                        "source": "unity_catalog", "updated": row.get("last_altered") or row.get("created"),
-                        "owner": row.get("table_owner"),
-                        # <use case>_golden: the use case's golden set (owned in the app once adopted)
-                        "golden": table == f"{use_case}_golden",
-                        "adopted": f"{self.catalog}.{self.schema}.{table}" in summary,
-                        **summary.get(f"{self.catalog}.{self.schema}.{table}", {})})
+            out.append(
+                {
+                    "name": f"{self.catalog}.{self.schema}.{table}",
+                    "short_name": table,
+                    "use_case": use_case,
+                    "source": "unity_catalog",
+                    "updated": row.get("last_altered") or row.get("created"),
+                    "owner": row.get("table_owner"),
+                    # <use case>_golden: the use case's golden set (owned in the app once adopted)
+                    "golden": table == f"{use_case}_golden",
+                    "adopted": f"{self.catalog}.{self.schema}.{table}" in summary,
+                    **summary.get(f"{self.catalog}.{self.schema}.{table}", {}),
+                }
+            )
         return out
 
     def _summaries(self) -> dict[str, dict]:
@@ -140,24 +177,37 @@ class DatasetService:
         try:
             d = self.dialect
             rows = self._query(f"""SELECT dataset_name, max(dataset_version) AS version,
-                       {d.arg_max('record_count', 'dataset_version')} AS records, max(changed_at) AS changed_at,
-                       {d.arg_max('changed_by', 'dataset_version')} AS changed_by
+                       {d.arg_max("record_count", "dataset_version")} AS records, max(changed_at) AS changed_at,
+                       {d.arg_max("changed_by", "dataset_version")} AS changed_by
                 FROM {self.change_table} GROUP BY dataset_name""")
         except Exception:
             return {}
-        return {r["dataset_name"]: {"version": f"v{int(r['version'])}", "records": r.get("records"),
-                                    "updated": r.get("changed_at"), "changed_by": r.get("changed_by")} for r in rows}
+        return {
+            r["dataset_name"]: {
+                "version": f"v{int(r['version'])}",
+                "records": r.get("records"),
+                "updated": r.get("changed_at"),
+                "changed_by": r.get("changed_by"),
+            }
+            for r in rows
+        }
 
     def golden_name(self, use_case: str) -> str:
         return f"{self.catalog}.{self.schema}.{_ident(use_case)}_golden"
 
     def golden_status(self, use_case: str) -> dict:
         found = next((d for d in self.list([use_case]) if d.get("golden")), None)
-        return {"name": self.golden_name(use_case), "exists": bool(found), "adopted": bool(found and found.get("adopted")),
-                "version": (found or {}).get("version"), "records": (found or {}).get("records")}
+        return {
+            "name": self.golden_name(use_case),
+            "exists": bool(found),
+            "adopted": bool(found and found.get("adopted")),
+            "version": (found or {}).get("version"),
+            "records": (found or {}).get("records"),
+        }
 
-    def adopt_golden(self, use_case: str, seed_records: list[dict], seed_label: str, variables: list[str],
-                     user: str | None = None) -> dict:
+    def adopt_golden(
+        self, use_case: str, seed_records: list[dict], seed_label: str, variables: list[str], user: str | None = None
+    ) -> dict:
         """Make the use case's golden set an owned, versioned UC dataset (v1). It reuses the table the
         evaluations already keep (``<use case>_golden``) or creates it from the seed file; from then
         on it is edited in the app and evaluations default to it."""
@@ -174,13 +224,22 @@ class DatasetService:
         else:
             check_inputs(seed_records, variables)
             self.api.create_dataset(name=name, experiment_id=self._experiment_id()).merge_records(
-                [_payload(r) for r in seed_records])
+                [_payload(r) for r in seed_records]
+            )
             note = f"Adopted as the owned golden set: imported {len(seed_records)} cases from {seed_label}"
             added = len(seed_records)
         self._records.pop(name, None)
         version = self._log_change(name, use_case, note, added, 0, 0, user)
-        self.logger.info("golden_set_adopted", extra={"dataset": name, "use_case_id": use_case, "requested_by": user,
-                                                      "kpi_name": "golden_sets_owned_in_app", "kpi_value": 1})
+        self.logger.info(
+            "golden_set_adopted",
+            extra={
+                "dataset": name,
+                "use_case_id": use_case,
+                "requested_by": user,
+                "kpi_name": "golden_sets_owned_in_app",
+                "kpi_value": 1,
+            },
+        )
         return {"name": name, "version": version, "records": added}
 
     def exists(self, name: str, use_case: str) -> bool:
@@ -203,31 +262,64 @@ class DatasetService:
         self._records[name] = (time.monotonic() + RECORD_TTL, records)
         return records
 
-    def create(self, use_case: str, suffix: str, records: list[dict], variables: list[str],
-               user: str | None = None, note: str | None = None) -> dict:
+    def create(
+        self,
+        use_case: str,
+        suffix: str,
+        records: list[dict],
+        variables: list[str],
+        user: str | None = None,
+        note: str | None = None,
+    ) -> dict:
         name = self.full_name(use_case, suffix)
         check_inputs(records, variables)
         if self.exists(name, use_case):
-            raise ConfigurationError(f"A golden dataset named {suffix!r} already exists for {use_case}; choose another name "
-                                     "or add records to the existing one")
+            raise ConfigurationError(
+                f"A golden dataset named {suffix!r} already exists for {use_case}; choose another name "
+                "or add records to the existing one"
+            )
         self._require_change_log()
         dataset = self.api.create_dataset(name=name, experiment_id=self._experiment_id())
         dataset.merge_records([_payload(r) for r in records])
         self._records.pop(name, None)
         self._log_change(name, use_case, (note or "").strip() or "Created", len(records), 0, 0, user)
-        self.logger.info("eval_dataset_created_from_app", extra={
-            "dataset": name, "records": len(records), "use_case_id": use_case, "requested_by": user,
-            "kpi_name": "eval_datasets_created_from_app", "kpi_value": 1})
+        self.logger.info(
+            "eval_dataset_created_from_app",
+            extra={
+                "dataset": name,
+                "records": len(records),
+                "use_case_id": use_case,
+                "requested_by": user,
+                "kpi_name": "eval_datasets_created_from_app",
+                "kpi_value": 1,
+            },
+        )
         return {"name": name, "records": len(records), "use_case": use_case}
 
-    def add(self, name: str, records: list[dict], variables: list[str], user: str | None = None,
-            note: str | None = None, base: str | None = None) -> dict:
+    def add(
+        self,
+        name: str,
+        records: list[dict],
+        variables: list[str],
+        user: str | None = None,
+        note: str | None = None,
+        base: str | None = None,
+    ) -> dict:
         result = self.edit(name, records, [], [], note or f"Added {len(records)} records", variables, user, base)
         return {"name": name, "added": len(records), "version": result["version"]}
 
     # ------------------------------------------------------------ edits and versions
-    def edit(self, name: str, add: list[dict], update: list[dict], delete: list[str], note: str,
-             variables: list[str], user: str | None = None, base: str | None = None) -> dict:
+    def edit(
+        self,
+        name: str,
+        add: list[dict],
+        update: list[dict],
+        delete: list[str],
+        note: str,
+        variables: list[str],
+        user: str | None = None,
+        base: str | None = None,
+    ) -> dict:
         """One saved change: delete records, replace updated ones (delete + insert, so removed
         expectation keys really go), add new ones; then log the version with its note."""
         note = (note or "").strip()
@@ -247,15 +339,25 @@ class DatasetService:
         removed = list(dict.fromkeys(list(delete) + [u["dataset_record_id"] for u in update]))
         if removed:
             dataset.delete_records(removed)
-            dataset = self.api.get_dataset(name=name)      # fresh handle after the delete commit
+            dataset = self.api.get_dataset(name=name)  # fresh handle after the delete commit
         if add or update:
             dataset.merge_records([_payload(r) for r in add + update])
         self._records.pop(name, None)
         use_case = name.rsplit(".", 1)[-1]
         version = self._log_change(name, use_case, note, len(add), len(update), len(delete), user)
-        self.logger.info("eval_dataset_changed_from_app", extra={
-            "dataset": name, "dataset_version": version, "records_added": len(add), "records_updated": len(update),
-            "records_removed": len(delete), "requested_by": user, "kpi_name": "eval_dataset_versions_from_app", "kpi_value": 1})
+        self.logger.info(
+            "eval_dataset_changed_from_app",
+            extra={
+                "dataset": name,
+                "dataset_version": version,
+                "records_added": len(add),
+                "records_updated": len(update),
+                "records_removed": len(delete),
+                "requested_by": user,
+                "kpi_name": "eval_dataset_versions_from_app",
+                "kpi_value": 1,
+            },
+        )
         return {"name": name, "version": version, "added": len(add), "updated": len(update), "removed": len(delete)}
 
     def _require_change_log(self) -> None:
@@ -264,8 +366,10 @@ class DatasetService:
         try:
             self._query(f"SELECT 1 FROM {self.change_table} LIMIT 1")
         except Exception as exc:
-            raise ConfigurationError("Dataset versions need migration 0007 (eval_dataset_change): run "
-                                     "`lighthouse platform db upgrade` for this platform prefix") from exc
+            raise ConfigurationError(
+                "Dataset versions need migration 0007 (eval_dataset_change): run "
+                "`lighthouse platform db upgrade` for this platform prefix"
+            ) from exc
 
     def change_log(self, name: str) -> list[dict]:
         try:
@@ -284,7 +388,9 @@ class DatasetService:
         except ConfigurationError:
             raise
         except Exception as exc:
-            self.logger.warning("dataset_history_unavailable", extra={"dataset": name, "error_type": type(exc).__name__})
+            self.logger.warning(
+                "dataset_history_unavailable", extra={"dataset": name, "error_type": type(exc).__name__}
+            )
             return []
 
     def versions(self, name: str) -> list[dict]:
@@ -300,14 +406,23 @@ class DatasetService:
         def app_entry(entry: dict, delta: int | None, h: dict | None = None) -> dict:
             version = int(entry["dataset_version"])
             ref = f"v{version}" if version in snapped else (f"d{delta}" if delta is not None and history else None)
-            return {"version": version, "delta_version": delta, "ref": ref, "note": entry["change_note"],
-                    "by": entry.get("changed_by") or (h or {}).get("user"),
-                    "at": entry.get("changed_at") or (h or {}).get("timestamp"),
-                    "added": entry.get("records_added"), "updated": entry.get("records_updated"),
-                    "removed": entry.get("records_removed"), "records": entry.get("record_count"),
-                    "digest": entry.get("content_digest"), "source": "app", "snapshot": version in snapped}
+            return {
+                "version": version,
+                "delta_version": delta,
+                "ref": ref,
+                "note": entry["change_note"],
+                "by": entry.get("changed_by") or (h or {}).get("user"),
+                "at": entry.get("changed_at") or (h or {}).get("timestamp"),
+                "added": entry.get("records_added"),
+                "updated": entry.get("records_updated"),
+                "removed": entry.get("records_removed"),
+                "records": entry.get("record_count"),
+                "digest": entry.get("content_digest"),
+                "source": "app",
+                "snapshot": version in snapped,
+            }
 
-        if not history:                                  # portable path: our tables only
+        if not history:  # portable path: our tables only
             out = [app_entry(e, int(e["delta_version"]) if e.get("delta_version") is not None else None) for e in log]
             return sorted(out, key=lambda v: v["version"], reverse=True)
         logged = {int(r["delta_version"]): r for r in log if r.get("delta_version") is not None}
@@ -319,11 +434,23 @@ class DatasetService:
             if entry:
                 out.append(app_entry(entry, h["delta_version"], h))
             elif h["delta_version"] > last_logged and h["operation"] not in ("CREATE TABLE", "CREATE OR REPLACE TABLE"):
-                out.append({"version": None, "delta_version": h["delta_version"], "ref": f"d{h['delta_version']}",
-                            "note": f"{h['operation']} (outside the app)", "by": h["user"], "at": h["timestamp"],
-                            "source": "delta", "snapshot": False})
-        return sorted(out, key=lambda v: (v["delta_version"] if v["delta_version"] is not None else -1, v["version"] or 0),
-                      reverse=True)
+                out.append(
+                    {
+                        "version": None,
+                        "delta_version": h["delta_version"],
+                        "ref": f"d{h['delta_version']}",
+                        "note": f"{h['operation']} (outside the app)",
+                        "by": h["user"],
+                        "at": h["timestamp"],
+                        "source": "delta",
+                        "snapshot": False,
+                    }
+                )
+        return sorted(
+            out,
+            key=lambda v: (v["delta_version"] if v["delta_version"] is not None else -1, v["version"] or 0),
+            reverse=True,
+        )
 
     def snapshot(self, name: str, ref) -> list[dict]:
         """Records of one version: ``v<n>`` from our snapshot table, ``d<n>`` (or a bare integer) through
@@ -332,28 +459,33 @@ class DatasetService:
         if parsed.kind == "app":
             records = self.snapshots.load(name, parsed.number)
             if records is None:
-                raise ConfigurationError(f"No snapshot of {name} version {parsed.number}: it was saved before "
-                                         "snapshots existed (migration 0008); compare it by its Delta version")
+                raise ConfigurationError(
+                    f"No snapshot of {name} version {parsed.number}: it was saved before "
+                    "snapshots existed (migration 0008); compare it by its Delta version"
+                )
             return records
         if self.time_travel is None:
-            raise ConfigurationError("Delta versions are a Databricks feature; this platform compares own "
-                                     "snapshots only (v<n>)")
+            raise ConfigurationError(
+                "Delta versions are a Databricks feature; this platform compares own snapshots only (v<n>)"
+            )
         return [_record(r) for r in self.time_travel.rows_at(self._fq(name), parsed.number)]
 
     def diff(self, name: str, from_ref, to_ref) -> dict:
         """Records added, removed and changed between two versions (matched by case_id)."""
         a, b = VersionRef.parse(from_ref), VersionRef.parse(to_ref)
         result = diff_records(self.snapshot(name, a), self.snapshot(name, b))
-        plain = lambda r: r.number if r.kind == "delta" else str(r)     # earlier contract: Delta versions as ints
+        plain = lambda r: r.number if r.kind == "delta" else str(r)  # earlier contract: Delta versions as ints
         return {"from": plain(a), "to": plain(b), "from_ref": str(a), "to_ref": str(b), **result}
 
-    def _log_change(self, name: str, use_case: str, note: str, added: int, updated: int, removed: int,
-                    user: str | None) -> int:
+    def _log_change(
+        self, name: str, use_case: str, note: str, added: int, updated: int, removed: int, user: str | None
+    ) -> int:
         import uuid
+
         literal = self.dialect.literal
         latest = max((int(r["dataset_version"]) for r in self.change_log(name)), default=0)
         version = latest + 1
-        try:                                   # Delta version: optional context, never blocks the log row
+        try:  # Delta version: optional context, never blocks the log row
             delta = max((h["delta_version"] for h in self.history(name)), default=None)
         except ConfigurationError:
             delta = None
@@ -366,15 +498,32 @@ class DatasetService:
         except Exception as exc:
             self.logger.warning("dataset_state_unavailable", extra={"dataset": name, "error_type": type(exc).__name__})
             digest, count = None, None
-        values = [uuid.uuid4().hex, name, use_case, version, delta, digest, note, added, updated, removed, count,
-                  user, self._clock()]
-        self._execute(f"INSERT INTO {self.change_table} (change_id, dataset_name, use_case_id, dataset_version, "
-                      f"delta_version, content_digest, change_note, records_added, records_updated, records_removed, "
-                      f"record_count, changed_by, changed_at) VALUES ({', '.join(literal(v) for v in values)})")
+        values = [
+            uuid.uuid4().hex,
+            name,
+            use_case,
+            version,
+            delta,
+            digest,
+            note,
+            added,
+            updated,
+            removed,
+            count,
+            user,
+            self._clock(),
+        ]
+        self._execute(
+            f"INSERT INTO {self.change_table} (change_id, dataset_name, use_case_id, dataset_version, "
+            f"delta_version, content_digest, change_note, records_added, records_updated, records_removed, "
+            f"record_count, changed_by, changed_at) VALUES ({', '.join(literal(v) for v in values)})"
+        )
         # own snapshot of this version (DatasetStore port): best effort, the change is already saved
         status = self.snapshots.save(name, version, records) if records is not None else "skipped: dataset not readable"
         if status != "written":
-            self.logger.info("dataset_snapshot_status", extra={"dataset": name, "dataset_version": version, "status": status})
+            self.logger.info(
+                "dataset_snapshot_status", extra={"dataset": name, "dataset_version": version, "status": status}
+            )
         return version
 
     def _fq(self, name: str) -> str:
@@ -384,7 +533,7 @@ class DatasetService:
         return ".".join(_ident(p) for p in parts)
 
 
-_record, _payload = dataset_record, record_payload           # in core since Q12 (lighthouse_poc.dataset_records)
+_record, _payload = dataset_record, record_payload  # in core since Q12 (lighthouse_poc.dataset_records)
 
 
 def _ident(value: str) -> str:

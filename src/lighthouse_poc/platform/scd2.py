@@ -9,6 +9,7 @@ warehouse without transactions. Retiring is such a change: ``status = 'retired'`
 Columns every SCD2 table carries (revision 0019): ``created_at``, ``updated_at``, ``retired_at``,
 ``retired_by``, ``is_active``, ``valid_from``, ``valid_to``, ``is_current``.
 """
+
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -42,36 +43,58 @@ class Scd2Change:
         fixed = {"valid_from": stamp, "valid_to": "NULL", "is_current": "FALSE"}
         select = [fixed[c] if c in fixed else self.lit(values[c]) if c in values else c for c in self.columns]
         condition = f"{self._where()} AND {CURRENT}" + (f" AND ({only_if})" if only_if else "")
-        copy = (f"INSERT INTO {self.table} ({', '.join(self.columns)})\n"
-                f"SELECT {', '.join(select)} FROM {self.table} WHERE {condition}")
+        copy = (
+            f"INSERT INTO {self.table} ({', '.join(self.columns)})\n"
+            f"SELECT {', '.join(select)} FROM {self.table} WHERE {condition}"
+        )
         return [copy, self.flip(at)]
 
     def flip(self, at: datetime) -> str:
         """Make the row written at ``at`` current and close the one before it; nothing happens without that row."""
         stamp = self.lit(at)
-        return (f"UPDATE {self.table} SET is_current = CASE WHEN valid_from = {stamp} THEN TRUE ELSE FALSE END, "
-                f"valid_to = CASE WHEN valid_from = {stamp} THEN NULL ELSE {stamp} END\n"
-                f"WHERE {self._where()} AND (is_current = TRUE OR valid_from = {stamp}) "
-                f"AND EXISTS (SELECT 1 FROM {self.table} n WHERE {self._where_on('n')} AND n.valid_from = {stamp})")
+        return (
+            f"UPDATE {self.table} SET is_current = CASE WHEN valid_from = {stamp} THEN TRUE ELSE FALSE END, "
+            f"valid_to = CASE WHEN valid_from = {stamp} THEN NULL ELSE {stamp} END\n"
+            f"WHERE {self._where()} AND (is_current = TRUE OR valid_from = {stamp}) "
+            f"AND EXISTS (SELECT 1 FROM {self.table} n WHERE {self._where_on('n')} AND n.valid_from = {stamp})"
+        )
 
     def _where_on(self, alias: str) -> str:
         return " AND ".join(f"{alias}.{k} = {self.lit(v)}" for k, v in self.key.items())
 
 
 def retire_values(actor: str | None, at: datetime) -> dict[str, Any]:
-    return {"status": RETIRED, "is_active": False, "retired_at": at, "retired_by": (actor or "")[:200] or None,
-            "updated_at": at}
+    return {
+        "status": RETIRED,
+        "is_active": False,
+        "retired_at": at,
+        "retired_by": (actor or "")[:200] or None,
+        "updated_at": at,
+    }
 
 
 def new_row(at: datetime, status: str) -> dict[str, Any]:
     """The SCD2 columns of a first row."""
     retired = status == RETIRED
-    return {"is_active": not retired, "retired_at": at if retired else None, "retired_by": None,
-            "valid_from": at, "valid_to": None, "is_current": True}
+    return {
+        "is_active": not retired,
+        "retired_at": at if retired else None,
+        "retired_by": None,
+        "valid_from": at,
+        "valid_to": None,
+        "is_current": True,
+    }
 
 
-def bulk_change(table: str, key_columns: Sequence[str], columns: Sequence[str], scope: Callable[[str], str],
-                values: Mapping[str, Any], at: datetime, literal: Callable[[Any], str]) -> list[str]:
+def bulk_change(
+    table: str,
+    key_columns: Sequence[str],
+    columns: Sequence[str],
+    scope: Callable[[str], str],
+    values: Mapping[str, Any],
+    at: datetime,
+    literal: Callable[[Any], str],
+) -> list[str]:
     """The same change to every current row ``scope`` selects (e.g. all releases of one agent), each keyed by
     ``key_columns``: one copy and one switch for all of them. The switch touches only the keys that got a new row,
     whatever ``scope`` said (the new rows may no longer match it). ``scope(prefix)`` writes the condition with its
@@ -79,11 +102,15 @@ def bulk_change(table: str, key_columns: Sequence[str], columns: Sequence[str], 
     stamp = literal(at)
     fixed = {"valid_from": stamp, "valid_to": "NULL", "is_current": "FALSE"}
     select = [fixed[c] if c in fixed else literal(values[c]) if c in values else c for c in columns]
-    copy = (f"INSERT INTO {table} ({', '.join(columns)})\n"
-            f"SELECT {', '.join(select)} FROM {table} WHERE ({scope('')}) AND {CURRENT}")
+    copy = (
+        f"INSERT INTO {table} ({', '.join(columns)})\n"
+        f"SELECT {', '.join(select)} FROM {table} WHERE ({scope('')}) AND {CURRENT}"
+    )
     same = " AND ".join(f"n.{k} = t.{k}" for k in key_columns)
-    flip = (f"UPDATE {table} t SET is_current = CASE WHEN t.valid_from = {stamp} THEN TRUE ELSE FALSE END, "
-            f"valid_to = CASE WHEN t.valid_from = {stamp} THEN NULL ELSE {stamp} END\n"
-            f"WHERE (t.is_current = TRUE OR t.valid_from = {stamp}) "      # only keys that got a new row (below)
-            f"AND EXISTS (SELECT 1 FROM {table} n WHERE {same} AND n.valid_from = {stamp})")
+    flip = (
+        f"UPDATE {table} t SET is_current = CASE WHEN t.valid_from = {stamp} THEN TRUE ELSE FALSE END, "
+        f"valid_to = CASE WHEN t.valid_from = {stamp} THEN NULL ELSE {stamp} END\n"
+        f"WHERE (t.is_current = TRUE OR t.valid_from = {stamp}) "  # only keys that got a new row (below)
+        f"AND EXISTS (SELECT 1 FROM {table} n WHERE {same} AND n.valid_from = {stamp})"
+    )
     return [copy, flip]

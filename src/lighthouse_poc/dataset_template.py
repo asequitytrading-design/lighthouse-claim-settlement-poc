@@ -4,6 +4,7 @@ The columns come from the use case, the kind of each value (text, yes/no, number
 records; their content is never used. ``holds_template_text`` finds examples nobody replaced, so that the
 review does not pick them.
 """
+
 from __future__ import annotations
 
 import csv
@@ -25,7 +26,8 @@ def holds_template_text(values: Iterable[str]) -> bool:
 
 def template_records(shape: dict, known: Iterable[dict] = ()) -> list[dict]:
     """Example records for a use case: every input, every output field, guidelines, facts and a case ID."""
-    from .guidance import NOT_DETERMINED              # guidance reads dataset_import, which reads this module
+    from .guidance import NOT_DETERMINED  # guidance reads dataset_import, which reads this module
+
     known = list(known)
     variables = list(shape.get("input_variables") or []) or ["question"]
     outputs = list(shape.get("output_fields") or [])
@@ -34,12 +36,23 @@ def template_records(shape: dict, known: Iterable[dict] = ()) -> list[dict]:
     for n in range(1, EXAMPLES + 1):
         case = f"EXAMPLE-{n:03d}"
         inputs = {v: case if v == "case_id" else _example(n, f"the {v}", _kind(known, v, "inputs")) for v in variables}
-        expected = {f: NOT_DETERMINED if f == decision else _example(n, f"the correct {f}", _kind(known, f, "expectations", "expected_fields"))
-                    for f in outputs}
-        records.append({"inputs": inputs, "expectations": {
-            **({"expected_fields": expected} if expected else {}),
-            "guidelines": [_text(n, "a rule a good answer follows"), _text(n, "another rule, or remove it")],
-            "expected_facts": [_text(n, "a fact the answer must contain")]}, "tags": {"case_id": case}})
+        expected = {
+            f: NOT_DETERMINED
+            if f == decision
+            else _example(n, f"the correct {f}", _kind(known, f, "expectations", "expected_fields"))
+            for f in outputs
+        }
+        records.append(
+            {
+                "inputs": inputs,
+                "expectations": {
+                    **({"expected_fields": expected} if expected else {}),
+                    "guidelines": [_text(n, "a rule a good answer follows"), _text(n, "another rule, or remove it")],
+                    "expected_facts": [_text(n, "a fact the answer must contain")],
+                },
+                "tags": {"case_id": case},
+            }
+        )
     return records
 
 

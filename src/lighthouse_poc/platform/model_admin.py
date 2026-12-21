@@ -5,6 +5,7 @@ model saved in the app is a new version of its ``model_catalog`` row with ``edit
 no longer change it; the same holds for a price. Everything that lists or calls models reads both through the profile:
 ``catalog_entries``, ``prices_in_force`` and ``profile.models``.
 """
+
 from __future__ import annotations
 
 import json
@@ -27,9 +28,26 @@ ROUTE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 LIMITS = {"model_service": 200, "family": 60, "provider": 60, "notes": 1000, "gateway_model": 200}
 IN_USE = {"approved", "candidate"}
 RETIRED = "retired"
-COLUMNS = ["model_key", "model_service", "task", "family", "provider", "roles", "status", "embedding_dimensions",
-           "verified_on", "notes", "record_hash", "valid_from", "valid_to", "is_current", "synced_by", "gateway_route",
-           "gateway_model", "edited_by"]
+COLUMNS = [
+    "model_key",
+    "model_service",
+    "task",
+    "family",
+    "provider",
+    "roles",
+    "status",
+    "embedding_dimensions",
+    "verified_on",
+    "notes",
+    "record_hash",
+    "valid_from",
+    "valid_to",
+    "is_current",
+    "synced_by",
+    "gateway_route",
+    "gateway_model",
+    "edited_by",
+]
 
 
 class ModelInvalid(LighthouseError):
@@ -43,6 +61,7 @@ class ModelInvalid(LighthouseError):
 @dataclass(frozen=True)
 class Edited:
     """What was saved in the app: models with who and when, and prices."""
+
     models: dict[str, ModelEntry] = field(default_factory=dict)
     changed: dict[str, tuple[str, str]] = field(default_factory=dict)
     prices: tuple[ModelPrice, ...] = ()
@@ -61,57 +80,121 @@ def _roles(value: Any) -> tuple[str, ...]:
 class LiveCatalog(Live):
     """The models and prices saved in the app. ``get`` is :class:`Edited`."""
 
-    def __init__(self, query: Callable[[str], list[dict]], table: Callable[[str], str], dialect: Any,
-                 logger: logging.Logger, **options: Any):
+    def __init__(
+        self,
+        query: Callable[[str], list[dict]],
+        table: Callable[[str], str],
+        dialect: Any,
+        logger: logging.Logger,
+        **options: Any,
+    ):
         super().__init__(self._edited, Edited(), logger, "model_catalog", **options)
         self._query, self._table, self._dialect = query, table, dialect
 
     def _edited(self) -> Edited:
-        rows = self._query(f"SELECT model_key, model_service, task, family, provider, roles, status, embedding_dimensions, "
-                           f"verified_on, notes, gateway_route, gateway_model, edited_by, valid_from "
-                           f"FROM {self._table('model_catalog')} WHERE is_current = TRUE AND edited_by IS NOT NULL")
-        prices = self._query(f"SELECT model_key, effective_from, currency, input_usd_per_1m_tokens, output_usd_per_1m_tokens, "
-                             f"price_source, notes FROM {self._table('model_price')} WHERE edited_by IS NOT NULL")
+        rows = self._query(
+            f"SELECT model_key, model_service, task, family, provider, roles, status, embedding_dimensions, "
+            f"verified_on, notes, gateway_route, gateway_model, edited_by, valid_from "
+            f"FROM {self._table('model_catalog')} WHERE is_current = TRUE AND edited_by IS NOT NULL"
+        )
+        prices = self._query(
+            f"SELECT model_key, effective_from, currency, input_usd_per_1m_tokens, output_usd_per_1m_tokens, "
+            f"price_source, notes FROM {self._table('model_price')} WHERE edited_by IS NOT NULL"
+        )
         return Edited(
-            {r["model_key"]: ModelEntry(
-                key=r["model_key"], model_service=r["model_service"], task=r["task"], status=r["status"],
-                roles=_roles(r["roles"]), family=r["family"], provider=r["provider"],
-                embedding_dimensions=r["embedding_dimensions"], verified=str(r["verified_on"]) if r["verified_on"] else None,
-                notes=r["notes"], gateway_route=r["gateway_route"], gateway_model=r["gateway_model"]) for r in rows},
+            {
+                r["model_key"]: ModelEntry(
+                    key=r["model_key"],
+                    model_service=r["model_service"],
+                    task=r["task"],
+                    status=r["status"],
+                    roles=_roles(r["roles"]),
+                    family=r["family"],
+                    provider=r["provider"],
+                    embedding_dimensions=r["embedding_dimensions"],
+                    verified=str(r["verified_on"]) if r["verified_on"] else None,
+                    notes=r["notes"],
+                    gateway_route=r["gateway_route"],
+                    gateway_model=r["gateway_model"],
+                )
+                for r in rows
+            },
             {r["model_key"]: (r["edited_by"], str(r["valid_from"])) for r in rows},
-            tuple(ModelPrice(p["model_key"], str(p["effective_from"])[:10], float(p["input_usd_per_1m_tokens"]),
-                             float(p["output_usd_per_1m_tokens"]), p["price_source"], p["currency"], p["notes"])
-                  for p in prices))
+            tuple(
+                ModelPrice(
+                    p["model_key"],
+                    str(p["effective_from"])[:10],
+                    float(p["input_usd_per_1m_tokens"]),
+                    float(p["output_usd_per_1m_tokens"]),
+                    p["price_source"],
+                    p["currency"],
+                    p["notes"],
+                )
+                for p in prices
+            ),
+        )
 
-    def statements(self, entry: ModelEntry, price: ModelPrice | None, actor: str, at: datetime | None = None) -> list[str]:
+    def statements(
+        self, entry: ModelEntry, price: ModelPrice | None, actor: str, at: datetime | None = None
+    ) -> list[str]:
         """The model's next version (or its first), and its price from a day on."""
         at, q, who = at or change_time(), self._dialect.literal, actor[:200]
         table, prices = self._table("model_catalog"), self._table("model_price")
-        values = {"model_service": entry.model_service, "task": entry.task, "family": entry.family,
-                  "provider": entry.provider, "roles": list(entry.roles), "status": entry.status,
-                  "embedding_dimensions": entry.embedding_dimensions, "notes": entry.notes,
-                  "record_hash": entry.record_hash(), "synced_by": who, "gateway_route": entry.gateway_route,
-                  "gateway_model": entry.gateway_model, "edited_by": who}
-        first = {"model_key": entry.key, "verified_on": None, "valid_from": at, "valid_to": None, "is_current": True, **values}
+        values = {
+            "model_service": entry.model_service,
+            "task": entry.task,
+            "family": entry.family,
+            "provider": entry.provider,
+            "roles": list(entry.roles),
+            "status": entry.status,
+            "embedding_dimensions": entry.embedding_dimensions,
+            "notes": entry.notes,
+            "record_hash": entry.record_hash(),
+            "synced_by": who,
+            "gateway_route": entry.gateway_route,
+            "gateway_model": entry.gateway_model,
+            "edited_by": who,
+        }
+        first = {
+            "model_key": entry.key,
+            "verified_on": None,
+            "valid_from": at,
+            "valid_to": None,
+            "is_current": True,
+            **values,
+        }
         change = Scd2Change(table, {"model_key": entry.key}, COLUMNS, self._literal)
-        sql = [*change.statements(values, at),       # nothing happens without a current row; then the first one is written
-               f"INSERT INTO {table} ({', '.join(COLUMNS)})\nSELECT {', '.join(self._typed(c, first[c]) for c in COLUMNS)}\n"
-               f"WHERE NOT EXISTS (SELECT 1 FROM {table} WHERE model_key = {q(entry.key)} AND is_current = TRUE)"]
+        sql = [
+            *change.statements(values, at),  # nothing happens without a current row; then the first one is written
+            f"INSERT INTO {table} ({', '.join(COLUMNS)})\nSELECT {', '.join(self._typed(c, first[c]) for c in COLUMNS)}\n"
+            f"WHERE NOT EXISTS (SELECT 1 FROM {table} WHERE model_key = {q(entry.key)} AND is_current = TRUE)",
+        ]
         if price is not None:
             where = f"model_key = {q(price.model_key)} AND effective_from = DATE {q(price.effective_from)}"
             number = "DOUBLE PRECISION" if self._dialect.name == "postgres" else "DOUBLE"
-            given = {"currency": q(price.currency),
-                     "input_usd_per_1m_tokens": f"CAST({price.input_per_1m_tokens!r} AS {number})",
-                     "output_usd_per_1m_tokens": f"CAST({price.output_per_1m_tokens!r} AS {number})",
-                     "price_source": q(price.price_source), "synced_at": q(at), "synced_by": q(who), "edited_by": q(who)}
-            sql += [f"UPDATE {prices} SET {', '.join(f'{c} = {v}' for c, v in given.items())} WHERE {where}",
-                    f"INSERT INTO {prices} (model_key, effective_from, {', '.join(given)})\n"
-                    f"SELECT {q(price.model_key)}, DATE {q(price.effective_from)}, {', '.join(given.values())}\n"
-                    f"WHERE NOT EXISTS (SELECT 1 FROM {prices} WHERE {where})"]
+            given = {
+                "currency": q(price.currency),
+                "input_usd_per_1m_tokens": f"CAST({price.input_per_1m_tokens!r} AS {number})",
+                "output_usd_per_1m_tokens": f"CAST({price.output_per_1m_tokens!r} AS {number})",
+                "price_source": q(price.price_source),
+                "synced_at": q(at),
+                "synced_by": q(who),
+                "edited_by": q(who),
+            }
+            sql += [
+                f"UPDATE {prices} SET {', '.join(f'{c} = {v}' for c, v in given.items())} WHERE {where}",
+                f"INSERT INTO {prices} (model_key, effective_from, {', '.join(given)})\n"
+                f"SELECT {q(price.model_key)}, DATE {q(price.effective_from)}, {', '.join(given.values())}\n"
+                f"WHERE NOT EXISTS (SELECT 1 FROM {prices} WHERE {where})",
+            ]
         return sql
 
     def _literal(self, value: Any) -> str:
-        return f"CAST({value} AS INT)" if isinstance(value, int) and not isinstance(value, bool) else self._dialect.literal(value)
+        return (
+            f"CAST({value} AS INT)"
+            if isinstance(value, int) and not isinstance(value, bool)
+            else self._dialect.literal(value)
+        )
 
     def _typed(self, column: str, value: Any) -> str:
         """A SELECT without a table gives NULL no type: name it where the column is not text."""
@@ -137,8 +220,12 @@ class LiveModels(Mapping):
         if not (entry.gateway_route or entry.gateway_model):
             return own
         if own is None:
-            return ModelRoute(alias=entry.key, route=entry.gateway_route, upstream_model=entry.gateway_model, task=entry.task)
-        return replace(own, route=entry.gateway_route or own.route, upstream_model=entry.gateway_model or own.upstream_model)
+            return ModelRoute(
+                alias=entry.key, route=entry.gateway_route, upstream_model=entry.gateway_model, task=entry.task
+            )
+        return replace(
+            own, route=entry.gateway_route or own.route, upstream_model=entry.gateway_model or own.upstream_model
+        )
 
     def __getitem__(self, key: str) -> ModelRoute:
         return self._now()[key]
@@ -184,8 +271,13 @@ def why_not_retire(key: str, defaults: Iterable[str], agents: Iterable[Any]) -> 
     """Why the model has to stay, or None. ``agents``: registry entries; a retired agent uses nothing."""
     if key in defaults:
         return f"{key} is a default model. Choose another default first."
-    users = sorted({a.display_name for a in agents if not a.retired and a.version is not None
-                    and key in (a.version.model_key, a.version.judge_model_key)})
+    users = sorted(
+        {
+            a.display_name
+            for a in agents
+            if not a.retired and a.version is not None and key in (a.version.model_key, a.version.judge_model_key)
+        }
+    )
     if users:
         more = f" and {len(users) - 3} more" if len(users) > 3 else ""
         return f"{key} is used by {', '.join(users[:3])}{more}. Give these agents another model first."
@@ -200,8 +292,13 @@ def prices_in_force(profile: Any, today: date | None = None) -> dict[str, ModelP
 
 
 # ------------------------------------------------------------------ the form
-def model_from_form(raw: Mapping[str, Any], profile: Any, key: str | None = None, defaults: tuple[str, ...] = (),
-                    today: date | None = None) -> tuple[ModelEntry, ModelPrice | None]:
+def model_from_form(
+    raw: Mapping[str, Any],
+    profile: Any,
+    key: str | None = None,
+    defaults: tuple[str, ...] = (),
+    today: date | None = None,
+) -> tuple[ModelEntry, ModelPrice | None]:
     """The model and, when it changed, its price. ``key``: the model being edited; None for a new one."""
     errors: dict[str, str] = {}
     text = lambda name: str(raw.get(name) or "").strip() or None
@@ -211,7 +308,7 @@ def model_from_form(raw: Mapping[str, Any], profile: Any, key: str | None = None
     if key is None and not KEY.fullmatch(name):
         errors["key"] = "needs 2 to 60 lower-case letters, digits, dots, - or _, and starts with a letter"
     elif key is None and (name in known or (name in profile.models and profile.models[name].kind == "mock")):
-        errors["key"] = "is already used by another model"     # a route of the profile alone may join the catalog (X-48)
+        errors["key"] = "is already used by another model"  # a route of the profile alone may join the catalog (X-48)
     for item, limit in LIMITS.items():
         value = text(item) or ""
         if len(value) > limit or any(ord(c) < 32 and c not in "\n\t" for c in value):
@@ -225,11 +322,15 @@ def model_from_form(raw: Mapping[str, Any], profile: Any, key: str | None = None
         errors["status"] = "must be one of " + ", ".join(sorted(STATUSES))
     elif name in defaults and status not in IN_USE:
         errors["status"] = "must stay approved or candidate, because this is a default model"
-    roles = ("embedding",) if task == "embeddings" else tuple(r for r in ("app", "judge") if r in (raw.get("roles") or ()))
+    roles = (
+        ("embedding",) if task == "embeddings" else tuple(r for r in ("app", "judge") if r in (raw.get("roles") or ()))
+    )
     if not roles or set(raw.get("roles") or ()) - ROLES:
         errors["roles"] = "needs at least one choice"
     dimensions = raw.get("embedding_dimensions") if task == "embeddings" else None
-    if task == "embeddings" and (isinstance(dimensions, bool) or not isinstance(dimensions, int) or not 0 < dimensions <= 100_000):
+    if task == "embeddings" and (
+        isinstance(dimensions, bool) or not isinstance(dimensions, int) or not 0 < dimensions <= 100_000
+    ):
         errors["embedding_dimensions"] = "is required for embeddings: a whole number above 0"
     route, served = text("gateway_route"), text("gateway_model")
     by_route = profile.gateway.kind == "kong"
@@ -243,15 +344,26 @@ def model_from_form(raw: Mapping[str, Any], profile: Any, key: str | None = None
     if errors:
         raise ModelInvalid(errors)
     own = getattr(profile.models, "file", profile.models).get(name)
-    entry = ModelEntry(key=name, model_service=text("model_service"), task=task, status=status, roles=roles,
-                       family=text("family"), provider=text("provider"), embedding_dimensions=dimensions,
-                       verified=old.verified if old else None, notes=text("notes"),
-                       gateway_route=None if own and own.route == route else route,       # the profile's own route: not copied
-                       gateway_model=None if own and own.upstream_model == served else served)
+    entry = ModelEntry(
+        key=name,
+        model_service=text("model_service"),
+        task=task,
+        status=status,
+        roles=roles,
+        family=text("family"),
+        provider=text("provider"),
+        embedding_dimensions=dimensions,
+        verified=old.verified if old else None,
+        notes=text("notes"),
+        gateway_route=None if own and own.route == route else route,  # the profile's own route: not copied
+        gateway_model=None if own and own.upstream_model == served else served,
+    )
     return entry, price
 
 
-def _price(raw: Mapping[str, Any], key: str, now: ModelPrice | None, today: date, errors: dict[str, str]) -> ModelPrice | None:
+def _price(
+    raw: Mapping[str, Any], key: str, now: ModelPrice | None, today: date, errors: dict[str, str]
+) -> ModelPrice | None:
     given = {n: raw.get(n) for n in ("input_usd_per_1m", "output_usd_per_1m")}
     if all(v in (None, "") for v in given.values()):
         if now is not None:
@@ -265,6 +377,11 @@ def _price(raw: Mapping[str, Any], key: str, now: ModelPrice | None, today: date
         errors["price_source"] = "must be one of " + ", ".join(sorted(PRICE_SOURCES))
     if set(errors) & {*given, "price_source"}:
         return None
-    if now and (now.input_per_1m_tokens, now.output_per_1m_tokens, now.price_source) == (*map(float, given.values()), source):
+    if now and (now.input_per_1m_tokens, now.output_per_1m_tokens, now.price_source) == (
+        *map(float, given.values()),
+        source,
+    ):
         return None
-    return ModelPrice(key, today.isoformat(), float(given["input_usd_per_1m"]), float(given["output_usd_per_1m"]), source)
+    return ModelPrice(
+        key, today.isoformat(), float(given["input_usd_per_1m"]), float(given["output_usd_per_1m"]), source
+    )

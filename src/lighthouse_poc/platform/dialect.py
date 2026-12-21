@@ -8,6 +8,7 @@ subclass instead of edits across services. Chosen by ``platform.dialect`` in the
 Only repository-controlled identifiers and validated values reach these methods; user text
 goes through :meth:`SqlDialect.string`.
 """
+
 from __future__ import annotations
 
 import math
@@ -74,8 +75,10 @@ class SqlDialect(ABC):
     def latest_per(self, columns: str, relation: str, partition: str, order: str, where: str = "") -> str:
         """One row per ``partition`` (the latest by ``order``): a window subquery, valid everywhere."""
         where_sql = f" WHERE {where}" if where else ""
-        return (f"SELECT {columns} FROM (SELECT {columns}, row_number() OVER (PARTITION BY {partition} "
-                f"ORDER BY {order}) AS lh_rn FROM {relation}{where_sql}) lh_latest WHERE lh_rn = 1")
+        return (
+            f"SELECT {columns} FROM (SELECT {columns}, row_number() OVER (PARTITION BY {partition} "
+            f"ORDER BY {order}) AS lh_rn FROM {relation}{where_sql}) lh_latest WHERE lh_rn = 1"
+        )
 
     def like_escape(self, prefix: str) -> str:
         """LIKE pattern for ``<prefix>_...`` with the underscore taken literally."""
@@ -112,15 +115,16 @@ class SqlDialect(ABC):
     # docs/portability.md "Dialect-aware migrations"); ddl() turns one authored statement into
     # this target's statements. Constructs a target cannot translate fail closed (UnsupportedSql)
     # and need an explicit per_dialect() variant in the revision.
-    alembic_name: str = "default"           # SQLAlchemy/Alembic dialect name for offline SQL
-    transactional_ddl: bool = False         # one revision = one transaction when True
-    qualified_schemas: bool = True          # migration placeholders carry the catalog
-    supports_restore_points: bool = False   # table versions (Delta) before a migration
+    alembic_name: str = "default"  # SQLAlchemy/Alembic dialect name for offline SQL
+    transactional_ddl: bool = False  # one revision = one transaction when True
+    qualified_schemas: bool = True  # migration placeholders carry the catalog
+    supports_restore_points: bool = False  # table versions (Delta) before a migration
     base_table_types: tuple[str, ...] = ("BASE TABLE",)
 
     def ddl(self, statement: str) -> list[str]:
-        raise UnsupportedSql(f"Migrations are not available for the {self.name} dialect yet "
-                             "(R13 step 6 covers databricks and postgres)")
+        raise UnsupportedSql(
+            f"Migrations are not available for the {self.name} dialect yet (R13 step 6 covers databricks and postgres)"
+        )
 
     def offline_preamble(self, catalog: str) -> str:
         return ""
@@ -165,7 +169,7 @@ class DatabricksDialect(SqlDialect):
     base_table_types = ("MANAGED", "EXTERNAL")
 
     def ddl(self, statement: str) -> list[str]:
-        return [statement]                      # the authoring dialect: revisions run as written
+        return [statement]  # the authoring dialect: revisions run as written
 
     def offline_preamble(self, catalog: str) -> str:
         return f"USE CATALOG {catalog};\n"
@@ -191,7 +195,7 @@ class PostgresDialect(SqlDialect):
         return f"(array_agg({value} ORDER BY {order} DESC))[1]"
 
     def tables_relation(self, catalog: str) -> str:
-        return "information_schema.tables"           # one database per connection
+        return "information_schema.tables"  # one database per connection
 
     def round(self, expr: str, digits: int) -> str:
         return f"round(CAST({expr} AS NUMERIC), {int(digits)})"
@@ -200,8 +204,8 @@ class PostgresDialect(SqlDialect):
         return "information_schema.columns"
 
     alembic_name = "postgresql"
-    transactional_ddl = True                     # a failed revision leaves nothing behind
-    qualified_schemas = False                    # CREATE SCHEMA takes no database name
+    transactional_ddl = True  # a failed revision leaves nothing behind
+    qualified_schemas = False  # CREATE SCHEMA takes no database name
 
     def ddl(self, statement: str) -> list[str]:
         return PostgresDdl(self).translate(statement)
@@ -234,17 +238,30 @@ class UnsupportedSql(ConfigurationError):
 _LITERAL = r"'(?:[^'\\]|\\.|'')*'"
 # Databricks-only constructs that must not survive a translation (checked outside string literals)
 _LEFTOVERS = {
-    r"\bSTRING\b": "STRING type", r"TBLPROPERTIES": "TBLPROPERTIES", r"\bCLUSTER\s+BY\b": "CLUSTER BY",
-    r"\b(ARRAY|MAP|STRUCT)\s*<": "complex type", r"percentile_approx": "percentile_approx",
-    r"\bMERGE\s+INTO\b": "MERGE", r"\bsystem\.": "system tables", r"named_struct|collect_list|to_json": "Spark functions",
-    r"\w\['": "map access", r"\bDESCRIBE\b|VERSION\s+AS\s+OF|\bRESTORE\b": "Delta time travel",
-    r"\bUSE\s+CATALOG\b": "USE CATALOG", r"\bmax_by\b|\bmin_by\b": "max_by/min_by",
+    r"\bSTRING\b": "STRING type",
+    r"TBLPROPERTIES": "TBLPROPERTIES",
+    r"\bCLUSTER\s+BY\b": "CLUSTER BY",
+    r"\b(ARRAY|MAP|STRUCT)\s*<": "complex type",
+    r"percentile_approx": "percentile_approx",
+    r"\bMERGE\s+INTO\b": "MERGE",
+    r"\bsystem\.": "system tables",
+    r"named_struct|collect_list|to_json": "Spark functions",
+    r"\w\['": "map access",
+    r"\bDESCRIBE\b|VERSION\s+AS\s+OF|\bRESTORE\b": "Delta time travel",
+    r"\bUSE\s+CATALOG\b": "USE CATALOG",
+    r"\bmax_by\b|\bmin_by\b": "max_by/min_by",
     r"ADD\s+COLUMNS|DROP\s+COLUMNS": "ADD/DROP COLUMNS",
 }
-_TYPES = [(r"^ARRAY<\s*STRING\s*>$", "TEXT[]"), (r"^ARRAY<\s*FLOAT\s*>$", "REAL[]"),
-          (r"^ARRAY<\s*DOUBLE\s*>$", "DOUBLE PRECISION[]"), (r"^STRING$", "TEXT"),
-          (r"^DOUBLE$", "DOUBLE PRECISION"), (r"^FLOAT$", "REAL"), (r"^TIMESTAMP$", "TIMESTAMPTZ"),
-          (r"^(INT|BIGINT|SMALLINT|BOOLEAN|DATE)$", None)]
+_TYPES = [
+    (r"^ARRAY<\s*STRING\s*>$", "TEXT[]"),
+    (r"^ARRAY<\s*FLOAT\s*>$", "REAL[]"),
+    (r"^ARRAY<\s*DOUBLE\s*>$", "DOUBLE PRECISION[]"),
+    (r"^STRING$", "TEXT"),
+    (r"^DOUBLE$", "DOUBLE PRECISION"),
+    (r"^FLOAT$", "REAL"),
+    (r"^TIMESTAMP$", "TIMESTAMPTZ"),
+    (r"^(INT|BIGINT|SMALLINT|BOOLEAN|DATE)$", None),
+]
 
 
 def _scan(text: str, start: int = 0):
@@ -327,8 +344,10 @@ class PostgresDdl:
             bare = self._strip_literals(statement)
             for pattern, label in _LEFTOVERS.items():
                 if re.search(pattern, bare, flags=re.IGNORECASE):
-                    raise UnsupportedSql(f"postgres cannot run this migration statement ({label}); add a "
-                                         f"per_dialect(postgres=...) variant: {original.strip()[:120]}...")
+                    raise UnsupportedSql(
+                        f"postgres cannot run this migration statement ({label}); add a "
+                        f"per_dialect(postgres=...) variant: {original.strip()[:120]}..."
+                    )
         return statements
 
     def _type(self, type_sql: str) -> str:
@@ -346,10 +365,10 @@ class PostgresDdl:
             if m.start() < pos:
                 continue
             close = _closing(sql, m.end() - 1)
-            args = _split_top(sql[m.end():close])
+            args = _split_top(sql[m.end() : close])
             if len(args) != 2:
                 raise UnsupportedSql("percentile_approx with accuracy argument is not supported")
-            out.append(sql[pos:m.start()])
+            out.append(sql[pos : m.start()])
             out.append(self._d.percentile(self.expression(args[0]), float(args[1])))
             pos = close + 1
         out.append(sql[pos:])
@@ -360,14 +379,14 @@ class PostgresDdl:
         comments = []
         m = re.search(rf"\s+COMMENT\s+({_LITERAL})\s*$", item, flags=re.IGNORECASE | re.DOTALL)
         if m:
-            item = item[:m.start()]
+            item = item[: m.start()]
         name, _, rest = item.strip().partition(" ")
         if m:
             comments.append(f"COMMENT ON COLUMN {table}.{name} IS {self._lit(m.group(1))}")
         generated = ""
         g = re.search(r"\s*GENERATED\s+ALWAYS\s+AS\s*\((.*)\)\s*$", rest, flags=re.IGNORECASE | re.DOTALL)
         if g:
-            rest = rest[:g.start()]
+            rest = rest[: g.start()]
             expr = g.group(1).strip()
             cast = re.fullmatch(r"CAST\((\w+)\s+AS\s+DATE\)", expr, flags=re.IGNORECASE)
             if not cast:
@@ -377,7 +396,7 @@ class PostgresDdl:
         not_null = ""
         n = re.search(r"\s+NOT\s+NULL\s*$", rest, flags=re.IGNORECASE)
         if n:
-            rest, not_null = rest[:n.start()], " NOT NULL"
+            rest, not_null = rest[: n.start()], " NOT NULL"
         return f"{name} {self._type(rest)}{not_null}{generated}", comments
 
     # ------------------------------------------------------------ statements
@@ -391,7 +410,9 @@ class PostgresDdl:
             return self._check(out, statement)
         if re.match(r"CREATE\s+(TABLE)\s+IF\s+NOT\s+EXISTS\s+", s, flags):
             return self._check(self._create_table(s), statement)
-        if m := re.fullmatch(rf"CREATE\s+OR\s+REPLACE\s+VIEW\s+(\S+)(?:\s+COMMENT\s+({_LITERAL}))?\s+AS\s+(.*)", s, flags):
+        if m := re.fullmatch(
+            rf"CREATE\s+OR\s+REPLACE\s+VIEW\s+(\S+)(?:\s+COMMENT\s+({_LITERAL}))?\s+AS\s+(.*)", s, flags
+        ):
             out = [f"CREATE OR REPLACE VIEW {m.group(1)} AS\n{self.expression(m.group(3))}"]
             if m.group(2):
                 out.append(f"COMMENT ON VIEW {m.group(1)} IS {self._lit(m.group(2))}")
@@ -404,17 +425,21 @@ class PostgresDdl:
                 out.extend(comments)
             return self._check(out, statement)
         if m := re.fullmatch(r"ALTER\s+TABLE\s+(\S+)\s+DROP\s+COLUMNS\s+IF\s+EXISTS\s*\((.*)\)", s, flags):
-            return self._check([f"ALTER TABLE {m.group(1)} DROP COLUMN IF EXISTS {c}" for c in _split_top(m.group(2))], statement)
+            return self._check(
+                [f"ALTER TABLE {m.group(1)} DROP COLUMN IF EXISTS {c}" for c in _split_top(m.group(2))], statement
+            )
         if re.match(r"(DROP\s+(TABLE|VIEW|SCHEMA|FUNCTION)|UPDATE|INSERT\s+INTO|DELETE\s+FROM)\b", s, flags):
             return self._check([self.expression(s)], statement)
-        raise UnsupportedSql(f"postgres: no translation for this migration statement; add a "
-                             f"per_dialect(postgres=...) variant: {s[:120]}...")
+        raise UnsupportedSql(
+            f"postgres: no translation for this migration statement; add a "
+            f"per_dialect(postgres=...) variant: {s[:120]}..."
+        )
 
     def _create_table(self, s: str) -> list[str]:
         m = re.match(r"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+(\S+)\s*\(", s, re.IGNORECASE)
         table = m.group(1)
         close = _closing(s, m.end() - 1)
-        body, tail = s[m.end():close], s[close + 1:].strip()
+        body, tail = s[m.end() : close], s[close + 1 :].strip()
         columns, after = [], []
         for item in _split_top(body, angle=True):
             if re.match(r"CONSTRAINT\b", item, re.IGNORECASE):

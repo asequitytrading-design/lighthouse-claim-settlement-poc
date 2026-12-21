@@ -5,6 +5,7 @@ prefix, over <prefix>ai_claims.claim_case and claim_document, with instructions 
 questions. The agent reaches it through Databricks' managed Genie MCP server
 (/api/2.0/mcp/genie/<space_id>). Synthetic data only.
 """
+
 from __future__ import annotations
 
 import json
@@ -44,21 +45,28 @@ def space_title(names: PlatformNames) -> str:
 def serialized_space(names: PlatformNames) -> str:
     def ident() -> str:
         return uuid.uuid4().hex
+
     tables = sorted(names.fq(names.claims, t) for t in ("claim_case", "claim_document"))
     missing_fce = (
         "SELECT count(DISTINCT c.case_id) AS claims\n"
         f"FROM {names.fq(names.claims, 'claim_case')} c\n"
         f"JOIN {names.fq(names.claims, 'claim_document')} d ON d.case_id = c.case_id\n"
         "WHERE c.product_line = 'ltd' AND d.document_type = 'functional capacity evaluation'\n"
-        "  AND d.doc_status = 'missing'")
+        "  AND d.doc_status = 'missing'"
+    )
     space = {
         "version": 2,
         "config": {"sample_questions": [{"id": ident(), "question": [q]} for q in SAMPLE_QUESTIONS]},
         "data_sources": {"tables": [{"identifier": t} for t in tables]},
         "instructions": {
             "text_instructions": [{"id": ident(), "content": INSTRUCTIONS}],
-            "example_question_sqls": [{"id": ident(), "question": [SAMPLE_QUESTIONS[0]],
-                                       "sql": [line + "\n" for line in missing_fce.splitlines()]}],
+            "example_question_sqls": [
+                {
+                    "id": ident(),
+                    "question": [SAMPLE_QUESTIONS[0]],
+                    "sql": [line + "\n" for line in missing_fce.splitlines()],
+                }
+            ],
         },
     }
     return json.dumps(space)
@@ -66,17 +74,15 @@ def serialized_space(names: PlatformNames) -> str:
 
 class GenieSpaces:
     def __init__(self, client: Any, logger: logging.Logger):
-        self._client, self._logger = client, logger      # databricks.sdk WorkspaceClient
+        self._client, self._logger = client, logger  # databricks.sdk WorkspaceClient
 
     def find(self, title: str) -> str | None:
         """The oldest space whose title starts with `title` (Genie suffixes duplicate titles
         with a timestamp, and its list is eventually consistent)."""
         matches, token = [], None
         while True:
-            response = self._client.genie.list_spaces(page_token=token) if token else \
-                self._client.genie.list_spaces()
-            matches += [s for s in (getattr(response, "spaces", None) or [])
-                        if (s.title or "").startswith(title)]
+            response = self._client.genie.list_spaces(page_token=token) if token else self._client.genie.list_spaces()
+            matches += [s for s in (getattr(response, "spaces", None) or []) if (s.title or "").startswith(title)]
             token = getattr(response, "next_page_token", None)
             if not token:
                 break
@@ -85,8 +91,7 @@ class GenieSpaces:
         matches.sort(key=lambda s: (getattr(s, "create_time", None) or "", s.space_id))
         return matches[0].space_id
 
-    def ensure(self, names: PlatformNames, warehouse_id: str,
-               configured_id: str | None = None) -> GenieSpace:
+    def ensure(self, names: PlatformNames, warehouse_id: str, configured_id: str | None = None) -> GenieSpace:
         """The configured space (platform.genie_space_id), else the one found by title, else new."""
         title = space_title(names)
         if configured_id:
@@ -97,7 +102,10 @@ class GenieSpaces:
         if not warehouse_id:
             raise ConfigurationError("A SQL warehouse ID is required to create the Genie space")
         space = self._client.genie.create_space(
-            warehouse_id=warehouse_id, serialized_space=serialized_space(names), title=title,
-            description="Synthetic claim cases and documents for the Lighthouse claims copilot demo.")
+            warehouse_id=warehouse_id,
+            serialized_space=serialized_space(names),
+            title=title,
+            description="Synthetic claim cases and documents for the Lighthouse claims copilot demo.",
+        )
         self._logger.info("genie_space_created", extra={"space_id": space.space_id, "title": title})
         return GenieSpace(space.space_id, title, True)

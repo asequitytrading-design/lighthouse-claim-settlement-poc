@@ -7,6 +7,7 @@ ones they own or that are shared with them; org admins, reviewers and platform r
 active organization with the creator as owner. In ``off`` and ``audit`` nothing is filtered (audit
 never changes what people see).
 """
+
 from __future__ import annotations
 
 import logging
@@ -36,7 +37,9 @@ class OrgScope:
 
     def sees_prompt(self, name: str | None) -> bool:
         """A prompt of the active organization the person may see, with what is recorded about it (runs, reviews)."""
-        return self.owns("prompt", name) and (self.prompts is None or self.prompts.level(name or "") not in (NO_ACCESS, OUTSIDE))
+        return self.owns("prompt", name) and (
+            self.prompts is None or self.prompts.level(name or "") not in (NO_ACCESS, OUTSIDE)
+        )
 
     def works_on_prompt(self, name: str | None) -> bool:
         """Theirs, shared as "can edit", or every prompt: what starting an evaluation of it needs."""
@@ -100,12 +103,16 @@ def claim(request, resource_type: str, name: str | None, new: bool = False) -> N
     try:
         stored = resource_names(runtime.store, resource_type).key(name)
         if stored is not None:
-            if new:                                          # the name of a deleted prompt, used again
-                for old in runtime.store.shares_of(resource_type, stored):    # shared by its former owner
+            if new:  # the name of a deleted prompt, used again
+                for old in runtime.store.shares_of(resource_type, stored):  # shared by its former owner
                     runtime.store.revoke_share(old.share_id, ctx.principal.principal_id)
-                runtime.store.reown_resource(resource_type, stored, ctx.org_id or DEFAULT_ORG_ID, ctx.principal.principal_id)
-            return                                           # exists (a new version, not a new resource)
+                runtime.store.reown_resource(
+                    resource_type, stored, ctx.org_id or DEFAULT_ORG_ID, ctx.principal.principal_id
+                )
+            return  # exists (a new version, not a new resource)
         runtime.store.assign_resource(resource_type, name, ctx.org_id or DEFAULT_ORG_ID, ctx.principal.principal_id)
-    except Exception as exc:                                 # the resource was created; ownership can be fixed
-        LOG.warning("org_resource_claim_failed", extra={"error_type": type(exc).__name__,
-                                                        "org_id": ctx.org_id, "principal_id": ctx.principal.principal_id})
+    except Exception as exc:  # the resource was created; ownership can be fixed
+        LOG.warning(
+            "org_resource_claim_failed",
+            extra={"error_type": type(exc).__name__, "org_id": ctx.org_id, "principal_id": ctx.principal.principal_id},
+        )
