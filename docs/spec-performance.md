@@ -57,6 +57,8 @@ All **P0**. Sizes: S ≤ 1 day, M 2-3 days, L about a week.
 
 ### PF0: measure
 
+**Status (2026-12-21, #179): built locally** (`api/request_timing.py`, `scripts/perf_probe.py`, runbook section *Measure the app*); the local baseline is in the Progress log. Not run on the client's workspace: that is PF9.
+
 **Builds:** a middleware timing layer: per request the route template, status, total duration, time resolving
 access, SQL statements and their wall time (counted in `Services` query/execute and the access store), feature-cache
 hits, misses and evictions; one structured log line `request_timing` and a `Server-Timing` response header (both

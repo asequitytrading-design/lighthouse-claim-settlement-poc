@@ -524,6 +524,44 @@ a failure notice shows **View details** to admins only.
 
 Demo script and fallback screenshots: `docs/demo-script.md`, `apps/lighthouse_demo/fallback/`.
 
+## Measure the app
+
+When a page is slow, measure before changing anything. There are two views, and they answer different questions.
+
+**1. What the app counts for every request.** Each answer carries a `Server-Timing` header, and the app logs one
+`request_timing` line per API call (route template, status, milliseconds, number of SQL statements, query-cache hits and
+misses; never a cookie, a person, an ID or SQL text). `LIGHTHOUSE_REQUEST_TIMING=off` turns both off. To measure the
+routes people meet, sign in with a browser, copy the `lh_session` cookie into a file (`lh_session=<value>`, one line,
+kept out of any repository) and run, from a machine that can reach the app:
+
+```
+python3 scripts/perf_probe.py https://<app-address> --cookie-file <file> --runs 20 --json before.json
+```
+
+It reads only (GET), prints per route the first call (cold), the p50 and p95 of the others (warm) and the statements
+and SQL time the app counted, and never prints the cookie. Run it again after a change, with the same number of runs,
+and compare. Use an org admin for the `people` scenario.
+
+**2. What the SQL warehouse saw.** Ask the workspace administrator to export the app service principal's statements
+from `system.query.history` for the time of a probe run. It needs `USE SCHEMA` on `system.query` and `SELECT` on
+`system.query.history` for whoever runs it (a metastore admin can grant them). The export leaves out the statement text,
+which can hold people's e-mail addresses and names:
+
+```sql
+SELECT statement_id, start_time, end_time, statement_type, execution_status,
+       total_duration_ms, execution_duration_ms, compilation_duration_ms,
+       waiting_for_compute_duration_ms, waiting_at_capacity_duration_ms,
+       read_rows, produced_rows
+FROM system.query.history
+WHERE executed_by = '<application ID of the app service principal>'
+  AND start_time BETWEEN TIMESTAMP '<start of the run>' AND TIMESTAMP '<end of the run>'
+ORDER BY start_time
+```
+
+Waiting for compute or capacity points at the warehouse starting or being busy; a long compilation or execution of
+few statements points at the statement itself; many short statements point at the app asking too often. (Column names
+are those of the system table's documentation: if one is missing in your workspace, drop it and tell us.)
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
