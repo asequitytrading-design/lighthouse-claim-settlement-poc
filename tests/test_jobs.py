@@ -322,3 +322,26 @@ def test_the_profile_section_sets_fair_use_and_refuses_nonsense():
     for bad in ({"per_person": 0}, {"per_org": "many"}, {"kinds": {"a.b": {"timeout": 3}}}, ["x"]):
         with pytest.raises(ConfigurationError):
             _jobs_config(bad, "p")
+
+
+def test_a_finished_job_is_never_overwritten_and_an_unknown_one_is_not_found():
+    """Review of #175: transitions apply only from the states they are allowed from."""
+    jobs = service()
+    cancelled = jobs.enqueue(ALICE, "evaluation.run", req()).job
+    jobs.cancel(ALICE, cancelled.job_id)
+    assert jobs.succeed(cancelled.job_id, result={"cases": 1}).status is JobStatus.CANCELLED
+    assert jobs.progress(cancelled.job_id, 0.5).progress is None
+    assert jobs.fail(cancelled.job_id).status is JobStatus.CANCELLED
+    done = jobs.enqueue(ALICE, "evaluation.run", req(dataset="d2")).job
+    jobs.start(done.job_id)
+    jobs.succeed(done.job_id, result={"first": True})
+    rerun = jobs.succeed(done.job_id, result={"first": False})              # a re-run after a worker crash
+    assert rerun.result == {"first": True}
+    assert jobs.fail(done.job_id).status is JobStatus.SUCCEEDED
+    queued = jobs.enqueue(ALICE, "evaluation.run", req(dataset="d3")).job
+    assert jobs.succeed(queued.job_id).status is JobStatus.QUEUED           # never succeeds without running
+    assert jobs.fail(queued.job_id).status is JobStatus.FAILED              # a queued job may fail
+    assert [e.kind for e in jobs.events(ALICE, done.job_id)] == ["queued", "started", "succeeded"]
+    for call in (lambda: jobs.progress("nope", 0.1), lambda: jobs.succeed("nope"), lambda: jobs.fail("nope")):
+        with pytest.raises(JobNotFound):
+            call()

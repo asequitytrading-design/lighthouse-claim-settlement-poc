@@ -124,6 +124,8 @@ reviewer); notices `job_not_found`, `job_limit_reached`, `job_not_cancellable`, 
   waiting limit per person refuses.
 - **Cancelling:** a queued job is cancelled in our row and the worker drops its queue entry when it picks it (Q3).
   Stopping a running job in the engine comes with the worker.
+- **Status changes** apply only from the statuses they are allowed from (`progress` and `succeed` from running,
+  `fail` and `cancel` from queued or running); a late call leaves a finished job as it is.
 - No kind is registered yet: Q6-Q11 register theirs, so nothing in the app changes with Q2.
 
 **Builds:** `lighthouse_poc/jobs/` (later `lighthouse_core.jobs`): `JobKind` registry (QD-4), `JobQueue` port with

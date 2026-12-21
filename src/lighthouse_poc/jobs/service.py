@@ -25,6 +25,7 @@ from .access import CANCEL, VIEW, VIEW_ALL, JobAccess, OpenJobAccess
 from .errors import (NOTICE_ACCESS_CHANGED, NOTICE_CANCELLED, NOTICE_FAILED, DuplicateJob, JobLimitReached,
                      JobNotCancellable, JobNotFound)
 from .kinds import JobKind, JobKindRegistry
+from .model import OPEN_STATUSES as OPEN
 from .model import Admission, Enqueued, Job, JobEvent, JobPage, JobStatus, JobViewer, Requester
 from .queue import JobQueue
 from .store import JobStore, JobTx, utcnow
@@ -209,30 +210,40 @@ class JobService:
         return job
 
     def progress(self, job_id: str, fraction: float | None, message: str | None = None) -> Job:
-        """Progress lines carry counts and stages, never prompt or response text."""
+        """Progress lines carry counts and stages, never prompt or response text. Only a running job takes them."""
         if fraction is not None:
             fraction = min(1.0, max(0.0, float(fraction)))
-        with self.store.transaction() as tx:
-            job = tx.update(job_id, progress=fraction, message=message)
-            tx.add_event(job_id, "progress", progress=fraction, message=message)
-        return job
+        return self._transition(job_id, (JobStatus.RUNNING,), "progress", {"progress": fraction, "message": message},
+                                progress=fraction, message=message)
 
     def succeed(self, job_id: str, *, result: dict[str, Any] | None = None, result_ref: str | None = None) -> Job:
-        with self.store.transaction() as tx:
-            job = tx.update(job_id, status=JobStatus.SUCCEEDED, progress=1.0, result=result, result_ref=result_ref,
-                            finished_at=self.clock())
-            tx.add_event(job_id, "succeeded", progress=1.0)
-        return job
+        """Only a running job succeeds: a cancelled one stays cancelled, a finished one keeps its first result."""
+        return self._transition(job_id, (JobStatus.RUNNING,), "succeeded",
+                                {"status": JobStatus.SUCCEEDED, "progress": 1.0, "result": result,
+                                 "result_ref": result_ref, "finished_at": self.clock()}, progress=1.0)
 
     def fail(self, job_id: str, notice_code: str = NOTICE_FAILED, *, cancelled: bool = False) -> Job:
-        """End a job badly with a catalogued notice code (never the exception text)."""
+        """End a queued or running job badly with a catalogued notice code (never the exception text)."""
         if cancelled:
             return self._finish(job_id, JobStatus.CANCELLED, NOTICE_CANCELLED, event="cancelled")
         return self._finish(job_id, JobStatus.FAILED, notice_code, event="failed")
 
     def _finish(self, job_id: str, status: JobStatus, notice_code: str, *, event: str) -> Job:
+        return self._transition(job_id, OPEN, event, {"status": status, "notice_code": notice_code,
+                                                      "dedupe_key": None, "finished_at": self.clock()})
+
+    def _transition(self, job_id: str, allowed: tuple[JobStatus, ...], event: str, changes: dict[str, Any], *,
+                    progress: float | None = None, message: str | None = None) -> Job:
+        """Apply ``changes`` only while the job is in one of the ``allowed`` states (the row is locked meanwhile);
+        otherwise leave it as it is (a stale worker never overwrites a cancellation or a first result)."""
         with self.store.transaction() as tx:
-            job = tx.update(job_id, status=status, notice_code=notice_code, dedupe_key=None,
-                            finished_at=self.clock())
-            tx.add_event(job_id, event)
+            job = tx.get(job_id, lock=True)
+            if job is None:
+                raise JobNotFound(f"job {job_id} not found")
+            if job.status not in allowed:
+                self.logger.warning("job transition ignored", extra={"job_id": job_id, "job_kind": job.kind,
+                                                                     "status": job.status.value, "event": event})
+                return job
+            job = tx.update(job_id, **changes)
+            tx.add_event(job_id, event, progress=progress, message=message)
         return job
