@@ -112,6 +112,20 @@ upgrade is idempotent; the capability check reports `SKIPPED` without a store.
 
 ### Q2: core jobs module
 
+**Status (2026-12-21, #175): built.** `lighthouse_poc/jobs/` (import contract `api-and-worker-only-through-jobs`):
+`JobKind` registry, `JobQueue` port (PgQueuer's synchronous enqueue on our transaction's connection; in-memory),
+job store (Postgres, in-memory), `JobService`, `AuthorizerJobAccess`; profile section `jobs` (fair use); permissions
+`job.view` (everyone; own jobs), `job.view.all` (org admin, auditor), `job.cancel` (org admin; `:own` for developer and
+reviewer); notices `job_not_found`, `job_limit_reached`, `job_not_cancellable`, `job_payload_invalid`,
+`job_access_changed`, `job_failed`, `job_cancelled`. Settled while building:
+- **Dedupe:** keys are per organization; a queued, running or succeeded job answers the same request again, a failed
+  or cancelled one gives its key up (asking again starts a new job).
+- **Fair use:** the running limits are applied by `admission()` when the worker picks a job (Q3); at enqueue only the
+  waiting limit per person refuses.
+- **Cancelling:** a queued job is cancelled in our row and the worker drops its queue entry when it picks it (Q3).
+  Stopping a running job in the engine comes with the worker.
+- No kind is registered yet: Q6-Q11 register theirs, so nothing in the app changes with Q2.
+
 **Builds:** `lighthouse_poc/jobs/` (later `lighthouse_core.jobs`): `JobKind` registry (QD-4), `JobQueue` port with
 the PgQueuer adapter and an in-memory adapter, `JobService` (enqueue in one transaction with the `job` row, dedupe,
 fair-use limits QD-6, status, scoped list with server paging, cancel), permissions `job.view`, `job.view.all`,

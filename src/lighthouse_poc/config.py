@@ -189,6 +189,16 @@ class OpsStoreConfig:
     user: str | None = None                        # kind lakebase: the identity the token is for; else PGUSER
 
 
+@dataclass(frozen=True)
+class JobsConfig:
+    """Fair use of background jobs (spec-async-jobs QD-6): running at once per person and per organization for each
+    kind, and waiting per person; ``kinds`` overrides the first two for one kind ({kind: {per_person, per_org}})."""
+    per_person: int = 2
+    per_org: int = 8
+    queued_per_person: int = 20
+    kinds: tuple[tuple[str, dict], ...] = ()
+
+
 ACCESS_MODES = {"off", "audit", "enforce"}
 
 
@@ -240,6 +250,7 @@ class Profile:
     experiment_per_use_case: bool = False         # evaluations log to <experiment>-<use case> (ADR-030, US2)
     access: AccessConfig = field(default_factory=AccessConfig)
     ops_store: OpsStoreConfig = field(default_factory=OpsStoreConfig)
+    jobs: JobsConfig = field(default_factory=JobsConfig)
     catalog: Any = field(default=None, repr=False, compare=False)   # models saved in the app (platform/live.py, ADR-041)
     connection: Any = field(default=None, repr=False, compare=False)   # the Kong connection saved in the app (ADR-042)
 
@@ -417,6 +428,7 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
                                    if evaluation.get("judge_timeout_seconds") else None)),
         platform=platform_config,
         ops_store=_ops_store_config(data.get("ops_store"), source.name),
+        jobs=_jobs_config(data.get("jobs"), source.name),
     )
     profile.model(profile.default_app_model)  # fail fast on a dangling default
     if profile.default_judge_model:
@@ -440,6 +452,39 @@ def _ops_store_config(raw: Any, source_name: str) -> OpsStoreConfig:
                           lakebase_instance=str(raw.get("lakebase_instance") or "") or None,
                           host=str(raw.get("host") or "") or None, database=str(raw.get("database") or "") or None,
                           user=str(raw.get("user") or "") or None)
+
+
+def _jobs_config(raw: Any, source_name: str) -> JobsConfig:
+    if raw is None:
+        return JobsConfig()
+    if not isinstance(raw, Mapping):
+        raise ConfigurationError(f"Profile {source_name}: jobs must be a mapping")
+
+    def positive(value: Any, name: str, default: int) -> int:
+        if value is None:
+            return default
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            number = 0
+        if number < 1:
+            raise ConfigurationError(f"Profile {source_name}: {name} must be a whole number of at least 1")
+        return number
+
+    kinds = raw.get("kinds") or {}
+    if not isinstance(kinds, Mapping):
+        raise ConfigurationError(f"Profile {source_name}: jobs.kinds must map a kind to its limits")
+    per_kind = []
+    for kind, limits in sorted(kinds.items()):
+        if not isinstance(limits, Mapping) or set(limits) - {"per_person", "per_org"}:
+            raise ConfigurationError(f"Profile {source_name}: jobs.kinds.{kind} takes per_person and per_org")
+        per_kind.append((str(kind), {k: positive(v, f"jobs.kinds.{kind}.{k}", 1) for k, v in limits.items()}))
+    defaults = JobsConfig()
+    return JobsConfig(per_person=positive(raw.get("per_person"), "jobs.per_person", defaults.per_person),
+                      per_org=positive(raw.get("per_org"), "jobs.per_org", defaults.per_org),
+                      queued_per_person=positive(raw.get("queued_per_person"), "jobs.queued_per_person",
+                                                 defaults.queued_per_person),
+                      kinds=tuple(per_kind))
 
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

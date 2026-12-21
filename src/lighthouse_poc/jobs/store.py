@@ -1,0 +1,293 @@
+"""Where jobs are kept (spec-async-jobs QD-3): the ``job`` and ``job_event`` tables of the operational store.
+
+``JobStore.transaction()`` gives one unit of work; the queue adapter enqueues on the same connection, so our row and
+the queue entry commit together or not at all (Q0: verified on local Postgres and Lakebase). Two adapters: Postgres
+(the operational store, ADR-048; its SQL stays in this module) and in-memory (tests, and ``ops_store.kind: none``
+until the worker runs jobs in-process, QD-9).
+"""
+from __future__ import annotations
+
+import copy
+import threading
+from abc import ABC, abstractmethod
+from contextlib import contextmanager
+from dataclasses import fields, replace
+from datetime import datetime, timezone
+from typing import Any, Callable, Iterator, Sequence
+
+from .errors import DuplicateJob
+from .model import Job, JobEvent, JobStatus, JobViewer
+
+UPDATABLE = {"status", "progress", "message", "attempts", "notice_code", "result_ref", "result", "dedupe_key",
+             "queue_job_id", "cancel_requested", "started_at", "finished_at"}
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class JobTx(ABC):
+    """One transaction on the job tables. ``connection`` is what a queue adapter enqueues on (None in memory)."""
+    connection: Any = None
+
+    def on_rollback(self, undo: Callable[[], None]) -> None:  # noqa: B027 - an optional hook, empty by design
+        """Run ``undo`` if this transaction rolls back (a database rolls back by itself: nothing to do)."""
+
+    @abstractmethod
+    def insert(self, job: Job) -> Job:
+        """Store a new job (``queued_at`` set here). Raises ``DuplicateJob`` when its dedupe key is taken."""
+
+    @abstractmethod
+    def get(self, job_id: str, *, lock: bool = False) -> Job | None: ...
+
+    @abstractmethod
+    def find_dedupe(self, kind: str, key: str) -> Job | None: ...
+
+    @abstractmethod
+    def update(self, job_id: str, **changes: Any) -> Job: ...
+
+    @abstractmethod
+    def count(self, kind: str, statuses: Sequence[JobStatus], *, principal_id: str | None = None,
+              org_id: str | None = None) -> int: ...
+
+    @abstractmethod
+    def ahead(self, job: Job) -> int:
+        """Queued jobs of the same kind that were queued before this one (the UI says how many wait, QD-6)."""
+
+    @abstractmethod
+    def add_event(self, job_id: str, kind: str, *, progress: float | None = None,
+                  message: str | None = None) -> JobEvent: ...
+
+    @abstractmethod
+    def events(self, job_id: str) -> list[JobEvent]: ...
+
+    @abstractmethod
+    def page(self, viewer: JobViewer, *, kind: str | None, statuses: Sequence[JobStatus], limit: int,
+             offset: int) -> tuple[list[Job], int]:
+        """The viewer's jobs, newest first, filtered before paging; and how many there are in all."""
+
+
+class JobStore(ABC):
+    @abstractmethod
+    @contextmanager
+    def transaction(self) -> Iterator[JobTx]: ...
+
+
+def _check_changes(changes: dict[str, Any]) -> None:
+    unknown = set(changes) - UPDATABLE
+    if unknown:
+        raise ValueError(f"job fields that cannot be updated: {sorted(unknown)}")
+
+
+def _visible(job: Job, viewer: JobViewer) -> bool:
+    if viewer.org_id is not None and job.org_id != viewer.org_id:
+        return False
+    return viewer.sees_org or job.principal_id == viewer.principal_id
+
+
+# ---------------------------------------------------------------------------------------------------- in memory
+class _MemoryTx(JobTx):
+    def __init__(self, owner: "InMemoryJobStore"):
+        self.o = owner
+        self.undo: list[Callable[[], None]] = []
+
+    def on_rollback(self, undo: Callable[[], None]) -> None:
+        self.undo.append(undo)
+
+    def insert(self, job: Job) -> Job:
+        if job.dedupe_key and self.find_dedupe(job.kind, job.dedupe_key):
+            raise DuplicateJob(f"{job.kind} {job.dedupe_key}")
+        now = self.o.clock()
+        stored = replace(job, queued_at=now, updated_at=now)
+        self.o.jobs[job.job_id] = stored
+        self.o.order.append(job.job_id)
+        return stored
+
+    def get(self, job_id: str, *, lock: bool = False) -> Job | None:
+        return self.o.jobs.get(job_id)
+
+    def find_dedupe(self, kind: str, key: str) -> Job | None:
+        return next((j for j in self.o.jobs.values() if j.kind == kind and j.dedupe_key == key), None)
+
+    def update(self, job_id: str, **changes: Any) -> Job:
+        _check_changes(changes)
+        job = replace(self.o.jobs[job_id], **changes, updated_at=self.o.clock())
+        self.o.jobs[job_id] = job
+        return job
+
+    def count(self, kind, statuses, *, principal_id=None, org_id=None) -> int:
+        return sum(1 for j in self.o.jobs.values() if j.kind == kind and j.status in statuses
+                   and (principal_id is None or j.principal_id == principal_id)
+                   and (org_id is None or j.org_id == org_id))
+
+    def ahead(self, job: Job) -> int:
+        before = self.o.order[:self.o.order.index(job.job_id)]
+        return sum(1 for jid in before
+                   if self.o.jobs[jid].kind == job.kind and self.o.jobs[jid].status is JobStatus.QUEUED)
+
+    def add_event(self, job_id, kind, *, progress=None, message=None) -> JobEvent:
+        events = self.o.events.setdefault(job_id, [])
+        event = JobEvent(job_id, len(events) + 1, kind, self.o.clock(), progress, message)
+        events.append(event)
+        return event
+
+    def events(self, job_id: str) -> list[JobEvent]:
+        return list(self.o.events.get(job_id, []))
+
+    def page(self, viewer, *, kind, statuses, limit, offset):
+        rows = [self.o.jobs[jid] for jid in reversed(self.o.order)]
+        rows = [j for j in rows if _visible(j, viewer) and (kind is None or j.kind == kind)
+                and (not statuses or j.status in statuses)]
+        return rows[offset:offset + limit], len(rows)
+
+
+class InMemoryJobStore(JobStore):
+    """Jobs in this process only (tests; QD-9's in-process mode). A failed transaction leaves nothing behind."""
+
+    def __init__(self, clock: Callable[[], datetime] = utcnow):
+        self.clock = clock
+        self.jobs: dict[str, Job] = {}
+        self.order: list[str] = []
+        self.events: dict[str, list[JobEvent]] = {}
+        self._lock = threading.RLock()
+
+    @contextmanager
+    def transaction(self) -> Iterator[JobTx]:
+        with self._lock:
+            saved = (dict(self.jobs), list(self.order), copy.deepcopy(self.events))
+            tx = _MemoryTx(self)
+            try:
+                yield tx
+            except BaseException:
+                self.jobs, self.order, self.events = saved
+                for undo in reversed(tx.undo):
+                    undo()
+                raise
+
+
+# ---------------------------------------------------------------------------------------------------- Postgres
+_COLUMNS = [f.name for f in fields(Job)]
+
+
+def _job(row: dict[str, Any]) -> Job:
+    values = {k: row[k] for k in _COLUMNS if k in row}
+    values["status"] = JobStatus(values["status"])
+    return Job(**values)
+
+
+class _PostgresTx(JobTx):
+    def __init__(self, connection, schema: str):
+        self.connection = connection
+        self.t = f"{schema}.job"
+        self.e = f"{schema}.job_event"
+
+    def _rows(self, sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:
+        from psycopg.rows import dict_row
+        with self.connection.cursor(row_factory=dict_row) as cur:
+            cur.execute(sql, params)
+            return cur.fetchall() if cur.description else []
+
+    def insert(self, job: Job) -> Job:
+        import psycopg
+        from psycopg.types.json import Jsonb
+        try:
+            with self.connection.transaction():          # a savepoint: a duplicate leaves the outer one usable
+                rows = self._rows(
+                    f"INSERT INTO {self.t} (job_id, kind, payload_version, org_id, principal_id, resource_type, "
+                    "resource_id, status, dedupe_key, result) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                    "RETURNING *",
+                    (job.job_id, job.kind, job.payload_version, job.org_id, job.principal_id, job.resource_type,
+                     job.resource_id, job.status.value, job.dedupe_key,
+                     Jsonb(job.result) if job.result is not None else None))
+        except psycopg.errors.UniqueViolation as exc:
+            raise DuplicateJob(f"{job.kind} {job.dedupe_key}") from exc
+        return _job(rows[0])
+
+    def get(self, job_id: str, *, lock: bool = False) -> Job | None:
+        rows = self._rows(f"SELECT * FROM {self.t} WHERE job_id = %s" + (" FOR UPDATE" if lock else ""), (job_id,))
+        return _job(rows[0]) if rows else None
+
+    def find_dedupe(self, kind: str, key: str) -> Job | None:
+        rows = self._rows(f"SELECT * FROM {self.t} WHERE kind = %s AND dedupe_key = %s", (kind, key))
+        return _job(rows[0]) if rows else None
+
+    def update(self, job_id: str, **changes: Any) -> Job:
+        from psycopg.types.json import Jsonb
+        _check_changes(changes)
+        values = {k: (v.value if isinstance(v, JobStatus) else Jsonb(v) if k == "result" and v is not None else v)
+                  for k, v in changes.items()}
+        sets = ", ".join(f"{k} = %s" for k in values)
+        rows = self._rows(f"UPDATE {self.t} SET {sets}, updated_at = now() WHERE job_id = %s RETURNING *",
+                          (*values.values(), job_id))
+        if not rows:
+            raise KeyError(job_id)
+        return _job(rows[0])
+
+    def count(self, kind, statuses, *, principal_id=None, org_id=None) -> int:
+        sql = f"SELECT count(*) AS n FROM {self.t} WHERE kind = %s AND status = ANY(%s)"
+        params: list[Any] = [kind, [s.value for s in statuses]]
+        if principal_id is not None:
+            sql += " AND principal_id = %s"
+            params.append(principal_id)
+        if org_id is not None:
+            sql += " AND org_id = %s"
+            params.append(org_id)
+        return int(self._rows(sql, params)[0]["n"])
+
+    def ahead(self, job: Job) -> int:
+        return int(self._rows(
+            f"SELECT count(*) AS n FROM {self.t} WHERE kind = %s AND status = 'queued' "
+            "AND (queued_at, job_id) < (%s, %s)", (job.kind, job.queued_at, job.job_id))[0]["n"])
+
+    def add_event(self, job_id, kind, *, progress=None, message=None) -> JobEvent:
+        row = self._rows(
+            f"INSERT INTO {self.e} (job_id, seq, kind, progress, message) "
+            f"SELECT %s, coalesce(max(seq), 0) + 1, %s, %s, %s FROM {self.e} WHERE job_id = %s RETURNING *",
+            (job_id, kind, progress, message, job_id))[0]
+        return JobEvent(row["job_id"], row["seq"], row["kind"], row["at"], row["progress"], row["message"])
+
+    def events(self, job_id: str) -> list[JobEvent]:
+        return [JobEvent(r["job_id"], r["seq"], r["kind"], r["at"], r["progress"], r["message"])
+                for r in self._rows(f"SELECT * FROM {self.e} WHERE job_id = %s ORDER BY seq", (job_id,))]
+
+    def page(self, viewer, *, kind, statuses, limit, offset):
+        where, params = ["TRUE"], []
+        if viewer.org_id is not None:
+            where.append("org_id = %s")
+            params.append(viewer.org_id)
+        if not viewer.sees_org:
+            where.append("principal_id IS NOT DISTINCT FROM %s")
+            params.append(viewer.principal_id)
+        if kind is not None:
+            where.append("kind = %s")
+            params.append(kind)
+        if statuses:
+            where.append("status = ANY(%s)")
+            params.append([s.value for s in statuses])
+        rows = self._rows(f"SELECT *, count(*) OVER () AS total FROM {self.t} WHERE {' AND '.join(where)} "
+                          "ORDER BY queued_at DESC, job_id DESC LIMIT %s OFFSET %s", (*params, limit, offset))
+        if rows:
+            return [_job(r) for r in rows], int(rows[0]["total"])
+        if offset:                                        # past the end: still say how many there are
+            return [], int(self._rows(f"SELECT count(*) AS n FROM {self.t} WHERE {' AND '.join(where)}",
+                                      params)[0]["n"])
+        return [], 0
+
+
+class PostgresJobStore(JobStore):
+    """The operational store's job tables (ADR-048). ``connect`` returns a psycopg connection in autocommit
+    (``OpsStore.connect``); each transaction uses its own connection and closes it."""
+
+    def __init__(self, connect: Callable[[], Any], schema: str):
+        from ..platform.ops_store import identifier
+        self._connect = connect
+        self.schema = identifier(schema, "schema")
+
+    @contextmanager
+    def transaction(self) -> Iterator[JobTx]:
+        connection = self._connect()
+        try:
+            with connection.transaction():
+                yield _PostgresTx(connection, self.schema)
+        finally:
+            connection.close()
