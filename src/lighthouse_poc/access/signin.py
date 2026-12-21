@@ -13,6 +13,7 @@
 The session cookie holds the opaque ID; every request resolves it here. Sessions end at their absolute
 expiry, after ``idle_minutes`` without use, on sign-out, or when the principal is disabled.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -54,6 +55,7 @@ class NoOrgAccess(AccessError):
 @dataclass(frozen=True)
 class SessionContext:
     """The signed-in request: who, in which org, through which session."""
+
     principal: Principal
     session: SessionRecord
     active_org: Organization | None
@@ -70,8 +72,14 @@ def hash_token(token: str) -> str:
 
 
 class SignInService:
-    def __init__(self, store: AccessStore, authorizer: Authorizer, session_hours: float = 8.0,
-                 idle_minutes: float = 60.0, bootstrap: Sequence[str] = ()):
+    def __init__(
+        self,
+        store: AccessStore,
+        authorizer: Authorizer,
+        session_hours: float = 8.0,
+        idle_minutes: float = 60.0,
+        bootstrap: Sequence[str] = (),
+    ):
         self.store, self.authorizer = store, authorizer
         self.lifetime = timedelta(hours=session_hours)
         self.idle = timedelta(minutes=idle_minutes)
@@ -82,26 +90,46 @@ class SignInService:
         principal = self.store.find_by_identity(identity.issuer, identity.subject)
         if principal is None:
             principal = self._first_sign_in(identity, request_id)
-        principal = Principal(principal.principal_id, principal.kind, identity.email or principal.email,
-                              identity.display_name or principal.display_name, principal.active, principal.status,
-                              principal.home_org_id, principal.last_sign_in_at)
+        principal = Principal(
+            principal.principal_id,
+            principal.kind,
+            identity.email or principal.email,
+            identity.display_name or principal.display_name,
+            principal.active,
+            principal.status,
+            principal.home_org_id,
+            principal.last_sign_in_at,
+        )
         self.store.record_sign_in(principal, identity.issuer, identity.subject)
         if not principal.active:
             self._refuse(principal, "principal_disabled", "this account is disabled", request_id)
         self.sync_groups(principal, identity)
         if self._listed(identity):
             from .admin import AccessAdmin
+
             AccessAdmin(self.store, self.authorizer).bootstrap_superadmin(principal.principal_id)
         orgs, platform_roles = self._memberships(principal)
         if not orgs and not platform_roles:
             self._refuse(principal, "no_org", "no organization has given this account a role", request_id)
         active = self._default_org(orgs, platform_roles)
         token = secrets.token_urlsafe(32)
-        session = self.store.create_session(hash_token(token), principal.principal_id,
-                                            active.org_id if active else None, identity.provider,
-                                            self.store.clock() + self.lifetime)
-        self.store.record_event("sign_in", principal.principal_id, active.org_id if active else None, "session",
-                                None, "allow", identity.provider, request_id)
+        session = self.store.create_session(
+            hash_token(token),
+            principal.principal_id,
+            active.org_id if active else None,
+            identity.provider,
+            self.store.clock() + self.lifetime,
+        )
+        self.store.record_event(
+            "sign_in",
+            principal.principal_id,
+            active.org_id if active else None,
+            "session",
+            None,
+            "allow",
+            identity.provider,
+            request_id,
+        )
         return token, SessionContext(principal, session, active, tuple(orgs), tuple(platform_roles))
 
     def _first_sign_in(self, identity: VerifiedIdentity, request_id: str | None) -> Principal:
@@ -112,17 +140,27 @@ class SignInService:
         if invited:
             person = invited[0]
             if not identity.email_verified:
-                self.store.record_event("sign_in", person.principal_id, None, "session", None, "deny",
-                                        "email_not_verified", request_id)
+                self.store.record_event(
+                    "sign_in", person.principal_id, None, "session", None, "deny", "email_not_verified", request_id
+                )
                 raise EmailNotVerified()
             self.store.link_identity(identity.issuer, identity.subject, person.principal_id, identity.provider)
             self.store.activate_invited(person.principal_id)
-            self.store.record_event("person.link", person.principal_id, person.home_org_id, "principal",
-                                    person.principal_id, "allow", identity.provider, request_id)
+            self.store.record_event(
+                "person.link",
+                person.principal_id,
+                person.home_org_id,
+                "principal",
+                person.principal_id,
+                "allow",
+                identity.provider,
+                request_id,
+            )
             return self.store.get_principal(person.principal_id) or person
         claim = key if identity.email_verified and key and self.store.email_key_free(key) else None
-        principal = self.store.create_principal(email=identity.email, display_name=identity.display_name,
-                                                email_key=claim)
+        principal = self.store.create_principal(
+            email=identity.email, display_name=identity.display_name, email_key=claim
+        )
         self.store.link_identity(identity.issuer, identity.subject, principal.principal_id, identity.provider)
         return principal
 
@@ -147,18 +185,26 @@ class SignInService:
         home = self._home(principal, wanted)
         for role, scope in sorted(wanted - have, key=lambda x: (x[1].type.value, x[1].id or "", x[0])):
             if scope.type is ScopeType.ORG and self.store.get_org(scope.id) is None:
-                continue                                   # mapping to an org that no longer exists
+                continue  # mapping to an org that no longer exists
             if scope.type is ScopeType.ORG and home is not None and scope.id != home:
-                self.store.record_event("grant", principal.principal_id, scope.id, "role_binding",
-                                        f"{principal.principal_id}:{role}", "deny", "other_org")
+                self.store.record_event(
+                    "grant",
+                    principal.principal_id,
+                    scope.id,
+                    "role_binding",
+                    f"{principal.principal_id}:{role}",
+                    "deny",
+                    "other_org",
+                )
                 continue
             binding = self.store.add_binding(principal.principal_id, role, scope, actor, source="idp_group")
             self.store.record_event("grant", None, scope.id, "role_binding", binding.binding_id, "allow", "idp_group")
         for binding in held:
             if (binding.role, binding.scope) not in wanted:
                 self.store.revoke_binding(binding.binding_id, actor)
-                self.store.record_event("revoke", None, binding.scope.id, "role_binding", binding.binding_id,
-                                        "allow", "idp_group")
+                self.store.record_event(
+                    "revoke", None, binding.scope.id, "role_binding", binding.binding_id, "allow", "idp_group"
+                )
 
     def _home(self, principal: Principal, wanted: set[tuple[str, Scope]]) -> str | None:
         """The person's home organization; set here when they have none yet: Platform Team when they hold or get a
@@ -166,8 +212,11 @@ class SignInService:
         if principal.home_org_id:
             return principal.home_org_id
         now = self.store.clock()
-        held = [b.scope.id for b in self.store.bindings_for(principal.principal_id)
-                if b.scope.type is ScopeType.ORG and b.scope.id and b.effective(now)]
+        held = [
+            b.scope.id
+            for b in self.store.bindings_for(principal.principal_id)
+            if b.scope.type is ScopeType.ORG and b.scope.id and b.effective(now)
+        ]
         mapped = sorted(s.id for _, s in wanted if s.type is ScopeType.ORG and s.id and self.store.get_org(s.id))
         candidates = held or mapped
         if not candidates:
@@ -180,7 +229,7 @@ class SignInService:
         now = self.store.clock()
         held: list[Binding] = [b for b in self.store.bindings_for(principal.principal_id) if b.effective(now)]
         platform_roles = sorted({b.role for b in held if b.scope.type is ScopeType.PLATFORM})
-        if platform_roles:                                  # platform roles reach every organization
+        if platform_roles:  # platform roles reach every organization
             orgs, _ = self.store.list_orgs(limit=500)
         else:
             ids = sorted({b.scope.id for b in held if b.scope.type is ScopeType.ORG and b.scope.id})
@@ -236,17 +285,23 @@ class SignInService:
             return {"signed_in": False, "access_mode": mode}
         perms: EffectivePermissions = self.authorizer.permissions(ctx.principal, ctx.org_id)
         p = ctx.principal
-        return {"signed_in": True, "access_mode": mode,
-                "principal": {"principal_id": p.principal_id, "display_name": p.display_name, "email": p.email,
-                              "kind": p.kind.value},
-                "active_org": ctx.active_org.as_dict() if ctx.active_org else None,
-                "orgs": [o.as_dict() for o in ctx.orgs],
-                "platform_roles": list(ctx.platform_roles),
-                "roles": list(perms.roles), "permissions": perms.as_dict()}
+        return {
+            "signed_in": True,
+            "access_mode": mode,
+            "principal": {
+                "principal_id": p.principal_id,
+                "display_name": p.display_name,
+                "email": p.email,
+                "kind": p.kind.value,
+            },
+            "active_org": ctx.active_org.as_dict() if ctx.active_org else None,
+            "orgs": [o.as_dict() for o in ctx.orgs],
+            "platform_roles": list(ctx.platform_roles),
+            "roles": list(perms.roles),
+            "permissions": perms.as_dict(),
+        }
 
     def require(self, ctx: SessionContext | None) -> SessionContext:
         if ctx is None:
             raise NotSignedIn("sign in to continue")
         return ctx
-
-

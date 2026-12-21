@@ -8,6 +8,7 @@
 Uses your Databricks CLI profile (DATABRICKS_CONFIG_PROFILE, default lighthouse). The app must be
 deployed once with the bundle (session_store=lakebase for the demo, see apps/lighthouse_demo/README.md).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -24,6 +25,7 @@ INSTANCE = os.environ.get("LIGHTHOUSE_LAKEBASE_INSTANCE", "lighthouse-demo")
 def client():
     os.environ.setdefault("DATABRICKS_CONFIG_PROFILE", "lighthouse")
     from databricks.sdk import WorkspaceClient
+
     return WorkspaceClient()
 
 
@@ -37,18 +39,23 @@ def status(w) -> dict:
     try:
         endpoint = w.api_client.do("GET", _endpoint()).get("status", {})
         db_state, db_disabled = endpoint.get("current_state"), bool(endpoint.get("disabled"))
-    except Exception as exc:             # project deleted or Lakebase unavailable
+    except Exception as exc:  # project deleted or Lakebase unavailable
         db_state, db_disabled = f"unavailable ({type(exc).__name__})", True
-    return {"app": APP, "app_state": getattr(app.app_status.state, "value", None) if app.app_status else None,
-            "compute": getattr(app.compute_status.state, "value", None) if app.compute_status else None,
-            "url": app.url, "lakebase": INSTANCE, "lakebase_state": db_state, "lakebase_disabled": db_disabled}
+    return {
+        "app": APP,
+        "app_state": getattr(app.app_status.state, "value", None) if app.app_status else None,
+        "compute": getattr(app.compute_status.state, "value", None) if app.compute_status else None,
+        "url": app.url,
+        "lakebase": INSTANCE,
+        "lakebase_state": db_state,
+        "lakebase_disabled": db_disabled,
+    }
 
 
 def set_lakebase(w, stopped: bool) -> None:
     """Disable (stop) or enable the Lakebase compute. Free Edition does not allow changing the
     auto-suspend timeout or stopping the instance through the database-instance API."""
-    w.api_client.do("PATCH", _endpoint(), query={"update_mask": "spec.disabled"},
-                    body={"spec": {"disabled": stopped}})
+    w.api_client.do("PATCH", _endpoint(), query={"update_mask": "spec.disabled"}, body={"spec": {"disabled": stopped}})
 
 
 def wait(predicate, what: str, timeout: int = 900) -> None:
@@ -78,8 +85,9 @@ def main() -> None:
         print(f"starting Lakebase {INSTANCE} ...")
         set_lakebase(w, stopped=False)
         wait(lambda: not status(w)["lakebase_disabled"], "Lakebase")
-        if args.deploy:                  # bundle run deploys the code snapshot and starts the app
+        if args.deploy:  # bundle run deploys the code snapshot and starts the app
             import subprocess
+
             print(f"deploying the bundle ({args.target}) and the app code ...")
             subprocess.run(["databricks", "bundle", "deploy", "-t", args.target], check=True)
             subprocess.run(["databricks", "bundle", "run", "lighthouse_demo", "-t", args.target], check=True)
@@ -88,8 +96,11 @@ def main() -> None:
             w.apps.start(APP)
         wait(lambda: status(w)["app_state"] == "RUNNING", "the app")
         result = warmup(w, status(w)["url"])
-        print("warm-up:", "ready" if result["ready"] else "NOT ready",
-              {k: v["status"] for k, v in result["steps"].items()})
+        print(
+            "warm-up:",
+            "ready" if result["ready"] else "NOT ready",
+            {k: v["status"] for k, v in result["steps"].items()},
+        )
     elif action == "down":
         print(f"stopping app {APP} ...")
         w.apps.stop(APP)

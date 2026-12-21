@@ -5,6 +5,7 @@ returns two booleans), never read. Failures surface as ``ProbeError`` with a ``k
 missing, limit, other) so a check can turn them into MISSING or UNKNOWN with the right request;
 "does not exist" answers are returned as ``False`` where that is the useful result.
 """
+
 from __future__ import annotations
 
 import json
@@ -43,7 +44,7 @@ def default_http_get(url: str, timeout: float = 10.0) -> tuple[int, str]:
     if not url.lower().startswith(("http://", "https://")):
         raise ValueError("only http(s) URLs are probed")
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as response:      # noqa: S310 (scheme checked above)
+        with urllib.request.urlopen(url, timeout=timeout) as response:  # noqa: S310 (scheme checked above)
             return response.status, response.read(100_000).decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
         return exc.code, ""
@@ -61,8 +62,10 @@ class SdkWorkspaceProbe:
         return self._exists(lambda: self._w.apps.get(name), f"app {name}")
 
     def lakebase_projects(self) -> list[str]:
-        return [p.name.rsplit("/", 1)[-1] for p in self._read(lambda: list(self._w.postgres.list_projects()),
-                                                              "lakebase projects")]
+        return [
+            p.name.rsplit("/", 1)[-1]
+            for p in self._read(lambda: list(self._w.postgres.list_projects()), "lakebase projects")
+        ]
 
     def experiment_exists(self, path: str) -> bool:
         return self._exists(lambda: self._w.experiments.get_by_name(path), f"experiment {path}")

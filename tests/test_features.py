@@ -1,4 +1,5 @@
 """Feature switches (ADR-027), direct serving profile, Lakebase status and the workspace host."""
+
 import logging
 from types import SimpleNamespace
 
@@ -48,29 +49,47 @@ def test_paths_map_to_their_feature():
     assert f.blocks("/api/chat") == "agents" and f.blocks("/api/sessions/abc") == "agents"
     assert f.blocks("/api/platform/gateway") == "gateway" and f.blocks("/api/platform/doctor/run") == "doctor"
     assert f.blocks("/api/prompts") is None and f.blocks("/api/health") is None
-    assert f.blocks("/api/chatter") is None                    # a prefix match is a path segment match
+    assert f.blocks("/api/chatter") is None  # a prefix match is a path segment match
 
 
 def _client(features):
-    profile = load_profile("databricks", env={**HOST, "UNITY_GATEWAY_SMALL_MODEL": "s", "UNITY_GATEWAY_MEDIUM_MODEL": "m",
-                                              "UNITY_GATEWAY_JUDGE_MODEL": "j", "LIGHTHOUSE_RECORD_USAGE": "false"})
+    profile = load_profile(
+        "databricks",
+        env={
+            **HOST,
+            "UNITY_GATEWAY_SMALL_MODEL": "s",
+            "UNITY_GATEWAY_MEDIUM_MODEL": "m",
+            "UNITY_GATEWAY_JUDGE_MODEL": "j",
+            "LIGHTHOUSE_RECORD_USAGE": "false",
+        },
+    )
     settings = AppSettings(session_store="sqlite", sqlite_path=":memory:", features=features)
-    services = AppServices(profile, settings, SqliteSessionStore(":memory:"), LOG,
-                           registry_service=SimpleNamespace(list_prompts=lambda: []),
-                           query=lambda sql: [])
+    services = AppServices(
+        profile,
+        settings,
+        SqliteSessionStore(":memory:"),
+        LOG,
+        registry_service=SimpleNamespace(list_prompts=lambda: []),
+        query=lambda sql: [],
+    )
     return TestClient(create_app(services))
 
 
 def test_switched_off_routes_answer_with_a_catalogued_notice():
     client = _client(load_features(DEMO_SCOPE))
-    for method, path in [("get", "/api/agents"), ("get", "/api/sessions"), ("get", "/api/platform/gateway"),
-                         ("get", "/api/platform/doctor"), ("get", "/api/cache")]:
+    for method, path in [
+        ("get", "/api/agents"),
+        ("get", "/api/sessions"),
+        ("get", "/api/platform/gateway"),
+        ("get", "/api/platform/doctor"),
+        ("get", "/api/cache"),
+    ]:
         response = getattr(client, method)(path)
         assert response.status_code == 404, path
         detail = response.json()["detail"]
         assert detail["code"] == "feature_disabled" and detail["reference"]
         assert "docs/feature-flags.md" in detail["action"]
-    assert client.get("/api/prompts").status_code == 200       # a kept feature stays mounted
+    assert client.get("/api/prompts").status_code == 200  # a kept feature stays mounted
 
 
 def test_health_reports_features_and_lakebase_status_without_failing():
@@ -99,21 +118,25 @@ def test_databricks_serving_profile_has_no_gateway_and_no_usage_source():
     assert profile.gateway.base_url == "https://h.cloud.databricks.com/serving-endpoints"
     assert profile.model("judge").request_model().startswith("databricks-")
     assert profile.platform.usage_source == "none"
-    assert profile.environment == "databricks"                  # still reads config/workspace.yaml
-    assert request_tag_headers(profile.gateway.kind, {"lh_use_case": "x"}) == {}   # tags are Unity Gateway only
+    assert profile.environment == "databricks"  # still reads config/workspace.yaml
+    assert request_tag_headers(profile.gateway.kind, {"lh_use_case": "x"}) == {}  # tags are Unity Gateway only
     assert profile.base_url_for(profile.model("medium")) == profile.gateway.base_url
 
 
 def test_serving_endpoint_names_can_be_set_by_environment(tmp_path):
     absent = tmp_path / "absent.yaml"  # config/workspace.yaml model_routes would win over the variable
-    profile = load_profile("databricks-serving", env={**HOST, "SERVING_JUDGE_ENDPOINT": "my-judge"}, workspace_file=absent)
+    profile = load_profile(
+        "databricks-serving", env={**HOST, "SERVING_JUDGE_ENDPOINT": "my-judge"}, workspace_file=absent
+    )
     assert profile.model("judge").request_model() == "my-judge"
 
 
 def test_catalog_route_uses_the_profile_endpoint_when_serving_directly(tmp_path):
     absent = tmp_path / "absent.yaml"
     entry = SimpleNamespace(key="judge", model_service="system.ai.gpt-oss-120b", task="chat")
-    serving = load_profile("databricks-serving", env={**HOST, "SERVING_JUDGE_ENDPOINT": "my-judge"}, workspace_file=absent)
+    serving = load_profile(
+        "databricks-serving", env={**HOST, "SERVING_JUDGE_ENDPOINT": "my-judge"}, workspace_file=absent
+    )
     assert catalog_route(entry, profile=serving).upstream_model == "my-judge"
     gateway = load_profile("databricks", env={**HOST, "UNITY_GATEWAY_JUDGE_MODEL": "x"})
     assert catalog_route(entry, profile=gateway).upstream_model == "system.ai.gpt-oss-120b"
@@ -129,6 +152,7 @@ def test_workspace_host_does_not_depend_on_the_gateway_url():
 
 def test_workspace_host_falls_back_to_the_environment_for_other_gateways():
     from dataclasses import replace
+
     kong = load_profile("local", env={"KONG_PROXY_URL": "http://kong:8000/ai"})
     assert workspace_host(kong, {"DATABRICKS_HOST": "h.cloud.databricks.com/"}) == "https://h.cloud.databricks.com"
     with pytest.raises(ConfigurationError, match="DATABRICKS_HOST"):
@@ -146,8 +170,13 @@ class _PgStore:
     def probe(self):
         if self.fail:
             raise RuntimeError("password authentication failed for user secret-user")
-        return {"database": "databricks_postgres", "user": "sp", "schema": "lighthouse_app",
-                "pgvector": True, "tables": {"chat_session": 0, "semantic_cache": None}}
+        return {
+            "database": "databricks_postgres",
+            "user": "sp",
+            "schema": "lighthouse_app",
+            "pgvector": True,
+            "tables": {"chat_session": 0, "semantic_cache": None},
+        }
 
 
 def test_lakebase_status_connected():

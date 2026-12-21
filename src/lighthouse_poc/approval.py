@@ -15,6 +15,7 @@ The decision is written as an approval record:
 
 The record is administrative release evidence about a prompt. It is not a claim decision.
 """
+
 from __future__ import annotations
 
 import getpass
@@ -35,7 +36,7 @@ APPROVE, REJECT = "approved", "rejected"
 TAG = "lighthouse_approval_"
 MIN_RATIONALE = 20
 RESERVED_ALIASES = {"latest"}
-PUBLISHED_ALIAS = "champion"   # the released version (ADR-010)
+PUBLISHED_ALIAS = "champion"  # the released version (ADR-010)
 
 
 @dataclass(frozen=True)
@@ -71,34 +72,48 @@ class ApprovalRecord:
     evaluated_git_commit: str
     application_version: str = __version__
     checks: list[dict] = field(default_factory=list)
-    org_id: str | None = None                       # access control (ADR-028): the prompt's organization
-    author_principal_id: str | None = None          # who registered the version
-    reviewer_principal_id: str | None = None        # who decided (the signed-in principal)
-    self_approved: bool = False                     # the author approved their own version (ADR-029)
+    org_id: str | None = None  # access control (ADR-028): the prompt's organization
+    author_principal_id: str | None = None  # who registered the version
+    reviewer_principal_id: str | None = None  # who decided (the signed-in principal)
+    self_approved: bool = False  # the author approved their own version (ADR-029)
 
     def summary_tags(self) -> dict[str, str]:
-        return {f"{TAG}decision": self.decision, f"{TAG}reviewer": self.reviewer,
-                f"{TAG}decided_at": self.decided_at, f"{TAG}record_id": self.record_id,
-                f"{TAG}run_id": self.run_id, f"{TAG}prompt_version": self.prompt_version,
-                f"{TAG}alias": self.alias or "",
-                f"{TAG}self_approved": "true" if self.self_approved else "false"}
+        return {
+            f"{TAG}decision": self.decision,
+            f"{TAG}reviewer": self.reviewer,
+            f"{TAG}decided_at": self.decided_at,
+            f"{TAG}record_id": self.record_id,
+            f"{TAG}run_id": self.run_id,
+            f"{TAG}prompt_version": self.prompt_version,
+            f"{TAG}alias": self.alias or "",
+            f"{TAG}self_approved": "true" if self.self_approved else "false",
+        }
 
 
-def evidence_checks(prompt: ResolvedPrompt, run, current_scorer_version: str | None,
-                    decision: str) -> list[Check]:
+def evidence_checks(prompt: ResolvedPrompt, run, current_scorer_version: str | None, decision: str) -> list[Check]:
     """Checks binding the decision to the run. Rejections only need the run to match."""
     params, tags, metrics = run.data.params, run.data.tags, run.data.metrics
     checks = [
-        Check("registered_version", not prompt.is_draft,
-              f"{prompt.name} version {prompt.label}" if not prompt.is_draft
-              else f"{prompt.label} is an unregistered draft; register it first"),
-        Check("eval_run", tags.get("lighthouse.kind") == "eval",
-              "run created by lighthouse eval" if tags.get("lighthouse.kind") == "eval"
-              else "run was not created by lighthouse eval"),
+        Check(
+            "registered_version",
+            not prompt.is_draft,
+            f"{prompt.name} version {prompt.label}"
+            if not prompt.is_draft
+            else f"{prompt.label} is an unregistered draft; register it first",
+        ),
+        Check(
+            "eval_run",
+            tags.get("lighthouse.kind") == "eval",
+            "run created by lighthouse eval"
+            if tags.get("lighthouse.kind") == "eval"
+            else "run was not created by lighthouse eval",
+        ),
         Check("run_finished", run.info.status == "FINISHED", f"run status {run.info.status}"),
-        Check("same_prompt", params.get("prompt_name") == prompt.name
-              and params.get("prompt_version") == prompt.label,
-              f"run evaluated {params.get('prompt_name')} version {params.get('prompt_version')}"),
+        Check(
+            "same_prompt",
+            params.get("prompt_name") == prompt.name and params.get("prompt_version") == prompt.label,
+            f"run evaluated {params.get('prompt_name')} version {params.get('prompt_version')}",
+        ),
     ]
     if decision == REJECT:
         return checks
@@ -107,9 +122,11 @@ def evidence_checks(prompt: ResolvedPrompt, run, current_scorer_version: str | N
     checks += [
         Check("verdict_ready", verdict == READY, f"run verdict {verdict}"),
         Check("hard_gates_all_pass", gate_rate == 1.0, f"hard gate pass rate {gate_rate}"),
-        Check("spec_unchanged", current_scorer_version is not None
-              and params.get("scorer_version") == current_scorer_version,
-              f"run scored with {params.get('scorer_version')}, current {current_scorer_version}"),
+        Check(
+            "spec_unchanged",
+            current_scorer_version is not None and params.get("scorer_version") == current_scorer_version,
+            f"run scored with {params.get('scorer_version')}, current {current_scorer_version}",
+        ),
     ]
     return checks
 
@@ -117,10 +134,16 @@ def evidence_checks(prompt: ResolvedPrompt, run, current_scorer_version: str | N
 class ApprovalService:
     """Writes approval records to MLflow. Clients are injectable for tests."""
 
-    def __init__(self, logger: logging.Logger, registry, tracking_client=None,
-                 clock: Callable[[], datetime] | None = None,
-                 user: Callable[[], str] | None = None):
+    def __init__(
+        self,
+        logger: logging.Logger,
+        registry,
+        tracking_client=None,
+        clock: Callable[[], datetime] | None = None,
+        user: Callable[[], str] | None = None,
+    ):
         import mlflow
+
         self._logger, self._registry = logger, registry
         self._client = tracking_client or mlflow.MlflowClient()
         self._clock = clock or (lambda: datetime.now(timezone.utc))
@@ -138,28 +161,41 @@ class ApprovalService:
         except PromptRegistryError:
             return None  # alias not set yet
 
-    def build_record(self, prompt: ResolvedPrompt, run, decision: str, reviewer: str,
-                     rationale: str, alias: str | None, checks: list[Check]) -> ApprovalRecord:
+    def build_record(
+        self,
+        prompt: ResolvedPrompt,
+        run,
+        decision: str,
+        reviewer: str,
+        rationale: str,
+        alias: str | None,
+        checks: list[Check],
+    ) -> ApprovalRecord:
         reviewer, rationale = (reviewer or "").strip(), (rationale or "").strip()
         if not reviewer:
             raise ConfigurationError("--reviewer is required (name and role)")
         if len(rationale) < MIN_RATIONALE:
-            raise ConfigurationError(
-                f"--rationale must explain the decision (at least {MIN_RATIONALE} characters)")
+            raise ConfigurationError(f"--rationale must explain the decision (at least {MIN_RATIONALE} characters)")
         if alias is not None and (alias in RESERVED_ALIASES or not alias.replace("_", "").replace("-", "").isalnum()):
             raise ConfigurationError(f"Alias {alias!r} is reserved or invalid")
         params, metrics = run.data.params, run.data.metrics
         previous = self.current_alias_version(prompt.name, alias) if alias else None
         return ApprovalRecord(
-            record_id=uuid.uuid4().hex, decision=decision, reviewer=reviewer,
-            rationale=rationale, decided_at=self._clock().isoformat(timespec="seconds"),
-            recorded_by=self._user(), prompt_name=prompt.name, prompt_version=prompt.label,
+            record_id=uuid.uuid4().hex,
+            decision=decision,
+            reviewer=reviewer,
+            rationale=rationale,
+            decided_at=self._clock().isoformat(timespec="seconds"),
+            recorded_by=self._user(),
+            prompt_name=prompt.name,
+            prompt_version=prompt.label,
             alias=alias if decision == APPROVE else None,
             previous_alias_version=previous if decision == APPROVE else None,
-            run_id=run.info.run_id, experiment_id=run.info.experiment_id,
+            run_id=run.info.run_id,
+            experiment_id=run.info.experiment_id,
             eval_spec=params.get("eval_spec", "unknown"),
             scorer_version=params.get("scorer_version", "unknown"),
-            model_service=current_model_name(params.get("model_service", "unknown")),      # a run keeps its old name
+            model_service=current_model_name(params.get("model_service", "unknown")),  # a run keeps its old name
             judge_model=current_model_name(params.get("judge_model", "unknown")),
             dataset=params.get("dataset", "unknown"),
             dataset_version=params.get("dataset_version", "unknown"),
@@ -167,7 +203,8 @@ class ApprovalService:
             combined_score=metrics.get("lighthouse/combined_score"),
             hard_gate_pass_rate=metrics.get("lighthouse/hard_gate_pass_rate"),
             evaluated_git_commit=params.get("git_commit", "unknown"),
-            checks=[asdict(c) for c in checks])
+            checks=[asdict(c) for c in checks],
+        )
 
     def write(self, record: ApprovalRecord) -> None:
         """Persist the record, then (approval only) move the alias.
@@ -176,34 +213,59 @@ class ApprovalService:
         exists and says which alias was intended; re-running promote completes it.
         """
         try:
-            self._client.log_text(record.run_id, json.dumps(asdict(record), indent=2),
-                                  f"approvals/{record.record_id}.json")
+            self._client.log_text(
+                record.run_id, json.dumps(asdict(record), indent=2), f"approvals/{record.record_id}.json"
+            )
             for key, value in record.summary_tags().items():
                 self._client.set_tag(record.run_id, key, value)
-                self._client.set_prompt_version_tag(record.prompt_name, record.prompt_version,
-                                                    key, value)
+                self._client.set_prompt_version_tag(record.prompt_name, record.prompt_version, key, value)
         except Exception as exc:
-            self._logger.exception("approval_record_failed", extra={
-                "prompt_name": record.prompt_name, "prompt_version": record.prompt_version,
-                "run_id": record.run_id, "error_type": type(exc).__name__})
+            self._logger.exception(
+                "approval_record_failed",
+                extra={
+                    "prompt_name": record.prompt_name,
+                    "prompt_version": record.prompt_version,
+                    "run_id": record.run_id,
+                    "error_type": type(exc).__name__,
+                },
+            )
             raise PromptRegistryError("Could not write the approval record") from exc
-        self._logger.info("approval_recorded", extra={
-            "prompt_name": record.prompt_name, "prompt_version": record.prompt_version,
-            "run_id": record.run_id, "kpi_name": f"prompt_{record.decision}", "kpi_value": 1})
+        self._logger.info(
+            "approval_recorded",
+            extra={
+                "prompt_name": record.prompt_name,
+                "prompt_version": record.prompt_version,
+                "run_id": record.run_id,
+                "kpi_name": f"prompt_{record.decision}",
+                "kpi_value": 1,
+            },
+        )
         if record.decision != APPROVE or not record.alias:
             return
         try:
             self._client.set_prompt_alias(record.prompt_name, record.alias, int(record.prompt_version))
         except Exception as exc:
-            self._logger.exception("approval_alias_failed", extra={
-                "prompt_name": record.prompt_name, "prompt_version": record.prompt_version,
-                "error_type": type(exc).__name__})
+            self._logger.exception(
+                "approval_alias_failed",
+                extra={
+                    "prompt_name": record.prompt_name,
+                    "prompt_version": record.prompt_version,
+                    "error_type": type(exc).__name__,
+                },
+            )
             raise PromptRegistryError(
                 f"Approval {record.record_id} recorded, but alias {record.alias!r} was not moved; "
-                "re-run promote to complete it") from exc
-        self._logger.info("prompt_alias_moved", extra={
-            "prompt_name": record.prompt_name, "prompt_version": record.prompt_version,
-            "kpi_name": "alias_moves", "kpi_value": 1})
+                "re-run promote to complete it"
+            ) from exc
+        self._logger.info(
+            "prompt_alias_moved",
+            extra={
+                "prompt_name": record.prompt_name,
+                "prompt_version": record.prompt_version,
+                "kpi_name": "alias_moves",
+                "kpi_value": 1,
+            },
+        )
 
     def publish(self, name: str, version: str, alias: str = PUBLISHED_ALIAS) -> dict:
         """Move ``alias`` to a version that already carries an approval record.
@@ -221,7 +283,8 @@ class ApprovalService:
         if tags.get(f"{TAG}decision") != APPROVE:
             raise ConfigurationError(
                 f"{name} version {version} has no approval record (latest decision: "
-                f"{tags.get(f'{TAG}decision') or 'none'}); approve it with an evaluation run first")
+                f"{tags.get(f'{TAG}decision') or 'none'}); approve it with an evaluation run first"
+            )
         previous = self.current_alias_version(name, alias)
         published_at = self._clock().isoformat(timespec="seconds")
         try:
@@ -230,14 +293,29 @@ class ApprovalService:
             self._client.set_prompt_version_tag(name, version, f"{TAG}published_at", published_at)
             self._client.set_prompt_version_tag(name, version, f"{TAG}published_by", self._user())
         except Exception as exc:
-            self._logger.exception("prompt_publish_failed", extra={
-                "prompt_name": name, "prompt_version": str(version), "error_type": type(exc).__name__})
+            self._logger.exception(
+                "prompt_publish_failed",
+                extra={"prompt_name": name, "prompt_version": str(version), "error_type": type(exc).__name__},
+            )
             raise PromptRegistryError(f"Could not move alias {alias!r} to {name} version {version}") from exc
-        self._logger.info("prompt_alias_moved", extra={
-            "prompt_name": name, "prompt_version": str(version), "previous_version": previous,
-            "approval_record": tags.get(f"{TAG}record_id"), "kpi_name": "alias_moves", "kpi_value": 1})
-        return {"alias": alias, "version": str(version), "previous_version": previous,
-                "approval_record": tags.get(f"{TAG}record_id"), "published_at": published_at}
+        self._logger.info(
+            "prompt_alias_moved",
+            extra={
+                "prompt_name": name,
+                "prompt_version": str(version),
+                "previous_version": previous,
+                "approval_record": tags.get(f"{TAG}record_id"),
+                "kpi_name": "alias_moves",
+                "kpi_value": 1,
+            },
+        )
+        return {
+            "alias": alias,
+            "version": str(version),
+            "previous_version": previous,
+            "approval_record": tags.get(f"{TAG}record_id"),
+            "published_at": published_at,
+        }
 
 
 def record_decision(profile, logger: logging.Logger, record: ApprovalRecord, run) -> dict:
@@ -249,21 +327,37 @@ def record_decision(profile, logger: logging.Logger, record: ApprovalRecord, run
     from .experiment_assets import ExperimentAssets, run_trace_ids
     from .platform.eval_records import release_rows
     from .platform.usage_recorder import PlatformWriter, should_record
-    recording = {"human_review": ExperimentAssets(logger).human_review(
-        run_trace_ids(run.info.experiment_id, run.info.run_id), record.decision,
-        record.reviewer, record.rationale, record.record_id).as_dict()}
+
+    recording = {
+        "human_review": ExperimentAssets(logger)
+        .human_review(
+            run_trace_ids(run.info.experiment_id, run.info.run_id),
+            record.decision,
+            record.reviewer,
+            record.rationale,
+            record.record_id,
+        )
+        .as_dict()
+    }
     if should_record(profile):
         try:
             service = profile.model(record.model_service).request_model() or None
         except LighthouseError:
             service = None
         result = PlatformWriter(profile, logger).write(
-            release_rows(record, profile.platform.use_case, service), "release decision")
-        recording["platform_records"] = {"name": "platform_records", "detail": result.detail,
-                                         "status": "done" if result.status == "written" else "skipped"}
+            release_rows(record, profile.platform.use_case, service), "release decision"
+        )
+        recording["platform_records"] = {
+            "name": "platform_records",
+            "detail": result.detail,
+            "status": "done" if result.status == "written" else "skipped",
+        }
     else:
-        recording["platform_records"] = {"name": "platform_records", "status": "skipped",
-                                         "detail": "not a Databricks platform profile"}
+        recording["platform_records"] = {
+            "name": "platform_records",
+            "status": "skipped",
+            "detail": "not a Databricks platform profile",
+        }
     return recording
 
 

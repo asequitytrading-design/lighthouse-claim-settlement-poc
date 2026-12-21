@@ -9,6 +9,7 @@ shows the demo's calls per model like any other application. The usage tracker i
 (ADR-015), so chat turns and playground calls are serialised with one lock: correct attribution
 for a single-user demo. A multi-user deployment passes a tracker per request instead.
 """
+
 from __future__ import annotations
 
 import itertools
@@ -29,10 +30,10 @@ from .settings import AppSettings
 
 APP_ROLES = {"app"}
 LISTED_STATUSES = {"approved", "candidate"}
-STUDIO_USE_CASE = "use_case_studio"                  # one use case, two prompts (ADR-033)
-STUDIO_SCORER_PROMPT = "studio_scorer_draft"         # also its evaluation spec
+STUDIO_USE_CASE = "use_case_studio"  # one use case, two prompts (ADR-033)
+STUDIO_SCORER_PROMPT = "studio_scorer_draft"  # also its evaluation spec
 STUDIO_DATASET_PROMPT = "studio_dataset_draft"
-PLAYGROUND_CASES = 200                    # saved records offered as test cases
+PLAYGROUND_CASES = 200  # saved records offered as test cases
 
 
 class BackgroundRecorder(UsageRecorder):
@@ -53,31 +54,43 @@ class CachedQuery:
 
 
 class AppServices:
-    def __init__(self, profile: Profile, settings: AppSettings, store: SessionStore,
-                 logger: logging.Logger, copilot_factory: Callable[[], Any] | None = None,
-                 model_factory: Callable[[str], Any] | None = None,
-                 query: Callable[[str], list[dict]] | None = None, host: str | None = None,
-                 cache: Any = None, store_factory: Callable[[str], tuple] | None = None,
-                 config_ttl: float = 60.0, registry_service: Any = None,
-                 evaluations: Any = None, cases: list[dict] | None = None, eval_jobs: Any = None,
-                 execute: Callable[[str], None] | None = None,
-                 doctor_factory: Callable[[], Any] | None = None):
+    def __init__(
+        self,
+        profile: Profile,
+        settings: AppSettings,
+        store: SessionStore,
+        logger: logging.Logger,
+        copilot_factory: Callable[[], Any] | None = None,
+        model_factory: Callable[[str], Any] | None = None,
+        query: Callable[[str], list[dict]] | None = None,
+        host: str | None = None,
+        cache: Any = None,
+        store_factory: Callable[[str], tuple] | None = None,
+        config_ttl: float = 60.0,
+        registry_service: Any = None,
+        evaluations: Any = None,
+        cases: list[dict] | None = None,
+        eval_jobs: Any = None,
+        execute: Callable[[str], None] | None = None,
+        doctor_factory: Callable[[], Any] | None = None,
+    ):
         self.profile, self.settings, self.store, self.logger = profile, settings, store, logger
         self.cache = cache
         self._store_factory = store_factory
         from ..agents.claims_copilot.agent import DEFAULT_MODEL
         from ..platform.app_config import AppConfig
+
         base_store = settings.session_store if settings.session_store in ("sqlite", "lakebase") else "sqlite"
         self.config = AppConfig(session_store=base_store, default_model=DEFAULT_MODEL)
         self._config_ttl = config_ttl
-        self._config_read_at: float | None = None   # never read (monotonic time can be < TTL after boot)
+        self._config_read_at: float | None = None  # never read (monotonic time can be < TTL after boot)
         self.config_status = "defaults (no stored settings read yet)"
         self._copilot_factory = copilot_factory
         self._copilot, self._copilot_stamp = None, None
         self._model_factory = model_factory
         self._query_fn = query
         self._engine = None
-        self._lock = threading.Lock()                # one tracked turn at a time (see module doc)
+        self._lock = threading.Lock()  # one tracked turn at a time (see module doc)
         self._doctor_factory = doctor_factory
         self._doctor_lock = threading.Lock()
         self._doctor_last: dict | None = None
@@ -85,69 +98,95 @@ class AppServices:
         self._refreshing: set[str] = set()
         self.host = host or workspace_host(profile, required=False)
         self._registry_service, self._evaluations, self._cases = registry_service, evaluations, cases
-        self._traces = None                                   # RecentTraces, built on first use (A6)
+        self._traces = None  # RecentTraces, built on first use (A6)
         self._eval_jobs = eval_jobs
         self._execute_fn = execute
 
     # ------------------------------------------------------------ chat
     def copilot(self):
         from ..platform.live import live_stamp
+
         stamp = live_stamp(self.profile)
-        if stamp != self._copilot_stamp:         # a model was saved: its route or price may be another one now
+        if stamp != self._copilot_stamp:  # a model was saved: its route or price may be another one now
             self._copilot, self._copilot_stamp = None, stamp
         if self._copilot is None:
             if self._copilot_factory is None:
                 from ..agents.claims_copilot.agent import build_copilot
+
                 c = self.config
                 self._copilot = build_copilot(
-                    self.profile, self.logger, cache=self.cache if c.semantic_cache == "on" else None,
-                    default_model=c.default_model, cache_threshold=float(c.cache_threshold),
-                    grounding=c.grounding_check == "on", portfolio=c.genie == "on")
+                    self.profile,
+                    self.logger,
+                    cache=self.cache if c.semantic_cache == "on" else None,
+                    default_model=c.default_model,
+                    cache_threshold=float(c.cache_threshold),
+                    grounding=c.grounding_check == "on",
+                    portfolio=c.genie == "on",
+                )
             else:
                 self._copilot = self._copilot_factory()
         return self._copilot
 
-    def chat(self, message: str, model: str | None = None,
-             session_id: str | None = None, agent_id: str | None = None,
-             owner: tuple[str | None, str | None] = (None, None),
-             viewer: tuple[str | None, str | None] = (None, None)) -> Iterator[dict]:
+    def chat(
+        self,
+        message: str,
+        model: str | None = None,
+        session_id: str | None = None,
+        agent_id: str | None = None,
+        owner: tuple[str | None, str | None] = (None, None),
+        viewer: tuple[str | None, str | None] = (None, None),
+    ) -> Iterator[dict]:
         """One agent turn as event dicts (session, model_call, tool_call, ..., answer, usage, done).
         The agent comes from the Agent Registry; this app runs the agents whose runtime it has."""
         from ..platform.agent_registry import DEFAULT_AGENT_ID
+
         message = (message or "").strip()
         if not message:
             yield {"type": "error", "category": "validation", "message": "empty message"}
             return
         agent_id = agent_id or DEFAULT_AGENT_ID
-        principal_id, org_id = owner                 # recorded on new conversations (ADR-028, AC10)
-        viewer_id, viewer_org = viewer               # enforced only: whose agents and conversations
+        principal_id, org_id = owner  # recorded on new conversations (ADR-028, AC10)
+        viewer_id, viewer_org = viewer  # enforced only: whose agents and conversations
         entry = self.agent_registry.get(agent_id)
         if entry is not None and viewer_id and not entry.visible_in(viewer_org):
-            entry = None                             # another organization's agent: as if not registered
+            entry = None  # another organization's agent: as if not registered
         if entry is None or not entry.runnable:
-            yield {"type": "error", "category": "agent_unavailable", "agent_id": agent_id,
-                   "message": f"agent {agent_id} is not registered or cannot run in this app"}
+            yield {
+                "type": "error",
+                "category": "agent_unavailable",
+                "agent_id": agent_id,
+                "message": f"agent {agent_id} is not registered or cannot run in this app",
+            }
             return
         if self.gateway_agents.is_stopped(agent_id):
-            yield {"type": "error", "category": "agent_stopped", "agent_id": agent_id,
-                   "message": f"agent {agent_id} is stopped by an administrator"}
+            yield {
+                "type": "error",
+                "category": "agent_stopped",
+                "agent_id": agent_id,
+                "message": f"agent {agent_id} is stopped by an administrator",
+            }
             return
         session = self.store.get(session_id) if session_id else None
         if session is not None and not session.visible_to(viewer_id, viewer_org):
             yield {"type": "error", "category": "validation", "message": "conversation not found"}
             return
         if session is not None and session.agent_id != agent_id:
-            yield {"type": "error", "category": "validation",
-                   "message": "this conversation belongs to another agent"}
+            yield {"type": "error", "category": "validation", "message": "this conversation belongs to another agent"}
             return
         if session is None:
-            session = self.store.create(message[:60], model, agent_id=agent_id, principal_id=principal_id, org_id=org_id)
+            session = self.store.create(
+                message[:60], model, agent_id=agent_id, principal_id=principal_id, org_id=org_id
+            )
         history = history_for_agent(session)
         self.store.append(session.session_id, Message("user", message, _now()))
         yield {"type": "session", "session_id": session.session_id, "title": session.title}
         answer, meta = None, {"tools": [], "model": model}
-        with self._lock, tracked_run(self.profile, self.logger, "app", recorder=self._recorder(),
-                                     use_case_id=self.settings.use_case):
+        with (
+            self._lock,
+            tracked_run(
+                self.profile, self.logger, "app", recorder=self._recorder(), use_case_id=self.settings.use_case
+            ),
+        ):
             for event in self.copilot().run(message, history=history, model_key=model):
                 data = event.as_dict()
                 if event.type == "tool_result":
@@ -166,31 +205,52 @@ class AppServices:
     # ------------------------------------------------------------ playground
     def playground(self, models: list[str], prompt: str, system: str | None = None) -> list[dict]:
         from ..agents.claims_copilot.agent import price_function
+
         price = price_function(self.profile)
-        messages = ([{"role": "system", "content": system}] if system else []) + \
-                   [{"role": "user", "content": prompt}]
+        messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
         results = []
-        with self._lock, tracked_run(self.profile, self.logger, "playground", recorder=self._recorder(),
-                                     use_case_id=self.settings.use_case):
+        with (
+            self._lock,
+            tracked_run(
+                self.profile, self.logger, "playground", recorder=self._recorder(), use_case_id=self.settings.use_case
+            ),
+        ):
             for key in models:
                 started = time.perf_counter()
                 try:
                     completion = self._model(key).complete_messages(messages)
-                    results.append({
-                        "model": key, "status": "ok", "text": completion.text,
-                        "latency_ms": round((time.perf_counter() - started) * 1000),
-                        "input_tokens": completion.prompt_tokens, "output_tokens": completion.completion_tokens,
-                        "served_model": completion.served_model,
-                        "cost_usd": price(key, completion.prompt_tokens or 0, completion.completion_tokens or 0)})
+                    results.append(
+                        {
+                            "model": key,
+                            "status": "ok",
+                            "text": completion.text,
+                            "latency_ms": round((time.perf_counter() - started) * 1000),
+                            "input_tokens": completion.prompt_tokens,
+                            "output_tokens": completion.completion_tokens,
+                            "served_model": completion.served_model,
+                            "cost_usd": price(key, completion.prompt_tokens or 0, completion.completion_tokens or 0),
+                        }
+                    )
                 except LighthouseError as exc:
-                    results.append({"model": key, "status": "error",
-                                    "error": getattr(exc, "category", type(exc).__name__),
-                                    "latency_ms": round((time.perf_counter() - started) * 1000)})
+                    results.append(
+                        {
+                            "model": key,
+                            "status": "error",
+                            "error": getattr(exc, "category", type(exc).__name__),
+                            "latency_ms": round((time.perf_counter() - started) * 1000),
+                        }
+                    )
         return results
 
-    def playground_prompt(self, model: str, prompt_name: str, case_id: str | None = None,
-                          user_input: str | None = None, variables: dict | None = None,
-                          version: str | None = None) -> dict:
+    def playground_prompt(
+        self,
+        model: str,
+        prompt_name: str,
+        case_id: str | None = None,
+        user_input: str | None = None,
+        variables: dict | None = None,
+        version: str | None = None,
+    ) -> dict:
         """Run one prompt version on one model, exactly as its evaluation would send it.
 
         ``version`` None means the published version (@champion, fails closed when unset); a
@@ -202,6 +262,7 @@ class AppServices:
         from ..prompt_eval import chat_messages
         from ..prompts import PromptResolver
         from ..usage import case_scope
+
         if version:
             prompt = PromptResolver(self.registry_service.registry, prompt_name).resolve(str(version))
             label = prompt.label
@@ -212,13 +273,19 @@ class AppServices:
         case = self._case(prompt_name, case_id) if case_id else None
         if adapter == "claim_settlement":
             if case:
-                user_input = case_user_message(case["case_id"], case["product_segment"], case["claim_narrative"],
-                                               case["submitted_documents"], case["policy_or_benefit_context"])
+                user_input = case_user_message(
+                    case["case_id"],
+                    case["product_segment"],
+                    case["claim_narrative"],
+                    case["submitted_documents"],
+                    case["policy_or_benefit_context"],
+                )
             if not (user_input or "").strip():
                 raise ValueError("choose a synthetic case or enter an input")
             rendered = prompt.format(**(variables or {}))
-            messages = (list(rendered) if isinstance(rendered, list) else [{"role": "system", "content": rendered}]) + \
-                [{"role": "user", "content": user_input}]
+            messages = (list(rendered) if isinstance(rendered, list) else [{"role": "system", "content": rendered}]) + [
+                {"role": "user", "content": user_input}
+            ]
         else:
             inputs = dict(case["inputs"]) if case else dict(variables or {})
             missing = sorted(prompt.variables - set(inputs))
@@ -231,23 +298,43 @@ class AppServices:
             messages = chat_messages(prompt, inputs)
             user_input = messages[-1]["content"]
         price = price_function(self.profile)
-        result = {"model": model, "prompt_name": prompt_name, "prompt_version": label,
-                  "published": not version, "case_id": case_id, "input": user_input,
-                  "messages": [{"role": m["role"], "chars": len(str(m.get("content", "")))} for m in messages]}
+        result = {
+            "model": model,
+            "prompt_name": prompt_name,
+            "prompt_version": label,
+            "published": not version,
+            "case_id": case_id,
+            "input": user_input,
+            "messages": [{"role": m["role"], "chars": len(str(m.get("content", "")))} for m in messages],
+        }
         started = time.perf_counter()
-        with self._lock, tracked_run(self.profile, self.logger, "playground", recorder=self._recorder(),
-                                     use_case_id=self.settings.use_case), \
-                case_scope(case_id=case_id, prompt_name=prompt_name, prompt_version=label):
+        with (
+            self._lock,
+            tracked_run(
+                self.profile, self.logger, "playground", recorder=self._recorder(), use_case_id=self.settings.use_case
+            ),
+            case_scope(case_id=case_id, prompt_name=prompt_name, prompt_version=label),
+        ):
             try:
                 completion = self._model(model).complete_messages(messages)
             except LighthouseError as exc:
-                return {**result, "status": "error", "error": getattr(exc, "category", type(exc).__name__),
-                        "latency_ms": round((time.perf_counter() - started) * 1000)}
-        result.update({"status": "ok", "text": completion.text,
-                       "latency_ms": round((time.perf_counter() - started) * 1000),
-                       "input_tokens": completion.prompt_tokens, "output_tokens": completion.completion_tokens,
-                       "served_model": completion.served_model,
-                       "cost_usd": price(model, completion.prompt_tokens or 0, completion.completion_tokens or 0)})
+                return {
+                    **result,
+                    "status": "error",
+                    "error": getattr(exc, "category", type(exc).__name__),
+                    "latency_ms": round((time.perf_counter() - started) * 1000),
+                }
+        result.update(
+            {
+                "status": "ok",
+                "text": completion.text,
+                "latency_ms": round((time.perf_counter() - started) * 1000),
+                "input_tokens": completion.prompt_tokens,
+                "output_tokens": completion.completion_tokens,
+                "served_model": completion.served_model,
+                "cost_usd": price(model, completion.prompt_tokens or 0, completion.completion_tokens or 0),
+            }
+        )
         try:
             output = extract_json_object(completion.text)
         except ValueError:
@@ -255,10 +342,18 @@ class AppServices:
         else:
             result["output"] = output
             result["validation"] = self._gate_check(spec, case, output)
-        self.logger.info("playground_prompt_run", extra={
-            "prompt_name": prompt_name, "prompt_version": label, "model_key": model, "case_id": case_id,
-            "latency_ms": result["latency_ms"], "kpi_name": "output_schema_valid",
-            "kpi_value": int(not result["validation"].get("issues"))})
+        self.logger.info(
+            "playground_prompt_run",
+            extra={
+                "prompt_name": prompt_name,
+                "prompt_version": label,
+                "model_key": model,
+                "case_id": case_id,
+                "latency_ms": result["latency_ms"],
+                "kpi_name": "output_schema_valid",
+                "kpi_value": int(not result["validation"].get("issues")),
+            },
+        )
         return result
 
     def _spec_for(self, prompt_name: str):
@@ -267,6 +362,7 @@ class AppServices:
         from ..exceptions import ConfigurationError
         from ..platform.use_cases import UseCaseNotFound
         from ..rubric import load_spec
+
         name = prompt_name.rsplit(".", 1)[-1]
         try:
             return load_spec(name)
@@ -281,22 +377,33 @@ class AppServices:
         """The use case's hard gates on one output (what the evaluation would block on)."""
         from ..agent import output_issues
         from ..rubric import evaluate_criterion
+
         if spec is None:
             return {"json": True, "gates": [], "issues": [], "claim_contract": False}
-        if spec.adapter == "claim_settlement":    # the assistant's own contract (+ claim ID and segment)
-            issues = output_issues(output, case and case["case_id"], case and case["product_segment"]) \
-                if ("benefit_determination" in output or "claim_id" in output) else []
+        if spec.adapter == "claim_settlement":  # the assistant's own contract (+ claim ID and segment)
+            issues = (
+                output_issues(output, case and case["case_id"], case and case["product_segment"])
+                if ("benefit_determination" in output or "claim_id" in output)
+                else []
+            )
         else:
             issues = []
         gates = []
         for criterion in spec.hard_gates:
-            score = evaluate_criterion(criterion, (case or {}).get("inputs", {}), output,
-                                       (case or {}).get("expectations", {}))
+            score = evaluate_criterion(
+                criterion, (case or {}).get("inputs", {}), output, (case or {}).get("expectations", {})
+            )
             gates.append({"name": criterion.name, "passed": score.value >= 1.0, "detail": score.rationale})
             if score.value < 1.0 and spec.adapter != "claim_settlement":
                 issues.append(f"{criterion.name}: {score.rationale}")
-        return {"json": True, "gates": gates, "issues": issues, "claim_contract": spec.adapter == "claim_settlement",
-                "benefit_determination": output.get("benefit_determination"), "spec": spec.name}
+        return {
+            "json": True,
+            "gates": gates,
+            "issues": issues,
+            "claim_contract": spec.adapter == "claim_settlement",
+            "benefit_determination": output.get("benefit_determination"),
+            "spec": spec.name,
+        }
 
     def _case(self, prompt_name: str, case_id: str) -> dict:
         found = next((c for c in self.cases(prompt_name) if c["case_id"] == case_id), None)
@@ -310,10 +417,17 @@ class AppServices:
         spec = self._spec_for(prompt_name) if prompt_name else None
         if spec is not None and spec.adapter != "claim_settlement":
             from ..prompt_eval import case_id as record_case_id, load_records
+
             records = self._saved_cases(spec.name) if spec.source == "platform" else load_records(spec)[0]
-            return [{"case_id": record_case_id(r, i), "inputs": r["inputs"], "expectations": r.get("expectations") or {},
-                     "label": next((str(v)[:70] for v in r["inputs"].values() if isinstance(v, str)), "")}
-                    for i, r in enumerate(records)]
+            return [
+                {
+                    "case_id": record_case_id(r, i),
+                    "inputs": r["inputs"],
+                    "expectations": r.get("expectations") or {},
+                    "label": next((str(v)[:70] for v in r["inputs"].values() if isinstance(v, str)), ""),
+                }
+                for i, r in enumerate(records)
+            ]
         return self._claim_cases()
 
     def _saved_cases(self, use_case: str) -> list[dict]:
@@ -329,12 +443,13 @@ class AppServices:
         from ..exceptions import ConfigurationError
         from ..prompt_eval import load_records
         from ..rubric import load_spec
+
         saved = self._saved_cases(use_case)
         if saved or self._app_use_case(use_case) is not None:
             return saved
         try:
             spec = load_spec(use_case)
-        except ConfigurationError:               # a use case with several prompts has no file of its own name
+        except ConfigurationError:  # a use case with several prompts has no file of its own name
             return []
         return load_records(spec)[0] if spec.adapter == "chat_prompt" else []
 
@@ -343,6 +458,7 @@ class AppServices:
         if self._cases is None:
             import json
             from ..config import PROJECT_ROOT
+
             path = PROJECT_ROOT / "data" / "synthetic_claim_cases.jsonl"
             self._cases = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
         return self._cases
@@ -352,10 +468,14 @@ class AppServices:
     def registry_service(self):
         if self._registry_service is None:
             from .registry import PromptRegistryService
+
             self._registry_service = PromptRegistryService(
-                self.profile, self.logger, eval_runs=lambda name, version: self.evaluations.runs_for_version(name, version),
+                self.profile,
+                self.logger,
+                eval_runs=lambda name, version: self.evaluations.runs_for_version(name, version),
                 eval_configs=lambda: self.eval_configs,
-                registered=lambda name: self.experiment_view and self.experiment_view.prompt_registered(name))
+                registered=lambda name: self.experiment_view and self.experiment_view.prompt_registered(name),
+            )
         return self._registry_service
 
     @property
@@ -363,15 +483,20 @@ class AppServices:
         """Recent MLflow traces (Observability → Traces, spec-workspace-v2 A6)."""
         if self._traces is None:
             from .traces import RecentTraces, experiment_link, mlflow_search
+
             on_databricks = str(self.profile.tracking_uri or "").startswith("databricks")
-            self._traces = RecentTraces(mlflow_search, self._trace_experiments,
-                                        experiment_link(self.host if on_databricks else None, self.profile.tracking_uri),
-                                        self.logger)
+            self._traces = RecentTraces(
+                mlflow_search,
+                self._trace_experiments,
+                experiment_link(self.host if on_databricks else None, self.profile.tracking_uri),
+                self.logger,
+            )
         return self._traces
 
     def _trace_experiments(self) -> list[str]:
         """The profile's experiment and the experiments of the latest evaluation runs."""
         import mlflow
+
         found = []
         experiment = mlflow.get_experiment_by_name(self.profile.experiment)
         if experiment is not None:
@@ -386,15 +511,22 @@ class AppServices:
     def evaluations(self):
         if self._evaluations is None:
             from .evaluations import EvaluationService
-            self._evaluations = EvaluationService(lambda sql, ttl=60.0: self._query(sql, ttl), self._obs,
-                                                  self._mkt, self.logger, host=self.host,
-                                                  queries=lambda: self.queries)
+
+            self._evaluations = EvaluationService(
+                lambda sql, ttl=60.0: self._query(sql, ttl),
+                self._obs,
+                self._mkt,
+                self.logger,
+                host=self.host,
+                queries=lambda: self.queries,
+            )
         return self._evaluations
 
     @property
     def eval_jobs(self):
         if self._eval_jobs is None:
             from .jobs import EvalJobRunner
+
             self._eval_jobs = EvalJobRunner(self.settings.profile, self.logger, on_done=self._eval_job_done)
         return self._eval_jobs
 
@@ -410,6 +542,7 @@ class AppServices:
         from ..config import PROJECT_ROOT
         from ..rubric import load_spec
         from ..exceptions import ConfigurationError
+
         name = prompt_name or self.profile.prompt_name or ""
         short = name.rsplit(".", 1)[-1]
         spec_info: dict = {"name": short, "available": False}
@@ -418,60 +551,98 @@ class AppServices:
             cases = None
             if spec.dataset_path and spec.dataset_path.exists():
                 cases = sum(1 for line in spec.dataset_path.read_text(encoding="utf-8").splitlines() if line.strip())
-            spec_info = {"name": spec.name, "available": True, "scorer_version": spec.scorer_version,
-                         "dataset": str(spec.dataset_path.relative_to(PROJECT_ROOT)) if spec.dataset_path else f"mlflow:{spec.dataset_name}",
-                         "dataset_version": getattr(spec, "dataset_version", None), "cases": cases,
-                         "hard_gates": [c.name for c in spec.hard_gates], "rubric": [c.name for c in spec.rubric],
-                         "judges": spec.judge_kinds(), "pass_threshold": spec.scoring.pass_threshold}
+            spec_info = {
+                "name": spec.name,
+                "available": True,
+                "scorer_version": spec.scorer_version,
+                "dataset": str(spec.dataset_path.relative_to(PROJECT_ROOT))
+                if spec.dataset_path
+                else f"mlflow:{spec.dataset_name}",
+                "dataset_version": getattr(spec, "dataset_version", None),
+                "cases": cases,
+                "hard_gates": [c.name for c in spec.hard_gates],
+                "rubric": [c.name for c in spec.rubric],
+                "judges": spec.judge_kinds(),
+                "pass_threshold": spec.scoring.pass_threshold,
+            }
         except ConfigurationError as exc:
             spec_info["reason"] = f"no evaluation spec config/evals/{short}.yaml ({exc})"
-            if self._app_use_case(short) is not None:        # evaluated with what its configuration fixes
+            if self._app_use_case(short) is not None:  # evaluated with what its configuration fixes
                 spec_info["configurations"] = short
         models = self.models()
         default = self.profile.default_app_model
         if default in self.profile.models and default not in {m["key"] for m in models}:
-            models.insert(0, {"key": default, "model_service": self.profile.models[default].request_model() or default,
-                              "status": "profile default", "default": False})
+            models.insert(
+                0,
+                {
+                    "key": default,
+                    "model_service": self.profile.models[default].request_model() or default,
+                    "status": "profile default",
+                    "default": False,
+                },
+            )
         datasets = []
         if spec_info.get("available") and self.datasets_available():
             datasets = [d for d in self.datasets_service.list([spec_info["name"]]) if not d.get("golden")]
             spec_info["golden"] = self.datasets_service.golden_status(spec_info["name"])
-        return {"prompt_name": name, "spec": spec_info, "models": models, "default_model": default,
-                "judge_model": self.profile.default_judge_model, "profile": self.settings.profile,
-                "datasets": datasets}
+        return {
+            "prompt_name": name,
+            "spec": spec_info,
+            "models": models,
+            "default_model": default,
+            "judge_model": self.profile.default_judge_model,
+            "profile": self.settings.profile,
+            "datasets": datasets,
+        }
 
     @property
     def datasets_service(self):
         if getattr(self, "_datasets_service", None) is None:
             from ..platform.saved_datasets import MlflowCopy, build_saved_datasets, keeps_datasets
             from .datasets import DatasetService
-            if keeps_datasets(self.profile):     # our own tables; MLflow only gets a copy (US6)
+
+            if keeps_datasets(self.profile):  # our own tables; MLflow only gets a copy (US6)
                 self._datasets_service = build_saved_datasets(
-                    self.profile, self.logger, *self.platform_sql(),
+                    self.profile,
+                    self.logger,
+                    *self.platform_sql(),
                     copy=MlflowCopy(lambda use_case: self.experiments.experiment_id_of(use_case), self.logger),
-                    org_of=self._org_of_use_case)
+                    org_of=self._org_of_use_case,
+                )
                 return self._datasets_service
             parts = (self.profile.prompt_name or "workspace.lighthouse.x").split(".")
-            if len(parts) < 3:                   # datasets are named next to the UC prompts
+            if len(parts) < 3:  # datasets are named next to the UC prompts
                 from ..exceptions import DatasetStoreUnavailable
+
                 raise DatasetStoreUnavailable(
                     f"Evaluation datasets need a Unity Catalog prompt name (catalog.schema.name); profile "
                     f"'{self.profile.name}' uses '{self.profile.prompt_name}'. Datasets on an open-source "
-                    "MLflow registry are not supported yet (docs/portability.md, DatasetStore).")
+                    "MLflow registry are not supported yet (docs/portability.md, DatasetStore)."
+                )
             catalog, schema = parts[:2]
             from ..platform.dataset_versions import SqlSnapshotStore
+
             query = lambda sql: self._query(sql, 5)
             dialect = self.queries.dialect
             self._datasets_service = DatasetService(
-                catalog, schema, self.logger, query, self._experiment_id,
-                execute=self._execute, change_table=f"{self._mkt()}.eval_dataset_change", dialect=dialect,
-                snapshots=SqlSnapshotStore(f"{self._mkt()}.eval_dataset_snapshot", query, self._execute,
-                                           self.logger, dialect))
+                catalog,
+                schema,
+                self.logger,
+                query,
+                self._experiment_id,
+                execute=self._execute,
+                change_table=f"{self._mkt()}.eval_dataset_change",
+                dialect=dialect,
+                snapshots=SqlSnapshotStore(
+                    f"{self._mkt()}.eval_dataset_snapshot", query, self._execute, self.logger, dialect
+                ),
+            )
         return self._datasets_service
 
     def _org_of_use_case(self, use_case: str) -> str:
         from ..access.model import DEFAULT_ORG_ID
         from .org_scope import locate
+
         store = getattr(getattr(self, "access_runtime", None), "store", None)
         return locate(store, "usecase", use_case)[0] if store is not None else DEFAULT_ORG_ID
 
@@ -481,14 +652,29 @@ class AppServices:
 
     @staticmethod
     def _spec_shape(u: dict) -> dict:
-        return {"name": u["name"], "use_case": u.get("use_case") or u["name"], "label": None, "input_variables": u["dataset"]["input_variables"],
-                "output_fields": u.get("output_fields") or [], "seed": True}
+        return {
+            "name": u["name"],
+            "use_case": u.get("use_case") or u["name"],
+            "label": None,
+            "input_variables": u["dataset"]["input_variables"],
+            "output_fields": u.get("output_fields") or [],
+            "seed": True,
+        }
 
     def _app_shapes(self) -> list[dict]:
-        return [{"name": u["name"], "use_case": u["name"], "label": u["label"], "input_variables": u["variables"],
-                 "output_fields": u["output_fields"], "seed": False, "decision_field": u["decision_field"],
-                 "field_meanings": u.get("field_meanings") or {}}
-                for u in (self.experiments.in_app() if self.experiments is not None else [])]
+        return [
+            {
+                "name": u["name"],
+                "use_case": u["name"],
+                "label": u["label"],
+                "input_variables": u["variables"],
+                "output_fields": u["output_fields"],
+                "seed": False,
+                "decision_field": u["decision_field"],
+                "field_meanings": u.get("field_meanings") or {},
+            }
+            for u in (self.experiments.in_app() if self.experiments is not None else [])
+        ]
 
     def _app_use_case(self, name: str) -> dict | None:
         return next((u for u in self._app_shapes() if u["name"] == name), None)
@@ -500,36 +686,58 @@ class AppServices:
         from ..builtin_gates import GateSettings, builtin_gates
         from ..cli import qualify_prompt_name
         from .errors import CATALOG
+
         mine = owns or (lambda kind, name: True)
-        found = [{**self._spec_shape(u), "adapter": u["adapter"], "prompt_name": u["prompt_name"], "versions": u["prompt"]["versions"],
-                  "registered": u["prompt"]["registered"], "gates": [g["name"] for g in u["hard_gates"]], "decision_field": None}
-                 for u in self.use_cases() if not u.get("error") and mine("usecase", u["name"])]
+        found = [
+            {
+                **self._spec_shape(u),
+                "adapter": u["adapter"],
+                "prompt_name": u["prompt_name"],
+                "versions": u["prompt"]["versions"],
+                "registered": u["prompt"]["registered"],
+                "gates": [g["name"] for g in u["hard_gates"]],
+                "decision_field": None,
+            }
+            for u in self.use_cases()
+            if not u.get("error") and mine("usecase", u["name"])
+        ]
         try:
             in_app, notice = [u for u in self._app_shapes() if mine("usecase", u["name"])], None
-        except Exception as exc:                 # the platform tables: the specs still list, and the page says so
+        except Exception as exc:  # the platform tables: the specs still list, and the page says so
             err = CATALOG.classify(exc)
-            self.logger.warning("prompt_use_cases_incomplete", extra={"reference": err.reference, "error_type": type(exc).__name__})
+            self.logger.warning(
+                "prompt_use_cases_incomplete", extra={"reference": err.reference, "error_type": type(exc).__name__}
+            )
             in_app, notice = [], err.body()["detail"]
         registered = {p["name"]: p for p in self.registry_service.list_prompts()} if in_app else {}
         for u in in_app:
             name = qualify_prompt_name(self.profile.prompt_name, u["name"])
             gates = builtin_gates(GateSettings(tuple(u["output_fields"]), u["decision_field"]))
-            found.append({**u, "adapter": "chat_prompt", "prompt_name": name, "registered": name in registered,
-                          "versions": registered.get(name, {}).get("versions") or 0, "gates": [g.name for g in gates]})
+            found.append(
+                {
+                    **u,
+                    "adapter": "chat_prompt",
+                    "prompt_name": name,
+                    "registered": name in registered,
+                    "versions": registered.get(name, {}).get("versions") or 0,
+                    "gates": [g.name for g in gates],
+                }
+            )
         try:
             states = self.experiments.states() if self.experiments is not None else {}
-        except Exception:                        # an index without states (or the tables behind 0021): none retired
+        except Exception:  # an index without states (or the tables behind 0021): none retired
             states = {}
-        for u in found:                          # a prompt of this name that another organization owns
+        for u in found:  # a prompt of this name that another organization owns
             u["name_taken"] = u["registered"] and not mine("prompt", u["prompt_name"])
             group = u.get("use_case") or u["name"]
-            u["retired"] = any((states.get(n) or {}).get("status") == "retired" for n in {u["name"], group})   # ADR-037
+            u["retired"] = any((states.get(n) or {}).get("status") == "retired" for n in {u["name"], group})  # ADR-037
         return found, notice
 
     def check_template(self, use_case: str, template: str) -> bool:
         """False: no such use case. ValueError when the template needs a variable the use case does not
         provide, or still has starter text; a use case made in the app without declared inputs is not checked."""
         from ..guidance import starter_text_left
+
         left = starter_text_left(template)
         if left:
             raise ValueError(f"Replace the starter text that is still in the prompt: {', '.join(left)}")
@@ -553,6 +761,7 @@ class AppServices:
     def datasets_available(self) -> bool:
         """False where evaluation datasets have no store (local profiles on open-source MLflow)."""
         from ..exceptions import DatasetStoreUnavailable
+
         try:
             _ = self.datasets_service
         except DatasetStoreUnavailable:
@@ -561,6 +770,7 @@ class AppServices:
 
     def _experiment_id(self) -> str:
         import mlflow
+
         name = self.profile.experiment
         found = mlflow.get_experiment_by_name(name)
         return found.experiment_id if found else mlflow.create_experiment(name)
@@ -573,6 +783,7 @@ class AppServices:
         """datasets() plus the use cases a dataset can be made for, and a user-facing ``notice`` when the
         saved ones could not be read: the seed files are still listed, and the page says the rest is missing."""
         from .errors import CATALOG
+
         cases = [u for u in self.use_cases() if not u.get("error")]
         notice, shapes = None, []
         try:
@@ -580,27 +791,46 @@ class AppServices:
             uc_sets = self.datasets_service.list([s["name"] for s in shapes], strict=True)
         except Exception as exc:
             err = CATALOG.classify(exc)
-            self.logger.warning("datasets_listing_incomplete", extra={
-                "reference": err.reference, "error_code": err.code, "error_type": type(exc).__name__})
-            if err.code == "datasets_unavailable":     # expected on local profiles: nothing failed
-                notice = {**err.body()["detail"], "severity": "info",
-                          "message": "The golden-set seed files from the code are listed below. " + err.message}
+            self.logger.warning(
+                "datasets_listing_incomplete",
+                extra={"reference": err.reference, "error_code": err.code, "error_type": type(exc).__name__},
+            )
+            if err.code == "datasets_unavailable":  # expected on local profiles: nothing failed
+                notice = {
+                    **err.body()["detail"],
+                    "severity": "info",
+                    "message": "The golden-set seed files from the code are listed below. " + err.message,
+                }
             else:
-                notice = {**err.body()["detail"], "title": f"{err.title}: saved golden datasets are not shown",
-                          "message": "Only the golden-set seed files from the code are listed below; the "
-                                     "saved golden datasets could not be loaded. " + err.message}
+                notice = {
+                    **err.body()["detail"],
+                    "title": f"{err.title}: saved golden datasets are not shown",
+                    "message": "Only the golden-set seed files from the code are listed below; the "
+                    "saved golden datasets could not be loaded. " + err.message,
+                }
             uc_sets = []
         adopted = {d["use_case"] for d in uc_sets if d.get("golden") and d.get("adopted")}
-        seeds = [{"name": f"golden:{u['name']}", "short_name": f"{u['name']} seed file", "use_case": u["name"],
-                  "source": "golden_set", "records": u["dataset"]["cases"], "version": u["dataset"]["version"],
-                  "path": u["dataset"]["source"]} for u in cases if u["name"] not in adopted]
+        seeds = [
+            {
+                "name": f"golden:{u['name']}",
+                "short_name": f"{u['name']} seed file",
+                "use_case": u["name"],
+                "source": "golden_set",
+                "records": u["dataset"]["cases"],
+                "version": u["dataset"]["version"],
+                "path": u["dataset"]["source"],
+            }
+            for u in cases
+            if u["name"] not in adopted
+        ]
         return {"datasets": seeds + uc_sets, "use_cases": shapes, "notice": notice}
 
     def adopt_golden(self, use_case_name: str, user: str | None = None) -> dict:
         use_case = self._use_case(use_case_name)
         seed = self.dataset(use_case_name)
-        return self.datasets_service.adopt_golden(use_case_name, seed["records"], use_case["dataset"]["source"],
-                                                  use_case["dataset"]["input_variables"], user)
+        return self.datasets_service.adopt_golden(
+            use_case_name, seed["records"], use_case["dataset"]["source"], use_case["dataset"]["input_variables"], user
+        )
 
     def default_dataset(self, use_case_name: str) -> str | None:
         """The run's dataset when none is chosen: the owned golden set once adopted, else the seed file."""
@@ -609,21 +839,27 @@ class AppServices:
 
     def dataset_records(self, name: str) -> dict:
         if name.startswith("golden:"):
-            return self.dataset(name[len("golden:"):])
+            return self.dataset(name[len("golden:") :])
         records = self.datasets_service.records(name)
         from ..prompt_eval import case_id as record_case_id
+
         log = self.datasets_service.change_log(name)
         current = f"v{int(log[-1]['dataset_version'])}" if log else "unversioned"
-        return {"spec": None, "label": f"mlflow:{name}", "version": current,
-                "records": [{"case_id": record_case_id(r, i), **r} for i, r in enumerate(records)]}
+        return {
+            "spec": None,
+            "label": f"mlflow:{name}",
+            "version": current,
+            "records": [{"case_id": record_case_id(r, i), **r} for i, r in enumerate(records)],
+        }
 
     def dataset_version_label(self, dataset: str | None, version: str | None) -> str | None:
         """digest:<8> recorded on a run -> "v3" when the change log knows that digest."""
         if not (dataset and version and str(version).startswith("digest:") and str(dataset).startswith("mlflow:")):
             return None
         try:
-            rows = self._query(self.queries.dataset_version_for_digest(dataset[len("mlflow:"):], version[len("digest:"):]),
-                               ttl=60)
+            rows = self._query(
+                self.queries.dataset_version_for_digest(dataset[len("mlflow:") :], version[len("digest:") :]), ttl=60
+            )
         except Exception:
             return None
         return f"v{int(rows[0]['dataset_version'])}" if rows else None
@@ -650,17 +886,19 @@ class AppServices:
         """Before a run: does the dataset (golden set or UC dataset) fit this prompt version?"""
         from ..prompts import PromptResolver
         from .datasets import compatibility
+
         use_case = self._use_case(prompt_name.rsplit(".", 1)[-1])
         prompt = PromptResolver(self.registry_service.registry, prompt_name).resolve(str(version)) if version else None
         variables = sorted(prompt.variables) if prompt is not None else use_case["dataset"]["input_variables"]
-        if use_case["adapter"] == "claim_settlement":      # the assistant builds its own user message
+        if use_case["adapter"] == "claim_settlement":  # the assistant builds its own user message
             variables = use_case["dataset"]["input_variables"]
         dataset = dataset or self.default_dataset(use_case["name"])
-        records = (self.dataset(use_case["name"])["records"] if not dataset
-                   else self.datasets_service.records(dataset))
+        records = self.dataset(use_case["name"])["records"] if not dataset else self.datasets_service.records(dataset)
         result = compatibility(variables, records, use_case["output_fields"])
         if prompt is not None and use_case["adapter"] == "chat_prompt" and not prompt.variables:
-            result["warnings"].append("this prompt version has no {{variables}}: each record's inputs are sent as JSON in the user message")
+            result["warnings"].append(
+                "this prompt version has no {{variables}}: each record's inputs are sent as JSON in the user message"
+            )
         return {**result, "dataset": dataset or f"golden:{use_case['name']}", "version": version}
 
     @property
@@ -670,7 +908,10 @@ class AppServices:
             if self.profile.platform is None:
                 return None
             from ..platform.use_cases import build_use_case_experiments
-            self._experiments = build_use_case_experiments(self.profile, self.logger, *self.platform_sql(), lambda: self.queries)
+
+            self._experiments = build_use_case_experiments(
+                self.profile, self.logger, *self.platform_sql(), lambda: self.queries
+            )
         return self._experiments
 
     @property
@@ -680,8 +921,14 @@ class AppServices:
             if self.experiments is None or self.scorer_review is None:
                 return None
             from ..platform.eval_configs import build_eval_configs
-            self._eval_configs = build_eval_configs(self.profile, self.logger, *self.platform_sql(),
-                                                    experiments=self.experiments, scorers=self.scorer_review.repository)
+
+            self._eval_configs = build_eval_configs(
+                self.profile,
+                self.logger,
+                *self.platform_sql(),
+                experiments=self.experiments,
+                scorers=self.scorer_review.repository,
+            )
         return self._eval_configs
 
     @property
@@ -691,8 +938,15 @@ class AppServices:
             if self.experiments is None or self.scorer_review is None:
                 return None
             from ..platform.experiment_view import ExperimentView
-            self._experiment_view = ExperimentView(self.profile, self.logger, self.experiments, self.platform_sql()[0],
-                                                   lambda: self.queries, self.scorer_review.repository.load)
+
+            self._experiment_view = ExperimentView(
+                self.profile,
+                self.logger,
+                self.experiments,
+                self.platform_sql()[0],
+                lambda: self.queries,
+                self.scorer_review.repository.load,
+            )
         return self._experiment_view
 
     @property
@@ -706,11 +960,15 @@ class AppServices:
             from ..platform.scorer_store import build_scorer_store
             from ..scorer_check import ScorerChecker
             from ..experiment_assets import judge_model_for
+
             query, execute = self.platform_sql()
             self._scorer_review = ScorerReview(
-                ScorerRepository(build_scorer_store(self.profile.platform), query, execute, lambda: self.queries, self.logger),
+                ScorerRepository(
+                    build_scorer_store(self.profile.platform), query, execute, lambda: self.queries, self.logger
+                ),
                 ScorerChecker(self.profile, self.logger),
-                JudgeMirror(lambda: judge_model_for(self.profile), self.logger))
+                JudgeMirror(lambda: judge_model_for(self.profile), self.logger),
+            )
         return self._scorer_review
 
     def studio_prompt(self, prompt_name: str = STUDIO_SCORER_PROMPT):
@@ -718,6 +976,7 @@ class AppServices:
         from ..cli import qualify_prompt_name
         from ..exceptions import StudioNotPublished
         from .registry import PUBLISHED_ALIAS
+
         name = qualify_prompt_name(self.profile.prompt_name, prompt_name)
         if self.registry_service.champion(name) is None:
             raise StudioNotPublished(f"{name}@{PUBLISHED_ALIAS} is not set")
@@ -728,14 +987,23 @@ class AppServices:
         recorded under the studio's own use case."""
         from ..agents.use_case_studio.scorer_drafter import DraftRequest, ScorerDrafter, current_text
         from ..guidance import use_case_context
+
         prompt = prompt or self.studio_prompt()
         shape = next((s for s in self.use_case_shapes() if s["name"] == use_case), {})
         built_in = [g.name for g in self.eval_configs.base(use_case)[0].hard_gates]
         existing = [r["name"] for r in self.scorer_review.repository.list(org_id, use_case)]
-        wanted = DraftRequest(request, kind, use_case_context(shape.get("label") or use_case.replace("_", " "),
-                                                              shape.get("field_meanings") or {}, self._records_or_none(use_case)),
-                              tuple(shape.get("output_fields") or ()), tuple([*built_in, *existing]),
-                              current_text(current) if current.strip() else "")
+        wanted = DraftRequest(
+            request,
+            kind,
+            use_case_context(
+                shape.get("label") or use_case.replace("_", " "),
+                shape.get("field_meanings") or {},
+                self._records_or_none(use_case),
+            ),
+            tuple(shape.get("output_fields") or ()),
+            tuple([*built_in, *existing]),
+            current_text(current) if current.strip() else "",
+        )
         with self._studio_call(prompt):
             return ScorerDrafter(self._model(self.profile.default_app_model), self.logger).draft(prompt, wanted)
 
@@ -745,6 +1013,7 @@ class AppServices:
         from ..exceptions import ConfigurationError
         from ..prompt_eval import load_records
         from ..rubric import load_spec
+
         found = self._records_or_none(use_case)
         if found or self._app_use_case(use_case) is not None:
             return found
@@ -758,13 +1027,18 @@ class AppServices:
         try:
             return self.known_records(use_case)
         except Exception as exc:
-            self.logger.warning("known_records_unavailable", extra={"use_case": use_case, "error_type": type(exc).__name__})
+            self.logger.warning(
+                "known_records_unavailable", extra={"use_case": use_case, "error_type": type(exc).__name__}
+            )
             return []
 
     def scorer_suggestion(self, use_case: str, shape: dict) -> dict | None:
         """The scorer that fits the use case's records, ready to start from; None when nothing speaks for one."""
         from ..guidance import suggest_scorer
-        found = suggest_scorer(self._records_or_none(use_case), shape.get("output_fields") or [], shape.get("decision_field"))
+
+        found = suggest_scorer(
+            self._records_or_none(use_case), shape.get("output_fields") or [], shape.get("decision_field")
+        )
         return {"kind": found.kind, "content": found.content, "explanation": found.explanation} if found else None
 
     def refuse_stopped(self, prompt_name: str) -> None:
@@ -773,40 +1047,57 @@ class AppServices:
         if not self.gateway_agents.enabled:
             return
         from ..exceptions import AgentStopped
-        agent = next((e for e in self.agent_registry.entries()[0] if not e.retired and e.version is not None
-                      and e.version.prompt_name == prompt_name), None)
+
+        agent = next(
+            (
+                e
+                for e in self.agent_registry.entries()[0]
+                if not e.retired and e.version is not None and e.version.prompt_name == prompt_name
+            ),
+            None,
+        )
         if agent is not None and (agent.status == "paused" or self.gateway_agents.is_stopped(agent.agent_id)):
             raise AgentStopped(f"agent {agent.agent_id} is stopped or paused")
 
     @contextmanager
     def _studio_call(self, prompt):
         from ..usage import case_scope
+
         self.refuse_stopped(prompt.name.rsplit(".", 1)[-1])
-        with self._lock, tracked_run(self.profile, self.logger, "studio", recorder=self._recorder(), use_case_id=STUDIO_USE_CASE), \
-                case_scope(prompt_name=prompt.name, prompt_version=prompt.label):
+        with (
+            self._lock,
+            tracked_run(self.profile, self.logger, "studio", recorder=self._recorder(), use_case_id=STUDIO_USE_CASE),
+            case_scope(prompt_name=prompt.name, prompt_version=prompt.label),
+        ):
             yield
 
-    def draft_records(self, use_case: str, sample: list[dict], drafted: list[dict], scenario: str, count: int, wish: str,
-                      prompt=None) -> dict:
+    def draft_records(
+        self, use_case: str, sample: list[dict], drafted: list[dict], scenario: str, count: int, wish: str, prompt=None
+    ) -> dict:
         """Golden records for one scenario, reviewed like an upload (US8). ``sample``: the upload and the records
         of the dataset they go into; ``drafted``: proposals not saved yet. Nothing is saved."""
         from ..agents.use_case_studio.dataset_drafter import DatasetDrafter, SampleReader
         from ..dataset_import import review
         from ..guidance import use_case_context
+
         prompt = prompt or self.studio_prompt(STUDIO_DATASET_PROMPT)
         shape = next(s for s in self.use_case_shapes() if s["name"] == use_case)
         variables, fields = shape["input_variables"], shape["output_fields"]
-        fixed = {}                               # what the gates demand of every output
+        fixed = {}  # what the gates demand of every output
         for gate in self.eval_configs.base(use_case)[0].hard_gates:
             if gate.type == "non_decision" and gate.options.get("required"):
                 fixed[gate.options["field"]] = "Not determined"
             elif gate.type == "field_equals":
                 fixed[gate.options["field"]] = gate.options["value"]
         reader = SampleReader(sample, variables)
-        described = use_case_context(shape.get("label") or use_case.replace("_", " "), shape.get("field_meanings") or {}, [])
+        described = use_case_context(
+            shape.get("label") or use_case.replace("_", " "), shape.get("field_meanings") or {}, []
+        )
         wanted = reader.request(scenario, count, described, fields, fixed, drafted, wish)
         with self._studio_call(prompt):
-            found = DatasetDrafter(self._model(self.profile.default_app_model), self.logger).draft(prompt, wanted, reader.others(drafted))
+            found = DatasetDrafter(self._model(self.profile.default_app_model), self.logger).draft(
+                prompt, wanted, reader.others(drafted)
+            )
         used = {str((r.get("tags") or {}).get("case_id")) for r in [*sample, *drafted]}
         free = (i for i in (f"STUDIO-{n:03d}" for n in itertools.count(1)) if i not in used)
         records = [reader.record(d, scenario, next(free)) for d in found.records]
@@ -814,8 +1105,15 @@ class AppServices:
         for row, draft in zip(checked, found.records):
             row["warnings"] += reader.unseen(draft)
             row["reason"] = draft["reason"]
-        return {"status": found.status, "scenario": scenario, "explanation": found.explanation, "records": checked,
-                "asked": count, "errors": list(found.errors), "attempts": found.attempts}
+        return {
+            "status": found.status,
+            "scenario": scenario,
+            "explanation": found.explanation,
+            "records": checked,
+            "asked": count,
+            "errors": list(found.errors),
+            "attempts": found.attempts,
+        }
 
     def use_cases(self) -> list[dict]:
         """Evaluation specs (config/evals/*.yaml) as use cases: how each is scored and its golden
@@ -825,6 +1123,7 @@ class AppServices:
         from ..exceptions import ConfigurationError
         from ..prompt_eval import load_records
         from ..rubric import SPEC_DIR, load_spec
+
         registered = {p["name"]: p for p in self.registry_service.list_prompts()}
         specs = sorted(SPEC_DIR.glob("*.yaml"))
         # one query each for every use case's golden set and latest run (not one per use case);
@@ -846,55 +1145,99 @@ class AppServices:
                 records, label = [], f"unavailable ({exc})"
             name = qualify_prompt_name(self.profile.prompt_name, spec.prompt_name)
             input_keys = sorted({k for r in records for k in r.get("inputs", {})})
-            output_fields = next((list(c.options.get("fields", [])) for c in spec.hard_gates if c.type == "required_fields"), [])
+            output_fields = next(
+                (list(c.options.get("fields", [])) for c in spec.hard_gates if c.type == "required_fields"), []
+            )
             prompt = registered.get(name)
-            out.append({
-                "name": spec.name, "use_case": spec.use_case, "adapter": spec.adapter, "prompt_name": name, "scorer_version": spec.scorer_version,
-                "source": str(path.relative_to(PROJECT_ROOT)),
-                "prompt": {"registered": bool(prompt), "versions": prompt.get("versions") if prompt else 0,
-                           "published_version": prompt.get("published_version") if prompt else None},
-                "golden": {"available": datasets_ok,
-                           "name": self.datasets_service.golden_name(spec.name) if datasets_ok else None, "exists": spec.name in golden,
-                           "adopted": bool(golden.get(spec.name, {}).get("adopted")),
-                           "version": golden.get(spec.name, {}).get("version"), "records": golden.get(spec.name, {}).get("records")},
-                "latest_run": latest.get(name),
-                "latest_version": prompt.get("latest_version") if prompt else None,
-                "dataset": {"label": label, "version": spec.dataset_version, "cases": len(records),
-                            "source": str(spec.dataset_path.relative_to(PROJECT_ROOT)) if spec.dataset_path else f"mlflow:{spec.dataset_name}",
-                            "input_variables": input_keys,
-                            "expectation_keys": sorted({k for r in records for k in (r.get("expectations") or {})})},
-                "output_fields": output_fields,
-                "hard_gates": [{"name": c.name, "type": c.type, **c.options} for c in spec.hard_gates],
-                "rubric": [{"name": c.name, "type": c.type, "weight": c.weight, **c.options} for c in spec.rubric],
-                "judges": {k: v for k, v in spec.judges.items() if v},
-                "scoring": {"rubric_weight": spec.scoring.rubric_weight, "judge_weight": spec.scoring.judge_weight,
-                            "pass_threshold": spec.scoring.pass_threshold}})
+            out.append(
+                {
+                    "name": spec.name,
+                    "use_case": spec.use_case,
+                    "adapter": spec.adapter,
+                    "prompt_name": name,
+                    "scorer_version": spec.scorer_version,
+                    "source": str(path.relative_to(PROJECT_ROOT)),
+                    "prompt": {
+                        "registered": bool(prompt),
+                        "versions": prompt.get("versions") if prompt else 0,
+                        "published_version": prompt.get("published_version") if prompt else None,
+                    },
+                    "golden": {
+                        "available": datasets_ok,
+                        "name": self.datasets_service.golden_name(spec.name) if datasets_ok else None,
+                        "exists": spec.name in golden,
+                        "adopted": bool(golden.get(spec.name, {}).get("adopted")),
+                        "version": golden.get(spec.name, {}).get("version"),
+                        "records": golden.get(spec.name, {}).get("records"),
+                    },
+                    "latest_run": latest.get(name),
+                    "latest_version": prompt.get("latest_version") if prompt else None,
+                    "dataset": {
+                        "label": label,
+                        "version": spec.dataset_version,
+                        "cases": len(records),
+                        "source": str(spec.dataset_path.relative_to(PROJECT_ROOT))
+                        if spec.dataset_path
+                        else f"mlflow:{spec.dataset_name}",
+                        "input_variables": input_keys,
+                        "expectation_keys": sorted({k for r in records for k in (r.get("expectations") or {})}),
+                    },
+                    "output_fields": output_fields,
+                    "hard_gates": [{"name": c.name, "type": c.type, **c.options} for c in spec.hard_gates],
+                    "rubric": [{"name": c.name, "type": c.type, "weight": c.weight, **c.options} for c in spec.rubric],
+                    "judges": {k: v for k, v in spec.judges.items() if v},
+                    "scoring": {
+                        "rubric_weight": spec.scoring.rubric_weight,
+                        "judge_weight": spec.scoring.judge_weight,
+                        "pass_threshold": spec.scoring.pass_threshold,
+                    },
+                }
+            )
         return out
 
     def dataset(self, spec_name: str) -> dict:
         """One golden set's records (synthetic data only)."""
         from ..prompt_eval import case_id as record_case_id, load_records
         from ..rubric import load_spec
+
         spec = load_spec(spec_name)
         records, label = load_records(spec)
-        return {"spec": spec.name, "label": label, "version": spec.dataset_version,
-                "records": [{"case_id": record_case_id(r, i), "inputs": r.get("inputs", {}),
-                             "expectations": r.get("expectations") or {}, "tags": r.get("tags") or {}}
-                            for i, r in enumerate(records)]}
+        return {
+            "spec": spec.name,
+            "label": label,
+            "version": spec.dataset_version,
+            "records": [
+                {
+                    "case_id": record_case_id(r, i),
+                    "inputs": r.get("inputs", {}),
+                    "expectations": r.get("expectations") or {},
+                    "tags": r.get("tags") or {},
+                }
+                for i, r in enumerate(records)
+            ],
+        }
 
     def cli_context(self) -> dict:
         """Values the Developer CLI page fills into its commands (no secrets)."""
         from ..platform.runtime import platform_names
+
         try:
             names = platform_names(self.profile)
             prefix, catalog = names.prefix, names.catalog
         except Exception:
             prefix, catalog = None, None
         name = self.profile.prompt_name or ""
-        return {"profile": self.settings.profile, "prompt_name": name, "prompt_short": name.rsplit(".", 1)[-1],
-                "schema": name.split(".")[1] if name.count(".") == 2 else None, "catalog": catalog,
-                "platform_prefix": prefix, "default_model": self.profile.default_app_model,
-                "judge_model": self.profile.default_judge_model, "use_case": self.settings.use_case}
+        return {
+            "profile": self.settings.profile,
+            "prompt_name": name,
+            "prompt_short": name.rsplit(".", 1)[-1],
+            "schema": name.split(".")[1] if name.count(".") == 2 else None,
+            "catalog": catalog,
+            "platform_prefix": prefix,
+            "default_model": self.profile.default_app_model,
+            "judge_model": self.profile.default_judge_model,
+            "use_case": self.settings.use_case,
+        }
 
     def prompt_published(self) -> None:
         """A version was published from the UI: rebuild the copilot on its next turn so the
@@ -910,6 +1253,7 @@ class AppServices:
         if self._model_factory:
             return self._model_factory(key)
         from ..gateway import build_chat_model
+
         return build_chat_model(self.profile, key, self.logger)
 
     # ------------------------------------------------------------ models
@@ -917,11 +1261,13 @@ class AppServices:
     def offered_models(self):
         """Models a person may start something with: routed here and not retired."""
         from ..platform.model_admin import OfferedModels
+
         return OfferedModels(self.profile)
 
     def models(self, apply: bool = True) -> list[dict]:
         from ..agents.claims_copilot.agent import DEFAULT_MODEL, price_function
         from ..platform.model_admin import catalog_entries
+
         price = price_function(self.profile)
         listed = []
         for entry in catalog_entries(self.profile):
@@ -929,11 +1275,17 @@ class AppServices:
                 continue
             if entry.key not in self.profile.models:
                 continue
-            listed.append({"key": entry.key, "model_service": entry.model_service,
-                           "family": entry.family, "status": entry.status,
-                           "input_usd_per_1m": price(entry.key, 1_000_000, 0),
-                           "output_usd_per_1m": price(entry.key, 0, 1_000_000),
-                           "default": entry.key == (self.config.default_model if apply else DEFAULT_MODEL)})
+            listed.append(
+                {
+                    "key": entry.key,
+                    "model_service": entry.model_service,
+                    "family": entry.family,
+                    "status": entry.status,
+                    "input_usd_per_1m": price(entry.key, 1_000_000, 0),
+                    "output_usd_per_1m": price(entry.key, 0, 1_000_000),
+                    "default": entry.key == (self.config.default_model if apply else DEFAULT_MODEL),
+                }
+            )
         return listed
 
     # ------------------------------------------------------------ usage and evals (Unity Catalog)
@@ -958,23 +1310,27 @@ class AppServices:
                 try:
                     rows = self._query_fn(sql) if self._query_fn else self._warehouse(sql)
                     self._cache[sql] = CachedQuery(time.monotonic() + ttl, rows)
-                except Exception as exc:     # keep serving the previous rows
+                except Exception as exc:  # keep serving the previous rows
                     self.logger.warning("background_refresh_failed", extra={"error_type": type(exc).__name__})
                 finally:
                     self._refreshing.discard(sql)
+
             threading.Thread(target=refresh, name="swr-refresh", daemon=True).start()
         return cached.rows
 
     def _execute(self, sql: str) -> None:
         """A write statement on the SQL warehouse (change log rows); drops cached reads."""
         from sqlalchemy import text
+
         if self._execute_fn is not None:
             self._execute_fn(sql)
-        elif self._query_fn is not None:     # injected reads (tests, offline): never write to a real warehouse
+        elif self._query_fn is not None:  # injected reads (tests, offline): never write to a real warehouse
             from ..exceptions import ConfigurationError
+
             raise ConfigurationError("no SQL writer configured")
         else:
             from ..platform.runtime import platform_names, warehouse_engine
+
             if self._engine is None:
                 self._engine = warehouse_engine(self.profile, platform_names(self.profile), self.logger)
             with self._engine.connect() as connection:
@@ -990,6 +1346,7 @@ class AppServices:
         from sqlalchemy import text
 
         from ..platform.runtime import platform_names, warehouse_engine
+
         if self._engine is None:
             self._engine = warehouse_engine(self.profile, platform_names(self.profile), self.logger)
         with self._engine.connect() as connection:
@@ -997,6 +1354,7 @@ class AppServices:
 
     def _obs(self) -> str:
         from ..platform.runtime import platform_names
+
         names = platform_names(self.profile)
         return f"{names.catalog}.{names.observability}"
 
@@ -1007,8 +1365,13 @@ class AppServices:
         by_model = self._query(q.usage_by_model(hours, use_case, org_id))
         by_activity = self._query(q.usage_by_activity(hours, use_case, org_id))
         timeline = self._query(q.usage_timeline(hours, use_case, org_id))
-        return {"hours": hours, "by_model": by_model, "by_activity": by_activity, "timeline": timeline,
-                "dashboard_url": self.settings.dashboard_url}
+        return {
+            "hours": hours,
+            "by_model": by_model,
+            "by_activity": by_activity,
+            "timeline": timeline,
+            "dashboard_url": self.settings.dashboard_url,
+        }
 
     def usage_recent(self, limit: int = 50, org_id: str | None = None) -> list[dict]:
         return self._query(self.queries.usage_recent(limit, org_id), ttl=15)
@@ -1020,16 +1383,23 @@ class AppServices:
     def eval_runs(self, limit: int = 50) -> list[dict]:
         return self.evaluations.runs(limit)
 
-    def eval_runs_page(self, limit: int = 10, offset: int = 0, prompt: list[str] | None = None,
-                       version: list[str] | None = None, model: list[str] | None = None,
-                       verdict: list[str] | None = None) -> dict:
+    def eval_runs_page(
+        self,
+        limit: int = 10,
+        offset: int = 0,
+        prompt: list[str] | None = None,
+        version: list[str] | None = None,
+        model: list[str] | None = None,
+        verdict: list[str] | None = None,
+    ) -> dict:
         """Runs table page (R14): filters before paging, total for "x-y of N", facets for the filters."""
         from ..platform.queries import RunFilters
+
         filters = RunFilters.of(prompt or (), version or (), model or (), verdict or ())
         page = self.evaluations.runs_page(filters, limit, offset)
         try:
             page["facets"] = self.evaluations.run_facets()
-        except Exception as exc:              # filters are a convenience; the page still renders
+        except Exception as exc:  # filters are a convenience; the page still renders
             self.logger.warning("run_facets_unavailable", extra={"error_type": type(exc).__name__})
             page["facets"] = {"prompt": [], "version": [], "model": [], "verdict": []}
         return page
@@ -1040,12 +1410,14 @@ class AppServices:
         the built-in default entry when the tables cannot be read."""
         if getattr(self, "_agent_registry", None) is None:
             from ..platform.agent_registry import AgentRegistry
+
             self._agent_registry = AgentRegistry(lambda sql: self._query(sql, ttl=60), self.queries, self.logger)
         return self._agent_registry
 
     def fresh_agents(self) -> tuple[list, dict]:
         """The registry read now: before a change that depends on who uses something."""
         from ..platform.agent_registry import AgentRegistry
+
         return AgentRegistry(lambda sql: (self._query_fn or self._warehouse)(sql), self.queries, self.logger).entries()
 
     @property
@@ -1062,17 +1434,32 @@ class AppServices:
                 mkt = f"{names.catalog}.{names.marketplace}"
                 return PromptReleaseWriter(f"{mkt}.{TABLE}", self.queries.dialect, decisions=f"{mkt}.release_decision")
 
-            def entries():                       # uncached: an agent saved a moment ago is included
-                return AgentRegistry(lambda sql: (self._query_fn or self._warehouse)(sql), self.queries, self.logger).entries()[0]
+            def entries():  # uncached: an agent saved a moment ago is included
+                return AgentRegistry(
+                    lambda sql: (self._query_fn or self._warehouse)(sql), self.queries, self.logger
+                ).entries()[0]
 
             def model_of_run(prompt: str, run_id: str | None) -> str | None:
                 if not run_id:
                     return None
-                return next((r.get("model_key") for r in self.evaluations.runs_for_version(prompt, None)
-                             if r.get("run_id") == run_id), None)
+                return next(
+                    (
+                        r.get("model_key")
+                        for r in self.evaluations.runs_for_version(prompt, None)
+                        if r.get("run_id") == run_id
+                    ),
+                    None,
+                )
 
-            self._releases = PromptReleases(writer, self.execute_all, entries, lambda short: resolve_prompt(self.profile, short),
-                                            lambda name: self.registry_service.versions(name), self.logger, model_of_run)
+            self._releases = PromptReleases(
+                writer,
+                self.execute_all,
+                entries,
+                lambda short: resolve_prompt(self.profile, short),
+                lambda name: self.registry_service.versions(name),
+                self.logger,
+                model_of_run,
+            )
         return self._releases
 
     def collect_usage(self):
@@ -1083,14 +1470,17 @@ class AppServices:
         from ..platform.kong_usage import collect_every
         from ..platform.runtime import platform_names, warehouse_engine
         from ..platform.usage_source import usage_source_for
+
         names = platform_names(self.profile)
 
         def engine():
             if self._engine is None:
                 self._engine = warehouse_engine(self.profile, names, self.logger)
             return self._engine
-        return collect_every(usage_source_for(self.profile, names, self.logger), engine,
-                             platform.usage_collect_seconds, self.logger)
+
+        return collect_every(
+            usage_source_for(self.profile, names, self.logger), engine, platform.usage_collect_seconds, self.logger
+        )
 
     @property
     def gateway_agents(self):
@@ -1099,12 +1489,18 @@ class AppServices:
             from ..platform.agent_registry import AgentRegistry
             from ..platform.gateway_agents import gateway_agents_for
 
-            def query(sql: str) -> list[dict]:           # uncached: a save a moment ago is included
+            def query(sql: str) -> list[dict]:  # uncached: a save a moment ago is included
                 return (self._query_fn or self._warehouse)(sql)
 
             self._gateway_agents = gateway_agents_for(
-                self.profile, lambda: AgentRegistry(query, self.queries, self.logger).entries(), query, self.execute_all,
-                lambda name: f"{self._mkt()}.{name}", lambda: self.queries.dialect, self.logger)
+                self.profile,
+                lambda: AgentRegistry(query, self.queries, self.logger).entries(),
+                query,
+                self.execute_all,
+                lambda name: f"{self._mkt()}.{name}",
+                lambda: self.queries.dialect,
+                self.logger,
+            )
         return self._gateway_agents
 
     def execute_all(self, statements: list[str]) -> None:
@@ -1112,11 +1508,13 @@ class AppServices:
         warehouses without transactions: in the given order (callers order them so readers never see a
         half-written agent). Drops cached reads."""
         from sqlalchemy import text
+
         if self._execute_fn is not None or self._query_fn is not None:
             for sql in statements:
                 self._execute(sql)
             return
         from ..platform.runtime import platform_names, warehouse_engine
+
         if self._engine is None:
             self._engine = warehouse_engine(self.profile, platform_names(self.profile), self.logger)
         engine = self._engine
@@ -1124,7 +1522,7 @@ class AppServices:
             engine = engine.execution_options(isolation_level="READ COMMITTED")
         with engine.begin() as connection:
             for sql in statements:
-                connection.execute(text(sql.replace(":", "\\:")))      # ':' in values is not a bind parameter
+                connection.execute(text(sql.replace(":", "\\:")))  # ':' in values is not a bind parameter
         self._cache.clear()
 
     def agent_version_numbers(self, agent_id: str) -> list[int]:
@@ -1136,15 +1534,19 @@ class AppServices:
         """Named platform queries (PlatformStore port) in the profile's SQL dialect."""
         if getattr(self, "_queries", None) is None:
             from ..platform.queries import queries_for
+
             self._queries = queries_for(self.profile)
         return self._queries
 
     def eval_run(self, run_id: str) -> dict:
         from ..guidance import run_findings
+
         found = self.evaluations.run(run_id)
         if found:
             run = found["run"]
-            run["dataset_version_label"] = self.dataset_version_label(run.get("dataset_name"), run.get("dataset_version"))
+            run["dataset_version_label"] = self.dataset_version_label(
+                run.get("dataset_name"), run.get("dataset_version")
+            )
             found["findings"] = run_findings(found["criteria"], self._template_of(run))
         return found
 
@@ -1153,23 +1555,39 @@ class AppServices:
         if not str(run.get("prompt_version") or "").isdigit():
             return None
         try:
-            return next((v.get("template") for v in self.registry_service.versions(run["prompt_name"])
-                         if str(v["version"]) == str(run["prompt_version"])), None)
+            return next(
+                (
+                    v.get("template")
+                    for v in self.registry_service.versions(run["prompt_name"])
+                    if str(v["version"]) == str(run["prompt_version"])
+                ),
+                None,
+            )
         except Exception as exc:
-            self.logger.warning("run_prompt_unavailable", extra={"run_id": run.get("run_id"), "error_type": type(exc).__name__})
+            self.logger.warning(
+                "run_prompt_unavailable", extra={"run_id": run.get("run_id"), "error_type": type(exc).__name__}
+            )
             return None
 
     def _mkt(self) -> str:
         from ..platform.runtime import platform_names
+
         names = platform_names(self.profile)
         return f"{names.catalog}.{names.marketplace}"
 
-    def _dashboard_rows(self, days: int | None, start: str | None, end: str | None,
-                        filters: dict[str, list[str]] | None, org_id: str | None = None) -> tuple[list[dict], int | None]:
+    def _dashboard_rows(
+        self,
+        days: int | None,
+        start: str | None,
+        end: str | None,
+        filters: dict[str, list[str]] | None,
+        org_id: str | None = None,
+    ) -> tuple[list[dict], int | None]:
         """The window's call-grain rows (one cached 90-day window, cut in Python) and the days used."""
         from datetime import date, timedelta
 
         from . import usage_dashboard as ud
+
         try:
             start_d = date.fromisoformat(start) if start else None
             end_d = date.fromisoformat(end) if end else None
@@ -1183,26 +1601,46 @@ class AppServices:
         dialect = self.queries.dialect
         org_clause = self.queries.org_events(org_id) if org_id else None
         if start_d and start_d < date.today() - timedelta(days=ud.CACHED_DAYS):
-            rows = self._query(ud.calls_sql(view, None, start_d, end_d, dialect, org_clause), ttl=60)   # older than the cache
-        else:   # one cached 90-day window; the time window is cut in Python (no warehouse round trip)
-            rows = ud.in_window(self._query_swr(ud.calls_sql(view, ud.CACHED_DAYS, dialect=dialect,
-                                                             org_clause=org_clause), ttl=60),
-                                days, start_d, end_d)
+            rows = self._query(
+                ud.calls_sql(view, None, start_d, end_d, dialect, org_clause), ttl=60
+            )  # older than the cache
+        else:  # one cached 90-day window; the time window is cut in Python (no warehouse round trip)
+            rows = ud.in_window(
+                self._query_swr(ud.calls_sql(view, ud.CACHED_DAYS, dialect=dialect, org_clause=org_clause), ttl=60),
+                days,
+                start_d,
+                end_d,
+            )
         return rows, days
 
-    def dashboard_calls(self, days: int | None = 7, start: str | None = None, end: str | None = None,
-                        filters: dict[str, list[str]] | None = None, limit: int = 10, offset: int = 0,
-                        org_id: str | None = None) -> dict:
+    def dashboard_calls(
+        self,
+        days: int | None = 7,
+        start: str | None = None,
+        end: str | None = None,
+        filters: dict[str, list[str]] | None = None,
+        limit: int = 10,
+        offset: int = 0,
+        org_id: str | None = None,
+    ) -> dict:
         """One page of the drill-down's individual calls, filtered before paging (R14)."""
         from . import usage_dashboard as ud
+
         rows, _ = self._dashboard_rows(days, start, end, filters, org_id)
         return ud.calls_page(ud.apply_filters(rows, filters or {}), limit, offset)
 
-    def dashboard(self, page: str = "overview", days: int | None = 7, start: str | None = None,
-                  end: str | None = None, filters: dict[str, list[str]] | None = None,
-                  org_id: str | None = None) -> dict:
+    def dashboard(
+        self,
+        page: str = "overview",
+        days: int | None = 7,
+        start: str | None = None,
+        end: str | None = None,
+        filters: dict[str, list[str]] | None = None,
+        org_id: str | None = None,
+    ) -> dict:
         """The Lakeview dashboard's pages over v_model_call_cost (api/usage_dashboard.py)."""
         from . import usage_dashboard as ud
+
         if page not in ("overview", "drilldown"):
             raise ValueError("page must be overview or drilldown")
         rows, days = self._dashboard_rows(days, start, end, filters, org_id)
@@ -1211,24 +1649,30 @@ class AppServices:
         if page == "overview":
             try:
                 body["chargeback"] = self.chargeback(90, org_id)
-            except Exception as exc:                 # before revision 0010 (no org columns): page still loads
+            except Exception as exc:  # before revision 0010 (no org columns): page still loads
                 body["chargeback"] = []
                 self.logger.warning("chargeback_unavailable", extra={"error_type": type(exc).__name__})
             try:
                 body["rate_card"] = self._query_swr(self.queries.rate_card(), ttl=300)
-            except Exception as exc:                 # the rate card is context, not the page
+            except Exception as exc:  # the rate card is context, not the page
                 body["rate_card"] = []
                 self.logger.warning("rate_card_unavailable", extra={"error_type": type(exc).__name__})
-        return {**body, "window": {"days": days, "start": start, "end": end},
-                "dashboard_url": self.settings.dashboard_url}
+        return {
+            **body,
+            "window": {"days": days, "start": start, "end": end},
+            "dashboard_url": self.settings.dashboard_url,
+        }
 
     # ------------------------------------------------------------ live settings (notebook 06)
     def refresh_config(self, force: bool = False, background: bool = False) -> None:
         """Re-read <mkt>.app_config (at most once per TTL, only when requests arrive) and apply
         changes: a new store/cache, or a rebuilt copilot. Never fails a request. background=True
         (chat, models) does not make the request wait for the warehouse query."""
-        if (not force and self._config_read_at is not None
-                and time.monotonic() - self._config_read_at < self._config_ttl):
+        if (
+            not force
+            and self._config_read_at is not None
+            and time.monotonic() - self._config_read_at < self._config_ttl
+        ):
             return
         self._config_read_at = time.monotonic()
         if background:
@@ -1240,11 +1684,13 @@ class AppServices:
         try:
             from ..platform.app_config import merge_rows, read_sql
             from ..platform.runtime import platform_names
-            rows = (self._query_fn or self._warehouse)(read_sql(platform_names(self.profile), self.settings.app_name,
-                                                                self.queries.dialect))
+
+            rows = (self._query_fn or self._warehouse)(
+                read_sql(platform_names(self.profile), self.settings.app_name, self.queries.dialect)
+            )
             models = {m["key"] for m in self.models(apply=False)}
             wanted = merge_rows(self.config, rows, models)
-        except Exception as exc:                 # table missing, warehouse asleep...: keep current
+        except Exception as exc:  # table missing, warehouse asleep...: keep current
             self.config_status = f"kept current settings ({type(exc).__name__})"
             return
         self.config_status = f"read {len(rows)} stored settings"
@@ -1252,16 +1698,16 @@ class AppServices:
             self.apply_config(wanted)
 
     def apply_config(self, wanted) -> None:
-        with self._lock:                         # never switch in the middle of a turn
+        with self._lock:  # never switch in the middle of a turn
             old, self.config = self.config, wanted
             if wanted.session_store != old.session_store and self._store_factory:
                 store, cache, effective = self._store_factory(wanted.session_store)
                 self.store, self.cache = store, cache
                 from dataclasses import replace
+
                 self.settings = replace(self.settings, session_store=effective)
-            self._copilot = None                 # rebuilt on next use with the new options
-        self.logger.info("app_config_applied", extra={"config": wanted.as_dict(),
-                                                      "previous": old.as_dict()})
+            self._copilot = None  # rebuilt on next use with the new options
+        self.logger.info("app_config_applied", extra={"config": wanted.as_dict(), "previous": old.as_dict()})
 
     # ------------------------------------------------------------ setup doctor (Doctor page)
     def doctor_state(self) -> dict:
@@ -1274,33 +1720,41 @@ class AppServices:
     def run_doctor(self) -> dict:
         """Run the read-only setup doctor as the account this app is signed in with and keep the result."""
         from .platform_view import doctor_unavailable, doctor_view
+
         unavailable = self._doctor_unavailable()
         if unavailable:
             return unavailable
         with self._doctor_lock:
             try:
                 runner = self._doctor_factory() if self._doctor_factory else self._default_doctor()
-            except ConfigurationError as exc:                 # our own message: names what is not configured
+            except ConfigurationError as exc:  # our own message: names what is not configured
                 return doctor_unavailable(str(exc))
-            except Exception as exc:                          # sign-in problems: never echo the SDK's text
+            except Exception as exc:  # sign-in problems: never echo the SDK's text
                 self.logger.warning("doctor_unavailable", extra={"error_type": type(exc).__name__})
-                return doctor_unavailable("The app could not sign in to the workspace to run the checks. "
-                                          "Run `lighthouse platform doctor` from a terminal, or ask the administrator.")
+                return doctor_unavailable(
+                    "The app could not sign in to the workspace to run the checks. "
+                    "Run `lighthouse platform doctor` from a terminal, or ask the administrator."
+                )
             result = runner.run()
-            self._doctor_last = doctor_view(result.findings, result.found, result.user,
-                                            datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
+            self._doctor_last = doctor_view(
+                result.findings, result.found, result.user, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+            )
             return self._doctor_last
 
     def _doctor_unavailable(self) -> dict | None:
         if self.profile.platform is None or self.profile.environment != "databricks":
             from .platform_view import doctor_unavailable
-            return doctor_unavailable("This environment is not a Databricks workspace. The doctor checks the "
-                                      "workspace you deploy to: run the app against it, or use "
-                                      "`lighthouse platform doctor` from a terminal.")
+
+            return doctor_unavailable(
+                "This environment is not a Databricks workspace. The doctor checks the "
+                "workspace you deploy to: run the app against it, or use "
+                "`lighthouse platform doctor` from a terminal."
+            )
         return None
 
     def _default_doctor(self):
         from ..platform.doctor.wiring import build_doctor_runner
+
         return build_doctor_runner(self.profile, self.logger)
 
     # ------------------------------------------------------------ warm-up (before a demo)
@@ -1314,29 +1768,42 @@ class AppServices:
             try:
                 detail = fn()
                 steps[name] = {"status": "ok", "ms": round((time.perf_counter() - started) * 1000), "detail": detail}
-            except Exception as exc:              # report, never fail the warm-up as a whole
-                steps[name] = {"status": "error", "ms": round((time.perf_counter() - started) * 1000),
-                               "detail": f"{type(exc).__name__}: {str(exc)[:160]}"}
+            except Exception as exc:  # report, never fail the warm-up as a whole
+                steps[name] = {
+                    "status": "error",
+                    "ms": round((time.perf_counter() - started) * 1000),
+                    "detail": f"{type(exc).__name__}: {str(exc)[:160]}",
+                }
 
-        if self.settings.features.enabled("agents"):     # copilot, Genie and tools only when switched on
+        if self.settings.features.enabled("agents"):  # copilot, Genie and tools only when switched on
             with self._lock, tracked_run(self.profile, self.logger, "app", use_case_id=self.settings.use_case):
                 step("copilot", lambda: sorted(getattr(self.copilot(), "tools", {})))
                 tools = getattr(self._copilot, "tools", {}) if self._copilot is not None else {}
                 if "get_claim_case" in tools:
                     step("claim_case", lambda: tools["get_claim_case"].run({"case_id": "CSET-STD-001"}).summary)
                 if "search_guidance" in tools:
-                    step("guidance", lambda: tools["search_guidance"].run({"query": "employer statement last day worked"}).summary)
+                    step(
+                        "guidance",
+                        lambda: tools["search_guidance"].run({"query": "employer statement last day worked"}).summary,
+                    )
                 if "ask_portfolio" in tools:
-                    step("genie", lambda: tools["ask_portfolio"].run({"question": "How many claims are there?"}).summary)
+                    step(
+                        "genie", lambda: tools["ask_portfolio"].run({"question": "How many claims are there?"}).summary
+                    )
         step("warehouse", lambda: f"{len(self.usage_recent(5))} recent calls")
-        step("prompt_registry", lambda: [f"{p['short_name']}: {p.get('versions')} versions, published "
-                                         f"{p.get('published_version') or 'none'}"
-                                         for p in self.registry_service.list_prompts()])
+        step(
+            "prompt_registry",
+            lambda: [
+                f"{p['short_name']}: {p.get('versions')} versions, published {p.get('published_version') or 'none'}"
+                for p in self.registry_service.list_prompts()
+            ],
+        )
 
         def evals():
             runs = self.eval_runs(10)
-            self.evaluations.prefetch([r["run_id"] for r in runs[:3]])   # trace search is slow
+            self.evaluations.prefetch([r["run_id"] for r in runs[:3]])  # trace search is slow
             return f"{len(runs)} runs; traces of the latest 3 loading"
+
         step("evaluations", evals)
         step("dashboard", lambda: f"{self.dashboard(days=7)['rows_in_window']} calls in 7 days")
         step("use_cases", lambda: f"{len(self.use_cases())} use cases, {len(self.datasets())} datasets")
@@ -1351,23 +1818,32 @@ class AppServices:
 
     # ------------------------------------------------------------ health
     def health(self) -> dict:
-        checks = {"profile": self.profile.name, "session_store": self.store.describe(),
-                  "store_setting": self.settings.session_store,
-                  "use_case": self.settings.use_case}
+        checks = {
+            "profile": self.profile.name,
+            "session_store": self.store.describe(),
+            "store_setting": self.settings.session_store,
+            "use_case": self.settings.use_case,
+        }
         try:
             from ..gateway import build_auth
+
             build_auth(self.profile.gateway.auth).headers()
             checks["workspace_auth"] = "ok"
         except Exception as exc:
             checks["workspace_auth"] = f"error: {type(exc).__name__}"
         checks["copilot"] = "ready" if self._copilot is not None else "not loaded (loads on first chat)"
-        checks["semantic_cache"] = (self.cache.describe() if self.cache is not None and
-                                    self.config.semantic_cache == "on" else "off")
-        checks["live_settings"] = {**self.config.as_dict(), "app_name": self.settings.app_name,
-                                   "status": self.config_status}
-        checks["features"] = self.settings.features.as_dict()      # the UI hides what is off (ADR-027)
+        checks["semantic_cache"] = (
+            self.cache.describe() if self.cache is not None and self.config.semantic_cache == "on" else "off"
+        )
+        checks["live_settings"] = {
+            **self.config.as_dict(),
+            "app_name": self.settings.app_name,
+            "status": self.config_status,
+        }
+        checks["features"] = self.settings.features.as_dict()  # the UI hides what is off (ADR-027)
         if self.settings.features.enabled("lakebase"):
             from ..sessions.status import lakebase_status
+
             checks["lakebase"] = lakebase_status(self.store, self.settings.session_store, self.logger)
         return checks
 

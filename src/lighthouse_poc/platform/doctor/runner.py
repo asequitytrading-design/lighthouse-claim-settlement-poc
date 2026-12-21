@@ -3,6 +3,7 @@
 Every part runs even when another fails; a part that breaks becomes an UNKNOWN finding (error type
 only, never the message) and one log line, so the report is always complete. Read-only.
 """
+
 from __future__ import annotations
 
 import logging
@@ -20,13 +21,20 @@ from .probe import WorkspaceProbe
 @dataclass
 class DoctorResult:
     findings: list[DoctorFinding] = field(default_factory=list)
-    found: dict[str, str] = field(default_factory=dict)      # values found in the workspace (suggested file)
+    found: dict[str, str] = field(default_factory=dict)  # values found in the workspace (suggested file)
     user: str = ""
 
 
 class DoctorRunner:
-    def __init__(self, config_loader: Callable[[], WorkspaceConfig], probe: WorkspaceProbe, access,
-                 scanner: CodeScanner, logger: logging.Logger, checks: list[Check] | None = None):
+    def __init__(
+        self,
+        config_loader: Callable[[], WorkspaceConfig],
+        probe: WorkspaceProbe,
+        access,
+        scanner: CodeScanner,
+        logger: logging.Logger,
+        checks: list[Check] | None = None,
+    ):
         self._load, self._probe, self._access = config_loader, probe, access
         self._scanner, self._logger = scanner, logger
         self._checks = checks if checks is not None else default_checks()
@@ -45,17 +53,24 @@ class DoctorRunner:
         try:
             return self._load(), []
         except ConfigurationError as exc:
-            return None, [DoctorFinding(
-                item="workspace config", file=CONFIG_FILE, found_in_workspace=str(exc), status=MISSING,
-                replace_with="copy config/workspace.yaml from the repository and fill it in")]
+            return None, [
+                DoctorFinding(
+                    item="workspace config",
+                    file=CONFIG_FILE,
+                    found_in_workspace=str(exc),
+                    status=MISSING,
+                    replace_with="copy config/workspace.yaml from the repository and fill it in",
+                )
+            ]
 
     def run_check(self, check: Check, config: WorkspaceConfig, found: dict[str, str]) -> list[DoctorFinding]:
         """One environment check; a check that breaks becomes a finding and one log line."""
         try:
             return check.run(config, self._probe, found)
-        except Exception as exc:                          # a check that breaks never hides the others
-            self._logger.warning("doctor_check_error", extra={"check": type(check).__name__,
-                                                              "error_type": type(exc).__name__})
+        except Exception as exc:  # a check that breaks never hides the others
+            self._logger.warning(
+                "doctor_check_error", extra={"check": type(check).__name__, "error_type": type(exc).__name__}
+            )
             return [check.failed(config, exc)]
 
     def run_access(self, *names: str) -> tuple[list[DoctorFinding], str]:
@@ -65,11 +80,14 @@ class DoctorRunner:
         try:
             results = self._access.run_only(*names) if names else self._access.run()
         except ValueError:
-            raise                                         # a wrong area name is a programming error
+            raise  # a wrong area name is a programming error
         except Exception as exc:
             self._logger.warning("doctor_check_error", extra={"check": "access", "error_type": type(exc).__name__})
-            return [DoctorFinding(item="access check", status=UNKNOWN,
-                                  found_in_workspace=f"could not run ({type(exc).__name__})")], ""
+            return [
+                DoctorFinding(
+                    item="access check", status=UNKNOWN, found_in_workspace=f"could not run ({type(exc).__name__})"
+                )
+            ], ""
         return [DoctorFinding.from_access(r) for r in results], getattr(self._access, "user", "") or ""
 
     def scan_code(self) -> list[DoctorFinding]:
@@ -77,8 +95,11 @@ class DoctorRunner:
             return self._scanner.scan()
         except Exception as exc:
             self._logger.warning("doctor_check_error", extra={"check": "code_scan", "error_type": type(exc).__name__})
-            return [DoctorFinding(item="code scan", status=UNKNOWN,
-                                  found_in_workspace=f"could not run ({type(exc).__name__})")]
+            return [
+                DoctorFinding(
+                    item="code scan", status=UNKNOWN, found_in_workspace=f"could not run ({type(exc).__name__})"
+                )
+            ]
 
     # ------------------------------------------------------------------ the whole run
     def run(self) -> DoctorResult:

@@ -18,6 +18,7 @@ Rules (checked here, whatever the client sends):
 SQL is built through the profile's dialect; versions and tools are written before the agent row, so a
 reader never sees an agent pointing at a version that is not there.
 """
+
 from __future__ import annotations
 
 import re
@@ -31,15 +32,35 @@ import yaml
 
 from ..exceptions import ConfigurationError, LighthouseError
 from .agent_options import AgentOptions
-from .agent_registry import (AGENT_COLUMNS, AGENT_ID, AGENT_STATUSES, AGENT_TABLE_COLUMNS, DEFAULT_AGENT_ID,
-                             RUNTIMES, TOOL_COLUMNS, VERSION_COLUMNS, AgentEntry, AgentVersion, _rows, parse_tools)
+from .agent_registry import (
+    AGENT_COLUMNS,
+    AGENT_ID,
+    AGENT_STATUSES,
+    AGENT_TABLE_COLUMNS,
+    DEFAULT_AGENT_ID,
+    RUNTIMES,
+    TOOL_COLUMNS,
+    VERSION_COLUMNS,
+    AgentEntry,
+    AgentVersion,
+    _rows,
+    parse_tools,
+)
 from .scd2 import Scd2Change, change_time, new_row, retire_values
 
-PUBLISHED_ALIAS = "champion"                 # the alias an agent runs: the released prompt version (ADR-010)
+PUBLISHED_ALIAS = "champion"  # the alias an agent runs: the released prompt version (ADR-010)
 NEW_ID = re.compile(r"^agt_[a-z0-9]{10}$")
 INTERFACE = re.compile(r"^[a-z][a-z0-9_]{0,29}$")
-LIMITS = {"display_name": 120, "description": 1000, "runtime": 200, "notes": 1000, "guardrail": 300,
-          "guardrails": 20, "tools": 20, "version": 100_000}
+LIMITS = {
+    "display_name": 120,
+    "description": 1000,
+    "runtime": 200,
+    "notes": 1000,
+    "guardrail": 300,
+    "guardrails": 20,
+    "tools": 20,
+    "version": 100_000,
+}
 VERSION_FIELDS = ("prompt_name", "prompt_alias", "model_key", "judge_model_key", "eval_spec", "guardrails", "notes")
 
 
@@ -89,7 +110,7 @@ def _gate_statement(gate: dict) -> str | None:
     if kind == "required_fields" and gate.get("fields"):
         return "Output must include the fields: " + ", ".join(str(f) for f in gate["fields"])
     if kind == "field_equals" and gate.get("field"):
-        return f"{gate['field']} must always be \"{gate.get('value')}\""
+        return f'{gate["field"]} must always be "{gate.get("value")}"'
     return f"Hard gate {name} must pass" if name else None
 
 
@@ -108,6 +129,7 @@ def spec_guardrails(spec: dict) -> tuple[str, ...]:
 
 def eval_spec_choices(spec_dir: Path | None = None) -> tuple[SpecChoice, ...]:
     from ..rubric import SPEC_DIR
+
     choices = []
     for path in sorted(Path(spec_dir or SPEC_DIR).glob("*.yaml")):
         try:
@@ -116,29 +138,38 @@ def eval_spec_choices(spec_dir: Path | None = None) -> tuple[SpecChoice, ...]:
             raise ConfigurationError(f"Cannot read evaluation spec {path.name}") from exc
         if isinstance(spec, dict):
             prompt = spec.get("prompt_name")
-            choices.append(SpecChoice(str(spec.get("name") or path.stem),
-                                      prompt.strip() if isinstance(prompt, str) and prompt.strip() else None,
-                                      spec_guardrails(spec)))
+            choices.append(
+                SpecChoice(
+                    str(spec.get("name") or path.stem),
+                    prompt.strip() if isinstance(prompt, str) and prompt.strip() else None,
+                    spec_guardrails(spec),
+                )
+            )
     return tuple(choices)
 
 
 def model_choices(role: str, profile: Any) -> list[dict]:
     """Catalog models with ``role`` (app | judge) that are not retired, marked when not routed here."""
     from .model_admin import catalog_entries
-    return [{"key": m.key, "status": m.status, "family": m.family, "routed": m.key in profile.models}
-            for m in catalog_entries(profile) if role in m.roles and m.status != "retired"]
+
+    return [
+        {"key": m.key, "status": m.status, "family": m.family, "routed": m.key in profile.models}
+        for m in catalog_entries(profile)
+        if role in m.roles and m.status != "retired"
+    ]
 
 
 # ------------------------------------------------------------------ the form
 @dataclass(frozen=True)
 class FormContext:
     """What a submitted form is checked against (collected by the API for one request)."""
+
     options: AgentOptions
     app_models: frozenset[str]
     judge_models: frozenset[str]
     specs: frozenset[str]
-    prompts: frozenset[str] | None          # None: the Prompt Registry could not be read
-    prompt_owner: dict[str, str]            # prompt -> agent whose current version runs it
+    prompts: frozenset[str] | None  # None: the Prompt Registry could not be read
+    prompt_owner: dict[str, str]  # prompt -> agent whose current version runs it
 
 
 def _s(raw: dict, key: str) -> str:
@@ -150,8 +181,9 @@ def _s(raw: dict, key: str) -> str:
     return str(value).strip()
 
 
-def agent_from_form(raw: object, agent_id: str, owner_team: str, ctx: FormContext,
-                    existing: AgentEntry | None = None) -> AgentEntry:
+def agent_from_form(
+    raw: object, agent_id: str, owner_team: str, ctx: FormContext, existing: AgentEntry | None = None
+) -> AgentEntry:
     """A submitted form -> registry entry; every problem is reported at once, by field."""
     if not isinstance(raw, dict):
         raise AgentFormInvalid({"form": "must be an object"})
@@ -180,7 +212,7 @@ def agent_from_form(raw: object, agent_id: str, owner_team: str, ctx: FormContex
     name = text("display_name", LIMITS["display_name"])
     description = text("description", LIMITS["description"])
     agent_type = choice("agent_type", ctx.options.type_codes, "types")
-    status = choice("status", [s for s in AGENT_STATUSES if s != "retired"], "statuses")   # retire with Retire (ADR-037)
+    status = choice("status", [s for s in AGENT_STATUSES if s != "retired"], "statuses")  # retire with Retire (ADR-037)
     risk_tier = choice("risk_tier", ctx.options.tier_codes, "risk tiers")
     use_case = _s(raw, "use_case_id")
     if not use_case:
@@ -243,22 +275,46 @@ def agent_from_form(raw: object, agent_id: str, owner_team: str, ctx: FormContex
         errors["tools"] = f"at most {LIMITS['tools']}"
     else:
         try:
-            tools = parse_tools([{k: v for k, v in t.items() if v not in (None, "")} if isinstance(t, dict) else t
-                                 for t in raw_tools] if isinstance(raw_tools, list) else raw_tools, "tools")
+            tools = parse_tools(
+                [{k: v for k, v in t.items() if v not in (None, "")} if isinstance(t, dict) else t for t in raw_tools]
+                if isinstance(raw_tools, list)
+                else raw_tools,
+                "tools",
+            )
         except ConfigurationError as exc:
             errors["tools"] = str(exc).removeprefix("tools").lstrip(" :")
 
     if errors:
         raise AgentFormInvalid(errors)
-    entry_version = AgentVersion(version=version, prompt_name=prompt, prompt_alias=PUBLISHED_ALIAS,
-                                 model_key=model or None, judge_model_key=judge, eval_spec=spec, guardrails=clean_rails,
-                                 status="published" if status == "live" else "draft", notes=notes)
-    return AgentEntry(agent_id=agent_id, display_name=name, description=description, agent_type=agent_type,
-                      use_case_id=use_case, owner_team=owner_team, risk_tier=risk_tier, status=status,
-                      current_version=version, is_default=existing.is_default if existing else False,
-                      runtime=runtime, interface=interface, version=entry_version, tools=tools,
-                      org_id=existing.org_id if existing else None,
-                      owner_principal_id=existing.owner_principal_id if existing else None)
+    entry_version = AgentVersion(
+        version=version,
+        prompt_name=prompt,
+        prompt_alias=PUBLISHED_ALIAS,
+        model_key=model or None,
+        judge_model_key=judge,
+        eval_spec=spec,
+        guardrails=clean_rails,
+        status="published" if status == "live" else "draft",
+        notes=notes,
+    )
+    return AgentEntry(
+        agent_id=agent_id,
+        display_name=name,
+        description=description,
+        agent_type=agent_type,
+        use_case_id=use_case,
+        owner_team=owner_team,
+        risk_tier=risk_tier,
+        status=status,
+        current_version=version,
+        is_default=existing.is_default if existing else False,
+        runtime=runtime,
+        interface=interface,
+        version=entry_version,
+        tools=tools,
+        org_id=existing.org_id if existing else None,
+        owner_principal_id=existing.owner_principal_id if existing else None,
+    )
 
 
 def version_changed(old: AgentEntry, new: AgentEntry) -> bool:
@@ -266,9 +322,9 @@ def version_changed(old: AgentEntry, new: AgentEntry) -> bool:
     if old.version is None:
         return True
     a, b = old.version, new.version
-    return (any(getattr(a, f) != getattr(b, f) for f in VERSION_FIELDS)
-            or [(t.tool_name, t.label, t.purpose, t.backend_kind, t.required_feature) for t in old.tools]
-            != [(t.tool_name, t.label, t.purpose, t.backend_kind, t.required_feature) for t in new.tools])
+    return any(getattr(a, f) != getattr(b, f) for f in VERSION_FIELDS) or [
+        (t.tool_name, t.label, t.purpose, t.backend_kind, t.required_feature) for t in old.tools
+    ] != [(t.tool_name, t.label, t.purpose, t.backend_kind, t.required_feature) for t in new.tools]
 
 
 def plan_update(old: AgentEntry, new: AgentEntry, versions: list[int]) -> bool:
@@ -280,17 +336,20 @@ def plan_update(old: AgentEntry, new: AgentEntry, versions: list[int]) -> bool:
                 "version_is_history",
                 f"Version {old.current_version} is already registered and is never rewritten. To change the prompt, "
                 f"model, judge, evaluation spec, guardrails, tools or notes, set the current version to "
-                f"{newest + 1} or higher.")
+                f"{newest + 1} or higher.",
+            )
         return False
     if new.current_version in versions:
         raise AgentChangeRefused(
             "version_exists",
             f"Version {new.current_version} is already registered for this agent. Use {newest + 1} or higher for a new "
-            f"version, or keep {old.current_version}.")
+            f"version, or keep {old.current_version}.",
+        )
     if new.current_version < newest:
         raise AgentChangeRefused(
             "version_too_low",
-            f"A new version must be higher than the newest registered one ({newest}). Use {newest + 1} or higher.")
+            f"A new version must be higher than the newest registered one ({newest}). Use {newest + 1} or higher.",
+        )
     return True
 
 
@@ -309,8 +368,9 @@ class AgentWriter:
     def _version_rows(self, entry: AgentEntry, actor: str) -> list[str]:
         rows = _rows((entry,))
         made = {"created_by": self.q(actor), "created_at": self.now}
-        return ([self._insert("agent_version", {c: r[c] for c in VERSION_COLUMNS}, made) for r in rows["agent_version"]]
-                + [self._insert("agent_tool", {c: r[c] for c in TOOL_COLUMNS}, made) for r in rows["agent_tool"]])
+        return [
+            self._insert("agent_version", {c: r[c] for c in VERSION_COLUMNS}, made) for r in rows["agent_version"]
+        ] + [self._insert("agent_tool", {c: r[c] for c in TOOL_COLUMNS}, made) for r in rows["agent_tool"]]
 
     def _change(self, agent_id: str) -> Scd2Change:
         return Scd2Change(f"{self.schema}.agent", {"agent_id": agent_id}, AGENT_TABLE_COLUMNS, self.q)
@@ -318,18 +378,31 @@ class AgentWriter:
     def create(self, entry: AgentEntry, actor: str) -> list[str]:
         at = self.clock()
         row = {c: getattr(entry, c) for c in AGENT_COLUMNS}
-        agent = self._insert("agent", {**row, "org_id": entry.org_id, "owner_principal_id": entry.owner_principal_id,
-                                       **new_row(at, entry.status)},
-                             {"created_by": self.q(actor), "created_at": self.q(at), "updated_at": self.q(at)})
+        agent = self._insert(
+            "agent",
+            {
+                **row,
+                "org_id": entry.org_id,
+                "owner_principal_id": entry.owner_principal_id,
+                **new_row(at, entry.status),
+            },
+            {"created_by": self.q(actor), "created_at": self.q(at), "updated_at": self.q(at)},
+        )
         return self._version_rows(entry, actor) + [agent]
 
     def update(self, entry: AgentEntry, new_version: bool, actor: str) -> list[str]:
         """The agent's own fields as a new SCD2 version of its row (the previous one is closed, never rewritten)."""
         at = self.clock()
         changes = {c: getattr(entry, c) for c in AGENT_COLUMNS if c not in ("agent_id", "is_default")}
-        values = {**changes, "updated_at": at, "is_active": entry.status != "retired",
-                  **({"retired_at": at, "retired_by": actor[:200] or None} if entry.status == "retired" else {})}
-        return (self._version_rows(entry, actor) if new_version else []) + self._change(entry.agent_id).statements(values, at)
+        values = {
+            **changes,
+            "updated_at": at,
+            "is_active": entry.status != "retired",
+            **({"retired_at": at, "retired_by": actor[:200] or None} if entry.status == "retired" else {}),
+        }
+        return (self._version_rows(entry, actor) if new_version else []) + self._change(entry.agent_id).statements(
+            values, at
+        )
 
     def retire(self, agent_id: str, actor: str) -> list[str]:
         """Retire: a new current version with status retired, is_active FALSE and retired_at (ADR-037); its versions
@@ -342,17 +415,25 @@ def refuse_retire(entry: AgentEntry, protect_default: bool = True) -> None:
     """Retired is final, and the registry's default agent is never retired (Home and links open it) unless
     config/lifecycle.yaml says otherwise (retire.protected.default_agent)."""
     if entry.retired:
-        raise AgentChangeRefused("already_retired", f"{entry.display_name} is already retired. Retired agents stay "
-                                 "retired and are kept for history.")
+        raise AgentChangeRefused(
+            "already_retired",
+            f"{entry.display_name} is already retired. Retired agents stay retired and are kept for history.",
+        )
     if protect_default and (entry.is_default or entry.agent_id == DEFAULT_AGENT_ID):
-        raise AgentChangeRefused("default_agent", f"{entry.display_name} is the registry's default agent and cannot "
-                                 "be retired: Home and links without an agent open it.")
+        raise AgentChangeRefused(
+            "default_agent",
+            f"{entry.display_name} is the registry's default agent and cannot "
+            "be retired: Home and links without an agent open it.",
+        )
 
 
 def refuse_retired_edit(entry: AgentEntry) -> None:
     if entry.retired:
-        raise AgentChangeRefused("retired", f"{entry.display_name} is retired. Retired agents stay retired and cannot "
-                                 "be edited; create a new agent instead.")
+        raise AgentChangeRefused(
+            "retired",
+            f"{entry.display_name} is retired. Retired agents stay retired and cannot "
+            "be edited; create a new agent instead.",
+        )
 
 
 def with_owner(entry: AgentEntry, org_id: str | None, principal_id: str | None) -> AgentEntry:

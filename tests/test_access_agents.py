@@ -1,4 +1,5 @@
 """Agents, conversations and service principals per organization (AC10, ADR-028)."""
+
 import json
 import logging
 from dataclasses import replace
@@ -15,8 +16,9 @@ from lighthouse_poc.config import load_profile
 from lighthouse_poc.platform.agent_registry import DEFAULT_AGENT
 from tests.test_access_enforcement import Person, _app
 
-GB_AGENT = replace(DEFAULT_AGENT, agent_id="dental_copilot", display_name="Dental copilot", is_default=False,
-                   org_id="group-benefits")
+GB_AGENT = replace(
+    DEFAULT_AGENT, agent_id="dental_copilot", display_name="Dental copilot", is_default=False, org_id="group-benefits"
+)
 
 
 class Copilot:
@@ -36,16 +38,21 @@ def _services(app):
 def _agents_app(mode="enforce"):
     app, runtime, _ = _app(mode)
     services = _services(app)
-    services._agent_registry = SimpleNamespace(entries=lambda: ([DEFAULT_AGENT, GB_AGENT], {"source": "registry"}),
-                                               get=lambda a: next((e for e in (DEFAULT_AGENT, GB_AGENT) if e.agent_id == a), None))
+    services._agent_registry = SimpleNamespace(
+        entries=lambda: ([DEFAULT_AGENT, GB_AGENT], {"source": "registry"}),
+        get=lambda a: next((e for e in (DEFAULT_AGENT, GB_AGENT) if e.agent_id == a), None),
+    )
     services._copilot_factory = lambda: Copilot()
     services.copilot_factory = lambda: Copilot()
     return app, runtime, services
 
 
 def _chat(person, agent="claims_copilot", session=None):
-    response = person.client.post("/api/chat", json={"message": "hello", "agent_id": agent, "session_id": session},
-                                  headers={"x-lighthouse-csrf": person.client.cookies.get("lh_csrf")})
+    response = person.client.post(
+        "/api/chat",
+        json={"message": "hello", "agent_id": agent, "session_id": session},
+        headers={"x-lighthouse-csrf": person.client.cookies.get("lh_csrf")},
+    )
     events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
     return events
 
@@ -76,7 +83,9 @@ def test_conversations_are_private_and_carry_principal_and_org():
     assert [s["session_id"] for s in alice.get("/api/sessions").json()["sessions"]] == [session_id]
     assert bob.get("/api/sessions").json()["sessions"] == []
     assert bob.get(f"/api/sessions/{session_id}").status_code == 404
-    deleted = bob.client.delete(f"/api/sessions/{session_id}", headers={"x-lighthouse-csrf": bob.client.cookies.get("lh_csrf")})
+    deleted = bob.client.delete(
+        f"/api/sessions/{session_id}", headers={"x-lighthouse-csrf": bob.client.cookies.get("lh_csrf")}
+    )
     assert deleted.status_code == 404 and services.store.get(session_id) is not None
     continued = _chat(bob, session=session_id)
     assert any(e.get("type") == "error" for e in continued)
@@ -116,6 +125,7 @@ def test_developers_and_other_orgs_cannot_create_service_principals():
 
 def test_a_service_principal_never_gets_more_than_its_creator():
     from lighthouse_poc.access.errors import BindingChangeRefused
+
     _, runtime, _ = _app()
     with pytest.raises(BindingChangeRefused):
         runtime.admin.create_service_principal(_signed(runtime, "gb-admin"), "group-benefits", "ci", "superadmin")
@@ -126,10 +136,12 @@ def test_cli_runs_as_a_service_principal_by_id():
     sp, _ = runtime.admin.create_service_principal(_signed(runtime, "gb-admin"), "group-benefits", "ci")
     profile = load_profile("local", env={})
     profile = replace(profile, access=replace(profile.access, mode="enforce"))
-    found = cli_access(profile, logging.getLogger("t"), env={"LIGHTHOUSE_PRINCIPAL_ID": sp.principal_id}, runtime=runtime)
+    found = cli_access(
+        profile, logging.getLogger("t"), env={"LIGHTHOUSE_PRINCIPAL_ID": sp.principal_id}, runtime=runtime
+    )
     assert found.principal.principal_id == sp.principal_id
     user = runtime.store.find_by_email("gb.admin@corp.example")[0]
-    with pytest.raises(NotSignedIn):                                      # a person's ID is not a service login
+    with pytest.raises(NotSignedIn):  # a person's ID is not a service login
         cli_access(profile, logging.getLogger("t"), env={"LIGHTHOUSE_PRINCIPAL_ID": user.principal_id}, runtime=runtime)
     runtime.store.set_principal_active(sp.principal_id, False)
     with pytest.raises(NotSignedIn):

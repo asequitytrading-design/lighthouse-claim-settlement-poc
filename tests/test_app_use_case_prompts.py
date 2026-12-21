@@ -1,4 +1,5 @@
 """Prompts of use cases made in the app (X-16): offered, checked, tested and kept in their organization."""
+
 from types import SimpleNamespace
 
 import pytest
@@ -21,10 +22,17 @@ class Datasets:
     def __init__(self, sets=(), records=()):
         self.sets, self.found = list(sets), list(records)
 
-    def list(self, use_cases, strict=False): return [d for d in self.sets if d["use_case"] in use_cases]
-    def records(self, name): return self.found
-    def golden_name(self, use_case): return f"{use_case}_golden"
-    def golden_status(self, use_case): return {"name": None, "exists": False, "adopted": False}
+    def list(self, use_cases, strict=False):
+        return [d for d in self.sets if d["use_case"] in use_cases]
+
+    def records(self, name):
+        return self.found
+
+    def golden_name(self, use_case):
+        return f"{use_case}_golden"
+
+    def golden_status(self, use_case):
+        return {"name": None, "exists": False, "adopted": False}
 
 
 def _experiments():
@@ -55,9 +63,17 @@ def test_an_app_use_case_is_offered_with_its_inputs_outputs_and_gates():
     offered = {u["name"]: u for u in listing["use_cases"]}
     assert listing["notice"] is None and {"claim_intake_triage", NAME} <= set(offered)
     mine = offered[NAME]
-    assert (mine["label"], mine["prompt_name"], mine["registered"], mine["name_taken"]) == ("Dental letters", FULL, False, False)
+    assert (mine["label"], mine["prompt_name"], mine["registered"], mine["name_taken"]) == (
+        "Dental letters",
+        FULL,
+        False,
+        False,
+    )
     assert mine["input_variables"] == ["letter"] and mine["output_fields"] == ["summary", "decision"]
-    assert mine["gates"] == ["json_object", "required_fields", "non_decision_boundary"] and mine["decision_field"] == "decision"
+    assert (
+        mine["gates"] == ["json_object", "required_fields", "non_decision_boundary"]
+        and mine["decision_field"] == "decision"
+    )
 
 
 def test_create_then_add_a_version_with_the_inputs_checked_each_time():
@@ -67,10 +83,13 @@ def test_create_then_add_a_version_with_the_inputs_checked_each_time():
     assert bad.status_code == 400 and "nope" in bad.json()["detail"] and "letter" in bad.json()["detail"]
     created = client.post("/api/prompts", json=_body()).json()
     assert created["name"] == FULL and created["version"] == "1"
-    assert client.post("/api/prompts", json=_body(TEMPLATE + " ")).status_code == 400            # it has one now
+    assert client.post("/api/prompts", json=_body(TEMPLATE + " ")).status_code == 400  # it has one now
     version = {"template": "Hi {{nope}}", "change_note": "Second version"}
     assert client.post(f"/api/prompts/{FULL}/versions", json=version).status_code == 400
-    assert client.post(f"/api/prompts/{FULL}/versions", json={**version, "template": TEMPLATE + " Be brief."}).status_code == 200
+    assert (
+        client.post(f"/api/prompts/{FULL}/versions", json={**version, "template": TEMPLATE + " Be brief."}).status_code
+        == 200
+    )
     mine = next(u for u in client.get("/api/prompts/usecases").json()["use_cases"] if u["name"] == NAME)
     assert mine["registered"] and mine["versions"] == 2
 
@@ -86,9 +105,15 @@ def test_playground_uses_the_saved_records_and_the_use_cases_gates():
     client.post("/api/prompts", json=_body())
     cases = client.get(f"/api/playground/cases?prompt_name={FULL}").json()["cases"]
     assert [(c["case_id"], c["inputs"]) for c in cases] == [("DL-1", record["inputs"])]
-    run = client.post("/api/playground/run", json={"model": "small", "prompt_name": FULL, "version": "1", "case_id": "DL-1"}).json()
+    run = client.post(
+        "/api/playground/run", json={"model": "small", "prompt_name": FULL, "version": "1", "case_id": "DL-1"}
+    ).json()
     assert "Crown on tooth 12" in Model.last[0]["content"]
-    assert [g["name"] for g in run["validation"]["gates"]] == ["json_object", "required_fields", "non_decision_boundary"]
+    assert [g["name"] for g in run["validation"]["gates"]] == [
+        "json_object",
+        "required_fields",
+        "non_decision_boundary",
+    ]
 
 
 def test_playground_offers_no_claim_files_when_nothing_is_saved():
@@ -109,6 +134,7 @@ def test_use_cases_of_the_specs_are_offered_when_the_tables_cannot_be_read():
 
     def broken():
         raise RuntimeError("connection refused")
+
     services._experiments = SimpleNamespace(in_app=broken)
     listing = client.get("/api/prompts/usecases").json()
     assert [u["name"] for u in listing["use_cases"]] and NAME not in [u["name"] for u in listing["use_cases"]]
@@ -121,11 +147,15 @@ def test_use_cases_of_the_specs_are_offered_when_the_tables_cannot_be_read():
 def _two_orgs():
     index = _experiments()
     app, runtime, registry = _app(experiments=index)
-    index.create(NAME, "", "group-benefits", lambda n: runtime.store.assign_resource("usecase", n, "group-benefits"), SETTINGS)
+    index.create(
+        NAME, "", "group-benefits", lambda n: runtime.store.assign_resource("usecase", n, "group-benefits"), SETTINGS
+    )
     services = app.state.services
     specs = services.use_cases()
-    services.use_cases = lambda: [{**u, "prompt_name": f"lh.claims.{u['name']}", "hard_gates": [],
-                                   "prompt": {"registered": False, "versions": 0}} for u in specs]
+    services.use_cases = lambda: [
+        {**u, "prompt_name": f"lh.claims.{u['name']}", "hard_gates": [], "prompt": {"registered": False, "versions": 0}}
+        for u in specs
+    ]
     return app, runtime, registry
 
 
@@ -138,19 +168,23 @@ def test_only_the_use_cases_organization_creates_its_prompt():
     ap, gb = Person(app, "ap-developer"), Person(app, "gb-admin", org="group-benefits")
     assert NAME in _offered(gb) and NAME not in _offered(ap)
     assert ap.post("/api/prompts", _body()).status_code == 400
-    assert gb.post("/api/prompts", {**_body("x {{case}}"), "use_case": "intake_triage"}).status_code == 400   # Platform Team's
+    assert (
+        gb.post("/api/prompts", {**_body("x {{case}}"), "use_case": "intake_triage"}).status_code == 400
+    )  # Platform Team's
     assert gb.post("/api/prompts", _body()).status_code == 200
     assert runtime.store.resource_map("prompt")[f"lh.claims.{NAME}"][0] == "group-benefits"
 
 
 def test_a_name_another_organizations_prompt_has_is_shown_as_taken():
     app, _, registry = _two_orgs()
-    registry.names.append(NAME)                                       # unassigned: Platform Team's
+    registry.names.append(NAME)  # unassigned: Platform Team's
     mine = _offered(Person(app, "gb-admin", org="group-benefits"))[NAME]
     assert mine["registered"] and mine["name_taken"]
 
 
-@pytest.mark.parametrize("path", ["/api/playground/cases?prompt_name=", "/api/evals/options?prompt_name=", "/api/evals/check?prompt_name="])
+@pytest.mark.parametrize(
+    "path", ["/api/playground/cases?prompt_name=", "/api/evals/options?prompt_name=", "/api/evals/check?prompt_name="]
+)
 def test_another_organizations_prompt_cannot_be_read_by_name(path):
     app, _, _ = _two_orgs()
     Person(app, "gb-admin", org="group-benefits").post("/api/prompts", _body())

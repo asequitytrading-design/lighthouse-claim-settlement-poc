@@ -18,6 +18,7 @@ Every change goes through ``AccessAdmin`` (who manages whom, UM-D6; nobody chang
 admin) and is audited. Request bodies forbid extra fields, so no body can carry an organization (UM-D1). Another
 organization's person or organization answers "not found". Logs carry principal and org IDs, never e-mails or names.
 """
+
 from __future__ import annotations
 
 import logging
@@ -30,15 +31,28 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..access.errors import NotSignedIn, PermissionDenied
 from ..access.moves import MovePlan, prompt_names
 from ..access.model import Binding, Principal, Resource, Scope, ScopeType
-from ..access.onboarding import (MAX_BYTES, OnboardingPlan, PeopleFile, PeopleFileInvalid, UploadLimiter,
-                                 result_csv, summarize, template_csv)
+from ..access.onboarding import (
+    MAX_BYTES,
+    OnboardingPlan,
+    PeopleFile,
+    PeopleFileInvalid,
+    UploadLimiter,
+    result_csv,
+    summarize,
+    template_csv,
+)
 from ..access.people import PeopleManagedByOrgAdmin
 from ..access.runtime import AccessRuntime
 from ..impact import Impact, count, named
 
-_NEXT = {"self_change": "ask another superadmin", "person_invited": "remove them and add them to the other organization",
-         "person_suspended": "reactivate them first", "last_admin": "give another person the org admin role first",
-         "same_org": "choose another organization", "org_suspended": "choose an active organization"}
+_NEXT = {
+    "self_change": "ask another superadmin",
+    "person_invited": "remove them and add them to the other organization",
+    "person_suspended": "reactivate them first",
+    "last_admin": "give another person the org admin role first",
+    "same_org": "choose another organization",
+    "org_suspended": "choose an active organization",
+}
 
 LOG = logging.getLogger(__name__)
 ROLE = r"^[a-z_]{2,40}$"
@@ -71,7 +85,7 @@ class PlatformPersonRequest(_Strict):
 
 
 class MovePersonRequest(_Strict):
-    from_org_id: str = Field(min_length=1, max_length=100)        # where the superadmin saw them: a second move conflicts
+    from_org_id: str = Field(min_length=1, max_length=100)  # where the superadmin saw them: a second move conflicts
     to_org_id: str = Field(min_length=1, max_length=100)
     roles: list[str] = Field(min_length=1, max_length=10)
     new_owner_id: str | None = Field(default=None, min_length=1, max_length=100)
@@ -88,14 +102,24 @@ def _when(value) -> str | None:
 
 def person_dict(person: Principal, bindings: Iterable[Binding], scope: Scope) -> dict:
     """One row: the roles at ``scope`` only (org admins never see platform roles)."""
-    return {"principal_id": person.principal_id, "display_name": person.display_name, "email": person.email,
-            "kind": person.kind.value, "status": person.status, "last_sign_in_at": _when(person.last_sign_in_at),
-            "roles": [{"binding_id": b.binding_id, "role": b.role, "source": b.source}
-                      for b in bindings if b.scope == scope and b.revoked_at is None]}
+    return {
+        "principal_id": person.principal_id,
+        "display_name": person.display_name,
+        "email": person.email,
+        "kind": person.kind.value,
+        "status": person.status,
+        "last_sign_in_at": _when(person.last_sign_in_at),
+        "roles": [
+            {"binding_id": b.binding_id, "role": b.role, "source": b.source}
+            for b in bindings
+            if b.scope == scope and b.revoked_at is None
+        ],
+    }
 
 
 def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadLimiter | None = None) -> None:
     limiter = limiter or UploadLimiter()
+
     def ready(request: Request):
         if runtime.store is None or runtime.admin is None:
             raise HTTPException(404, "access control is not available on this profile")
@@ -115,34 +139,50 @@ def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadL
             return None
 
     @app.get("/api/access/orgs/{org_id}/people")
-    def people(org_id: str, request: Request, limit: int = 10, offset: int = 0,
-               q: str | None = Query(default=None, max_length=100),
-               status: str | None = Query(default=None, pattern=r"^(active|invited|suspended)$")):
+    def people(
+        org_id: str,
+        request: Request,
+        limit: int = 10,
+        offset: int = 0,
+        q: str | None = Query(default=None, max_length=100),
+        status: str | None = Query(default=None, pattern=r"^(active|invited|suspended)$"),
+    ):
         ctx = ready(request)
         org = runtime.admin.visible_org(ctx.principal, org_id)
         limit, offset = _page(limit, offset)
         rows, total = runtime.store.people(org_id, limit, offset, (q or "").strip() or None, status)
         counts = runtime.store.people_by_status(org_id)
-        return {"people": [person_dict(p, b, Scope.org(org_id)) for p, b in rows], "total": total,
-                "counts": {"people": sum(counts.values()), "invited": counts.get("invited", 0),
-                           "suspended": counts.get("suspended", 0)},
-                "has_org_admin": runtime.admin.has_active_org_admin(org_id),
-                "manage": manager(ctx.principal, org)}
+        return {
+            "people": [person_dict(p, b, Scope.org(org_id)) for p, b in rows],
+            "total": total,
+            "counts": {
+                "people": sum(counts.values()),
+                "invited": counts.get("invited", 0),
+                "suspended": counts.get("suspended", 0),
+            },
+            "has_org_admin": runtime.admin.has_active_org_admin(org_id),
+            "manage": manager(ctx.principal, org),
+        }
 
     @app.post("/api/access/orgs/{org_id}/people")
     def add_person(org_id: str, body: PersonRequest, request: Request):
         ctx = ready(request)
         change = runtime.admin.add_person(ctx.principal, org_id, body.email, body.display_name, body.roles)
         person = runtime.store.get_principal(change.principal.principal_id) or change.principal
-        return {"outcome": change.outcome,
-                "person": person_dict(person, runtime.store.bindings_for(person.principal_id), Scope.org(org_id))}
+        return {
+            "outcome": change.outcome,
+            "person": person_dict(person, runtime.store.bindings_for(person.principal_id), Scope.org(org_id)),
+        }
 
     @app.get("/api/access/people/template.csv")
     def people_template(request: Request):
         ready(request)
         org_roles = [r.name for r in runtime.catalog.roles.values() if r.scope is ScopeType.ORG]
-        return PlainTextResponse(template_csv(org_roles), media_type="text/csv; charset=utf-8",
-                                 headers={"Content-Disposition": 'attachment; filename="people-template.csv"'})
+        return PlainTextResponse(
+            template_csv(org_roles),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="people-template.csv"'},
+        )
 
     # registered before ``people/{principal_id}``, which would take "import" for a person's ID
     @app.post("/api/access/orgs/{org_id}/people/import")
@@ -153,24 +193,35 @@ def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadL
         limiter.hit(actor.principal_id, "check" if check else "apply")
         try:
             declared = int(request.headers.get("content-length") or 0)
-            if declared > MAX_BYTES + 16 * 1024:                      # the file plus the multipart framing
+            if declared > MAX_BYTES + 16 * 1024:  # the file plus the multipart framing
                 raise PeopleFileInvalid(f"The file is larger than {MAX_BYTES // 1024} KB.", "too_large")
             rows = PeopleFile.parse(await file.read(MAX_BYTES + 1))
         except PeopleFileInvalid as exc:
             runtime.store.record_event("person.import", actor.principal_id, org_id, "file", None, "deny", exc.reason)
-            LOG.info("people_file_refused", extra={"org_id": org_id, "principal_id": actor.principal_id, "reason": exc.reason})
+            LOG.info(
+                "people_file_refused",
+                extra={"org_id": org_id, "principal_id": actor.principal_id, "reason": exc.reason},
+            )
             raise
         plan = OnboardingPlan(runtime.admin)
         results = plan.check(actor, org, rows) if check else plan.apply(actor, org, rows)
-        return {"checked": bool(check), "summary": summarize(results).as_dict(),
-                "rows": [r.as_dict() for r in results], "csv": result_csv(results)}
+        return {
+            "checked": bool(check),
+            "summary": summarize(results).as_dict(),
+            "rows": [r.as_dict() for r in results],
+            "csv": result_csv(results),
+        }
 
     @app.post("/api/access/orgs/{org_id}/people/{principal_id}")
     def edit_person(org_id: str, principal_id: str, body: EditPersonRequest, request: Request):
         ctx = ready(request)
-        change = runtime.admin.edit_person(ctx.principal, org_id, principal_id, body.display_name, body.roles, body.email)
-        return {"outcome": change.outcome,
-                "person": person_dict(change.principal, runtime.store.bindings_for(principal_id), Scope.org(org_id))}
+        change = runtime.admin.edit_person(
+            ctx.principal, org_id, principal_id, body.display_name, body.roles, body.email
+        )
+        return {
+            "outcome": change.outcome,
+            "person": person_dict(change.principal, runtime.store.bindings_for(principal_id), Scope.org(org_id)),
+        }
 
     @app.post("/api/access/orgs/{org_id}/people/{principal_id}/status")
     def person_status(org_id: str, principal_id: str, body: PersonStatusRequest, request: Request):
@@ -179,34 +230,55 @@ def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadL
         return person_dict(person, runtime.store.bindings_for(principal_id), Scope.org(org_id))
 
     @app.get("/api/access/orgs/{org_id}/people/{principal_id}/impact")
-    def person_impact(org_id: str, principal_id: str, request: Request,
-                      action: str = Query(default="suspend", pattern=r"^(suspend|remove)$")):
+    def person_impact(
+        org_id: str,
+        principal_id: str,
+        request: Request,
+        action: str = Query(default="suspend", pattern=r"^(suspend|remove)$"),
+    ):
         """What suspending or removing this person changes, with the checks of the action itself."""
         ctx = ready(request)
         person, blockers = runtime.admin.person_blockers(ctx.principal, org_id, principal_id, action)
         found = Impact()
         for reason in blockers:
-            found.block(reason, "give another person the administrator role first" if "last administrator" in reason
-                        else "ask another administrator")
+            found.block(
+                reason,
+                "give another person the administrator role first"
+                if "last administrator" in reason
+                else "ask another administrator",
+            )
         if blockers:
             return found.as_dict()
         now, store = runtime.store.clock(), runtime.store
-        roles = sorted({b.role.replace("_", " ") for b in store.bindings_for(principal_id)
-                        if b.scope == Scope.org(org_id) and b.effective(now)})
+        roles = sorted(
+            {
+                b.role.replace("_", " ")
+                for b in store.bindings_for(principal_id)
+                if b.scope == Scope.org(org_id) and b.effective(now)
+            }
+        )
         if action == "remove":
-            found.effects.append("Their invitation ends: they cannot sign in to this organization, and nothing else "
-                                 "refers to them.")
+            found.effects.append(
+                "Their invitation ends: they cannot sign in to this organization, and nothing else refers to them."
+            )
             return found.as_dict()
-        found.effects.append(f"They cannot sign in until you reactivate them. Their role{'s' if len(roles) != 1 else ''} "
-                             f"{named(roles) or 'here'} and their history stay.")
+        found.effects.append(
+            f"They cannot sign in until you reactivate them. Their role{'s' if len(roles) != 1 else ''} "
+            f"{named(roles) or 'here'} and their history stay."
+        )
         sessions = store.open_sessions(principal_id)
         if sessions:
             found.effects.append(f"{count(sessions, 'open session')} end{'s' if sessions == 1 else ''} at once.")
-        owned = sorted(name.rsplit(".", 1)[-1] for name, (org, owner) in store.resource_map("prompt").items()
-                       if (org, owner) == (org_id, principal_id))
+        owned = sorted(
+            name.rsplit(".", 1)[-1]
+            for name, (org, owner) in store.resource_map("prompt").items()
+            if (org, owner) == (org_id, principal_id)
+        )
         if owned:
-            found.effects.append(f"They own {count(len(owned), 'prompt')}: {named(owned)}. They stay; administrators "
-                                 "can give them another owner.")
+            found.effects.append(
+                f"They own {count(len(owned), 'prompt')}: {named(owned)}. They stay; administrators "
+                "can give them another owner."
+            )
         if any(b.scope.type is ScopeType.PLATFORM for b in store.bindings_for(principal_id)):
             found.effects.append("Their platform role stops working too.")
         LOG.info("person_impact", extra={"org_id": org_id, "principal_id": person.principal_id, "action": action})
@@ -219,8 +291,9 @@ def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadL
         return {"removed": principal_id}
 
     @app.get("/api/access/platform/people")
-    def platform_people(request: Request, limit: int = 10, offset: int = 0,
-                        q: str | None = Query(default=None, max_length=100)):
+    def platform_people(
+        request: Request, limit: int = 10, offset: int = 0, q: str | None = Query(default=None, max_length=100)
+    ):
         ctx = ready(request)
         runtime.authorizer.require(ctx.principal, "access.grant.any", Resource.platform())
         limit, offset = _page(limit, offset)
@@ -232,54 +305,81 @@ def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadL
         ctx = ready(request)
         change = runtime.admin.add_platform_person(ctx.principal, body.email, body.display_name, body.role)
         person = runtime.store.get_principal(change.principal.principal_id) or change.principal
-        return {"outcome": change.outcome,
-                "person": person_dict(person, runtime.store.bindings_for(person.principal_id), Scope.platform())}
+        return {
+            "outcome": change.outcome,
+            "person": person_dict(person, runtime.store.bindings_for(person.principal_id), Scope.platform()),
+        }
 
     @app.get("/api/access/people/{principal_id}/move/impact")
-    def move_impact(principal_id: str, request: Request,
-                    to_org_id: str | None = Query(default=None, min_length=1, max_length=100)):
+    def move_impact(
+        principal_id: str, request: Request, to_org_id: str | None = Query(default=None, min_length=1, max_length=100)
+    ):
         """What moving this person changes (UM-D12), with the checks of the move itself; also who may own their
         prompts next. Changes nothing."""
         ctx = ready(request)
         plan = runtime.admin.move_impact(ctx.principal, principal_id, to_org_id)
-        return {**move_effects(plan).as_dict(), "from_org": plan.from_org.as_dict(),
-                "owns": len(plan.owned),
-                "owners": [{"principal_id": pid, "display_name": name} for pid, name in plan.owners]}
+        return {
+            **move_effects(plan).as_dict(),
+            "from_org": plan.from_org.as_dict(),
+            "owns": len(plan.owned),
+            "owners": [{"principal_id": pid, "display_name": name} for pid, name in plan.owners],
+        }
 
     @app.post("/api/access/people/{principal_id}/move")
     def move_person(principal_id: str, body: MovePersonRequest, request: Request):
         ctx = ready(request)
-        person = runtime.admin.move_person(ctx.principal, principal_id, body.to_org_id, body.roles, body.new_owner_id,
-                                           body.reason, body.from_org_id)
-        return {"moved": principal_id, "to_org_id": body.to_org_id,
-                "person": person_dict(person, runtime.store.bindings_for(principal_id), Scope.org(body.to_org_id))}
+        person = runtime.admin.move_person(
+            ctx.principal, principal_id, body.to_org_id, body.roles, body.new_owner_id, body.reason, body.from_org_id
+        )
+        return {
+            "moved": principal_id,
+            "to_org_id": body.to_org_id,
+            "person": person_dict(person, runtime.store.bindings_for(principal_id), Scope.org(body.to_org_id)),
+        }
 
 
 def move_effects(plan: MovePlan) -> Impact:
     """The dialog's lines: what stands in the way, then what the move changes (UM-D12)."""
     found = Impact()
     for refusal in plan.refusals:
-        found.block(refusal.notice_message.removesuffix(" Nothing was changed."), _NEXT.get(refusal.rule, "ask another superadmin"))
+        found.block(
+            refusal.notice_message.removesuffix(" Nothing was changed."),
+            _NEXT.get(refusal.rule, "ask another superadmin"),
+        )
     old = plan.from_org.name
     roles = sorted({b.role.replace("_", " ") for b in plan.ending})
-    found.effects.append(f"Their role{'s' if len(roles) != 1 else ''} in {old} end{'s' if len(roles) == 1 else ''}: "
-                         f"{named(roles)}." if roles else f"They hold no role in {old} now.")
+    found.effects.append(
+        f"Their role{'s' if len(roles) != 1 else ''} in {old} end{'s' if len(roles) == 1 else ''}: {named(roles)}."
+        if roles
+        else f"They hold no role in {old} now."
+    )
     if plan.group_roles:
         groups = named(r.replace("_", " ") for r in plan.group_roles)
-        found.effects.append(f"Their {groups} role{'s' if len(plan.group_roles) != 1 else ''} came from identity-provider "
-                             "groups: ask the identity-provider team to change their groups, or the roles are not given again.")
+        found.effects.append(
+            f"Their {groups} role{'s' if len(plan.group_roles) != 1 else ''} came from identity-provider "
+            "groups: ask the identity-provider team to change their groups, or the roles are not given again."
+        )
     kinds = (("prompt", "prompt"), ("dataset", "dataset"), ("usecase", "use case"))
-    owned = [f"{count(n, label)} ({named(prompt_names(names))})" for kind, label in kinds
-             if (n := len(names := [name for k, name in plan.owned if k == kind]))]
+    owned = [
+        f"{count(n, label)} ({named(prompt_names(names))})"
+        for kind, label in kinds
+        if (n := len(names := [name for k, name in plan.owned if k == kind]))
+    ]
     if owned:
         found.effects.append(f"They own {named(owned)} in {old}. They stay there with the new owner you choose.")
     found.effects.append(f"Agents and scorers they registered stay in {old}; its org admins can still change them.")
     if plan.shares:
-        found.effects.append(f"{count(len(plan.shares), 'prompt')} shared with them in {old} "
-                             f"{'is' if len(plan.shares) == 1 else 'are'} no longer shared with them.")
+        found.effects.append(
+            f"{count(len(plan.shares), 'prompt')} shared with them in {old} "
+            f"{'is' if len(plan.shares) == 1 else 'are'} no longer shared with them."
+        )
     if plan.sessions:
-        found.effects.append(f"{count(plan.sessions, 'open session')} end{'s' if plan.sessions == 1 else ''} at once; "
-                             "their next sign-in opens the new organization.")
-    found.effects.append(f"Their past work (versions, approvals, runs, conversations) keeps their name and stays in {old}. "
-                         "Platform roles do not change.")
+        found.effects.append(
+            f"{count(plan.sessions, 'open session')} end{'s' if plan.sessions == 1 else ''} at once; "
+            "their next sign-in opens the new organization."
+        )
+    found.effects.append(
+        f"Their past work (versions, approvals, runs, conversations) keeps their name and stays in {old}. "
+        "Platform roles do not change."
+    )
     return found

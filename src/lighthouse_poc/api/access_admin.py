@@ -17,6 +17,7 @@
 Every change goes through ``AccessAdmin`` (its rules: nobody changes their own roles, grants only what
 they hold, every org keeps an admin) and is audited. Lists page on the server (``limit`` 10/25/50/100).
 """
+
 from __future__ import annotations
 
 import logging
@@ -65,7 +66,8 @@ def _page(limit: int, offset: int) -> tuple[int, int]:
 
 def install_access_admin(app: FastAPI, runtime: AccessRuntime) -> None:
     from .access_people import install_people_routes
-    install_people_routes(app, runtime)                     # people and platform roles (UM2)
+
+    install_people_routes(app, runtime)  # people and platform roles (UM2)
 
     def ready(request: Request):
         if runtime.store is None or runtime.admin is None:
@@ -89,9 +91,18 @@ def install_access_admin(app: FastAPI, runtime: AccessRuntime) -> None:
     @app.get("/api/access/roles")
     def roles(request: Request):
         ready(request)
-        return {"roles": [{"name": r.name, "scope": r.scope.value, "description": r.description,
-                           "permissions": sorted(r.permissions), "own_permissions": sorted(r.own_permissions)}
-                          for r in runtime.catalog.roles.values()]}
+        return {
+            "roles": [
+                {
+                    "name": r.name,
+                    "scope": r.scope.value,
+                    "description": r.description,
+                    "permissions": sorted(r.permissions),
+                    "own_permissions": sorted(r.own_permissions),
+                }
+                for r in runtime.catalog.roles.values()
+            ]
+        }
 
     @app.get("/api/access/orgs")
     def orgs(request: Request, limit: int = 10, offset: int = 0):
@@ -111,7 +122,7 @@ def install_access_admin(app: FastAPI, runtime: AccessRuntime) -> None:
         ctx = ready(request)
         try:
             return runtime.admin.rename_org(ctx.principal, org_id, body.name).as_dict()
-        except (OrgNameTaken, OrgNameInvalid, DefaultOrgLocked) as exc:          # KPI: Organization renames refused
+        except (OrgNameTaken, OrgNameInvalid, DefaultOrgLocked) as exc:  # KPI: Organization renames refused
             LOG.info("org_rename_refused", extra={"reason": type(exc).__name__, "org_id": org_id})
             raise
 
@@ -144,20 +155,32 @@ def install_access_admin(app: FastAPI, runtime: AccessRuntime) -> None:
         except BindingChangeRefused as exc:
             if exc.rule not in ("last_admin", "self_change"):
                 raise
-            return Impact([exc.reason], ["give another person the administrator role first"] if exc.rule == "last_admin" else []).as_dict()
+            return Impact(
+                [exc.reason], ["give another person the administrator role first"] if exc.rule == "last_admin" else []
+            ).as_dict()
         found, store, org_id = Impact(), runtime.store, binding.scope.id
         now = store.clock()
-        others = [b.role.replace("_", " ") for b in store.bindings_for(binding.principal_id)
-                  if b.binding_id != binding_id and b.scope == binding.scope and b.effective(now)]
+        others = [
+            b.role.replace("_", " ")
+            for b in store.bindings_for(binding.principal_id)
+            if b.binding_id != binding_id and b.scope == binding.scope and b.effective(now)
+        ]
         if others:
             found.effects.append(f"They keep the role {named(sorted(others))} in this organization.")
             return found.as_dict()
-        found.effects.append("They can no longer open this organization. Prompts shared with them here are no longer visible to them.")
-        owned = sorted(name.rsplit(".", 1)[-1] for name, (org, owner) in store.resource_map("prompt").items()
-                       if (org, owner) == (org_id, binding.principal_id))
+        found.effects.append(
+            "They can no longer open this organization. Prompts shared with them here are no longer visible to them."
+        )
+        owned = sorted(
+            name.rsplit(".", 1)[-1]
+            for name, (org, owner) in store.resource_map("prompt").items()
+            if (org, owner) == (org_id, binding.principal_id)
+        )
         if owned:
-            found.effects.append(f"They own {count(len(owned), 'prompt')}: {named(owned)}. Only administrators can manage "
-                                 f"{'it' if len(owned) == 1 else 'them'} until Share gives {'it' if len(owned) == 1 else 'them'} another owner.")
+            found.effects.append(
+                f"They own {count(len(owned), 'prompt')}: {named(owned)}. Only administrators can manage "
+                f"{'it' if len(owned) == 1 else 'them'} until Share gives {'it' if len(owned) == 1 else 'them'} another owner."
+            )
         return found.as_dict()
 
     @app.get("/api/access/orgs/{org_id}/impact")
@@ -166,8 +189,13 @@ def install_access_admin(app: FastAPI, runtime: AccessRuntime) -> None:
         ctx = ready(request)
         runtime.authorizer.require(ctx.principal, "org.manage", org_resource(org_id))
         people = runtime.store.members(org_id, 1, 0)[1]
-        return Impact(effects=[f"{count(people, 'role')} in it stop{'s' if people == 1 else ''} working at once, until you reactivate it."]
-                      if people else []).as_dict()
+        return Impact(
+            effects=[
+                f"{count(people, 'role')} in it stop{'s' if people == 1 else ''} working at once, until you reactivate it."
+            ]
+            if people
+            else []
+        ).as_dict()
 
     @app.delete("/api/access/bindings/{binding_id}")
     def revoke(binding_id: str, request: Request):
@@ -179,13 +207,19 @@ def install_access_admin(app: FastAPI, runtime: AccessRuntime) -> None:
     def mappings(org_id: str, request: Request):
         ctx = ready(request)
         runtime.authorizer.require(ctx.principal, "org.view", org_resource(org_id))
-        return {"mappings": [{"mapping_id": m.mapping_id, "issuer": m.issuer, "group": m.idp_group, "role": m.role}
-                             for m in runtime.store.mappings_for_org(org_id)]}
+        return {
+            "mappings": [
+                {"mapping_id": m.mapping_id, "issuer": m.issuer, "group": m.idp_group, "role": m.role}
+                for m in runtime.store.mappings_for_org(org_id)
+            ]
+        }
 
     @app.post("/api/access/orgs/{org_id}/mappings")
     def add_mapping(org_id: str, body: MappingRequest, request: Request):
         ctx = ready(request)
-        mapping = runtime.admin.add_mapping(ctx.principal, body.issuer or issuer_default(), body.group, org_id, body.role)
+        mapping = runtime.admin.add_mapping(
+            ctx.principal, body.issuer or issuer_default(), body.group, org_id, body.role
+        )
         return {"mapping_id": mapping.mapping_id, "group": mapping.idp_group, "role": mapping.role}
 
     @app.delete("/api/access/orgs/{org_id}/mappings/{mapping_id}")
@@ -195,7 +229,9 @@ def install_access_admin(app: FastAPI, runtime: AccessRuntime) -> None:
         return {"removed": mapping_id}
 
     @app.get("/api/access/audit")
-    def audit(request: Request, limit: int = 10, offset: int = 0, org_id: str | None = Query(default=None, pattern=ORG_ID)):
+    def audit(
+        request: Request, limit: int = 10, offset: int = 0, org_id: str | None = Query(default=None, pattern=ORG_ID)
+    ):
         ctx = ready(request)
         limit, offset = _page(limit, offset)
         if ctx.platform_roles:
@@ -210,12 +246,30 @@ def install_access_admin(app: FastAPI, runtime: AccessRuntime) -> None:
 
 
 def _member(row: dict) -> dict:
-    keep = ("binding_id", "principal_id", "role", "source", "expires_at", "email", "display_name", "kind",
-            "principal_status")
+    keep = (
+        "binding_id",
+        "principal_id",
+        "role",
+        "source",
+        "expires_at",
+        "email",
+        "display_name",
+        "kind",
+        "principal_status",
+    )
     return {k: (str(row[k]) if k == "expires_at" and row.get(k) is not None else row.get(k)) for k in keep}
 
 
 def _event(row: dict) -> dict:
-    keep = ("event_id", "occurred_at", "actor_principal_id", "action", "org_id", "target_type", "target_id",
-            "outcome", "reason")
+    keep = (
+        "event_id",
+        "occurred_at",
+        "actor_principal_id",
+        "action",
+        "org_id",
+        "target_type",
+        "target_id",
+        "outcome",
+        "reason",
+    )
     return {k: (str(row[k]) if k == "occurred_at" and row.get(k) is not None else row.get(k)) for k in keep}

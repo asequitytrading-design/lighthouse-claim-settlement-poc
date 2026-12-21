@@ -6,6 +6,7 @@ policyholder data, no health details) and records each one in <obs>.model_invoca
 request tags, exactly like an application would. Tokens, latency and errors are therefore real;
 only the inputs are synthetic. Use case `claim_settlement_demo` keeps the traffic separate.
 """
+
 from __future__ import annotations
 
 import logging
@@ -22,25 +23,31 @@ DEMO_PROMPT_VERSION = "sample-traffic-v1"
 
 # Synthetic, administrative case snippets: products and document names only.
 SYNTHETIC_CASES = [
-    ("SYN-STD-0101", "short-term disability",
-     "claimant statement and employer statement received; attending provider statement missing"),
-    ("SYN-LTD-0102", "long-term disability",
-     "elimination period dates differ between the claim form and the employer statement"),
-    ("SYN-LIFE-0103", "life",
-     "death certificate received; beneficiary designation form is unsigned"),
-    ("SYN-ACC-0104", "accident",
-     "incident report received; date of incident differs from the claim form"),
-    ("SYN-CI-0105", "critical illness",
-     "claim form received; specialist confirmation letter not yet received"),
-    ("SYN-DEN-0106", "dental",
-     "itemised invoice received; treatment plan reference missing"),
+    (
+        "SYN-STD-0101",
+        "short-term disability",
+        "claimant statement and employer statement received; attending provider statement missing",
+    ),
+    (
+        "SYN-LTD-0102",
+        "long-term disability",
+        "elimination period dates differ between the claim form and the employer statement",
+    ),
+    ("SYN-LIFE-0103", "life", "death certificate received; beneficiary designation form is unsigned"),
+    ("SYN-ACC-0104", "accident", "incident report received; date of incident differs from the claim form"),
+    ("SYN-CI-0105", "critical illness", "claim form received; specialist confirmation letter not yet received"),
+    ("SYN-DEN-0106", "dental", "itemised invoice received; treatment plan reference missing"),
 ]
 
-APP_INSTRUCTION = ("You prepare claim files for a human examiner. Never decide coverage, "
-                   "eligibility or benefit amounts. In two short sentences, summarise the file "
-                   "status and name the missing or conflicting item.")
-JUDGE_INSTRUCTION = ("Rate from 1 to 5 how clearly this handoff names the missing or conflicting "
-                     "item. Reply with the number and five words of reason.")
+APP_INSTRUCTION = (
+    "You prepare claim files for a human examiner. Never decide coverage, "
+    "eligibility or benefit amounts. In two short sentences, summarise the file "
+    "status and name the missing or conflicting item."
+)
+JUDGE_INSTRUCTION = (
+    "Rate from 1 to 5 how clearly this handoff names the missing or conflicting "
+    "item. Reply with the number and five words of reason."
+)
 
 
 @dataclass
@@ -60,23 +67,40 @@ class TrafficSummary:
 class SampleTrafficGenerator:
     """Sends synthetic app, judge and embedding calls for approved models and records them."""
 
-    def __init__(self, entries: list[ModelEntry], names, engine: Any, logger: logging.Logger,
-                 chat_factory: Callable[[ModelEntry], Any],
-                 embed_factory: Callable[[ModelEntry], Any], environment: str = "dev"):
+    def __init__(
+        self,
+        entries: list[ModelEntry],
+        names,
+        engine: Any,
+        logger: logging.Logger,
+        chat_factory: Callable[[ModelEntry], Any],
+        embed_factory: Callable[[ModelEntry], Any],
+        environment: str = "dev",
+    ):
         self._entries, self._engine, self._logger = entries, engine, logger
         self._chat_factory, self._embed_factory = chat_factory, embed_factory
         self._environment = environment
         self._writer = EventWriter(names, logger)
 
     def _event(self, entry: ModelEntry, purpose: str, case_id: str) -> ModelInvocation:
-        return ModelInvocation(event_id=new_event_id(), status="ok", purpose=purpose,
-                               model_key=entry.key, model_service=entry.model_service,
-                               task=entry.task, environment=self._environment,
-                               use_case_id=DEMO_USE_CASE, prompt_name="sample_traffic", activity="demo",
-                               prompt_version=DEMO_PROMPT_VERSION, case_id=case_id)
+        return ModelInvocation(
+            event_id=new_event_id(),
+            status="ok",
+            purpose=purpose,
+            model_key=entry.key,
+            model_service=entry.model_service,
+            task=entry.task,
+            environment=self._environment,
+            use_case_id=DEMO_USE_CASE,
+            prompt_name="sample_traffic",
+            activity="demo",
+            prompt_version=DEMO_PROMPT_VERSION,
+            case_id=case_id,
+        )
 
-    def _call(self, entry: ModelEntry, purpose: str, case_id: str, text: str,
-              instruction: str | None) -> tuple[ModelInvocation, str]:
+    def _call(
+        self, entry: ModelEntry, purpose: str, case_id: str, text: str, instruction: str | None
+    ) -> tuple[ModelInvocation, str]:
         event = self._event(entry, purpose, case_id)
         # client construction is outside the try: a configuration error stops the run instead of
         # being recorded as a failed model call
@@ -86,7 +110,8 @@ class SampleTrafficGenerator:
             if entry.task == "chat":
                 result = client.complete_messages(
                     [{"role": "system", "content": instruction}, {"role": "user", "content": text}],
-                    tags=event.request_tags())
+                    tags=event.request_tags(),
+                )
                 event.input_tokens, event.output_tokens = result.prompt_tokens, result.completion_tokens
                 event.served_model, answer = result.served_model, result.text
             else:
@@ -96,9 +121,15 @@ class SampleTrafficGenerator:
         except ModelInvocationError as exc:  # recorded as an error event: the dashboard shows failures
             event.status = "error"
             event.error_category = exc.category
-            self._logger.warning("sample_traffic_call_failed", extra={
-                "model_alias": entry.key, "purpose": purpose, "case_id": case_id,
-                "error_category": event.error_category})
+            self._logger.warning(
+                "sample_traffic_call_failed",
+                extra={
+                    "model_alias": entry.key,
+                    "purpose": purpose,
+                    "case_id": case_id,
+                    "error_category": event.error_category,
+                },
+            )
         event.latency_ms = round((time.perf_counter() - started) * 1000)
         return event, answer
 
@@ -124,7 +155,14 @@ class SampleTrafficGenerator:
         self._writer.write(self._engine, invocations=events)
         for event in events:
             summary.add(event)
-        self._logger.info("sample_traffic_completed", extra={
-            "calls": summary.calls, "errors": summary.errors, "use_case_id": DEMO_USE_CASE,
-            "kpi_name": "sample_traffic_calls", "kpi_value": summary.calls})
+        self._logger.info(
+            "sample_traffic_completed",
+            extra={
+                "calls": summary.calls,
+                "errors": summary.errors,
+                "use_case_id": DEMO_USE_CASE,
+                "kpi_name": "sample_traffic_calls",
+                "kpi_value": summary.calls,
+            },
+        )
         return summary

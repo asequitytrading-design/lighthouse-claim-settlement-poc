@@ -10,6 +10,7 @@ Every object carries two tags, ``managed-by:nebula`` and ``nebula-env:<environme
 listed, changed or removed, so other consumers and other Nebula environments on the same gateway stay untouched.
 Keys pass through this module once, when they are created; they are never logged and never read back.
 """
+
 from __future__ import annotations
 
 import logging
@@ -21,33 +22,41 @@ from typing import Any, Callable, Mapping
 from urllib.parse import quote
 
 from ..config import GatewayAdminConfig
-from ..exceptions import (ConfigurationError, GatewayAdminError, GatewayAdminNotAllowed, GatewayAdminOff,
-                          GatewayAdminUnreachable)
+from ..exceptions import (
+    ConfigurationError,
+    GatewayAdminError,
+    GatewayAdminNotAllowed,
+    GatewayAdminOff,
+    GatewayAdminUnreachable,
+)
 
 MANAGED_TAG = "managed-by:nebula"
-BLOCKED = "nebula-blocked:"                       # Kong group: its members may not call the route named after it
+BLOCKED = "nebula-blocked:"  # Kong group: its members may not call the route named after it
 PAGE_SIZE = 500
-_UNSAFE_TAG = re.compile(r"[,/\s]+")             # Kong tags hold no comma and no slash
+_UNSAFE_TAG = re.compile(r"[,/\s]+")  # Kong tags hold no comma and no slash
 
 
 @dataclass(frozen=True)
 class GatewayIdentity:
     """What the gateway should know about one agent."""
+
     agent_id: str
     org_id: str
-    blocked: tuple[str, ...] = ()                # routes (aliases) the agent must not call
+    blocked: tuple[str, ...] = ()  # routes (aliases) the agent must not call
 
 
 @dataclass(frozen=True)
 class GatewayKey:
     """A key in the gateway, without its value."""
+
     ref: str
-    created_at: float | None                     # seconds since 1970
+    created_at: float | None  # seconds since 1970
 
 
 @dataclass(frozen=True)
 class GatewayAgentState:
     """One agent as the gateway has it. ``matches`` compares it with the registry."""
+
     agent_id: str
     tags: frozenset[str]
     custom_id: str | None
@@ -119,8 +128,13 @@ class KongGatewayAdmin(GatewayAdmin):
 
     kind, label = "kong", "Kong"
 
-    def __init__(self, config: GatewayAdminConfig, logger: logging.Logger, client: Any = None,
-                 env: Mapping[str, str] | None = None):
+    def __init__(
+        self,
+        config: GatewayAdminConfig,
+        logger: logging.Logger,
+        client: Any = None,
+        env: Mapping[str, str] | None = None,
+    ):
         self._config, self._logger, self._client = config, logger, client
         self._env = os.environ if env is None else env
         self.environment = config.environment
@@ -141,6 +155,7 @@ class KongGatewayAdmin(GatewayAdmin):
     def _http(self):
         if self._client is None:
             import httpx
+
             headers = {}
             if self._config.token_stored:
                 if not self._config.token:
@@ -154,10 +169,12 @@ class KongGatewayAdmin(GatewayAdmin):
             self._client = httpx.Client(base_url=self._config.url, headers=headers, timeout=10.0)
         return self._client
 
-    def _call(self, method: str, path: str, body: dict | None = None, params: dict | None = None,
-              missing_ok: bool = False) -> dict:
+    def _call(
+        self, method: str, path: str, body: dict | None = None, params: dict | None = None, missing_ok: bool = False
+    ) -> dict:
         """One Admin API call. Errors name the method and status only: a body can hold a key."""
         import httpx
+
         try:
             answer = self._http().request(method, path, json=body, params=params)
         except httpx.HTTPError as exc:
@@ -204,20 +221,27 @@ class KongGatewayAdmin(GatewayAdmin):
         blocked: dict[str, set[str]] = {}
         for row in self._all("acls"):
             if str(row.get("group")).startswith(BLOCKED):
-                blocked.setdefault((row.get("consumer") or {}).get("id"), set()).add(row["group"][len(BLOCKED):])
+                blocked.setdefault((row.get("consumer") or {}).get("id"), set()).add(row["group"][len(BLOCKED) :])
         found = {}
         for row in self._all("consumers"):
             name = row.get("username") or ""
             if name.startswith(prefix):
-                agent_id = name[len(prefix):]
-                found[agent_id] = GatewayAgentState(agent_id, frozenset(row.get("tags") or ()), row.get("custom_id"),
-                                                    _newest_first(keys.get(row["id"], [])),
-                                                    frozenset(blocked.get(row["id"], ())))
+                agent_id = name[len(prefix) :]
+                found[agent_id] = GatewayAgentState(
+                    agent_id,
+                    frozenset(row.get("tags") or ()),
+                    row.get("custom_id"),
+                    _newest_first(keys.get(row["id"], [])),
+                    frozenset(blocked.get(row["id"], ())),
+                )
         return found
 
     def matches(self, state: GatewayAgentState, wanted: GatewayIdentity) -> bool:
-        return (state.tags == frozenset(self._tags(wanted)) and state.custom_id == self.username(wanted.agent_id)
-                and state.blocked == frozenset(wanted.blocked))
+        return (
+            state.tags == frozenset(self._tags(wanted))
+            and state.custom_id == self.username(wanted.agent_id)
+            and state.blocked == frozenset(wanted.blocked)
+        )
 
     def put_agent(self, wanted: GatewayIdentity) -> None:
         name = self.username(wanted.agent_id)
@@ -226,21 +250,29 @@ class KongGatewayAdmin(GatewayAdmin):
             self.guard(route)
         groups = self._pages("consumers", name, "acls")
         has = {str(g.get("group")) for g in groups}
-        for route in wanted.blocked:              # block first, then allow: never more open than before or after
+        for route in wanted.blocked:  # block first, then allow: never more open than before or after
             if BLOCKED + route not in has:
-                self._call("POST", self._path("consumers", name, "acls"),
-                           {"group": BLOCKED + route, "tags": [MANAGED_TAG, self._env_tag]})
+                self._call(
+                    "POST",
+                    self._path("consumers", name, "acls"),
+                    {"group": BLOCKED + route, "tags": [MANAGED_TAG, self._env_tag]},
+                )
         for group in groups:
             label = str(group.get("group"))
-            if label.startswith(BLOCKED) and label[len(BLOCKED):] not in wanted.blocked:
+            if label.startswith(BLOCKED) and label[len(BLOCKED) :] not in wanted.blocked:
                 self._call("DELETE", self._path("consumers", name, "acls", str(group["id"])), missing_ok=True)
 
     def remove_agent(self, agent_id: str) -> None:
         self._call("DELETE", self._path("consumers", self.username(agent_id)), missing_ok=True)
 
     def add_key(self, agent_id: str, key: str) -> GatewayKey:
-        return _key(self._call("POST", self._path("consumers", self.username(agent_id), "key-auth"),
-                               {"key": key, "tags": [MANAGED_TAG, self._env_tag]}))
+        return _key(
+            self._call(
+                "POST",
+                self._path("consumers", self.username(agent_id), "key-auth"),
+                {"key": key, "tags": [MANAGED_TAG, self._env_tag]},
+            )
+        )
 
     def keys(self, agent_id: str) -> tuple[GatewayKey, ...]:
         return _newest_first([_key(r) for r in self._pages("consumers", self.username(agent_id), "key-auth")])
@@ -253,8 +285,11 @@ class KongGatewayAdmin(GatewayAdmin):
         """Version, edition and kind of database; nothing else of Kong's configuration."""
         answer = self._call("GET", "/")
         configuration = answer.get("configuration") if isinstance(answer.get("configuration"), dict) else {}
-        return {"version": answer.get("version"), "edition": answer.get("edition") or "community",
-                "database": configuration.get("database")}
+        return {
+            "version": answer.get("version"),
+            "edition": answer.get("edition") or "community",
+            "database": configuration.get("database"),
+        }
 
     def create_check(self, name: str, key: str) -> None:
         """A consumer with a key for a few seconds. Without the environment tag: no check takes it for an agent."""
@@ -265,8 +300,11 @@ class KongGatewayAdmin(GatewayAdmin):
         self._call("DELETE", self._path("consumers", name), missing_ok=True)
 
     def global_plugins(self) -> set[str]:
-        return {str(p.get("name")) for p in self._pages("plugins") if p.get("enabled", True)
-                and not (p.get("route") or p.get("service") or p.get("consumer"))}
+        return {
+            str(p.get("name"))
+            for p in self._pages("plugins")
+            if p.get("enabled", True) and not (p.get("route") or p.get("service") or p.get("consumer"))
+        }
 
     # -------------------------------------------------------------- routes
     def _plugin(self, route: str, name: str) -> dict | None:
@@ -278,15 +316,24 @@ class KongGatewayAdmin(GatewayAdmin):
         wanted = {"deny": [BLOCKED + route], "hide_groups_header": True}
         found = self._plugin(route, "acl")
         if found is None:
-            return bool(self._call("POST", self._path("routes", route, "plugins"),
-                                   {"name": "acl", "config": wanted, "tags": [MANAGED_TAG]}, missing_ok=True))
+            return bool(
+                self._call(
+                    "POST",
+                    self._path("routes", route, "plugins"),
+                    {"name": "acl", "config": wanted, "tags": [MANAGED_TAG]},
+                    missing_ok=True,
+                )
+            )
         config = found.get("config") or {}
         if config.get("deny") == wanted["deny"] and not config.get("allow") and found.get("enabled", True):
             return False
-        if MANAGED_TAG not in (found.get("tags") or ()):     # Kong allows one per route, and this one is not ours
+        if MANAGED_TAG not in (found.get("tags") or ()):  # Kong allows one per route, and this one is not ours
             raise GatewayAdminError(f"the route {route} already has an access list of its own")
-        self._call("PATCH", self._path("routes", route, "plugins", str(found["id"])),
-                   {"config": {**wanted, "allow": None}, "enabled": True})
+        self._call(
+            "PATCH",
+            self._path("routes", route, "plugins", str(found["id"])),
+            {"config": {**wanted, "allow": None}, "enabled": True},
+        )
         return True
 
     def model_of(self, route: str) -> str | None:
@@ -297,7 +344,9 @@ class KongGatewayAdmin(GatewayAdmin):
         found = self._plugin(route, "ai-proxy")
         if found is None:
             raise GatewayAdminError(f"the route {route} has no ai-proxy plugin")
-        self._call("PATCH", self._path("routes", route, "plugins", str(found["id"])), {"config": {"model": {"name": model}}})
+        self._call(
+            "PATCH", self._path("routes", route, "plugins", str(found["id"])), {"config": {"model": {"name": model}}}
+        )
 
 
 def _key(row: dict) -> GatewayKey:
@@ -314,8 +363,12 @@ def _newest_first(keys: list[GatewayKey]) -> tuple[GatewayKey, ...]:
 class FollowingGatewayAdmin:
     """The admin of a connection that can change while the app runs (ADR-042): each call uses the settings in force."""
 
-    def __init__(self, config: Callable[[], GatewayAdminConfig], logger: logging.Logger,
-                 make: Callable[[GatewayAdminConfig], GatewayAdmin] | None = None):
+    def __init__(
+        self,
+        config: Callable[[], GatewayAdminConfig],
+        logger: logging.Logger,
+        make: Callable[[GatewayAdminConfig], GatewayAdmin] | None = None,
+    ):
         self._config, self._made = config, (None, None)
         self._make = make or (lambda c: NoGatewayAdmin() if c.kind == "none" else KongGatewayAdmin(c, logger))
 

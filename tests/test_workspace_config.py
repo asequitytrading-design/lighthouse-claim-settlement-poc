@@ -1,10 +1,11 @@
 """Unit tests for config/workspace.yaml (D-7): the one file holding per-workspace values."""
+
 from pathlib import Path
 
 import pytest
 
 from lighthouse_poc.exceptions import ConfigurationError
-from lighthouse_poc.platform.workspace_config import (WorkspaceConfig, load_workspace_config)
+from lighthouse_poc.platform.workspace_config import WorkspaceConfig, load_workspace_config
 
 VALID = """\
 # per-workspace values
@@ -34,10 +35,10 @@ def _write(tmp_path: Path, text: str) -> Path:
 
 
 def test_loads_placeholder_file():
-    config = load_workspace_config()          # the shipped file: placeholders only
+    config = load_workspace_config()  # the shipped file: placeholders only
     assert isinstance(config, WorkspaceConfig)
     assert config.is_placeholder(config.host)
-    assert config.is_not_used(config.secret_key) and config.is_not_used(config.gateway_base_url)   # no gateway (ADR-027)
+    assert config.is_not_used(config.secret_key) and config.is_not_used(config.gateway_base_url)  # no gateway (ADR-027)
     assert config.is_not_used(config.secret_scope)
     assert config.model_routes
 
@@ -82,8 +83,8 @@ def test_field_lines_point_at_the_yaml_line(tmp_path):
 
 
 # ---------------------------------------------------------------- profiles and catalog read the file
-from lighthouse_poc.config import load_profile                                    # noqa: E402
-from lighthouse_poc.platform.model_catalog import load_model_catalog              # noqa: E402
+from lighthouse_poc.config import load_profile  # noqa: E402
+from lighthouse_poc.platform.model_catalog import load_model_catalog  # noqa: E402
 
 FILLED = VALID.replace("route-small", "system.ai.custom-small")
 
@@ -92,11 +93,11 @@ def test_workspace_file_overrides_experiment_and_model_routes(tmp_path):
     profile = load_profile("databricks", env={}, workspace_file=_write(tmp_path, FILLED))
     assert profile.experiment == "/Shared/my-experiment"
     assert profile.models["small"].upstream_model == "system.ai.custom-small"
-    assert profile.models["mock"].kind == "mock"          # aliases not in the file are untouched
+    assert profile.models["mock"].kind == "mock"  # aliases not in the file are untouched
 
 
 def test_placeholder_workspace_values_leave_profile_unchanged():
-    profile = load_profile("databricks", env={})          # shipped placeholder file
+    profile = load_profile("databricks", env={})  # shipped placeholder file
     assert profile.experiment == "/Shared/lighthouse-claim-settlement-poc"
     assert not str(profile.models["small"].upstream_model).startswith("<")
 
@@ -119,7 +120,7 @@ def test_local_profile_ignores_workspace_file(tmp_path):
 def test_model_catalog_uses_workspace_route_override(tmp_path):
     entries = {e.key: e for e in load_model_catalog(workspace_file=_write(tmp_path, FILLED))}
     assert entries["small"].model_service == "system.ai.custom-small"
-    assert entries["medium"].model_service == "system.ai.qwen35-122b-a10b"   # not in the file
+    assert entries["medium"].model_service == "system.ai.qwen35-122b-a10b"  # not in the file
 
 
 def test_default_model_catalog_is_unchanged_by_placeholders():
@@ -128,20 +129,25 @@ def test_default_model_catalog_is_unchanged_by_placeholders():
 
 
 # ---------------------------------------------------------------- bundle variables
-from lighthouse_poc.platform.workspace_config import bundle_variables             # noqa: E402
+from lighthouse_poc.platform.workspace_config import bundle_variables  # noqa: E402
 
-ROUTES = VALID.replace("  small: route-small\n", "  small: system.ai.s\n  medium: system.ai.m\n"
-                       "  judge: system.ai.j\n")
+ROUTES = VALID.replace("  small: route-small\n", "  small: system.ai.s\n  medium: system.ai.m\n  judge: system.ai.j\n")
 
 
 def test_bundle_variables_maps_model_routes_and_lakebase(tmp_path):
     config = load_workspace_config(_write(tmp_path, ROUTES))
     assert bundle_variables(config, "main", "wh1") == {
-        "catalog": "main", "warehouse_id": "wh1", "lakebase_instance": "my-project", "lakebase_database": "my-db",
-        "small_model_service": "system.ai.s", "medium_model_service": "system.ai.m",
+        "catalog": "main",
+        "warehouse_id": "wh1",
+        "lakebase_instance": "my-project",
+        "lakebase_database": "my-db",
+        "small_model_service": "system.ai.s",
+        "medium_model_service": "system.ai.m",
         "judge_model_service": "system.ai.j",
-        "small_serving_endpoint": "system.ai.s", "medium_serving_endpoint": "system.ai.m",
-        "judge_serving_endpoint": "system.ai.j"}
+        "small_serving_endpoint": "system.ai.s",
+        "medium_serving_endpoint": "system.ai.m",
+        "judge_serving_endpoint": "system.ai.j",
+    }
 
 
 def test_bundle_variables_omit_placeholders_and_empty_warehouse():
@@ -155,8 +161,10 @@ def test_field_lines_include_model_routes_and_services(tmp_path):
 
 
 def test_gateway_secret_and_services_are_optional_without_a_gateway(tmp_path):
-    text = ("host: https://h.invalid\napp_name: a\nlakebase: {project: p, branch: b, database: d}\n"
-            "experiment: /Shared/e\nmodel_routes: {small: ep}\n")
+    text = (
+        "host: https://h.invalid\napp_name: a\nlakebase: {project: p, branch: b, database: d}\n"
+        "experiment: /Shared/e\nmodel_routes: {small: ep}\n"
+    )
     config = load_workspace_config(_write(tmp_path, text))
     assert config.is_not_used(config.gateway_base_url) and config.is_not_used(config.secret_scope)
     assert config.services == {}

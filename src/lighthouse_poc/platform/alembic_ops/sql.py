@@ -1,4 +1,5 @@
 """Run a revision's statements with the store's schema in place of ``{ops}``."""
+
 from __future__ import annotations
 
 from alembic import context, op

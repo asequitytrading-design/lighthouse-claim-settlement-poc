@@ -5,6 +5,7 @@ into config.attributes. Delta DDL is not transactional: transactional_ddl=False 
 at a time, so a failure leaves the version table at the last completed revision. Postgres DDL is:
 one transaction per revision, so a failed revision leaves nothing behind.
 """
+
 from alembic import context
 
 from lighthouse_poc.platform.dialect import DatabricksDialect
@@ -13,8 +14,12 @@ from lighthouse_poc.platform.migrations import VERSION_TABLE, restore_pending_vi
 config = context.config
 names = config.attributes["platform_names"]
 dialect = config.attributes.get("dialect") or DatabricksDialect()
-OPTIONS = {"version_table": VERSION_TABLE, "version_table_schema": names.marketplace,
-           "transactional_ddl": dialect.transactional_ddl, "transaction_per_migration": True}
+OPTIONS = {
+    "version_table": VERSION_TABLE,
+    "version_table_schema": names.marketplace,
+    "transactional_ddl": dialect.transactional_ddl,
+    "transaction_per_migration": True,
+}
 
 
 def _after_revision(ctx, step, heads, run_args) -> None:
@@ -24,8 +29,9 @@ def _after_revision(ctx, step, heads, run_args) -> None:
 
 
 def run_offline() -> None:
-    context.configure(url=f"{dialect.alembic_name}://", dialect_name=dialect.alembic_name,
-                      literal_binds=True, **OPTIONS)
+    context.configure(
+        url=f"{dialect.alembic_name}://", dialect_name=dialect.alembic_name, literal_binds=True, **OPTIONS
+    )
     with context.begin_transaction():
         context.run_migrations()
 

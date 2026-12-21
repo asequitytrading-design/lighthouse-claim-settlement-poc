@@ -1,4 +1,5 @@
 """Minimal structured JSON logging for Databricks driver logs."""
+
 import json
 import logging
 from datetime import datetime, timezone
@@ -6,15 +7,42 @@ from datetime import datetime, timezone
 
 class JsonFormatter(logging.Formatter):
     """Format standard records and approved diagnostic context as JSON."""
-    FIELDS = ("case_id", "trace_id", "run_id", "prompt_name", "prompt_version",
-              "model_service", "judge_model", "dataset_version", "application_version",
-              "duration_ms", "error_type", "error_category", "kpi_name", "kpi_value",
-              "environment", "gateway", "model_alias", "gateway_route", "served_model",
-              "correlation_id", "prompt_tokens", "completion_tokens",
-              "judge_model_uri", "judge_base_url",
-              "reason",                    # a sentence the code builds (revisions, the fix); never user data
-              # access control (ADR-028): ids and labels only, never e-mail or tokens
-              "principal_id", "org_id", "agent_id", "permission", "access_rule", "access_mode", "access_outcome")
+
+    FIELDS = (
+        "case_id",
+        "trace_id",
+        "run_id",
+        "prompt_name",
+        "prompt_version",
+        "model_service",
+        "judge_model",
+        "dataset_version",
+        "application_version",
+        "duration_ms",
+        "error_type",
+        "error_category",
+        "kpi_name",
+        "kpi_value",
+        "environment",
+        "gateway",
+        "model_alias",
+        "gateway_route",
+        "served_model",
+        "correlation_id",
+        "prompt_tokens",
+        "completion_tokens",
+        "judge_model_uri",
+        "judge_base_url",
+        "reason",  # a sentence the code builds (revisions, the fix); never user data
+        # access control (ADR-028): ids and labels only, never e-mail or tokens
+        "principal_id",
+        "org_id",
+        "agent_id",
+        "permission",
+        "access_rule",
+        "access_mode",
+        "access_outcome",
+    )
 
     def format(self, record):
         event = {
@@ -34,7 +62,9 @@ class JsonFormatter(logging.Formatter):
 def configure_logging(level=logging.INFO):
     logger = logging.getLogger("lighthouse_poc")
     logger.setLevel(level)
-    if not any(isinstance(h.formatter, JsonFormatter) for h in logger.handlers):   # other handlers (request capture) do not print
+    if not any(
+        isinstance(h.formatter, JsonFormatter) for h in logger.handlers
+    ):  # other handlers (request capture) do not print
         handler = logging.StreamHandler()
         handler.setFormatter(JsonFormatter())
         logger.addHandler(handler)

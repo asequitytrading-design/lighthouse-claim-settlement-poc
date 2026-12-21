@@ -5,6 +5,7 @@ Everything written for people passes through ``scrub``: e-mail addresses are sho
 The suggested YAML carries the values found in the workspace (never secret values: the doctor only
 reads that a secret exists) and is written under the output directory only, never over a tracked file.
 """
+
 from __future__ import annotations
 
 import re
@@ -22,12 +23,12 @@ _EMAIL = re.compile(r"([A-Za-z0-9._%+-]+)@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 _TOKEN = re.compile(r"\b(dapi|dose|dkea)[A-Za-z0-9_-]+|\bBearer\s+\S+")
 
 MANUAL_STEPS = (
-    "Install Python 3.12 and the Databricks CLI; unzip the hand-over; `pip install -e \".[platform,app]\"`.",
+    'Install Python 3.12 and the Databricks CLI; unzip the hand-over; `pip install -e ".[platform,app]"`.',
     "Log in: `databricks auth login --host <client-workspace-url> --profile <name>` (you choose the profile).",
     "Fill `config/workspace.yaml` with the client's values (placeholders are reported as differences).",
     "Run: `lighthouse --profile databricks platform doctor --catalog <existing catalog> --prefix <prefix> "
     "--warehouse <warehouse id> --databricks-profile <name>`.",
-    "Read `doctor-out/doctor-report.md`, send its \"Ask your administrator\" section, apply "
+    'Read `doctor-out/doctor-report.md`, send its "Ask your administrator" section, apply '
     "`doctor-out/workspace.suggested.yaml` to `config/workspace.yaml`, and run the doctor again until "
     "nothing is MISSING.",
 )
@@ -89,16 +90,28 @@ class DoctorReport:
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
         counts = self.counts()
-        lines = ["# Workspace doctor report", "",
-                 f"Generated {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}"
-                 + (f" · signed in as {self.user_hint}" if self.user_hint else ""), "",
-                 f"**{counts[MISSING]} MISSING · {counts[UNKNOWN]} UNKNOWN · {counts[OK]} OK**", "",
-                 "## Findings", "",
-                 "| Status | Item | File:line | Value in the file | Found in the workspace | Replace with |",
-                 "|---|---|---|---|---|---|"]
+        lines = [
+            "# Workspace doctor report",
+            "",
+            f"Generated {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}"
+            + (f" · signed in as {self.user_hint}" if self.user_hint else ""),
+            "",
+            f"**{counts[MISSING]} MISSING · {counts[UNKNOWN]} UNKNOWN · {counts[OK]} OK**",
+            "",
+            "## Findings",
+            "",
+            "| Status | Item | File:line | Value in the file | Found in the workspace | Replace with |",
+            "|---|---|---|---|---|---|",
+        ]
         for f in self.findings:
-            lines.append("| " + " | ".join(self._cell(v) for v in (
-                f.status, f.item, self._where(f), f.value_in_file, f.found_in_workspace, f.replace_with)) + " |")
+            lines.append(
+                "| "
+                + " | ".join(
+                    self._cell(v)
+                    for v in (f.status, f.item, self._where(f), f.value_in_file, f.found_in_workspace, f.replace_with)
+                )
+                + " |"
+            )
         missing = [f for f in self.findings if f.status == MISSING and f.ask]
         unknown = [f for f in self.findings if f.status == UNKNOWN and f.ask]
         lines += ["", "## Ask your administrator", ""]
@@ -115,8 +128,10 @@ class DoctorReport:
     def write_suggested(self, directory: Path, found: Mapping[str, str]) -> Path:
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
-        header = ("# Values the doctor found in the workspace. Review them and copy what applies into\n"
-                  "# config/workspace.yaml: the doctor never edits tracked files. No secret values here.\n")
+        header = (
+            "# Values the doctor found in the workspace. Review them and copy what applies into\n"
+            "# config/workspace.yaml: the doctor never edits tracked files. No secret values here.\n"
+        )
         path = directory / SUGGESTED_FILE
         path.write_text(header + yaml.safe_dump(dict(found), sort_keys=False), encoding="utf-8")
         return path

@@ -14,6 +14,7 @@ descriptions, FastAPI's own validation-error parts and the way a version describ
 or pydantic release that only renders them differently does not fail every pull request. After upgrading either one,
 re-export anyway so the committed file matches what this machine generates.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -30,14 +31,18 @@ def _stable(node):
     """FastAPI versions describe an uploaded file differently (``format: binary`` and/or ``contentMediaType``); the
     contract is the same, so neither goes into the committed schema."""
     if isinstance(node, dict):
-        return {k: _stable(v) for k, v in node.items()
-                if not (k == "format" and v == "binary") and not (k == "contentMediaType" and v == "application/octet-stream")}
+        return {
+            k: _stable(v)
+            for k, v in node.items()
+            if not (k == "format" and v == "binary")
+            and not (k == "contentMediaType" and v == "application/octet-stream")
+        }
     if isinstance(node, list):
         return [_stable(v) for v in node]
     return node
 
 
-FASTAPI_OWN = ("HTTPValidationError", "ValidationError")      # FastAPI's 422 body: its shape changes by version
+FASTAPI_OWN = ("HTTPValidationError", "ValidationError")  # FastAPI's 422 body: its shape changes by version
 WORDING = ("title", "description", "summary")
 
 
@@ -65,6 +70,7 @@ def live_schema() -> dict:
         sys.path.insert(0, src)
     try:
         from lighthouse_poc.api.app import create_app
+
         return _stable(create_app().openapi())
     finally:
         if added:
@@ -85,8 +91,11 @@ def main() -> int:
     args = parser.parse_args()
     if args.check:
         if not TARGET.exists() or not is_current(TARGET.read_text(encoding="utf-8")):
-            print(f"{TARGET.relative_to(ROOT)} is out of date: run python3 scripts/export_openapi.py, then "
-                  "npm run api:types in apps/lighthouse_demo/web, and commit both", file=sys.stderr)
+            print(
+                f"{TARGET.relative_to(ROOT)} is out of date: run python3 scripts/export_openapi.py, then "
+                "npm run api:types in apps/lighthouse_demo/web, and commit both",
+                file=sys.stderr,
+            )
             return 1
         print("OpenAPI schema is current")
         return 0

@@ -39,6 +39,7 @@ Run in a notebook cell:
 
 ```python
 from databricks.sdk import WorkspaceClient
+
 w = WorkspaceClient()
 for e in w.serving_endpoints.list():
     print(e.name, "|", e.task, "|", e.state.ready if e.state else "")

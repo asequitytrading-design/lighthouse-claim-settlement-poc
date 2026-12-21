@@ -12,6 +12,7 @@ Drafted records come back like a reviewed upload: errors, warnings and whether t
 ones are saved with POST /api/datasets or /api/datasets/{name}/records. Records that fail the studio's checks
 after its repairs are missing from the answer, and ``errors`` says why.
 """
+
 from __future__ import annotations
 
 from typing import Any, Callable, Literal
@@ -36,20 +37,21 @@ from .services import STUDIO_DATASET_PROMPT, STUDIO_SCORER_PROMPT
 class DraftBody(BaseModel):
     request: str = Field(min_length=5, max_length=2000)
     kind: Literal["rubric", "judge", "either"] = "either"
-    current: str = Field(default="", max_length=16_000)      # the scorer file to change
+    current: str = Field(default="", max_length=16_000)  # the scorer file to change
 
 
 class RecordsBody(BaseModel):
     """``scenario`` names one of ``SCENARIOS``. The sample: ``text`` as uploaded (with the ``roles`` of a table),
     or ``records`` as edited in the review, and/or the saved ``dataset`` the records go into."""
+
     scenario: str = Field(max_length=40)
     count: int = Field(default=2, ge=1, le=MAX_COUNT)
     text: str | None = Field(default=None, max_length=MAX_TEXT)
     records: list[dict] | None = Field(default=None, max_length=500)
     roles: dict[str, str] | None = None
     dataset: str | None = Field(default=None, max_length=300)
-    drafted: list[dict] = Field(default_factory=list, max_length=100)     # proposals not saved yet: no copies of them
-    request: str = Field(default="", max_length=2000)                     # what the records should be about
+    drafted: list[dict] = Field(default_factory=list, max_length=100)  # proposals not saved yet: no copies of them
+    request: str = Field(default="", max_length=2000)  # what the records should be about
 
 
 def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callable[[Callable[[], Any]], Any]) -> None:
@@ -76,10 +78,19 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
     @app.get("/api/usecases/{name}/studio")
     def studio(name: str):
         shape = shape_of(name)
-        return {"starters": [starter_of(kind, shape) for kind in KINDS], "suggestion": services.scorer_suggestion(name, shape), **ready(STUDIO_SCORER_PROMPT),
-                "records": {**ready(STUDIO_DATASET_PROMPT), "max_count": MAX_COUNT, "scenarios": [
-                    {"name": key, "label": label, "explanation": text} for key, (label, text) in SCENARIOS.items()]},
-                "model": services.profile.default_app_model}
+        return {
+            "starters": [starter_of(kind, shape) for kind in KINDS],
+            "suggestion": services.scorer_suggestion(name, shape),
+            **ready(STUDIO_SCORER_PROMPT),
+            "records": {
+                **ready(STUDIO_DATASET_PROMPT),
+                "max_count": MAX_COUNT,
+                "scenarios": [
+                    {"name": key, "label": label, "explanation": text} for key, (label, text) in SCENARIOS.items()
+                ],
+            },
+            "model": services.profile.default_app_model,
+        }
 
     @app.post("/api/usecases/{name}/studio/scorers")
     def draft(name: str, body: DraftBody, request: Request):
@@ -88,15 +99,27 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
         shape = shape_of(name)
         org_id = locate(runtime.store, "usecase", name)[0] if runtime.store is not None else DEFAULT_ORG_ID
         found = services.draft_scorer(name, org_id, body.request, body.kind, body.current)
-        answer = {"status": found.status, "explanation": found.explanation, "errors": list(found.errors),
-                  "attempts": found.attempts, "content": found.content, "name": None, "kind": None}
+        answer = {
+            "status": found.status,
+            "explanation": found.explanation,
+            "errors": list(found.errors),
+            "attempts": found.attempts,
+            "content": found.content,
+            "name": None,
+            "kind": None,
+        }
         if found.status == DRAFT:
             scorer = parse(found.content)
             return {**answer, "name": scorer.name, "kind": scorer.kind}
         if found.status == CANNOT or body.current.strip():
-            return answer                                     # nothing to offer; a current scorer stays as it is
+            return answer  # nothing to offer; a current scorer stays as it is
         fallback = starter_of(body.kind if body.kind in KINDS else "rubric", shape)
-        return {**answer, "kind": fallback["kind"], "content": fallback["content"], "explanation": fallback["explanation"]}
+        return {
+            **answer,
+            "kind": fallback["kind"],
+            "content": fallback["content"],
+            "explanation": fallback["explanation"],
+        }
 
     @app.post("/api/usecases/{name}/studio/records")
     def draft_records(name: str, body: RecordsBody, request: Request):
@@ -116,4 +139,5 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
                 raise ValueError("upload a sample or choose a golden dataset: the studio learns from its records")
             drafted = read_upload(None, body.drafted, None, shape)[0] if body.drafted else []
             return services.draft_records(name, sample, drafted, body.scenario, body.count, body.request)
+
         return call(build)

@@ -1,4 +1,5 @@
 """Typed access failures. The API maps each to a catalogued notice (ADR-023, item AC5)."""
+
 from __future__ import annotations
 
 from ..exceptions import ConfigurationError, LighthouseError

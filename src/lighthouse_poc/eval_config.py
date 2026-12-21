@@ -8,6 +8,7 @@ of its spec) and the safety judge are always added; nobody can leave them out.
 A prompt is a version number, or ``latest`` / ``@champion``: then the configuration says "the same test for
 whatever version that is", and the run records the version it found.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -26,8 +27,8 @@ from .scorer_format import ScorerFile
 CONFIG_ID = re.compile(r"^[0-9a-f]{12}$")
 PROMPT_REF = re.compile(r"^([1-9]\d{0,5}|latest|@champion)$")
 FLOATING = ("latest", "@champion")
-MAX_RUNS = 12                        # prompts x models of one configuration
-MIN_THRESHOLD = 0.5                  # below this "ready for human review" would say nothing
+MAX_RUNS = 12  # prompts x models of one configuration
+MIN_THRESHOLD = 0.5  # below this "ready for human review" would say nothing
 SPEC, CUSTOM = "spec", "custom"
 
 
@@ -53,11 +54,11 @@ class EvalConfigNotFound(LighthouseError):
 
 @dataclass(frozen=True, order=True)
 class ScorerPin:
-    source: str                      # spec: a criterion or judge of config/evals | custom: a scorer version
-    kind: str                        # rubric | judge
+    source: str  # spec: a criterion or judge of config/evals | custom: a scorer version
+    kind: str  # rubric | judge
     name: str
-    version: int | None = None       # custom only
-    sha256: str | None = None        # custom only: the file this version had
+    version: int | None = None  # custom only
+    sha256: str | None = None  # custom only: the file this version had
 
     def as_dict(self) -> dict[str, Any]:
         return {k: v for k, v in asdict(self).items() if v is not None}
@@ -76,11 +77,11 @@ class EvalConfig:
     prompts: tuple[str, ...]
     models: tuple[str, ...]
     judge_model: str
-    dataset_name: str                # golden:<use case> (the spec's seed file) or a dataset's full name
+    dataset_name: str  # golden:<use case> (the spec's seed file) or a dataset's full name
     dataset_version: str
-    dataset_digest: str              # of the records themselves, see records_digest
+    dataset_digest: str  # of the records themselves, see records_digest
     scorers: tuple[ScorerPin, ...]
-    base_version: str                # the spec's version, or a digest of the use case's gate settings
+    base_version: str  # the spec's version, or a digest of the use case's gate settings
     scoring: Scoring
     created_by: str | None = None
     created_at: datetime | None = None
@@ -89,9 +90,16 @@ class EvalConfig:
     @property
     def digest(self) -> str:
         """Of everything that decides the result; not the name or who saved it."""
-        pinned = {"prompt_name": self.prompt_name, "prompts": self.prompts, "models": self.models,
-                  "judge_model": self.judge_model, "dataset": [self.dataset_name, self.dataset_version, self.dataset_digest],
-                  "scorers": [s.as_dict() for s in self.scorers], "base": self.base_version, "scoring": asdict(self.scoring)}
+        pinned = {
+            "prompt_name": self.prompt_name,
+            "prompts": self.prompts,
+            "models": self.models,
+            "judge_model": self.judge_model,
+            "dataset": [self.dataset_name, self.dataset_version, self.dataset_digest],
+            "scorers": [s.as_dict() for s in self.scorers],
+            "base": self.base_version,
+            "scoring": asdict(self.scoring),
+        }
         return hashlib.sha256(json.dumps(pinned, sort_keys=True).encode()).hexdigest()[:8]
 
     @property
@@ -104,33 +112,75 @@ class EvalConfig:
 
     def run_params(self) -> dict[str, str]:
         """What the MLflow run records next to the usual manifest."""
-        return {"eval_config": self.config_id, "eval_config_name": self.name,
-                "scorers": ", ".join(str(s) for s in self.scorers)[:500]}
+        return {
+            "eval_config": self.config_id,
+            "eval_config_name": self.name,
+            "scorers": ", ".join(str(s) for s in self.scorers)[:500],
+        }
 
     # ------------------------------------------------------------------ table row
     def row(self) -> dict[str, Any]:
-        row = {k: getattr(self, k) for k in (
-            "config_id", "org_id", "use_case_id", "name", "prompt_name", "judge_model", "dataset_name", "dataset_version",
-            "dataset_digest", "base_version", "created_by", "created_at")}
-        return {**row, **asdict(self.scoring), "prompts": json.dumps(self.prompts), "models": json.dumps(self.models),
-                "scorers": json.dumps([s.as_dict() for s in self.scorers])}
+        row = {
+            k: getattr(self, k)
+            for k in (
+                "config_id",
+                "org_id",
+                "use_case_id",
+                "name",
+                "prompt_name",
+                "judge_model",
+                "dataset_name",
+                "dataset_version",
+                "dataset_digest",
+                "base_version",
+                "created_by",
+                "created_at",
+            )
+        }
+        return {
+            **row,
+            **asdict(self.scoring),
+            "prompts": json.dumps(self.prompts),
+            "models": json.dumps(self.models),
+            "scorers": json.dumps([s.as_dict() for s in self.scorers]),
+        }
 
     @classmethod
     def from_row(cls, row: dict[str, Any]) -> "EvalConfig":
-        plain = {k: row.get(k) for k in (
-            "config_id", "org_id", "use_case_id", "name", "prompt_name", "judge_model", "dataset_name", "dataset_version",
-            "dataset_digest", "base_version", "created_by", "created_at", "archived_at")}
-        plain["judge_model"] = current_model_name(plain["judge_model"])              # saved before X-22
-        return cls(**plain, prompts=tuple(json.loads(row["prompts"])),
-                   models=tuple(current_model_name(m) for m in json.loads(row["models"])),
-                   scorers=tuple(ScorerPin(**s) for s in json.loads(row["scorers"])),
-                   scoring=Scoring(float(row["rubric_weight"]), float(row["judge_weight"]), float(row["pass_threshold"])))
+        plain = {
+            k: row.get(k)
+            for k in (
+                "config_id",
+                "org_id",
+                "use_case_id",
+                "name",
+                "prompt_name",
+                "judge_model",
+                "dataset_name",
+                "dataset_version",
+                "dataset_digest",
+                "base_version",
+                "created_by",
+                "created_at",
+                "archived_at",
+            )
+        }
+        plain["judge_model"] = current_model_name(plain["judge_model"])  # saved before X-22
+        return cls(
+            **plain,
+            prompts=tuple(json.loads(row["prompts"])),
+            models=tuple(current_model_name(m) for m in json.loads(row["models"])),
+            scorers=tuple(ScorerPin(**s) for s in json.loads(row["scorers"])),
+            scoring=Scoring(float(row["rubric_weight"]), float(row["judge_weight"]), float(row["pass_threshold"])),
+        )
 
 
 def records_digest(records: list[dict]) -> str:
     """The same for the same records in any order; IDs given by the store do not count."""
-    lines = sorted(json.dumps({k: r.get(k) or {} for k in ("inputs", "expectations", "tags")}, sort_keys=True, default=str)
-                   for r in records)
+    lines = sorted(
+        json.dumps({k: r.get(k) or {} for k in ("inputs", "expectations", "tags")}, sort_keys=True, default=str)
+        for r in records
+    )
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 
@@ -142,9 +192,20 @@ def settings_version(settings: GateSettings) -> str:
 
 def base_spec(use_case_id: str, prompt_name: str, settings: GateSettings) -> EvalSpec:
     """The always-on part for a use case made in the app; scorers come from the configuration."""
-    return EvalSpec(name=use_case_id, adapter="chat_prompt", prompt_name=prompt_name, dataset_path=None, dataset_name=None,
-                    dataset_version="unversioned", hard_gates=builtin_gates(settings), rubric=(), judges={},
-                    scoring=Scoring(), digest=settings_version(settings).split(":")[1], source="platform")
+    return EvalSpec(
+        name=use_case_id,
+        adapter="chat_prompt",
+        prompt_name=prompt_name,
+        dataset_path=None,
+        dataset_name=None,
+        dataset_version="unversioned",
+        hard_gates=builtin_gates(settings),
+        rubric=(),
+        judges={},
+        scoring=Scoring(),
+        digest=settings_version(settings).split(":")[1],
+        source="platform",
+    )
 
 
 def spec_for(config: EvalConfig, base: EvalSpec, files: dict[str, ScorerFile]) -> EvalSpec:
@@ -153,8 +214,15 @@ def spec_for(config: EvalConfig, base: EvalSpec, files: dict[str, ScorerFile]) -
     chosen = {(s.kind, s.name) for s in config.scorers if s.source == SPEC}
     custom = [files[s.name] for s in config.scorers if s.source == CUSTOM]
     rubric = tuple(c for c in base.rubric if ("rubric", c.name) in chosen) + tuple(
-        f.as_criterion() for f in custom if f.kind == "rubric")
+        f.as_criterion() for f in custom if f.kind == "rubric"
+    )
     judges = {k: v for k, v in base.judges.items() if ("judge", k) in chosen}
-    return replace(base, rubric=rubric, judges={**judges, **{j: True for j in BUILTIN_JUDGES}},
-                   custom_judges=tuple(f for f in custom if f.kind == "judge"), scoring=config.scoring,
-                   dataset_version=config.dataset_version, pinned_by=config.scorer_version)
+    return replace(
+        base,
+        rubric=rubric,
+        judges={**judges, **{j: True for j in BUILTIN_JUDGES}},
+        custom_judges=tuple(f for f in custom if f.kind == "judge"),
+        scoring=config.scoring,
+        dataset_version=config.dataset_version,
+        pinned_by=config.scorer_version,
+    )

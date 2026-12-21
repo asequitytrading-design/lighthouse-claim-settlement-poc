@@ -1,5 +1,6 @@
 """Separation of duties end to end (AC8, ADR-028 rule 2; AC13, ADR-029 self-approval per organization):
 API decision/publish, the organization setting, the review queue marks and CLI promote."""
+
 import io
 import logging
 from dataclasses import replace
@@ -59,14 +60,29 @@ class Registry:
 def _runtime(mode="enforce"):
     store = MemoryAccessStore(LOG)
     auth = Authorizer(RoleCatalog.load(), store, mode=mode, audit=store, logger=LOG)
-    return AccessRuntime(AccessMode(mode), auth.catalog, auth, DevPersonaProvider(DIRECTORY), store,
-                         SignInService(store, auth), AccessAdmin(store, auth), DIRECTORY, DIRECTORY.issuer)
+    return AccessRuntime(
+        AccessMode(mode),
+        auth.catalog,
+        auth,
+        DevPersonaProvider(DIRECTORY),
+        store,
+        SignInService(store, auth),
+        AccessAdmin(store, auth),
+        DIRECTORY,
+        DIRECTORY.issuer,
+    )
 
 
 def _app(mode="enforce"):
     runtime, registry = _runtime(mode), Registry()
-    services = AppServices(load_profile("local", env={}), AppSettings(session_store="sqlite", sqlite_path=":memory:"),
-                           SqliteSessionStore(":memory:"), LOG, query=lambda sql: [], registry_service=registry)
+    services = AppServices(
+        load_profile("local", env={}),
+        AppSettings(session_store="sqlite", sqlite_path=":memory:"),
+        SqliteSessionStore(":memory:"),
+        LOG,
+        query=lambda sql: [],
+        registry_service=registry,
+    )
     services.access_runtime = runtime
     services.use_cases = lambda: []
     services.prompt_published = lambda: None
@@ -86,14 +102,19 @@ def _block(admin):
     assert done.status_code == 200 and done.json()["self_approval"] == "blocked"
 
 
-DECISION = {"run_id": "run-1", "decision": "approved", "reviewer": "Reviewer, claims SME",
-            "rationale": "Reviewed the evidence and the failing cases.", "publish": True}
+DECISION = {
+    "run_id": "run-1",
+    "decision": "approved",
+    "reviewer": "Reviewer, claims SME",
+    "rationale": "Reviewed the evidence and the failing cases.",
+    "publish": True,
+}
 VERSION = {"template": "Hello", "change_note": "first version"}
 
 
 def test_author_cannot_approve_or_publish_their_own_version_where_the_org_blocks_it():
     app, runtime, registry = _app()
-    admin = _person(app, "ap-admin")                          # org admins approve, but not their own work
+    admin = _person(app, "ap-admin")  # org admins approve, but not their own work
     _block(admin)
     assert admin.post(f"/api/prompts/{NAME}/versions", json=VERSION).json()["version"] == "1"
     own = admin.post(f"/api/prompts/{NAME}/versions/1/decision", json=DECISION)
@@ -110,8 +131,12 @@ def test_another_reviewer_approves_and_the_record_names_both_principals():
     version, decision, principals = registry.decisions[-1]
     author = admin.get("/api/me").json()["principal"]["principal_id"]
     me = reviewer.get("/api/me").json()["principal"]["principal_id"]
-    assert principals == {"org_id": "agenticplatform", "author_principal_id": author, "reviewer_principal_id": me,
-                          "self_approved": False}
+    assert principals == {
+        "org_id": "agenticplatform",
+        "author_principal_id": author,
+        "reviewer_principal_id": me,
+        "self_approved": False,
+    }
 
 
 def test_self_approval_is_allowed_by_default_and_recorded():
@@ -126,8 +151,12 @@ def test_self_approval_is_allowed_by_default_and_recorded():
     assert developer.post(f"/api/prompts/{NAME}/versions/1/publish").status_code == 200
     _, decision, principals = registry.decisions[-1]
     pid = me["principal"]["principal_id"]
-    assert principals == {"org_id": "agenticplatform", "author_principal_id": pid, "reviewer_principal_id": pid,
-                          "self_approved": True}
+    assert principals == {
+        "org_id": "agenticplatform",
+        "author_principal_id": pid,
+        "reviewer_principal_id": pid,
+        "self_approved": True,
+    }
     assert registry.published == ["1"]
 
 
@@ -140,9 +169,10 @@ def test_only_org_admins_change_the_setting_and_it_is_audited():
     admin = _person(app, "ap-admin")
     assert admin.post("/api/access/orgs/agenticplatform/settings", json={"self_approval": "maybe"}).status_code == 422
     _block(admin)
-    assert any(e["action"] == "org.settings.manage" and e["reason"] == "self_approval=blocked"
-               for e in runtime.store.events)
-    platform = _person(app, "platform-admin")                 # superadmins manage every org's settings
+    assert any(
+        e["action"] == "org.settings.manage" and e["reason"] == "self_approval=blocked" for e in runtime.store.events
+    )
+    platform = _person(app, "platform-admin")  # superadmins manage every org's settings
     done = platform.post("/api/access/orgs/agenticplatform/settings", json={"self_approval": "allowed"})
     assert done.status_code == 200 and runtime.store.get_org("agenticplatform").allows_self_approval
 
@@ -151,17 +181,22 @@ def test_review_queue_marks_what_each_person_may_decide():
     app, runtime, registry = _app()
     developer = _person(app, "ap-developer")
     pid = developer.get("/api/me").json()["principal"]["principal_id"]
-    entry = {"name": NAME, "short_name": "intake_triage", "version": "1", "status": "pending",
-             "author_principal_id": pid}
+    entry = {
+        "name": NAME,
+        "short_name": "intake_triage",
+        "version": "1",
+        "status": "pending",
+        "author_principal_id": pid,
+    }
     registry.review_queue = lambda: {"pending": [dict(entry)], "approved": [], "decided": [], "unavailable": []}
-    assert developer.get("/api/review/queue").json()["pending"] == []           # neither theirs nor shared (ADR-043)
+    assert developer.get("/api/review/queue").json()["pending"] == []  # neither theirs nor shared (ADR-043)
     runtime.store.assign_resource("prompt", NAME, "agenticplatform", pid)
     mine = developer.get("/api/review/queue").json()["pending"][0]
-    assert mine["yours"] and mine["can_decide"]                                 # allowed: their own work too
+    assert mine["yours"] and mine["can_decide"]  # allowed: their own work too
     admin = _person(app, "ap-admin")
     _block(admin)
     mine = developer.get("/api/review/queue").json()["pending"][0]
-    assert mine["yours"] and not mine["can_decide"]                             # blocked: someone else decides
+    assert mine["yours"] and not mine["can_decide"]  # blocked: someone else decides
     theirs = admin.get("/api/review/queue").json()["pending"][0]
     assert not theirs["yours"] and theirs["can_decide"]
     viewer = _person(app, "ap-viewer")
@@ -175,7 +210,7 @@ def test_org_admin_approves_a_developers_version():
     _block(_person(app, "ap-admin"))
     developer = _person(app, "ap-developer")
     me = developer.get("/api/me").json()["principal"]["principal_id"]
-    runtime.store.assign_resource("prompt", NAME, "agenticplatform", me)          # the developer owns the prompt
+    runtime.store.assign_resource("prompt", NAME, "agenticplatform", me)  # the developer owns the prompt
     assert developer.post(f"/api/prompts/{NAME}/versions", json=VERSION).status_code == 200
     assert developer.post(f"/api/prompts/{NAME}/versions/1/decision", json=DECISION).status_code == 403
     admin = _person(app, "ap-admin")
@@ -201,15 +236,31 @@ def test_audit_mode_records_self_approval_but_lets_it_through():
 
 
 def test_permissions_and_authors():
-    assert permission_for("rejected") == "prompt.version.reject" and permission_for("approved") == "prompt.version.approve"
+    assert (
+        permission_for("rejected") == "prompt.version.reject" and permission_for("approved") == "prompt.version.approve"
+    )
     assert authors_of({AUTHOR_TAG: "p1"}) == frozenset({"p1"}) and authors_of({}) == frozenset()
 
 
 def test_release_decision_row_carries_org_and_principals():
-    record = SimpleNamespace(record_id="d1", prompt_name=NAME, prompt_version="2", decision="approved", reviewer="R",
-                             rationale="r", run_id="run", combined_score=0.9, verdict="ready", model_service="m",
-                             dataset_version="1", evaluated_git_commit="abc", decided_at="2026-12-14T10:00:00",
-                             org_id="group-benefits", author_principal_id="a", reviewer_principal_id="b")
+    record = SimpleNamespace(
+        record_id="d1",
+        prompt_name=NAME,
+        prompt_version="2",
+        decision="approved",
+        reviewer="R",
+        rationale="r",
+        run_id="run",
+        combined_score=0.9,
+        verdict="ready",
+        model_service="m",
+        dataset_version="1",
+        evaluated_git_commit="abc",
+        decided_at="2026-12-14T10:00:00",
+        org_id="group-benefits",
+        author_principal_id="a",
+        reviewer_principal_id="b",
+    )
     row = release_rows(record, "uc", None)["release_decision"][0]
     assert (row.org_id, row.author_principal_id, row.reviewer_principal_id) == ("group-benefits", "a", "b")
 
@@ -225,7 +276,7 @@ def _cli_runtime():
 
 def test_cli_needs_a_known_user_when_access_is_on():
     profile = load_profile("local", env={})
-    assert cli_access(profile, LOG) is None                                         # access off
+    assert cli_access(profile, LOG) is None  # access off
     on = replace(profile, access=replace(profile.access, mode="enforce"))
     with pytest.raises(NotSignedIn):
         cli_access(on, LOG, env={}, runtime=_cli_runtime())
@@ -237,6 +288,7 @@ def test_cli_needs_a_known_user_when_access_is_on():
 
 def test_cli_promote_follows_the_org_setting(monkeypatch):
     from tests.test_approval import BASE, CliRegistry, FakeClient, run
+
     runtime = _cli_runtime()
     author = runtime.store.find_by_email("ap.admin@corp.example")[0].principal_id
 
@@ -254,14 +306,19 @@ def test_cli_promote_follows_the_org_setting(monkeypatch):
         client = FakeClient()
         client.get_run = lambda run_id: run()
         out = io.StringIO()
-        ctx = cli.Context(profile, LOG, Authored(champion=1), "lh.claims.claim_settlement_review", out,
-                          tracking_client=client)
+        ctx = cli.Context(
+            profile, LOG, Authored(champion=1), "lh.claims.claim_settlement_review", out, tracking_client=client
+        )
         ctx.access_runtime = runtime
         monkeypatch.setenv("LIGHTHOUSE_USER", user)
-        return cli.main(["promote", "--prompt", "2", *BASE], out=out, context_factory=lambda a, o: ctx), out.getvalue(), client
+        return (
+            cli.main(["promote", "--prompt", "2", *BASE], out=out, context_factory=lambda a, o: ctx),
+            out.getvalue(),
+            client,
+        )
 
     code, out, client = promote("ap.admin@corp.example")
-    assert code == 0 and client.aliases == {"champion": 2}                  # allowed by default (AC13)
+    assert code == 0 and client.aliases == {"champion": 2}  # allowed by default (AC13)
     runtime.store.set_org_self_approval("agenticplatform", "blocked")
     code, out, client = promote("ap.admin@corp.example")
     assert code != 0 and client.aliases == {}

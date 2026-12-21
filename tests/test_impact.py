@@ -1,4 +1,5 @@
 """What is shown before something is retired or revoked (X-46): the same checks as the action, and nothing changes."""
+
 import json
 from types import SimpleNamespace
 
@@ -41,17 +42,29 @@ def test_a_use_case_names_what_becomes_read_only(app, monkeypatch):  # noqa: F81
     open_prompt = admin.get(f"/api/usecases/{CASE}/impact").json()
     assert "not retired" in " ".join(open_prompt["blockers"]) and open_prompt["effects"] == []
     refused = admin.post(f"/api/usecases/{CASE}/retire", {})
-    assert refused.status_code == 409 and all(b in refused.json()["detail"] for b in open_prompt["blockers"])      # one check, not two
+    assert refused.status_code == 409 and all(
+        b in refused.json()["detail"] for b in open_prompt["blockers"]
+    )  # one check, not two
     app.state.services.registry_service.list_prompts = lambda: []
     free = admin.get(f"/api/usecases/{CASE}/impact").json()
-    assert free["blockers"] == [] and any("First test" in e for e in free["effects"]) and any("reply_no_amount" in e for e in free["effects"])
+    assert (
+        free["blockers"] == []
+        and any("First test" in e for e in free["effects"])
+        and any("reply_no_amount" in e for e in free["effects"])
+    )
     assert Person(app, "ap-viewer").get(f"/api/usecases/{CASE}/impact").status_code == 403
 
 
 def test_configurations_are_counted_by_model(world):  # noqa: F811
-    rows = [{"config_id": "a", "models": '["small", "big"]', "judge_model": "judge"}, {"config_id": "b", "models": '["big"]', "judge_model": "small"},
-            {"config_id": "c", "models": None, "judge_model": "judge"}]
-    world.configs._query, world.configs._queries = (lambda sql: rows), lambda: SimpleNamespace(eval_config_models=lambda: "sql")
+    rows = [
+        {"config_id": "a", "models": '["small", "big"]', "judge_model": "judge"},
+        {"config_id": "b", "models": '["big"]', "judge_model": "small"},
+        {"config_id": "c", "models": None, "judge_model": "judge"},
+    ]
+    world.configs._query, world.configs._queries = (
+        (lambda sql: rows),
+        lambda: SimpleNamespace(eval_config_models=lambda: "sql"),
+    )
     assert [world.configs.using_model(k) for k in ("small", "big", "judge", "other")] == [2, 2, 2, 0]
 
 
@@ -66,7 +79,10 @@ def _registry(rows):
 
 
 def test_asking_about_a_prompt_changes_and_counts_nothing():
-    rows = [{"version": "2", "status": "published", "aliases": ["champion"]}, {"version": "1", "status": "approved", "aliases": []}]
+    rows = [
+        {"version": "2", "status": "published", "aliases": ["champion"]},
+        {"version": "1", "status": "approved", "aliases": []},
+    ]
     service, changed = _registry(rows)
     assert service.retire_versions("lh.p", ["2"], check=True)["unpublished"] is True
     assert service.retire_prompt("lh.p", check=True)["versions"] == ["2", "1"]
@@ -82,8 +98,9 @@ def test_the_prompt_dialog_hears_of_agents_and_shares(shared):  # noqa: F811
     def retire(name, **checks):
         seen.append(checks["check"])
         return {"versions": ["2"], "unpublished": False}
+
     shared.registry.retire_prompt = retire
-    Person(shared.app, "gb-developer")                                          # known after a first sign-in
+    Person(shared.app, "gb-developer")  # known after a first sign-in
     owner.post(SHARES, {"access": "view", "email": "gb.developer@corp.example"})
     found = owner.get(f"/api/prompts/{MINE}/impact").json()
     assert seen == [True] and found["blockers"] == [] and "1 person" in found["effects"][0]
@@ -108,5 +125,9 @@ def test_revoking_a_role_names_the_prompts_left_behind(shared):  # noqa: F811
 
 
 def test_names_and_counts_stay_short():
-    assert named("abcdefg") == "a, b, c, d, e and 2 more" and count(1, "person", "people") == "1 person" and count(2, "role") == "2 roles"
+    assert (
+        named("abcdefg") == "a, b, c, d, e and 2 more"
+        and count(1, "person", "people") == "1 person"
+        and count(2, "role") == "2 roles"
+    )
     assert json.dumps(named([])) == '""'

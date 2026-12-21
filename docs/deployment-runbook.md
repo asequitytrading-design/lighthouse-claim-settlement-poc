@@ -378,6 +378,7 @@ Lakebase **instance** instead, start and stop it on its page in the UI; the app 
 
    ```python
    import zipfile, os
+
    me = spark.sql("select current_user()").first()[0]
    src = "/Volumes/<catalog>/<schema>/uploads/lighthouse-claim-settlement-poc.zip"
    dst = f"/Workspace/Users/{me}/"

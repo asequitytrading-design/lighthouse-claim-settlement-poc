@@ -41,7 +41,7 @@ dbutils.library.restartPython()
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path.cwd().parent / "src"))       # project code next to notebooks/
+sys.path.insert(0, str(Path.cwd().parent / "src"))  # project code next to notebooks/
 
 from databricks.sdk import WorkspaceClient
 
@@ -51,8 +51,7 @@ from lighthouse_poc.platform.naming import PlatformNames, dev_prefix
 
 w = WorkspaceClient()
 me = w.current_user.me().user_name
-APP_MODELS = sorted(m.key for m in load_model_catalog()
-                    if "app" in m.roles and m.status in ("approved", "candidate"))
+APP_MODELS = sorted(m.key for m in load_model_catalog() if "app" in m.roles and m.status in ("approved", "candidate"))
 DEFAULTS = AppConfig()
 
 dbutils.widgets.text("app_name", "lighthouse-demo-dev")
@@ -65,7 +64,7 @@ dbutils.widgets.dropdown("semantic_cache", "on", ["on", "off"])
 dbutils.widgets.dropdown("cache_threshold", DEFAULTS.cache_threshold, ["0.90", "0.92", "0.95", "0.97"])
 dbutils.widgets.dropdown("grounding_check", "on", ["on", "off"])
 dbutils.widgets.dropdown("genie", "off", ["on", "off"])
-dbutils.widgets.dropdown("stop_now", "no", ["no", "yes"])     # guards step 4 against "Run all"
+dbutils.widgets.dropdown("stop_now", "no", ["no", "yes"])  # guards step 4 against "Run all"
 
 W = {k: dbutils.widgets.get(k).strip() for k in ("app_name", "lakebase_project", "catalog", "platform_prefix")}
 SETTINGS = {k: dbutils.widgets.get(k) for k in AppConfig().as_dict()}
@@ -75,6 +74,7 @@ print("App:", W["app_name"], "| settings table:", names.table("app_config"))
 print("Settings to apply:", SETTINGS)
 
 # COMMAND ----------
+
 
 # DBTITLE 1,1. Status
 def lakebase_state() -> dict:
@@ -87,14 +87,18 @@ def lakebase_state() -> dict:
 
 def show_status():
     app = w.apps.get(W["app_name"])
-    print(f"App      : {app.name} | {app.app_status.state.value if app.app_status else '?'} | "
-          f"compute {app.compute_status.state.value if app.compute_status else '?'}")
+    print(
+        f"App      : {app.name} | {app.app_status.state.value if app.app_status else '?'} | "
+        f"compute {app.compute_status.state.value if app.compute_status else '?'}"
+    )
     print(f"URL      : {app.url}")
     print(f"Lakebase : {W['lakebase_project']} | {lakebase_state()}")
     try:
         display(spark.sql(read_sql(names, W["app_name"])))
     except Exception as exc:
-        print(f"No stored settings yet ({type(exc).__name__}): run notebook 02 / `lighthouse platform db upgrade` for revision 0006")
+        print(
+            f"No stored settings yet ({type(exc).__name__}): run notebook 02 / `lighthouse platform db upgrade` for revision 0006"
+        )
 
 
 show_status()
@@ -121,7 +125,7 @@ app = w.apps.get(W["app_name"])
 if not app.app_status or app.app_status.state.value != "RUNNING":
     print("starting the app ...")
     w.apps.start(W["app_name"])
-    wait(lambda: (w.apps.get(W["app_name"]).app_status.state.value == "RUNNING"), "the app")
+    wait(lambda: w.apps.get(W["app_name"]).app_status.state.value == "RUNNING", "the app")
 show_status()
 print("Warm it up before presenting: open the app once, or run `python scripts/demo_env.py up` locally.")
 
