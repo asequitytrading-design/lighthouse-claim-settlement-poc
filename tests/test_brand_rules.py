@@ -149,6 +149,34 @@ def test_actions_on_one_thing_are_icon_buttons():
     assert found == [], "use IconButton (ui.tsx)"
 
 
+def _inside_on_confirm(text: str, pos: int) -> bool:
+    """Does ``pos`` lie inside the braces of an ``onConfirm={...}`` handler? Braces are matched forward from each
+    ``onConfirm={``, so a call in a neighbouring prop (``onDone={...}``) is not covered by the handler before it."""
+    for start in (m.end() - 1 for m in re.finditer(r"onConfirm=\{", text)):
+        if start >= pos:
+            break
+        depth = 0
+        for i in range(start, len(text)):
+            depth += (text[i] == "{") - (text[i] == "}")
+            if depth == 0:
+                if i > pos:
+                    return True
+                break
+    return False
+
+
+def test_the_ask_first_check_reads_the_confirm_handler_not_its_neighbourhood():
+    handler = "<ConfirmDialog onConfirm={() => access.removePerson(1).then(() => { done(); })} onDone={() => X} />"
+    assert _inside_on_confirm(handler, handler.index("removePerson"))
+    assert _inside_on_confirm(handler, handler.index("done()"))
+    assert not _inside_on_confirm(handler, handler.index("X"))  # the next prop is not the handler
+    other = "<ConfirmDialog onConfirm={() => run()} onDone={() => access.removePerson(1)} />"
+    assert not _inside_on_confirm(other, other.index("removePerson"))
+    assert not _inside_on_confirm("<button onClick={() => access.removePerson(1)}>", 30)
+    split = "<ConfirmDialog\n  onConfirm={() =>\n    access.removePerson(1)\n  }\n/>"
+    assert _inside_on_confirm(split, split.index("removePerson"))
+
+
 def test_retiring_deleting_and_revoking_ask_first():
     """Every call that retires, archives, deletes, revokes or moves a person (UM4) sits in the ``onConfirm`` of a
     ``ConfirmDialog``."""
@@ -172,10 +200,10 @@ def test_retiring_deleting_and_revoking_ask_first():
     own_dialog = {
         ("PromptRegistry.tsx", "retirePrompt"),
         ("PromptRegistry.tsx", "retireVersions"),  # RetireVersionsDialog, with useImpact
-        ("GatewayConnection.tsx", "resetGatewayConnection"),
-    }  # onConfirm={() => run("reset")}
+        ("GatewayConnection.tsx", "resetGatewayConnection"),  # onConfirm={() => run("reset")}
+    }
     # Read as text, not lines: a formatter (X-17) may break a call away from its ``onConfirm=``. The call asks first
-    # when ``onConfirm=`` stands shortly before it with no other handler (``onClick=``) in between.
+    # when it stands inside the braces of an ``onConfirm={...}`` handler.
     found = []
     for f in SOURCES:
         text = f.read_text(encoding="utf-8")
@@ -187,9 +215,7 @@ def test_retiring_deleting_and_revoking_ask_first():
                 or (name == "setOrgStatus" and "suspended" in call)
                 or (name == "decideScorer" and '"retired"' in call)
             )
-            before = text[max(0, m.start() - 320) : m.start()]
-            confirmed = "onConfirm=" in before and "onClick=" not in before[before.rindex("onConfirm=") :]
-            if asks and not confirmed and (f.name, name) not in own_dialog:
+            if asks and not _inside_on_confirm(text, m.start()) and (f.name, name) not in own_dialog:
                 found.append(f"{f.name}:{text.count(chr(10), 0, m.start()) + 1} {name}")
         for m in re.finditer(r"\b(?:window\.)?confirm\(", text):
             found.append(
