@@ -39,8 +39,9 @@ _built: dict[str, tuple[Any, Any]] = {}  # purpose -> (the profile it was built 
 
 def _once(profile: Any, what: str, build: Callable[[], Any]) -> Any:
     """``build()`` once per purpose for the profile in use. The entry keeps the profile itself and is compared with
-    ``is``: when the app replaces its profile (models or the Kong connection saved in the UI, ``live_profile``) the
-    next round builds anew and the old entry is dropped (an ``id`` could be reused by another object)."""
+    ``is``, so a different profile object (another process setup, a test) builds anew and the old entry is dropped (an
+    ``id`` could be reused by another object). Settings saved in the app do not need a rebuild: ``live_profile`` keeps
+    the same object and its live parts follow the tables, and what is built here reads them on each call."""
     with _lock:
         entry = _built.get(what)
         if entry is None or entry[0] is not profile:
@@ -125,10 +126,25 @@ def record_release(ctx, request: ReleaseEvidence) -> dict:
 
     from ..approval import ApprovalRecord, record_decision
 
+    from ..jobs.errors import JobIncomplete
+
     record = ApprovalRecord(**request.record)
     run = MlflowClient().get_run(record.run_id)
     recording = record_decision(ctx.profile, ctx.logger, record, run)
-    return {name: (part or {}).get("status") for name, part in recording.items()}
+    statuses = {name: (part or {}).get("status") for name, part in recording.items()}
+    log = {
+        "prompt_name": record.prompt_name,
+        "prompt_version": record.prompt_version,
+        "run_id": record.run_id,
+        "job_id": ctx.job.job_id,
+        "recording": statuses,
+    }
+    failed = sorted(name for name, status in statuses.items() if status == "failed")
+    if failed:  # a part not written (the release_decision insert failed): the job must not show as succeeded
+        ctx.logger.error("release_decision_recording_incomplete", extra={**log, "failed": failed})
+        raise JobIncomplete(f"approval evidence not recorded: {', '.join(failed)}")
+    ctx.logger.info("release_decision_recorded", extra=log)  # as the inline path logs it
+    return statuses
 
 
 DOCTOR = REGISTRY.register(

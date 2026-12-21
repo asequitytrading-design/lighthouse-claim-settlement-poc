@@ -278,3 +278,79 @@ def test_a_result_without_a_result_permission_is_shown_to_everyone_who_sees_the_
     with jobs.store.transaction() as tx:
         tx.update(job.job_id, status=JobStatus.SUCCEEDED, result={"human_review": "recorded"})
     assert jobs.get(Requester("auditor", "agenticplatform"), job.job_id).result == {"human_review": "recorded"}
+
+
+def _evidence_job(monkeypatch, recording):
+    monkeypatch.setattr("lighthouse_poc.approval.record_decision", lambda profile, logger, rec, run: recording)
+
+    class Client:
+        def get_run(self, run_id):
+            return SimpleNamespace(info=SimpleNamespace(run_id=run_id, experiment_id="7"))
+
+    monkeypatch.setattr("mlflow.MlflowClient", Client)
+    jobs = service()
+    job = jobs.enqueue(Requester("reviewer", "agenticplatform"), "release.record", {"record": asdict(record())}).job
+    drain(jobs, job.job_id)
+    return jobs.peek(job.job_id)
+
+
+def test_evidence_with_a_part_not_written_ends_incomplete_once_and_says_which_part(monkeypatch, caplog):
+    recording = {"human_review": {"status": "done"}, "platform_records": {"status": "failed", "detail": "x"}}
+    with caplog.at_level(logging.INFO, logger=LOG.name):
+        done = _evidence_job(monkeypatch, recording)
+    assert (done.status, done.notice_code, done.attempts) == (JobStatus.FAILED, "job_incomplete", 1)  # never again
+    (line,) = [r for r in caplog.records if r.getMessage() == "release_decision_recording_incomplete"]
+    assert line.failed == ["platform_records"] and line.recording == {
+        "human_review": "done",
+        "platform_records": "failed",
+    }
+
+
+def test_recorded_evidence_is_logged_as_the_inline_path_logs_it(monkeypatch, caplog):
+    recording = {"human_review": {"status": "done"}, "platform_records": {"status": "skipped"}}
+    with caplog.at_level(logging.INFO, logger=LOG.name):
+        done = _evidence_job(monkeypatch, recording)
+    assert done.status is JobStatus.SUCCEEDED
+    (line,) = [r for r in caplog.records if r.getMessage() == "release_decision_recorded"]
+    assert line.prompt_name == "lh.claims.intake" and line.job_id == done.job_id
+    assert "rationale" not in line.__dict__  # statuses only, never the text
+
+
+def test_a_release_decision_row_that_could_not_be_written_is_failed_not_skipped(monkeypatch):
+    from lighthouse_poc import approval
+    from lighthouse_poc.platform import usage_recorder
+    from lighthouse_poc.platform.usage_recorder import FlushResult
+
+    class Assets:
+        def __init__(self, logger):
+            pass
+
+        def human_review(self, *args):
+            return SimpleNamespace(as_dict=lambda: {"name": "human_review", "status": "done"})
+
+    monkeypatch.setattr("lighthouse_poc.experiment_assets.ExperimentAssets", Assets)
+    monkeypatch.setattr("lighthouse_poc.experiment_assets.run_trace_ids", lambda e, r: ["t1"])
+    monkeypatch.setattr(usage_recorder, "should_record", lambda profile: True)
+    monkeypatch.setattr(usage_recorder.PlatformWriter, "write", lambda self, rows, what: FlushResult("error", 0, "E"))
+    monkeypatch.setattr("lighthouse_poc.platform.eval_records.release_rows", lambda *a: {})
+    profile = SimpleNamespace(
+        model=lambda key: SimpleNamespace(request_model=lambda: None), platform=SimpleNamespace(use_case="u")
+    )
+    run = SimpleNamespace(info=SimpleNamespace(experiment_id="7", run_id="run-9"))
+    recording = approval.record_decision(profile, LOG, record(), run)
+    assert recording["platform_records"]["status"] == "failed"
+
+
+def test_the_pgq_runner_factory_uses_the_live_profile_and_its_mlflow_servers(monkeypatch):
+    import pytest
+
+    from lighthouse_worker import main as worker_main
+
+    profile, calls = object(), []
+    monkeypatch.setattr(worker_main, "load_profile", lambda *a: profile)
+    monkeypatch.setattr(worker_main, "live_profile", lambda p, log: calls.append(("live", p)) or p)
+    monkeypatch.setattr(worker_main, "use_mlflow", lambda p: calls.append(("mlflow", p)))
+    monkeypatch.setattr(worker_main, "build_worker", lambda p: SimpleNamespace(engine=object()))  # not PgQueuer
+    with pytest.raises(SystemExit):
+        asyncio.run(worker_main.factory())
+    assert calls == [("live", profile), ("mlflow", profile)]

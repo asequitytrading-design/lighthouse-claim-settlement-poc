@@ -16,6 +16,7 @@ from .errors import (
     JobCancelled,
     JobError,
     JobFailed,
+    JobIncomplete,
     JobLimitReached,
     JobNotCancellable,
     JobNotFound,
@@ -25,17 +26,11 @@ from .errors import (
 from .kinds import REGISTRY, JobKind, JobKindRegistry
 from .model import Admission, Enqueued, Job, JobEvent, JobPage, JobStatus, JobViewer, Requester
 from .queue import InMemoryJobQueue, JobQueue, PgQueuerJobQueue
+from .schedules import SCHEDULES, Schedule, ScheduleRegistry
 from .service import FairUse, JobService
 from .store import InMemoryJobStore, JobStore, PostgresJobStore
 
-from .schedules import SCHEDULES, Schedule, ScheduleRegistry
-
 __all__ = [
-    "start_embedded",
-    "SCHEDULES",
-    "Schedule",
-    "ScheduleRegistry",
-    "build_schedule_store",
     "Admission",
     "AuthorizerJobAccess",
     "Enqueued",
@@ -45,12 +40,13 @@ __all__ = [
     "Job",
     "JobAccess",
     "JobAccessChanged",
-    "JobCancelled",
     "JobCancelRequested",
+    "JobCancelled",
     "JobContext",
     "JobError",
     "JobEvent",
     "JobFailed",
+    "JobIncomplete",
     "JobKind",
     "JobKindRegistry",
     "JobLimitReached",
@@ -69,9 +65,14 @@ __all__ = [
     "PostgresJobStore",
     "REGISTRY",
     "Requester",
+    "SCHEDULES",
+    "Schedule",
+    "ScheduleRegistry",
     "UnknownJobKind",
     "build_job_access",
     "build_job_service",
+    "build_schedule_store",
+    "start_embedded",
 ]
 
 

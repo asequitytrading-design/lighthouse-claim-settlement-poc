@@ -307,7 +307,9 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Schedule round failures | Rounds that raised | count per day | log event `schedule round failed` (`error_type`) | target 0; one is investigated from the worker log | Lead |
 | Rounds run twice at once | Rounds of one schedule started while the last still ran | count | `tests/test_schedules.py`, `tests/test_postgres_worker.py` (claim refuses while running) | target 0 | Lead |
 | Approval evidence recorded in the app | Approvals whose evidence job could not be queued, so the app recorded it itself | count per day | log event `release_evidence_not_queued` (`error_type`) | target 0 with an operational store; every approval has its `release_decision` row either way | Lead |
-| Approval evidence jobs failed | `release.record` jobs that ended failed after their retries | count per day | `job` rows (kind `release.record`, status `failed`); Activity from Q5 | target 0 | Lead |
+| API loop threads | Daemon threads in the API process that run on a timer (gateway check, Kong usage collection) | count | code (`api/services.py`, `api/app.py`); `tests/test_schedules.py` | baseline 2 before Q10; target 0 (both are worker schedules) | Lead |
+| Age of a schedule's last round | Time since each schedule last started and since it last ended `ok` | s | `schedule_run.last_started`, `last_finished`, `last_status` (`lighthouse platform ops status`, the Doctor later) | target under twice the schedule's interval while a worker is awake | Lead |
+| Approval evidence jobs failed | `release.record` jobs that ended failed after their retries, or `job_incomplete` when a part was not written | count per day | `job` rows (kind `release.record`, status `failed`, `notice_code`); log `release_decision_recording_incomplete`; Activity from Q5 | target 0 | Lead |
 
 ### Module boundaries (Q12, ADR-049)
 

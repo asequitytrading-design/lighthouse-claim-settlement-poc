@@ -173,7 +173,7 @@ class JobRunner:
             if cancelled():
                 return await self._end(job, "cancelled", started, log)
             failure = {**log, "error_type": type(exc).__name__, "attempt": job.attempts}
-            if job.attempts <= kind.retries:
+            if job.attempts <= kind.retries and getattr(exc, "retryable", True):  # JobIncomplete: never again
                 self.logger.warning("job attempt failed, retrying", extra=failure, exc_info=True)
                 await self._call(self.service.requeue, job_id, "Retrying after an error")
                 self.metrics.finished(kind.name, "retried")

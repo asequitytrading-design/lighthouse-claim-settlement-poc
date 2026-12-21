@@ -170,7 +170,8 @@ def main(argv: list[str] | None = None) -> int:
 async def factory():
     """For ``pgq run lighthouse_worker.main:factory``: PgQueuer with our entrypoints on the profile's store. PgQueuer
     runs the loop here, so the schedules do not run (use ``python -m lighthouse_worker`` for those)."""
-    profile = load_profile()
+    profile = live_profile(load_profile(), LOG)  # as main(): models and the Kong connection saved in the app
+    use_mlflow(profile)  # release.record reads the run from the profile's tracking server
     worker = build_worker(profile)
     if not isinstance(worker.engine, PgQueuerEngine):
         raise SystemExit("pgq run needs ops_store.kind postgres or lakebase in the profile")

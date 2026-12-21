@@ -236,9 +236,16 @@ produced before (same scoring, same records); access and usage tags unchanged; t
 collection instead of the API's daemon threads; the embedded worker runs them while it is awake. Job kinds
 `platform.doctor`, `platform.gateway_check` (results only for their permission) and `release.record`: an approval
 enqueues its evidence, recorded as the system with retries, and recorded in the app when it cannot be queued (QD-5).
-**Waiting for Q5/Q6:** the doctor and gateway-check routes stay synchronous until the Activity UI and the job pattern
-of Q5/Q6 can follow a job; their kinds are ready. Not in this pull request: the models sync and the usage flush (still
-a thread in `api/services.py`). Not run on Databricks.
+**Moves later, on these items:**
+- **Q5/Q6:** the doctor route (`POST /api/platform/doctor/run`), a gateway-check route and the models sync answer `202`
+  with a job ID once the Activity UI and the `useJob` pattern can follow a job; the doctor and gateway-check kinds are
+  ready, the models sync gets its kind then. Each new route goes into `api/permissions.py` `ROUTES` with the
+  one-second test.
+- **Q11:** the usage flush after a chat turn (`BackgroundRecorder`, a short thread per turn in `api/services.py`, not a
+  loop) moves with the chat turn into the worker.
+- Agent keys and stop/resume stay synchronous (QD-1, decided 2026-12-21; `platform/ops_jobs.py`).
+
+Not run on Databricks.
 
 ### Q12: module boundaries and context
 
