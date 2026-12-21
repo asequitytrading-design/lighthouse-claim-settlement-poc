@@ -11,7 +11,8 @@
     "a11y": "node scripts/a11y.mjs",
     "api:types": "openapi-typescript openapi.json -o src/generated/openapi.ts",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test": "node --experimental-strip-types --no-warnings --test 'src/**/*.test.ts'"
   },
   "dependencies": {
     "@fontsource-variable/open-sans": "5.3.1",

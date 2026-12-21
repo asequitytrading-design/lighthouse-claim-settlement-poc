@@ -4,6 +4,8 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronRight, Loader2, Play, Square, X, XCircle } from "lucide-react";
 import { api, errorText, EvalJob, EvalOptions, fmt } from "../api";
+import { jobsPollDelay, LOG_POLL_MS } from "../lib/poller";
+import { usePolling } from "../lib/usePolling";
 import { ErrorNotice, Badge, btn, CodeBlock, Modal, verdictTone } from "./ui";
 
 type Nav = {
@@ -18,6 +20,8 @@ type Ctx = {
   start: (b: StartBody) => Promise<EvalJob>;
   cancel: (id: string) => Promise<void>;
   openDialog: (preset: DialogPreset) => void;
+  /** Keep the job list current while the caller is shown (the Evaluations page); returns the release. */
+  watch: () => () => void;
   nav: Nav;
 };
 type StartBody = {
@@ -45,13 +49,15 @@ export function JobsProvider({ children, nav }: { children: ReactNode; nav: Nav 
   const [jobs, setJobs] = useState<EvalJob[]>([]);
   const [dialog, setDialog] = useState<DialogPreset | null>(null);
   const [toasts, setToasts] = useState<EvalJob[]>([]);
+  const [watching, setWatching] = useState(0);
   const seen = useRef<Record<string, boolean>>({});
   const first = useRef(true);
 
-  const refresh = useCallback(() => {
-    api
-      .evalJobs()
-      .then((list) => {
+  // PF2: read once at start; after that only while a job runs (every 3 s) or the Evaluations page is open
+  // (every 20 s); never in a hidden tab, never two at once, with backoff and a notice when it keeps failing.
+  const load = useCallback(
+    () =>
+      api.evalJobs().then((list) => {
         if (!first.current) {
           // notify when a job we saw running is now done
           const finished = list.filter((j) => j.done && seen.current[j.job_id] === false);
@@ -62,17 +68,20 @@ export function JobsProvider({ children, nav }: { children: ReactNode; nav: Nav 
           seen.current[j.job_id] = j.done;
         });
         setJobs(list);
-      })
-      .catch(() => {});
-  }, []);
+      }),
+    [],
+  );
   const active = jobs.filter((j) => !j.done);
+  const polling = usePolling(load, () => jobsPollDelay({ active: active.length, watching }), { immediate: true });
+  const { now: refresh, update } = polling;
   useEffect(() => {
-    refresh();
+    update();
+  }, [active.length, watching, update]);
+  const watch = useCallback(() => {
+    setWatching((n) => n + 1);
+    refresh(); // the page opens with a current list
+    return () => setWatching((n) => n - 1);
   }, [refresh]);
-  useEffect(() => {
-    const t = setInterval(refresh, active.length ? 2000 : 20000);
-    return () => clearInterval(t);
-  }, [refresh, active.length]);
 
   const start = async (b: StartBody) => {
     const job = await api.startEval(b);
@@ -86,16 +95,25 @@ export function JobsProvider({ children, nav }: { children: ReactNode; nav: Nav 
   };
 
   return (
-    <JobsContext.Provider value={{ jobs, active, refresh, start, cancel, openDialog: setDialog, nav }}>
+    <JobsContext.Provider value={{ jobs, active, refresh, start, cancel, openDialog: setDialog, watch, nav }}>
       {children}
       {dialog && <RunEvalDialog preset={dialog} onClose={() => setDialog(null)} />}
       <div className="fixed bottom-4 right-4 z-30 space-y-2 w-[22rem]">
+        {polling.error != null && active.length + watching > 0 && (
+          <ErrorNotice error={polling.error} compact onRetry={refresh} className="bg-panel shadow-lg" />
+        )}
         {toasts.map((j) => (
           <FinishedToast key={j.job_id} job={j} onClose={() => setToasts((t) => t.filter((x) => x.job_id !== j.job_id))} />
         ))}
       </div>
     </JobsContext.Provider>
   );
+}
+
+/** The Evaluations page calls this: the job list stays current while it is shown (PF2). */
+export function useWatchJobs() {
+  const { watch } = useJobs();
+  useEffect(() => watch(), [watch]);
 }
 
 export function cliEvalCommand(o: {
@@ -471,18 +489,16 @@ export function JobCard({ job, compact = false }: { job: EvalJob; compact?: bool
   const { cancel, nav } = useJobs();
   const [showLog, setShowLog] = useState(false);
   const [log, setLog] = useState<string[]>([]);
+  // PF2: the open log is read at once, then every 2.5 s while the job runs, by the same rules as the job list
+  const logPolling = usePolling(
+    () => api.evalJob(job.job_id).then((j) => setLog(j.log ?? [])),
+    () => (showLog && !job.done ? LOG_POLL_MS : null),
+  );
+  const { now: readLog, update: updateLog } = logPolling;
   useEffect(() => {
-    if (!showLog) return;
-    const load = () =>
-      api
-        .evalJob(job.job_id)
-        .then((j) => setLog(j.log ?? []))
-        .catch(() => {});
-    load();
-    if (job.done) return;
-    const t = setInterval(load, 2500);
-    return () => clearInterval(t);
-  }, [showLog, job.job_id, job.done]);
+    if (showLog) readLog();
+    else updateLog();
+  }, [showLog, job.job_id, job.done, readLog, updateLog]);
   const pct = job.progress ? job.progress[0] / Math.max(1, job.progress[1]) : null;
   const icon = !job.done ? (
     <Loader2 size={15} className="animate-spin text-accent" />
@@ -559,6 +575,7 @@ export function JobCard({ job, compact = false }: { job: EvalJob; compact?: bool
           </button>
         )}
       </div>
+      {showLog && logPolling.error != null && <ErrorNotice error={logPolling.error} compact onRetry={readLog} className="mt-2" />}
       {showLog && (
         <pre className="mt-2 bg-sunken rounded-lg p-2 text-xs max-h-48 overflow-auto scrollbar-thin whitespace-pre-wrap">
           {log.length ? log.join("\n") : "No output yet."}
