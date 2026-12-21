@@ -1409,7 +1409,8 @@ superadmin action is in the audit with rule `override`.
 
 > **Status:** accepted (Q0, #171). Measured locally and on the Free Edition workspace (Lakebase, with the Lead's OK,
 > 2026-12-21). The worker's hosting on **enterprise** Databricks stays open: Free Edition refused to create a second app, so it is
-> tested on the enterprise workspace before Q3 chooses the mode there.
+> tested on the enterprise workspace before Q3 chooses the mode there. Q3b (2026-12-21) built the continuous serverless job and
+> measured our worker on Lakebase from a laptop; the in-region run of that job was refused by the daily compute allowance.
 
 **Context.** Long actions block the person who starts them and are lost on a restart (`docs/spec-async-jobs.md`). The
 plan puts them on a queue in Postgres (QD-1 to QD-11) with PgQueuer as the engine. Before Q1 builds the store, the
@@ -1444,6 +1445,10 @@ so the timings carry that distance; the endpoint was switched on for the run and
 | Idle compute | A connection that only LISTENs does not keep the endpoint active: it went IDLE about 3-4 min after the last query. A query every 20 s kept it ACTIVE for the whole test. A polling worker therefore keeps Lakebase compute running | states logged every 20-75 s |
 | Endpoint switched off | Twice the endpoint was found **disabled** a few minutes after the last activity, without anyone in the session stopping it; an open connection then ends (`AdminShutdown`). Most likely Free Edition's own idle stop; not seen on enterprise | 2 of 2 idle periods |
 | A second app | **Refused** twice ("Cannot create Databricks App, please try again later") with 1 app in the workspace; Free Edition documents up to 3 apps per account and stops apps 24 h after a start | worker-app test not possible |
+| Our worker, direct host (Q3b) | The worker (`python -m lighthouse_worker.probe`) on the store at `ops_0001`, migrated and granted by `lighthouse platform ops upgrade` / `grant`: every job succeeded; jobs cut off by the endpoint stop below ran again after the heartbeat timeout | 44 of 44 jobs; from the laptop about 4.4 s a job: 8 short connections a job, each several round trips at 270 ms (locally 11 ms each); credential reuse (40 min) removed the credential call per connection. In region this cost is expected to vanish, not measured |
+| Our worker, pooled host (Q3b) | PgQueuer's listener health check fails (`FailingListenerError`): NOTIFY does not pass the transaction pooler; jobs still ran by polling. The ops store now **refuses** a `-pooler` host | 21 of 23 jobs within the test's 300 s |
+| Endpoint stopped under a connected worker (Q3b) | Free Edition disabled the endpoint about 20 min after it was switched on, **while the worker was connected and working** (`AdminShutdown`); not only after idle periods | 1 of 1 long run |
+| Worker as a serverless job (Q3b) | **Refused**: "Triggering new runs … is currently disabled temporarily" (the workspace's daily compute allowance, 2026-12-21); the in-region measurement waits for the allowance | hosting test not run |
 
 **Per environment:**
 
@@ -1453,7 +1458,7 @@ so the timings carry that distance; the endpoint was switched on for the run and
 | `pgq upgrade` in `lighthouse_ops` | measured | measured; run by the identity that runs migrations and owns the schema | same; the app's service principal needs a role and grants on the schema (PF7) | same as local |
 | Worker connection | direct | **direct host** (the pooled host drops NOTIFY); reconnect with a fresh token, since a suspend or disable ends the connection | direct host; reconnect with a fresh token | direct, not through RDS Proxy (expected to pin LISTEN sessions; not measured); Secrets Manager or IAM authentication |
 | Idle cost | n/a | a polling worker keeps the 1 CU running and uses the daily allowance: on Free Edition the worker runs embedded; **Q3 builds** an idle stop (the run loop ends after a quiet period and restarts on the next enqueue) so Lakebase can scale to zero | a running worker keeps Lakebase active: sized and paid as an always-on service | always on |
-| Where the worker runs | its own process or compose service | **embedded** in the app (QD-8); a second app was refused, apps stop after 24 h | *open*: a second Databricks App without a UI, or a continuous job on serverless compute; tested on the enterprise workspace (Q3) | its own ECS service, scaled on queue depth |
+| Where the worker runs | its own process or compose service | **embedded** in the app (QD-8; profile default `worker.mode: embedded`); a second app was refused, apps stop after 24 h | built (Q3b): a continuous serverless job (`resources/optional/worker.yml`, `scripts/worker.py run`) with the app on `LIGHTHOUSE_WORKER_MODE=service`; *its in-region measurement is still open* (`scripts/worker.py probe` in the same task) | its own ECS service, scaled on queue depth |
 
 **Decision.**
 - **PgQueuer `>=2.3,<3`** (optional extra `jobs`), always behind the `JobQueue` port (QD-3); the in-memory adapter serves tests.

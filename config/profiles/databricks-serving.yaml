@@ -44,3 +44,8 @@ ops_store:
   user: ${LIGHTHOUSE_OPS_PGUSER:-}
   schema: lighthouse_ops
   prefix: lh_
+
+# Background-job worker (Q3, QD-8): embedded in the app (Free Edition: the only choice); service when the optional
+# continuous job resources/optional/worker.yml runs it (an enterprise workspace).
+worker:
+  mode: ${LIGHTHOUSE_WORKER_MODE:-embedded}
