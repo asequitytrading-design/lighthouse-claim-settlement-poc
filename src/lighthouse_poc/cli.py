@@ -675,7 +675,7 @@ def cmd_platform_ops(ctx: Context, args) -> int:
         return 0
     if action == "upgrade":
         run_id = migrator.upgrade(args.to, queue=not args.skip_queue)
-        queue = ("; PgQueuer's tables upgraded" if args.to == "head" and not args.skip_queue
+        queue = ("; PgQueuer's tables upgraded" if migrator.reaches_head(args.to) and not args.skip_queue
                  else "; PgQueuer's tables not touched")
     else:
         run_id = migrator.downgrade(args.to)
@@ -962,7 +962,8 @@ def cmd_platform_access_check(ctx: Context, args) -> int:
                             warehouse_id=args.warehouse or (platform.warehouse_id if platform else None),
                             app_name=args.app_name,
                             vector_search_endpoint=platform.vector_search_endpoint if platform else "lighthouse-vs",
-                            model_services=services, experiment=ctx.profile.experiment).run()
+                            model_services=services, experiment=ctx.profile.experiment,
+                            ops_store_kind=ctx.profile.ops_store.kind).run()
     ok = render(results, lambda line: print(line, file=ctx.out))
     return 0 if ok else 1
 

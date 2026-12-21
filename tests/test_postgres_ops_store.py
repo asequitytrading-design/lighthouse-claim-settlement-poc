@@ -20,7 +20,10 @@ def store():
 
     from lighthouse_poc.config import OpsStoreConfig
     from lighthouse_poc.platform.ops_store import OpsStore, sqlalchemy_url
-    pytest.importorskip("pgqueuer")
+    try:
+        import pgqueuer  # noqa: F401
+    except ImportError:            # never a silent skip of the Postgres tests (X-50): say what to install
+        pytest.fail("PgQueuer is missing: install the extra 'jobs' (python3 scripts/setup_local.py)")
     schema = f"t_ops_{uuid.uuid4().hex[:8]}"
     yield OpsStore(OpsStoreConfig(kind="postgres", url=URL, schema=schema))
     engine = create_engine(sqlalchemy_url(URL))

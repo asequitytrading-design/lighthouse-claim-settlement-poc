@@ -50,7 +50,7 @@ def build_doctor_runner(profile: Profile, logger: logging.Logger, *, catalog: st
         vector_search_endpoint=platform.vector_search_endpoint if platform else "lighthouse-vs",
         model_services=services,
         lakebase_project=filled(workspace.lakebase_project if workspace else None) or DEFAULT_LAKEBASE,
-        experiment=profile.experiment)
+        experiment=profile.experiment, ops_store_kind=profile.ops_store.kind)
     scanner = CodeScanner(PROJECT_ROOT, allowlist=PROJECT_ROOT / "config" / "doctor_allowlist.yaml")
     return DoctorRunner(lambda: load_workspace_config(workspace_file), SdkWorkspaceProbe(client), access,
                         scanner, logger)

@@ -184,6 +184,9 @@ class OpsStoreConfig:
     schema: str = "lighthouse_ops"                 # our tables and PgQueuer's, one schema
     prefix: str = "lh_"                            # PgQueuer's table prefix
     lakebase_instance: str | None = None           # kind lakebase: instance name for the database credential
+    host: str | None = None                        # kind lakebase outside the app (laptop, notebook, job); else PGHOST
+    database: str | None = None                    # kind lakebase: else PGDATABASE, else databricks_postgres
+    user: str | None = None                        # kind lakebase: the identity the token is for; else PGUSER
 
 
 ACCESS_MODES = {"off", "audit", "enforce"}
@@ -434,7 +437,9 @@ def _ops_store_config(raw: Any, source_name: str) -> OpsStoreConfig:
         raise ConfigurationError(f"Profile {source_name}: ops_store.kind postgres needs ops_store.url")
     return OpsStoreConfig(kind=kind, url=url, schema=str(raw.get("schema") or "lighthouse_ops"),
                           prefix=str(raw.get("prefix") or "lh_"),
-                          lakebase_instance=str(raw.get("lakebase_instance") or "") or None)
+                          lakebase_instance=str(raw.get("lakebase_instance") or "") or None,
+                          host=str(raw.get("host") or "") or None, database=str(raw.get("database") or "") or None,
+                          user=str(raw.get("user") or "") or None)
 
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

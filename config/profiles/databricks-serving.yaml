@@ -38,5 +38,8 @@ platform:
 ops_store:
   kind: ${LIGHTHOUSE_OPS_STORE:-none}
   lakebase_instance: ${LIGHTHOUSE_LAKEBASE_INSTANCE:-}
+  host: ${LIGHTHOUSE_OPS_PGHOST:-}          # outside the app (laptop, notebook, job); the app uses its database resource
+  database: ${LIGHTHOUSE_OPS_PGDATABASE:-}
+  user: ${LIGHTHOUSE_OPS_PGUSER:-}
   schema: lighthouse_ops
   prefix: lh_

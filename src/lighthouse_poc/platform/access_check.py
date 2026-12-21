@@ -52,11 +52,13 @@ class AccessChecker:
     def __init__(self, client: Any, names: PlatformNames, logger: logging.Logger, prompt_schema: str,
                  warehouse_id: str | None = None, app_name: str | None = None,
                  vector_search_endpoint: str = "lighthouse-vs", model_services: Iterable[str] = (),
-                 lakebase_project: str | None = "lighthouse-demo", experiment: str | None = None):
+                 lakebase_project: str | None = "lighthouse-demo", experiment: str | None = None,
+                 ops_store_kind: str = "none"):
         self.w, self.names, self.logger = client, names, logger
         self.prompt_schema, self.warehouse_id, self.app_name = prompt_schema, warehouse_id, app_name
         self.endpoint, self.models = vector_search_endpoint, list(model_services)
         self.lakebase_project, self.experiment = lakebase_project, experiment
+        self.ops_store_kind = ops_store_kind      # the Lakebase database line only when background jobs use Lakebase
         self.user = ""
 
     # The checks, in the order ``run`` performs them. ``identity`` first: it sets ``self.user``, which
@@ -226,12 +228,12 @@ class AccessChecker:
             return [AccessResult("lakebase", MISSING, f"not available ({_kind(exc)})",
                                  "Enable Lakebase (Databricks Postgres) and allow creating one project, or accept "
                                  "the in-app session store (LIGHTHOUSE_SESSION_STORE=sqlite)")]
-        database = self._ops_database()
+        database = [self._ops_database()] if self.ops_store_kind == "lakebase" else []
         if self.lakebase_project in projects:
-            return [AccessResult("lakebase", OK, f"project {self.lakebase_project} exists"), database]
+            return [AccessResult("lakebase", OK, f"project {self.lakebase_project} exists"), *database]
         return [AccessResult("lakebase", UNKNOWN, f"project {self.lakebase_project} will be created",
                              f"If creation fails: create Lakebase project '{self.lakebase_project}' and grant CAN MANAGE"),
-                database]
+                *database]
 
     def _ops_database(self) -> AccessResult:
         """The operational store (background jobs, ADR-048) lives in the app's Lakebase database, schema lighthouse_ops.

@@ -34,7 +34,7 @@ SCRIPT_LOCATION = Path(__file__).with_name("alembic_ops")
 VERSION_TABLE = "ops_alembic_version"
 _IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 
-OK, SKIPPED, BEHIND, UNREACHABLE = "OK", "SKIPPED", "BEHIND", "UNREACHABLE"
+OK, SKIPPED, BEHIND, UNREACHABLE, NOT_BOUND = "OK", "SKIPPED", "BEHIND", "UNREACHABLE", "NOT_BOUND"
 
 
 class OpsStoreError(LighthouseError):
@@ -64,7 +64,7 @@ def _lakebase_token(instance: str | None) -> Callable[[], str]:
 
 @dataclass(frozen=True)
 class OpsStatus:
-    status: str                 # OK | SKIPPED | BEHIND | UNREACHABLE
+    status: str                 # OK | SKIPPED (no store configured) | NOT_BOUND | BEHIND | UNREACHABLE
     detail: str
     current: tuple[str, ...] = ()
     head: tuple[str, ...] = ()
@@ -94,15 +94,20 @@ class OpsStore:
 
     # ------------------------------------------------------------------ connection details
     def _lakebase(self) -> dict[str, Any]:
-        host = self._env.get("PGHOST")
+        """Profile values first (ops_store.host/database/user: a laptop, notebook or job), then the database resource
+        the app is bound to (PGHOST, PGDATABASE, PGUSER, PGPORT)."""
+        config, env = self.config, self._env
+        host = config.host or env.get("PGHOST")
         if not host:
-            raise ConfigurationError("ops_store.kind lakebase: bind a Lakebase database resource to the app "
-                                     "(PGHOST missing)")
-        user = self._env.get("PGUSER") or self._env.get("DATABRICKS_CLIENT_ID")
+            raise ConfigurationError("ops_store.kind lakebase: no host. In the app, bind a Lakebase database resource "
+                                     "(PGHOST); elsewhere set ops_store.host (LIGHTHOUSE_OPS_PGHOST) and "
+                                     "ops_store.user (LIGHTHOUSE_OPS_PGUSER)")
+        user = config.user or env.get("PGUSER") or env.get("DATABRICKS_CLIENT_ID")
         if not user:
-            raise ConfigurationError("ops_store.kind lakebase: PGUSER (or the app's DATABRICKS_CLIENT_ID) missing")
-        return {"host": host, "port": int(self._env.get("PGPORT") or 5432),
-                "dbname": self._env.get("PGDATABASE") or "databricks_postgres", "user": user}
+            raise ConfigurationError("ops_store.kind lakebase: no user (ops_store.user, PGUSER or the app's "
+                                     "DATABRICKS_CLIENT_ID)")
+        return {"host": host, "port": int(env.get("PGPORT") or 5432),
+                "dbname": config.database or env.get("PGDATABASE") or "databricks_postgres", "user": user}
 
     def _password(self) -> str:
         provider = self._token_provider or _lakebase_token(self.config.lakebase_instance)
@@ -210,9 +215,12 @@ class OpsMigrator:
     def upgrade(self, target: str = "head", *, queue: bool = True) -> str:
         """Our revisions to ``target``; at head also ``pgq upgrade`` (skip with ``queue=False``)."""
         run_id = self._apply("upgrade", target)
-        if queue and target == "head":
+        if queue and self.reaches_head(target):
             self.queue_upgrade()
         return run_id
+
+    def reaches_head(self, target: str) -> bool:
+        return target == "head" or target in self.heads()
 
     def downgrade(self, target: str) -> str:
         """Our revisions only; PgQueuer's tables stay (they hold no product data and the next upgrade reuses them)."""
@@ -222,7 +230,10 @@ class OpsMigrator:
         from alembic import command
         from sqlalchemy import text
         run_id = str(uuid.uuid4())
-        engine = self._require_store().engine()
+        try:
+            engine = self._require_store().engine()
+        except ConfigurationError as exc:
+            raise OpsStoreError(f"Operational store {direction} to {target} cannot start: {exc}") from exc
         before: list[str] = []
         try:
             with engine.connect() as connection:
@@ -290,8 +301,8 @@ def ops_status(config: OpsStoreConfig, logger: logging.Logger,
         migrator = (migrator_factory or (lambda s: OpsMigrator(s, logger)))(store)
         head = tuple(migrator.heads())
         current = tuple(migrator.current())
-    except ConfigurationError as exc:
-        return OpsStatus(SKIPPED, f"operational store not usable here: {exc}")
+    except ConfigurationError as exc:              # configured, but not where it can connect: a setup fault
+        return OpsStatus(NOT_BOUND, f"operational store configured ({config.kind}) but not usable here: {exc}")
     except Exception as exc:                       # report, never hide: the check says what is wrong
         logger.warning("ops_store_unreachable", extra={"error_type": type(exc).__name__,
                                                        "error_category": "dependency"})

@@ -12,6 +12,10 @@ here: payloads travel in the queue entry only.
 
 ``dedupe_key`` is unique per kind and also covers finished jobs (QD-4: the same request twice returns the first job);
 PgQueuer's own dedupe holds only while a job is queued or picked.
+
+``org_id`` and ``principal_id`` are nullable on purpose: jobs a person asks for carry both (QD-5, checked by the job
+service, Q2), while system jobs such as worker schedules (Q10) have neither. ``updated_at`` has no trigger: every
+writer sets it (Q2's job service is the only writer).
 """
 from lighthouse_poc.platform.alembic_ops.sql import run_ops_sql
 

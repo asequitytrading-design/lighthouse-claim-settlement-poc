@@ -8,8 +8,8 @@ import pytest
 from lighthouse_poc.config import OpsStoreConfig, load_profile
 from lighthouse_poc.exceptions import ConfigurationError
 from lighthouse_poc.platform import ops_store
-from lighthouse_poc.platform.ops_store import (BEHIND, OK, SKIPPED, UNREACHABLE, OpsMigrator, OpsStore, OpsStoreError,
-                                               ops_status)
+from lighthouse_poc.platform.ops_store import (BEHIND, NOT_BOUND, OK, SKIPPED, UNREACHABLE, OpsMigrator, OpsStore,
+                                               OpsStoreError, ops_status)
 
 LOG = logging.getLogger("test")
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +36,14 @@ def test_ops_store_kind_is_checked(tmp_path):
         _profile(tmp_path, "ops_store: {kind: mysql}\n")
 
 
+def test_shipped_databricks_profiles_read_the_lakebase_connection_from_the_environment(monkeypatch):
+    for key, value in {"LIGHTHOUSE_OPS_STORE": "lakebase", "LIGHTHOUSE_OPS_PGHOST": "h", "LIGHTHOUSE_OPS_PGUSER": "u",
+                       "LIGHTHOUSE_OPS_PGDATABASE": "d"}.items():
+        monkeypatch.setenv(key, value)
+    config = load_profile("databricks-serving").ops_store
+    assert (config.kind, config.host, config.user, config.database) == ("lakebase", "h", "u", "d")
+
+
 @pytest.mark.parametrize("name,kind", [("local-postgres", "postgres"), ("local-oidc", "postgres"),
                                        ("databricks", "none"), ("databricks-serving", "none"), ("local", "none")])
 def test_shipped_profiles(name, kind, monkeypatch):
@@ -49,9 +57,28 @@ def test_capability_check_reports_skipped_without_a_store():
     assert status.status == SKIPPED and "runs in the app process" in status.detail and not status.usable
 
 
-def test_lakebase_without_a_bound_database_is_skipped_with_the_reason():
+def test_lakebase_without_a_bound_database_is_a_setup_fault_not_skipped():
     status = ops_status(OpsStoreConfig(kind="lakebase"), LOG, env={})
-    assert status.status == SKIPPED and "PGHOST missing" in status.detail
+    assert status.status == NOT_BOUND and "no host" in status.detail and not status.usable
+
+
+def test_upgrade_on_an_unbound_lakebase_raises_the_same_fault():
+    store = OpsStore(OpsStoreConfig(kind="lakebase"), env={})
+    with pytest.raises(OpsStoreError, match="cannot start.*no host"):
+        OpsMigrator(store, LOG).upgrade()
+
+
+def test_lakebase_outside_the_app_takes_host_database_and_user_from_the_profile():
+    store = OpsStore(OpsStoreConfig(kind="lakebase", host="lb.example", database="ops", user="me"),
+                     env={"PGHOST": "bound-host"}, token_provider=lambda: "tok")
+    env = store.pgq_env()
+    assert "host=lb.example" in env["PGQUEUER_DSN"] and "dbname=ops" in env["PGQUEUER_DSN"]
+    assert "user=me" in env["PGQUEUER_DSN"] and store.describe() == "lakebase:lb.example/ops/lighthouse_ops"
+
+
+def test_the_head_revision_by_name_also_upgrades_the_queue():
+    migrator = OpsMigrator(None, LOG)
+    assert migrator.reaches_head("head") and migrator.reaches_head("ops_0001") and not migrator.reaches_head("base")
 
 
 @pytest.mark.parametrize("schema", ["Lighthouse_ops", "ops;drop", "", "1ops"])

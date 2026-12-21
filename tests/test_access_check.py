@@ -79,9 +79,12 @@ def test_check_names_are_the_documented_areas():
                                     "vector_search", "genie", "managed_mcp", "apps", "lakebase", "experiments")
 
 
-def test_lakebase_also_names_the_database_the_operational_store_needs():
+def test_lakebase_names_the_operational_store_database_only_when_jobs_use_lakebase():
     client = SimpleNamespace(postgres=SimpleNamespace(
         list_projects=lambda: [SimpleNamespace(name="projects/lighthouse-demo")]))
-    results = AccessChecker(client, PlatformNames("workspace"), LOGGER, "lighthouse").lakebase()
+    plain = AccessChecker(client, PlatformNames("workspace"), LOGGER, "lighthouse").lakebase()
+    assert [(r.area, r.status) for r in plain] == [("lakebase", OK)]           # no request while nothing uses it
+    results = AccessChecker(client, PlatformNames("workspace"), LOGGER, "lighthouse",
+                            ops_store_kind="lakebase").lakebase()
     assert [(r.area, r.status) for r in results] == [("lakebase", OK), ("lakebase database", UNKNOWN)]
     assert "lighthouse_ops" in results[1].detail and "CAN CONNECT AND CREATE" in results[1].ask

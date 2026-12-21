@@ -162,7 +162,7 @@ else:
 
 from lighthouse_poc.platform.ops_store import OpsMigrator, OpsStore, ops_status
 
-ops = OpsStore.configured(profile.ops_store) if profile.ops_store.kind != "none" else None
+ops = OpsStore.configured(profile.ops_store)
 if ops is not None and dbutils.widgets.get("apply_migrations") == "true":
     run_id = OpsMigrator(ops, logger).upgrade("head")
     print(f"Operational store upgraded (migration run {run_id})")

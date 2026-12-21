@@ -169,6 +169,11 @@ signed-in person's active organization. Creating needs `agent.create`, editing a
 `LIGHTHOUSE_VS_ENDPOINT`, `UNITY_GATEWAY_*`, `small/medium/judge_model_service`, `KONG_*`,
 `docker-compose.yml`, `kong/`, `.env.example`, the optional usage-sync job.
 
+Not needed until background jobs use Lakebase (item Q3; the profiles default to `ops_store.kind: none`):
+`LIGHTHOUSE_OPS_STORE` (`config/profiles/databricks*.yaml`, `ops_store.kind`), `LIGHTHOUSE_OPS_PGHOST`,
+`LIGHTHOUSE_OPS_PGUSER`, `LIGHTHOUSE_OPS_PGDATABASE` (`ops_store.host`, `user`, `database`: runs outside the app);
+locally `LIGHTHOUSE_OPS_DB_URL` (`config/profiles/local-postgres.yaml`, default the local database).
+
 ## Retiring and prompt releases (`config/lifecycle.yaml`, ADR-037, ADR-038)
 
 All optional: a missing file or field means the shipped default. A wrong value stops the app at start with the field named.
