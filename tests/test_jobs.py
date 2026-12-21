@@ -3,6 +3,7 @@
 Enqueue is atomic; the same request twice returns the first job; fair-use limits hold; another organization's job is
 not found; a suspended person's queued job fails with its notice on the worker's re-check.
 """
+
 import logging
 
 import pytest
@@ -14,9 +15,22 @@ from lighthouse_poc.access.errors import PermissionDenied
 from lighthouse_poc.access.model import AccessMode, Binding, Principal, Scope
 from lighthouse_poc.api.errors import CATALOG
 from lighthouse_poc.config import ConfigurationError, _jobs_config
-from lighthouse_poc.jobs import (AuthorizerJobAccess, FairUse, InMemoryJobQueue, InMemoryJobStore, JobKind,
-                                 JobKindRegistry, JobLimitReached, JobNotCancellable, JobNotFound, JobPayloadInvalid,
-                                 JobService, JobStatus, Requester, UnknownJobKind)
+from lighthouse_poc.jobs import (
+    AuthorizerJobAccess,
+    FairUse,
+    InMemoryJobQueue,
+    InMemoryJobStore,
+    JobKind,
+    JobKindRegistry,
+    JobLimitReached,
+    JobNotCancellable,
+    JobNotFound,
+    JobPayloadInvalid,
+    JobService,
+    JobStatus,
+    Requester,
+    UnknownJobKind,
+)
 from lighthouse_poc.jobs.errors import JobAccessChanged, JobCancelled, JobFailed, JobKindConflict
 from lighthouse_poc.jobs.queue import JobQueue
 
@@ -29,15 +43,26 @@ class EvalRequest(BaseModel):
     note: str = ""
 
 
-EVAL = JobKind("evaluation.run", EvalRequest, permission="eval.run", result_kind="reference",
-               dedupe=lambda r: f"{r.use_case}/{r.dataset}", resource_type="use_case",
-               resource_id=lambda r: r.use_case)
+EVAL = JobKind(
+    "evaluation.run",
+    EvalRequest,
+    permission="eval.run",
+    result_kind="reference",
+    dedupe=lambda r: f"{r.use_case}/{r.dataset}",
+    resource_type="use_case",
+    resource_id=lambda r: r.use_case,
+)
 FIXED = JobKind("platform.sync", EvalRequest, permission="eval.run", cancellable=False)
 
 
 def service(**kw) -> JobService:
-    return JobService(kw.pop("store", InMemoryJobStore()), kw.pop("queue", InMemoryJobQueue()),
-                      JobKindRegistry((EVAL, FIXED)), logger=logging.getLogger("test.jobs"), **kw)
+    return JobService(
+        kw.pop("store", InMemoryJobStore()),
+        kw.pop("queue", InMemoryJobQueue()),
+        JobKindRegistry((EVAL, FIXED)),
+        logger=logging.getLogger("test.jobs"),
+        **kw,
+    )
 
 
 ALICE = Requester("alice", ORG_A)
@@ -82,6 +107,7 @@ def test_enqueue_is_atomic_a_failing_queue_leaves_no_job():
     class Broken(JobQueue):
         def enqueue(self, tx, entrypoint, payload, *, job_id, priority=0):
             raise ConnectionError("queue down")
+
     store = InMemoryJobStore()
     jobs = service(store=store, queue=Broken())
     with pytest.raises(ConnectionError):
@@ -143,7 +169,7 @@ def test_a_person_may_have_only_so_many_jobs_waiting():
         jobs.enqueue(ALICE, "evaluation.run", req(dataset=f"d{n}"))
     with pytest.raises(JobLimitReached):
         jobs.enqueue(ALICE, "evaluation.run", req(dataset="d9"))
-    assert jobs.enqueue(BOB, "evaluation.run", req(dataset="d9")).created      # someone else is not held up
+    assert jobs.enqueue(BOB, "evaluation.run", req(dataset="d9")).created  # someone else is not held up
 
 
 def test_admission_holds_back_beyond_the_running_limits_and_says_how_many_wait():
@@ -153,15 +179,15 @@ def test_admission_holds_back_beyond_the_running_limits_and_says_how_many_wait()
     assert jobs.admission(a1).start
     jobs.start(a1.job_id)
     held = jobs.admission(a2)
-    assert not held.start and held.reason == "per_person" and held.ahead == 0   # a1 runs; nothing queued before a2
+    assert not held.start and held.reason == "per_person" and held.ahead == 0  # a1 runs; nothing queued before a2
     jobs.start(b1.job_id)
     assert jobs.admission(b2).reason == "per_person"
     c1 = jobs.enqueue(Requester("carol", ORG_A), "evaluation.run", req(dataset="c")).job
-    org_held = jobs.admission(c1)                    # alice and bob run one each: the organization's two
-    assert not org_held.start and org_held.reason == "per_org" and org_held.ahead == 2      # a2 and b2 wait before it
+    org_held = jobs.admission(c1)  # alice and bob run one each: the organization's two
+    assert not org_held.start and org_held.reason == "per_org" and org_held.ahead == 2  # a2 and b2 wait before it
     assert jobs.ahead(jobs.get(BOB, b2.job_id)) == 1
     other_org = jobs.enqueue(CAROL_B, "evaluation.run", req()).job
-    assert jobs.admission(other_org).start           # another organization has its own share
+    assert jobs.admission(other_org).start  # another organization has its own share
     jobs.succeed(a1.job_id)
     assert jobs.admission(a2).start and jobs.admission(c1).start
 
@@ -193,11 +219,11 @@ def test_the_list_pages_on_the_server_newest_first_with_filters():
     page = jobs.list(ALICE, limit=10)
     assert (page.total, len(page.items), page.items[0].job_id) == (12, 10, ids[-1])
     assert [j.job_id for j in jobs.list(ALICE, limit=10, offset=10).items] == [ids[1], ids[0]]
-    assert jobs.list(ALICE, limit=7).limit == 10                                   # only 10, 25, 50, 100
+    assert jobs.list(ALICE, limit=7).limit == 10  # only 10, 25, 50, 100
     jobs.cancel(ALICE, ids[0])
     assert jobs.list(ALICE, statuses=[JobStatus.CANCELLED]).total == 1
     assert jobs.list(ALICE, kind="evaluation.run").total == 0
-    assert jobs.list(CAROL_B).total == 0                                       # another organization's: none
+    assert jobs.list(CAROL_B).total == 0  # another organization's: none
 
 
 def test_cancel_stops_a_queued_job_and_asks_a_running_one_to_stop():
@@ -205,7 +231,7 @@ def test_cancel_stops_a_queued_job_and_asks_a_running_one_to_stop():
     queued = jobs.enqueue(ALICE, "evaluation.run", req()).job
     cancelled = jobs.cancel(ALICE, queued.job_id)
     assert cancelled.status is JobStatus.CANCELLED and cancelled.notice_code == "job_cancelled"
-    assert jobs.start(queued.job_id).status is JobStatus.CANCELLED            # the worker leaves it alone
+    assert jobs.start(queued.job_id).status is JobStatus.CANCELLED  # the worker leaves it alone
     running = jobs.enqueue(ALICE, "evaluation.run", req(dataset="d2")).job
     jobs.start(running.job_id)
     asked = jobs.cancel(ALICE, running.job_id)
@@ -227,8 +253,12 @@ def test_progress_is_kept_within_zero_and_one_and_success_records_the_result():
     jobs.start(job.job_id)
     assert jobs.progress(job.job_id, 1.7, "12 of 12 records").progress == 1.0
     done = jobs.succeed(job.job_id, result={"cases": 12}, result_ref="run-9")
-    assert (done.status, done.result, done.result_ref, done.attempts) == (JobStatus.SUCCEEDED, {"cases": 12},
-                                                                          "run-9", 1)
+    assert (done.status, done.result, done.result_ref, done.attempts) == (
+        JobStatus.SUCCEEDED,
+        {"cases": 12},
+        "run-9",
+        1,
+    )
     assert done.as_dict()["status"] == "succeeded" and "dedupe_key" not in done.as_dict()
 
 
@@ -244,25 +274,30 @@ class Directory:
 
 def access_service(mode=AccessMode.ENFORCE):
     directory = Directory()
-    bindings = InMemoryBindings([Binding("alice", "developer", Scope.org(ORG_A)),
-                                 Binding("bob", "developer", Scope.org(ORG_A)),
-                                 Binding("admin", "org_admin", Scope.org(ORG_A)),
-                                 Binding("viewer", "viewer", Scope.org(ORG_A))])
+    bindings = InMemoryBindings(
+        [
+            Binding("alice", "developer", Scope.org(ORG_A)),
+            Binding("bob", "developer", Scope.org(ORG_A)),
+            Binding("admin", "org_admin", Scope.org(ORG_A)),
+            Binding("viewer", "viewer", Scope.org(ORG_A)),
+        ]
+    )
     catalog = RoleCatalog.load()
-    access = AuthorizerJobAccess(Authorizer(catalog, bindings, mode), directory.people.get,
-                                 lambda org: directory.orgs.get(org, True))
+    access = AuthorizerJobAccess(
+        Authorizer(catalog, bindings, mode), directory.people.get, lambda org: directory.orgs.get(org, True)
+    )
     return service(access=access), directory
 
 
 def test_access_runs_through_the_role_catalogue():
     jobs, _ = access_service()
     alices = jobs.enqueue(ALICE, "evaluation.run", req()).job
-    with pytest.raises(PermissionDenied):                                   # a viewer runs nothing
+    with pytest.raises(PermissionDenied):  # a viewer runs nothing
         jobs.enqueue(Requester("viewer", ORG_A), "evaluation.run", req(dataset="v"))
-    with pytest.raises(JobNotFound):                                         # bob sees his own jobs only
+    with pytest.raises(JobNotFound):  # bob sees his own jobs only
         jobs.get(BOB, alices.job_id)
     admin = Requester("admin", ORG_A)
-    assert jobs.get(admin, alices.job_id).job_id == alices.job_id           # job.view.all
+    assert jobs.get(admin, alices.job_id).job_id == alices.job_id  # job.view.all
     assert jobs.list(admin).total == 1 and jobs.list(Requester("viewer", ORG_A)).total == 0
     assert jobs.cancel(admin, alices.job_id).status is JobStatus.CANCELLED  # job.cancel on anyone's job
 
@@ -276,11 +311,11 @@ def test_a_developer_cancels_only_their_own_job():
 def test_a_suspended_persons_queued_job_fails_with_its_notice_on_the_recheck():
     jobs, directory = access_service()
     job = jobs.enqueue(ALICE, "evaluation.run", req()).job
-    assert jobs.recheck(job.job_id).status is JobStatus.QUEUED              # still allowed: unchanged
+    assert jobs.recheck(job.job_id).status is JobStatus.QUEUED  # still allowed: unchanged
     directory.suspend("alice")
     refused = jobs.recheck(job.job_id)
     assert (refused.status, refused.notice_code) == (JobStatus.FAILED, "job_access_changed")
-    assert jobs.start(job.job_id).status is JobStatus.FAILED                 # never started afterwards
+    assert jobs.start(job.job_id).status is JobStatus.FAILED  # never started afterwards
 
 
 def test_a_suspended_organization_stops_its_queued_jobs_too():
@@ -298,15 +333,18 @@ def test_audit_mode_records_but_never_blocks():
 
 
 # ------------------------------------------------------------------ notices and profile
-@pytest.mark.parametrize("exc, code, status", [
-    (JobNotFound("t-404"), "job_not_found", 404),
-    (JobLimitReached("t-429"), "job_limit_reached", 429),
-    (JobNotCancellable("t-409"), "job_not_cancellable", 409),
-    (JobPayloadInvalid("t-422"), "job_payload_invalid", 422),
-    (JobAccessChanged("t-403"), "job_access_changed", 403),
-    (JobFailed("t-500"), "job_failed", 500),
-    (JobCancelled("t-409c"), "job_cancelled", 409),
-])
+@pytest.mark.parametrize(
+    "exc, code, status",
+    [
+        (JobNotFound("t-404"), "job_not_found", 404),
+        (JobLimitReached("t-429"), "job_limit_reached", 429),
+        (JobNotCancellable("t-409"), "job_not_cancellable", 409),
+        (JobPayloadInvalid("t-422"), "job_payload_invalid", 422),
+        (JobAccessChanged("t-403"), "job_access_changed", 403),
+        (JobFailed("t-500"), "job_failed", 500),
+        (JobCancelled("t-409c"), "job_cancelled", 409),
+    ],
+)
 def test_every_job_failure_has_a_notice(exc, code, status):
     err = CATALOG.classify(exc)
     assert (err.code, err.status) == (code, status)
@@ -315,8 +353,7 @@ def test_every_job_failure_has_a_notice(exc, code, status):
 
 def test_the_profile_section_sets_fair_use_and_refuses_nonsense():
     assert _jobs_config(None, "p").per_person == 2
-    config = _jobs_config({"per_person": 3, "queued_per_person": "5",
-                           "kinds": {"evaluation.run": {"per_org": 4}}}, "p")
+    config = _jobs_config({"per_person": 3, "queued_per_person": "5", "kinds": {"evaluation.run": {"per_org": 4}}}, "p")
     assert (config.per_person, config.per_org, config.queued_per_person) == (3, 8, 5)
     assert dict(config.kinds) == {"evaluation.run": {"per_org": 4}}
     for bad in ({"per_person": 0}, {"per_org": "many"}, {"kinds": {"a.b": {"timeout": 3}}}, ["x"]):
@@ -335,12 +372,12 @@ def test_a_finished_job_is_never_overwritten_and_an_unknown_one_is_not_found():
     done = jobs.enqueue(ALICE, "evaluation.run", req(dataset="d2")).job
     jobs.start(done.job_id)
     jobs.succeed(done.job_id, result={"first": True})
-    rerun = jobs.succeed(done.job_id, result={"first": False})              # a re-run after a worker crash
+    rerun = jobs.succeed(done.job_id, result={"first": False})  # a re-run after a worker crash
     assert rerun.result == {"first": True}
     assert jobs.fail(done.job_id).status is JobStatus.SUCCEEDED
     queued = jobs.enqueue(ALICE, "evaluation.run", req(dataset="d3")).job
-    assert jobs.succeed(queued.job_id).status is JobStatus.QUEUED           # never succeeds without running
-    assert jobs.fail(queued.job_id).status is JobStatus.FAILED              # a queued job may fail
+    assert jobs.succeed(queued.job_id).status is JobStatus.QUEUED  # never succeeds without running
+    assert jobs.fail(queued.job_id).status is JobStatus.FAILED  # a queued job may fail
     assert [e.kind for e in jobs.events(ALICE, done.job_id)] == ["queued", "started", "succeeded"]
     for call in (lambda: jobs.progress("nope", 0.1), lambda: jobs.succeed("nope"), lambda: jobs.fail("nope")):
         with pytest.raises(JobNotFound):

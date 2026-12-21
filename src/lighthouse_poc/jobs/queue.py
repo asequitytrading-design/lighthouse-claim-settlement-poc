@@ -7,6 +7,7 @@ stays in the engine's queue and the worker drops it when our row says ``cancelle
 Adapters: PgQueuer on the operational store (the same connection as our row, so both commit or neither does) and
 in-memory for tests.
 """
+
 from __future__ import annotations
 
 import itertools
@@ -45,7 +46,7 @@ class InMemoryJobQueue(JobQueue):
         with self._lock:
             entry = QueuedEntry(next(self._ids), entrypoint, payload, job_id, priority)
             self.entries.append(entry)
-        tx.on_rollback(lambda: self._drop(entry))        # in memory: the entry goes when the job's row goes
+        tx.on_rollback(lambda: self._drop(entry))  # in memory: the entry goes when the job's row goes
         return entry.queue_job_id
 
     def _drop(self, entry: QueuedEntry) -> None:
@@ -59,6 +60,7 @@ class PgQueuerJobQueue(JobQueue):
 
     def __init__(self, schema: str, prefix: str):
         from ..platform.ops_store import identifier
+
         self.schema = identifier(schema, "schema")
         self.prefix = identifier(prefix, "prefix")
 
@@ -66,8 +68,10 @@ class PgQueuerJobQueue(JobQueue):
         from pgqueuer.adapters.drivers.psycopg import SyncPsycopgDriver
         from pgqueuer.adapters.persistence.queries import SyncQueries
         from pgqueuer.domain.settings import DBSettings
+
         if tx.connection is None:
             raise TypeError("PgQueuerJobQueue needs a Postgres transaction (PostgresJobStore)")
-        queries = SyncQueries(SyncPsycopgDriver(tx.connection),
-                              settings=DBSettings(prefix=self.prefix, db_schema=self.schema))
+        queries = SyncQueries(
+            SyncPsycopgDriver(tx.connection), settings=DBSettings(prefix=self.prefix, db_schema=self.schema)
+        )
         return int(queries.enqueue(entrypoint, payload, priority, headers={"lh_job_id": job_id})[0])

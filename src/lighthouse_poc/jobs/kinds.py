@@ -6,6 +6,7 @@ result is, and how a request becomes a dedupe key. Handlers are idempotent: hear
 Kinds are registered by the modules that own the work (Q6-Q11); the worker (Q3) reads the registry for its
 entrypoints.
 """
+
 from __future__ import annotations
 
 import re
@@ -17,24 +18,24 @@ from pydantic import BaseModel, ValidationError
 from .errors import JobKindConflict, JobPayloadInvalid, UnknownJobKind
 
 _KIND = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
-RESULT_KINDS = {"none", "small", "reference"}       # nothing | a small JSON result | a reference (run ID, file)
+RESULT_KINDS = {"none", "small", "reference"}  # nothing | a small JSON result | a reference (run ID, file)
 
 
 @dataclass(frozen=True)
 class JobKind:
-    name: str                                       # "<area>.<action>", e.g. "evaluation.run"; the queue entrypoint
+    name: str  # "<area>.<action>", e.g. "evaluation.run"; the queue entrypoint
     payload: type[BaseModel]
-    permission: str                                 # from config/access/roles.yaml, e.g. "eval.run"
+    permission: str  # from config/access/roles.yaml, e.g. "eval.run"
     payload_version: int = 1
-    concurrency_limit: int = 0                      # running at once across all workers (0: no limit; PgQueuer's)
-    per_person: int | None = None                   # running at once per person (None: the profile's default)
-    per_org: int | None = None                      # running at once per organization (None: the profile's default)
+    concurrency_limit: int = 0  # running at once across all workers (0: no limit; PgQueuer's)
+    per_person: int | None = None  # running at once per person (None: the profile's default)
+    per_org: int | None = None  # running at once per organization (None: the profile's default)
     retries: int = 0
     timeout_seconds: int = 900
-    cancellable: bool = True                        # may be cancelled while it runs (a queued job always may)
+    cancellable: bool = True  # may be cancelled while it runs (a queued job always may)
     result_kind: str = "none"
-    dedupe: Callable[[BaseModel], str | None] | None = None   # request -> key; None: every request is a new job
-    resource_type: str | None = None                # what the job works on, for the Activity page and links
+    dedupe: Callable[[BaseModel], str | None] | None = None  # request -> key; None: every request is a new job
+    resource_type: str | None = None  # what the job works on, for the Activity page and links
     resource_id: Callable[[BaseModel], str | None] | None = None
 
     def __post_init__(self):

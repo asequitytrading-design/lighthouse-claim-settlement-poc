@@ -4,13 +4,23 @@ The API and the worker meet only through this package (import contract ``api-and
 ``build_job_service(profile)`` wires it from the profile: the operational store with PgQueuer when one is configured,
 otherwise in memory (QD-9).
 """
+
 from __future__ import annotations
 
 import logging
 
 from .access import AuthorizerJobAccess, JobAccess, OpenJobAccess
-from .errors import (JobAccessChanged, JobCancelled, JobError, JobFailed, JobLimitReached, JobNotCancellable,
-                     JobNotFound, JobPayloadInvalid, UnknownJobKind)
+from .errors import (
+    JobAccessChanged,
+    JobCancelled,
+    JobError,
+    JobFailed,
+    JobLimitReached,
+    JobNotCancellable,
+    JobNotFound,
+    JobPayloadInvalid,
+    UnknownJobKind,
+)
 from .kinds import REGISTRY, JobKind, JobKindRegistry
 from .model import Admission, Enqueued, Job, JobEvent, JobPage, JobStatus, JobViewer, Requester
 from .queue import InMemoryJobQueue, JobQueue, PgQueuerJobQueue
@@ -18,21 +28,54 @@ from .service import FairUse, JobService
 from .store import InMemoryJobStore, JobStore, PostgresJobStore
 
 __all__ = [
-    "Admission", "AuthorizerJobAccess", "Enqueued", "FairUse", "InMemoryJobQueue", "InMemoryJobStore", "Job",
-    "JobAccess", "JobAccessChanged", "JobCancelled", "JobError", "JobEvent", "JobFailed", "JobKind",
-    "JobKindRegistry", "JobLimitReached", "JobNotCancellable", "JobNotFound", "JobPage", "JobPayloadInvalid",
-    "JobQueue", "JobService", "JobStatus", "JobStore", "JobViewer", "OpenJobAccess", "PgQueuerJobQueue",
-    "PostgresJobStore", "REGISTRY", "Requester", "UnknownJobKind", "build_job_service",
+    "Admission",
+    "AuthorizerJobAccess",
+    "Enqueued",
+    "FairUse",
+    "InMemoryJobQueue",
+    "InMemoryJobStore",
+    "Job",
+    "JobAccess",
+    "JobAccessChanged",
+    "JobCancelled",
+    "JobError",
+    "JobEvent",
+    "JobFailed",
+    "JobKind",
+    "JobKindRegistry",
+    "JobLimitReached",
+    "JobNotCancellable",
+    "JobNotFound",
+    "JobPage",
+    "JobPayloadInvalid",
+    "JobQueue",
+    "JobService",
+    "JobStatus",
+    "JobStore",
+    "JobViewer",
+    "OpenJobAccess",
+    "PgQueuerJobQueue",
+    "PostgresJobStore",
+    "REGISTRY",
+    "Requester",
+    "UnknownJobKind",
+    "build_job_service",
 ]
 
 
-def build_job_service(profile, *, access: JobAccess | None = None, kinds: JobKindRegistry = REGISTRY,
-                      logger: logging.Logger | None = None) -> JobService:
+def build_job_service(
+    profile, *, access: JobAccess | None = None, kinds: JobKindRegistry = REGISTRY, logger: logging.Logger | None = None
+) -> JobService:
     """The service for this profile: ``ops_store`` postgres or lakebase → our tables and PgQueuer; none → memory."""
     from ..platform.ops_store import OpsStore
+
     jobs = profile.jobs
-    fair_use = FairUse(per_person=jobs.per_person, per_org=jobs.per_org, queued_per_person=jobs.queued_per_person,
-                       kinds=dict(jobs.kinds))
+    fair_use = FairUse(
+        per_person=jobs.per_person,
+        per_org=jobs.per_org,
+        queued_per_person=jobs.queued_per_person,
+        kinds=dict(jobs.kinds),
+    )
     ops = OpsStore.configured(profile.ops_store)
     if ops is None:
         store, queue = InMemoryJobStore(), InMemoryJobQueue()

@@ -10,6 +10,7 @@
   organization's job is not found. ``recheck`` asks again as the person before the work starts.
 - **Transitions** for the worker (Q3): ``start``, ``progress``, ``succeed``, ``fail``; ``cancel`` for people.
 """
+
 from __future__ import annotations
 
 import json
@@ -22,36 +23,54 @@ from typing import Any, Callable, Sequence
 from pydantic import BaseModel
 
 from .access import CANCEL, VIEW, VIEW_ALL, JobAccess, OpenJobAccess
-from .errors import (NOTICE_ACCESS_CHANGED, NOTICE_CANCELLED, NOTICE_FAILED, DuplicateJob, JobLimitReached,
-                     JobNotCancellable, JobNotFound)
+from .errors import (
+    NOTICE_ACCESS_CHANGED,
+    NOTICE_CANCELLED,
+    NOTICE_FAILED,
+    DuplicateJob,
+    JobLimitReached,
+    JobNotCancellable,
+    JobNotFound,
+)
 from .kinds import JobKind, JobKindRegistry
 from .model import OPEN_STATUSES as OPEN
 from .model import Admission, Enqueued, Job, JobEvent, JobPage, JobStatus, JobViewer, Requester
 from .queue import JobQueue
 from .store import JobStore, JobTx, utcnow
 
-PAGE_SIZES = (10, 25, 50, 100)                     # ADR-022
+PAGE_SIZES = (10, 25, 50, 100)  # ADR-022
 
 
 @dataclass(frozen=True)
 class FairUse:
     """Defaults for every kind; a kind may set its own ``per_person``/``per_org`` (profile section ``jobs``)."""
+
     per_person: int = 2
     per_org: int = 8
     queued_per_person: int = 20
-    kinds: dict[str, dict[str, int]] = field(default_factory=dict)    # kind -> {"per_person": n, "per_org": m}
+    kinds: dict[str, dict[str, int]] = field(default_factory=dict)  # kind -> {"per_person": n, "per_org": m}
 
     def limits(self, kind: JobKind) -> tuple[int, int]:
         own = self.kinds.get(kind.name, {})
-        return (int(own.get("per_person") or kind.per_person or self.per_person),
-                int(own.get("per_org") or kind.per_org or self.per_org))
+        return (
+            int(own.get("per_person") or kind.per_person or self.per_person),
+            int(own.get("per_org") or kind.per_org or self.per_org),
+        )
 
 
 class JobService:
-    def __init__(self, store: JobStore, queue: JobQueue, kinds: JobKindRegistry, *,
-                 access: JobAccess | None = None, fair_use: FairUse | None = None,
-                 logger: logging.Logger | None = None, clock: Callable[[], datetime] = utcnow,
-                 new_id: Callable[[], str] = lambda: uuid.uuid4().hex):
+    def __init__(
+        self,
+        store: JobStore,
+        queue: JobQueue,
+        kinds: JobKindRegistry,
+        *,
+        access: JobAccess | None = None,
+        fair_use: FairUse | None = None,
+        logger: logging.Logger | None = None,
+        clock: Callable[[], datetime] = utcnow,
+        new_id: Callable[[], str] = lambda: uuid.uuid4().hex,
+    ):
         self.store = store
         self.queue = queue
         self.kinds = kinds
@@ -62,50 +81,71 @@ class JobService:
         self.new_id = new_id
 
     # ------------------------------------------------------------------ enqueue
-    def enqueue(self, requester: Requester, kind_name: str, payload: BaseModel | dict[str, Any], *,
-                priority: int = 0) -> Enqueued:
+    def enqueue(
+        self, requester: Requester, kind_name: str, payload: BaseModel | dict[str, Any], *, priority: int = 0
+    ) -> Enqueued:
         kind = self.kinds.get(kind_name)
         self.access.require(requester, kind.permission)
         request = kind.validate(payload)
         raw = kind.dedupe_key(request)
         key = f"{requester.org_id or '-'}:{raw}" if raw else None
         resource_type, resource_id = kind.resource(request)
-        body = json.dumps({"v": kind.payload_version, "payload": request.model_dump(mode="json")},
-                          sort_keys=True).encode()
+        body = json.dumps(
+            {"v": kind.payload_version, "payload": request.model_dump(mode="json")}, sort_keys=True
+        ).encode()
         try:
             with self.store.transaction() as tx:
                 if key and (first := tx.find_dedupe(kind.name, key)):
                     return self._deduped(first)
                 self._check_waiting(tx, kind, requester)
-                job = tx.insert(Job(job_id=self.new_id(), kind=kind.name, payload_version=kind.payload_version,
-                                    org_id=requester.org_id, principal_id=requester.principal_id,
-                                    resource_type=resource_type, resource_id=resource_id, dedupe_key=key))
+                job = tx.insert(
+                    Job(
+                        job_id=self.new_id(),
+                        kind=kind.name,
+                        payload_version=kind.payload_version,
+                        org_id=requester.org_id,
+                        principal_id=requester.principal_id,
+                        resource_type=resource_type,
+                        resource_id=resource_id,
+                        dedupe_key=key,
+                    )
+                )
                 queue_id = self.queue.enqueue(tx, kind.name, body, job_id=job.job_id, priority=priority)
                 job = tx.update(job.job_id, queue_job_id=queue_id)
                 tx.add_event(job.job_id, "queued")
-        except DuplicateJob:                       # the same request, at the same moment, from another thread
+        except DuplicateJob:  # the same request, at the same moment, from another thread
             with self.store.transaction() as tx:
                 first = tx.find_dedupe(kind.name, key) if key else None
             if first is None:
                 raise
             return self._deduped(first)
-        self.logger.info("job queued", extra={"kpi_name": "jobs_queued", "job_id": job.job_id, "job_kind": kind.name,
-                                              "org_id": job.org_id, "queue_job_id": queue_id})
+        self.logger.info(
+            "job queued",
+            extra={
+                "kpi_name": "jobs_queued",
+                "job_id": job.job_id,
+                "job_kind": kind.name,
+                "org_id": job.org_id,
+                "queue_job_id": queue_id,
+            },
+        )
         return Enqueued(job, True)
 
     def _deduped(self, first: Job) -> Enqueued:
-        self.logger.info("job deduplicated", extra={"kpi_name": "jobs_deduplicated", "job_id": first.job_id,
-                                                    "job_kind": first.kind})
+        self.logger.info(
+            "job deduplicated", extra={"kpi_name": "jobs_deduplicated", "job_id": first.job_id, "job_kind": first.kind}
+        )
         return Enqueued(first, False)
 
     def _check_waiting(self, tx: JobTx, kind: JobKind, requester: Requester) -> None:
         if requester.principal_id is None:
             return
-        waiting = tx.count(kind.name, (JobStatus.QUEUED,), principal_id=requester.principal_id,
-                           org_id=requester.org_id)
+        waiting = tx.count(kind.name, (JobStatus.QUEUED,), principal_id=requester.principal_id, org_id=requester.org_id)
         if waiting >= self.fair_use.queued_per_person:
-            self.logger.info("job waiting limit", extra={"kpi_name": "jobs_waiting_limit", "job_kind": kind.name,
-                                                         "org_id": requester.org_id})
+            self.logger.info(
+                "job waiting limit",
+                extra={"kpi_name": "jobs_waiting_limit", "job_kind": kind.name, "org_id": requester.org_id},
+            )
             raise JobLimitReached(f"{waiting} jobs of kind {kind.name} are already waiting for this person")
 
     # ------------------------------------------------------------------ read
@@ -125,8 +165,15 @@ class JobService:
         with self.store.transaction() as tx:
             return tx.events(job.job_id)
 
-    def list(self, requester: Requester, *, kind: str | None = None, statuses: Sequence[JobStatus] = (),
-             limit: int = 10, offset: int = 0) -> JobPage:
+    def list(
+        self,
+        requester: Requester,
+        *,
+        kind: str | None = None,
+        statuses: Sequence[JobStatus] = (),
+        limit: int = 10,
+        offset: int = 0,
+    ) -> JobPage:
         viewer = self.viewer(requester)
         limit = limit if limit in PAGE_SIZES else PAGE_SIZES[0]
         offset = max(0, offset)
@@ -140,9 +187,12 @@ class JobService:
 
     @staticmethod
     def _visible(job: Job | None, viewer: JobViewer, job_id: str) -> Job:
-        if job is None or (viewer.org_id is not None and job.org_id != viewer.org_id) or (
-                not viewer.sees_org and job.principal_id != viewer.principal_id):
-            raise JobNotFound(f"job {job_id} not found")          # another organization's job: not found
+        if (
+            job is None
+            or (viewer.org_id is not None and job.org_id != viewer.org_id)
+            or (not viewer.sees_org and job.principal_id != viewer.principal_id)
+        ):
+            raise JobNotFound(f"job {job_id} not found")  # another organization's job: not found
         return job
 
     # ------------------------------------------------------------------ cancel
@@ -158,16 +208,24 @@ class JobService:
             if not job.status.open:
                 raise JobNotCancellable(f"job {job_id} has finished ({job.status.value})")
             if job.status is JobStatus.QUEUED:
-                job = tx.update(job_id, status=JobStatus.CANCELLED, cancel_requested=True, dedupe_key=None,
-                                notice_code=NOTICE_CANCELLED, finished_at=self.clock())
+                job = tx.update(
+                    job_id,
+                    status=JobStatus.CANCELLED,
+                    cancel_requested=True,
+                    dedupe_key=None,
+                    notice_code=NOTICE_CANCELLED,
+                    finished_at=self.clock(),
+                )
                 tx.add_event(job_id, "cancelled")
             elif kind is not None and not kind.cancellable:
                 raise JobNotCancellable(f"job kind {job.kind} cannot be stopped once it runs")
             elif not job.cancel_requested:
                 job = tx.update(job_id, cancel_requested=True)
                 tx.add_event(job_id, "cancel_requested")
-        self.logger.info("job cancel", extra={"kpi_name": "jobs_cancelled", "job_id": job_id, "job_kind": job.kind,
-                                              "status": job.status.value})
+        self.logger.info(
+            "job cancel",
+            extra={"kpi_name": "jobs_cancelled", "job_id": job_id, "job_kind": job.kind, "status": job.status.value},
+        )
         return job
 
     # ------------------------------------------------------------------ worker side (Q3)
@@ -191,11 +249,14 @@ class JobService:
             raise JobNotFound(f"job {job_id} not found")
         kind = self.kinds.get(job.kind)
         requester = Requester(job.principal_id, job.org_id)
-        if job.principal_id is None or self.access.allows(requester, kind.permission, owner_id=job.principal_id,
-                                                         job_id=job_id):
+        if job.principal_id is None or self.access.allows(
+            requester, kind.permission, owner_id=job.principal_id, job_id=job_id
+        ):
             return job
-        self.logger.warning("job refused on recheck", extra={"kpi_name": "jobs_refused_on_recheck", "job_id": job_id,
-                                                             "job_kind": job.kind, "org_id": job.org_id})
+        self.logger.warning(
+            "job refused on recheck",
+            extra={"kpi_name": "jobs_refused_on_recheck", "job_id": job_id, "job_kind": job.kind, "org_id": job.org_id},
+        )
         return self._finish(job_id, JobStatus.FAILED, NOTICE_ACCESS_CHANGED, event="failed")
 
     def start(self, job_id: str) -> Job:
@@ -204,7 +265,7 @@ class JobService:
             if job is None:
                 raise JobNotFound(f"job {job_id} not found")
             if job.status is not JobStatus.QUEUED:
-                return job                          # cancelled meanwhile, or picked again after a crash: as it is
+                return job  # cancelled meanwhile, or picked again after a crash: as it is
             job = tx.update(job_id, status=JobStatus.RUNNING, started_at=self.clock(), attempts=job.attempts + 1)
             tx.add_event(job_id, "started")
         return job
@@ -213,14 +274,30 @@ class JobService:
         """Progress lines carry counts and stages, never prompt or response text. Only a running job takes them."""
         if fraction is not None:
             fraction = min(1.0, max(0.0, float(fraction)))
-        return self._transition(job_id, (JobStatus.RUNNING,), "progress", {"progress": fraction, "message": message},
-                                progress=fraction, message=message)
+        return self._transition(
+            job_id,
+            (JobStatus.RUNNING,),
+            "progress",
+            {"progress": fraction, "message": message},
+            progress=fraction,
+            message=message,
+        )
 
     def succeed(self, job_id: str, *, result: dict[str, Any] | None = None, result_ref: str | None = None) -> Job:
         """Only a running job succeeds: a cancelled one stays cancelled, a finished one keeps its first result."""
-        return self._transition(job_id, (JobStatus.RUNNING,), "succeeded",
-                                {"status": JobStatus.SUCCEEDED, "progress": 1.0, "result": result,
-                                 "result_ref": result_ref, "finished_at": self.clock()}, progress=1.0)
+        return self._transition(
+            job_id,
+            (JobStatus.RUNNING,),
+            "succeeded",
+            {
+                "status": JobStatus.SUCCEEDED,
+                "progress": 1.0,
+                "result": result,
+                "result_ref": result_ref,
+                "finished_at": self.clock(),
+            },
+            progress=1.0,
+        )
 
     def fail(self, job_id: str, notice_code: str = NOTICE_FAILED, *, cancelled: bool = False) -> Job:
         """End a queued or running job badly with a catalogued notice code (never the exception text)."""
@@ -229,11 +306,23 @@ class JobService:
         return self._finish(job_id, JobStatus.FAILED, notice_code, event="failed")
 
     def _finish(self, job_id: str, status: JobStatus, notice_code: str, *, event: str) -> Job:
-        return self._transition(job_id, OPEN, event, {"status": status, "notice_code": notice_code,
-                                                      "dedupe_key": None, "finished_at": self.clock()})
+        return self._transition(
+            job_id,
+            OPEN,
+            event,
+            {"status": status, "notice_code": notice_code, "dedupe_key": None, "finished_at": self.clock()},
+        )
 
-    def _transition(self, job_id: str, allowed: tuple[JobStatus, ...], event: str, changes: dict[str, Any], *,
-                    progress: float | None = None, message: str | None = None) -> Job:
+    def _transition(
+        self,
+        job_id: str,
+        allowed: tuple[JobStatus, ...],
+        event: str,
+        changes: dict[str, Any],
+        *,
+        progress: float | None = None,
+        message: str | None = None,
+    ) -> Job:
         """Apply ``changes`` only while the job is in one of the ``allowed`` states (the row is locked meanwhile);
         otherwise leave it as it is (a stale worker never overwrites a cancellation or a first result)."""
         with self.store.transaction() as tx:
@@ -241,8 +330,10 @@ class JobService:
             if job is None:
                 raise JobNotFound(f"job {job_id} not found")
             if job.status not in allowed:
-                self.logger.warning("job transition ignored", extra={"job_id": job_id, "job_kind": job.kind,
-                                                                     "status": job.status.value, "event": event})
+                self.logger.warning(
+                    "job transition ignored",
+                    extra={"job_id": job_id, "job_kind": job.kind, "status": job.status.value, "event": event},
+                )
                 return job
             job = tx.update(job_id, **changes)
             tx.add_event(job_id, event, progress=progress, message=message)

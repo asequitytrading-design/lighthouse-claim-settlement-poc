@@ -80,7 +80,7 @@ MATRIX = {
     ("dashboard.view", ORG_RES): {"superadmin", "auditor", "org_admin", "developer", "reviewer", "viewer"},
     ("error.details.view", ORG_RES): {"superadmin", "org_admin"},
     ("access.audit.view", ORG_RES): {"superadmin", "auditor", "org_admin"},
-    ("job.view", ORG_RES): {"superadmin", "auditor", "org_admin", "developer", "reviewer", "viewer"},   # Q2: own jobs
+    ("job.view", ORG_RES): {"superadmin", "auditor", "org_admin", "developer", "reviewer", "viewer"},  # Q2: own jobs
     ("job.view.all", ORG_RES): {"superadmin", "auditor", "org_admin"},
     ("job.cancel", Resource("job", "j1", org_id=ORG_A, owner_id="someone-else")): {"superadmin", "org_admin"},
 }

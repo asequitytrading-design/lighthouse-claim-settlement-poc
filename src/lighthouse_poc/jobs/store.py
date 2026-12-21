@@ -5,6 +5,7 @@ the queue entry commit together or not at all (Q0: verified on local Postgres an
 (the operational store, ADR-048; its SQL stays in this module) and in-memory (tests, and ``ops_store.kind: none``
 until the worker runs jobs in-process, QD-9).
 """
+
 from __future__ import annotations
 
 import copy
@@ -18,8 +19,20 @@ from typing import Any, Callable, Iterator, Sequence
 from .errors import DuplicateJob
 from .model import Job, JobEvent, JobStatus, JobViewer
 
-UPDATABLE = {"status", "progress", "message", "attempts", "notice_code", "result_ref", "result", "dedupe_key",
-             "queue_job_id", "cancel_requested", "started_at", "finished_at"}
+UPDATABLE = {
+    "status",
+    "progress",
+    "message",
+    "attempts",
+    "notice_code",
+    "result_ref",
+    "result",
+    "dedupe_key",
+    "queue_job_id",
+    "cancel_requested",
+    "started_at",
+    "finished_at",
+}
 
 
 def utcnow() -> datetime:
@@ -28,6 +41,7 @@ def utcnow() -> datetime:
 
 class JobTx(ABC):
     """One transaction on the job tables. ``connection`` is what a queue adapter enqueues on (None in memory)."""
+
     connection: Any = None
 
     def on_rollback(self, undo: Callable[[], None]) -> None:  # noqa: B027 - an optional hook, empty by design
@@ -47,23 +61,26 @@ class JobTx(ABC):
     def update(self, job_id: str, **changes: Any) -> Job: ...
 
     @abstractmethod
-    def count(self, kind: str, statuses: Sequence[JobStatus], *, principal_id: str | None = None,
-              org_id: str | None = None) -> int: ...
+    def count(
+        self, kind: str, statuses: Sequence[JobStatus], *, principal_id: str | None = None, org_id: str | None = None
+    ) -> int: ...
 
     @abstractmethod
     def ahead(self, job: Job) -> int:
         """Queued jobs of the same kind that were queued before this one (the UI says how many wait, QD-6)."""
 
     @abstractmethod
-    def add_event(self, job_id: str, kind: str, *, progress: float | None = None,
-                  message: str | None = None) -> JobEvent: ...
+    def add_event(
+        self, job_id: str, kind: str, *, progress: float | None = None, message: str | None = None
+    ) -> JobEvent: ...
 
     @abstractmethod
     def events(self, job_id: str) -> list[JobEvent]: ...
 
     @abstractmethod
-    def page(self, viewer: JobViewer, *, kind: str | None, statuses: Sequence[JobStatus], limit: int,
-             offset: int) -> tuple[list[Job], int]:
+    def page(
+        self, viewer: JobViewer, *, kind: str | None, statuses: Sequence[JobStatus], limit: int, offset: int
+    ) -> tuple[list[Job], int]:
         """The viewer's jobs, newest first, filtered before paging; and how many there are in all."""
 
 
@@ -116,14 +133,20 @@ class _MemoryTx(JobTx):
         return job
 
     def count(self, kind, statuses, *, principal_id=None, org_id=None) -> int:
-        return sum(1 for j in self.o.jobs.values() if j.kind == kind and j.status in statuses
-                   and (principal_id is None or j.principal_id == principal_id)
-                   and (org_id is None or j.org_id == org_id))
+        return sum(
+            1
+            for j in self.o.jobs.values()
+            if j.kind == kind
+            and j.status in statuses
+            and (principal_id is None or j.principal_id == principal_id)
+            and (org_id is None or j.org_id == org_id)
+        )
 
     def ahead(self, job: Job) -> int:
-        before = self.o.order[:self.o.order.index(job.job_id)]
-        return sum(1 for jid in before
-                   if self.o.jobs[jid].kind == job.kind and self.o.jobs[jid].status is JobStatus.QUEUED)
+        before = self.o.order[: self.o.order.index(job.job_id)]
+        return sum(
+            1 for jid in before if self.o.jobs[jid].kind == job.kind and self.o.jobs[jid].status is JobStatus.QUEUED
+        )
 
     def add_event(self, job_id, kind, *, progress=None, message=None) -> JobEvent:
         events = self.o.events.setdefault(job_id, [])
@@ -136,9 +159,12 @@ class _MemoryTx(JobTx):
 
     def page(self, viewer, *, kind, statuses, limit, offset):
         rows = [self.o.jobs[jid] for jid in reversed(self.o.order)]
-        rows = [j for j in rows if _visible(j, viewer) and (kind is None or j.kind == kind)
-                and (not statuses or j.status in statuses)]
-        return rows[offset:offset + limit], len(rows)
+        rows = [
+            j
+            for j in rows
+            if _visible(j, viewer) and (kind is None or j.kind == kind) and (not statuses or j.status in statuses)
+        ]
+        return rows[offset : offset + limit], len(rows)
 
 
 class InMemoryJobStore(JobStore):
@@ -183,6 +209,7 @@ class _PostgresTx(JobTx):
 
     def _rows(self, sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:
         from psycopg.rows import dict_row
+
         with self.connection.cursor(row_factory=dict_row) as cur:
             cur.execute(sql, params)
             return cur.fetchall() if cur.description else []
@@ -190,15 +217,26 @@ class _PostgresTx(JobTx):
     def insert(self, job: Job) -> Job:
         import psycopg
         from psycopg.types.json import Jsonb
+
         try:
-            with self.connection.transaction():          # a savepoint: a duplicate leaves the outer one usable
+            with self.connection.transaction():  # a savepoint: a duplicate leaves the outer one usable
                 rows = self._rows(
                     f"INSERT INTO {self.t} (job_id, kind, payload_version, org_id, principal_id, resource_type, "
                     "resource_id, status, dedupe_key, result) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
                     "RETURNING *",
-                    (job.job_id, job.kind, job.payload_version, job.org_id, job.principal_id, job.resource_type,
-                     job.resource_id, job.status.value, job.dedupe_key,
-                     Jsonb(job.result) if job.result is not None else None))
+                    (
+                        job.job_id,
+                        job.kind,
+                        job.payload_version,
+                        job.org_id,
+                        job.principal_id,
+                        job.resource_type,
+                        job.resource_id,
+                        job.status.value,
+                        job.dedupe_key,
+                        Jsonb(job.result) if job.result is not None else None,
+                    ),
+                )
         except psycopg.errors.UniqueViolation as exc:
             raise DuplicateJob(f"{job.kind} {job.dedupe_key}") from exc
         return _job(rows[0])
@@ -213,12 +251,16 @@ class _PostgresTx(JobTx):
 
     def update(self, job_id: str, **changes: Any) -> Job:
         from psycopg.types.json import Jsonb
+
         _check_changes(changes)
-        values = {k: (v.value if isinstance(v, JobStatus) else Jsonb(v) if k == "result" and v is not None else v)
-                  for k, v in changes.items()}
+        values = {
+            k: (v.value if isinstance(v, JobStatus) else Jsonb(v) if k == "result" and v is not None else v)
+            for k, v in changes.items()
+        }
         sets = ", ".join(f"{k} = %s" for k in values)
-        rows = self._rows(f"UPDATE {self.t} SET {sets}, updated_at = now() WHERE job_id = %s RETURNING *",
-                          (*values.values(), job_id))
+        rows = self._rows(
+            f"UPDATE {self.t} SET {sets}, updated_at = now() WHERE job_id = %s RETURNING *", (*values.values(), job_id)
+        )
         if not rows:
             raise KeyError(job_id)
         return _job(rows[0])
@@ -235,20 +277,27 @@ class _PostgresTx(JobTx):
         return int(self._rows(sql, params)[0]["n"])
 
     def ahead(self, job: Job) -> int:
-        return int(self._rows(
-            f"SELECT count(*) AS n FROM {self.t} WHERE kind = %s AND status = 'queued' "
-            "AND (queued_at, job_id) < (%s, %s)", (job.kind, job.queued_at, job.job_id))[0]["n"])
+        return int(
+            self._rows(
+                f"SELECT count(*) AS n FROM {self.t} WHERE kind = %s AND status = 'queued' "
+                "AND (queued_at, job_id) < (%s, %s)",
+                (job.kind, job.queued_at, job.job_id),
+            )[0]["n"]
+        )
 
     def add_event(self, job_id, kind, *, progress=None, message=None) -> JobEvent:
         row = self._rows(
             f"INSERT INTO {self.e} (job_id, seq, kind, progress, message) "
             f"SELECT %s, coalesce(max(seq), 0) + 1, %s, %s, %s FROM {self.e} WHERE job_id = %s RETURNING *",
-            (job_id, kind, progress, message, job_id))[0]
+            (job_id, kind, progress, message, job_id),
+        )[0]
         return JobEvent(row["job_id"], row["seq"], row["kind"], row["at"], row["progress"], row["message"])
 
     def events(self, job_id: str) -> list[JobEvent]:
-        return [JobEvent(r["job_id"], r["seq"], r["kind"], r["at"], r["progress"], r["message"])
-                for r in self._rows(f"SELECT * FROM {self.e} WHERE job_id = %s ORDER BY seq", (job_id,))]
+        return [
+            JobEvent(r["job_id"], r["seq"], r["kind"], r["at"], r["progress"], r["message"])
+            for r in self._rows(f"SELECT * FROM {self.e} WHERE job_id = %s ORDER BY seq", (job_id,))
+        ]
 
     def page(self, viewer, *, kind, statuses, limit, offset):
         where, params = ["TRUE"], []
@@ -264,13 +313,17 @@ class _PostgresTx(JobTx):
         if statuses:
             where.append("status = ANY(%s)")
             params.append([s.value for s in statuses])
-        rows = self._rows(f"SELECT *, count(*) OVER () AS total FROM {self.t} WHERE {' AND '.join(where)} "
-                          "ORDER BY queued_at DESC, job_id DESC LIMIT %s OFFSET %s", (*params, limit, offset))
+        rows = self._rows(
+            f"SELECT *, count(*) OVER () AS total FROM {self.t} WHERE {' AND '.join(where)} "
+            "ORDER BY queued_at DESC, job_id DESC LIMIT %s OFFSET %s",
+            (*params, limit, offset),
+        )
         if rows:
             return [_job(r) for r in rows], int(rows[0]["total"])
-        if offset:                                        # past the end: still say how many there are
-            return [], int(self._rows(f"SELECT count(*) AS n FROM {self.t} WHERE {' AND '.join(where)}",
-                                      params)[0]["n"])
+        if offset:  # past the end: still say how many there are
+            return [], int(
+                self._rows(f"SELECT count(*) AS n FROM {self.t} WHERE {' AND '.join(where)}", params)[0]["n"]
+            )
         return [], 0
 
 
@@ -280,6 +333,7 @@ class PostgresJobStore(JobStore):
 
     def __init__(self, connect: Callable[[], Any], schema: str):
         from ..platform.ops_store import identifier
+
         self._connect = connect
         self.schema = identifier(schema, "schema")
 

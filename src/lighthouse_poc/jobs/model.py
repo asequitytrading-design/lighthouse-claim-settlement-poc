@@ -3,6 +3,7 @@
 PgQueuer is the engine behind the ``JobQueue`` port; nothing here knows it. A job carries the person and the
 organization that asked (QD-5); its payload travels with the queue entry, never in these rows (no prompt text).
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -29,6 +30,7 @@ OPEN_STATUSES = (JobStatus.QUEUED, JobStatus.RUNNING)
 @dataclass(frozen=True)
 class Requester:
     """Who asked for a job: the person and the organization they acted in. ``None`` for a system job."""
+
     principal_id: str | None
     org_id: str | None
 
@@ -36,6 +38,7 @@ class Requester:
 @dataclass(frozen=True)
 class JobViewer:
     """Whose jobs a person may see: their own, or their organization's with ``job.view.all`` (QD-5)."""
+
     principal_id: str | None
     org_id: str | None
     sees_org: bool = False
@@ -67,22 +70,37 @@ class Job:
 
     def as_dict(self) -> dict[str, Any]:
         """For the API (Q4): no dedupe key or queue id (the engine's business), timestamps as ISO text."""
+
         def iso(value: datetime | None) -> str | None:
             return value.isoformat() if value else None
-        return {"job_id": self.job_id, "kind": self.kind, "status": self.status.value, "org_id": self.org_id,
-                "principal_id": self.principal_id, "resource_type": self.resource_type,
-                "resource_id": self.resource_id, "progress": self.progress, "message": self.message,
-                "attempts": self.attempts, "notice_code": self.notice_code, "result_ref": self.result_ref,
-                "result": self.result, "cancel_requested": self.cancel_requested,
-                "queued_at": iso(self.queued_at), "started_at": iso(self.started_at),
-                "finished_at": iso(self.finished_at), "updated_at": iso(self.updated_at)}
+
+        return {
+            "job_id": self.job_id,
+            "kind": self.kind,
+            "status": self.status.value,
+            "org_id": self.org_id,
+            "principal_id": self.principal_id,
+            "resource_type": self.resource_type,
+            "resource_id": self.resource_id,
+            "progress": self.progress,
+            "message": self.message,
+            "attempts": self.attempts,
+            "notice_code": self.notice_code,
+            "result_ref": self.result_ref,
+            "result": self.result,
+            "cancel_requested": self.cancel_requested,
+            "queued_at": iso(self.queued_at),
+            "started_at": iso(self.started_at),
+            "finished_at": iso(self.finished_at),
+            "updated_at": iso(self.updated_at),
+        }
 
 
 @dataclass(frozen=True)
 class JobEvent:
     job_id: str
     seq: int
-    kind: str                       # queued | started | progress | succeeded | failed | cancel_requested | cancelled
+    kind: str  # queued | started | progress | succeeded | failed | cancel_requested | cancelled
     at: datetime | None = None
     progress: float | None = None
     message: str | None = None
@@ -99,6 +117,7 @@ class JobPage:
 @dataclass(frozen=True)
 class Enqueued:
     """The job a request led to; ``created`` is False when the same request already had one (dedupe, QD-4)."""
+
     job: Job
     created: bool
 
@@ -106,6 +125,7 @@ class Enqueued:
 @dataclass(frozen=True)
 class Admission:
     """Whether a queued job may start now under the fair-use limits (QD-6), and how many wait before it."""
+
     start: bool
     reason: str = ""
     ahead: int = 0

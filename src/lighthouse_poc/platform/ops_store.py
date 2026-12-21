@@ -156,6 +156,7 @@ class OpsStore:
         """A psycopg connection in autocommit (PgQueuer's driver requires it); a transaction is opened explicitly
         with ``connection.transaction()``. The caller closes it. On Lakebase it carries a fresh token."""
         import psycopg
+
         if self.config.kind == "postgres":
             return psycopg.connect(plain_dsn(self.config.url or ""), autocommit=True)
         return psycopg.connect(**self._lakebase(), password=self._password(), sslmode="require", autocommit=True)

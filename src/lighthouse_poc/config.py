@@ -198,6 +198,7 @@ class OpsStoreConfig:
 class JobsConfig:
     """Fair use of background jobs (spec-async-jobs QD-6): running at once per person and per organization for each
     kind, and waiting per person; ``kinds`` overrides the first two for one kind ({kind: {per_person, per_org}})."""
+
     per_person: int = 2
     per_org: int = 8
     queued_per_person: int = 20
@@ -258,8 +259,8 @@ class Profile:
     access: AccessConfig = field(default_factory=AccessConfig)
     ops_store: OpsStoreConfig = field(default_factory=OpsStoreConfig)
     jobs: JobsConfig = field(default_factory=JobsConfig)
-    catalog: Any = field(default=None, repr=False, compare=False)   # models saved in the app (platform/live.py, ADR-041)
-    connection: Any = field(default=None, repr=False, compare=False)   # the Kong connection saved in the app (ADR-042)
+    catalog: Any = field(default=None, repr=False, compare=False)  # models saved in the app (platform/live.py, ADR-041)
+    connection: Any = field(default=None, repr=False, compare=False)  # the Kong connection saved in the app (ADR-042)
 
     def model(self, alias: str | None = None) -> ModelRoute:
         alias = current_model_name(alias or self.default_app_model)
@@ -524,11 +525,12 @@ def _jobs_config(raw: Any, source_name: str) -> JobsConfig:
             raise ConfigurationError(f"Profile {source_name}: jobs.kinds.{kind} takes per_person and per_org")
         per_kind.append((str(kind), {k: positive(v, f"jobs.kinds.{kind}.{k}", 1) for k, v in limits.items()}))
     defaults = JobsConfig()
-    return JobsConfig(per_person=positive(raw.get("per_person"), "jobs.per_person", defaults.per_person),
-                      per_org=positive(raw.get("per_org"), "jobs.per_org", defaults.per_org),
-                      queued_per_person=positive(raw.get("queued_per_person"), "jobs.queued_per_person",
-                                                 defaults.queued_per_person),
-                      kinds=tuple(per_kind))
+    return JobsConfig(
+        per_person=positive(raw.get("per_person"), "jobs.per_person", defaults.per_person),
+        per_org=positive(raw.get("per_org"), "jobs.per_org", defaults.per_org),
+        queued_per_person=positive(raw.get("queued_per_person"), "jobs.queued_per_person", defaults.queued_per_person),
+        kinds=tuple(per_kind),
+    )
 
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

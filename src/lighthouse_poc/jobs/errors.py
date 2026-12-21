@@ -3,6 +3,7 @@
 A job that ends badly keeps the rule's code in ``job.notice_code`` (``job_failed``, ``job_cancelled``,
 ``job_access_changed``), so the Activity page (Q5) words it exactly like a failed request.
 """
+
 from __future__ import annotations
 
 from ..exceptions import LighthouseError

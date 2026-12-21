@@ -3,6 +3,7 @@
 Runs only when LIGHTHOUSE_TEST_PG_URL points at a local Postgres (scripts/check_before_pr.py sets it). Each run uses
 its own schema (our chain at head plus PgQueuer's tables) and drops it afterwards. Never point it at a shared database.
 """
+
 import logging
 import os
 import threading
@@ -27,9 +28,10 @@ def ops():
 
     from lighthouse_poc.config import OpsStoreConfig
     from lighthouse_poc.platform.ops_store import OpsMigrator, OpsStore, sqlalchemy_url
+
     try:
         import pgqueuer  # noqa: F401
-    except ImportError:            # never a silent skip of the Postgres tests (X-50): say what to install
+    except ImportError:  # never a silent skip of the Postgres tests (X-50): say what to install
         pytest.fail("PgQueuer is missing: install the extra 'jobs' (python3 scripts/setup_local.py)")
     schema = f"t_jobs_{uuid.uuid4().hex[:8]}"
     store = OpsStore(OpsStoreConfig(kind="postgres", url=URL, schema=schema))
@@ -43,16 +45,32 @@ def ops():
 
 def service(ops, queue=None, **kw):
     from lighthouse_poc.jobs import JobKind, JobKindRegistry, JobService, PgQueuerJobQueue, PostgresJobStore
-    kinds = JobKindRegistry((
-        JobKind("evaluation.run", Request, permission="eval.run", dedupe=lambda r: f"{r.use_case}/{r.dataset}",
-                resource_type="use_case", resource_id=lambda r: r.use_case),
-        JobKind("platform.sync", Request, permission="eval.run")))
-    return JobService(PostgresJobStore(ops.connect, ops.schema), queue or PgQueuerJobQueue(ops.schema, ops.prefix),
-                      kinds, logger=LOG, **kw)
+
+    kinds = JobKindRegistry(
+        (
+            JobKind(
+                "evaluation.run",
+                Request,
+                permission="eval.run",
+                dedupe=lambda r: f"{r.use_case}/{r.dataset}",
+                resource_type="use_case",
+                resource_id=lambda r: r.use_case,
+            ),
+            JobKind("platform.sync", Request, permission="eval.run"),
+        )
+    )
+    return JobService(
+        PostgresJobStore(ops.connect, ops.schema),
+        queue or PgQueuerJobQueue(ops.schema, ops.prefix),
+        kinds,
+        logger=LOG,
+        **kw,
+    )
 
 
 def queue_rows(ops) -> list[dict]:
     from psycopg.rows import dict_row
+
     with ops.connect() as connection, connection.cursor(row_factory=dict_row) as cur:
         cur.execute(f"SELECT id, entrypoint, headers FROM {ops.schema}.{ops.prefix}pgqueuer ORDER BY id")
         return cur.fetchall()
@@ -63,6 +81,7 @@ A = ("alice", "org-a")
 
 def test_enqueue_writes_our_row_and_the_pgqueuer_entry_together(ops):
     from lighthouse_poc.jobs import JobStatus, Requester
+
     jobs = service(ops)
     job = jobs.enqueue(Requester(*A), "evaluation.run", {"use_case": "uc1", "dataset": "golden"}).job
     rows = queue_rows(ops)
@@ -89,13 +108,16 @@ def test_a_failing_queue_rolls_our_row_back(ops):
 
 def test_the_same_request_twice_returns_the_first_job_even_at_the_same_moment(ops):
     from lighthouse_poc.jobs import Requester
+
     jobs = service(ops)
     results, start = [], threading.Barrier(4)
 
     def ask(n):
         start.wait()
-        results.append(jobs.enqueue(Requester(f"p{n}", "org-a"), "evaluation.run",
-                                    {"use_case": "uc1", "dataset": "golden"}))
+        results.append(
+            jobs.enqueue(Requester(f"p{n}", "org-a"), "evaluation.run", {"use_case": "uc1", "dataset": "golden"})
+        )
+
     threads = [threading.Thread(target=ask, args=(n,)) for n in range(4)]
     for t in threads:
         t.start()
@@ -107,6 +129,7 @@ def test_the_same_request_twice_returns_the_first_job_even_at_the_same_moment(op
 
 def test_failed_jobs_give_their_key_up_and_finished_ones_keep_it(ops):
     from lighthouse_poc.jobs import Requester
+
     jobs, who = service(ops), Requester(*A)
     first = jobs.enqueue(who, "evaluation.run", {"use_case": "uc1", "dataset": "golden"}).job
     jobs.start(first.job_id)
@@ -121,9 +144,11 @@ def test_failed_jobs_give_their_key_up_and_finished_ones_keep_it(ops):
 
 def test_lists_page_on_the_server_and_scope_by_person_and_organization(ops):
     from lighthouse_poc.jobs import JobNotFound, JobStatus, Requester
+
     jobs = service(ops)
-    ids = [jobs.enqueue(Requester(*A), "platform.sync", {"use_case": "u", "dataset": str(n)}).job.job_id
-           for n in range(12)]
+    ids = [
+        jobs.enqueue(Requester(*A), "platform.sync", {"use_case": "u", "dataset": str(n)}).job.job_id for n in range(12)
+    ]
     other = jobs.enqueue(Requester("carol", "org-b"), "platform.sync", {"use_case": "u", "dataset": "x"}).job
     page = jobs.list(Requester(*A), limit=10)
     assert (page.total, len(page.items), page.items[0].job_id) == (12, 10, ids[-1])
@@ -137,9 +162,11 @@ def test_lists_page_on_the_server_and_scope_by_person_and_organization(ops):
 
 def test_admission_counts_running_jobs_and_ahead_counts_the_queue(ops):
     from lighthouse_poc.jobs import FairUse, Requester
+
     jobs = service(ops, fair_use=FairUse(per_person=1, per_org=5))
-    first, second, third = (jobs.enqueue(Requester(*A), "platform.sync", {"use_case": "u", "dataset": str(n)}).job
-                            for n in range(3))
+    first, second, third = (
+        jobs.enqueue(Requester(*A), "platform.sync", {"use_case": "u", "dataset": str(n)}).job for n in range(3)
+    )
     jobs.start(first.job_id)
     held = jobs.admission(jobs.get(Requester(*A), third.job_id))
     assert (held.start, held.reason, held.ahead) == (False, "per_person", 1)

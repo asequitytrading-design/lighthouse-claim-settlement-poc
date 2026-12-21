@@ -4,6 +4,7 @@ A job is a resource of type ``job`` in its organization, owned by the person who
 lets a person cancel their own jobs. The worker asks the same port again before the work starts, as that person:
 someone suspended, without the role any more or moved to another organization is refused there.
 """
+
 from __future__ import annotations
 
 from typing import Callable, Protocol
@@ -16,12 +17,14 @@ VIEW, VIEW_ALL, CANCEL = "job.view", "job.view.all", "job.cancel"
 
 
 class JobAccess(Protocol):
-    def require(self, requester: Requester, permission: str, *, owner_id: str | None = None,
-                job_id: str | None = None) -> None:
+    def require(
+        self, requester: Requester, permission: str, *, owner_id: str | None = None, job_id: str | None = None
+    ) -> None:
         """Raise the access layer's refusal (a catalogued notice) when the person may not do this."""
 
-    def allows(self, requester: Requester, permission: str, *, owner_id: str | None = None,
-               job_id: str | None = None) -> bool:
+    def allows(
+        self, requester: Requester, permission: str, *, owner_id: str | None = None, job_id: str | None = None
+    ) -> bool:
         """The same decision without raising, as enforced (audit mode lets it through and records it)."""
 
 
@@ -38,16 +41,22 @@ class OpenJobAccess:
 class AuthorizerJobAccess:
     """The access layer's decision for a requester, looked up fresh each time (a suspension counts at once)."""
 
-    def __init__(self, authorizer: Authorizer, principal: Callable[[str], Principal | None],
-                 org_active: Callable[[str], bool]):
+    def __init__(
+        self, authorizer: Authorizer, principal: Callable[[str], Principal | None], org_active: Callable[[str], bool]
+    ):
         self.authorizer = authorizer
         self._principal = principal
         self._org_active = org_active
 
     def _check(self, requester: Requester, permission: str, owner_id: str | None, job_id: str | None):
         principal = self._principal(requester.principal_id) if requester.principal_id else None
-        resource = Resource(type="job", id=job_id, org_id=requester.org_id, owner_id=owner_id,
-                            org_active=self._org_active(requester.org_id) if requester.org_id else True)
+        resource = Resource(
+            type="job",
+            id=job_id,
+            org_id=requester.org_id,
+            owner_id=owner_id,
+            org_active=self._org_active(requester.org_id) if requester.org_id else True,
+        )
         return principal, resource
 
     def require(self, requester, permission, *, owner_id=None, job_id=None) -> None:
