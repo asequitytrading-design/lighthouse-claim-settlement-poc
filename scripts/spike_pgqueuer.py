@@ -22,6 +22,8 @@ import argparse
 import asyncio
 import json
 import os
+import select
+import tempfile
 import signal
 import statistics
 import subprocess
@@ -53,6 +55,15 @@ def identifier(name: str) -> str:
     return name
 
 
+def spike_schema(name: str) -> str:
+    """The throwaway schema the spike drops (CASCADE) at its start and end: only a name ending in `_spike`, so a real
+    operational store (`lighthouse_ops`) can never be named by mistake."""
+    identifier(name)
+    if not name.endswith("_spike"):
+        raise SpikeError(f"the spike drops its schema; use a name ending in _spike, not {name!r}")
+    return name
+
+
 def percentile(values: list[float], pct: float) -> float | None:
     """Nearest-rank percentile (pct in 0..100); None for no values."""
     if not values:
@@ -69,6 +80,15 @@ def summarise_ms(values_s: list[float]) -> dict:
     ms = [v * 1000 for v in values_s]
     return {"n": len(ms), "p50_ms": round(percentile(ms, 50), 1), "p95_ms": round(percentile(ms, 95), 1),
             "max_ms": round(max(ms), 1), "mean_ms": round(statistics.fmean(ms), 1)}
+
+
+def tail(path: Path, chars: int = 800) -> str:
+    """The end of a worker's stderr, for the error that says why it did not start."""
+    try:
+        text = path.read_text(errors="replace").strip()
+    except OSError as exc:
+        return f"(no log: {type(exc).__name__})"
+    return text[-chars:] or "(empty stderr)"
 
 
 def plan_is_empty(plan_output: str) -> bool:
@@ -120,7 +140,7 @@ async def worker_main(args: argparse.Namespace) -> None:
     from pgqueuer import Job, PgQueuer
     from pgqueuer.db import PsycopgDriver
 
-    target = Target(plain_dsn(os.environ["PGQUEUER_DSN"]), identifier(args.schema), identifier(args.prefix), "")
+    target = Target(plain_dsn(os.environ["PGQUEUER_DSN"]), spike_schema(args.schema), identifier(args.prefix), "")
     queue_conn, record_conn = await connect(target), await connect(target)
     pgq = PgQueuer(PsycopgDriver(queue_conn), settings=target.settings())
     run_table = f"{target.schema}.spike_run"
@@ -166,18 +186,26 @@ async def worker_main(args: argparse.Namespace) -> None:
 class Workers:
     target: Target
     procs: list[subprocess.Popen] = field(default_factory=list)
+    logs: list[Path] = field(default_factory=list)
 
     def start(self, name: str, *, dequeue_timeout: float = 30, heartbeat: float = 30, batch: int = 4,
-              max_concurrent: int = 4, work_ms: int = 50, slow_s: float = 15) -> subprocess.Popen:
+              max_concurrent: int = 4, work_ms: int = 50, slow_s: float = 15,
+              ready_timeout: float = 90) -> subprocess.Popen:
         cmd = [sys.executable, str(Path(__file__).resolve()), "worker", "--name", name,
                "--schema", self.target.schema, "--prefix", self.target.prefix,
                "--dequeue-timeout", str(dequeue_timeout), "--heartbeat", str(heartbeat), "--batch", str(batch),
                "--max-concurrent", str(max_concurrent), "--work-ms", str(work_ms), "--slow-s", str(slow_s)]
-        proc = subprocess.Popen(cmd, env=self.target.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-        line = proc.stdout.readline().strip() if proc.stdout else ""
+        log = Path(tempfile.mkstemp(prefix=f"spike-{name}-", suffix=".log")[1])
+        self.logs.append(log)
+        with log.open("w") as err:
+            proc = subprocess.Popen(cmd, env=self.target.env, stdout=subprocess.PIPE, stderr=err, text=True)
+        ready, _, _ = select.select([proc.stdout], [], [], ready_timeout)
+        line = proc.stdout.readline().strip() if ready else ""
         if line != "READY":
             proc.kill()
-            raise SpikeError(f"worker {name} did not start (exit {proc.poll()})")
+            proc.wait(timeout=10)
+            reason = "no READY within %.0f s" % ready_timeout if not ready else f"exit {proc.returncode}"
+            raise SpikeError(f"worker {name} did not start ({reason}): {tail(log)}")
         self.procs.append(proc)
         return proc
 
@@ -191,6 +219,11 @@ class Workers:
             except subprocess.TimeoutExpired:
                 proc.kill()
         self.procs.clear()
+
+    def remove_logs(self) -> None:
+        for log in self.logs:
+            log.unlink(missing_ok=True)
+        self.logs.clear()
 
 
 # ------------------------------------------------------------------ steps
@@ -353,7 +386,7 @@ async def step_heartbeat(conn, target: Target, workers: Workers, heartbeat: floa
 
 async def run_all(args: argparse.Namespace) -> dict:
     import pgqueuer
-    target = Target(plain_dsn(args.dsn), identifier(args.schema), identifier(args.prefix), args.label)
+    target = Target(plain_dsn(args.dsn), spike_schema(args.schema), identifier(args.prefix), args.label)
     conn = await connect(target)
     cur = await conn.execute("SELECT current_setting('server_version')")
     server = (await cur.fetchone())[0]
@@ -372,6 +405,7 @@ async def run_all(args: argparse.Namespace) -> dict:
         report["heartbeat"] = await step_heartbeat(conn, target, workers, args.heartbeat, args.slow_s)
     finally:
         workers.stop_all()
+        workers.remove_logs()
         if not args.keep:
             await conn.execute(f"DROP SCHEMA IF EXISTS {target.schema} CASCADE")
         await conn.close()

@@ -52,3 +52,30 @@ def test_plan_is_empty_reads_the_cli_message():
 def test_parser_defaults_stay_local_and_throwaway():
     args = spike.parser().parse_args(["all", "--dsn", "postgresql://u@h/db"])
     assert args.schema == "lighthouse_ops_spike" and args.prefix == "lh_" and not args.keep
+
+
+@pytest.mark.parametrize("name", ["lighthouse_ops", "public", "lighthouse_app", "ops_spike_x"])
+def test_spike_schema_refuses_a_schema_it_must_not_drop(name):
+    with pytest.raises(spike.SpikeError):
+        spike.spike_schema(name)
+
+
+def test_spike_schema_accepts_a_throwaway_name():
+    assert spike.spike_schema("lighthouse_ops_spike") == "lighthouse_ops_spike"
+
+
+def test_tail_keeps_the_end_of_a_log(tmp_path):
+    log = tmp_path / "w.log"
+    log.write_text("x" * 1000 + "the cause")
+    assert spike.tail(log, chars=20).endswith("the cause")
+    assert spike.tail(tmp_path / "missing.log").startswith("(no log")
+
+
+def test_a_worker_that_cannot_start_reports_why():
+    target = spike.Target("postgresql://nobody@127.0.0.1:1/none", "lighthouse_ops_spike", "lh_", "test")
+    workers = spike.Workers(target)
+    with pytest.raises(spike.SpikeError) as caught:
+        workers.start("broken", ready_timeout=60)
+    message = str(caught.value)
+    assert "did not start" in message and "Error" in message          # the worker's own error, not only an exit code
+    workers.remove_logs()

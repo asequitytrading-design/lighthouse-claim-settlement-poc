@@ -123,9 +123,12 @@ entrypoints from the registry with their limits and retry executors; per job: pe
 cancellation scope; heartbeat and graceful shutdown settings; `/health` and Prometheus `/metrics`; modes of QD-8
 (`embedded` inside the API with the same code); local compose service `worker` and `setup_local.py` readiness;
 Databricks deployment in the bundle, after a hosting test on the enterprise workspace (second app without a UI or a
-continuous job; ADR-048's open row); the worker on Lakebase uses the direct host and reconnects with a fresh credential; scaling notes for AWS (scale on backlog). **Tests:** a handler runs
+continuous job; ADR-048's open row); the worker on Lakebase uses the direct host and reconnects with a fresh credential; **idle stop for the embedded mode**
+(ADR-048): the run loop ends after a quiet period with no job and restarts on the next enqueue, which the API makes itself, so
+Lakebase can scale to zero on Free Edition; scaling notes for AWS (scale on backlog). **Tests:** a handler runs
 from enqueue to `succeeded`; a raised error becomes `failed` with its notice; a killed worker's job is re-run once and
-stays correct (idempotent); cancel stops a cancellable handler; two workers never run the same job.
+stays correct (idempotent); cancel stops a cancellable handler; two workers never run the same job; an embedded worker
+stops polling after its idle period and wakes on the next enqueue.
 
 ### Q4: jobs API and live updates
 
