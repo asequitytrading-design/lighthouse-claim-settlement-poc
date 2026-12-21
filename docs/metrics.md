@@ -261,3 +261,11 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Wake-up latency on Lakebase | As *Wake-up latency*, Lakebase (Free Edition) from a laptop about 270 ms away | ms, p50/p95 | spike `wakeup` with `--label lakebase-…` | baseline 775/1142 ms (direct host); NOTIFY not delivered through the pooled host; Q3 measures a worker in the same region | Lead |
 | Worker throughput on Lakebase | As *Worker throughput*, same Lakebase run | jobs/s | spike `throughput` | baseline 1.7 (1 worker), 4.9 (3 workers), bound by the round trip; Q3 measures in region | Lead |
 
+### Operational store (Q1, ADR-048)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Operational store migrations applied | Completed runs of our `ops_*` revisions (upgrade or downgrade) | count per run | log event `ops_migration_completed` (`kpi_name` `ops_migrations_applied`) | target: every deploy runs one (idempotent); 0 `ops_migration_failed` | Lead |
+| Operational store status | Result of the capability check | OK / SKIPPED / BEHIND / UNREACHABLE | `lighthouse platform ops status`, setup readiness, notebook 02 | baseline local `OK` (ops_0001, queue tables present); Databricks `SKIPPED` until the worker is wired (Q3); target `OK` wherever a store is configured, never `BEHIND` after a deploy | Lead |
+| Operational store upgrade time | Wall time of `lighthouse platform ops upgrade` (our revisions and `pgq upgrade`) | s | CLI run | baseline local 1.6 s when already at head, CLI start included; target under 30 s on Lakebase | Lead |
+

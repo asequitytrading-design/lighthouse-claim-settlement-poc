@@ -98,7 +98,11 @@ connection (OAuth token refresh) from a long-running worker. Nothing on the shar
 
 ### Q1: operational store
 
-**Builds:** `platform/alembic_ops` (own chain, Postgres only, `ops-0001`): schema `lighthouse_ops`, tables `job`,
+**Status (2026-12-21, #173): built.** Tested on local Postgres (upgrade, downgrade, upgrade again; `pgq upgrade` twice;
+the job rules in the database); not yet run on Lakebase. The revision ID is `ops_0001`: Alembic reads `ops-0001` as a
+relative step. The Databricks profiles keep `ops_store.kind: none` (SKIPPED) until Q3 wires the worker.
+
+**Builds:** `platform/alembic_ops` (own chain, Postgres only, `ops_0001`): schema `lighthouse_ops`, tables `job`,
 `job_event`, unique dedupe index; the step that runs `pgq upgrade` for PgQueuer's tables (prefix `lh_`) after our
 revisions; profile `ops_store` (URL or Lakebase resource; none → QD-9); `setup_local.py` creates and migrates it and
 checks it; notebook 00 step 1, notebook 02 and `docs/deployment-runbook.md` (*Apply pending migrations*);

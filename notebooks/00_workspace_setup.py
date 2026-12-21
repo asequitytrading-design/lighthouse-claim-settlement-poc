@@ -9,7 +9,7 @@
 # MAGIC | 0 | Settings | catalog, schema prefix, SQL warehouse | always |
 # MAGIC | 0a | Doctor | compares `config/workspace.yaml` with this workspace and reports the access you have and lack, what differs, and what to ask the admin for; writes `doctor-out/` (read-only) | always first; stops while something is MISSING |
 # MAGIC | 0b | Access check | lists every permission or feature the setup needs that is missing, with the exact request for the workspace admin (read-only) | always first; stops here when something is MISSING |
-# MAGIC | 1 | Platform | migrations (schemas, synthetic claims, MCP tool function, app config, Agent Registry, access control, organization self-approval setting, use cases as experiments, scorer versions and their review, evaluation configurations, Agent Registry Marketplace agents), model catalog + rates, knowledge base, Vector Search index, end-to-end check | before the first deploy (Vector Search: 10-20 min the first time); **re-run before deploying a release with new migrations** (applies only the missing revisions, e.g. 0011) |
+# MAGIC | 1 | Platform | migrations (schemas, synthetic claims, MCP tool function, app config, Agent Registry, access control, organization self-approval setting, use cases as experiments, scorer versions and their review, evaluation configurations, Agent Registry Marketplace agents), model catalog + rates, knowledge base, Vector Search index, end-to-end check | before the first deploy (Vector Search: 10-20 min the first time); **re-run before deploying a release with new migrations** (applies only the missing revisions, e.g. 0011; also the operational store's `ops_*` revisions, SKIPPED without a store) |
 # MAGIC | 2 | Bundle variables | writes the bundle variables file from `config/workspace.yaml`; finds or creates the claims Genie space only when the `genie` widget is true | before the first deploy |
 # MAGIC | 3 | App grants | grants the app's service principal access (Unity Catalog, experiment; authoring from the app) | **after** the first bundle deploy |
 # MAGIC | 4 | Demo data | imports the seed pack shipped in the build (`seed/demo`): prompts with versions and review status, evaluation datasets with history, evaluation runs, release decisions, app settings | after step 3; the app is ready to use afterwards |
@@ -93,6 +93,9 @@ if dbutils.widgets.get("vector_search") == "false":
     verify.append("--no-vectors")
 assert lighthouse(verify) == 0, "platform verify failed: see the report above"
 assert lighthouse(["--profile", PROFILE, "platform", "models", "sync", *COMMON]) == 0
+# Operational store for background jobs (ADR-048): our revisions (ops_0001 ...), then PgQueuer's own upgrade. Without a
+# store (ops_store.kind none, the default until the worker is wired) it prints SKIPPED and changes nothing.
+assert lighthouse(["--profile", PROFILE, "platform", "ops", "upgrade"]) == 0, "operational store upgrade failed"
 # The default superadmin (UM-D8): LIGHTHOUSE_BOOTSTRAP_SUPERADMINS=email:<address> from the environment's secret
 # configuration (never in git). Platform Team (revision 0010) and that person, invited, holding superadmin; the account
 # links at their first sign-in. Re-runnable: prints "created" or "already there", never the address.

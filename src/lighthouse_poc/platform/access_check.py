@@ -226,10 +226,21 @@ class AccessChecker:
             return [AccessResult("lakebase", MISSING, f"not available ({_kind(exc)})",
                                  "Enable Lakebase (Databricks Postgres) and allow creating one project, or accept "
                                  "the in-app session store (LIGHTHOUSE_SESSION_STORE=sqlite)")]
+        database = self._ops_database()
         if self.lakebase_project in projects:
-            return [AccessResult("lakebase", OK, f"project {self.lakebase_project} exists")]
+            return [AccessResult("lakebase", OK, f"project {self.lakebase_project} exists"), database]
         return [AccessResult("lakebase", UNKNOWN, f"project {self.lakebase_project} will be created",
-                             f"If creation fails: create Lakebase project '{self.lakebase_project}' and grant CAN MANAGE")]
+                             f"If creation fails: create Lakebase project '{self.lakebase_project}' and grant CAN MANAGE"),
+                database]
+
+    def _ops_database(self) -> AccessResult:
+        """The operational store (background jobs, ADR-048) lives in the app's Lakebase database, schema lighthouse_ops.
+        Whether the app may create that schema shows only once the app runs, so this line says what to ask for."""
+        return AccessResult("lakebase database", UNKNOWN,
+                            "background jobs keep schema lighthouse_ops in the app's Lakebase database; "
+                            "checked after the deploy by `lighthouse platform ops status`",
+                            "Bind the Lakebase database to the app with CAN CONNECT AND CREATE, so it can create "
+                            "schema lighthouse_ops")
 
     def experiments(self) -> list[AccessResult]:
         if not self.experiment:

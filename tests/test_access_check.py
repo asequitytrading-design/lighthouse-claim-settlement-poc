@@ -77,3 +77,11 @@ def test_run_only_isolates_a_failing_check_and_rejects_unknown_names():
 def test_check_names_are_the_documented_areas():
     assert AccessChecker.CHECKS == ("identity", "catalog", "schemas", "warehouse", "models_access",
                                     "vector_search", "genie", "managed_mcp", "apps", "lakebase", "experiments")
+
+
+def test_lakebase_also_names_the_database_the_operational_store_needs():
+    client = SimpleNamespace(postgres=SimpleNamespace(
+        list_projects=lambda: [SimpleNamespace(name="projects/lighthouse-demo")]))
+    results = AccessChecker(client, PlatformNames("workspace"), LOGGER, "lighthouse").lakebase()
+    assert [(r.area, r.status) for r in results] == [("lakebase", OK), ("lakebase database", UNKNOWN)]
+    assert "lighthouse_ops" in results[1].detail and "CAN CONNECT AND CREATE" in results[1].ask

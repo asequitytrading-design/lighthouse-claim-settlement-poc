@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.22.1 · 2026-12-20 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.25.0 · 2026-12-21 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -47,6 +47,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | 15 | **HumanReview** | labeling sessions | MLflow Review App (Databricks) | in-app review (Prompt Registry) | in-app review | O: capability-checked |
 | 16 | **ScorerStore** | scorer files: write once, read | Unity Catalog volume through the Files API (`uc_volume`) | S3 (`s3`, create-only `IfNoneMatch`) | a stage, or S3 | **exists**: `platform/scorer_store.py`, chosen by `platform.scorer_store` / `scorer_root`; a local folder for development. Local tested for real, S3 and volume with fakes only |
 | 17 | **GatewayAdmin** | agents and their keys in the gateway, set from the Agent Registry | none (Unity Gateway is managed in the workspace) | Kong Admin API (open source or paid) | Kong Admin API | **exists**: `platform/gateway_admin.py` (`gateway.admin.kind`: `kong` \| `none`, ADR-039) |
+| 18 | **JobQueue** | background jobs: enqueue, pick, heartbeat, cancel; the operational store | Postgres on Lakebase (POC phase) with PgQueuer; our `job`/`job_event` tables in schema `lighthouse_ops` | Amazon RDS for PostgreSQL with PgQueuer (same code) | a Postgres service with PgQueuer | partial (Q1): the operational store exists (`platform/ops_store.py`, own Alembic chain `platform/alembic_ops`, `ops_store` profile section, `pgq upgrade` step); the port and its PgQueuer and in-memory adapters come with Q2. Vendor code: only the Lakebase token (as the SessionStore) |
 
 ## Module map
 
@@ -173,6 +174,14 @@ reads them back through the cost views.
 `eval_dataset_change` and `eval_dataset_snapshot`. A profile left on `unity_catalog` with an open-source MLflow
 registry answers with a clear message.
 
+### The operational store's own chain (ADR-048)
+
+The operational store is Postgres on every target, so its revisions (`platform/alembic_ops/versions`, IDs `ops_0001`
+...; no hyphen, which Alembic would read as a relative step) are plain Postgres and do not go through the dialect: this
+is the one exception to "one revision chain". Its version table is `<schema>.ops_alembic_version`. PgQueuer's own
+tables are never written in a revision: `pgq upgrade` applies them after our revisions (`OpsMigrator.upgrade`), and is
+idempotent. Without a store (`ops_store.kind: none`) the capability check reports SKIPPED (QD-9).
+
 ## Rules for new code (CLAUDE.md)
 
 1. Talk to vendor services only through a port; add the port first if it does not exist.
@@ -272,3 +281,4 @@ data-classification and retention checks before anything is copied.
 | 1.21.0 | 2026-12-17 | Model aliases (ADR-040, Alembic 0027, plain CREATE TABLE): table `model_alias` (SCD2) kept in step with `config/model_aliases.yaml`; resolved at run time through `config.register_model_resolver`; no vendor call; tested on Postgres, not yet on a workspace |
 | 1.22.0 | 2026-12-17 | `GatewayAdmin` port (X-41, ADR-042, Alembic 0030, plain CREATE TABLE): the connection can be entered in the app and change while it runs (`platform/gateway_connection.py`, `FollowingGatewayAdmin`); Kong: `about`, `global_plugins` and a short-lived test consumer for the checks (`platform/gateway_probe.py`). Models and prices edited in the app (X-40, ADR-041, Alembic 0029) use the dialect's literals; `model_alias` of 1.21.0 is dropped. Tested on Postgres, not yet on a workspace |
 | 1.22.1 | 2026-12-20 | Note: Postgres (pgvector, PgQueuer) is the relational database; Lakebase in the POC phase, Amazon RDS for PostgreSQL from the dev environment; Aurora no longer named. |
+| 1.25.0 | 2026-12-21 | `JobQueue` port listed (#18, Q1, ADR-048): the operational store on Postgres (Lakebase now, Amazon RDS for PostgreSQL later) with its own Postgres-only Alembic chain (`ops_0001`: `job`, `job_event`), PgQueuer's tables by `pgq upgrade`, profile section `ops_store` (`none` / `postgres` / `lakebase`); vendor code only the Lakebase token. Tested on local Postgres, not yet on Lakebase |

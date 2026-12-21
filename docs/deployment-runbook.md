@@ -253,7 +253,17 @@ lighthouse --profile databricks platform db sql --from <current revision> --cata
 lighthouse --profile databricks platform db upgrade --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE
 ```
 
-Route B: re-run notebook 00 step 1 or notebook 02 (cell *Apply pending migrations*).
+The operational store for background jobs (Postgres: Lakebase now, Amazon RDS for PostgreSQL later) has its own
+revisions (`ops_0001` ...) and PgQueuer's tables; one command applies both, with or before the deploy, and is
+idempotent. Without a store (`ops_store.kind: none`, the default until the worker is wired) it reports SKIPPED:
+
+```powershell
+lighthouse --profile databricks platform ops status
+lighthouse --profile databricks platform ops sql
+lighthouse --profile databricks platform ops upgrade
+```
+
+Route B: re-run notebook 00 step 1 or notebook 02 (cells *Apply pending migrations* and *Operational store*).
 
 ### A7. Lakebase (step 3)
 
@@ -499,6 +509,7 @@ a failure notice shows **View details** to admins only.
 | Access | notebook 00 step 0b / `lighthouse platform access-check` | nothing `MISSING` |
 | Demo data | notebook 00 step 4 / `platform seed import` | every line `OK`; app → Prompt Registry shows `claim_settlement_review` v3-v4 (v4 published) and `claim_evidence_request` v1-v2; Evaluations lists the imported runs |
 | Platform | `lighthouse platform verify` / notebook 00 step 1 | all `PASSED` or `SKIPPED` with a reason |
+| Operational store | `lighthouse platform ops status` / notebook 02 *Operational store* | `OK`, or `SKIPPED` while no store is configured |
 | Data | Catalog Explorer → `<prefix>ai_claims.claim_case` | 40 rows |
 | App | `/api/health` on the app URL (signed in) | `ok`; `live_settings` listed |
 | Warm-up | `demo_env.py up` (route B: notebook 06 step 2, then one copilot question) | copilot, claim_case, guidance, genie, warehouse: `ok` |

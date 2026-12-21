@@ -58,6 +58,9 @@ class SetupFailed(RuntimeError):
     """A step that the rest depends on did not work; the message says what to do."""
 
 
+EXTRAS = "dev,platform,app,jobs"          # jobs: PgQueuer for the operational store (ADR-048)
+
+
 def say(mark: str, text: str) -> None:
     print(f"  [{mark:<4}] {text}", flush=True)
 
@@ -117,18 +120,18 @@ def stage_one(args) -> int:
             else:
                 base = shutil.which("python3.12") or sys.executable
                 run([base, "-m", "venv", str(VENV)])
-        wanted = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        wanted = (ROOT / "pyproject.toml").read_text(encoding="utf-8") + f"\nextras: {EXTRAS}"   # new extra -> reinstall
         if args.skip_install:
             say("skip", "package install (--skip-install)")
         elif not STAMP.exists() or STAMP.read_text(encoding="utf-8") != wanted:
-            say("fix", "installing the package with extras dev, platform, app (a few minutes the first time)")
+            say("fix", f"installing the package with extras {EXTRAS} (a few minutes the first time)")
             python = str(venv_python())
             if uv:                                  # a uv-made venv has no pip
-                run([uv, "pip", "install", "-q", "--python", python, "-e", ".[dev,platform,app]"])
+                run([uv, "pip", "install", "-q", "--python", python, "-e", f".[{EXTRAS}]"])
             else:
                 if run([python, "-m", "pip", "--version"], check=False).returncode != 0:
                     run([python, "-m", "ensurepip", "--upgrade"])
-                run([python, "-m", "pip", "install", "-q", "-e", ".[dev,platform,app]"])
+                run([python, "-m", "pip", "install", "-q", "-e", f".[{EXTRAS}]"])
             STAMP.write_text(wanted, encoding="utf-8")
         else:
             say("ok", ".venv is current with pyproject.toml")
@@ -247,6 +250,7 @@ def ensure_database(env: dict) -> None:
         lighthouse("platform", "db", "upgrade", env=env)
         say("fix", f"migrations applied: was {before.split(':', 1)[1].strip()}")
     say("ok", "schema at head: " + lighthouse("platform", "db", "current", env=env).split(":", 1)[1].strip())
+    say("ok", "operational store: " + lighthouse("platform", "ops", "upgrade", env=env).split("; now at ", 1)[-1])
     lighthouse("platform", "models", "sync", env=env)
     say("ok", "model catalog and rate card synced")
     say("ok", lighthouse("platform", "agents", "sync", "--new-only", env=env))   # edits made in the app stay
@@ -404,6 +408,11 @@ def readiness(env: dict) -> int:
     except SetupFailed as exc:
         check(False, "", f"platform database not reachable: {str(exc).splitlines()[0]}")
         return finish(failures)
+    try:
+        ops = lighthouse("platform", "ops", "status", env=env)
+        check(True, ops, "")
+    except SetupFailed as exc:
+        check(False, "", f"{str(exc).splitlines()[-1]} (python3 scripts/setup_local.py migrates it)")
     try:
         runtime, engine = access_store(env)
         try:
