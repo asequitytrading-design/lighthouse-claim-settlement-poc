@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.27.0 · 2026-12-21 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.28.0 · 2026-12-21 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -283,3 +283,4 @@ data-classification and retention checks before anything is copied.
 | 1.22.1 | 2026-12-20 | Note: Postgres (pgvector, PgQueuer) is the relational database; Lakebase in the POC phase, Amazon RDS for PostgreSQL from the dev environment; Aurora no longer named. |
 | 1.25.0 | 2026-12-21 | `JobQueue` port listed (#18, Q1, ADR-048): the operational store on Postgres (Lakebase now, Amazon RDS for PostgreSQL later) with its own Postgres-only Alembic chain (`ops_0001`: `job`, `job_event`), PgQueuer's tables by `pgq upgrade`, profile section `ops_store` (`none` / `postgres` / `lakebase`); vendor code only the Lakebase token. Tested on local Postgres, not yet on Lakebase |
 | 1.27.0 | 2026-12-21 | `JobQueue` port built (#18, Q2): `jobs/queue.py` with the PgQueuer adapter (its synchronous enqueue on our transaction's connection, the job ID in the entry's headers) and an in-memory one; `jobs/store.py` holds the job tables' SQL (Postgres) and an in-memory store. No new vendor coupling. Tested on local Postgres, not yet on Lakebase (1.26.0 stays reserved for Q3) |
+| 1.28.0 | 2026-12-21 | Live job updates on port #18 (Q4, QD-7): every job change sends `pg_notify('<schema>_jobs', job_id)` in its own transaction (`jobs/store.py`, the job ID only); the API listens on one connection per process (`jobs/feed.py`, `OpsStore.connect_async`) and falls back to polling when NOTIFY is absent (no Postgres, or a pooler in transaction mode that drops it). Plain Postgres, no vendor construct; Amazon RDS for PostgreSQL behaves the same. Tested on local Postgres, not yet on Lakebase (whether its pooler passes NOTIFY is open: the polling fallback covers it) |

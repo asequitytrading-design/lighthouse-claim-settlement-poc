@@ -280,6 +280,15 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Refused on re-check | Queued jobs failed with `job_access_changed` before they started (suspended, role removed, organization changed) | count per day | log event `job refused on recheck` (`kpi_name` `jobs_refused_on_recheck`) | target: only after real access changes; never for a person who still has the permission | Lead |
 | Cancellations | Jobs cancelled while queued or asked to stop while running | count per day | log event `job cancel` (`kpi_name` `jobs_cancelled`) | baseline from Q5 (cancel in the UI) | Lead |
 
+### Background jobs: API and live updates (Q4, spec-async-jobs QD-5, QD-7)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Change-to-screen latency | Time from a job's change to its event on the person's stream | seconds | `tests/test_job_routes.py` (same process), `tests/test_postgres_jobs.py` (another process, NOTIFY) | locally < 1 s in both tests; target < 1 s with NOTIFY, at most the polling interval (2 s, backing off to 15 s while quiet) without | Lead |
+| Streams without NOTIFY | Streams closed while the process was not listening (they relied on polling) | % of `jobs_stream_closed` with `listening` false | log event `job stream closed` (`kpi_name` `jobs_stream_closed`, `listening`, `mode`) | baseline from the first Lakebase run (its pooler may drop NOTIFY); target 0 % on Amazon RDS | Lead |
+| Open streams | Streams opened per day, per organization | count per day | log event `job stream opened` (`kpi_name` `jobs_stream_opened`) | baseline from Q5 (the Activity tray opens one per signed-in tab); each closes after at most 5 minutes and the browser reopens it | Lead |
+| Cross-organization reads | Job detail, cancel or impact answered with anything but `job_not_found` for another organization's job | count | `tests/test_job_routes.py` | target 0 | Lead |
+
 ### Module boundaries (Q12, ADR-049)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |

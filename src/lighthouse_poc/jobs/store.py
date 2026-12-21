@@ -35,6 +35,11 @@ UPDATABLE = {
 }
 
 
+def jobs_channel(schema: str) -> str:
+    """The NOTIFY channel on which every change of a job is announced (its ID only; the live feed, QD-7)."""
+    return f"{schema}_jobs"
+
+
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -76,6 +81,10 @@ class JobTx(ABC):
 
     @abstractmethod
     def events(self, job_id: str) -> list[JobEvent]: ...
+
+    @abstractmethod
+    def changed(self, viewer: JobViewer, since: datetime, limit: int) -> list[Job]:
+        """The viewer's jobs changed after ``since``, oldest change first (the live feed, Q4)."""
 
     @abstractmethod
     def page(
@@ -157,6 +166,10 @@ class _MemoryTx(JobTx):
     def events(self, job_id: str) -> list[JobEvent]:
         return list(self.o.events.get(job_id, []))
 
+    def changed(self, viewer, since, limit):
+        rows = [j for j in self.o.jobs.values() if _visible(j, viewer) and j.updated_at and j.updated_at > since]
+        return sorted(rows, key=lambda j: j.updated_at)[:limit]
+
     def page(self, viewer, *, kind, statuses, limit, offset):
         rows = [self.o.jobs[jid] for jid in reversed(self.o.order)]
         rows = [
@@ -206,6 +219,7 @@ class _PostgresTx(JobTx):
         self.connection = connection
         self.t = f"{schema}.job"
         self.e = f"{schema}.job_event"
+        self.channel = jobs_channel(schema)
 
     def _rows(self, sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:
         from psycopg.rows import dict_row
@@ -286,6 +300,7 @@ class _PostgresTx(JobTx):
         )
 
     def add_event(self, job_id, kind, *, progress=None, message=None) -> JobEvent:
+        self._rows("SELECT pg_notify(%s, %s)", (self.channel, job_id))  # delivered on commit; only the job ID
         row = self._rows(
             f"INSERT INTO {self.e} (job_id, seq, kind, progress, message) "
             f"SELECT %s, coalesce(max(seq), 0) + 1, %s, %s, %s FROM {self.e} WHERE job_id = %s RETURNING *",
@@ -298,6 +313,24 @@ class _PostgresTx(JobTx):
             JobEvent(r["job_id"], r["seq"], r["kind"], r["at"], r["progress"], r["message"])
             for r in self._rows(f"SELECT * FROM {self.e} WHERE job_id = %s ORDER BY seq", (job_id,))
         ]
+
+    def changed(self, viewer, since, limit):
+        where, params = self._scope(viewer)
+        rows = self._rows(
+            f"SELECT * FROM {self.t} WHERE {' AND '.join(where)} AND updated_at > %s ORDER BY updated_at, job_id LIMIT %s",
+            (*params, since, limit),
+        )
+        return [_job(r) for r in rows]
+
+    def _scope(self, viewer) -> tuple[list[str], list[Any]]:
+        where, params = ["TRUE"], []
+        if viewer.org_id is not None:
+            where.append("org_id = %s")
+            params.append(viewer.org_id)
+        if not viewer.sees_org:
+            where.append("principal_id IS NOT DISTINCT FROM %s")
+            params.append(viewer.principal_id)
+        return where, params
 
     def page(self, viewer, *, kind, statuses, limit, offset):
         where, params = ["TRUE"], []

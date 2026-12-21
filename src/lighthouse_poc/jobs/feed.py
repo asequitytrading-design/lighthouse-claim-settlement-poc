@@ -1,0 +1,151 @@
+"""Live job updates for one person (spec-async-jobs Q4, QD-7): what ``GET /api/jobs/stream`` sends.
+
+A change wakes the stream in one of three ways, and the stream then reads the person's changed jobs (scoped like the
+list, so a wake-up never shows anyone else's job):
+- **this process** changed a job (``JobService.on_change``): at once;
+- **another process** did (the worker): Postgres NOTIFY on the operational store, one listening connection per process
+  (``JobWakeups``), reopened with a fresh credential if it drops;
+- **neither** (no Postgres, or a pooler that drops NOTIFY): the stream polls, every ``poll`` seconds after a change,
+  backing off to ``max_poll`` while nothing changes (PF2's rule: no polling storms).
+A notification carries only the job ID. The stream ends after ``timeout`` seconds; the browser's EventSource opens it
+again (no connection stays open forever).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from datetime import datetime, timedelta, timezone
+from typing import AsyncIterator
+
+from .model import Requester
+from .service import JobService
+from .store import jobs_channel
+
+OVERLAP = timedelta(seconds=2)  # a transaction's now() can be older than its commit: read a little back
+
+
+class JobWakeups:
+    """Wakes every open stream of this process; listens on the store's NOTIFY channel when there is one."""
+
+    def __init__(self, ops=None, logger: logging.Logger | None = None):
+        self.ops = ops
+        self.logger = logger or logging.getLogger("lighthouse_poc.jobs")
+        self.listening = False
+        self._subscribers: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
+        self._task: asyncio.Task | None = None
+
+    def ping(self, *_: object) -> None:
+        """Thread-safe: something changed; wake every stream (they read what changed for their viewer)."""
+        for loop, event in list(self._subscribers):
+            loop.call_soon_threadsafe(event.set)
+
+    def subscribe(self) -> asyncio.Event:
+        event = asyncio.Event()
+        self._subscribers.add((asyncio.get_running_loop(), event))
+        if self.ops is not None and (self._task is None or self._task.done()):
+            self._task = asyncio.get_running_loop().create_task(self._listen())
+        return event
+
+    def unsubscribe(self, event: asyncio.Event) -> None:
+        self._subscribers = {(loop, e) for loop, e in self._subscribers if e is not event}
+
+    async def _listen(self) -> None:
+        backoff = 1.0
+        channel = jobs_channel(self.ops.schema)
+        while self._subscribers:
+            try:
+                connection = await self.ops.connect_async()
+            except Exception as exc:  # noqa: BLE001 - no NOTIFY: the streams poll meanwhile
+                self.listening = False
+                self.logger.warning("job feed cannot listen", extra={"error_type": type(exc).__name__})
+                await asyncio.sleep(backoff)
+                backoff = min(backoff * 2, 60.0)
+                continue
+            try:
+                await connection.execute(f"LISTEN {channel}")
+                self.listening, backoff = True, 1.0
+                while self._subscribers:
+                    async for _ in connection.notifies(timeout=5.0):
+                        self.ping()
+            except Exception as exc:  # noqa: BLE001 - a dropped connection: listen again
+                self.logger.warning("job feed listener ended", extra={"error_type": type(exc).__name__})
+            finally:
+                self.listening = False
+                try:
+                    await connection.close()
+                except Exception:  # noqa: BLE001 - closing a broken connection may fail; nothing to keep
+                    pass
+        self._task = None
+
+
+class JobFeed:
+    def __init__(
+        self,
+        service: JobService,
+        wakeups: JobWakeups,
+        *,
+        poll: float = 2.0,
+        max_poll: float = 15.0,
+        keepalive: float = 15.0,
+        clock=lambda: datetime.now(timezone.utc),
+    ):
+        self.service = service
+        self.wakeups = wakeups
+        self.poll, self.max_poll, self.keepalive = poll, max_poll, keepalive
+        self.clock = clock
+        service.on_change(wakeups.ping)
+
+    async def events(self, requester: Requester, *, timeout: float = 300.0) -> AsyncIterator[dict]:
+        """``ready`` (how updates arrive), then one ``job`` event per change the person may see, ``keepalive``
+        while nothing changes, and ``end`` after ``timeout`` seconds."""
+        viewer = await asyncio.to_thread(self.service.viewer, requester)
+        wake = self.wakeups.subscribe()
+        since, seen = self.clock() - OVERLAP, {}
+        wait, quiet, deadline = self.poll, 0.0, asyncio.get_running_loop().time() + timeout
+        mode, sent, opened = "notify" if self.wakeups.ops is not None else "local", 0, time.monotonic()
+        log = self.wakeups.logger
+        log.info("job stream opened", extra={"kpi_name": "jobs_stream_opened", "mode": mode, "org_id": viewer.org_id})
+        try:
+            yield {"type": "ready", "mode": mode, "poll": self.poll}
+            while True:
+                left = deadline - asyncio.get_running_loop().time()
+                if left <= 0:
+                    yield {"type": "end"}
+                    return
+                step = min(left, self.keepalive if self.wakeups.listening else wait)
+                try:
+                    await asyncio.wait_for(wake.wait(), timeout=step)
+                    woke = True
+                except asyncio.TimeoutError:
+                    woke = False
+                wake.clear()
+                changed = await asyncio.to_thread(self.service.changes, viewer, since)
+                fresh = [j for j in changed if seen.get(j.job_id) != j.updated_at]
+                for job in fresh:
+                    seen[job.job_id] = job.updated_at
+                    sent += 1
+                    yield {"type": "job", "job": job.as_dict()}
+                if changed:
+                    since = max(j.updated_at for j in changed) - OVERLAP
+                if fresh or woke:
+                    wait, quiet = self.poll, 0.0
+                else:
+                    wait = min(wait * 1.5, self.max_poll)  # nothing changed: poll less often
+                    quiet += step
+                    if quiet >= self.keepalive:
+                        quiet = 0.0
+                        yield {"type": "keepalive"}
+        finally:
+            self.wakeups.unsubscribe(wake)
+            log.info(
+                "job stream closed",
+                extra={
+                    "kpi_name": "jobs_stream_closed",
+                    "mode": mode,
+                    "listening": self.wakeups.listening,
+                    "events_sent": sent,
+                    "duration_s": round(time.monotonic() - opened, 1),
+                },
+            )

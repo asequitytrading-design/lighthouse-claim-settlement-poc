@@ -160,6 +160,15 @@ and `GET /api/jobs/{id}/impact` (ConfirmDialog rule), `GET /api/jobs/stream` (SS
 fallback QD-7). All in `ROUTES`, `API_PREFIXES`, `FEATURE_OF`. **Tests:** scoping and 404 across organizations; the
 stream delivers a status change within a second locally; the fallback works with NOTIFY off.
 
+**Status (2026-12-21, #178): built.** Routes in `api/job_routes.py` (declared in `ROUTES` with `job.view`; `JobService`
+checks `job.view.all` and `job.cancel` per job, so a route never decides access); feature `activity` (`/api/jobs`) in
+`API_PREFIXES` and `config/features.yaml` (`FEATURE_OF` gets `activity` with the Activity page in Q5: there is no page
+yet). Cancel impact is `JobService.cancel_impact`, which runs the checks of `cancel`. Live updates
+(`jobs/feed.py`): a change in the same process wakes streams at once; a change elsewhere arrives through
+`pg_notify('<schema>_jobs', job_id)`, sent by the store with every job event; otherwise streams poll (2 s, backing off
+to 15 s). A stream ends after 5 minutes and the browser reopens it. Tested locally, including NOTIFY from a second
+service on local Postgres (< 1 s); not yet on Lakebase, whose pooler may drop NOTIFY (polling covers it).
+
 ### Q5: Activity in the UI
 
 **Builds:** a header tray (running count, the last finished jobs, *Open Activity*); the *Activity* page (score cards

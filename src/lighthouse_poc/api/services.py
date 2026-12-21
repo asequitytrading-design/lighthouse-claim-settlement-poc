@@ -523,6 +523,28 @@ class AppServices:
         return self._evaluations
 
     @property
+    def job_service(self):
+        """Background jobs (Q2/Q4): the operational store with PgQueuer when configured, else in memory (QD-9)."""
+        if getattr(self, "_job_service", None) is None:
+            from ..jobs import build_job_service
+            from ..jobs.access import access_from_runtime
+
+            access = access_from_runtime(getattr(self, "access_runtime", None))
+            self._job_service = build_job_service(self.profile, access=access, logger=self.logger)
+        return self._job_service
+
+    @property
+    def job_feed(self):
+        """Live job updates (Q4, QD-7): one wake-up hub per process, NOTIFY on the operational store if there is one."""
+        if getattr(self, "_job_feed", None) is None:
+            from ..jobs.feed import JobFeed, JobWakeups
+            from ..platform.ops_store import OpsStore
+
+            ops = OpsStore.configured(self.profile.ops_store)
+            self._job_feed = JobFeed(self.job_service, JobWakeups(ops, self.logger))
+        return self._job_feed
+
+    @property
     def eval_jobs(self):
         if self._eval_jobs is None:
             from .jobs import EvalJobRunner

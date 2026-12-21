@@ -1,0 +1,118 @@
+"""Background jobs over HTTP (spec-async-jobs Q4, QD-5, QD-7): the routes the Activity page (Q5) reads.
+
+    GET  /api/jobs                       mine, or the organization's with job.view.all; kind, status; server paging
+    GET  /api/jobs/stream                live updates for the signed-in person (Server-Sent Events)
+    GET  /api/jobs/{job_id}              status, progress, events, result or result link, notice, jobs ahead
+    GET  /api/jobs/{job_id}/impact       what cancelling would do (ConfirmDialog, ADR-037)
+    POST /api/jobs/{job_id}/cancel       cancel a queued job, or ask a running one to stop
+
+Who sees and cancels what is decided in ``JobService`` (core), never here: another organization's job is not found;
+``job.cancel`` (``:own`` for developers and reviewers) is checked against the job's owner. Failures are catalogued
+notices (``job_not_found``, ``job_not_cancellable``).
+
+``evaluations.py``'s ``/api/evals/jobs`` stay as they are until evaluations move onto the queue (Q6).
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
+
+from ..jobs import JobStatus, Requester
+from ..jobs.errors import JobAccessChanged, JobLimitReached, JobNotCancellable, JobNotFound, JobPayloadInvalid
+from .auth import _notice
+from ..jobs.service import PAGE_SIZES
+
+
+def requester_of(request: Request) -> Requester:
+    """The signed-in person and their active organization; nobody (access off) asks as no one in no org."""
+    ctx = getattr(request.state, "access", None)
+    if ctx is None:
+        return Requester(None, None)
+    return Requester(ctx.principal.principal_id, ctx.org_id)
+
+
+def _statuses(raw: str | None) -> tuple[JobStatus, ...]:
+    if not raw:
+        return ()
+    try:
+        return tuple(JobStatus(s.strip()) for s in raw.split(",") if s.strip())
+    except ValueError:
+        known = ", ".join(s.value for s in JobStatus)
+        raise HTTPException(422, f"status must be one or more of: {known}") from None
+
+
+def install_job_routes(app: FastAPI, services) -> None:
+    for refused in (JobNotFound, JobNotCancellable, JobLimitReached, JobPayloadInvalid, JobAccessChanged):
+        # what the person asked cannot be done: its catalogued notice (4xx), not an error page
+        app.add_exception_handler(refused, lambda request, exc: _notice(exc, services.logger))
+
+    @app.get("/api/jobs")
+    def jobs_list(
+        request: Request,
+        kind: str | None = None,
+        status: str | None = Query(None, description="comma-separated: queued, running, succeeded, failed, cancelled"),
+        limit: int = 10,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        if limit not in PAGE_SIZES:
+            raise HTTPException(422, f"limit must be one of {list(PAGE_SIZES)}")
+        if offset < 0:
+            raise HTTPException(422, "offset must not be negative")
+        page = services.job_service.list(
+            requester_of(request), kind=kind, statuses=_statuses(status), limit=limit, offset=offset
+        )
+        return {"items": [j.as_dict() for j in page.items], "total": page.total, "limit": page.limit, "offset": offset}
+
+    @app.get("/api/jobs/stream")
+    async def jobs_stream(request: Request, timeout: float = 300.0):
+        timeout = min(max(timeout, 1.0), 300.0)
+        events = services.job_feed.events(requester_of(request), timeout=timeout)
+        first = await anext(events)  # access refused → a notice now, before the stream starts
+
+        async def frames():
+            yield _frame(first)
+            async for event in events:
+                if await request.is_disconnected():
+                    break
+                yield _frame(event)
+
+        return StreamingResponse(
+            frames(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+        )
+
+    @app.get("/api/jobs/{job_id}")
+    def job_detail(job_id: str, request: Request) -> dict[str, Any]:
+        jobs, who = services.job_service, requester_of(request)
+        job = jobs.get(who, job_id)
+        return {
+            **job.as_dict(),
+            "events": [
+                {
+                    "seq": e.seq,
+                    "kind": e.kind,
+                    "at": e.at.isoformat() if e.at else None,
+                    "progress": e.progress,
+                    "message": e.message,
+                }
+                for e in jobs.events(who, job_id)
+            ],
+            "ahead": jobs.ahead(job),
+        }
+
+    @app.get("/api/jobs/{job_id}/impact")
+    def job_cancel_impact(job_id: str, request: Request) -> dict[str, list[str]]:
+        return services.job_service.cancel_impact(requester_of(request), job_id).as_dict()
+
+    @app.post("/api/jobs/{job_id}/cancel")
+    def job_cancel(job_id: str, request: Request) -> dict[str, Any]:
+        return services.job_service.cancel(requester_of(request), job_id).as_dict()
+
+
+def _frame(event: dict) -> str:
+    if event.get("type") == "keepalive":
+        return ": keepalive\n\n"
+    return f"event: {event.get('type', 'message')}\ndata: {json.dumps(event, default=str)}\n\n"
