@@ -1404,3 +1404,74 @@ platform's capabilities without first creating extra people and switching betwee
 **Consequences.** AC-D3 is replaced. Organizations that need separation of duties against the platform team keep few superadmins; every
 superadmin action is in the audit with rule `override`.
 
+
+## ADR-048: Background jobs on PgQueuer in an operational Postgres store (2026-12-21)
+
+> **Status:** accepted (Q0, #171). Measured locally and on the Free Edition workspace (Lakebase, with the Lead's OK,
+> 2026-12-21). The worker's hosting on **enterprise** Databricks stays open: Free Edition refused to create a second app, so it is
+> tested on the enterprise workspace before Q3 chooses the mode there.
+
+**Context.** Long actions block the person who starts them and are lost on a restart (`docs/spec-async-jobs.md`). The
+plan puts them on a queue in Postgres (QD-1 to QD-11) with PgQueuer as the engine. Before Q1 builds the store, the
+spike (`scripts/spike_pgqueuer.py`) checked the library on our own database. The POC runs today on Databricks **Free
+Edition** but goes to an **enterprise Databricks** workspace, and from the dev environment to **AWS** (Amazon RDS for
+PostgreSQL); every answer is recorded per environment so that a Free Edition limit is never taken for the design.
+
+**Measured** (PgQueuer 2.3.1, Postgres 16, local `demo-pg`, 2026-12-21; `python scripts/spike_pgqueuer.py all`):
+
+| Question | Answer | Measurement |
+|---|---|---|
+| Install and upgrade in our schema | `pgq upgrade` creates everything in schema and prefix of our choice (`--schema`, `--prefix` or `PGQUEUER_SCHEMA`/`PGQUEUER_PREFIX`); a second `pgq upgrade --plan` says *already up to date*; `pgq verify --expect present` passes | upgrade 0.3 s; idempotent |
+| Enqueue together with our own row | Yes, on an autocommit psycopg connection inside `conn.transaction()`: a rollback leaves neither row, a commit both | 0 rows after rollback, 1 after commit |
+| Dedupe | Native `dedupe_key`: a second enqueue raises `DuplicateJobError`, or returns `None` with `on_conflict="skip"`; it holds only while the job is queued or picked (partial unique index) | 1 queue row for 3 enqueues |
+| Wake-up with NOTIFY | A worker LISTENs; an idle worker starts a new job at once | p50 59 ms, p95 93 ms |
+| Wake-up without NOTIFY | There is **no listener switch** in 2.3.1 (the spec's `--listener-mode disabled` does not exist): the worker also polls every `dequeue_timeout`, so a lost NOTIFY (a transaction pooler) costs up to that interval, never the job | p50 9.0 s, p95 9.6 s at `dequeue_timeout` 10 s; the spike enqueued each job 0.7-1.9 s after the worker's last poll, so this is close to the worst case: random arrivals wait about half the interval on average |
+| Throughput, 1 and 3 workers | Scales with workers; no job ran twice; work spread evenly (102/104/94) | 300 jobs of 50 ms, 4 at a time per worker: 24.7 jobs/s on 1, 76.5 on 3 (3.1 times) |
+| A worker killed during a job | Another worker runs the job again once the heartbeat is older than `heartbeat_timeout`; the first run never finished, so **handlers must be idempotent** | re-run 6.0 s after SIGKILL at a 6 s timeout; the job ran twice |
+
+**Measured on Lakebase, Free Edition** (autoscaling project, 1 CU, Postgres 16.16; spike run from a laptop about 270 ms away,
+so the timings carry that distance; the endpoint was switched on for the run and off afterwards):
+
+| Question | Answer | Measurement |
+|---|---|---|
+| Install and upgrade | Same as locally: `pgq upgrade` in our schema, a second plan is empty, `verify` passes; the signed-in identity created the schema | upgrade 8.7 s (many round trips at 270 ms) |
+| Enqueue with our row, dedupe | Same as locally | atomic; `DuplicateJobError` / `None` |
+| NOTIFY, direct host | Delivered | 266 ms (about one round trip); spike wake-up p50 0.8 s |
+| NOTIFY, pooled host | **Not delivered** (transaction pooler); the worker must use the direct host, or rely on polling | nothing within 8 s |
+| Throughput from a laptop | Bound by the round trip, not by Lakebase: every job costs a few round trips. A worker in the same region as Lakebase is expected to come close to the local numbers; Q3 measures it there | 1.7 jobs/s on 1 worker, 4.9 on 3; no job ran twice |
+| Heartbeat re-run | Same as locally | re-run 8.3 s after SIGKILL at a 6 s timeout |
+| Token and open connections | The OAuth credential is checked **only when connecting**: an open connection kept working past its token's expiry; a new connection with an expired token is refused | open connection fine at 455 s with a 330 s token |
+| Idle compute | A connection that only LISTENs does not keep the endpoint active: it went IDLE about 3-4 min after the last query. A query every 20 s kept it ACTIVE for the whole test. A polling worker therefore keeps Lakebase compute running | states logged every 20-75 s |
+| Endpoint switched off | Twice the endpoint was found **disabled** a few minutes after the last activity, without anyone in the session stopping it; an open connection then ends (`AdminShutdown`). Most likely Free Edition's own idle stop; not seen on enterprise | 2 of 2 idle periods |
+| A second app | **Refused** twice ("Cannot create Databricks App, please try again later") with 1 app in the workspace; Free Edition documents up to 3 apps per account and stops apps 24 h after a start | worker-app test not possible |
+
+**Per environment:**
+
+| Point | Local | Free Edition (POC today) | Enterprise Databricks (POC target) | AWS (dev environment) |
+|---|---|---|---|---|
+| Operational store | Postgres in the developer stack | Lakebase autoscaling project, 1 CU, scale to zero | Lakebase sized for the workspace (more CU; no automatic disable expected, not measured) | Amazon RDS for PostgreSQL |
+| `pgq upgrade` in `lighthouse_ops` | measured | measured; run by the identity that runs migrations and owns the schema | same; the app's service principal needs a role and grants on the schema (PF7) | same as local |
+| Worker connection | direct | **direct host** (the pooled host drops NOTIFY); reconnect with a fresh token, since a suspend or disable ends the connection | direct host; reconnect with a fresh token | direct, not through RDS Proxy (expected to pin LISTEN sessions; not measured); Secrets Manager or IAM authentication |
+| Idle cost | n/a | a polling worker keeps the 1 CU running and uses the daily allowance: on Free Edition the worker runs embedded; **Q3 builds** an idle stop (the run loop ends after a quiet period and restarts on the next enqueue) so Lakebase can scale to zero | a running worker keeps Lakebase active: sized and paid as an always-on service | always on |
+| Where the worker runs | its own process or compose service | **embedded** in the app (QD-8); a second app was refused, apps stop after 24 h | *open*: a second Databricks App without a UI, or a continuous job on serverless compute; tested on the enterprise workspace (Q3) | its own ECS service, scaled on queue depth |
+
+**Decision.**
+- **PgQueuer `>=2.3,<3`** (optional extra `jobs`), always behind the `JobQueue` port (QD-3); the in-memory adapter serves tests.
+- **Store:** schema `lighthouse_ops`, prefix `lh_`, PgQueuer's objects applied only by `pgq upgrade` from our migration step after
+  our `alembic_ops` revisions (Q1); it is idempotent, so every deploy runs it.
+- **Enqueue** writes our `job` row and PgQueuer's queue row in one transaction on one autocommit connection (`conn.transaction()`).
+- **Dedupe:** our unique index on `job` stays the rule (it also covers finished jobs); the same key may also go to PgQueuer.
+- **Settings:** `dequeue_timeout` 5 s (a lost NOTIFY costs at most 5 s; an idle worker polls a few cheap queries every 5 s);
+  `heartbeat_timeout` 30 s (heartbeats go out at half of it whatever the job's length, as PgQueuer's `QueueManager.run` documents, not measured; a lost worker's job
+  restarts after about 30 s, as measured at 6 s).
+- **Handlers are idempotent** and declare it in the registry (QD-4); a re-run must give the same result and the same records.
+- **Worker hosting** follows QD-8: embedded where only one app runs (Free Edition today), its own service where the platform allows;
+  the enterprise choice is made by the open hosting test, not by Free Edition's limits.
+- **Connections:** the worker uses the direct host, reconnects with a fresh credential whenever a connection ends (token, suspend,
+  disable). 2.3.1 polls every `dequeue_timeout` as long as its run loop runs, so letting Lakebase scale to zero on Free Edition
+  needs an idle stop in the embedded worker: **Q3 builds it** (see the Q3 spec); it is not available yet.
+
+**Consequences.** Q1 builds the store and the upgrade step with these settings; Q2 the port and the transaction; Q3 the worker, its
+reconnect with fresh credentials and its modes. The hosting row for enterprise Databricks is filled in by Q3's test on that workspace.
+Nothing in the design depends on a Free Edition limit: an endpoint that switches off or a refused app costs wake-up time or forces the
+embedded mode, never a job.

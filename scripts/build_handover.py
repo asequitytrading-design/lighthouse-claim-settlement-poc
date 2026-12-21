@@ -57,6 +57,7 @@ EXCLUDE = ("apps/lighthouse_demo/fallback/", "apps/lighthouse_demo/run_local.sh"
            "docker/", "tests/test_setup_local.py",
            "scripts/kit_sync_check.py", "tests/test_agent_kits.py",              # our own kit sync (X-52)
            "scripts/ledger.py", "tests/test_ledger_tool.py",                    # our team ledger (X-60)
+           "scripts/spike_pgqueuer.py", "tests/test_spike_pgqueuer.py",          # developer spike (Q0)
            "scripts/meeting_summariser_iterate.py", "scripts/meeting_summary_format_judge.py",
            "tests/test_meeting_summariser_iterate.py", "tests/test_meeting_summary_format_judge.py",
            "tests/test_build_handover.py", "tests/test_handover.py",
