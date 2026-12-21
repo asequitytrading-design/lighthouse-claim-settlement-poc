@@ -1,0 +1,58 @@
+"""Typed failures of the jobs module; each user-facing one has a rule in ``api/errors.py`` (ADR-023).
+
+A job that ends badly keeps the rule's code in ``job.notice_code`` (``job_failed``, ``job_cancelled``,
+``job_access_changed``), so the Activity page (Q5) words it exactly like a failed request.
+"""
+
+from __future__ import annotations
+
+from ..exceptions import LighthouseError
+
+NOTICE_FAILED = "job_failed"
+NOTICE_CANCELLED = "job_cancelled"
+NOTICE_ACCESS_CHANGED = "job_access_changed"
+
+
+class JobError(LighthouseError):
+    """Base failure of the jobs module."""
+
+
+class UnknownJobKind(JobError):
+    """No handler is registered under this kind (a programming or deployment error, never the person's)."""
+
+
+class JobKindConflict(JobError):
+    """Two handlers were registered under one kind."""
+
+
+class JobPayloadInvalid(JobError):
+    """The request for a job did not match the payload its kind declares."""
+
+
+class JobNotFound(JobError):
+    """No such job, or one the person may not see (another organization's job is not found, QD-5)."""
+
+
+class JobLimitReached(JobError):
+    """The person already has as many jobs of this kind waiting as fair use allows (QD-6)."""
+
+
+class JobNotCancellable(JobError):
+    """The job's kind cannot be cancelled once it runs, or the job has finished already."""
+
+
+class JobAccessChanged(JobError):
+    """The person who asked may no longer do this (suspended, role removed, organization changed), checked again
+    before the work starts (QD-5)."""
+
+
+class JobFailed(JobError):
+    """The job's work failed; the notice says what to do."""
+
+
+class JobCancelled(JobError):
+    """The job was cancelled before it finished."""
+
+
+class DuplicateJob(JobError):
+    """Internal: another enqueue of the same request won the race for the dedupe key."""

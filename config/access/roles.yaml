@@ -53,6 +53,9 @@ permissions:
   eval.run: Start or cancel an evaluation
   playground.run: Try a prompt and model in the playground
   agent.invoke: Chat with an agent
+  job.view: See background jobs (one's own; with job.view.all every job of the organization)
+  job.view.all: See every background job of the organization, not only one's own
+  job.cancel: Cancel a background job (with ":own" only one's own)
   # review and publish
   prompt.version.review: Send a version for review
   prompt.version.approve: Approve a version (evidence-bound, ADR-009)
@@ -80,7 +83,7 @@ roles:
     scope: platform
     description: Read-only across every organization, including the access audit.
     permissions: [org.view, access.audit.view, registry.view, prompt.view.all, usecase.view, dataset.view,
-                  eval.view, agent.view, dashboard.view, trace.view]
+                  eval.view, agent.view, dashboard.view, trace.view, job.view, job.view.all]
   org_admin:
     scope: org
     description: Runs one organization; builds, runs and approves within it; sets whether authors may approve their own work.
@@ -93,7 +96,7 @@ roles:
                   prompt.version.review, prompt.version.approve, prompt.version.reject,
                   prompt.version.publish, scorer.version.approve, scorer.version.reject,
                   registry.view, prompt.view.all, prompt.share, prompt.owner.assign, usecase.view, dataset.view, eval.view, agent.view,
-                  dashboard.view, trace.view]
+                  dashboard.view, trace.view, job.view, job.view.all, job.cancel]
   developer:
     scope: org
     description: Builds use cases, prompts, golden datasets, prompt scorers and agents (own or shared with them); approves and publishes versions in the org (own work only where the org allows self-approval).
@@ -103,7 +106,7 @@ roles:
                   prompt.version.approve, prompt.version.reject, prompt.version.publish,
                   scorer.version.approve, scorer.version.reject,
                   registry.view, usecase.view, dataset.view, eval.view, agent.view,
-                  dashboard.view, trace.view]
+                  dashboard.view, trace.view, job.view, job.cancel:own]
   reviewer:
     scope: org
     description: Reviews evidence and approves, rejects or publishes versions, without building (for subject-matter and compliance reviewers).
@@ -111,9 +114,9 @@ roles:
                   prompt.version.approve, prompt.version.reject, prompt.version.publish,
                   scorer.version.approve, scorer.version.reject,
                   registry.view, prompt.view.all, usecase.view, dataset.view, eval.view, agent.view,
-                  dashboard.view, trace.view]
+                  dashboard.view, trace.view, job.view, job.cancel:own]
   viewer:
     scope: org
     description: Read-only. Reads what is shared with them, dashboards and the rest of the organization's work; changes and runs nothing.
     permissions: [org.view, registry.view, usecase.view, dataset.view, eval.view, agent.view,
-                  dashboard.view, trace.view]
+                  dashboard.view, trace.view, job.view]
