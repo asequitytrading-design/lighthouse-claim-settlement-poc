@@ -267,7 +267,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     from .auth import install_access
 
     access = getattr(services, "access_runtime", None) or AccessRuntime.build(
-        services.profile, getattr(services, "platform_sql", None), log, getattr(services, "host", None)
+        services.profile,
+        getattr(services, "access_sql", None) or getattr(services, "platform_sql", None),
+        log,
+        getattr(services, "host", None),
     )
     services.access_runtime = access
     if started_for_real:

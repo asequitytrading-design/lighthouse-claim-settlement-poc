@@ -435,11 +435,18 @@ class AccessQueries:
     def insert_session(self, row: Mapping[str, Any]) -> str:
         return self._insert("auth_session", row)
 
-    def touch_session(self, session_hash: str, at: datetime, active_org_id: str | None = None) -> str:
+    def touch_session(
+        self,
+        session_hash: str,
+        at: datetime,
+        active_org_id: str | None = None,
+        only_if_older_than: datetime | None = None,
+    ) -> str:
         org = f", active_org_id = {self._lit(active_org_id)}" if active_org_id is not None else ""
+        older = f" AND last_seen_at < {self._lit(only_if_older_than)}" if only_if_older_than is not None else ""
         return (
             f"UPDATE {self.mkt}.auth_session SET last_seen_at = {self._lit(at)}{org} "
-            f"WHERE session_hash = {self._lit(session_hash)} AND revoked_at IS NULL"
+            f"WHERE session_hash = {self._lit(session_hash)} AND revoked_at IS NULL{older}"
         )
 
     def revoke_session(self, session_hash: str, at: datetime) -> str:

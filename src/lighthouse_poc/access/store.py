@@ -733,8 +733,14 @@ class AccessStore:
             remember(("org", org.org_id), org)
         return ResolvedSession(session, principal, bindings, orgs)
 
-    def touch_session(self, session_hash: str, active_org_id: str | None = None) -> None:
-        self._execute_raw(self.q.touch_session(session_hash, self.clock(), active_org_id))  # changes nothing read
+    def touch_session(
+        self, session_hash: str, active_org_id: str | None = None, only_if_older_than: datetime | None = None
+    ) -> None:
+        """Write the session's last-seen time (and the active organization when given). With ``only_if_older_than`` the
+        row is changed only if it was last seen before that time: of several writers at once, one changes the row."""
+        self._execute_raw(
+            self.q.touch_session(session_hash, self.clock(), active_org_id, only_if_older_than)
+        )  # changes nothing read
 
     def revoke_session(self, session_hash: str) -> None:
         self._execute_raw(self.q.revoke_session(session_hash, self.clock()))
