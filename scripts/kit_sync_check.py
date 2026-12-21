@@ -15,7 +15,8 @@ import os
 import sys
 
 OURS = ("CLAUDE.md", ".claude/skills/", "scripts/check_before_pr.py", "scripts/pr_ready_check.py",
-        ".github/pull_request_template.md")
+        ".github/pull_request_template.md",
+        "docs/rules/", ".github/instructions/")      # Q12: the shared rules and the per-module Copilot instructions
 KIT = "handover/copilot/"
 
 

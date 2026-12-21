@@ -27,8 +27,11 @@ Do not read the archive or old log entries unless you need something from them: 
   role's row. A shared number (ADR, revision, coupling map) is claimed in your row's *Notes* and the *Next free*
   line moves on.
 - **Statuses:** `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`, `dropped: <reason>`.
-- **Priority** (last column, set by the Lead): `P0` now, `P1` next, `P2` later; `–` on closed rows. Pick the
+- **Priority** (set by the Lead): `P0` now, `P1` next, `P2` later; `–` on closed rows. Pick the
   highest ready priority first; `ledger.py status` lists rows in that order.
+- **Area** (last column, Q12): the module(s) the item touches, `core`, `api`, `worker`, `web` or `docs`, a comma
+  list when it spans several (`api, worker`). `python3 scripts/ledger.py status --area web` shows one module's rows;
+  at the split each repository takes the rows of its module.
 - **Progress log:** `python3 scripts/ledger.py log --role <role> --item <item> --title "<short title>"` writes a
   new file; fill in what was built or decided, how it was tested, what was not, and anything to do after pulling.
   Never edit someone else's entry; correct with a new one.

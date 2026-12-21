@@ -171,6 +171,11 @@ produced before (same scoring, same records); access and usage tags unchanged; t
 
 ### Q12: module boundaries and context
 
+**Status (2026-12-21, #174): built** (ADR-049). The contract that applies today is *core never imports the API*;
+the worker and jobs contracts arrive with their packages (Q2, Q3), and a test fails if a package appears without its
+contract. Responses are untyped in the schema (no `response_model`), so the generated types cover paths and request
+bodies; the worker's context files come with Q3.
+
 **Builds:** import contracts in CI (`import-linter`): web ↔ API only over HTTP; API and worker only through
 `jobs` contracts; worker never imports `api`; core imports neither. The OpenAPI schema exported in CI and TypeScript
 types generated from it (the web fails to build on a changed contract). Per-module context files (QD-11):

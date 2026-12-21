@@ -1,0 +1,18 @@
+# Module: web (`apps/lighthouse_demo/web`)
+
+The React user interface. It talks to the API only over HTTP, through `src/api.ts`.
+
+The project rules in the rules file at the repository root apply here in full. Particular to this module:
+
+- **Nothing outside this folder is imported**; the API is reached only over HTTP (`tests/test_module_boundaries.py`
+  checks both, and that every path the client calls exists in `openapi.json`).
+- **Request bodies use the API's types**: `send<"ModelName">(...)` and `RequestBody<"ModelName">` in `src/api.ts`, from
+  `src/generated/openapi.ts`. That file is generated from `openapi.json` by `npm run api:types` (also the first step
+  of `npm run build`): never edit it by hand, commit it as built.
+- **Shared parts** from `src/components/ui.tsx` (`btn`, `Pagination`, `ErrorNotice`, `Badge`, `IconButton`) and
+  `src/components/a11y.tsx`; colours only from the tokens in `src/index.css`; WCAG 2.1 AA; verb-first sentence-case
+  labels; every list paginated; whatever retires, deletes or revokes asks first with `ConfirmDialog`.
+- People read the product name from `src/brand.tsx`; visible text never names the project's internal name.
+
+Checks for a change here: `npx tsc --noEmit -p .`, `npm run lint` (no errors), `npm run build`, and `npm run a11y`
+against the local app for visible changes.

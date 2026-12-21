@@ -90,3 +90,42 @@ def test_our_ci_runs_the_postgres_platform_tests_and_the_kit_sync():
 def test_our_skills_name_no_person():
     for path in OURS.rglob("*.md"):
         assert not re.search(r"[\w.+-]+@[\w-]+\.[a-z]{2,}", path.read_text()), path
+
+
+MODULES = {"core": "src/lighthouse_poc", "api": "src/lighthouse_poc/api", "web": "apps/lighthouse_demo/web"}
+
+
+def test_every_module_has_its_context_files():
+    """QD-11: AGENTS.md (Copilot, and Claude Code through the module's CLAUDE.md) and a scoped Copilot instructions file,
+    the same in our repository and in the client's kit."""
+    for module, folder in MODULES.items():
+        assert (ROOT / folder / "AGENTS.md").read_text().startswith(f"# Module: {module} ")
+        assert (ROOT / folder / "CLAUDE.md").read_text().strip().endswith("@AGENTS.md")
+        ours = ROOT / ".github" / "instructions" / f"{module}.instructions.md"
+        text = ours.read_text()
+        assert re.search(r'^---\napplyTo: "%s/\*\*' % re.escape(folder), text), module
+        assert f"`{folder}/AGENTS.md`" in text
+        assert (KIT / ".github" / "instructions" / ours.name).read_text() == text       # the kit has the same file
+
+
+def test_module_files_that_ship_pass_the_hand_over_scan():
+    handover = _load("build_handover")
+    for folder in MODULES.values():
+        path = f"{folder}/AGENTS.md"
+        assert handover.shipped(path) and not handover.shipped(f"{folder}/CLAUDE.md")
+        data = handover.cleaned(path, (ROOT / path).read_bytes())
+        for pattern, label in handover.SCAN:
+            assert not pattern.search(data), f"{path}: {label}"
+
+
+def test_claude_md_imports_the_shared_rules():
+    text = (ROOT / "CLAUDE.md").read_text()
+    for rules in ("docs/rules/engineering.md", "docs/rules/team-workflow.md"):
+        assert f"\n@{rules}\n" in text and (ROOT / rules).exists()
+
+
+def test_kit_sync_covers_the_shared_rules_and_module_instructions():
+    sync = _load("kit_sync_check")
+    for changed in (["docs/rules/engineering.md"], [".github/instructions/web.instructions.md"]):
+        assert sync.problem(changed, [])
+        assert sync.problem(changed + ["handover/copilot/AGENTS.md"], []) is None

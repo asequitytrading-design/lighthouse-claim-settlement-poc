@@ -261,3 +261,12 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Wake-up latency on Lakebase | As *Wake-up latency*, Lakebase (Free Edition) from a laptop about 270 ms away | ms, p50/p95 | spike `wakeup` with `--label lakebase-…` | baseline 775/1142 ms (direct host); NOTIFY not delivered through the pooled host; Q3 measures a worker in the same region | Lead |
 | Worker throughput on Lakebase | As *Worker throughput*, same Lakebase run | jobs/s | spike `throughput` | baseline 1.7 (1 worker), 4.9 (3 workers), bound by the round trip; Q3 measures in region | Lead |
 
+### Module boundaries (Q12, ADR-049)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Broken import contracts | Contracts `lint-imports` reports broken | count | `tests/test_module_boundaries.py` (pytest, CI) | baseline 0 of 1 (core never imports the API, 169 files, after moving 3 pieces into core); target 0 | Lead |
+| Web paths outside the schema | Paths the web client calls that the OpenAPI schema does not define | count | `tests/test_module_boundaries.py` | baseline 0 of 126; target 0 | Lead |
+| Typed request bodies | Client calls whose request body is typed from the schema (`send<"Model">`) | count of 45 request models | `apps/lighthouse_demo/web/src/api.ts` | baseline 8; target all 45 as the client is touched | Lead |
+| Typed responses | Routes whose response has a model in the schema | count of 149 operations | `openapi.json` | baseline 0; target: new and changed routes declare one | Lead |
+
