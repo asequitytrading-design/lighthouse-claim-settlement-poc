@@ -354,3 +354,30 @@ def test_the_pgq_runner_factory_uses_the_live_profile_and_its_mlflow_servers(mon
     with pytest.raises(SystemExit):
         asyncio.run(worker_main.factory())
     assert calls == [("live", profile), ("mlflow", profile)]
+
+
+def test_the_live_feed_hides_the_doctors_findings_from_an_auditor_too():
+    from lighthouse_poc.jobs.feed import JobFeed, JobWakeups
+
+    jobs = JobService(InMemoryJobStore(), InMemoryJobQueue(), REGISTRY, access=_Roles(), logger=LOG)
+    feed = JobFeed(jobs, JobWakeups(None, LOG), poll=0.05, max_poll=0.2, keepalive=0.5)
+    admin, auditor = Requester("admin", "agenticplatform"), Requester("auditor", "agenticplatform")
+    findings = {"user": "the app's service principal", "findings": [{"check": "warehouse", "status": "MISSING"}]}
+
+    def run_doctor():
+        job = jobs.enqueue(admin, "platform.doctor", {}).job
+        with jobs.store.transaction() as tx:
+            tx.update(job.job_id, status=JobStatus.SUCCEEDED, result=findings)
+
+    async def go():
+        events = feed.events(auditor, timeout=5)
+        assert (await anext(events))["type"] == "ready"
+        await asyncio.to_thread(run_doctor)
+        async for event in events:
+            if event["type"] == "job" and event["job"]["status"] == "succeeded":
+                await events.aclose()
+                return event["job"]
+        raise AssertionError("no finished job on the stream")
+
+    shown = asyncio.run(go())
+    assert shown["kind"] == "platform.doctor" and shown["result"] is None

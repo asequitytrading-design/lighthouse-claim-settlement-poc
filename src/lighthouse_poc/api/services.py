@@ -94,6 +94,7 @@ class AppServices:
         self._lock = threading.Lock()  # one tracked turn at a time (see module doc)
         self._doctor_factory = doctor_factory
         self._doctor_lock = threading.Lock()
+        self._jobs_lock = threading.RLock()  # job_service and job_feed are built once (job_feed builds job_service)
         self._doctor_last: dict | None = None
         self._cache: dict[str, CachedQuery] = {}
         self._refreshing: set[str] = set()
@@ -527,13 +528,32 @@ class AppServices:
     @property
     def job_service(self):
         """Background jobs (Q2/Q4): the operational store with PgQueuer when configured, else in memory (QD-9)."""
-        if getattr(self, "_job_service", None) is None:
-            from ..jobs import build_job_service
-            from ..jobs.access import access_from_runtime
+        service = getattr(self, "_job_service", None)
+        if service is not None:
+            return service
+        with self._jobs_lock:  # the first requests come together (list and stream): one service for all of them
+            if getattr(self, "_job_service", None) is None:
+                from ..jobs import build_job_service
+                from ..jobs.access import access_from_runtime
 
-            access = access_from_runtime(getattr(self, "access_runtime", None))
-            self._job_service = build_job_service(self.profile, access=access, logger=self.logger)
-        return self._job_service
+                access = access_from_runtime(getattr(self, "access_runtime", None))
+                self._job_service = build_job_service(self.profile, access=access, logger=self.logger)
+            return self._job_service
+
+    @property
+    def job_feed(self):
+        """Live job updates (Q4, QD-7): one wake-up hub per process, NOTIFY on the operational store if there is one."""
+        feed = getattr(self, "_job_feed", None)
+        if feed is not None:
+            return feed
+        with self._jobs_lock:
+            if getattr(self, "_job_feed", None) is None:
+                from ..jobs.feed import JobFeed, JobWakeups
+                from ..platform.ops_store import OpsStore
+
+                ops = OpsStore.configured(self.profile.ops_store)
+                self._job_feed = JobFeed(self.job_service, JobWakeups(ops, self.logger))
+            return self._job_feed
 
     @property
     def eval_jobs(self):

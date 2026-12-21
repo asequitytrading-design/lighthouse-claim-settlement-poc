@@ -291,6 +291,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     from .access_admin import install_access_admin
 
     install_access_admin(app, access)  # organizations, members, group mappings, audit (AC6)
+    from .job_routes import install_job_routes
+
+    install_job_routes(app, services)  # background jobs: list, detail, cancel, live updates (Q4)
     features = settings.features
 
     @app.middleware("http")

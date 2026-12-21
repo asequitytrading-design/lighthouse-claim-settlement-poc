@@ -299,6 +299,16 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Duplicate runs | Jobs run by two workers at the same time | count | `tests/test_postgres_worker.py` (2 workers, 20 jobs) | 0 (measured: 20 jobs, each run once, both workers took work) | Lead |
 | Idle stop | Whether the embedded worker stops polling after `worker.idle_stop` quiet seconds and restarts on the next enqueue | yes/no; polls per idle hour | `tests/test_worker.py`; `/metrics` `lighthouse_worker_polling` | yes; 0 polls while stopped, so Lakebase can scale to zero | Lead |
 
+### Background jobs: API and live updates (Q4, spec-async-jobs QD-5, QD-7)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Change-to-screen latency | Time from a job's change to its event on the person's stream | seconds | `tests/test_job_routes.py` (same process), `tests/test_postgres_jobs.py` (another process, NOTIFY) | locally < 1 s in both tests; target < 1 s with NOTIFY, at most the polling interval (2 s, backing off to 15 s while quiet) without | Lead |
+| Streams without NOTIFY | Streams closed while the process was not listening (they relied on polling) | % of `jobs_stream_closed` with `listening` false | log event `job stream closed` (`kpi_name` `jobs_stream_closed`, `listening`, `mode`) | baseline from the first Lakebase run (its pooler may drop NOTIFY); target 0 % on Amazon RDS | Lead |
+| Open streams | Streams opened per day, per organization | count per day | log event `job stream opened` (`kpi_name` `jobs_stream_opened`) | baseline from Q5 (the Activity tray opens one per signed-in tab); each closes after at most 5 minutes and the browser reopens it | Lead |
+| Streams ended by an access change | Live streams closed because the person may no longer see jobs (suspended, role removed, organization changed), checked on every cycle | count per day | log event `job stream access changed` (`kpi_name` `jobs_stream_access_changed`) | target: only after an access change; each one ends within one cycle (at most 15 s) | Lead |
+| Cross-organization reads | Job detail, cancel or impact answered with anything but `job_not_found` for another organization's job | count | `tests/test_job_routes.py` | target 0 | Lead |
+
 ### Platform operations as jobs and schedules (Q10, spec-async-jobs)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |

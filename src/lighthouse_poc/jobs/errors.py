@@ -13,6 +13,7 @@ NOTICE_CANCELLED = "job_cancelled"
 NOTICE_ACCESS_CHANGED = "job_access_changed"
 NOTICE_TIMED_OUT = "job_timed_out"  # ran longer than its kind's timeout_seconds (Q3)
 NOTICE_INTERRUPTED = "job_interrupted"  # its worker was lost twice: not run a third time (Q3)
+NOTICE_FEED_ACCESS_CHANGED = "job_feed_access_changed"  # a live stream ended: the person may no longer see jobs (Q4)
 NOTICE_INCOMPLETE = "job_incomplete"  # part of what it records was saved, part not; never retried (Q10)
 
 
@@ -75,3 +76,7 @@ class JobIncomplete(JobError):
 
 class DuplicateJob(JobError):
     """Internal: another enqueue of the same request won the race for the dedupe key."""
+
+
+class JobRequestInvalid(JobError):
+    """A jobs request the API cannot read (an unknown status, a page size it does not offer, a negative offset)."""

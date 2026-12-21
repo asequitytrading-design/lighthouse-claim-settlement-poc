@@ -51,6 +51,7 @@ Check the result: `GET /api/health` → `features` (and the left panel). An unkn
 | `doctor` | on | Doctor (not listed in the left panel since X-14; open `/#doctor`, needs `doctor.run`) | `/api/platform/doctor` | `config/workspace.yaml` filled |
 | `cli_guide` | on | Developer guide (left panel, Operate) | `/api/cli` | none |
 | `access` | on | Access & roles, Organizations (members, group mappings, settings, audit, organizations), in the *Admin* overlay menu, shown only to people with an admin permission (X-14) | `/api/access` | access control on (`access.mode` audit or enforce); sign-in, `/api/me` and `/auth` stay available when off |
+| `activity` | on | Background jobs (Q4): `/api/jobs` lists, details, cancels and streams them; the *Activity* page and header tray come with Q5 | `/api/jobs` | none (in memory); `ops_store` postgres or lakebase for jobs that survive a restart and for live updates across processes |
 | `roadmap` | on | Environments ("soon" preview; not listed in the left panel since X-14, open `/#environments`) | none | none |
 
 `/api/health`, `/api/models` (Playground model list) and `/api/warmup` are always on; warm-up skips
