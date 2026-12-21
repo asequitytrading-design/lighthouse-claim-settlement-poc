@@ -258,4 +258,6 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Worker throughput | Jobs finished per second for 300 jobs of 50 ms, 4 at a time per worker | jobs/s | spike `throughput` | baseline local 24.7 (1 worker), 76.5 (3 workers): 3.1 times; target: rises with workers | Lead |
 | Jobs run twice | Jobs started by two workers while both were alive | count | spike `throughput` (`jobs_run_twice`) | baseline 0 of 600; target 0 | Lead |
 | Re-run after a lost worker | Time from a worker's SIGKILL to another worker starting its job | s | spike `heartbeat` | baseline 6.0 s at `heartbeat_timeout` 6 s (= the timeout); target: the configured timeout | Lead |
+| Wake-up latency on Lakebase | As *Wake-up latency*, Lakebase (Free Edition) from a laptop about 270 ms away | ms, p50/p95 | spike `wakeup` with `--label lakebase-…` | baseline 775/1142 ms (direct host); NOTIFY not delivered through the pooled host; Q3 measures a worker in the same region | Lead |
+| Worker throughput on Lakebase | As *Worker throughput*, same Lakebase run | jobs/s | spike `throughput` | baseline 1.7 (1 worker), 4.9 (3 workers), bound by the round trip; Q3 measures in region | Lead |
 

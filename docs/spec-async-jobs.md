@@ -85,8 +85,8 @@ PF2/PF4; Q13 (the physical move) waits until the PF and other Q items are merged
 
 ### Q0: spike
 
-**Status (2026-12-21, #171):** local part measured (`scripts/spike_pgqueuer.py`, ADR-048); the Lakebase rows and
-the Databricks hosting test wait for the Lead's OK.
+**Status (2026-12-21, #171): done.** Measured locally and on Lakebase (Free Edition, with the Lead's OK); answers in
+ADR-048. Free Edition refused a second app, so the worker's hosting on enterprise Databricks moves to Q3.
 
 **Answers, written into ADR-048:** PgQueuer 2.3.x installs and upgrades in schema `lighthouse_ops` with prefix
 `lh_` on local Postgres and on Lakebase (`pgq upgrade --plan` then `pgq upgrade`); LISTEN/NOTIFY works on Lakebase
@@ -122,7 +122,8 @@ entrypoints from the registry with their limits and retry executors; per job: pe
 `tracked_run` usage tags, structured logs (job ID, kind, org, durations; never payload text), progress events,
 cancellation scope; heartbeat and graceful shutdown settings; `/health` and Prometheus `/metrics`; modes of QD-8
 (`embedded` inside the API with the same code); local compose service `worker` and `setup_local.py` readiness;
-Databricks deployment per Q0 in the bundle; scaling notes for AWS (scale on backlog). **Tests:** a handler runs
+Databricks deployment in the bundle, after a hosting test on the enterprise workspace (second app without a UI or a
+continuous job; ADR-048's open row); the worker on Lakebase uses the direct host and reconnects with a fresh credential; scaling notes for AWS (scale on backlog). **Tests:** a handler runs
 from enqueue to `succeeded`; a raised error becomes `failed` with its notice; a killed worker's job is re-run once and
 stays correct (idempotent); cancel stops a cancellable handler; two workers never run the same job.
 

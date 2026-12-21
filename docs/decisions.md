@@ -1407,8 +1407,9 @@ superadmin action is in the audit with rule `override`.
 
 ## ADR-048: Background jobs on PgQueuer in an operational Postgres store (2026-12-21)
 
-> **Status:** accepted for what was measured locally (Q0, #171). The Lakebase rows and the Databricks hosting test are
-> open until the Lead's OK to run them on the shared workspace; they are marked *open* below and decide nothing yet.
+> **Status:** accepted (Q0, #171). Measured locally and on the Free Edition workspace (Lakebase, with the Lead's OK,
+> 2026-12-21). The worker's hosting on **enterprise** Databricks stays open: Free Edition refused to create a second app, so it is
+> tested on the enterprise workspace before Q3 chooses the mode there.
 
 **Context.** Long actions block the person who starts them and are lost on a restart (`docs/spec-async-jobs.md`). The
 plan puts them on a queue in Postgres (QD-1 to QD-11) with PgQueuer as the engine. Before Q1 builds the store, the
@@ -1428,16 +1429,31 @@ PostgreSQL); every answer is recorded per environment so that a Free Edition lim
 | Throughput, 1 and 3 workers | Scales with workers; no job ran twice; work spread evenly (102/104/94) | 300 jobs of 50 ms, 4 at a time per worker: 24.7 jobs/s on 1, 76.5 on 3 (3.1 times) |
 | A worker killed during a job | Another worker runs the job again once the heartbeat is older than `heartbeat_timeout`; the first run never finished, so **handlers must be idempotent** | re-run 6.0 s after SIGKILL at a 6 s timeout; the job ran twice |
 
+**Measured on Lakebase, Free Edition** (autoscaling project, 1 CU, Postgres 16.16; spike run from a laptop about 270 ms away,
+so the timings carry that distance; the endpoint was switched on for the run and off afterwards):
+
+| Question | Answer | Measurement |
+|---|---|---|
+| Install and upgrade | Same as locally: `pgq upgrade` in our schema, a second plan is empty, `verify` passes; the signed-in identity created the schema | upgrade 8.7 s (many round trips at 270 ms) |
+| Enqueue with our row, dedupe | Same as locally | atomic; `DuplicateJobError` / `None` |
+| NOTIFY, direct host | Delivered | 266 ms (about one round trip); spike wake-up p50 0.8 s |
+| NOTIFY, pooled host | **Not delivered** (transaction pooler); the worker must use the direct host, or rely on polling | nothing within 8 s |
+| Throughput from a laptop | Bound by the round trip, not by Lakebase: every job costs a few round trips. A worker in the same region as Lakebase is expected to come close to the local numbers; Q3 measures it there | 1.7 jobs/s on 1 worker, 4.9 on 3; no job ran twice |
+| Heartbeat re-run | Same as locally | re-run 8.3 s after SIGKILL at a 6 s timeout |
+| Token and open connections | The OAuth credential is checked **only when connecting**: an open connection kept working past its token's expiry; a new connection with an expired token is refused | open connection fine at 455 s with a 330 s token |
+| Idle compute | A connection that only LISTENs does not keep the endpoint active: it went IDLE about 3-4 min after the last query. A query every 20 s kept it ACTIVE for the whole test. A polling worker therefore keeps Lakebase compute running | states logged every 20-75 s |
+| Endpoint switched off | Twice the endpoint was found **disabled** a few minutes after the last activity, without anyone in the session stopping it; an open connection then ends (`AdminShutdown`). Most likely Free Edition's own idle stop; not seen on enterprise | 2 of 2 idle periods |
+| A second app | **Refused** twice ("Cannot create Databricks App, please try again later") with 1 app in the workspace; Free Edition documents up to 3 apps per account and stops apps 24 h after a start | worker-app test not possible |
+
 **Per environment:**
 
 | Point | Local | Free Edition (POC today) | Enterprise Databricks (POC target) | AWS (dev environment) |
 |---|---|---|---|---|
-| Operational store | Postgres in the developer stack | Lakebase (autoscaling project, 1 CU); the app identity creates only in its own schema | Lakebase with the capacity and availability the workspace allows | Amazon RDS for PostgreSQL |
-| `pgq upgrade` in `lighthouse_ops` | measured | *open*: run by the identity that runs migrations, which must own the schema (PgQueuer adds types, functions and a trigger) | *open*, same | same as local |
-| LISTEN/NOTIFY | measured | *open*: expected on a direct connection, not through a pooler; otherwise polling | *open*, same | direct connection for the worker; RDS Proxy pins LISTEN sessions, so the worker does not use it |
-| Long-running connection | n/a | *open*: OAuth tokens last about an hour; measure whether an open connection outlives its token, and reconnect with a fresh token in every case | *open*, same | password from Secrets Manager or IAM authentication |
-| Idle compute | n/a | *open*: an autoscaling Lakebase project may suspend when idle; a listening worker keeps it awake (cost) or loses its connection (reconnect) | *open*, same; sizing decides | always on |
-| Where the worker runs | its own process or compose service | **embedded** in the app (QD-8): one app, and the daily compute limit makes a continuous job unaffordable; a second app without a UI is *open* | a second Databricks App without a UI, or a continuous job on serverless compute: *open*, decided by a test on the workspace | its own ECS service, scaled on queue depth |
+| Operational store | Postgres in the developer stack | Lakebase autoscaling project, 1 CU, scale to zero | Lakebase sized for the workspace (more CU, no automatic disable expected) | Amazon RDS for PostgreSQL |
+| `pgq upgrade` in `lighthouse_ops` | measured | measured; run by the identity that runs migrations and owns the schema | same; the app's service principal needs a role and grants on the schema (PF7) | same as local |
+| Worker connection | direct | **direct host** (the pooled host drops NOTIFY); reconnect with a fresh token, since a suspend or disable ends the connection | direct host; reconnect with a fresh token | direct, not through RDS Proxy (pins LISTEN sessions); Secrets Manager or IAM authentication |
+| Idle cost | n/a | a polling worker keeps the 1 CU running and uses the daily allowance: on Free Edition the worker runs embedded and **sleeps while the app is idle** | a running worker keeps Lakebase active: sized and paid as an always-on service | always on |
+| Where the worker runs | its own process or compose service | **embedded** in the app (QD-8); a second app was refused, apps stop after 24 h | *open*: a second Databricks App without a UI, or a continuous job on serverless compute; tested on the enterprise workspace (Q3) | its own ECS service, scaled on queue depth |
 
 **Decision.**
 - **PgQueuer `>=2.3,<3`** (optional extra `jobs`), always behind the `JobQueue` port (QD-3); the in-memory adapter serves tests.
@@ -1450,7 +1466,10 @@ PostgreSQL); every answer is recorded per environment so that a Free Edition lim
 - **Handlers are idempotent** and declare it in the registry (QD-4); a re-run must give the same result and the same records.
 - **Worker hosting** follows QD-8: embedded where only one app runs (Free Edition today), its own service where the platform allows;
   the enterprise choice is made by the open hosting test, not by Free Edition's limits.
+- **Connections:** the worker uses the direct host, reconnects with a fresh credential whenever a connection ends (token, suspend,
+  disable), and on Free Edition stops polling while the app is idle so Lakebase can scale to zero.
 
 **Consequences.** Q1 builds the store and the upgrade step with these settings; Q2 the port and the transaction; Q3 the worker, its
-reconnect with fresh credentials and its modes. The open rows are filled in after the Lakebase run; if NOTIFY does not reach a worker
-on Lakebase, the design stands and only the wake-up time grows to `dequeue_timeout`.
+reconnect with fresh credentials and its modes. The hosting row for enterprise Databricks is filled in by Q3's test on that workspace.
+Nothing in the design depends on a Free Edition limit: an endpoint that switches off or a refused app costs wake-up time or forces the
+embedded mode, never a job.
