@@ -72,7 +72,7 @@ class MemoryAccessStore:
             raise OrgNotFound(f"organization {org_id!r} does not exist")
         return org
 
-    def list_orgs(self, limit: int = 10, offset: int = 0, org_ids: Sequence[str] | None = None):
+    def list_orgs(self, limit: int = 10, offset: int = 0, org_ids: Sequence[str] | None = None, count: bool = True):
         orgs = sorted(
             (o for o in self.orgs.values() if org_ids is None or o.org_id in org_ids), key=lambda o: (o.name, o.org_id)
         )
@@ -381,6 +381,23 @@ class MemoryAccessStore:
         record = SessionRecord(session_hash, principal_id, active_org_id, provider, now, now, expires_at)
         self.sessions[session_hash] = record
         return record
+
+    def resolve_session(self, session_hash: str):
+        """The same answer as the SQL store's one statement, put together from the maps here (PF1)."""
+        from .model import ScopeType
+        from .store import ResolvedSession
+
+        session = self.get_session(session_hash)
+        principal = self.get_principal(session.principal_id) if session else None
+        if session is None or principal is None:
+            return None
+        bindings = tuple(self.bindings_for(principal.principal_id))
+        orgs = {
+            b.scope.id: org
+            for b in bindings
+            if b.scope.type is ScopeType.ORG and b.scope.id and (org := self.get_org(b.scope.id)) is not None
+        }
+        return ResolvedSession(session, principal, bindings, orgs)
 
     def get_session(self, session_hash: str) -> SessionRecord | None:
         return self.sessions.get(session_hash)

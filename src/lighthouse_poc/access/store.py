@@ -39,6 +39,7 @@ from .model import (
     Share,
     utcnow,
 )
+from .request_scope import forget_all, remember, reused
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 ORG_STATUSES = {"active", "suspended"}
@@ -166,6 +167,23 @@ def _principal(row: dict) -> Principal:
     )
 
 
+@dataclass(frozen=True)
+class ResolvedSession:
+    """A session with everything the middleware needs about it, read at once (PF1, ADR-046): the session, its person,
+    the person's unrevoked bindings (expiry is decided by the caller with its clock) and the organizations those
+    bindings name, by ID."""
+
+    session: SessionRecord
+    principal: Principal
+    bindings: tuple[Binding, ...]
+    orgs: dict[str, "Organization"]
+
+
+def _stripped(row: dict, prefix: str) -> dict:
+    """``{"b_role": x}`` with prefix ``b_`` -> ``{"role": x}``."""
+    return {k[len(prefix) :]: v for k, v in row.items() if k.startswith(prefix)}
+
+
 class AccessStore:
     def __init__(
         self,
@@ -176,9 +194,19 @@ class AccessStore:
         clock: Callable[[], datetime] = utcnow,
         new_id: Callable[[], str] = lambda: uuid.uuid4().hex,
     ):
-        self._query, self._execute, self.q = query, execute, queries
+        self._query, self._execute_raw, self.q = query, execute, queries
         self.logger = logger or logging.getLogger("lighthouse_poc.access")
         self.clock, self.new_id = clock, new_id
+
+    def _execute(self, sql: str) -> Any:
+        """A write that can change what the request read about people, bindings or organizations: the request's
+        reused reads are dropped before and after it (PF1). Writes that cannot (a session's last-seen time, audit rows)
+        use ``_execute_raw``."""
+        forget_all()
+        try:
+            return self._execute_raw(sql)
+        finally:
+            forget_all()
 
     def _one(self, sql: str) -> dict | None:
         rows = self._query(sql)
@@ -190,8 +218,11 @@ class AccessStore:
 
     # ---------------------------------------------------------- organizations
     def get_org(self, org_id: str) -> Organization | None:
-        row = self._one(self.q.org(org_id))
-        return _org(row) if row else None
+        def read() -> Organization | None:
+            row = self._one(self.q.org(org_id))
+            return _org(row) if row else None
+
+        return reused(("org", org_id), read)
 
     def require_org(self, org_id: str) -> Organization:
         org = self.get_org(org_id)
@@ -200,10 +231,13 @@ class AccessStore:
         return org
 
     def list_orgs(
-        self, limit: int = 10, offset: int = 0, org_ids: Sequence[str] | None = None
+        self, limit: int = 10, offset: int = 0, org_ids: Sequence[str] | None = None, count: bool = True
     ) -> tuple[list[Organization], int]:
+        """One page of organizations and how many there are; ``count=False`` skips the count (the total is then the
+        length of the page) for callers that only need the organizations."""
         rows = self._query(self.q.orgs(limit, offset, org_ids))
-        return ([_org(r) for r in rows], self._count(self.q.org_count(org_ids)))
+        found = [_org(r) for r in rows]
+        return (found, self._count(self.q.org_count(org_ids)) if count else len(found))
 
     def create_org(self, slug: str, name: str, created_by: str) -> Organization:
         slug = slug.strip().lower()
@@ -279,8 +313,11 @@ class AccessStore:
 
     # ------------------------------------------------------------- principals
     def get_principal(self, principal_id: str) -> Principal | None:
-        row = self._one(self.q.principal(principal_id))
-        return _principal(row) if row else None
+        def read() -> Principal | None:
+            row = self._one(self.q.principal(principal_id))
+            return _principal(row) if row else None
+
+        return reused(("principal", principal_id), read)
 
     def find_by_email(self, email: str) -> list[Principal]:
         return [_principal(r) for r in self._query(self.q.principal_by_email(email))]
@@ -429,7 +466,11 @@ class AccessStore:
     # --------------------------------------------------------------- bindings
     def bindings_for(self, principal_id: str) -> Sequence[Binding]:
         """``BindingSource``: unrevoked bindings (the engine applies expiry with its clock)."""
-        return [_binding(r) for r in self._query(self.q.bindings_for(principal_id))]
+        found = reused(
+            ("bindings", principal_id),
+            lambda: tuple(_binding(r) for r in self._query(self.q.bindings_for(principal_id))),
+        )
+        return list(found)
 
     def bindings_in_scope(self, scope: Scope) -> list[Binding]:
         return [_binding(r) for r in self._query(self.q.bindings_in_scope(scope.type.value, scope.id))]
@@ -573,10 +614,14 @@ class AccessStore:
 
     def resource_map(self, resource_type: str) -> dict[str, tuple[str, str | None]]:
         """name -> (org_id, owner) of every assigned resource of a type (unlisted: Platform Team)."""
-        return {
-            r["resource_name"]: (r["org_id"], r.get("owner_principal_id"))
-            for r in self._query(self.q.resource_orgs(resource_type))
-        }
+        found = reused(
+            ("resource_map", resource_type),
+            lambda: {
+                r["resource_name"]: (r["org_id"], r.get("owner_principal_id"))
+                for r in self._query(self.q.resource_orgs(resource_type))
+            },
+        )
+        return dict(found)
 
     def resources_of(self, resource_type: str, org_ids: Sequence[str]) -> list[str]:
         return [r["resource_name"] for r in self._query(self.q.org_resources(resource_type, org_ids))]
@@ -584,7 +629,11 @@ class AccessStore:
     # ----------------------------------------------------------------- shares
     def shares_for(self, resource_type: str, principal_id: str, org_ids: Sequence[str]) -> list[Share]:
         """Shares in force with this person, or with everyone in one of their organizations."""
-        return [_share(r) for r in self._query(self.q.shares_for(resource_type, principal_id, org_ids))]
+        found = reused(
+            ("shares_for", resource_type, principal_id, tuple(org_ids)),
+            lambda: tuple(_share(r) for r in self._query(self.q.shares_for(resource_type, principal_id, org_ids))),
+        )
+        return list(found)
 
     def shares_of(self, resource_type: str, resource_name: str) -> list[Share]:
         return [_share(r) for r in self._query(self.q.shares_of(resource_type, resource_name))]
@@ -624,7 +673,7 @@ class AccessStore:
     ) -> SessionRecord:
         now = self.clock()
         record = SessionRecord(session_hash, principal_id, active_org_id, provider, now, now, expires_at)
-        self._execute(
+        self._execute_raw(
             self.q.insert_session(
                 {
                     "session_hash": session_hash,
@@ -655,11 +704,40 @@ class AccessStore:
             _ts(row.get("revoked_at")),
         )
 
+    def resolve_session(self, session_hash: str) -> ResolvedSession | None:
+        """The session, its person, their bindings and those bindings' organizations in one statement (PF1). None
+        when there is no such session or its person is gone; whether the session is still valid, and the person
+        active, is for the caller. What was read fills the request's reused reads: the checks that follow in this
+        request do not ask the store again."""
+        rows = self._query(self.q.session_context(session_hash))
+        if not rows:
+            return None
+        first = rows[0]
+        s, p = _stripped(first, "s_"), _stripped(first, "p_")
+        session = SessionRecord(
+            s["session_hash"],
+            s["principal_id"],
+            s.get("active_org_id"),
+            s["provider"],
+            _ts(s["issued_at"]),
+            _ts(s["last_seen_at"]),
+            _ts(s["expires_at"]),
+            _ts(s.get("revoked_at")),
+        )
+        principal = _principal(p)
+        bindings = tuple(_binding(_stripped(r, "b_")) for r in rows if r.get("b_binding_id"))
+        orgs = {r["o_org_id"]: _org(_stripped(r, "o_")) for r in rows if r.get("o_org_id")}
+        remember(("principal", principal.principal_id), principal)
+        remember(("bindings", principal.principal_id), bindings)
+        for org in orgs.values():
+            remember(("org", org.org_id), org)
+        return ResolvedSession(session, principal, bindings, orgs)
+
     def touch_session(self, session_hash: str, active_org_id: str | None = None) -> None:
-        self._execute(self.q.touch_session(session_hash, self.clock(), active_org_id))
+        self._execute_raw(self.q.touch_session(session_hash, self.clock(), active_org_id))  # changes nothing read
 
     def revoke_session(self, session_hash: str) -> None:
-        self._execute(self.q.revoke_session(session_hash, self.clock()))
+        self._execute_raw(self.q.revoke_session(session_hash, self.clock()))
 
     # ------------------------------------------------------------------ audit
     def record(self, decision: Decision, resource: Resource, mode: AccessMode) -> None:
@@ -687,7 +765,7 @@ class AccessStore:
         request_id: str | None = None,
     ) -> None:
         try:
-            self._execute(
+            self._execute_raw(  # an audit row changes nothing the request read
                 self.q.insert_audit(
                     {
                         "event_id": self.new_id(),
