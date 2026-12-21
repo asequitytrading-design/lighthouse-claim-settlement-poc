@@ -68,6 +68,11 @@ def clear_session_cookies(response) -> None:
     response.delete_cookie(CSRF_COOKIE, path="/")
 
 
+def refusal_notice(exc: BaseException, logger: logging.Logger) -> JSONResponse:
+    """A refused request as its catalogued notice (ADR-023), with a log reference; for other API modules too."""
+    return _notice(exc, logger)
+
+
 def _notice(exc: BaseException, logger: logging.Logger) -> JSONResponse:
     err = CATALOG.classify(exc, reference=new_reference())
     logger.warning(

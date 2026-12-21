@@ -174,3 +174,47 @@ def test_admission_counts_running_jobs_and_ahead_counts_the_queue(ops):
     jobs.succeed(first.job_id)
     assert jobs.admission(jobs.get(Requester(*A), second.job_id)).start
     assert [e.kind for e in jobs.events(Requester(*A), first.job_id)] == ["queued", "started", "progress", "succeeded"]
+
+
+def test_a_change_made_by_another_process_reaches_the_stream_through_notify(ops):
+    """The worker changes a job; the API's stream hears it through LISTEN/NOTIFY within a second (QD-7, Q4)."""
+    import asyncio
+    import time
+
+    from lighthouse_poc.jobs import Requester
+    from lighthouse_poc.jobs.feed import JobFeed, JobWakeups
+
+    api, worker = service(ops), service(ops)  # two services: no in-process wake-up between them
+    feed = JobFeed(api, JobWakeups(ops, LOG), poll=30.0, max_poll=30.0, keepalive=30.0)
+    who = Requester("p1", "org-a")
+    job = api.enqueue(who, "platform.sync", {"use_case": "u", "dataset": "d"}).job
+
+    async def go():
+        events = feed.events(who, timeout=10)
+        assert (await anext(events))["type"] == "ready"
+        got: asyncio.Queue = asyncio.Queue()
+
+        async def consume():  # the stream subscribes (and the listener starts) once it runs past ``ready``
+            async for event in events:
+                await got.put(event)
+
+        reader = asyncio.create_task(consume())
+        for _ in range(50):  # until the listener is up (it connects in the background)
+            if feed.wakeups.listening:
+                break
+            await asyncio.sleep(0.05)
+        assert feed.wakeups.listening
+        assert not feed.wakeups.notified  # no NOTIFY yet on this connection: not yet trusted
+        started = time.monotonic()
+        await asyncio.to_thread(worker.start, job.job_id)
+        try:
+            while True:
+                event = await asyncio.wait_for(got.get(), timeout=5.0)
+                if event["type"] == "job" and event["job"]["status"] == "running":
+                    assert feed.wakeups.notified  # the NOTIFY arrived: from now on the stream trusts it
+                    return time.monotonic() - started
+        finally:
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
+
+    assert asyncio.run(go()) < 1.0

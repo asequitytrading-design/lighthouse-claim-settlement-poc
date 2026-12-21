@@ -22,6 +22,7 @@ from typing import Any, Callable, Sequence
 
 from pydantic import BaseModel
 
+from ..impact import Impact
 from .access import CANCEL, VIEW, VIEW_ALL, JobAccess, OpenJobAccess
 from .errors import (
     NOTICE_ACCESS_CHANGED,
@@ -80,6 +81,7 @@ class JobService:
         self.logger = logger or logging.getLogger("lighthouse_poc.jobs")
         self.clock = clock
         self.new_id = new_id
+        self._change_listeners: list[Callable[[Job], None]] = []
         self._listeners: list[Callable[[Job], None]] = []
 
     # ------------------------------------------------------------------ enqueue
@@ -136,11 +138,30 @@ class JobService:
                 listener(job)
             except Exception:  # noqa: BLE001 - a listener never fails the enqueue; the worker also polls
                 self.logger.exception("job listener failed", extra={"job_id": job.job_id, "job_kind": kind.name})
+        self._changed(job)
         return Enqueued(job, True)
 
     def on_enqueued(self, listener: Callable[[Job], None]) -> None:
         """Call ``listener`` with every new job once it is committed (the embedded worker's wake-up, Q3)."""
         self._listeners.append(listener)
+
+    # ------------------------------------------------------------------ live updates (Q4)
+    def on_change(self, listener: Callable[[Job], None]) -> None:
+        """Call ``listener`` with a job after each committed change made by this process (the live feed's wake-up;
+        changes made by another process arrive through the store's NOTIFY, QD-7)."""
+        self._change_listeners.append(listener)
+
+    def _changed(self, job: Job) -> None:
+        for listener in list(self._change_listeners):
+            try:
+                listener(job)
+            except Exception:  # noqa: BLE001 - a listener never fails the change; the feed also polls
+                self.logger.exception("job change listener failed", extra={"job_id": job.job_id})
+
+    def changes(self, viewer: JobViewer, since: datetime, limit: int = 50) -> list[Job]:
+        """The viewer's jobs changed after ``since`` (scoped like ``list``), oldest change first."""
+        with self.store.transaction() as tx:
+            return tx.changed(viewer, since, limit)
 
     def _deduped(self, first: Job) -> Enqueued:
         self.logger.info(
@@ -237,7 +258,27 @@ class JobService:
             "job cancel",
             extra={"kpi_name": "jobs_cancelled", "job_id": job_id, "job_kind": job.kind, "status": job.status.value},
         )
+        self._changed(job)
         return job
+
+    def cancel_impact(self, requester: Requester, job_id: str) -> Impact:
+        """What cancelling would do, asked before it is done (ADR-037): the same checks as ``cancel``."""
+        job = self.get(requester, job_id)
+        self.access.require(requester, CANCEL, owner_id=job.principal_id, job_id=job_id)
+        kind = self.kinds.get(job.kind) if job.kind in self.kinds else None
+        impact = Impact()
+        if not job.status.open:
+            impact.block(f"It has finished ({job.status.value}).", "Nothing to cancel: open the job for its result.")
+        elif job.status is JobStatus.QUEUED:
+            impact.effects.append("It will not start, and nothing it would have saved is saved.")
+            impact.effects.append("Starting the same request again later starts a new job.")
+        elif kind is not None and not kind.cancellable:
+            impact.block("This kind of work cannot be stopped once it runs.", "Wait for it to finish.")
+        else:
+            impact.effects.append("It stops at its next safe point; what it has not saved yet is not saved.")
+            if job.cancel_requested:
+                impact.effects.append("Someone has already asked it to stop.")
+        return impact
 
     # ------------------------------------------------------------------ worker side (Q3)
     def admission(self, job: Job) -> Admission:
@@ -253,6 +294,13 @@ class JobService:
         return Admission(True)
 
     def claim(self, job_id: str) -> tuple[Job, Admission]:
+        """``_claim``, then the live feed hears of a start or an interruption (after the commit, Q4)."""
+        job, admission = self._claim(job_id)
+        if admission.start or admission.reason == NOTICE_INTERRUPTED:
+            self._changed(job)
+        return job, admission
+
+    def _claim(self, job_id: str) -> tuple[Job, Admission]:
         """Start a queued job if fair use allows it (QD-6), as one step under a lock per kind and organization, so two
         workers picking at the same moment cannot both pass the limit. A running job (picked again after a lost
         worker) restarts without counting itself. Returns the job as it now is and the admission."""
@@ -330,6 +378,7 @@ class JobService:
             again = job.status is JobStatus.RUNNING
             job = tx.update(job_id, status=JobStatus.RUNNING, started_at=self.clock(), attempts=job.attempts + 1)
             tx.add_event(job_id, "restarted" if again else "started")
+        self._changed(job)
         return job
 
     def requeue(self, job_id: str, message: str | None = None) -> Job:
@@ -410,4 +459,5 @@ class JobService:
                 return job
             job = tx.update(job_id, **changes)
             tx.add_event(job_id, event, progress=progress, message=message)
+        self._changed(job)
         return job
