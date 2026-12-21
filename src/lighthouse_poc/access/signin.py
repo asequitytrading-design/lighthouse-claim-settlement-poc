@@ -19,7 +19,6 @@ from __future__ import annotations
 import hashlib
 import secrets
 import threading
-import time
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Sequence
@@ -86,7 +85,7 @@ class SignInService:
         self.lifetime = timedelta(hours=session_hours)
         self.idle = timedelta(minutes=idle_minutes)
         self.bootstrap = {b.strip().lower() for b in bootstrap if b.strip()}
-        self._touched: dict[str, float] = {}  # session -> when this process last wrote its last-seen time (PF3)
+        self._touched: dict[str, object] = {}  # session -> when this process last wrote its last-seen time (PF3)
         self._touch_lock = threading.Lock()
 
     # ---------------------------------------------------------------- sign in
@@ -282,15 +281,14 @@ class SignInService:
         requests that arrive together with a stale value do not each write it. The write itself is also conditional
         (``only_if_older_than``), so another process cannot repeat it either. Idle expiry is unchanged: the stored time
         is at most one interval behind a person who is using the app."""
-        now = time.monotonic()
+        now = self.store.clock()  # the store's clock, as the idle limit is measured: one clock for both
         with self._touch_lock:
             last = self._touched.get(session_hash)
-            if last is not None and now - last < TOUCH_EVERY.total_seconds():
+            if last is not None and timedelta(0) <= now - last < TOUCH_EVERY:  # a clock set back lets the write through
                 return False
             self._touched[session_hash] = now
             if len(self._touched) > 5000:  # forget sessions not seen for a while: the dict stays small
-                keep = now - TOUCH_EVERY.total_seconds()
-                self._touched = {h: t for h, t in self._touched.items() if t > keep}
+                self._touched = {h: t for h, t in self._touched.items() if timedelta(0) <= now - t < TOUCH_EVERY}
         return True
 
     def _release_touch(self, session_hash: str) -> None:
