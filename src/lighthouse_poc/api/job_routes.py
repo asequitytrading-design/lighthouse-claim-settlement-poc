@@ -18,12 +18,19 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import StreamingResponse
 
 from ..jobs import JobStatus, Requester
-from ..jobs.errors import JobAccessChanged, JobLimitReached, JobNotCancellable, JobNotFound, JobPayloadInvalid
-from .auth import _notice
+from ..jobs.errors import (
+    JobAccessChanged,
+    JobLimitReached,
+    JobNotCancellable,
+    JobNotFound,
+    JobPayloadInvalid,
+    JobRequestInvalid,
+)
+from .auth import refusal_notice
 from ..jobs.service import PAGE_SIZES
 
 
@@ -42,13 +49,20 @@ def _statuses(raw: str | None) -> tuple[JobStatus, ...]:
         return tuple(JobStatus(s.strip()) for s in raw.split(",") if s.strip())
     except ValueError:
         known = ", ".join(s.value for s in JobStatus)
-        raise HTTPException(422, f"status must be one or more of: {known}") from None
+        raise JobRequestInvalid(f"status must be one or more of: {known}") from None
 
 
 def install_job_routes(app: FastAPI, services) -> None:
-    for refused in (JobNotFound, JobNotCancellable, JobLimitReached, JobPayloadInvalid, JobAccessChanged):
+    for refused in (
+        JobNotFound,
+        JobNotCancellable,
+        JobLimitReached,
+        JobPayloadInvalid,
+        JobAccessChanged,
+        JobRequestInvalid,
+    ):
         # what the person asked cannot be done: its catalogued notice (4xx), not an error page
-        app.add_exception_handler(refused, lambda request, exc: _notice(exc, services.logger))
+        app.add_exception_handler(refused, lambda request, exc: refusal_notice(exc, services.logger))
 
     @app.get("/api/jobs")
     def jobs_list(
@@ -59,9 +73,9 @@ def install_job_routes(app: FastAPI, services) -> None:
         offset: int = 0,
     ) -> dict[str, Any]:
         if limit not in PAGE_SIZES:
-            raise HTTPException(422, f"limit must be one of {list(PAGE_SIZES)}")
+            raise JobRequestInvalid(f"limit must be one of {list(PAGE_SIZES)}")
         if offset < 0:
-            raise HTTPException(422, "offset must not be negative")
+            raise JobRequestInvalid("offset must not be negative")
         page = services.job_service.list(
             requester_of(request), kind=kind, statuses=_statuses(status), limit=limit, offset=offset
         )
@@ -74,11 +88,14 @@ def install_job_routes(app: FastAPI, services) -> None:
         first = await anext(events)  # access refused → a notice now, before the stream starts
 
         async def frames():
-            yield _frame(first)
-            async for event in events:
-                if await request.is_disconnected():
-                    break
-                yield _frame(event)
+            try:
+                yield _frame(first)
+                async for event in events:
+                    if await request.is_disconnected():
+                        break
+                    yield _frame(event)
+            finally:  # closed on purpose: unsubscribe and log the close now, not when the generator is collected
+                await events.aclose()
 
         return StreamingResponse(
             frames(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}

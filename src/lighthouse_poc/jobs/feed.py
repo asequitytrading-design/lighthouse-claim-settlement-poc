@@ -19,11 +19,14 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import AsyncIterator
 
+from ..access.errors import AccessError
+from .errors import NOTICE_FEED_ACCESS_CHANGED
 from .model import Requester
 from .service import JobService
 from .store import jobs_channel
 
 OVERLAP = timedelta(seconds=2)  # a transaction's now() can be older than its commit: read a little back
+PAGE, MAX_PAGE = 50, 2000  # a full page is read again at once with a larger limit (a burst never waits for a wake-up)
 
 
 class JobWakeups:
@@ -97,9 +100,21 @@ class JobFeed:
         self.clock = clock
         service.on_change(wakeups.ping)
 
+    async def _changed(self, viewer, since: datetime) -> list:
+        """Everything changed since ``since`` (oldest first): a full page is read again at once with a larger limit,
+        so a burst of changes goes out in one cycle (capped at ``MAX_PAGE``; the rest follows in the next cycle)."""
+        limit = PAGE
+        while True:
+            changed = await asyncio.to_thread(self.service.changes, viewer, since, limit)
+            if len(changed) < limit or limit >= MAX_PAGE:
+                return changed
+            limit = min(limit * 4, MAX_PAGE)
+
     async def events(self, requester: Requester, *, timeout: float = 300.0) -> AsyncIterator[dict]:
         """``ready`` (how updates arrive), then one ``job`` event per change the person may see, ``keepalive``
-        while nothing changes, and ``end`` after ``timeout`` seconds."""
+        while nothing changes, and ``end`` after ``timeout`` seconds. Access is looked up again on every cycle (QD-5):
+        when it is gone (suspended, role removed, organization changed) the stream sends ``access_changed`` with the
+        catalogued notice and ends."""
         viewer = await asyncio.to_thread(self.service.viewer, requester)
         wake = self.wakeups.subscribe()
         since, seen = self.clock() - OVERLAP, {}
@@ -121,7 +136,16 @@ class JobFeed:
                 except asyncio.TimeoutError:
                     woke = False
                 wake.clear()
-                changed = await asyncio.to_thread(self.service.changes, viewer, since)
+                try:
+                    viewer = await asyncio.to_thread(self.service.viewer, requester)
+                except AccessError as exc:
+                    log.info(
+                        "job stream access changed",
+                        extra={"kpi_name": "jobs_stream_access_changed", "error_type": type(exc).__name__},
+                    )
+                    yield {"type": "access_changed", "notice": NOTICE_FEED_ACCESS_CHANGED}
+                    return
+                changed = await self._changed(viewer, since)
                 fresh = [j for j in changed if seen.get(j.job_id) != j.updated_at]
                 for job in fresh:
                     seen[job.job_id] = job.updated_at
@@ -138,7 +162,7 @@ class JobFeed:
                         quiet = 0.0
                         yield {"type": "keepalive"}
         finally:
-            self.wakeups.unsubscribe(wake)
+            self.wakeups.unsubscribe(wake)  # also when the route closes the stream (aclose) as the client leaves
             log.info(
                 "job stream closed",
                 extra={

@@ -627,6 +627,23 @@ RULES: tuple[ErrorRule, ...] = (
         types=("JobAccessChanged",),
     ),
     ErrorRule(
+        "job_feed_access_changed",
+        403,
+        "Your access to activity changed",
+        "Live updates of background jobs stopped because your account may no longer see them here: it was "
+        "suspended, a role was removed or you moved to another organization. Jobs keep running as before.",
+        f"If you still need to follow these jobs, please ask {ORG_ADMIN} to restore the access, then reload the page.",
+    ),
+    ErrorRule(
+        "job_request_invalid",
+        422,
+        "The job list could not be read",
+        "The request for background jobs asked for something the list does not offer: an unknown status, a page "
+        "size other than 10, 25, 50 or 100, or a negative offset. Nothing was changed.",
+        "Please reload the page; if a saved link brought you here, open the Activity page from the menu instead.",
+        types=("JobRequestInvalid",),
+    ),
+    ErrorRule(
         "job_failed",
         500,
         "The job did not finish",

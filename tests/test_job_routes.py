@@ -185,3 +185,109 @@ def test_the_stream_never_carries_another_persons_job():
 
     job, _ = _first_change(service, feed, two)
     assert job["principal_id"] == "p1"
+
+
+# ------------------------------------------------------------------ review of #178
+def test_the_first_requests_together_get_one_job_service_and_one_feed():
+    import threading
+
+    app, _, _ = _app()
+    services = app.state.services
+    barrier, got = threading.Barrier(8), []
+
+    def ask():
+        barrier.wait()
+        got.append((services.job_service, services.job_feed))
+
+    threads = [threading.Thread(target=ask) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len({id(s) for s, _ in got}) == 1 and len({id(f) for _, f in got}) == 1
+    assert got[0][1].service is got[0][0]
+
+
+class Revocable(OwnJobsOnly):
+    """Own jobs only, until ``revoke()``: then job.view is refused like a suspended account."""
+
+    def __init__(self):
+        self.revoked = False
+
+    def require(self, requester, permission, *, owner_id=None, job_id=None):
+        if self.revoked:
+            from lighthouse_poc.access.errors import AccessError
+
+            raise AccessError("job.view denied: suspended")
+        return None
+
+
+def test_access_lost_mid_stream_ends_it_with_the_catalogued_notice():
+    from lighthouse_poc.api.errors import RULES
+
+    access = Revocable()
+    service = JobService(InMemoryJobStore(), InMemoryJobQueue(), KINDS, access=access, logger=LOG)
+    feed = JobFeed(service, JobWakeups(None, LOG), poll=0.1, max_poll=0.2, keepalive=0.5)
+
+    async def go():
+        events = feed.events(Requester("p1", "org-a"), timeout=5)
+        assert (await anext(events))["type"] == "ready"
+        access.revoked = True
+        rest = [event async for event in events]  # the stream ends by itself
+        return rest
+
+    rest = asyncio.run(go())
+    assert rest[-1] == {"type": "access_changed", "notice": "job_feed_access_changed"}
+    assert not feed.wakeups._subscribers
+    assert "job_feed_access_changed" in {rule.code for rule in RULES}
+
+
+def test_a_dropped_stream_unsubscribes_at_once():
+    app, services = setup()
+    dev = Person(app, "ap-developer")
+    wakeups = JobWakeups(None, LOG)
+    services._job_feed = JobFeed(services.job_service, wakeups, poll=5.0, keepalive=5.0)
+    calls = []
+    subscribe, unsubscribe = wakeups.subscribe, wakeups.unsubscribe
+    wakeups.subscribe = lambda: calls.append("sub") or subscribe()
+    wakeups.unsubscribe = lambda event: calls.append("unsub") or unsubscribe(event)
+    with dev.client.stream("GET", "/api/jobs/stream?timeout=60") as response:
+        data = next(line for line in response.iter_lines() if line.startswith("data: "))
+        assert json.loads(data[6:])["type"] == "ready"
+    deadline = time.monotonic() + 1.0
+    while calls.count("unsub") < 1 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert calls == ["sub", "unsub"] and not wakeups._subscribers  # closed now, not after the 5 s keepalive or a GC
+
+
+def test_a_burst_of_120_changes_goes_out_in_one_cycle():
+    from lighthouse_poc.jobs.service import FairUse
+
+    service = JobService(
+        InMemoryJobStore(),
+        InMemoryJobQueue(),
+        KINDS,
+        access=OwnJobsOnly(),
+        fair_use=FairUse(queued_per_person=500),
+        logger=LOG,
+    )
+    service._change_listeners.clear()  # no wake-ups: each cycle is one poll
+    feed = JobFeed(service, JobWakeups(None, LOG), poll=0.4, max_poll=0.4, keepalive=5.0)
+
+    async def go():
+        events = feed.events(Requester("p1", "org-a"), timeout=10)
+        assert (await anext(events))["type"] == "ready"
+        await asyncio.to_thread(
+            lambda: [service.enqueue(Requester("p1", "org-a"), "test.run", {"n": n}) for n in range(120)]
+        )
+        times = []
+        async for event in events:
+            if event["type"] == "job":
+                times.append(time.monotonic())
+                if len(times) == 120:
+                    break
+        await events.aclose()
+        return times
+
+    times = asyncio.run(go())
+    assert len(times) == 120 and times[-1] - times[0] < 0.2  # one cycle, not three polls of 0.4 s

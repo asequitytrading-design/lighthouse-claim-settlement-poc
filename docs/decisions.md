@@ -1465,6 +1465,9 @@ so the timings carry that distance; the endpoint was switched on for the run and
   `heartbeat_timeout` 30 s (heartbeats go out at half of it whatever the job's length, as PgQueuer's `QueueManager.run` documents, not measured; a lost worker's job
   restarts after about 30 s, as measured at 6 s).
 - **Handlers are idempotent** and declare it in the registry (QD-4); a re-run must give the same result and the same records.
+- **Live updates (Q4):** each API process holds one `LISTEN` connection on the store while any job stream is open
+  (`jobs/feed.py`, `JobWakeups`); streams close after 5 minutes and the browser reopens them, so on Lakebase an open
+  Activity tab, like a polling worker, keeps the compute from scaling to zero.
 - **Worker hosting** follows QD-8: embedded where only one app runs (Free Edition today), its own service where the platform allows;
   the enterprise choice is made by the open hosting test, not by Free Edition's limits.
 - **Connections:** the worker uses the direct host, reconnects with a fresh credential whenever a connection ends (token, suspend,
