@@ -1404,3 +1404,53 @@ platform's capabilities without first creating extra people and switching betwee
 **Consequences.** AC-D3 is replaced. Organizations that need separation of duties against the platform team keep few superadmins; every
 superadmin action is in the audit with rule `override`.
 
+
+## ADR-048: Background jobs on PgQueuer in an operational Postgres store (2026-12-21)
+
+> **Status:** accepted for what was measured locally (Q0, #171). The Lakebase rows and the Databricks hosting test are
+> open until the Lead's OK to run them on the shared workspace; they are marked *open* below and decide nothing yet.
+
+**Context.** Long actions block the person who starts them and are lost on a restart (`docs/spec-async-jobs.md`). The
+plan puts them on a queue in Postgres (QD-1 to QD-11) with PgQueuer as the engine. Before Q1 builds the store, the
+spike (`scripts/spike_pgqueuer.py`) checked the library on our own database. The POC runs today on Databricks **Free
+Edition** but goes to an **enterprise Databricks** workspace, and from the dev environment to **AWS** (Amazon RDS for
+PostgreSQL); every answer is recorded per environment so that a Free Edition limit is never taken for the design.
+
+**Measured** (PgQueuer 2.3.1, Postgres 16, local `demo-pg`, 2026-12-21; `python scripts/spike_pgqueuer.py all`):
+
+| Question | Answer | Measurement |
+|---|---|---|
+| Install and upgrade in our schema | `pgq upgrade` creates everything in schema and prefix of our choice (`--schema`, `--prefix` or `PGQUEUER_SCHEMA`/`PGQUEUER_PREFIX`); a second `pgq upgrade --plan` says *already up to date*; `pgq verify --expect present` passes | upgrade 0.3 s; idempotent |
+| Enqueue together with our own row | Yes, on an autocommit psycopg connection inside `conn.transaction()`: a rollback leaves neither row, a commit both | 0 rows after rollback, 1 after commit |
+| Dedupe | Native `dedupe_key`: a second enqueue raises `DuplicateJobError`, or returns `None` with `on_conflict="skip"`; it holds only while the job is queued or picked (partial unique index) | 1 queue row for 3 enqueues |
+| Wake-up with NOTIFY | A worker LISTENs; an idle worker starts a new job at once | p50 59 ms, p95 93 ms |
+| Wake-up without NOTIFY | There is **no listener switch** in 2.3.1 (the spec's `--listener-mode disabled` does not exist): the worker also polls every `dequeue_timeout`, so a lost NOTIFY (a transaction pooler) costs up to that interval, never the job | p50 9.0 s, p95 9.6 s at `dequeue_timeout` 10 s |
+| Throughput, 1 and 3 workers | Scales with workers; no job ran twice; work spread evenly (102/104/94) | 300 jobs of 50 ms, 4 at a time per worker: 24.7 jobs/s on 1, 76.5 on 3 (3.1 times) |
+| A worker killed during a job | Another worker runs the job again once the heartbeat is older than `heartbeat_timeout`; the first run never finished, so **handlers must be idempotent** | re-run 6.0 s after SIGKILL at a 6 s timeout; the job ran twice |
+
+**Per environment:**
+
+| Point | Local | Free Edition (POC today) | Enterprise Databricks (POC target) | AWS (dev environment) |
+|---|---|---|---|---|
+| Operational store | Postgres in the developer stack | Lakebase (autoscaling project, 1 CU); the app identity creates only in its own schema | Lakebase with the capacity and availability the workspace allows | Amazon RDS for PostgreSQL |
+| `pgq upgrade` in `lighthouse_ops` | measured | *open*: run by the identity that runs migrations, which must own the schema (PgQueuer adds types, functions and a trigger) | *open*, same | same as local |
+| LISTEN/NOTIFY | measured | *open*: expected on a direct connection, not through a pooler; otherwise polling | *open*, same | direct connection for the worker; RDS Proxy pins LISTEN sessions, so the worker does not use it |
+| Long-running connection | n/a | *open*: OAuth tokens last about an hour; measure whether an open connection outlives its token, and reconnect with a fresh token in every case | *open*, same | password from Secrets Manager or IAM authentication |
+| Idle compute | n/a | *open*: an autoscaling Lakebase project may suspend when idle; a listening worker keeps it awake (cost) or loses its connection (reconnect) | *open*, same; sizing decides | always on |
+| Where the worker runs | its own process or compose service | **embedded** in the app (QD-8): one app, and the daily compute limit makes a continuous job unaffordable; a second app without a UI is *open* | a second Databricks App without a UI, or a continuous job on serverless compute: *open*, decided by a test on the workspace | its own ECS service, scaled on queue depth |
+
+**Decision.**
+- **PgQueuer `>=2.3,<3`** (optional extra `jobs`), always behind the `JobQueue` port (QD-3); the in-memory adapter serves tests.
+- **Store:** schema `lighthouse_ops`, prefix `lh_`, PgQueuer's objects applied only by `pgq upgrade` from our migration step after
+  our `alembic_ops` revisions (Q1); it is idempotent, so every deploy runs it.
+- **Enqueue** writes our `job` row and PgQueuer's queue row in one transaction on one autocommit connection (`conn.transaction()`).
+- **Dedupe:** our unique index on `job` stays the rule (it also covers finished jobs); the same key may also go to PgQueuer.
+- **Settings:** `dequeue_timeout` 5 s (a lost NOTIFY costs at most 5 s; an idle worker polls a few cheap queries every 5 s);
+  `heartbeat_timeout` 30 s (heartbeats go out at half of it whatever the job's length; a lost worker's job restarts after about 30 s).
+- **Handlers are idempotent** and declare it in the registry (QD-4); a re-run must give the same result and the same records.
+- **Worker hosting** follows QD-8: embedded where only one app runs (Free Edition today), its own service where the platform allows;
+  the enterprise choice is made by the open hosting test, not by Free Edition's limits.
+
+**Consequences.** Q1 builds the store and the upgrade step with these settings; Q2 the port and the transaction; Q3 the worker, its
+reconnect with fresh credentials and its modes. The open rows are filled in after the Lakebase run; if NOTIFY does not reach a worker
+on Lakebase, the design stands and only the wake-up time grows to `dequeue_timeout`.

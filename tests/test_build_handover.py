@@ -22,6 +22,7 @@ def test_client_files_are_shipped(path):
 @pytest.mark.parametrize("path", ["CLAUDE.md", "CLAUDE_HANDOFF.md", "CLAUDE.local.md", ".claude/settings.json",
                                   "docs/ledger.md", "docs/ledger/board.md", "docs/ledger/log/2026-12-20-01-lead-x-60.md",
                                   "scripts/ledger.py", "tests/test_ledger_tool.py", ".github/copilot-instructions.md",
+                                  "scripts/spike_pgqueuer.py", "tests/test_spike_pgqueuer.py",
                                   "docs/spec-workspace-v2.md", "docs/demo-script.md",
                                   "docs/architecture/lighthouse-architecture-aws-databricks-kong.html",
                                   "docs/architecture/lighthouse-architecture-databricks-kong.html", "docs/decisions.md", "README.md",

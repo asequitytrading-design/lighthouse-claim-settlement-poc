@@ -247,3 +247,15 @@ For each module, feature or bug fix, record KPI change, baseline, target and mea
 | Ledger read at session start | Bytes an assistant or developer reads to start a session: `board.md` + `state.md` + the three newest log entries (X-60) | KB | `python3 scripts/ledger.py status` and the files it names | baseline 150 KB (the single `docs/ledger.md`, 2026-12-20); target under 20 KB | Lead |
 | P0 age | Days a `P0` row of the Work board stays open, from the day it got P0 to `done` (X-61) | days, median and longest | `docs/ledger/board.md` *Updated* and the archive | under 3 days | Lead |
 
+### Background jobs: spike baselines (Q0, ADR-048)
+
+Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16, 2026-12-21). They are the baselines for the
+*Queue wait*, *Worker throughput* and *Jobs lost* KPIs of `docs/spec-async-jobs.md`; Q3 and Q14 measure the real worker against them.
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Wake-up latency | Enqueue to start of one job on an idle worker | ms, p50/p95 | spike `wakeup` (later `job` timestamps) | baseline local 59/93 ms with NOTIFY; with NOTIFY lost it follows the poll interval (9.0/9.6 s at a 10 s `dequeue_timeout`); target p95 under 1 s with NOTIFY, under the poll interval without | Lead |
+| Worker throughput | Jobs finished per second for 300 jobs of 50 ms, 4 at a time per worker | jobs/s | spike `throughput` | baseline local 24.7 (1 worker), 76.5 (3 workers): 3.1 times; target: rises with workers | Lead |
+| Jobs run twice | Jobs started by two workers while both were alive | count | spike `throughput` (`jobs_run_twice`) | baseline 0 of 600; target 0 | Lead |
+| Re-run after a lost worker | Time from a worker's SIGKILL to another worker starting its job | s | spike `heartbeat` | baseline 6.0 s at `heartbeat_timeout` 6 s (= the timeout); target: the configured timeout | Lead |
+

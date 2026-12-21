@@ -14,6 +14,8 @@ dev = ["pytest>=8", "ruff==0.17.7"]
 platform = ["alembic>=1.13,<2", "databricks-sqlalchemy>=2.0.8,<3", "databricks-vectorsearch>=0.57"]
 # Demo app: API layer and server (docs/demo-thin-ui.md); psycopg for Postgres/Lakebase sessions.
 app = ["fastapi>=0.110", "uvicorn>=0.29", "psycopg[binary]>=3.2,<4", "pyjwt[crypto]>=2.8", "httpx>=0.27"]
+# Background jobs on Postgres (ADR-048): PgQueuer worker and queue.
+jobs = ["pgqueuer>=2.3,<3", "psycopg[binary]>=3.2,<4"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

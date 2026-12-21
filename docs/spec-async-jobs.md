@@ -36,10 +36,13 @@ PgQueuer (checked 2026-12-20: 2.3.1, MIT, Python ≥ 3.11, PostgreSQL ≥ 14): e
 `concurrency_limit`, `priority`, `execute_after`, retries (`RetryRequested`, `DatabaseRetryEntrypointExecutor`),
 cron schedules (`@pgq.schedule`), cancellation (`mark_job_as_cancelled`, `ctx.cancellation` in the handler; best
 effort), heartbeat recovery of jobs whose worker died (`heartbeat_timeout`; the handler runs again, so handlers must
-be idempotent), `FOR UPDATE SKIP LOCKED` across any number of workers, LISTEN/NOTIFY with a polling mode
-(`--listener-mode disabled` for transaction poolers), configurable table prefix and schema, `pgq upgrade` (diffs and
-converges its own schema), Prometheus metrics, an in-memory driver for tests. Not verified: the enqueue argument for
-a dedupe key (we keep our own, QD-4).
+be idempotent), `FOR UPDATE SKIP LOCKED` across any number of workers, LISTEN/NOTIFY with polling as the fallback
+(corrected by Q0: 2.3.1 has no `--listener-mode` switch; a worker always LISTENs and also polls every
+`dequeue_timeout`, so without NOTIFY a job waits up to that interval), configurable table prefix and schema, `pgq
+upgrade` (diffs and converges its own schema), Prometheus metrics, an in-memory driver for tests. Verified by Q0:
+`enqueue(..., dedupe_key=...)` is native (a second enqueue raises `DuplicateJobError`, or returns `None` with
+`on_conflict="skip"`). It holds only while the job is queued or picked (a partial unique index); QD-4's own index on
+`job` also covers finished jobs, so Q2 keeps ours and may pass the key to PgQueuer as well.
 
 ## Decisions
 
@@ -82,9 +85,12 @@ PF2/PF4; Q13 (the physical move) waits until the PF and other Q items are merged
 
 ### Q0: spike
 
+**Status (2026-12-21, #171):** local part measured (`scripts/spike_pgqueuer.py`, ADR-048); the Lakebase rows and
+the Databricks hosting test wait for the Lead's OK.
+
 **Answers, written into ADR-048:** PgQueuer 2.3.x installs and upgrades in schema `lighthouse_ops` with prefix
 `lh_` on local Postgres and on Lakebase (`pgq upgrade --plan` then `pgq upgrade`); LISTEN/NOTIFY works on Lakebase
-or the polling mode is needed (`--listener-mode disabled`, dequeue timeout); enqueue-to-start latency and throughput
+or polling is needed (a short `dequeue_timeout`); enqueue-to-start latency and throughput
 for 1 and 3 workers; whether a picked job of a killed worker is re-run (heartbeat); how the worker runs on Databricks
 (a second app with no UI, or a continuous job on its own cluster) and what Free Edition allows; the Lakebase
 connection (OAuth token refresh) from a long-running worker. Nothing on the shared workspace without the Lead's OK
