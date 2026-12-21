@@ -98,7 +98,11 @@ connection (OAuth token refresh) from a long-running worker. Nothing on the shar
 
 ### Q1: operational store
 
-**Builds:** `platform/alembic_ops` (own chain, Postgres only, `ops-0001`): schema `lighthouse_ops`, tables `job`,
+**Status (2026-12-21, #173): built.** Tested on local Postgres (upgrade, downgrade, upgrade again; `pgq upgrade` twice;
+the job rules in the database); not yet run on Lakebase. The revision ID is `ops_0001`: Alembic reads `ops-0001` as a
+relative step. The Databricks profiles keep `ops_store.kind: none` (SKIPPED) until Q3 wires the worker.
+
+**Builds:** `platform/alembic_ops` (own chain, Postgres only, `ops_0001`): schema `lighthouse_ops`, tables `job`,
 `job_event`, unique dedupe index; the step that runs `pgq upgrade` for PgQueuer's tables (prefix `lh_`) after our
 revisions; profile `ops_store` (URL or Lakebase resource; none → QD-9); `setup_local.py` creates and migrates it and
 checks it; notebook 00 step 1, notebook 02 and `docs/deployment-runbook.md` (*Apply pending migrations*);
@@ -123,7 +127,9 @@ entrypoints from the registry with their limits and retry executors; per job: pe
 cancellation scope; heartbeat and graceful shutdown settings; `/health` and Prometheus `/metrics`; modes of QD-8
 (`embedded` inside the API with the same code); local compose service `worker` and `setup_local.py` readiness;
 Databricks deployment in the bundle, after a hosting test on the enterprise workspace (second app without a UI or a
-continuous job; ADR-048's open row); the worker on Lakebase uses the direct host and reconnects with a fresh credential; **idle stop for the embedded mode**
+continuous job; ADR-048's open row); the worker on Lakebase uses the direct host and reconnects with a fresh credential; the Databricks profiles switch to `ops_store.kind: lakebase` with the
+Lakebase connection for runs outside the app (`LIGHTHOUSE_OPS_PGHOST`, `..._PGUSER`; notebooks 00 and 02 and the
+runbook's upgrade step use them, Q1 review); **idle stop for the embedded mode**
 (ADR-048): the run loop ends after a quiet period with no job and restarts on the next enqueue, which the API makes itself, so
 Lakebase can scale to zero on Free Edition; scaling notes for AWS (scale on backlog). **Tests:** a handler runs
 from enqueue to `succeeded`; a raised error becomes `failed` with its notice; a killed worker's job is re-run once and

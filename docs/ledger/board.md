@@ -8,7 +8,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 (`python3 scripts/ledger.py archive`, `python3 scripts/ledger.py find <item>`). Phase 2-3 items of
 `docs/spec-workspace-v2.md` (B4-B9, B7a, D1, E1) were dropped with S1, S2, B1, B2, B10 on 2026-12-20 (X-60).
 
-**Next free:** ADR-050, revision 0037, ops revision ops-0002, coupling map 1.27.0 (claim them in the item's *Notes*).
+**Next free:** ADR-050, revision 0037, ops revision ops_0002, coupling map 1.27.0 (claim them in the item's *Notes*).
 
 | Item | What | Owner | Status | Branch | Updated | Notes | Priority | Area |
 |---|---|---|---|---|---|---|---|---|
@@ -39,7 +39,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | PF9 | Before/after benchmark on the client's workspace (probe, app service principal's query history) | Lead | open | – | 2026-12-20 | After PF0 in a hand-over zip; again after PF1-PF6; decides PF8 | P0 | docs |
 | X-63 | Plan: nobody waits: background jobs on PgQueuer, a worker service, three modules (`docs/spec-async-jobs.md`, Q0-Q14) | Lead | done #168 | `docs/plan-async-jobs` | 2026-12-20 | Planning only | – | docs |
 | Q0 | Spike: PgQueuer on local Postgres and Lakebase (install, upgrade, LISTEN/NOTIFY, heartbeat, throughput); worker hosting on Databricks | Lead | done #171 | `feat/q0-pgqueuer-spike` | 2026-12-21 | ADR-048; Lakebase only with the Lead's OK | P0 | core |
-| Q1 | Operational store: own Alembic chain `alembic_ops` (ops-0001), `job`/`job_event`, PgQueuer schema via `pgq upgrade`, setup and runbook | Lead | open | – | 2026-12-20 | Coupling map 1.25.0; after Q0 | P0 | core |
+| Q1 | Operational store: own Alembic chain `alembic_ops` (ops-0001), `job`/`job_event`, PgQueuer schema via `pgq upgrade`, setup and runbook | Lead | done #173 | `feat/q1-operational-store` | 2026-12-21 | Coupling map 1.25.0; ops revision ops_0001; after Q0 | P0 | core |
 | Q2 | Core jobs module: kind registry, `JobQueue` port (PgQueuer + in-memory), `JobService`, dedupe, fair-use limits, permissions, notices | Lead | open | – | 2026-12-20 | After Q1, Q12 | P0 | core |
 | Q3 | Worker service `lighthouse_worker`: entrypoints, access re-check, usage tags, cancel, heartbeat, health and metrics; embedded/service/Databricks modes | Lead | open | – | 2026-12-20 | Coupling map 1.26.0; after Q2 | P0 | worker |
 | Q4 | Jobs API: list, detail, cancel with impact, live updates by SSE with polling fallback | Lead | open | – | 2026-12-20 | After Q2 | P0 | api |
@@ -50,7 +50,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | Q9 | Datasets and imports on the queue (upload, preview, golden adopt, people file, seed import) | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 | api, worker |
 | Q10 | Platform operations as jobs and worker schedules (doctor, syncs, release decisions; usage collection and checks off the API threads) | Lead | open | – | 2026-12-20 | After Q3 | P0 | worker |
 | Q11 | Chat turns continue in the worker when the person leaves | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 | worker, api |
-| Q12 | Module boundaries in CI (import contracts), OpenAPI-typed web client, per-module CLAUDE.md/AGENTS.md/Copilot instructions, *Area* on the board | Lead | done #174 | `feat/q12-module-boundaries` | 2026-12-21 | ADR-049; after Q0 | P0 | core, api, web, docs |
+| Q12 | Module boundaries in CI (import contracts), OpenAPI-typed web client, per-module CLAUDE.md/AGENTS.md/Copilot instructions, *Area* on the board | Lead | open | – | 2026-12-20 | ADR-049; after Q0 | P0 | core, api, web, docs |
 | Q13 | Physical layout `packages/core`, `services/api`, `services/worker`, `services/web`; split playbook rehearsed | Lead | open | – | 2026-12-20 | Freeze window like X-17; after Q6-Q11 and the PF items | P0 | core, api, worker, web |
 | Q14 | Acceptance: nothing blocks, restart and worker-kill survival, 1 vs 3 workers, numbers in `docs/metrics.md` | Lead | open | – | 2026-12-20 | After Q6-Q11 | P0 | docs |
 | X-64 | Note everywhere: Postgres is the relational database (pgvector, PgQueuer); Lakebase in the POC phase, Amazon RDS for PostgreSQL from the dev environment | Lead | done #169 | `docs/postgres-rdbms` | 2026-12-20 | Docs only | – | docs |
