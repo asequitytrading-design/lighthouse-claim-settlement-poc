@@ -6,6 +6,7 @@ The behaviour itself (idle, hidden tab, active job, slow response, failures) is 
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -35,7 +36,11 @@ def test_evaluations_page_watches_the_job_list() -> None:
 
 
 def test_poller_tests_run_in_every_check() -> None:
-    assert "--test" in (WEB / "package.json").read_text()
+    package = json.loads((WEB / "package.json").read_text())
+    assert "tsc -p tsconfig.test.json" in package["scripts"]["test"]  # the tests are type-checked too
+    assert "--test" in package["scripts"]["test"]
+    assert package["engines"]["node"] == ">=22.6"  # --experimental-strip-types
+    assert "allowImportingTsExtensions" in (WEB / "tsconfig.test.json").read_text()
     assert (SRC / "lib" / "poller.test.ts").exists()
     assert '"npm", "test"' in (ROOT / "scripts" / "check_before_pr.py").read_text()
     for workflow in (".github/workflows/databricks-bundle.yml", "handover/copilot/.github/workflows/ci.yml"):
