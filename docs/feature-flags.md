@@ -114,6 +114,12 @@ platform store; ADR-028). With the flag off the two pages and `/api/access/*` ar
 `/api/me` and the org switcher stay, because they are part of access control itself. Test:
 `pytest tests/test_access_admin_api.py`.
 
+## Switches that are not tabs
+
+| Setting | What it does | Default | Where |
+|---|---|---|---|
+| `LIGHTHOUSE_REQUEST_TIMING` | `off` removes the `Server-Timing` response header and the `request_timing` log line (PF0; the counters stay but cost only a context lookup). Nothing else changes. | on | environment of the app (`AppSettings.request_timing`, `api/settings.py`); `tests/test_request_timing.py` |
+
 ## Turning a demo feature off
 Example: no Lakebase on the workspace. `features: "-lakebase"`, bundle variable `session_store: sqlite`, and
 remove the `lakebase` resource from the app in `resources/lighthouse.yml`. The status card and
