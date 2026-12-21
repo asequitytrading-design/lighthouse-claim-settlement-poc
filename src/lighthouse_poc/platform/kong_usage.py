@@ -17,7 +17,7 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from ..exceptions import ConfigurationError
 from .gateway_admin import MANAGED_TAG
@@ -238,27 +238,3 @@ class KongLogUsage(UsageSource):
                 result = connection.execute(text(self.insert_sql(rows[at : at + BATCH]).replace(":", "\\:")))
                 stored += max(int(getattr(result, "rowcount", 0) or 0), 0)
         return stored
-
-
-def collect_every(source: UsageSource, engine: Callable[[], Any], seconds: float, logger: logging.Logger, stop=None):
-    """Read the log on a background thread; a failure is logged once per kind and tried again."""
-    import threading
-
-    stop = stop or threading.Event()
-
-    def loop():
-        failing = None
-        while True:
-            try:
-                source.sync(engine())
-                failing = None
-            except Exception as exc:
-                if type(exc).__name__ != failing:
-                    failing = type(exc).__name__
-                    logger.warning("gateway_usage_sync_failed", extra={"error_type": failing})
-            if stop.wait(seconds):
-                return
-
-    thread = threading.Thread(target=loop, name="usage-collect", daemon=True)
-    thread.start()
-    return thread

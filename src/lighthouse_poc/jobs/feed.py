@@ -105,6 +105,9 @@ class JobFeed:
         self.clock = clock
         service.on_change(wakeups.ping)
 
+    def _shown(self, requester: Requester, jobs: list) -> list:
+        return [self.service.shown_to(requester, job) for job in jobs]
+
     async def _changed(self, viewer, since: datetime) -> list:
         """Everything changed since ``since`` (oldest first): a full page is read again at once with a larger limit,
         so a burst of changes goes out in one cycle (capped at ``MAX_PAGE``; the rest follows in the next cycle)."""
@@ -159,6 +162,8 @@ class JobFeed:
                     return
                 changed = await self._changed(viewer, since)
                 fresh = [j for j in changed if seen.get(j.job_id) != j.updated_at]
+                if fresh:  # a result only for whom its kind allows (result_permission, Q10), as in get and list
+                    fresh = await asyncio.to_thread(self._shown, requester, fresh)
                 for job in fresh:
                     seen[job.job_id] = job.updated_at
                     sent += 1

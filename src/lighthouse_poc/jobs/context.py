@@ -9,7 +9,8 @@ the handler once more. Model calls inside it carry the job's organization and pe
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+import logging
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from pydantic import BaseModel
@@ -37,6 +38,8 @@ class JobContext:
     attempt: int
     _progress: Callable[[float | None, str | None], None]
     _cancelled: Callable[[], bool]
+    profile: Any = None  # the worker's profile (Q10): handlers that need settings or stores read them here
+    logger: logging.Logger = field(default_factory=lambda: logging.getLogger("lighthouse_poc.worker"))
 
     @property
     def requester(self) -> Requester:

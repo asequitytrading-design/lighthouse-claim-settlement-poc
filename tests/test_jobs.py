@@ -35,6 +35,7 @@ from lighthouse_poc.jobs.errors import (
     JobAccessChanged,
     JobCancelled,
     JobFailed,
+    JobIncomplete,
     JobInterrupted,
     JobKindConflict,
     JobTimedOut,
@@ -352,6 +353,7 @@ def test_audit_mode_records_but_never_blocks():
         (JobCancelled("t-409c"), "job_cancelled", 409),
         (JobTimedOut("t-504"), "job_timed_out", 504),
         (JobInterrupted("t-500i"), "job_interrupted", 500),
+        (JobIncomplete("t-500p"), "job_incomplete", 500),
     ],
 )
 def test_every_job_failure_has_a_notice(exc, code, status):

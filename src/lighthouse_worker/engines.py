@@ -42,6 +42,7 @@ class Engine:
         self.logger = logger
         self._wake: asyncio.Event | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
+        self.scheduler: Any = None  # lighthouse_worker.scheduler.Scheduler, set by main.build_worker (Q10)
 
     def notify(self) -> None:
         """Thread-safe: a job was just enqueued in this process (the in-memory engine takes it at once)."""
@@ -52,6 +53,18 @@ class Engine:
         return self.config.idle_stop > 0 and self.metrics.busy == 0 and self.metrics.idle_for() >= self.config.idle_stop
 
     async def run(self, stop: asyncio.Event) -> str:
+        """The engine's loop, with the schedules beside it while it runs (Q10). Returns ``stopped`` or ``idle``."""
+        if self.scheduler is None:
+            return await self._run(stop)
+        schedules_stop = asyncio.Event()
+        schedules = asyncio.create_task(self.scheduler.run(schedules_stop))
+        try:
+            return await self._run(stop)
+        finally:
+            schedules_stop.set()
+            await asyncio.gather(schedules, return_exceptions=True)
+
+    async def _run(self, stop: asyncio.Event) -> str:
         raise NotImplementedError
 
 
@@ -61,7 +74,7 @@ class MemoryEngine(Engine):
         self.queue = queue
         self._pending = 0  # retries and holds waiting for their delay: the engine is not idle while any wait
 
-    async def run(self, stop: asyncio.Event) -> str:
+    async def _run(self, stop: asyncio.Event) -> str:
         self._loop, self._wake = asyncio.get_running_loop(), asyncio.Event()
         slots = asyncio.Semaphore(self.config.max_concurrent)
         tasks: set[asyncio.Task] = set()
@@ -146,7 +159,7 @@ class PgQueuerEngine(Engine):
             if verdict.outcome in (Outcome.RETRY, Outcome.HOLD):
                 raise RetryRequested(delay=timedelta(seconds=verdict.delay), reason=verdict.reason)
 
-    async def run(self, stop: asyncio.Event) -> str:
+    async def _run(self, stop: asyncio.Event) -> str:
         self._loop, self._wake = asyncio.get_running_loop(), asyncio.Event()
         backoff = 1.0
         self.metrics.touch()

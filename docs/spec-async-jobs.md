@@ -52,7 +52,7 @@ upgrade` (diffs and converges its own schema), Prometheus metrics, an in-memory 
 | QD-2 | **An operational store on Postgres** holds the queue (PgQueuer tables, prefix `lh_`) and our `job` and `job_event` tables in one database: local `local-postgres`, Databricks **Lakebase** (POC phase), Amazon RDS for PostgreSQL (from the dev environment). It has its **own Alembic chain** (`platform/alembic_ops`, revisions `ops-0001`...) because it is Postgres-only; the platform chain stays one chain (ADR-048 amends the "one revision chain" rule for this store only). PgQueuer's own schema is applied by `pgq upgrade` from our migration step, never by hand. | Enqueue and the job row in one transaction; job status reads in milliseconds, not warehouse round trips; PF8 can later put the access store here too. |
 | QD-3 | **Our tables are the product view; PgQueuer is the engine.** `job` (kind, payload version, org, principal, resource, status `queued/running/succeeded/failed/cancelled`, progress and message, attempts, error notice code, result reference or small result, timestamps, cancel requested) and `job_event` (progress lines, no prompt text). The UI and API read only these; PgQueuer stays behind a **`JobQueue` port** (portability map), with an in-memory adapter for tests. | ADR-021: no data feature built on one tool's internals; swap the engine without touching the UI. |
 | QD-4 | **Handlers are idempotent and declare their policy** in one registry: payload model (versioned), concurrency limit, retries, timeout, whether they can be cancelled, result kind, a dedupe key (our own unique index: the same request twice returns the first job). | Heartbeat recovery re-runs a handler; double clicks must not double work. |
-| QD-5 | **Access is checked twice.** At enqueue (the route's permission) and again in the worker before the work starts, as the person who asked (suspended, role removed, organization changed → the job fails with a catalogued notice). Jobs carry `org_id` and `principal_id`; a person sees their own jobs, roles with `job.view.all` their organization's; another organization's job is not found. Model calls in a job carry the usual usage tags through `tracked_run` with the job's person and organization. | ADR-028, ADR-013/015 stay true off the request path. |
+| QD-5 | **Access is checked twice.** At enqueue (the route's permission) and again in the worker before the work starts, as the person who asked (suspended, role removed, organization changed → the job fails with a catalogued notice). Exception: a kind that only completes an act already written and checked (an approval's evidence, `release.record`) sets `recheck=False` and runs as the system, so the record is never lost (Q10 review, 2026-12-21). A kind whose result says more than its status (the doctor's findings) names a `result_permission`: others who see the job see that it ran and how it ended, not its result. Jobs carry `org_id` and `principal_id`; a person sees their own jobs, roles with `job.view.all` their organization's; another organization's job is not found. Model calls in a job carry the usual usage tags through `tracked_run` with the job's person and organization. | ADR-028, ADR-013/015 stay true off the request path. |
 | QD-6 | **Fair use.** At most N running jobs per person and M per organization per kind (settings); the rest wait in order, and the UI says how many are ahead. Global limits per kind are PgQueuer `concurrency_limit`s. | One person's batch must not starve everyone. |
 | QD-7 | **Live updates without polling storms.** `/api/jobs/stream` (Server-Sent Events) fed by LISTEN/NOTIFY on the operational store; if that is unavailable (pooler, platform), completion-based polling of `/api/jobs` with backoff (PF2's rules). | Builds on PF2; cheap on Postgres. |
 | QD-8 | **Where the worker runs** is a profile setting: `embedded` (inside the API process: single-app installs such as the client's today keep working), `service` locally (its own process / compose service), Databricks (a second app or a continuous job, chosen by the Q0 spike), AWS (its own ECS/EKS service, scaled on queue depth from the metrics). Same code in every mode. | Scales separately where the platform allows; never breaks a one-app setup. |
@@ -239,6 +239,22 @@ started and in *Activity*:
 
 **Tests for each:** the route answers within one second with a job ID; the result matches what the synchronous path
 produced before (same scoring, same records); access and usage tags unchanged; the demo scripts follow.
+
+**Status Q10 (2026-12-21, #181): built in part, locally.** Worker schedules (`jobs/schedules.py`,
+`lighthouse_worker/scheduler.py`, ops revision `ops_0002` `schedule_run`) run the gateway check and the Kong usage
+collection instead of the API's daemon threads; the embedded worker runs them while it is awake. Job kinds
+`platform.doctor`, `platform.gateway_check` (results only for their permission) and `release.record`: an approval
+enqueues its evidence, recorded as the system with retries, and recorded in the app when it cannot be queued (QD-5).
+**Moves later, on these items:**
+- **Q5/Q6:** the doctor route (`POST /api/platform/doctor/run`), a gateway-check route and the models sync answer `202`
+  with a job ID once the Activity UI and the `useJob` pattern can follow a job; the doctor and gateway-check kinds are
+  ready, the models sync gets its kind then. Each new route goes into `api/permissions.py` `ROUTES` with the
+  one-second test.
+- **Q11:** the usage flush after a chat turn (`BackgroundRecorder`, a short thread per turn in `api/services.py`, not a
+  loop) moves with the chat turn into the worker.
+- Agent keys and stop/resume stay synchronous (QD-1, decided 2026-12-21; `platform/ops_jobs.py`).
+
+Not run on Databricks.
 
 ### Q12: module boundaries and context
 

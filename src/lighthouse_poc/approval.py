@@ -350,7 +350,7 @@ def record_decision(profile, logger: logging.Logger, record: ApprovalRecord, run
         recording["platform_records"] = {
             "name": "platform_records",
             "detail": result.detail,
-            "status": "done" if result.status == "written" else "skipped",
+            "status": {"written": "done", "error": "failed"}.get(result.status, "skipped"),
         }
     else:
         recording["platform_records"] = {

@@ -496,7 +496,7 @@ def readiness(env: dict) -> int:
     check(
         http_ok("http://127.0.0.1:8790/health"),
         "worker service answers on :8790",
-        "worker service not running (optional until job kinds exist, Q6-Q11)",
+        "worker service not running (optional: jobs and schedules run in the app, worker.mode embedded)",
         required=False,
     )
     try:
