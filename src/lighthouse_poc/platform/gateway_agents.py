@@ -373,26 +373,6 @@ class GatewayAgents:
             corrected, failed = corrected + changed, failed + missed
         return CheckResult(len(wanted), added, corrected, removed, failed)
 
-    def run_every(self, seconds: float, stop: threading.Event | None = None) -> threading.Thread | None:
-        """The regular check on a background thread; a failed check is logged and tried again."""
-        if seconds <= 0 or not (self.enabled or self.can_change):
-            return None
-        stop = stop or threading.Event()
-
-        def loop():
-            while True:
-                try:
-                    if self.enabled:
-                        self.check()
-                except Exception:  # logged by check(); the next round tries again
-                    pass
-                if stop.wait(seconds):
-                    return
-
-        thread = threading.Thread(target=loop, name="gateway-check", daemon=True)
-        thread.start()
-        return thread
-
     # -------------------------------------------------------------- for the pages
     def status_of(self, entries: Iterable[Any]) -> list[dict]:
         rows = self.rows()
@@ -476,3 +456,24 @@ def _key_changes(row: dict | None, keys: tuple[GatewayKey, ...]) -> dict:
     if keys:
         return {"key_ref": keys[0].ref, "key_created_at": _when(keys[0]), "key_created_by": None}
     return {"key_ref": None} if known else {}
+
+
+def gateway_agents_from_profile(profile: Any, logger: logging.Logger) -> GatewayAgents:
+    """``gateway_agents_for`` on the profile's own platform store, for processes outside the app (the CLI and the
+    worker's schedule, Q10). Statements of one change run in order, as the CLI always ran them."""
+    from .agent_registry import AgentRegistry
+    from .queries import queries_for
+    from .runtime import platform_names, platform_sql
+
+    names = platform_names(profile)
+    queries = queries_for(profile)
+    query, execute = platform_sql(profile, logger)
+    return gateway_agents_for(
+        profile,
+        lambda: AgentRegistry(query, queries, logger).entries(),
+        query,
+        lambda statements: [execute(sql) for sql in statements],
+        names.table,
+        lambda: queries.dialect,
+        logger,
+    )

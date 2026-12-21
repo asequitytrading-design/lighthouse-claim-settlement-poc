@@ -480,6 +480,7 @@ class AppServices:
                 eval_runs=lambda name, version: self.evaluations.runs_for_version(name, version),
                 eval_configs=lambda: self.eval_configs,
                 registered=lambda name: self.experiment_view and self.experiment_view.prompt_registered(name),
+                evidence=self._enqueue_release,
             )
         return self._registry_service
 
@@ -564,6 +565,40 @@ class AppServices:
 
             self._eval_jobs = EvalJobRunner(self.settings.profile, self.logger, on_done=self._eval_job_done)
         return self._eval_jobs
+
+    def start_worker(self):
+        """The embedded worker (``worker.mode: embedded``), started once; None in other modes (Q10, QD-8)."""
+        if getattr(self, "_worker", None) is None:
+            from ..jobs import start_embedded
+
+            self._worker = start_embedded(self.profile, self.job_service, self.logger)
+        return self._worker
+
+    def wake_worker(self) -> None:
+        """A request came in: the embedded worker runs its schedules again until its idle stop (Q10)."""
+        worker = getattr(self, "_worker", None)
+        if worker is not None and not worker.running:
+            worker.wake()
+
+    def enqueue_operation(self, requester, kind: str, payload: dict | None = None):
+        """A platform operation as a job (Q10): ``ops_jobs`` registers its kinds; the worker runs it."""
+        import lighthouse_poc.platform.ops_jobs  # noqa: F401 - registers the kinds before the first enqueue
+
+        return self.job_service.enqueue(requester, kind, payload or {})
+
+    def _enqueue_release(self, record) -> str:
+        """An approval's evidence (``release.record``), asked as the reviewer in the prompt's organization."""
+        from dataclasses import asdict
+
+        from ..jobs import Requester
+
+        who = Requester(record.reviewer_principal_id, record.org_id)
+        return self.enqueue_operation(who, "release.record", {"record": asdict(record)}).job.job_id
+
+    def stop_worker(self) -> None:
+        worker = getattr(self, "_worker", None)
+        if worker is not None:
+            worker.stop()
 
     def _eval_job_done(self, job) -> None:
         """A run finished: drop cached eval queries and registry listings so it shows at once."""
@@ -1532,26 +1567,6 @@ class AppServices:
                 model_of_run,
             )
         return self._releases
-
-    def collect_usage(self):
-        """Kong's call log -> gateway_usage on a background thread (B3); nothing for other usage sources."""
-        platform = self.profile.platform
-        if platform is None or platform.usage_source != "kong_log" or platform.usage_collect_seconds <= 0:
-            return None
-        from ..platform.kong_usage import collect_every
-        from ..platform.runtime import platform_names, warehouse_engine
-        from ..platform.usage_source import usage_source_for
-
-        names = platform_names(self.profile)
-
-        def engine():
-            if self._engine is None:
-                self._engine = warehouse_engine(self.profile, names, self.logger)
-            return self._engine
-
-        return collect_every(
-            usage_source_for(self.profile, names, self.logger), engine, platform.usage_collect_seconds, self.logger
-        )
 
     @property
     def gateway_agents(self):

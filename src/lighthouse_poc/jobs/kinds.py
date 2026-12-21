@@ -1,7 +1,7 @@
 """The job-kind registry (spec-async-jobs QD-4): every kind declares its policy in one place.
 
-A kind names its payload model (versioned), the permission the person needs to start it (checked at enqueue and
-again before the work starts, QD-5), its limits, retries, timeout, whether it can be cancelled while it runs, what its
+A kind names its payload model (versioned), the permission the person needs to start it (checked at enqueue and,
+unless the kind completes an act already written, again before the work starts, QD-5), its limits, retries, timeout, whether it can be cancelled while it runs, what its
 result is, and how a request becomes a dedupe key. Handlers are idempotent: heartbeat recovery may run one again.
 Kinds are registered by the modules that own the work (Q6-Q11); the worker (Q3) reads the registry for its
 entrypoints.
@@ -38,6 +38,14 @@ class JobKind:
     resource_type: str | None = None  # what the job works on, for the Activity page and links
     resource_id: Callable[[BaseModel], str | None] | None = None
     handler: Callable[..., Any] | None = None  # (JobContext, payload) -> dict | JobResult | None; sync or async
+    # QD-5's second check, in the worker as the person who asked. A kind sets it to False only when the job completes
+    # an act the person was already allowed to do and that is already written (an approval's evidence, ADR-016): the
+    # worker then runs it as the system, so a suspension or role change in between cannot lose the record.
+    recheck: bool = True
+    # Who may read the result besides the person who asked. None: everyone who may see the job (``job.view.all`` in
+    # its organization). A kind whose result says more than its status (the doctor's findings, what the app runs as)
+    # names the permission to start it, so an auditor sees that it ran and how it ended, not what it found.
+    result_permission: str | None = None
 
     def __post_init__(self):
         if not _KIND.match(self.name):

@@ -116,7 +116,8 @@ if dbutils.widgets.get("vector_search") == "false":
     verify.append("--no-vectors")
 assert lighthouse(verify) == 0, "platform verify failed: see the report above"
 assert lighthouse(["--profile", PROFILE, "platform", "models", "sync", *COMMON]) == 0
-# Operational store for background jobs (ADR-048): our revisions (ops_0001 ...), then PgQueuer's own upgrade. Without a
+# Operational store for background jobs (ADR-048): our revisions (ops_0001 job tables, ops_0002 schedule_run for the
+# worker schedules ...), then PgQueuer's own upgrade. Without a
 # store (ops_store.kind none, the default until the worker is wired) it prints SKIPPED and changes nothing.
 assert lighthouse(["--profile", PROFILE, "platform", "ops", "upgrade"]) == 0, "operational store upgrade failed"
 # The default superadmin (UM-D8): LIGHTHOUSE_BOOTSTRAP_SUPERADMINS=email:<address> from the environment's secret

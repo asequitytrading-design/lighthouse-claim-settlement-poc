@@ -299,7 +299,7 @@ def sync_for_profile(profile, logger) -> tuple[str, int, str]:
     names = platform_names(profile)
     queries = queries_for(profile)
     query, execute = platform_sql(profile, logger)
-    registry = PromptRegistryService(profile, logger, background=False, ttl=0)
+    registry = PromptRegistryService(profile, logger, ttl=0)
     mkt = names.table(TABLE).rsplit(".", 1)[0]
     releases = PromptReleases(
         lambda: PromptReleaseWriter(f"{mkt}.{TABLE}", queries.dialect, decisions=f"{mkt}.release_decision"),

@@ -103,7 +103,7 @@ def test_lakebase_outside_the_app_takes_host_database_and_user_from_the_profile(
 
 def test_the_head_revision_by_name_also_upgrades_the_queue():
     migrator = OpsMigrator(None, LOG)
-    assert migrator.reaches_head("head") and migrator.reaches_head("ops_0001") and not migrator.reaches_head("base")
+    assert migrator.reaches_head("head") and migrator.reaches_head("ops_0002") and not migrator.reaches_head("ops_0001")
 
 
 @pytest.mark.parametrize("schema", ["Lighthouse_ops", "ops;drop", "", "1ops"])
@@ -148,7 +148,7 @@ def test_offline_sql_creates_the_schema_tables_and_the_dedupe_index():
     sql = OpsMigrator(None, LOG, schema="lighthouse_ops").offline_sql()
     assert "CREATE SCHEMA IF NOT EXISTS lighthouse_ops" in sql
     assert "lighthouse_ops.ops_alembic_version" in sql
-    for table in ("lighthouse_ops.job (", "lighthouse_ops.job_event ("):
+    for table in ("lighthouse_ops.job (", "lighthouse_ops.job_event (", "lighthouse_ops.schedule_run ("):
         assert "CREATE TABLE IF NOT EXISTS " + table in sql
     assert "UNIQUE INDEX IF NOT EXISTS job_dedupe ON lighthouse_ops.job (kind, dedupe_key)" in sql
     assert "pgq upgrade" in sql

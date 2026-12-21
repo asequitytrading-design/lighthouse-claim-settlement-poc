@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Callable, Sequence
 
@@ -190,7 +190,7 @@ class JobService:
         viewer = self.viewer(requester)
         with self.store.transaction() as tx:
             job = tx.get(job_id)
-        return self._visible(job, viewer, job_id)
+        return self.shown_to(requester, self._visible(job, viewer, job_id))
 
     def events(self, requester: Requester, job_id: str) -> list[JobEvent]:
         job = self.get(requester, job_id)
@@ -211,7 +211,18 @@ class JobService:
         offset = max(0, offset)
         with self.store.transaction() as tx:
             items, total = tx.page(viewer, kind=kind, statuses=tuple(statuses), limit=limit, offset=offset)
-        return JobPage(items, total, limit, offset)
+        return JobPage([self.shown_to(requester, job) for job in items], total, limit, offset)
+
+    def shown_to(self, requester: Requester, job: Job) -> Job:
+        """The job as this person may read it: without its result when the kind names a ``result_permission`` the
+        person lacks and the job is not theirs (an auditor sees that the doctor ran, not what it found). Every read
+        that leaves the service goes through it: get, list, cancel and the live feed (Q4)."""
+        if job.result is None or job.kind not in self.kinds or job.principal_id == requester.principal_id:
+            return job
+        needed = self.kinds.get(job.kind).result_permission
+        if needed is None or self.access.allows(requester, needed, owner_id=job.principal_id, job_id=job.job_id):
+            return job
+        return replace(job, result=None)
 
     def ahead(self, job: Job) -> int:
         with self.store.transaction() as tx:
@@ -259,7 +270,7 @@ class JobService:
             extra={"kpi_name": "jobs_cancelled", "job_id": job_id, "job_kind": job.kind, "status": job.status.value},
         )
         self._changed(job)
-        return job
+        return self.shown_to(requester, job)
 
     def cancel_impact(self, requester: Requester, job_id: str) -> Impact:
         """What cancelling would do, asked before it is done (ADR-037): the same checks as ``cancel``."""
@@ -347,15 +358,18 @@ class JobService:
         return True
 
     def recheck(self, job_id: str) -> Job:
-        """QD-5: may the person who asked still do this? If not, the job fails with ``job_access_changed``."""
+        """QD-5: may the person who asked still do this? If not, the job fails with ``job_access_changed``. A kind with
+        ``recheck=False`` (it completes an act already written) and a system job (no person) run without it."""
         with self.store.transaction() as tx:
             job = tx.get(job_id)
         if job is None:
             raise JobNotFound(f"job {job_id} not found")
         kind = self.kinds.get(job.kind)
         requester = Requester(job.principal_id, job.org_id)
-        if job.principal_id is None or self.access.allows(
-            requester, kind.permission, owner_id=job.principal_id, job_id=job_id
+        if (
+            job.principal_id is None
+            or not kind.recheck
+            or self.access.allows(requester, kind.permission, owner_id=job.principal_id, job_id=job_id)
         ):
             return job
         self.logger.warning(

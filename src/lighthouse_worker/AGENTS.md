@@ -15,6 +15,11 @@ The project rules in the rules file at the repository root apply here in full. P
   job's organization and person, then succeed, retry or fail with a notice code. Never write a job's row another way.
 - **Handlers are idempotent** (a job picked again after a lost worker runs once more) and report progress with counts
   and stages, never prompt or response text. Logs carry job ID, kind, organization and durations, never payloads.
+- **Core loads the embedded worker by name** (`lighthouse_poc.jobs.EMBEDDED_WORKER`, `importlib`), because the API may
+  not import the worker; `lint-imports` does not see that edge. Core must keep working without this package installed
+  (the `ImportError` path logs once and jobs wait for a worker service); Q13's split publishes core without it.
+- **A handler that saved part of its work** raises `JobIncomplete` (`job_incomplete`, never retried), so the job does
+  not show as succeeded and nothing is written twice.
 - **Never block the event loop**: the job service is synchronous, so the runner calls it in a thread; PgQueuer's
   heartbeats share the loop.
 

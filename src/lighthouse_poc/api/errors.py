@@ -681,6 +681,15 @@ RULES: tuple[ErrorRule, ...] = (
         types=("JobInterrupted",),
     ),
     ErrorRule(
+        "job_incomplete",
+        500,
+        "The job finished only in part",
+        "The background job saved part of what it records and could not save the rest. What was saved is kept; it "
+        "was not run again, so nothing is saved twice.",
+        f"Please contact {ADMIN} with the reference: they can see which part is missing in the log and record it.",
+        types=("JobIncomplete",),
+    ),
+    ErrorRule(
         "eval_config_not_found",
         404,
         "Configuration not found",

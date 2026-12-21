@@ -22,6 +22,9 @@ from dataclasses import dataclass, replace
 from lighthouse_poc.config import Profile, load_profile
 from lighthouse_poc.jobs import (
     REGISTRY,
+    SCHEDULES,
+    ScheduleRegistry,
+    build_schedule_store,
     InMemoryJobQueue,
     JobKindRegistry,
     JobService,
@@ -29,6 +32,7 @@ from lighthouse_poc.jobs import (
     build_job_service,
 )
 from lighthouse_poc.logging_config import configure_logging
+from lighthouse_poc.platform.live import live_profile
 from lighthouse_poc.platform.ops_store import OpsStore
 
 from .embedded import EmbeddedWorker
@@ -36,9 +40,10 @@ from .engines import Engine, MemoryEngine, PgQueuerEngine
 from .health import serve_health
 from .metrics import WorkerMetrics
 from .runner import JobRunner
+from .scheduler import Scheduler
 
 LOG = logging.getLogger("lighthouse_poc.worker")
-KIND_MODULES: tuple[str, ...] = ()  # modules that register job kinds; Q6-Q11 add theirs
+KIND_MODULES: tuple[str, ...] = ("lighthouse_poc.platform.ops_jobs",)  # modules that register kinds and schedules
 
 
 @dataclass
@@ -60,6 +65,7 @@ def build_worker(
     *,
     service: JobService | None = None,
     kinds: JobKindRegistry | None = None,
+    schedules: ScheduleRegistry | None = None,
     logger: logging.Logger = LOG,
 ) -> Worker:
     """The engine for this profile: PgQueuer on the operational store, or the service's in-memory queue (QD-9)."""
@@ -76,6 +82,7 @@ def build_worker(
         metrics=metrics,
         hold_delay=config.dequeue_timeout,
         cancel_check=config.cancel_check,
+        profile=profile,
     )
     ops = OpsStore.configured(profile.ops_store)
     if ops is not None:
@@ -84,6 +91,9 @@ def build_worker(
         engine = MemoryEngine(service.queue, runner, config, metrics, logger)
     else:
         raise TypeError("no operational store and no in-memory queue: nothing for the worker to read")
+    engine.scheduler = Scheduler(
+        profile, schedules or SCHEDULES, build_schedule_store(profile), logger=logger, metrics=metrics
+    )
     return Worker(profile, service, engine, metrics)
 
 
@@ -105,6 +115,7 @@ async def serve(worker: Worker, stop: asyncio.Event) -> str:
                 "mode": "service",
                 "store": worker.profile.ops_store.kind,
                 "kinds": len(worker.service.kinds.names()),
+                "schedules": worker.engine.scheduler.active() if worker.engine.scheduler else [],
             },
             host=config.health_host,
         )
@@ -116,12 +127,24 @@ async def serve(worker: Worker, stop: asyncio.Event) -> str:
             await server.wait_closed()
 
 
+def use_mlflow(profile: Profile) -> None:
+    """The tracking and registry servers of the profile, as the app sets them (handlers such as ``release.record``
+    read runs and write assessments)."""
+    import mlflow
+
+    if profile.tracking_uri:
+        mlflow.set_tracking_uri(profile.tracking_uri)
+    if profile.registry_uri:
+        mlflow.set_registry_uri(profile.registry_uri)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m lighthouse_worker", description="Run background jobs.")
     parser.add_argument("--profile", help="profile name (default: LIGHTHOUSE_PROFILE)")
     args = parser.parse_args(argv)
     configure_logging()
-    profile = load_profile(args.profile)
+    profile = live_profile(load_profile(args.profile), LOG)  # models and the Kong connection saved in the app
+    use_mlflow(profile)
     if profile.worker.mode == "off":
         LOG.info("worker mode off in this profile: nothing to run")
         return 0
@@ -145,8 +168,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 async def factory():
-    """For ``pgq run lighthouse_worker.main:factory``: PgQueuer with our entrypoints on the profile's store."""
-    profile = load_profile()
+    """For ``pgq run lighthouse_worker.main:factory``: PgQueuer with our entrypoints on the profile's store. PgQueuer
+    runs the loop here, so the schedules do not run (use ``python -m lighthouse_worker`` for those)."""
+    profile = live_profile(load_profile(), LOG)  # as main(): models and the Kong connection saved in the app
+    use_mlflow(profile)  # release.record reads the run from the profile's tracking server
     worker = build_worker(profile)
     if not isinstance(worker.engine, PgQueuerEngine):
         raise SystemExit("pgq run needs ops_store.kind postgres or lakebase in the profile")

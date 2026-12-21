@@ -14,6 +14,7 @@ NOTICE_ACCESS_CHANGED = "job_access_changed"
 NOTICE_TIMED_OUT = "job_timed_out"  # ran longer than its kind's timeout_seconds (Q3)
 NOTICE_INTERRUPTED = "job_interrupted"  # its worker was lost twice: not run a third time (Q3)
 NOTICE_FEED_ACCESS_CHANGED = "job_feed_access_changed"  # a live stream ended: the person may no longer see jobs (Q4)
+NOTICE_INCOMPLETE = "job_incomplete"  # part of what it records was saved, part not; never retried (Q10)
 
 
 class JobError(LighthouseError):
@@ -63,6 +64,14 @@ class JobTimedOut(JobError):
 
 class JobInterrupted(JobError):
     """The job's worker was lost twice while running it; it is not run a third time (``job_interrupted``)."""
+
+
+class JobIncomplete(JobError):
+    """The job saved part of what it records and not the rest (``job_incomplete``). Not retried: a second run would
+    write the saved part again. A handler raises it after its own work, so the job does not show as succeeded."""
+
+    notice_code = NOTICE_INCOMPLETE
+    retryable = False
 
 
 class DuplicateJob(JobError):
