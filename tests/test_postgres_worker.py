@@ -1,0 +1,155 @@
+"""The worker on PgQueuer and a real Postgres (spec-async-jobs Q3): jobs run, two workers never run the same job, and
+a killed worker's job runs once more and stays correct.
+
+Runs only when LIGHTHOUSE_TEST_PG_URL points at a local Postgres (scripts/check_before_pr.py sets it). Each run uses
+its own schema and drops it afterwards. Never point it at a shared database.
+"""
+
+import asyncio
+import os
+import signal
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+import pytest
+
+URL = os.environ.get("LIGHTHOUSE_TEST_PG_URL")
+pytestmark = pytest.mark.skipif(not URL, reason="LIGHTHOUSE_TEST_PG_URL not set (local Postgres only)")
+ROOT = Path(__file__).resolve().parents[1]
+ALICE = ("alice", "org-a")
+
+
+@pytest.fixture()
+def schema():
+    from sqlalchemy import create_engine, text
+
+    from lighthouse_poc.config import OpsStoreConfig
+    from lighthouse_poc.platform.ops_store import OpsMigrator, OpsStore, sqlalchemy_url
+
+    try:
+        import pgqueuer  # noqa: F401
+    except ImportError:  # never a silent skip of the Postgres tests (X-50): say what to install
+        pytest.fail("PgQueuer is missing: install the extra 'jobs' (python3 scripts/setup_local.py)")
+    name = f"t_worker_{uuid.uuid4().hex[:8]}"
+    store = OpsStore(OpsStoreConfig(kind="postgres", url=URL, schema=name))
+    OpsMigrator(store, __import__("logging").getLogger("test")).upgrade()
+    engine = create_engine(sqlalchemy_url(URL))
+    with engine.begin() as connection:
+        connection.execute(text(f"CREATE TABLE {name}.t_effect (key TEXT PRIMARY KEY, runs INTEGER NOT NULL)"))
+        connection.execute(text(f"CREATE TABLE {name}.t_record (key TEXT PRIMARY KEY, job_id TEXT NOT NULL)"))
+    yield name
+    with engine.begin() as connection:
+        connection.execute(text(f"DROP SCHEMA IF EXISTS {name} CASCADE"))
+    engine.dispose()
+
+
+def rows(schema, sql):
+    import psycopg
+
+    from lighthouse_poc.platform.ops_store import plain_dsn
+
+    with psycopg.connect(plain_dsn(URL)) as conn:
+        return conn.execute(sql.format(s=schema)).fetchall()
+
+
+def config(**kw):
+    from lighthouse_poc.config import WorkerConfig
+
+    return WorkerConfig(**{"dequeue_timeout": 0.5, "heartbeat_timeout": 2.0, "idle_stop": 0, **kw})
+
+
+def run_engines(engines, until, timeout=30.0):
+    async def go():
+        stop = asyncio.Event()
+        tasks = [asyncio.create_task(e.run(stop)) for e in engines]
+        deadline = time.monotonic() + timeout
+        while not await asyncio.to_thread(until) and time.monotonic() < deadline:
+            await asyncio.sleep(0.1)
+        stop.set()
+        return await asyncio.gather(*tasks)
+
+    return asyncio.run(go())
+
+
+def test_a_job_runs_through_pgqueuer_to_succeeded(schema):
+    from lighthouse_poc.jobs import JobStatus, Requester
+    from worker_fixtures import parts
+
+    _, service, engine, metrics = parts(URL, schema, config())
+    job = service.enqueue(Requester(*ALICE), "test.work", {"key": "one"}).job
+    assert run_engines([engine], lambda: not service.peek(job.job_id).status.open) == ["stopped"]
+    done = service.peek(job.job_id)
+    assert (done.status, done.result, done.attempts) == (JobStatus.SUCCEEDED, {"key": "one", "attempt": 1}, 1)
+    assert rows(schema, "SELECT runs FROM {s}.t_effect") == [(1,)]
+    assert metrics.finished_total[("test.work", "succeeded")] == 1
+
+
+def test_two_workers_never_run_the_same_job(schema):
+    from lighthouse_poc.jobs import Requester
+    from worker_fixtures import parts
+
+    _, service, first, m1 = parts(URL, schema, config(batch_size=2, max_concurrent=2))
+    _, _, second, m2 = parts(URL, schema, config(batch_size=2, max_concurrent=2))
+    jobs = [service.enqueue(Requester(f"p{n}", "org-a"), "test.work", {"key": f"k{n}"}).job for n in range(20)]
+    run_engines([first, second], lambda: all(not service.peek(j.job_id).status.open for j in jobs))
+    assert rows(schema, "SELECT count(*), max(runs) FROM {s}.t_effect") == [(20, 1)]  # each once, none twice
+    assert m1.started_total["test.work"] + m2.started_total["test.work"] == 20
+    assert m1.started_total["test.work"] and m2.started_total["test.work"]  # both took work
+
+
+def test_a_killed_workers_job_runs_once_more_and_stays_correct(schema):
+    from lighthouse_poc.jobs import JobStatus, Requester
+    from worker_fixtures import parts
+
+    _, service, survivor, _ = parts(URL, schema, config(heartbeat_timeout=2.0))
+    job = service.enqueue(Requester(*ALICE), "test.work", {"key": "kill", "hang_first": True}).job
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT / "src"), str(ROOT / "tests")])}
+    proc = subprocess.Popen(
+        [sys.executable, str(ROOT / "tests" / "worker_fixtures.py"), URL, schema, "2.0"],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    try:
+        deadline = time.monotonic() + 30
+        while service.peek(job.job_id).status is not JobStatus.RUNNING or not rows(
+            schema, "SELECT 1 FROM {s}.t_effect"
+        ):
+            assert time.monotonic() < deadline, "the first worker never started the job"
+            time.sleep(0.1)
+        proc.send_signal(signal.SIGKILL)  # lost mid-job: no log, no clean shutdown
+        proc.wait(10)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    started = time.monotonic()
+    run_engines([survivor], lambda: not service.peek(job.job_id).status.open)
+    done = service.peek(job.job_id)
+    assert (done.status, done.attempts, done.result["attempt"]) == (JobStatus.SUCCEEDED, 2, 2)
+    assert rows(schema, "SELECT runs FROM {s}.t_effect") == [(2,)]  # the work ran twice ...
+    assert rows(schema, "SELECT count(*) FROM {s}.t_record") == [(1,)]  # ... and left one record (idempotent)
+    assert time.monotonic() - started < 20
+    assert "restarted" in [e.kind for e in service.events(Requester(*ALICE), job.job_id)]
+
+
+def test_two_workers_never_pass_the_fair_use_limit_together(schema):
+    """Review of #177: claim takes an advisory lock per kind and organization, so two workers picking at the same
+    moment cannot both see a free slot. One person, per_person 1: their jobs never run at the same time."""
+    from lighthouse_poc.jobs import FairUse, Requester
+    from worker_fixtures import parts
+
+    one = FairUse(per_person=1)
+    _, service, first, m1 = parts(URL, schema, config(batch_size=2, max_concurrent=2), fair_use=one)
+    _, _, second, m2 = parts(URL, schema, config(batch_size=2, max_concurrent=2), fair_use=one)
+    jobs = [service.enqueue(Requester(*ALICE), "test.work", {"key": f"f{n}"}).job for n in range(6)]
+    run_engines([first, second], lambda: all(not service.peek(j.job_id).status.open for j in jobs), timeout=60)
+    spans = sorted(
+        rows(schema, "SELECT started_at, finished_at FROM {s}.job WHERE status = 'succeeded'"), key=lambda s: s[0]
+    )
+    assert len(spans) == 6
+    assert all(earlier[1] <= later[0] for earlier, later in zip(spans, spans[1:]))  # one at a time, never two
+    assert m1.held_total.get("test.work", 0) + m2.held_total.get("test.work", 0) > 0  # the limit did hold some back

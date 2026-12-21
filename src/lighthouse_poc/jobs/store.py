@@ -70,6 +70,9 @@ class JobTx(ABC):
         self, kind: str, statuses: Sequence[JobStatus], *, principal_id: str | None = None, org_id: str | None = None
     ) -> int: ...
 
+    def lock_scope(self, key: str) -> None:  # noqa: B027 - optional: in memory the transaction is already exclusive
+        """Hold a lock on ``key`` until this transaction ends (fair use: count and start as one step)."""
+
     @abstractmethod
     def ahead(self, job: Job) -> int:
         """Queued jobs of the same kind that were queued before this one (the UI says how many wait, QD-6)."""
@@ -289,6 +292,9 @@ class _PostgresTx(JobTx):
             sql += " AND org_id = %s"
             params.append(org_id)
         return int(self._rows(sql, params)[0]["n"])
+
+    def lock_scope(self, key: str) -> None:
+        self._rows("SELECT pg_advisory_xact_lock(hashtext(%s))", (key,))
 
     def ahead(self, job: Job) -> int:
         return int(

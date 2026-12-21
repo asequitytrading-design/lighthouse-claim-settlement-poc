@@ -54,17 +54,18 @@ workspace credentials, and the Copilot cloud agent never deploys. Without Docker
 
 ## Modules
 
-The code is three modules plus the background worker that follows, kept separable so they can later live in their
-own repositories:
+The code is four modules, kept separable so they can later live in their own repositories:
 
 | Module | Folder | Its own instructions | May import |
 |---|---|---|---|
 | core | `src/lighthouse_poc` (everything except `api/`) | `src/lighthouse_poc/AGENTS.md` | itself; never `lighthouse_poc.api` |
 | api | `src/lighthouse_poc/api` | `src/lighthouse_poc/api/AGENTS.md` | core |
 | web | `apps/lighthouse_demo/web` | `apps/lighthouse_demo/web/AGENTS.md` | nothing outside its folder; the API only over HTTP |
+| worker | `src/lighthouse_worker` | `src/lighthouse_worker/AGENTS.md` | core through `lighthouse_poc.jobs`; never the API or the CLI |
 
 `.github/instructions/<module>.instructions.md` applies to each module's files. The boundaries are checked by
-`lint-imports` (contracts in `pyproject.toml`) and `tests/test_module_boundaries.py`: core never imports the API,
+`lint-imports` (contracts in `pyproject.toml`) and `tests/test_module_boundaries.py`: core never imports the API, the
+worker never imports the API or the CLI and meets it only through `lighthouse_poc.jobs`,
 the committed OpenAPI schema (`apps/lighthouse_demo/web/openapi.json`) is current, and every path the web calls
 exists in it. After changing a route or a request model, run `python3 scripts/export_openapi.py` and
 `npm run api:types` in `apps/lighthouse_demo/web`, and commit both files.

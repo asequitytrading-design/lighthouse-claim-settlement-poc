@@ -49,6 +49,20 @@ class InMemoryJobQueue(JobQueue):
         tx.on_rollback(lambda: self._drop(entry))  # in memory: the entry goes when the job's row goes
         return entry.queue_job_id
 
+    def take(self) -> QueuedEntry | None:
+        """The next entry for an in-process worker (highest priority first, then oldest), or None."""
+        with self._lock:
+            if not self.entries:
+                return None
+            entry = max(self.entries, key=lambda e: (e.priority, -e.queue_job_id))
+            self.entries.remove(entry)
+            return entry
+
+    def put_back(self, entry: QueuedEntry) -> None:
+        """Return an entry the worker could not run yet (a retry, or fair use holding it back)."""
+        with self._lock:
+            self.entries.append(entry)
+
     def _drop(self, entry: QueuedEntry) -> None:
         with self._lock:
             if entry in self.entries:
