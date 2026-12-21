@@ -137,6 +137,35 @@ organization's job is not found; a suspended person's queued job fails with its 
 
 ### Q3: worker service
 
+**Status (2026-12-21, #177): built locally; the Databricks parts wait for the Lead's OK.** `src/lighthouse_worker`
+(import contract `worker-never-imports-api`, module files `AGENTS.md`/`CLAUDE.md`/`worker.instructions.md`):
+- **Runner:** `JobRunner` takes each job from either engine. Finished jobs are skipped. Access is checked again as the
+  person who asked. `JobService.claim` checks fair use and starts the job in one step, under a lock per kind and
+  organization (an advisory lock on Postgres), so two workers cannot both pass a limit. The handler then runs with
+  progress, a cooperative cancel check and the organization's usage scope. Retries follow the kind; a failure gets a
+  notice code, never the exception's text.
+- **Engines:** PgQueuer, with one entrypoint per kind and a reconnect with a fresh credential, or the in-memory queue
+  (QD-9).
+- **Modes:** `python -m lighthouse_worker` runs the service with `/health` and `/metrics`. `main.build_embedded` runs
+  the embedded mode, which stops polling after `worker.idle_stop` and wakes on the next enqueue. `pgq run
+  lighthouse_worker.main:factory` runs it under PgQueuer's own runner.
+- **Profile:** section `worker`. Handlers get a `JobContext` from `lighthouse_poc.jobs`.
+
+Settled while building:
+- **Usage tags:** the worker sets the job's organization and person as the usage scope (`org_scope`). Each handler
+  keeps the `tracked_run` of its entry point, which the existing code already has. The worker cannot name an activity
+  for every kind.
+- **Cancelling a running job:** the handler sees the cancel at its next safe point (`ctx.raise_if_cancelled`), from our
+  row's `cancel_requested`, checked every `worker.cancel_check`. This works with any engine. A thread cannot be
+  stopped from outside.
+- **Locally:** the worker runs as a host process (`python -m lighthouse_worker --profile local-postgres`), like the
+  app, not as a compose service; `setup_local.py` reports it.
+
+Still open:
+- **Wiring the API to the embedded worker:** this comes with Q6, the first job kind; until then no kind exists.
+- **Databricks:** the bundle deployment, the hosting test on the enterprise workspace (ADR-048's open row) and the
+  Databricks profiles' switch to `ops_store.kind: lakebase` wait for the Lead's OK. Nothing was run on Databricks.
+
 **Builds:** `lighthouse_worker` (entry `pgq run lighthouse_worker.main:factory` and `python -m lighthouse_worker`):
 entrypoints from the registry with their limits and retry executors; per job: permission re-check (QD-5),
 `tracked_run` usage tags, structured logs (job ID, kind, org, durations; never payload text), progress events,

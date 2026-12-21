@@ -176,6 +176,9 @@ locally `LIGHTHOUSE_OPS_DB_URL` (`config/profiles/local-postgres.yaml`, default 
 Optional profile section `jobs` (fair use of background jobs, Q2; `config.py` `_jobs_config`): `per_person` (2) and
 `per_org` (8) jobs of one kind running at once, `queued_per_person` (20) waiting, `kinds.<kind>.per_person|per_org`
 for one kind; the defaults apply when it is left out.
+Optional profile section `worker` (Q3; `config.py` `_worker_config`): `mode` (`embedded` default, `service`, `off`),
+`dequeue_timeout` (5 s), `heartbeat_timeout` (30 s), `batch_size` (4), `max_concurrent` (8), `idle_stop` (300 s,
+embedded only; 0 never stops), `cancel_check` (2 s), `health_port` (8790, service only; 0 none).
 
 ## Retiring and prompt releases (`config/lifecycle.yaml`, ADR-037, ADR-038)
 
