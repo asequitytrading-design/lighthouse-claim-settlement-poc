@@ -22,12 +22,14 @@ organization's person or organization answers "not found". Logs carry principal 
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Iterable
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..access.admin import holds_platform_role
 from ..access.errors import NotSignedIn, PermissionDenied
 from ..access.moves import MovePlan, prompt_names
 from ..access.model import Binding, Principal, Resource, Scope, ScopeType
@@ -100,8 +102,11 @@ def _when(value) -> str | None:
     return None if value is None else str(value)
 
 
-def person_dict(person: Principal, bindings: Iterable[Binding], scope: Scope) -> dict:
-    """One row: the roles at ``scope`` only (org admins never see platform roles)."""
+def person_dict(person: Principal, bindings: Iterable[Binding], scope: Scope, now: datetime) -> dict:
+    """One row: the roles at ``scope`` only (org admins never see platform roles), and whether only superadmins
+    manage this person (X-58, UM-D6): a yes/no, never which platform role, so the page offers no action the API
+    refuses."""
+    bindings = list(bindings)
     return {
         "principal_id": person.principal_id,
         "display_name": person.display_name,
@@ -114,6 +119,7 @@ def person_dict(person: Principal, bindings: Iterable[Binding], scope: Scope) ->
             for b in bindings
             if b.scope == scope and b.revoked_at is None
         ],
+        "managed_by_superadmins": holds_platform_role(bindings, now),
     }
 
 
@@ -153,7 +159,7 @@ def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadL
         rows, total = runtime.store.people(org_id, limit, offset, (q or "").strip() or None, status)
         counts = runtime.store.people_by_status(org_id)
         return {
-            "people": [person_dict(p, b, Scope.org(org_id)) for p, b in rows],
+            "people": [person_dict(p, b, Scope.org(org_id), runtime.store.clock()) for p, b in rows],
             "total": total,
             "counts": {
                 "people": sum(counts.values()),
@@ -171,7 +177,9 @@ def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadL
         person = runtime.store.get_principal(change.principal.principal_id) or change.principal
         return {
             "outcome": change.outcome,
-            "person": person_dict(person, runtime.store.bindings_for(person.principal_id), Scope.org(org_id)),
+            "person": person_dict(
+                person, runtime.store.bindings_for(person.principal_id), Scope.org(org_id), runtime.store.clock()
+            ),
         }
 
     @app.get("/api/access/people/template.csv")
@@ -220,14 +228,16 @@ def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadL
         )
         return {
             "outcome": change.outcome,
-            "person": person_dict(change.principal, runtime.store.bindings_for(principal_id), Scope.org(org_id)),
+            "person": person_dict(
+                change.principal, runtime.store.bindings_for(principal_id), Scope.org(org_id), runtime.store.clock()
+            ),
         }
 
     @app.post("/api/access/orgs/{org_id}/people/{principal_id}/status")
     def person_status(org_id: str, principal_id: str, body: PersonStatusRequest, request: Request):
         ctx = ready(request)
         person = runtime.admin.set_person_status(ctx.principal, org_id, principal_id, body.status)
-        return person_dict(person, runtime.store.bindings_for(principal_id), Scope.org(org_id))
+        return person_dict(person, runtime.store.bindings_for(principal_id), Scope.org(org_id), runtime.store.clock())
 
     @app.get("/api/access/orgs/{org_id}/people/{principal_id}/impact")
     def person_impact(
@@ -298,7 +308,7 @@ def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadL
         runtime.authorizer.require(ctx.principal, "access.grant.any", Resource.platform())
         limit, offset = _page(limit, offset)
         rows, total = runtime.store.platform_people(limit, offset, (q or "").strip() or None)
-        return {"people": [person_dict(p, b, Scope.platform()) for p, b in rows], "total": total}
+        return {"people": [person_dict(p, b, Scope.platform(), runtime.store.clock()) for p, b in rows], "total": total}
 
     @app.post("/api/access/platform/people")
     def add_platform_person(body: PlatformPersonRequest, request: Request):
@@ -307,7 +317,9 @@ def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadL
         person = runtime.store.get_principal(change.principal.principal_id) or change.principal
         return {
             "outcome": change.outcome,
-            "person": person_dict(person, runtime.store.bindings_for(person.principal_id), Scope.platform()),
+            "person": person_dict(
+                person, runtime.store.bindings_for(person.principal_id), Scope.platform(), runtime.store.clock()
+            ),
         }
 
     @app.get("/api/access/people/{principal_id}/move/impact")
@@ -334,7 +346,9 @@ def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadL
         return {
             "moved": principal_id,
             "to_org_id": body.to_org_id,
-            "person": person_dict(person, runtime.store.bindings_for(principal_id), Scope.org(body.to_org_id)),
+            "person": person_dict(
+                person, runtime.store.bindings_for(principal_id), Scope.org(body.to_org_id), runtime.store.clock()
+            ),
         }
 
 
