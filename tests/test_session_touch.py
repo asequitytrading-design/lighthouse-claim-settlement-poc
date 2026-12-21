@@ -69,17 +69,21 @@ class World:
 def test_requests_arriving_together_with_a_stale_time_write_it_once():
     w = World()
     w.clock.advance(minutes=5)  # the stored time is five minutes old: a touch is due
-    gate = threading.Barrier(24)
+    n = 24
+    all_have_read = threading.Barrier(n)
+    read = w.store.resolve_session
+
+    def read_then_wait(*args, **kwargs):
+        found = read(*args, **kwargs)
+        all_have_read.wait(5)  # every request holds the stale time before any of them writes: the race, forced
+        return found
+
+    w.store.resolve_session = read_then_wait
     results = []
-
-    def request():
-        gate.wait()
-        results.append(w.signin.resolve(w.token))
-
-    threads = [threading.Thread(target=request) for _ in range(24)]
+    threads = [threading.Thread(target=lambda: results.append(w.signin.resolve(w.token))) for _ in range(n)]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    assert len(results) == 24 and all(r is not None for r in results)  # nobody was refused
+    assert len(results) == n and all(r is not None for r in results)  # nobody was refused
     assert w.touches == 1 and w.seen() == w.clock()
 
 

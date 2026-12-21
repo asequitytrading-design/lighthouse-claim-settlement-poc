@@ -97,6 +97,8 @@ evaluation still shows progress within 2-5 s.
 
 ### PF3: cache invalidated by domain
 
+**Status (2026-12-21, #185): built locally** (`api/query_cache.py`: domains of tables; `AppServices.access_sql`, the access store's own writer; one session touch per interval in `SignInService`; counters in `GET /api/cache`, `cache_evict_reasons` in the `request_timing` line). Not run on the client's workspace: that is PF9.
+
 **Builds:** the access store gets its own writer that does not touch the feature cache; feature writes clear only the
 cache domains they change (named domains, e.g. prompts, datasets, evaluations, usage); session activity is written
 at most once per interval per session with the idle-expiry rule unchanged (concurrent requests do not each write);
