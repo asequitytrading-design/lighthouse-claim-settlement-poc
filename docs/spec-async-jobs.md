@@ -196,7 +196,8 @@ Still open:
   host ran every job; jobs cut off when Free Edition disabled the endpoint under the connected worker ran again. From
   the laptop it is bound by 8 short connections a job at 270 ms.
 - **Still open:** the probe as a serverless job beside Lakebase; Databricks refused new runs that day (daily compute
-  allowance): a one-time run of the optional job's task with `probe` in place of `run`. A connection pool for the job store follows only if
+  allowance). It is to be run on the client's enterprise workspace with `scripts/worker_hosting_test.py` (one-time job,
+  masked report to paste back; `docs/deployment-runbook.md`). A connection pool for the job store follows only if
   the in-region numbers miss their target.
 
 **Builds:** `lighthouse_worker` (entry `pgq run lighthouse_worker.main:factory` and `python -m lighthouse_worker`):
