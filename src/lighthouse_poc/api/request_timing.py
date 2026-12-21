@@ -10,7 +10,9 @@ At the end of the response it becomes:
 - the ``Server-Timing`` response header (``total``, ``access``, ``sql`` with its statement count, ``cache``), read by
   ``scripts/perf_probe.py`` and by the browser's network tab; ``total`` is the time until the response starts;
 - one ``request_timing`` log line with the route *template* (never the path with its IDs), method, status, the
-  durations and counts, and a request ID. No cookie, token, identity, query string or SQL text goes anywhere.
+  durations and counts, and a request ID. ``ttfb_ms`` is the time until the response starts (the header's ``total``);
+  ``total_ms`` is until it ends, which for a stream (chat, job updates) is the stream's lifetime: route latency is
+  read from ``ttfb_ms``. No cookie, token, identity, query string or SQL text goes anywhere.
 
 ``LIGHTHOUSE_REQUEST_TIMING=off`` turns the middleware off (the counters then cost nothing but a context lookup).
 """
@@ -42,6 +44,7 @@ class RequestTiming:
     cache_hits: int = 0
     cache_misses: int = 0
     cache_evicted: int = 0
+    first_byte_seconds: float | None = None  # when the response started (a stream then runs on)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def add_sql(self, seconds: float, statements: int = 1) -> None:
@@ -157,6 +160,7 @@ class RequestTimingMiddleware:
             nonlocal status
             if message["type"] == "http.response.start":
                 status = int(message["status"])
+                timing.first_byte_seconds = timing.elapsed()
                 headers = [*message.get("headers", ()), (HEADER.encode(), timing.header().encode())]
                 message = {**message, "headers": headers}
             await send(message)
@@ -177,6 +181,7 @@ class RequestTimingMiddleware:
                 "route": _route_template(scope),
                 "method": scope.get("method", ""),
                 "status": status,
+                "ttfb_ms": round((timing.first_byte_seconds or timing.elapsed()) * 1000, 1),
                 "total_ms": round(timing.elapsed() * 1000, 1),
                 "access_ms": round(timing.access_seconds * 1000, 1),
                 "sql_statements": timing.sql_statements,

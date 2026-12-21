@@ -10,7 +10,9 @@ statements and SQL time the server counted for one request (its ``Server-Timing`
 hits and misses. Use it before and after a change, on the same app, with the same number of runs.
 
 Read-only: only GET requests. The cookie file holds the person's ``lh_session`` cookie: either one ``name=value`` per line
-or a browser's cookies.txt; it is read, sent to the app you name and never printed or logged. Sign in with a person
+or a browser's cookies.txt (only the cookies of the app's own host and its parent domains are used); it is sent to the
+app you name and nowhere else (a redirect is not followed), never over plain http except to localhost, and never printed
+or logged. Sign in with a person
 who can see what the scenario reads (an org admin for ``people``). The app needs ``LIGHTHOUSE_REQUEST_TIMING`` on (the
 default); without the header the probe still reports latency and says so.
 """
@@ -71,20 +73,32 @@ def percentile(values: list[float], p: float) -> float:
     return ordered[rank - 1]
 
 
-def read_cookie_header(path: Path) -> str:
-    """``name=value`` lines, or a Netscape cookies.txt (seven tab-separated fields); returns the Cookie header value."""
-    pairs = []
+def _domain_matches(domain: str, host: str) -> bool:
+    domain = domain.removeprefix("#HttpOnly_").lstrip(".").lower()
+    return bool(domain) and (host == domain or host.endswith("." + domain))
+
+
+def read_cookie_header(path: Path, host: str, https: bool = True) -> str:
+    """The Cookie header value for ``host``. A browser's cookies.txt (seven tab-separated fields) usually holds every
+    site the browser knows: only the cookies whose domain is the host or a parent of it are used (and a ``secure`` one
+    only over https). Plain ``name=value`` lines have no domain and are used as given."""
+    host = host.lower()
+    pairs, seen = [], 0
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line or (line.startswith("#") and not line.startswith("#HttpOnly_")):
             continue
         fields = line.split("\t")
         if len(fields) == 7:
-            pairs.append(f"{fields[5]}={fields[6]}")
+            seen += 1
+            domain, secure, name, value = fields[0], fields[3].upper() == "TRUE", fields[5], fields[6]
+            if _domain_matches(domain, host) and (https or not secure):
+                pairs.append(f"{name}={value}")
         elif "=" in line:
             pairs.append(line.rstrip(";"))
     if not pairs:
-        raise SystemExit(f"no cookie found in {path}: put the lh_session cookie there as name=value")
+        hint = f" ({seen} cookies of other sites were left out)" if seen else ""
+        raise SystemExit(f"no cookie for {host} in {path}{hint}: put the lh_session cookie there as name=value")
     return "; ".join(pairs)
 
 
@@ -105,6 +119,22 @@ def _cache(sample: Sample) -> tuple[int, int] | None:
 
 
 Fetch = Callable[[str], Sample]
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+REDIRECTED = (
+    "the app redirected (sign-in at the platform?): the cookie file needs the platform's cookies for this host too; "
+    "the probe never follows a redirect, so the cookie goes nowhere else"
+)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is an answer, not something to follow: ``urllib`` would send the Cookie header to the new host, and
+    would time the sign-in page it leads to as the route's latency."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 def make_fetch(base: str, cookie: str, timeout: float) -> Fetch:
@@ -112,7 +142,7 @@ def make_fetch(base: str, cookie: str, timeout: float) -> Fetch:
         request = urllib.request.Request(base + path, headers={"Cookie": cookie, "Accept": "application/json"})
         started = time.perf_counter()
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with OPENER.open(request, timeout=timeout) as response:
                 response.read()
                 status, header = response.status, response.headers.get("Server-Timing")
         except urllib.error.HTTPError as exc:
@@ -182,11 +212,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", type=Path, help="also write the numbers here")
     args = parser.parse_args(argv)
     base = args.url.rstrip("/")
-    if urllib.parse.urlparse(base).scheme not in ("http", "https"):
+    parsed = urllib.parse.urlparse(base)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise SystemExit("the address must start with http:// or https://")
+    if parsed.scheme == "http" and parsed.hostname not in LOCAL_HOSTS:
+        raise SystemExit("the cookie would travel in clear text: use https:// (http:// is for localhost only)")
     if args.runs < 2:
         raise SystemExit("--runs must be at least 2 (one cold call and one warm)")
-    cookie = read_cookie_header(args.cookie_file.expanduser())
+    cookie = read_cookie_header(args.cookie_file.expanduser(), parsed.hostname, parsed.scheme == "https")
     fetch = make_fetch(base, cookie, args.timeout)
     report: dict[str, list[dict]] = {}
     for name in args.scenario or list(SCENARIOS):
@@ -204,12 +237,12 @@ def main(argv: list[str] | None = None) -> int:
     print(render(report))
     if args.json:
         args.json.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    bad = [r["route"] for rows in report.values() for r in rows if r["status"] != [200]]
+    bad = [r for rows in report.values() for r in rows if r["status"] != [200]]
     if bad:
-        print(
-            f"\nnot every call answered 200: {', '.join(sorted(set(bad)))} (cookie expired, or no permission?)",
-            file=sys.stderr,
-        )
+        routes = ", ".join(sorted({r["route"] for r in bad}))
+        print(f"\nnot every call answered 200: {routes} (cookie expired, or no permission?)", file=sys.stderr)
+        if any(300 <= code < 400 for r in bad for code in r["status"]):
+            print(REDIRECTED, file=sys.stderr)
         return 1
     return 0
 
@@ -217,8 +250,12 @@ def main(argv: list[str] | None = None) -> int:
 def _active_org(base: str, cookie: str, timeout: float) -> str:
     request = urllib.request.Request(base + "/api/me", headers={"Cookie": cookie, "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with OPENER.open(request, timeout=timeout) as response:
             return ((json.load(response).get("active_org")) or {}).get("org_id", "")
+    except urllib.error.HTTPError as exc:
+        if 300 <= exc.code < 400:
+            print(f"/api/me: {REDIRECTED}", file=sys.stderr)
+        return ""
     except (urllib.error.URLError, ValueError, OSError):
         return ""
 

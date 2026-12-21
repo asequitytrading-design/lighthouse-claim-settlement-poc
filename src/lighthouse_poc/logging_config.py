@@ -47,6 +47,7 @@ class JsonFormatter(logging.Formatter):
         "route",
         "method",
         "status",
+        "ttfb_ms",
         "total_ms",
         "access_ms",
         "sql_statements",

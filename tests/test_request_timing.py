@@ -238,7 +238,7 @@ def test_the_probe_says_when_the_header_is_missing_and_when_a_call_is_refused():
     assert "no Server-Timing header" in probe.render({"x": [row]})
 
 
-def test_the_probe_reads_both_cookie_formats_and_never_prints_them(tmp_path, capsys):
+def test_the_probe_reads_both_cookie_formats_and_never_prints_them(tmp_path):
     probe = _probe()
     simple = tmp_path / "c1.txt"
     simple.write_text("lh_session=SECRETVALUE\nlh_csrf=OTHERSECRET\n")
@@ -246,13 +246,164 @@ def test_the_probe_reads_both_cookie_formats_and_never_prints_them(tmp_path, cap
     netscape.write_text(
         "# Netscape HTTP Cookie File\n#HttpOnly_localhost\tFALSE\t/\tFALSE\t0\tlh_session\tSECRETVALUE\n"
     )
-    assert probe.read_cookie_header(simple) == "lh_session=SECRETVALUE; lh_csrf=OTHERSECRET"
-    assert probe.read_cookie_header(netscape) == "lh_session=SECRETVALUE"
+    assert probe.read_cookie_header(simple, "localhost") == "lh_session=SECRETVALUE; lh_csrf=OTHERSECRET"
+    assert probe.read_cookie_header(netscape, "localhost") == "lh_session=SECRETVALUE"
     empty = tmp_path / "c3.txt"
     empty.write_text("# nothing\n")
     with pytest.raises(SystemExit) as refused:
-        probe.read_cookie_header(empty)
+        probe.read_cookie_header(empty, "localhost")
     assert "SECRET" not in str(refused.value)
+
+
+def test_a_cookies_txt_of_many_sites_gives_the_app_only_its_own_cookies(tmp_path):
+    probe = _probe()
+    jar = tmp_path / "cookies.txt"
+    row = "{d}\tTRUE\t/\t{secure}\t0\t{n}\t{v}"
+    jar.write_text(
+        "# Netscape HTTP Cookie File\n"
+        + "\n".join(
+            [
+                row.format(d=".example.org", secure="TRUE", n="lh_session", v="OURS"),  # a parent domain
+                row.format(d="#HttpOnly_app.example.org", secure="FALSE", n="lh_csrf", v="OURSTOO"),
+                row.format(d="other.example.net", secure="TRUE", n="bank", v="NOTOURS1"),
+                row.format(d="example.org.evil.test", secure="TRUE", n="trick", v="NOTOURS2"),  # only looks like it
+                row.format(d="notexample.org", secure="TRUE", n="trick2", v="NOTOURS3"),
+            ]
+        )
+        + "\n"
+    )
+    header = probe.read_cookie_header(jar, "app.example.org")
+    assert header == "lh_session=OURS; lh_csrf=OURSTOO" and "NOTOURS" not in header
+    assert probe.read_cookie_header(jar, "app.example.org", https=False) == "lh_csrf=OURSTOO"  # secure: not over http
+    with pytest.raises(SystemExit) as none:
+        probe.read_cookie_header(jar, "elsewhere.test")
+    assert "5 cookies of other sites were left out" in str(none.value) and "OURS" not in str(none.value)
+
+
+def _serve(handler):
+    import http.server
+    import threading
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def test_a_redirect_is_not_followed_so_the_cookie_goes_nowhere_else_and_is_reported(tmp_path, capsys):
+    import http.server
+
+    probe = _probe()
+    other_saw: list[str | None] = []
+
+    class Other(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            other_saw.append(self.headers.get("Cookie"))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"the platform's sign-in page")
+
+        def log_message(self, *args):
+            pass
+
+    other = _serve(Other)
+
+    class App(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{other.server_address[1]}/signin")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    app = _serve(App)
+    try:
+        sample = probe.make_fetch(f"http://127.0.0.1:{app.server_address[1]}", "lh_session=SECRETVALUE", 5)(
+            "/api/evals/jobs"
+        )
+        assert sample.status == 302  # the redirect itself, not the page it leads to
+        assert other_saw == []  # the other host never saw the cookie, or anything
+        jar = tmp_path / "c.txt"
+        jar.write_text("lh_session=SECRETVALUE\n")
+        code = probe.main(
+            [
+                f"http://127.0.0.1:{app.server_address[1]}",
+                "--cookie-file",
+                str(jar),
+                "--runs",
+                "2",
+                "--scenario",
+                "idle",
+            ]
+        )
+        err = capsys.readouterr().err
+        assert code == 1 and "not every call answered 200" in err and "redirected" in err and "SECRET" not in err
+        assert other_saw == []
+    finally:
+        app.shutdown()
+        other.shutdown()
+
+
+def test_a_redirect_while_finding_the_organization_is_reported_not_followed(tmp_path, capsys):
+    import http.server
+
+    probe = _probe()
+
+    class App(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(307)
+            self.send_header("Location", "http://127.0.0.1:9/elsewhere")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    app = _serve(App)
+    try:
+        jar = tmp_path / "c.txt"
+        jar.write_text("lh_session=SECRETVALUE\n")
+        probe.main(
+            [
+                f"http://127.0.0.1:{app.server_address[1]}",
+                "--cookie-file",
+                str(jar),
+                "--runs",
+                "2",
+                "--scenario",
+                "people",
+            ]
+        )
+        err = capsys.readouterr().err
+        assert "redirected" in err and "skipped people" in err and "SECRET" not in err
+    finally:
+        app.shutdown()
+
+
+def test_the_probe_refuses_plain_http_to_a_remote_host_but_not_to_localhost(tmp_path):
+    cookie = tmp_path / "c.txt"
+    cookie.write_text("lh_session=x\n")
+    remote = subprocess.run(
+        [sys.executable, str(PROBE), "http://app.example.org", "--cookie-file", str(cookie)],
+        capture_output=True,
+        text=True,
+    )
+    assert remote.returncode != 0 and "clear text" in remote.stderr
+    local = subprocess.run(
+        [
+            sys.executable,
+            str(PROBE),
+            "http://localhost:9",
+            "--cookie-file",
+            str(cookie),
+            "--runs",
+            "2",
+            "--scenario",
+            "idle",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert "clear text" not in local.stderr  # it tries (and fails to connect), it does not refuse
 
 
 def test_the_probe_only_sends_get_requests_and_refuses_odd_addresses(tmp_path):
@@ -280,3 +431,24 @@ def test_the_json_the_server_prints_carries_the_timing_fields_and_nothing_else_a
         event
     )
     assert not any(leak in printed for leak in ("SECRET", "org-secret-id", "SELECT"))
+
+
+def test_a_stream_is_logged_with_its_time_to_first_byte_apart_from_its_lifetime(caplog):
+    from fastapi.responses import StreamingResponse
+
+    app = FastAPI()
+
+    @app.get("/api/stream")
+    def stream():
+        def frames():
+            yield "first\n"
+            time.sleep(0.3)  # the stream goes on after the response started
+            yield "last\n"
+
+        return StreamingResponse(frames(), media_type="text/event-stream")
+
+    app.add_middleware(RequestTimingMiddleware, logger=LOG)
+    with caplog.at_level(logging.INFO, logger=LOG.name):
+        assert TestClient(app).get("/api/stream").status_code == 200
+    (line,) = _records(caplog)
+    assert line.total_ms >= 300 and line.ttfb_ms < 150 and line.ttfb_ms < line.total_ms
