@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "npm run -s api:types && tsc -b && vite build",
     "preview": "vite preview",
     "lint": "eslint .",
-    "a11y": "node scripts/a11y.mjs"
+    "a11y": "node scripts/a11y.mjs",
+    "api:types": "openapi-typescript openapi.json -o src/generated/openapi.ts"
   },
   "dependencies": {
     "@fontsource-variable/open-sans": "5.3.1",
@@ -28,6 +29,7 @@
     "axe-core": "4.14.1",
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
+    "openapi-typescript": "7.13.0",
     "playwright-core": "1.66.0",
     "postcss": "8.4.45",
     "tailwindcss": "3.4.10",

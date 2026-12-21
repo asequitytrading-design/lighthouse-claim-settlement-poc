@@ -14,7 +14,7 @@ the Work board in `docs/ledger.md`. Shared numbers claimed here: **revision 0034
    asked again; a question the spec does not answer goes to the Lead, and the answer is added here in the same
    pull request.
 3. Branch `feat/um<n>-<slug>` from `dev`, draft pull request at the first push, row `in review #<pr>`, then
-   `done #<pr>` in the same pull request (CLAUDE.md, Team workflow).
+   `done #<pr>` in the same pull request (`docs/rules/team-workflow.md`).
 4. Local stack only. Nothing on Databricks without the Lead's OK.
 
 ## What the Lead asked for (2026-12-18)

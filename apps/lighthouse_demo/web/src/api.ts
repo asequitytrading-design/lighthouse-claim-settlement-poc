@@ -1,5 +1,11 @@
 // Client for lighthouse-api (/api/*). Chat streams Server-Sent Events from a POST request.
 import { PRODUCT } from "./brand";
+import type { components } from "./generated/openapi";
+
+/** A request body as the API's OpenAPI schema defines it (openapi.json → src/generated/openapi.ts, Q12). A request
+ *  model that changes in the API changes this type, so a call that no longer matches fails the build. */
+export type RequestBody<K extends keyof components["schemas"]> = components["schemas"][K];
+const send = <K extends keyof components["schemas"]>(value: RequestBody<K>): string => JSON.stringify(value);
 export type AgentEvent = { type: string; [key: string]: any };
 
 export type Model = {
@@ -164,7 +170,7 @@ export const api = {
   session: (id: string) => json<{ session_id: string; title: string; agent_id: string; messages: { role: string; content: string; meta: any }[] }>(`/api/sessions/${id}`),
   deleteSession: (id: string) => json(`/api/sessions/${id}`, { method: "DELETE" }),
   playground: (models: string[], prompt: string, system?: string) =>
-    json<{ results: any[] }>("/api/playground", { method: "POST", body: JSON.stringify({ models, prompt, system: system || null }) }).then((r) => r.results),
+    json<{ results: any[] }>("/api/playground", { method: "POST", body: send<"PlaygroundRequest">({ models, prompt, system: system || null }) }).then((r) => r.results),
   usage: (hours: number) => json<any>(`/api/usage/summary?hours=${hours}`),
   cache: () => json<{ entries?: number; hits?: number; backend: string }>("/api/cache"),
   recent: (limit = 25) => json<{ calls: any[] }>(`/api/usage/recent?limit=${limit}`).then((r) => r.calls),
@@ -194,10 +200,10 @@ export const api = {
   promptShares: (name: string) => json<PromptShares>(`/api/prompts/${enc(name)}/shares`),
   sharePrompt: (name: string, body: ShareWith) => json<PromptShares>(`/api/prompts/${enc(name)}/shares`, { method: "POST", body: JSON.stringify(body) }),
   stopSharing: (name: string, id: string) => json<PromptShares>(`/api/prompts/${enc(name)}/shares/${enc(id)}`, { method: "DELETE" }),
-  setPromptOwner: (name: string, principal_id: string) => json<PromptShares>(`/api/prompts/${enc(name)}/owner`, { method: "PUT", body: JSON.stringify({ principal_id }) }),
+  setPromptOwner: (name: string, principal_id: string) => json<PromptShares>(`/api/prompts/${enc(name)}/owner`, { method: "PUT", body: send<"OwnerRequest">({ principal_id }) }),
   cloneOptions: (name: string) => json<{ records: number }>(`/api/prompts/${enc(name)}/clone`),
-  clonePrompt: (name: string, body: { version: string; name: string; label: string; copy_records: boolean }) =>
-    json<CloneResult>(`/api/prompts/${enc(name)}/clone`, { method: "POST", body: JSON.stringify(body) }),
+  clonePrompt: (name: string, body: RequestBody<"CloneRequest">) =>
+    json<CloneResult>(`/api/prompts/${enc(name)}/clone`, { method: "POST", body: send<"CloneRequest">(body) }),
   promptsPage: () => json<{ prompts: PromptSummary[]; sees_all?: boolean; filters?: StatusFilters }>("/api/prompts"),
   reviewQueue: () => json<ReviewQueue>("/api/review/queue"),
   recentTraces: (refresh = false) => json<RecentTraces>(`/api/traces/recent${refresh ? "?refresh=true" : ""}`),
@@ -245,18 +251,18 @@ export const api = {
   runDoctor: () => json<DoctorResult>("/api/platform/doctor/run", { method: "POST" }),
   promptVersions: (name: string) => json<PromptVersions>(`/api/prompts/${enc(name)}/versions`),
   retireVersions: (name: string, versions: string[]) =>
-    json<{ name: string; versions: string[]; retired: boolean; unpublished: boolean }>(`/api/prompts/${enc(name)}/versions/retire`, { method: "POST", body: JSON.stringify({ versions }) }),
+    json<{ name: string; versions: string[]; retired: boolean; unpublished: boolean }>(`/api/prompts/${enc(name)}/versions/retire`, { method: "POST", body: send<"RetireVersionsRequest">({ versions }) }),
   retirePrompt: (name: string) => json<{ name: string; versions: string[]; retired: boolean }>(`/api/prompts/${enc(name)}/retire`, { method: "POST" }),
   review: (name: string, version: string, run_id: string, decision = "approved") =>
-    json<any>(`/api/prompts/${enc(name)}/versions/${version}/review`, { method: "POST", body: JSON.stringify({ run_id, decision }) }),
-  decide: (name: string, version: string, body: { run_id: string; decision: string; reviewer: string; rationale: string; publish: boolean }) =>
-    json<any>(`/api/prompts/${enc(name)}/versions/${version}/decision`, { method: "POST", body: JSON.stringify(body) }),
+    json<any>(`/api/prompts/${enc(name)}/versions/${version}/review`, { method: "POST", body: send<"ReviewRequest">({ run_id, decision }) }),
+  decide: (name: string, version: string, body: RequestBody<"DecisionRequest">) =>
+    json<any>(`/api/prompts/${enc(name)}/versions/${version}/decision`, { method: "POST", body: send<"DecisionRequest">(body) }),
   publish: (name: string, version: string) => json<any>(`/api/prompts/${enc(name)}/versions/${version}/publish`, { method: "POST" }),
-  registerVersion: (name: string, body: { template: string; change_note: string; base_version?: string | null }) =>
-    json<{ name: string; version: string; base_version: string | null }>(`/api/prompts/${enc(name)}/versions`, { method: "POST", body: JSON.stringify(body) }),
+  registerVersion: (name: string, body: RequestBody<"RegisterRequest">) =>
+    json<{ name: string; version: string; base_version: string | null }>(`/api/prompts/${enc(name)}/versions`, { method: "POST", body: send<"RegisterRequest">(body) }),
   evalOptions: (promptName?: string) => json<EvalOptions>(`/api/evals/options${promptName ? `?prompt_name=${enc(promptName)}` : ""}`),
-  startEval: (body: { prompt_name: string; version: string; model?: string | null; judges: boolean; limit?: number | null; dataset?: string | null }) =>
-    json<EvalJob>("/api/evals/jobs", { method: "POST", body: JSON.stringify(body) }),
+  startEval: (body: RequestBody<"EvalJobRequest">) =>
+    json<EvalJob>("/api/evals/jobs", { method: "POST", body: send<"EvalJobRequest">(body) }),
   evalCheck: (promptName: string, version: string, dataset?: string | null) =>
     json<{ ok: boolean; errors: string[]; warnings: string[]; prompt_variables: string[]; dataset_inputs: string[]; cases: number }>(
       `/api/evals/check?prompt_name=${enc(promptName)}&version=${enc(version)}${dataset ? `&dataset=${enc(dataset)}` : ""}`),

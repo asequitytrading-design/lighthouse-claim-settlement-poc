@@ -21,12 +21,12 @@ managed-evals API offers no search by name). Records are synthetic only:
 """
 from __future__ import annotations
 
-import json
 import logging
 import re
 import time
 from typing import Any, Callable
 
+from ..dataset_records import dataset_record, record_payload
 from ..dataset_import import check_inputs, parse_records  # noqa: F401  (parse_records: used by the routes)
 from ..exceptions import ConfigurationError
 from ..platform.dataset_versions import (DatasetVersionStore, DeltaTimeTravel, NoSnapshots, VersionRef,
@@ -384,31 +384,7 @@ class DatasetService:
         return ".".join(_ident(p) for p in parts)
 
 
-def _record(row: dict) -> dict:
-    """A dataset row (MLflow DataFrame or SQL; JSON strings or dicts) -> record."""
-    from ..prompt_eval import unwrap_expectations
-    inputs = row.get("inputs")
-    if isinstance(inputs, str):
-        try:
-            inputs = json.loads(inputs)
-        except ValueError:
-            inputs = {"input": inputs}
-    tags = row.get("tags") or {}
-    if isinstance(tags, str):
-        try:
-            tags = json.loads(tags)
-        except ValueError:
-            tags = {}
-    return {"dataset_record_id": row.get("dataset_record_id"), "inputs": inputs or {},
-            "expectations": unwrap_expectations(row.get("expectations") or {}),
-            "tags": {str(k): str(v) for k, v in dict(tags).items() if not str(k).startswith("mlflow.")}}
-
-
-def _payload(record: dict) -> dict:
-    out = {"inputs": record["inputs"], "expectations": record.get("expectations") or {}}
-    if record.get("tags"):
-        out["tags"] = record["tags"]
-    return out
+_record, _payload = dataset_record, record_payload           # in core since Q12 (lighthouse_poc.dataset_records)
 
 
 def _ident(value: str) -> str:

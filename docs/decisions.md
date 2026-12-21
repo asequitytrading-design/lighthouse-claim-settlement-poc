@@ -1475,3 +1475,37 @@ so the timings carry that distance; the endpoint was switched on for the run and
 reconnect with fresh credentials and its modes. The hosting row for enterprise Databricks is filled in by Q3's test on that workspace.
 Nothing in the design depends on a Free Edition limit: an endpoint that switches off or a refused app costs wake-up time or forces the
 embedded mode, never a job.
+
+## ADR-049: Three modules with enforced boundaries, and the path to separate repositories (2026-12-21)
+
+**Status:** accepted (Lead, item Q12; spec `docs/spec-async-jobs.md` QD-10, QD-11).
+
+**Context.** Background jobs add a worker beside the API (ADR-048), and the target is separate repositories for core,
+API with web, and worker. Code that has grown together cannot be split by moving folders; the boundaries have to hold
+before anything moves, and every assistant (Claude Code, Copilot) has to see the rules of the module it works in.
+
+**Decision.**
+- **Modules:** core (`src/lighthouse_poc` except `api/`), api (`src/lighthouse_poc/api`), web
+  (`apps/lighthouse_demo/web`), and the worker when Q3 adds it. Q13 moves them into `packages/core`, `services/api`,
+  `services/worker`, `services/web`.
+- **Imports are contracts** (`import-linter`, `[tool.importlinter]` in `pyproject.toml`, run by `pytest` through
+  `tests/test_module_boundaries.py`, so by `check_before_pr.py` and CI): core never imports the API. The jobs
+  package (Q2) and the worker (Q3) bring their contracts in the same pull request (worker never imports the API; API
+  and worker meet only through the jobs contracts); the test fails when the package exists without them, and when a
+  new core package is missing from the contract. What core needed from the API moved to core
+  (`prompt_service`, `dataset_records`, `prompts.resolve_prompt`); the API re-exports the old names.
+- **Web and API meet only over HTTP.** The OpenAPI schema is committed (`apps/lighthouse_demo/web/openapi.json`,
+  `scripts/export_openapi.py`); the build generates TypeScript types from it (`openapi-typescript`,
+  `src/generated/openapi.ts`). A stale schema, a stale generated file or a path the client calls that the API does not
+  define fails the checks; request bodies in `src/api.ts` are typed from it (`send<"Model">`), so a changed request
+  model fails `tsc`. Responses are untyped in the schema today (no `response_model`); typing them is follow-up work per
+  route, not a precondition.
+- **Context travels with each module:** `AGENTS.md` per module folder (written so it ships to the client), a
+  `CLAUDE.md` beside it that imports it, and `.github/instructions/<module>.instructions.md` (`applyTo` the module's
+  paths), the same in the client's Copilot kit. The shared rules moved from `CLAUDE.md` to `docs/rules/`
+  (`engineering.md`, `team-workflow.md`) unchanged; `CLAUDE.md` imports them, so nothing an assistant reads was lost.
+- **The board has an *Area* column** (`core`, `api`, `worker`, `web`, `docs`); `ledger.py status --area` filters by it.
+  At the split each repository takes its module's rows.
+
+**Consequences.** A pull request that crosses a boundary fails before review. Changing a route means committing the
+new schema and types with it. The worker module adds its context files and contracts when it is created (Q3).

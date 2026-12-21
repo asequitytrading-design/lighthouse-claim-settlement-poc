@@ -1,6 +1,6 @@
 # Team skills (X-51)
 
-Claude Code skills that walk one board item from pick-up to merge, following `CLAUDE.md` → *Team workflow*.
+Claude Code skills that walk one board item from pick-up to merge, following `docs/rules/team-workflow.md` (imported by `CLAUDE.md`).
 They come with every pull of `dev`.
 
 ## Set up once

@@ -104,6 +104,8 @@ def shipped(path: str) -> bool:
         return False
     if any(path == p or (p.endswith("/") and path.startswith(p)) for p in EXCLUDE):
         return False
+    if path.rsplit("/", 1)[-1] == "CLAUDE.md":      # a module's assistant pointer (Q12); its AGENTS.md ships
+        return False
     return not path.lower().endswith(MEDIA) or path.startswith(MEDIA_ALLOWED)
 
 

@@ -149,3 +149,9 @@ def from_prompt_version(prompt, name: str, reference: str) -> ResolvedPrompt:
         commit_message=getattr(prompt, "commit_message", None),
         creation_timestamp=getattr(prompt, "creation_timestamp", None),
         tags=dict(getattr(prompt, "tags", None) or {}))
+
+
+def resolve_prompt(profile, short_name: str) -> str:
+    """A registry prompt name with this environment's prefix (the profile's prompt lives in the same schema)."""
+    prefix = profile.prompt_name.rsplit(".", 1)[0] if "." in profile.prompt_name else ""
+    return f"{prefix}.{short_name}" if prefix else short_name

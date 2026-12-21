@@ -749,7 +749,7 @@ def cmd_platform_prompts(ctx: Context, args) -> int:
     reviewers only (ADR-043). This gives them to one person of their organization."""
     from .access.cli import cli_runtime
     from .access.sharing import PromptSharing
-    from .api.registry import PromptRegistryService
+    from .prompt_service import PromptRegistryService
     runtime = cli_runtime(ctx.profile, ctx.logger)
     if runtime.store is None:
         raise ConfigurationError(f"profile {ctx.profile.name} has no sign-in, so prompts have no owners")

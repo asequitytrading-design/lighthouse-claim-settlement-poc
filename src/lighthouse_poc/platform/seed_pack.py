@@ -310,7 +310,7 @@ class MlflowWorkspace:
         return new_id
 
     def dataset_records(self, name: str) -> list[dict] | None:
-        from ..api.datasets import _record
+        from ..dataset_records import dataset_record as _record
         from mlflow.genai import datasets
         try:
             frame = datasets.get_dataset(name=name).to_df()
@@ -319,7 +319,7 @@ class MlflowWorkspace:
         return [_record(row) for row in frame.to_dict("records")]
 
     def create_dataset(self, name: str, experiment_id: str, records: list[dict]) -> None:
-        from ..api.datasets import _payload
+        from ..dataset_records import record_payload as _payload
         from mlflow.genai import datasets
         datasets.create_dataset(name=name, experiment_id=experiment_id).merge_records([_payload(r) for r in records])
 
@@ -441,7 +441,7 @@ class SeedExporter:
         travel here, so the target can compare every version without the source's table history."""
         if self.dialect.name != "databricks":
             return
-        from ..api.datasets import _record
+        from ..dataset_records import dataset_record as _record
         from .dataset_versions import DeltaTimeTravel, record_key
         snapshots = pack.tables.setdefault("eval_dataset_snapshot", [])
         have = {(r["dataset_name"], int(r["dataset_version"])) for r in snapshots}

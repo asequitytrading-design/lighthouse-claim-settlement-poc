@@ -5,7 +5,7 @@ description: Pick up the next board item for the developer's role from docs/ledg
 
 # Pick up the next item
 
-Follow `CLAUDE.md` → *Team workflow*. The Work board (`docs/ledger/board.md`) on `dev` decides what may be worked on; `docs/ledger/README.md` says how to read and update it.
+Follow `docs/rules/team-workflow.md` (imported by `CLAUDE.md`). The Work board (`docs/ledger/board.md`) on `dev` decides what may be worked on; `docs/ledger/README.md` says how to read and update it.
 
 ## Steps
 

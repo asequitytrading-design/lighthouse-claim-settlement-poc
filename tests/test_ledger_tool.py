@@ -88,7 +88,22 @@ def test_the_repository_ledger_reads():
     tool = importlib.util.module_from_spec(tool_spec)
     tool_spec.loader.exec_module(tool)
     rows = [line for line in tool.board_lines() if tool.is_row(line)]
-    assert rows and all(len(tool.cells(line)) == 8 for line in rows)
+    assert rows and all(len(tool.cells(line)) == 9 for line in rows)
     active = [tool.cells(line) for line in rows if not tool.closed(tool.cells(line))]
     assert all(tool.priority(row) < 9 for row in active)                      # every open row has P0, P1 or P2
+    assert all(tool.areas(row) for row in active)                              # and names its module(s) (Q12)
+    cells = [tool.cells(line) for line in rows]
+    assert all(set(c.strip() for c in row[tool.AREA].split(",")) <= {*tool.AREAS, "–"} for row in cells)
     assert "Next free" in tool.status(None)
+
+
+def test_status_filters_by_area_and_reads_rows_without_one(tmp_path):
+    tool = _tool(tmp_path, [_row("Q3", "Lead", "open", "2026-12-21", "P0") + " worker |",
+                            _row("Q6", "Lead", "open", "2026-12-21", "P0") + " api, worker |",
+                            _row("Q5", "Lead", "open", "2026-12-21", "P0") + " web |",
+                            _row("X-9", "Lead", "open", "2026-12-21", "P1")])           # from before the column
+    out = tool.status("Lead", area="worker")
+    assert "| Q3 " in out and "| Q6 " in out and "| Q5 " not in out and "| X-9 " not in out
+    assert "in area worker (2)" in out
+    assert "| X-9 " in tool.status("Lead") and tool.areas(tool.cells(_row("X-9", "Lead", "open", "x"))) == set()
+

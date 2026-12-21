@@ -2,9 +2,11 @@
 
 The team works with Claude Code and GitHub Copilot side by side; both follow the same rules.
 
-1. **Rules:** `CLAUDE.md` is this project's engineering guide and team workflow; follow it as written (the file
-   name is historical: it applies to every assistant). Read *Scope and safety*, *Engineering rules* and
-   *Team workflow* before changing anything.
+1. **Rules:** `CLAUDE.md` holds the objective, *Scope and safety* and the module table; the shared rules it imports
+   are `docs/rules/engineering.md` and `docs/rules/team-workflow.md` (the file name is historical: they apply to every
+   assistant). Read all three before changing anything. Each module folder has its own `AGENTS.md` (core
+   `src/lighthouse_poc/`, API `src/lighthouse_poc/api/`, web `apps/lighthouse_demo/web/`), and
+   `.github/instructions/<module>.instructions.md` applies to its files: follow the one for the files you change.
 2. **Your role:** the developer's role (`Lead`, `TL` or `SDE3`) is the line `My role: <role>` in their git-ignored
    `CLAUDE.local.md`; ask once if it is missing. Act only on Work board rows in that role's name. Owners are roles:
    never write a person's name, e-mail, workspace host or ID into the repository, a commit or a pull request.

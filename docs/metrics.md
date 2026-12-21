@@ -269,3 +269,12 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Operational store status | Result of the capability check | OK / SKIPPED / BEHIND / UNREACHABLE | `lighthouse platform ops status`, setup readiness, notebook 02 | baseline local `OK` (ops_0001, queue tables present); Databricks `SKIPPED` until the worker is wired (Q3); target `OK` wherever a store is configured, never `BEHIND` after a deploy | Lead |
 | Operational store upgrade time | Wall time of `lighthouse platform ops upgrade` (our revisions and `pgq upgrade`) | s | CLI run | baseline local 1.6 s when already at head, CLI start included; target under 30 s on Lakebase | Lead |
 
+### Module boundaries (Q12, ADR-049)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Broken import contracts | Contracts `lint-imports` reports broken | count | `tests/test_module_boundaries.py` (pytest, CI) | baseline 0 of 1 (core never imports the API, 169 files, after moving 3 pieces into core); target 0 | Lead |
+| Web paths outside the schema | Paths the web client calls that the OpenAPI schema does not define | count | `tests/test_module_boundaries.py` | baseline 0 of 126; target 0 | Lead |
+| Typed request bodies | Client calls whose request body is typed from the schema (`send<"Model">`) | count of 45 request models | `apps/lighthouse_demo/web/src/api.ts` | baseline 8; target all 45 as the client is touched | Lead |
+| Typed responses | Routes whose response has a model in the schema | count of 149 operations | `openapi.json` | baseline 0; target: new and changed routes declare one | Lead |
+

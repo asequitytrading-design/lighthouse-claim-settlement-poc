@@ -15,6 +15,7 @@ from urllib.parse import urlsplit, urlunsplit
 from ..config import Profile
 from ..exceptions import LighthouseError
 from ..platform.app_config import AppConfig
+from ..prompts import resolve_prompt  # noqa: F401  in core since Q12; the API's routes keep this name
 from ..platform.doctor.view import doctor_group, doctor_view  # noqa: F401 (the Doctor page and notebook 07 share them)
 
 TOOL_BACKENDS = {   # what serves each tool, per ToolProvider (agents/tools/providers.py)
@@ -91,12 +92,6 @@ def _route(route) -> str | None:
     if route.kind == "mock":
         return "mock (no model call)"
     return route.route or route.alias
-
-
-def resolve_prompt(profile: Profile, short_name: str) -> str:
-    """A registry prompt name with this environment's prefix (the profile's prompt lives in the same schema)."""
-    prefix = profile.prompt_name.rsplit(".", 1)[0] if "." in profile.prompt_name else ""
-    return f"{prefix}.{short_name}" if prefix else short_name
 
 
 def agents_view(profile: Profile, config: AppConfig, published: Callable[[str], str | None], entries) -> list[dict]:

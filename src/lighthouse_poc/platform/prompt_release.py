@@ -204,8 +204,8 @@ class PromptReleases:
 def sync_for_profile(profile, logger) -> tuple[str, int, str]:
     """(status, releases, table) of ``PromptReleases.sync`` on a profile's platform tables, for the CLI, local setup
     and notebook 02: run after the migrations, so a new deployment's agents get their published prompts at once."""
-    from ..api.platform_view import resolve_prompt          # the app's own resolution of a prompt's full name
-    from ..api.registry import PromptRegistryService
+    from ..prompts import resolve_prompt                    # the app's own resolution of a prompt's full name
+    from ..prompt_service import PromptRegistryService
     from .agent_registry import AgentRegistry
     from .queries import queries_for
     from .runtime import platform_names, platform_sql

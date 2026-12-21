@@ -14,7 +14,10 @@ spec.loader.exec_module(handover)
 
 @pytest.mark.parametrize("path", ["src/lighthouse_poc/config.py", "notebooks/00_workspace_setup.py", "databricks.yml", "app.yaml",
                                   "seed/demo/manifest.json", "docs/deployment-runbook.md", "scripts/lighthouse.py",
-                                  "apps/lighthouse_demo/serve.py", "apps/lighthouse_demo/web/public/icon.svg"])
+                                  "apps/lighthouse_demo/serve.py", "apps/lighthouse_demo/web/public/icon.svg",
+                                  "src/lighthouse_poc/AGENTS.md", "src/lighthouse_poc/api/AGENTS.md",           # Q12
+                                  "apps/lighthouse_demo/web/AGENTS.md", "apps/lighthouse_demo/web/openapi.json",
+                                  "apps/lighthouse_demo/web/src/generated/openapi.ts", "scripts/export_openapi.py"])
 def test_client_files_are_shipped(path):
     assert handover.shipped(path)
 
@@ -33,7 +36,10 @@ def test_client_files_are_shipped(path):
                                   "scripts/setup_local.py", "docker/demo-pg/01-lighthouse-database.sql",
                                   "tests/test_setup_local.py", "scripts/kit_sync_check.py", "tests/test_agent_kits.py",
                                   ".claude/skills/review-pr/SKILL.md", "handover/copilot/AGENTS.md", ".github/workflows/pr-ready.yml",
-                                  "tests/screenshot.png", "src/shot.jpg", "notebooks/recording.mov"])
+                                  "tests/screenshot.png", "src/shot.jpg", "notebooks/recording.mov",
+                                  "src/lighthouse_poc/CLAUDE.md", "src/lighthouse_poc/api/CLAUDE.md",           # Q12
+                                  "apps/lighthouse_demo/web/CLAUDE.md", "docs/rules/engineering.md",
+                                  "docs/rules/team-workflow.md", ".github/instructions/core.instructions.md"])
 def test_internal_files_and_screenshots_are_left_out(path):
     assert not handover.shipped(path)
 
