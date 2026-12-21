@@ -107,6 +107,13 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | 0034_org_name_key | New column `organization.name_key`, filled from the names: organization names become unique across the platform (a duplicate is reported in the log, never renamed; an administrator renames one and re-runs) |
 # MAGIC | 0035_people | New column `principal.email_key` (e-mail addresses unique across the platform; a shared address is logged, never merged); `disabled` becomes `suspended`; every person gets a home organization (Platform Team when they have a role there, else their oldest role's); people can be added before their first sign-in (ADR-044) |
 # MAGIC
+# MAGIC The operational store for background jobs (Postgres only: Lakebase in the POC phase, ADR-048) has its own chain in
+# MAGIC `src/lighthouse_poc/platform/alembic_ops/versions`, applied by the cell *Operational store* below:
+# MAGIC
+# MAGIC | Revision | Adds |
+# MAGIC |---|---|
+# MAGIC | ops_0001 | Schema `lighthouse_ops` with `job` (one row per background action: kind, organization, person, status, progress, notice, result reference; dedupe key unique per kind) and `job_event` (its progress lines, no prompt text); then `pgq upgrade` adds PgQueuer's queue tables (prefix `lh_`) |
+# MAGIC
 # MAGIC **Upgrading a workspace that is already set up** (new revisions in a release): run the cells
 # MAGIC down to *Apply pending migrations*, which applies only what is missing and prints the
 # MAGIC restore points; the full verification below is optional then. Apply the migrations
@@ -142,6 +149,24 @@ if dbutils.widgets.get("apply_migrations") == "true" and migrator.current() != m
     print("\n".join(migrator.restore_statements(run_id)) or "No restore points (new tables only).")
 else:
     print("Applied:", ", ".join(migrator.current()) or "base", "| head:", ", ".join(migrator.heads()))
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Operational store
+# MAGIC Background jobs (ADR-048): our `ops_*` revisions, then PgQueuer's own upgrade; both are idempotent. Without a store
+# MAGIC (`ops_store.kind: none`, the default until the worker is wired) this reports SKIPPED and changes nothing.
+# MAGIC CLI: `lighthouse --profile databricks platform ops upgrade` (and `... platform ops status`).
+
+# COMMAND ----------
+
+from lighthouse_poc.platform.ops_store import OpsMigrator, OpsStore, ops_status
+
+ops = OpsStore.configured(profile.ops_store)
+if ops is not None and dbutils.widgets.get("apply_migrations") == "true":
+    run_id = OpsMigrator(ops, logger).upgrade("head")
+    print(f"Operational store upgraded (migration run {run_id})")
+print("Operational store:", (status := ops_status(profile.ops_store, logger)).status, "-", status.detail)
 
 # COMMAND ----------
 
