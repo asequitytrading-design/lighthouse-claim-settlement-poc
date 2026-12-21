@@ -73,6 +73,8 @@ any app URL.
 
 ### PF1: one access context per request
 
+**Status (2026-12-21, #184): built locally** (ADR-046: `AccessStore.resolve_session`, `access/request_scope.py`, the `/assets/` allow-list). An idle `/api/evals/jobs` poll asks the store once (from five locally); numbers per route are in the Progress log. Not run on the client's workspace: that is PF9.
+
 **Builds:** ADR-046. The middleware resolves the session once into a request-scoped context (session, principal,
 effective bindings, the person's organizations) and the authorizer, `/api/me`, `org_scope` and prompt scope read
 from it instead of the store; session, principal and bindings read with as few statements as the dialect allows

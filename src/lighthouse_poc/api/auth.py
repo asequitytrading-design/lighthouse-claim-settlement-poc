@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 from ..access.errors import AccessError, NotSignedIn, PermissionDenied
 from ..access.model import AccessMode, Decision, Resource
 from ..access.providers import DevPersonaProvider, IdentityRejected
+from ..access.request_scope import request_scope
 from ..access.runtime import AccessRuntime
 from ..access.sharing import PromptAccess
 from ..access.signin import SessionContext
@@ -40,6 +41,9 @@ from .request_timing import access_timer
 SESSION_COOKIE, CSRF_COOKIE, CSRF_HEADER = "lh_session", "lh_csrf", "x-lighthouse-csrf"
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 PUBLIC = ("/auth/", "/api/health")
+# The built UI's own files: no person, no data (PF1, ADR-046). Reviewed list; data routes are never on it. A request for
+# one skips resolving the session (the statements, and nothing there looks at who asks).
+STATIC_PREFIXES = ("/assets/",)
 LOOPBACK = {"127.0.0.1", "::1", "localhost", "testclient"}  # testclient: FastAPI's TestClient
 
 
@@ -159,6 +163,12 @@ def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger)
     async def access_session(request: Request, call_next):
         request.state.access = None
         request.state.access_runtime = runtime
+        if request.method in ("GET", "HEAD") and request.url.path.startswith(STATIC_PREFIXES):
+            return await call_next(request)
+        with request_scope():  # what the access layer reads is reused until this request's handler has returned
+            return await _handle(request, call_next)
+
+    async def _handle(request: Request, call_next):
         new_token = None
         if runtime.signin is not None:
             token = request.cookies.get(SESSION_COOKIE)

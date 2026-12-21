@@ -28,7 +28,7 @@ from .model import DEFAULT_ORG_ID, Binding, Principal, Scope, ScopeType
 from .people import INVITED, email_key
 from .policy import EffectivePermissions
 from .providers import VerifiedIdentity
-from .store import AccessStore, Organization, SessionRecord
+from .store import AccessStore, Organization, ResolvedSession, SessionRecord
 
 TOUCH_EVERY = timedelta(seconds=60)
 
@@ -225,15 +225,22 @@ class SignInService:
         self.store.set_home_org(principal.principal_id, home)
         return home
 
-    def _memberships(self, principal: Principal) -> tuple[list[Organization], list[str]]:
+    def _memberships(
+        self, principal: Principal, resolved: "ResolvedSession | None" = None
+    ) -> tuple[list[Organization], list[str]]:
+        """Organizations and platform roles of a person. With ``resolved`` (the joined session lookup) their bindings and
+        the organizations those name are already read: only a person with a platform role needs another read, the
+        list of every organization (without counting them)."""
         now = self.store.clock()
-        held: list[Binding] = [b for b in self.store.bindings_for(principal.principal_id) if b.effective(now)]
+        bindings = resolved.bindings if resolved else self.store.bindings_for(principal.principal_id)
+        held: list[Binding] = [b for b in bindings if b.effective(now)]
         platform_roles = sorted({b.role for b in held if b.scope.type is ScopeType.PLATFORM})
         if platform_roles:  # platform roles reach every organization
-            orgs, _ = self.store.list_orgs(limit=500)
+            orgs, _ = self.store.list_orgs(limit=500, count=False)
         else:
             ids = sorted({b.scope.id for b in held if b.scope.type is ScopeType.ORG and b.scope.id})
-            orgs = [o for o in (self.store.get_org(i) for i in ids) if o is not None]
+            read = resolved.orgs.get if resolved else self.store.get_org
+            orgs = [o for o in (read(i) for i in ids) if o is not None]
         return [o for o in orgs if o.active or platform_roles], platform_roles
 
     @staticmethod
@@ -247,14 +254,14 @@ class SignInService:
         """The session behind a cookie, or None (no cookie, unknown, expired, idle, revoked, disabled)."""
         if not token:
             return None
-        session = self.store.get_session(hash_token(token))
+        resolved = self.store.resolve_session(hash_token(token))  # session, person, bindings, organizations: one read
         now = self.store.clock()
-        if session is None or not session.valid(now, self.idle):
+        if resolved is None or not resolved.session.valid(now, self.idle):
             return None
-        principal = self.store.get_principal(session.principal_id)
-        if principal is None or not principal.active:
+        session, principal = resolved.session, resolved.principal
+        if not principal.active:
             return None
-        orgs, platform_roles = self._memberships(principal)
+        orgs, platform_roles = self._memberships(principal, resolved)
         active = next((o for o in orgs if o.org_id == session.active_org_id), None)
         if active is None and orgs:
             active = self._default_org(orgs, platform_roles)
