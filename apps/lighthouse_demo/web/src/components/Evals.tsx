@@ -25,7 +25,7 @@ import {
   Verdict,
   verdictTone,
 } from "./ui";
-import { JobCard, useJobs } from "./EvalJobs";
+import { JobCard, useJobs, useWatchJobs } from "./EvalJobs";
 import { UseCaseRoute } from "./UseCasePage";
 import { DatasetView, UseCasesView } from "./UseCases";
 
@@ -123,6 +123,7 @@ function RunsList({ onOpen, onCompare }: { onOpen: (id: string) => void; onCompa
   const [filters, setFilters] = useState<Record<string, string[]>>({ prompt: [], version: [], model: [], verdict: [] });
   const [picked, setPicked] = useState<string[]>([]);
   const { jobs, openDialog } = useJobs();
+  useWatchJobs(); // PF2: jobs started elsewhere (CLI, another tab) show up while this list is open
   const doneCount = jobs.filter((j) => j.done).length;
   // Server-side paging (R14): filters go to the API and apply before paging; a filter change returns to page 1.
   const paging = usePageState([filters]);

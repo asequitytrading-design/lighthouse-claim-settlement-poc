@@ -333,3 +333,13 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Typed request bodies | Client calls whose request body is typed from the schema (`send<"Model">`) | count of 45 request models | `apps/lighthouse_demo/web/src/api.ts` | baseline 8; target all 45 as the client is touched | Lead |
 | Typed responses | Routes whose response has a model in the schema | count of 149 operations | `openapi.json` | baseline 0; target: new and changed routes declare one | Lead |
 
+
+### Polling under control (PF2, `docs/spec-performance.md`)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Idle API calls | API calls from one idle visible tab outside Evaluations, per 5 minutes | count | browser network log / access log; `src/lib/poller.test.ts` (idle) | baseline 15 `/api/evals/jobs` calls (20 s timer on every page); target 0 | SDE3 |
+| Hidden-tab calls | Job and job-log polls from a hidden tab, per 5 minutes | count | `poller.test.ts` (hidden tab); browser network log | baseline 15 idle, 150 with a running job; target 0 | SDE3 |
+| Overlapping polls | Job or job-log polls started while the previous one is still open | count | `poller.test.ts` (slow response) | baseline possible (fixed timers, no in-flight guard); target 0 | SDE3 |
+| Progress interval | Time between job-list polls while an evaluation runs | s | `poller.test.ts` (active job); `ACTIVE_POLL_MS` | baseline 2 s; target 2-5 s (3 s) | SDE3 |
+| Failing-poll notice | Consecutive failed polls before the user sees a catalogued notice; wait between retries | count; s | `poller.test.ts` (failures) | baseline never (errors were swallowed); target notice after 3, wait doubles up to 60 s | SDE3 |
