@@ -4,7 +4,9 @@ Job kinds (a route answers ``202`` with the job ID; the result shows where it wa
 - ``platform.doctor``: the read-only setup doctor (permission ``doctor.run``); its result is the Doctor page's view;
 - ``platform.gateway_check``: the gateway check on request (``org.settings.manage``), as the schedule runs it;
 - ``release.record``: an approval's evidence (human assessment on the run's traces, the ``release_decision`` row;
-  ADR-016), which used to be a thread after the approval was written. The approval itself is written before.
+  ADR-016), which used to be a thread after the approval was written. The approval itself is written before, so the
+  worker records it as the system (no second access check) and retries a failure before anything is written; when
+  the job cannot be queued at all, the app records the evidence itself (``PromptRegistryService._record_evidence``).
 
 Kept synchronous on purpose (QD-1: quick writes stay synchronous, decided 2026-12-21): creating or removing an agent's
 gateway key (the key is shown once and never stored, also not in a job's result), stopping and resuming an agent.
@@ -159,5 +161,11 @@ RELEASE_RECORD = REGISTRY.register(
         resource_type="prompt",
         resource_id=lambda r: str(r.record.get("prompt_name") or ""),
         timeout_seconds=900,  # trace search on Unity Catalog storage takes tens of seconds
+        # The approval is written and was checked when it was made: the worker records its evidence as the system,
+        # so a reviewer suspended or moved before the worker starts does not lose it (QD-5 exception, Q10 review).
+        recheck=False,
+        # A failure before anything is written (the MLflow run not found for a moment) is tried again;
+        # record_decision itself never raises, so a retry never writes the evidence twice.
+        retries=2,
     )
 )

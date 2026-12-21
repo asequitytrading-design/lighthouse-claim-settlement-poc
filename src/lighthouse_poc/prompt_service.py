@@ -678,7 +678,7 @@ class PromptRegistryService:
             }
         service.write(record)
         self.invalidate()
-        self._record_evidence(record, run)
+        evidence = self._record_evidence(record, run)
         return {
             "recorded": True,
             "record_id": record.record_id,
@@ -688,8 +688,7 @@ class PromptRegistryService:
             "published": alias is not None,
             "previous_version": record.previous_alias_version,
             "checks": [asdict(c) for c in checks],
-            "recording": "queued" if self._evidence else self.last_recording,
-            "evidence_job": self.last_recording.get("job_id") if self._evidence else None,
+            **evidence,
         }
 
     def publish(self, name: str, version: str, user: Callable[[], str] | None = None) -> dict:
@@ -697,20 +696,19 @@ class PromptRegistryService:
         self.invalidate()
         return result
 
-    def _record_evidence(self, record, run) -> None:
-        """Human assessment on the run's traces + release_decision row. Trace search takes tens of seconds on Unity
-        Catalog storage, so the app hands it to the worker as a job (``release.record``, Q10); without a queue
-        (CLI, notebooks) it runs here."""
+    def _record_evidence(self, record, run) -> dict:
+        """Human assessment on the run's traces + release_decision row; returns the response's ``recording`` and
+        ``evidence_job``. Trace search takes tens of seconds on Unity Catalog storage, so the app hands it to the
+        worker as a job (``release.record``, Q10); without a queue (CLI, notebooks) it runs here. The approval is
+        already written when this runs, so nothing here may fail the approval: when the job cannot be queued
+        (operational store unreachable, waiting limit), the evidence is recorded here instead and the failure logged.
+        """
         if self._evidence is not None:
-            self.last_recording = {"job_id": self._evidence(record)}
-            return
-
-        def work():
             try:
-                self.last_recording = self._recorder(self.profile, self.logger, record, run)
+                job_id = self._evidence(record)
             except Exception as exc:  # the approval record itself is already written
-                self.logger.exception(
-                    "release_decision_recording_failed",
+                self.logger.warning(
+                    "release_evidence_not_queued",
                     extra={
                         "prompt_name": record.prompt_name,
                         "prompt_version": record.prompt_version,
@@ -718,16 +716,33 @@ class PromptRegistryService:
                         "error_type": type(exc).__name__,
                     },
                 )
-                self.last_recording = {"error": {"status": "failed", "detail": type(exc).__name__}}
-                return
-            self.logger.info(
-                "release_decision_recorded",
+            else:
+                self.last_recording = {"job_id": job_id}
+                return {"recording": "queued", "evidence_job": job_id}
+        self._record_inline(record, run)
+        return {"recording": self.last_recording, "evidence_job": None}
+
+    def _record_inline(self, record, run) -> None:
+        try:
+            self.last_recording = self._recorder(self.profile, self.logger, record, run)
+        except Exception as exc:  # the approval record itself is already written
+            self.logger.exception(
+                "release_decision_recording_failed",
                 extra={
                     "prompt_name": record.prompt_name,
                     "prompt_version": record.prompt_version,
                     "run_id": record.run_id,
-                    "recording": {k: v.get("status") for k, v in self.last_recording.items()},
+                    "error_type": type(exc).__name__,
                 },
             )
-
-        work()
+            self.last_recording = {"error": {"status": "failed", "detail": type(exc).__name__}}
+            return
+        self.logger.info(
+            "release_decision_recorded",
+            extra={
+                "prompt_name": record.prompt_name,
+                "prompt_version": record.prompt_version,
+                "run_id": record.run_id,
+                "recording": {k: v.get("status") for k, v in self.last_recording.items()},
+            },
+        )

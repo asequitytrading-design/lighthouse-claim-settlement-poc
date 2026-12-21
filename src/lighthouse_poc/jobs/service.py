@@ -299,15 +299,18 @@ class JobService:
         return True
 
     def recheck(self, job_id: str) -> Job:
-        """QD-5: may the person who asked still do this? If not, the job fails with ``job_access_changed``."""
+        """QD-5: may the person who asked still do this? If not, the job fails with ``job_access_changed``. A kind with
+        ``recheck=False`` (it completes an act already written) and a system job (no person) run without it."""
         with self.store.transaction() as tx:
             job = tx.get(job_id)
         if job is None:
             raise JobNotFound(f"job {job_id} not found")
         kind = self.kinds.get(job.kind)
         requester = Requester(job.principal_id, job.org_id)
-        if job.principal_id is None or self.access.allows(
-            requester, kind.permission, owner_id=job.principal_id, job_id=job_id
+        if (
+            job.principal_id is None
+            or not kind.recheck
+            or self.access.allows(requester, kind.permission, owner_id=job.principal_id, job_id=job_id)
         ):
             return job
         self.logger.warning(

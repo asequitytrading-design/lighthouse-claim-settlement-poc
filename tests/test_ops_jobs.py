@@ -132,3 +132,89 @@ def test_the_platform_operations_are_job_kinds_with_their_permissions():
     }
     assert all(k.handler is not None for k in kinds.values())
     assert ops_jobs.GATEWAY_CHECK_JOB.concurrency_limit == 1  # one gateway check at a time across workers
+    assert ops_jobs.RELEASE_RECORD.recheck is False and ops_jobs.RELEASE_RECORD.retries == 2
+    assert ops_jobs.DOCTOR.recheck and ops_jobs.GATEWAY_CHECK_JOB.recheck  # only the evidence skips the second check
+
+
+class _ChangingAccess:
+    """Allows at enqueue; refuses from then on, as if the reviewer was suspended before the worker started."""
+
+    def __init__(self):
+        self.refuse = False
+
+    def require(self, requester, permission, *, owner_id=None, job_id=None):
+        if self.refuse:
+            raise PermissionError(permission)
+
+    def allows(self, requester, permission, *, owner_id=None, job_id=None):
+        return not self.refuse
+
+
+def test_the_evidence_is_recorded_even_when_the_reviewer_loses_access_before_the_worker_starts(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        "lighthouse_poc.approval.record_decision",
+        lambda profile, logger, rec, run: seen.append(rec.record_id) or {"human_review": {"status": "recorded"}},
+    )
+
+    class Client:
+        def get_run(self, run_id):
+            return SimpleNamespace(info=SimpleNamespace(run_id=run_id, experiment_id="7"))
+
+    monkeypatch.setattr("mlflow.MlflowClient", Client)
+    access = _ChangingAccess()
+    jobs = JobService(InMemoryJobStore(), InMemoryJobQueue(), REGISTRY, access=access, logger=LOG)
+    job = jobs.enqueue(Requester("reviewer", "agenticplatform"), "release.record", {"record": asdict(record())}).job
+    access.refuse = True  # suspended, role removed or moved between the approval and the worker
+    drain(jobs, job.job_id)
+    done = jobs.peek(job.job_id)
+    assert done.status is JobStatus.SUCCEEDED, done.notice_code
+    assert seen == ["rec-1"] and done.principal_id == "reviewer"  # still shown as the reviewer's in Activity
+
+
+def test_a_kind_that_checks_again_is_still_refused_when_the_person_lost_access():
+    access = _ChangingAccess()
+    jobs = JobService(InMemoryJobStore(), InMemoryJobQueue(), REGISTRY, access=access, logger=LOG)
+    job = jobs.enqueue(Requester("admin", "agenticplatform"), "platform.gateway_check", {}).job
+    access.refuse = True
+    assert jobs.recheck(job.job_id).notice_code == "job_access_changed"
+
+
+def _registry_service(evidence, recorder):
+    from lighthouse_poc.prompt_service import PromptRegistryService
+
+    return PromptRegistryService(PROFILE, LOG, recorder=recorder, evidence=evidence)
+
+
+def test_an_approval_whose_evidence_cannot_be_queued_records_it_in_the_app(caplog):
+    def no_queue(rec):
+        raise ConnectionError("operational store unreachable")
+
+    recorded = []
+
+    def recorder(profile, logger, rec, run):
+        recorded.append(rec.record_id)
+        return {"human_review": {"status": "recorded"}}
+
+    with caplog.at_level(logging.WARNING, logger=LOG.name):
+        result = _registry_service(no_queue, recorder)._record_evidence(record(), run=None)
+    assert result == {"recording": {"human_review": {"status": "recorded"}}, "evidence_job": None}
+    assert recorded == ["rec-1"]
+    (line,) = [r for r in caplog.records if r.getMessage() == "release_evidence_not_queued"]
+    assert line.error_type == "ConnectionError"
+
+
+def test_an_approval_never_fails_after_it_was_written_even_when_the_evidence_fails_twice():
+    def no_queue(rec):
+        raise RuntimeError("waiting limit")
+
+    def recorder(profile, logger, rec, run):
+        raise TimeoutError("trace search")
+
+    result = _registry_service(no_queue, recorder)._record_evidence(record(), run=None)
+    assert result == {"recording": {"error": {"status": "failed", "detail": "TimeoutError"}}, "evidence_job": None}
+
+
+def test_a_queued_evidence_job_is_named_in_the_response():
+    result = _registry_service(lambda rec: "job-7", recorder=None)._record_evidence(record(), run=None)
+    assert result == {"recording": "queued", "evidence_job": "job-7"}
