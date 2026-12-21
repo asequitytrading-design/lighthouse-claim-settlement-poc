@@ -644,6 +644,26 @@ RULES: tuple[ErrorRule, ...] = (
         types=("JobCancelled",),
     ),
     ErrorRule(
+        "job_timed_out",
+        504,
+        "The job took too long",
+        "The background job ran longer than this kind of job may run, so it was stopped. Nothing it had not saved "
+        "yet was saved.",
+        f"Please start it again with less work at once. If it keeps happening, please contact {ADMIN} with the "
+        "reference.",
+        retryable=True,
+        types=("JobTimedOut",),
+    ),
+    ErrorRule(
+        "job_interrupted",
+        500,
+        "The job stopped its worker",
+        "The worker running this job stopped twice while running it, so it was not run a third time. Nothing it had "
+        "not saved yet was saved.",
+        f"Please contact {ADMIN} with the reference before starting it again.",
+        types=("JobInterrupted",),
+    ),
+    ErrorRule(
         "eval_config_not_found",
         404,
         "Configuration not found",

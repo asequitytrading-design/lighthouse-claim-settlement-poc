@@ -161,6 +161,17 @@ class OpsStore:
             return psycopg.connect(plain_dsn(self.config.url or ""), autocommit=True)
         return psycopg.connect(**self._lakebase(), password=self._password(), sslmode="require", autocommit=True)
 
+    async def connect_async(self):
+        """An async psycopg connection in autocommit for PgQueuer's worker; on Lakebase always the direct host and a
+        fresh token, so a reconnect after a suspend or an expired token works (ADR-048)."""
+        import psycopg
+
+        if self.config.kind == "postgres":
+            return await psycopg.AsyncConnection.connect(plain_dsn(self.config.url or ""), autocommit=True)
+        return await psycopg.AsyncConnection.connect(
+            **self._lakebase(), password=self._password(), sslmode="require", autocommit=True
+        )
+
     def pgq_env(self) -> dict[str, str]:
         """Environment for the ``pgq`` command: DSN without the password; on Lakebase the token in PGPASSWORD."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("PGQUEUER_")}

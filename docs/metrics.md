@@ -281,6 +281,21 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Refused on re-check | Queued jobs failed with `job_access_changed` before they started (suspended, role removed, organization changed) | count per day | log event `job refused on recheck` (`kpi_name` `jobs_refused_on_recheck`) | target: only after real access changes; never for a person who still has the permission | Lead |
 | Cancellations | Jobs cancelled while queued or asked to stop while running | count per day | log event `job cancel` (`kpi_name` `jobs_cancelled`) | baseline from Q5 (cancel in the UI) | Lead |
 
+### Background jobs: worker (Q3, spec-async-jobs QD-5, QD-8, ADR-048)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Jobs finished by status | Jobs that ended in a worker, by kind and status (succeeded, failed, cancelled, retried) | count | `/metrics` `lighthouse_worker_jobs_finished_total`; log events `job succeeded` / `job failed` / `job cancelled` | target: failed < 2 % of finished once kinds run (Q6-Q11) | Lead |
+| Job duration | Time from a job's start to its end in the worker | seconds (sum and count per kind) | `/metrics` `lighthouse_worker_job_seconds` | baseline per kind from Q6; the Activity page shows it (Q5) | Lead |
+| Jobs running | Jobs running in one worker now | gauge | `/metrics` `lighthouse_worker_jobs_running`; `/health` `running` | at most `worker.max_concurrent`; AWS scales the service on the queue depth (Q14) | Lead |
+| Fair-use holds | Jobs offered again because the person or organization had its running limit | count | `/metrics` `lighthouse_worker_jobs_held_total` | target: only under load; a steady rise means the limits or the workers need raising | Lead |
+| Re-run after a lost worker | Time until a killed worker's job runs again, and whether its result stays correct | seconds; yes/no | `tests/test_postgres_worker.py` (SIGKILL mid-job) | measured locally: re-run after the 2 s heartbeat timeout, one record left; target: within `worker.heartbeat_timeout` + `dequeue_timeout` (35 s at the defaults) | Lead |
+| Timeouts | Jobs stopped for running longer than their kind's `timeout_seconds` | count per day | log event `job timed out`; `job.notice_code` `job_timed_out` | target: rare; a steady count means the kind's timeout or its batch size needs changing | Lead |
+| Interrupted jobs | Jobs failed because their worker was lost again after one restart | count per day | log event `job interrupted too often` (`kpi_name` `jobs_interrupted`) | target 0; each one is looked at (it may be what stops the worker) | Lead |
+| Fair-use races | Times two workers ran more of one person's jobs than `per_person` allows | count | `tests/test_postgres_worker.py` (2 workers, `per_person` 1, 6 jobs) | 0 (fails 3 of 3 runs without the lock) | Lead |
+| Duplicate runs | Jobs run by two workers at the same time | count | `tests/test_postgres_worker.py` (2 workers, 20 jobs) | 0 (measured: 20 jobs, each run once, both workers took work) | Lead |
+| Idle stop | Whether the embedded worker stops polling after `worker.idle_stop` quiet seconds and restarts on the next enqueue | yes/no; polls per idle hour | `tests/test_worker.py`; `/metrics` `lighthouse_worker_polling` | yes; 0 polls while stopped, so Lakebase can scale to zero | Lead |
+
 ### Module boundaries (Q12, ADR-049)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |

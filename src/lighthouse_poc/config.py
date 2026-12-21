@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import re
 from contextlib import contextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
@@ -205,6 +205,27 @@ class JobsConfig:
     kinds: tuple[tuple[str, dict], ...] = ()
 
 
+WORKER_MODES = {"embedded", "service", "off"}
+
+
+@dataclass(frozen=True)
+class WorkerConfig:
+    """Where and how background jobs run (spec-async-jobs QD-8, ADR-048 settings).
+
+    ``embedded``: inside the API process, with an idle stop so Lakebase can scale to zero; ``service``: its own process
+    (``python -m lighthouse_worker``); ``off``: this process runs no jobs (another one does)."""
+
+    mode: str = "embedded"
+    dequeue_timeout: float = 5.0  # seconds between polls when no NOTIFY arrives (ADR-048)
+    heartbeat_timeout: float = 30.0  # a lost worker's job is picked again after this (ADR-048)
+    batch_size: int = 4
+    max_concurrent: int = 8  # jobs at once in one worker
+    idle_stop: float = 300.0  # embedded: stop polling after this many quiet seconds (0: never)
+    cancel_check: float = 2.0  # seconds between checks for a cancel asked on a running job
+    health_port: int = 8790  # service mode: /health and /metrics (0: none)
+    health_host: str = "127.0.0.1"  # where they listen; no sign-in, so a container sets 0.0.0.0 on a private network
+
+
 ACCESS_MODES = {"off", "audit", "enforce"}
 
 
@@ -259,6 +280,7 @@ class Profile:
     access: AccessConfig = field(default_factory=AccessConfig)
     ops_store: OpsStoreConfig = field(default_factory=OpsStoreConfig)
     jobs: JobsConfig = field(default_factory=JobsConfig)
+    worker: WorkerConfig = field(default_factory=WorkerConfig)
     catalog: Any = field(default=None, repr=False, compare=False)  # models saved in the app (platform/live.py, ADR-041)
     connection: Any = field(default=None, repr=False, compare=False)  # the Kong connection saved in the app (ADR-042)
 
@@ -469,6 +491,7 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
         platform=platform_config,
         ops_store=_ops_store_config(data.get("ops_store"), source.name),
         jobs=_jobs_config(data.get("jobs"), source.name),
+        worker=_worker_config(data.get("worker"), source.name),
     )
     profile.model(profile.default_app_model)  # fail fast on a dangling default
     if profile.default_judge_model:
@@ -531,6 +554,44 @@ def _jobs_config(raw: Any, source_name: str) -> JobsConfig:
         queued_per_person=positive(raw.get("queued_per_person"), "jobs.queued_per_person", defaults.queued_per_person),
         kinds=tuple(per_kind),
     )
+
+
+def _worker_config(raw: Any, source_name: str) -> WorkerConfig:
+    if raw is None:
+        return WorkerConfig()
+    if not isinstance(raw, Mapping):
+        raise ConfigurationError(f"Profile {source_name}: worker must be a mapping")
+    unknown = set(raw) - {f.name for f in fields(WorkerConfig)}
+    if unknown:
+        raise ConfigurationError(f"Profile {source_name}: worker has unknown settings {sorted(unknown)}")
+    defaults, values = WorkerConfig(), {}
+    mode = str(raw.get("mode") or defaults.mode).lower()
+    if mode not in WORKER_MODES:
+        raise ConfigurationError(f"Profile {source_name}: worker.mode must be one of {sorted(WORKER_MODES)}")
+    for name in ("dequeue_timeout", "heartbeat_timeout", "idle_stop", "cancel_check"):
+        try:
+            values[name] = float(raw.get(name, getattr(defaults, name)))
+        except (TypeError, ValueError):
+            values[name] = -1.0
+        if values[name] < 0 or (values[name] == 0 and name != "idle_stop"):
+            raise ConfigurationError(f"Profile {source_name}: worker.{name} must be a positive number of seconds")
+    for name in ("batch_size", "max_concurrent", "health_port"):
+        try:
+            values[name] = int(raw.get(name, getattr(defaults, name)))
+        except (TypeError, ValueError):
+            values[name] = -1
+        if values[name] < (0 if name == "health_port" else 1):
+            raise ConfigurationError(f"Profile {source_name}: worker.{name} must be a whole number")
+    if values["max_concurrent"] < values["batch_size"]:
+        raise ConfigurationError(f"Profile {source_name}: worker.max_concurrent must be at least worker.batch_size")
+    if values["heartbeat_timeout"] <= values["dequeue_timeout"]:
+        raise ConfigurationError(f"Profile {source_name}: worker.heartbeat_timeout must be longer than dequeue_timeout")
+    if 0 < values["idle_stop"] < 60:  # a retry waits up to 60 s: a shorter idle stop could end before it is due
+        raise ConfigurationError(f"Profile {source_name}: worker.idle_stop must be 0 (never) or at least 60 seconds")
+    host = str(raw.get("health_host", defaults.health_host) or "").strip()
+    if not host or any(c.isspace() for c in host):
+        raise ConfigurationError(f"Profile {source_name}: worker.health_host must be a host name or address")
+    return WorkerConfig(mode=mode, health_host=host, **values)
 
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

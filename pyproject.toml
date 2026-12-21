@@ -57,7 +57,7 @@ ignore = [
 # Core is every package of lighthouse_poc except the API; tests/test_module_boundaries.py fails when a new package is
 # in neither list, and when the jobs contracts or the worker package appear without their contract below.
 [tool.importlinter]
-root_packages = ["lighthouse_poc"]
+root_packages = ["lighthouse_poc", "lighthouse_worker"]
 include_external_packages = false
 
 [[tool.importlinter.contracts]]
@@ -111,4 +111,11 @@ id = "api-and-worker-only-through-jobs"
 name = "The jobs package is the meeting point of the API and the worker: it imports neither, nor the CLI"
 type = "forbidden"
 source_modules = ["lighthouse_poc.jobs"]
+forbidden_modules = ["lighthouse_poc.api", "lighthouse_poc.cli"]
+
+[[tool.importlinter.contracts]]
+id = "worker-never-imports-api"
+name = "The worker never imports the API or the CLI (it meets the API only through lighthouse_poc.jobs)"
+type = "forbidden"
+source_modules = ["lighthouse_worker"]
 forbidden_modules = ["lighthouse_poc.api", "lighthouse_poc.cli"]

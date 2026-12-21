@@ -11,6 +11,8 @@ from ..exceptions import LighthouseError
 NOTICE_FAILED = "job_failed"
 NOTICE_CANCELLED = "job_cancelled"
 NOTICE_ACCESS_CHANGED = "job_access_changed"
+NOTICE_TIMED_OUT = "job_timed_out"  # ran longer than its kind's timeout_seconds (Q3)
+NOTICE_INTERRUPTED = "job_interrupted"  # its worker was lost twice: not run a third time (Q3)
 
 
 class JobError(LighthouseError):
@@ -52,6 +54,14 @@ class JobFailed(JobError):
 
 class JobCancelled(JobError):
     """The job was cancelled before it finished."""
+
+
+class JobTimedOut(JobError):
+    """The job ran longer than its kind allows and was stopped (``job_timed_out``)."""
+
+
+class JobInterrupted(JobError):
+    """The job's worker was lost twice while running it; it is not run a third time (``job_interrupted``)."""
 
 
 class DuplicateJob(JobError):
