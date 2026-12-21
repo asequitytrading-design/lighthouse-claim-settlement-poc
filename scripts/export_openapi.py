@@ -8,6 +8,11 @@ tests/test_module_boundaries.py, and a client that no longer matches the types f
 
     python3 scripts/export_openapi.py            write the schema
     python3 scripts/export_openapi.py --check    exit 1 when the committed schema is out of date
+
+The check compares the *contract* (`contract()`): paths, methods, parameters, request and response shapes. Titles,
+descriptions, FastAPI's own validation-error parts and the way a version describes uploads are left out, so a FastAPI
+or pydantic release that only renders them differently does not fail every pull request. After upgrading either one,
+re-export anyway so the committed file matches what this machine generates.
 """
 from __future__ import annotations
 
@@ -32,26 +37,60 @@ def _stable(node):
     return node
 
 
-def schema_text() -> str:
+FASTAPI_OWN = ("HTTPValidationError", "ValidationError")      # FastAPI's 422 body: its shape changes by version
+WORDING = ("title", "description", "summary")
+
+
+def contract(node, key: str | None = None):
+    """The part of a schema the web relies on: no wording, no FastAPI-owned validation errors, keys sorted."""
+    if isinstance(node, dict):
+        out = {}
+        for k, v in node.items():
+            if k in WORDING and not isinstance(v, dict):
+                continue
+            if key == "schemas" and k in FASTAPI_OWN or key == "responses" and k == "422":
+                continue
+            out[k] = contract(v, k)
+        return out
+    if isinstance(node, list):
+        return [contract(v) for v in node]
+    return node
+
+
+def live_schema() -> dict:
     os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
-    sys.path.insert(0, str(ROOT / "src"))
-    from lighthouse_poc.api.app import create_app
-    schema = _stable(create_app().openapi())
-    return json.dumps(schema, indent=1, sort_keys=True, ensure_ascii=False) + "\n"
+    src = str(ROOT / "src")
+    added = src not in sys.path
+    if added:
+        sys.path.insert(0, src)
+    try:
+        from lighthouse_poc.api.app import create_app
+        return _stable(create_app().openapi())
+    finally:
+        if added:
+            sys.path.remove(src)
+
+
+def schema_text() -> str:
+    return json.dumps(live_schema(), indent=1, sort_keys=True, ensure_ascii=False) + "\n"
+
+
+def is_current(committed_text: str) -> bool:
+    return contract(json.loads(committed_text)) == contract(live_schema())
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="Compare with the committed schema; write nothing")
     args = parser.parse_args()
-    text = schema_text()
     if args.check:
-        if not TARGET.exists() or TARGET.read_text(encoding="utf-8") != text:
+        if not TARGET.exists() or not is_current(TARGET.read_text(encoding="utf-8")):
             print(f"{TARGET.relative_to(ROOT)} is out of date: run python3 scripts/export_openapi.py, then "
                   "npm run api:types in apps/lighthouse_demo/web, and commit both", file=sys.stderr)
             return 1
         print("OpenAPI schema is current")
         return 0
+    text = schema_text()
     TARGET.write_text(text, encoding="utf-8")
     print(f"wrote {TARGET.relative_to(ROOT)} ({len(json.loads(text)['paths'])} paths)")
     return 0

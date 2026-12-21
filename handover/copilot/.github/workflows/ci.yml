@@ -44,4 +44,4 @@ jobs:
           node-version: "22"
       - name: UI checks and build (ESLint, TypeScript)
         working-directory: apps/lighthouse_demo/web
-        run: npm ci && npm run lint -- --quiet && npm run build && git diff --exit-code -- openapi.json src/generated
+        run: npm ci && npm run lint -- --quiet && npm run build && test -z "$(git status --porcelain -- src/generated)"

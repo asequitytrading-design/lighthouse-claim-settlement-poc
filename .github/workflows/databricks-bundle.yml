@@ -72,8 +72,9 @@ jobs:
           node-version: "22"
       - name: UI checks and build (ESLint, TypeScript)
         working-directory: apps/lighthouse_demo/web
-        # The build regenerates src/generated/openapi.ts from openapi.json (Q12): both must be committed as built.
-        run: npm ci && npm run lint -- --quiet && npm run build && git diff --exit-code -- openapi.json src/generated
+        # The build regenerates src/generated/openapi.ts from openapi.json (Q12): it must be committed as built (new
+        # files included); pytest checks openapi.json against the API.
+        run: npm ci && npm run lint -- --quiet && npm run build && test -z "$(git status --porcelain -- src/generated)"
 
   deploy:
     needs: test

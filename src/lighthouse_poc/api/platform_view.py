@@ -94,8 +94,6 @@ def _route(route) -> str | None:
     return route.route or route.alias
 
 
-
-
 def agents_view(profile: Profile, config: AppConfig, published: Callable[[str], str | None], entries) -> list[dict]:
     """Registered agents (Agent Registry, ADR-026) joined with this environment: which backend serves
     each tool, the published prompt version, whether the model is routed here."""
