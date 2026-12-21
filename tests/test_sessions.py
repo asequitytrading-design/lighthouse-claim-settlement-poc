@@ -1,6 +1,6 @@
 """Session stores and the semantic cache (Postgres tests need LIGHTHOUSE_TEST_PG_DSN or the local
 demo-pg container; they are skipped otherwise, e.g. in CI)."""
-import json
+
 import os
 import uuid
 
@@ -9,13 +9,15 @@ import pytest
 from lighthouse_poc.sessions.cache import MemorySemanticCache, cosine
 from lighthouse_poc.sessions.store import Message, SqliteSessionStore, _now
 
-DSN = os.environ.get("LIGHTHOUSE_TEST_PG_DSN",
-                     "postgresql://lighthouse:lighthouse-local-only@localhost:5434/lighthouse_demo")
+DSN = os.environ.get(
+    "LIGHTHOUSE_TEST_PG_DSN", "postgresql://lighthouse:lighthouse-local-only@localhost:5434/lighthouse_demo"
+)
 
 
 def _pg_available() -> bool:
     try:
         import psycopg
+
         with psycopg.connect(DSN, connect_timeout=2):
             return True
     except Exception:
@@ -23,7 +25,7 @@ def _pg_available() -> bool:
 
 
 def _check_store(store):
-    session = store.create("Prepare CSET-LTD-002", "claims-alt-qwen-next")
+    session = store.create("Prepare CSET-LTD-002", "alt-qwen-next")
     store.append(session.session_id, Message("user", "hello", _now()))
     store.append(session.session_id, Message("assistant", "hi", _now(), {"tools": [{"name": "x"}]}))
     loaded = store.get(session.session_id)
@@ -57,11 +59,14 @@ def _check_owners(store):
 
 def test_sqlite_store_created_before_access_control_gains_owner_columns(tmp_path):
     import sqlite3
+
     path = tmp_path / "old.db"
     conn = sqlite3.connect(path)
-    conn.executescript("CREATE TABLE chat_session (session_id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT, "
-                       "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, agent_id TEXT NOT NULL DEFAULT 'claims_copilot');"
-                       "INSERT INTO chat_session VALUES ('s0', 't', NULL, 'a', 'a', 'claims_copilot');")
+    conn.executescript(
+        "CREATE TABLE chat_session (session_id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT, "
+        "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, agent_id TEXT NOT NULL DEFAULT 'claims_copilot');"
+        "INSERT INTO chat_session VALUES ('s0', 't', NULL, 'a', 'a', 'claims_copilot');"
+    )
     conn.commit()
     conn.close()
     store = SqliteSessionStore(path)
@@ -73,8 +78,8 @@ def test_memory_cache_hits_only_similar_questions_in_the_namespace():
     cache = MemorySemanticCache()
     cache.store("guidance:a", [1.0, 0.0, 0.0], {"status": "ok"})
     assert cache.lookup("guidance:a", [0.99, 0.05, 0.0], 0.95)["payload"] == {"status": "ok"}
-    assert cache.lookup("guidance:a", [0.5, 0.8, 0.0], 0.95) is None             # different question
-    assert cache.lookup("guidance:b", [1.0, 0.0, 0.0], 0.95) is None             # other index/model
+    assert cache.lookup("guidance:a", [0.5, 0.8, 0.0], 0.95) is None  # different question
+    assert cache.lookup("guidance:b", [1.0, 0.0, 0.0], 0.95) is None  # other index/model
     assert cache.stats()["hits"] == 1 and cache.clear() == 1
     assert round(cosine([1, 0], [0, 1]), 3) == 0.0
 
@@ -82,6 +87,7 @@ def test_memory_cache_hits_only_similar_questions_in_the_namespace():
 def test_guidance_search_serves_repeated_questions_from_the_cache():
     from tests.test_claims_copilot_tools import _Embedder, _vs
     from lighthouse_poc.agents.tools.databricks_tools import GuidanceSearchTool
+
     cache = MemorySemanticCache()
     tool = GuidanceSearchTool(_vs([0.7]), _Embedder(), cache=cache, cache_namespace="guidance:test")
     first = tool.run({"query": "police report missing"})
@@ -94,14 +100,16 @@ def test_guidance_search_serves_repeated_questions_from_the_cache():
 @pytest.mark.skipif(not _pg_available(), reason="no local Postgres (docker compose up -d demo-pg)")
 def test_postgres_store_and_pgvector_cache():
     from lighthouse_poc.sessions.postgres import Connector, PgSemanticCache, PostgresSessionStore
+
     connector = Connector(dsn=DSN)
     _check_store(PostgresSessionStore(connector))
     _check_owners(PostgresSessionStore(connector))
-    cache = PgSemanticCache(connector)                          # 1024-d, like the app
+    cache = PgSemanticCache(connector)  # 1024-d, like the app
     namespace = f"test:{uuid.uuid4().hex}"
 
     def vec(*head):
         return list(head) + [0.0] * (1024 - len(head))
+
     cache.store(namespace, vec(1.0, 0.0), {"status": "ok", "content": {"q": 1}})
     hit = cache.lookup(namespace, vec(0.99, 0.05), 0.95)
     assert hit["payload"]["content"] == {"q": 1} and hit["similarity"] > 0.95

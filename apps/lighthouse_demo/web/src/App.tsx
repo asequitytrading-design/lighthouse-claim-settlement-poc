@@ -1,8 +1,10 @@
+import { FrameA11y, SkipLink } from "./components/a11y";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { api, Model } from "./api";
 import Sidebar, { ALL_ITEMS, Features, featureOn, permits, TopBar, View } from "./components/Sidebar";
 import AgentWorkspace from "./components/AgentWorkspace";
+import AgentMarketplace from "./components/AgentMarketplace";
 import Playground from "./components/Playground";
 import PromptRegistry from "./components/PromptRegistry";
 import Dashboard from "./components/Dashboard";
@@ -13,6 +15,7 @@ import Home from "./components/Home";
 import DoctorPage from "./components/DoctorPage";
 import PageBoundary from "./components/PageBoundary";
 import { AgentsPage, GatewayPage, ModelsPage } from "./components/PlatformPages";
+import { ScorerLibraryPage } from "./components/ScorerLibrary";
 import ComingSoon, { ROADMAP_VIEWS, RoadmapView } from "./components/ComingSoon";
 import { AccessProvider, SignInGate, useAccess } from "./components/Access";
 import { AccessPage, OrganizationsPage } from "./components/AccessPages";
@@ -22,64 +25,127 @@ function initialTheme(): "light" | "dark" {
   try {
     const saved = localStorage.getItem("lh-theme");
     if (saved === "light" || saved === "dark") return saved;
-  } catch { /* storage unavailable */ }
+  } catch {
+    /* storage unavailable */
+  }
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 // Hash routes: #<view>[/<sub>/<sub>...], e.g. #registry/<prompt>/<version>/<run>, #evals/<run>, #datasets/<name>,
-// #agents/<agent>/<conversation> (an agent opened from the Agents page, ADR-026)
-const VIEWS: View[] = [...ALL_ITEMS.map((i) => i.id), "studio"];
+// #agents/<agent>/<conversation> (an agent's chat, opened from the Agent Registry or Home, ADR-026),
+// #marketplace/<agent> (the Agent Registry), #agentsold (the earlier Agents page, feature agents_old)
+const VIEWS: View[] = [...ALL_ITEMS.map((i) => i.id), "agents"];
 // Links from before the grouped left panel (Track A) keep working.
 // #chat/<conversation> (before the Agent Registry) opens the default agent, the Claims Copilot.
 const DEFAULT_AGENT = "claims_copilot";
-const REDIRECTS: [string, string][] = [["#evals/usecases", "#usecases"], ["#evals/datasets", "#datasets"], ["#dashboard", "#observability"],
-                                       ["#chat", `#agents/${DEFAULT_AGENT}`]];
+const REDIRECTS: [string, string][] = [
+  ["#evals/usecases", "#usecases"],
+  ["#evals/datasets", "#datasets"],
+  ["#dashboard", "#observability"],
+  ["#studio", "#usecases/~new"],
+  ["#chat", `#agents/${DEFAULT_AGENT}`],
+];
 function redirectOldHash() {
   const h = window.location.hash;
+  if (h === "#agents") {
+    window.history.replaceState(null, "", "#marketplace");
+    return;
+  } // the agent list moved
   for (const [from, to] of REDIRECTS) {
-    if (h === from || h.startsWith(from + "/")) { window.history.replaceState(null, "", to + h.slice(from.length)); return; }
+    if (h === from || h.startsWith(from + "/")) {
+      window.history.replaceState(null, "", to + h.slice(from.length));
+      return;
+    }
   }
 }
 redirectOldHash();
-const viewFromHash = (): View => VIEWS.find((v) => window.location.hash.split("/")[0] === `#${v}`) ?? "home";   // no or unknown hash: Home
+const viewFromHash = (): View => VIEWS.find((v) => window.location.hash.split("/")[0] === `#${v}`) ?? "home"; // no or unknown hash: Home
 const subFromHash = (): string[] => window.location.hash.split("/").slice(1).filter(Boolean);
 
 // The sign-in gate comes first, so no page data is requested before someone has signed in.
 export default function App() {
-  return <AccessProvider><SignInGate><Shell /></SignInGate></AccessProvider>;
+  return (
+    <AccessProvider>
+      <FrameA11y />
+      <SignInGate>
+        <Shell />
+      </SignInGate>
+    </AccessProvider>
+  );
 }
+
+const narrow = window.matchMedia("(max-width: 900px)");
 
 function Shell() {
   const { can } = useAccess();
   const [requestedView, setViewState] = useState<View>(viewFromHash);
   const [sub, setSub] = useState<string[]>(subFromHash);
   const go = (v: View, parts: string[] = []) => {
-    setViewState(v); setSub(parts);
+    setViewState(v);
+    setSub(parts);
     window.history.pushState(null, "", `#${[v, ...parts].join("/")}`);
   };
-  const setView = (v: View) => go(v);
+  const setView = (v: View) => {
+    go(v);
+    if (narrow.matches) setCollapsed(true);
+  };
   useEffect(() => {
-    const onPop = () => { redirectOldHash(); setViewState(viewFromHash()); setSub(subFromHash()); };
+    const onPop = () => {
+      redirectOldHash();
+      setViewState(viewFromHash());
+      setSub(subFromHash());
+    };
     window.addEventListener("popstate", onPop);
     window.addEventListener("hashchange", onPop);
-    return () => { window.removeEventListener("popstate", onPop); window.removeEventListener("hashchange", onPop); };
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("hashchange", onPop);
+    };
   }, []);
   const [theme, setTheme] = useState<"light" | "dark">(initialTheme);
   const [models, setModels] = useState<Model[]>([]);
   const [health, setHealth] = useState<Record<string, any> | null>(null);
   const features = health?.features as Features | undefined;
   // a page whose feature is switched off (config/features.yaml) is not reachable by link or history either
-  const permitted = permits(can, requestedView);
-  const view: View = featureOn(features, requestedView) && permitted ? requestedView : "home";
-  const [collapsed, setCollapsed] = useState<boolean>(() => { try { return localStorage.getItem("lh-sidebar") === "collapsed"; } catch { return false; } });
-  const toggleSidebar = useCallback(() => setCollapsed((c) => {
-    try { localStorage.setItem("lh-sidebar", c ? "open" : "collapsed"); } catch { /* ignore */ }
-    return !c;
-  }), []);
-  useEffect(() => {   // "[" toggles the sidebar (not while typing)
+  // #agents without an agent (old bookmarks, history) is the Agent Registry; #agents/<agent> is the agent's chat
+  const requested: View = requestedView === "agents" && !sub[0] ? "marketplace" : requestedView;
+  const permitted = permits(can, requested);
+  const view: View = featureOn(features, requested) && permitted ? requested : "home";
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    if (narrow.matches) return true;
+    try {
+      return localStorage.getItem("lh-sidebar") === "collapsed";
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebar = useCallback(
+    () =>
+      setCollapsed((c) => {
+        if (!narrow.matches)
+          try {
+            localStorage.setItem("lh-sidebar", c ? "open" : "collapsed");
+          } catch {
+            /* ignore */
+          }
+        return !c;
+      }),
+    [],
+  );
+  useEffect(() => {
+    // on a narrow screen or a strong zoom the panel lies over the page, closed at first
+    const onChange = () => {
+      if (narrow.matches) setCollapsed(true);
+    };
+    narrow.addEventListener("change", onChange);
+    return () => narrow.removeEventListener("change", onChange);
+  }, []);
+  useEffect(() => {
+    // "[" toggles the sidebar (not while typing)
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.key === "[" && !e.metaKey && !e.ctrlKey && !["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) && !t.isContentEditable) toggleSidebar();
+      if (e.key === "[" && !e.metaKey && !e.ctrlKey && !["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) && !t.isContentEditable)
+        toggleSidebar();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -87,61 +153,127 @@ function Shell() {
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
-    try { localStorage.setItem("lh-theme", theme); } catch { /* ignore */ }
+    try {
+      localStorage.setItem("lh-theme", theme);
+    } catch {
+      /* ignore */
+    }
   }, [theme]);
 
   useEffect(() => {
-    api.models().then(setModels).catch(() => setModels([]));   // Playground model list
-    api.health().then(setHealth).catch(() => setHealth({ workspace_auth: "unreachable" }));
+    api
+      .models()
+      .then(setModels)
+      .catch(() => setModels([])); // Playground model list
+    api
+      .health()
+      .then(setHealth)
+      .catch(() => setHealth({ workspace_auth: "unreachable" }));
   }, []);
   const openAgent = (agent: string, session: string | null, replace = false) => {
     const parts = [agent, ...(session ? [session] : [])];
-    if (replace) { setSub(parts); window.history.replaceState(null, "", `#${["agents", ...parts].join("/")}`); }
-    else go("agents", parts);
+    if (replace) {
+      setSub(parts);
+      window.history.replaceState(null, "", `#${["agents", ...parts].join("/")}`);
+    } else go("agents", parts);
   };
 
   return (
-    <JobsProvider nav={{ openRun: (id) => go("evals", id ? [id] : []), review: (name, version, run) => go("registry", [encodeURIComponent(name), version, run]) }}>
-    <div className="flex flex-col h-full">
-    <TopBar collapsed={collapsed} onCollapse={toggleSidebar} />
-    <div className="flex flex-1 min-h-0">
-      <SidebarWithJobs
-        view={view} onView={setView}
-        theme={theme} onTheme={() => setTheme(theme === "dark" ? "light" : "dark")} health={health}
-        collapsed={collapsed} onCollapse={toggleSidebar}
-      />
-      <main className="flex-1 min-w-0 flex flex-col">
-        <PageBoundary resetKey={view === "agents" ? `agents/${sub[0] ?? ""}` : `${view}/${sub.join("/")}`}>
-        {view === "agents" && sub[0] && (
-          <AgentWorkspace agentId={sub[0]} sessionId={sub[1] ?? null} models={models}
-                          onRoute={(session, replace) => openAgent(sub[0], session, replace)} onBack={() => go("agents")} />
-        )}
-        {view === "playground" && <Playground models={models} route={sub}
-                                              onRoute={(p) => { setSub(p); window.history.replaceState(null, "", `#${["playground", ...p].join("/")}`); }}
-                                              onOpenRegistry={(name, version) => go("registry", name ? [encodeURIComponent(name), ...(version ? [version] : [])] : [])} />}
-        {view === "registry" && <PromptRegistry route={sub} onRoute={(p) => go("registry", p)} onOpenRun={(id) => go("evals", [id])}
-                                                onTest={(name, version) => go("playground", [encodeURIComponent(name), version])} />}
-        {view === "evals" && <Evals route={sub} onRoute={(p) => go("evals", p)}
-                                    onReview={(name, version, run) => go("registry", [encodeURIComponent(name), version, run])} />}
-        {view === "usecases" && <UseCasesPage onOpenPrompt={(name) => go("registry", name ? [encodeURIComponent(name)] : [])}
-                                              onOpenDataset={(spec) => go("datasets", [encodeURIComponent(spec)])} onOpenRun={(id) => go("evals", [id])}
-                                              onOpenStudio={() => go("studio")} />}
-        {view === "datasets" && <DatasetsPage spec={sub[0]} onRoute={(p) => go("datasets", p)} />}
-        {view === "home" && <Home go={go} health={health} features={features} />}
-        {view === "doctor" && <DoctorPage />}
-        {view === "agents" && !sub[0] && <AgentsPage go={go} />}
-        {view === "models" && <ModelsPage route={sub} onRoute={(p) => go("models", p)} go={go} />}
-        {view === "gateway" && <GatewayPage health={health} />}
-        {view === "review" && <ReviewQueue onOpen={(name, version, run) => go("registry", [encodeURIComponent(name), version, ...(run ? [run] : [])])} />}
-        {view === "observability" && <Dashboard route={sub} onRoute={(p) => go("observability", p)} lakebase={features?.lakebase !== false} />}
-        {view === "cli" && <CliGuide />}
-        {view === "access" && <AccessPage />}
-        {view === "organizations" && <OrganizationsPage />}
-        {ROADMAP_VIEWS.includes(view as RoadmapView) && <ComingSoon view={view as RoadmapView} onView={setView} />}
-        </PageBoundary>
-      </main>
-    </div>
-    </div>
+    <JobsProvider
+      nav={{
+        openRun: (id) => go("evals", id ? [id] : []),
+        review: (name, version, run) => go("registry", [encodeURIComponent(name), version, run]),
+        configurations: (useCase) => go("usecases", [encodeURIComponent(useCase), "configurations"]),
+      }}
+    >
+      <div className="flex flex-col h-full">
+        <SkipLink />
+        <TopBar collapsed={collapsed} onCollapse={toggleSidebar} />
+        <div className="relative flex flex-1 min-h-0">
+          <SidebarWithJobs
+            view={view}
+            onView={setView}
+            theme={theme}
+            onTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
+            health={health}
+            collapsed={collapsed}
+            onCollapse={toggleSidebar}
+          />
+          <main id="main" tabIndex={-1} className="flex-1 min-w-0 flex flex-col">
+            <PageBoundary resetKey={view === "agents" ? `agents/${sub[0] ?? ""}` : `${view}/${sub.join("/")}`}>
+              {view === "agents" && sub[0] && (
+                <AgentWorkspace
+                  agentId={sub[0]}
+                  sessionId={sub[1] ?? null}
+                  models={models}
+                  onRoute={(session, replace) => openAgent(sub[0], session, replace)}
+                  onBack={() => go(featureOn(features, "marketplace") ? "marketplace" : "home")}
+                />
+              )}
+              {view === "playground" && (
+                <Playground
+                  models={models}
+                  route={sub}
+                  onRoute={(p) => {
+                    setSub(p);
+                    window.history.replaceState(null, "", `#${["playground", ...p].join("/")}`);
+                  }}
+                  onOpenRegistry={(name, version) => go("registry", name ? [encodeURIComponent(name), ...(version ? [version] : [])] : [])}
+                />
+              )}
+              {view === "registry" && (
+                <PromptRegistry
+                  route={sub}
+                  onRoute={(p) => go("registry", p)}
+                  onOpenRun={(id) => go("evals", [id])}
+                  onTest={(name, version) => go("playground", [encodeURIComponent(name), version])}
+                />
+              )}
+              {view === "evals" && (
+                <Evals
+                  route={sub}
+                  onRoute={(p) => go("evals", p)}
+                  onReview={(name, version, run) => go("registry", [encodeURIComponent(name), version, run])}
+                />
+              )}
+              {view === "usecases" && (
+                <UseCasesPage
+                  route={sub}
+                  onRoute={(p) => go("usecases", p)}
+                  onOpenPrompt={(name) => go("registry", [encodeURIComponent(name)])}
+                  onOpenDataset={(spec) => go("datasets", [encodeURIComponent(spec)])}
+                  onOpenRun={(id) => go("evals", [id])}
+                />
+              )}
+              {view === "datasets" && <DatasetsPage spec={sub[0]} onRoute={(p) => go("datasets", p)} />}
+              {view === "scorers" && (
+                <ScorerLibraryPage
+                  route={sub}
+                  onRoute={(p) => go("scorers", p)}
+                  onOpenRun={(id) => go("evals", [id])}
+                  onOpenUseCase={(...parts) => go("usecases", parts.map(encodeURIComponent))}
+                />
+              )}
+              {view === "home" && <Home go={go} health={health} features={features} />}
+              {view === "doctor" && <DoctorPage />}
+              {view === "agentsold" && <AgentsPage go={go} />}
+              {view === "marketplace" && <AgentMarketplace route={sub} go={go} onRoute={(p) => go("marketplace", p)} features={features} />}
+              {view === "models" && <ModelsPage route={sub} onRoute={(p) => go("models", p)} go={go} />}
+              {view === "gateway" && <GatewayPage route={sub} health={health} go={go} />}
+              {view === "review" && (
+                <ReviewQueue onOpen={(name, version, run) => go("registry", [encodeURIComponent(name), version, ...(run ? [run] : [])])} />
+              )}
+              {view === "observability" && (
+                <Dashboard route={sub} onRoute={(p) => go("observability", p)} lakebase={features?.lakebase !== false} />
+              )}
+              {view === "cli" && <CliGuide />}
+              {view === "access" && <AccessPage />}
+              {view === "organizations" && <OrganizationsPage />}
+              {ROADMAP_VIEWS.includes(view as RoadmapView) && <ComingSoon view={view as RoadmapView} onView={setView} />}
+            </PageBoundary>
+          </main>
+        </div>
+      </div>
     </JobsProvider>
   );
 }

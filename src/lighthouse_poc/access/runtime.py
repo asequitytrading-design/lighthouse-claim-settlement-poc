@@ -4,6 +4,7 @@
 platform store (profile ``local``) access control is unavailable and must be ``off``; with one, the
 store is the access-control tables of revision 0010.
 """
+
 from __future__ import annotations
 
 import logging
@@ -32,17 +33,22 @@ class AccessRuntime:
     store: "AccessStore | MemoryAccessStore | None" = None
     signin: SignInService | None = None
     admin: AccessAdmin | None = None
-    seed: "DevDirectory | None" = None              # orgs + group mappings to write for ``seed_issuer``
+    seed: "DevDirectory | None" = None  # orgs + group mappings to write for ``seed_issuer``
     seed_issuer: str | None = None
     _seeded: bool = False
+
+    @property
+    def enforced(self) -> bool:
+        return self.mode is AccessMode.ENFORCE
 
     @property
     def available(self) -> bool:
         return self.store is not None and self.provider is not None
 
     @classmethod
-    def build(cls, profile, sql: Callable[[], tuple] | None, logger: logging.Logger,
-              workspace: str | None = None) -> "AccessRuntime":
+    def build(
+        cls, profile, sql: Callable[[], tuple] | None, logger: logging.Logger, workspace: str | None = None
+    ) -> "AccessRuntime":
         access = profile.access
         mode = AccessMode(access.mode)
         catalog = RoleCatalog.load(access.roles_file)
@@ -52,22 +58,30 @@ class AccessRuntime:
             from ..platform.access_queries import AccessQueries
             from ..platform.queries import queries_for
             from ..platform.runtime import platform_names
+
             names = platform_names(profile)
             query, execute = sql()
-            store = AccessStore(query, execute, AccessQueries(mkt=f"{names.catalog}.{names.marketplace}",
-                                                              dialect=queries_for(profile).dialect), logger)
+            store = AccessStore(
+                query,
+                execute,
+                AccessQueries(mkt=f"{names.catalog}.{names.marketplace}", dialect=queries_for(profile).dialect),
+                logger,
+            )
         if store is None and isinstance(provider, DevPersonaProvider):
-            from .memory_store import MemoryAccessStore       # dev sign-in without a platform store
+            from .memory_store import MemoryAccessStore  # dev sign-in without a platform store
+
             store = MemoryAccessStore(logger)
         if mode is not AccessMode.OFF and store is None:
             raise ConfigurationError(
                 f"access.mode {mode.value} needs a platform store and a sign-in provider (platform section and "
-                "platform.identity in the profile); use access.mode off on this profile")
+                "platform.identity in the profile); use access.mode off on this profile"
+            )
         authorizer = Authorizer(catalog, store or InMemoryBindings(), mode=mode, audit=store, logger=logger)
         signin = admin = None
         if store is not None:
-            signin = SignInService(store, authorizer, access.session_hours, access.idle_minutes,
-                                   access.bootstrap_superadmins)
+            signin = SignInService(
+                store, authorizer, access.session_hours, access.idle_minutes, access.bootstrap_superadmins
+            )
             admin = AccessAdmin(store, authorizer)
         seed = issuer = None
         if isinstance(provider, DevPersonaProvider):
@@ -85,10 +99,17 @@ class AccessRuntime:
             return
         directory = self.seed
         for org_id, name in directory.organizations:
-            if self.store.get_org(org_id) is None:
+            org = self.store.get_org(org_id)
+            if org is None:
                 self.store.create_org(org_id, name, "dev-directory")
-        existing = {(m.idp_group, m.org_id, m.role) for org in [None, *(o for o, _ in directory.organizations)]
-                    for m in self.store.mappings_for_org(org) if m.issuer == self.seed_issuer}
+            elif org.name != name:  # the file is where local organizations are named
+                self.store.rename_org(org_id, name)
+        existing = {
+            (m.idp_group, m.org_id, m.role)
+            for org in [None, *(o for o, _ in directory.organizations)]
+            for m in self.store.mappings_for_org(org)
+            if m.issuer == self.seed_issuer
+        }
         for group, org_id, role in directory.group_mappings:
             if (group, org_id, role) not in existing:
                 self.store.add_mapping(self.seed_issuer, group, org_id, role, "dev-directory")

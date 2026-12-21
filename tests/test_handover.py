@@ -1,4 +1,5 @@
 """Hand-over zip hygiene: doctor output identifies the workspace and never ships."""
+
 import importlib.util
 import io
 import zipfile
@@ -28,7 +29,9 @@ def test_internal_design_and_plan_documents_are_excluded():
 
 
 def test_scan_flags_doctor_output_in_a_zip():
-    found = module.scan(_zip(["doctor-out/doctor-report.md", "config/workspace.suggested.yaml", "RELEASE_NOTES.md"]), [])
+    found = module.scan(
+        _zip(["doctor-out/doctor-report.md", "config/workspace.suggested.yaml", "RELEASE_NOTES.md"]), []
+    )
     assert sum("doctor output" in line for line in found) == 2 and not any("RELEASE_NOTES" in line for line in found)
 
 

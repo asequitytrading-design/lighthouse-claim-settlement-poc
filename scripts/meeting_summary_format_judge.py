@@ -19,6 +19,7 @@ Usage (from the project root, local MLflow only):
 Edit the rules inside the function body (MLflow stores only the function source, so
 everything the judge needs must live inside it), then re-run --dry-run and --register.
 """
+
 import argparse
 import sys
 
@@ -38,26 +39,29 @@ def summary_json_format(outputs):
 
     # ---- Rules: edit here -------------------------------------------------------------
     REQUIRED_KEYS = ["title", "summary", "people", "decisions", "action_items", "open_questions"]
-    STRING_LISTS = ["summary", "decisions", "open_questions"]   # lists of non-empty strings
-    ACTION_ITEM_KEYS = ["owner", "task", "due"]                  # every action item has these
+    STRING_LISTS = ["summary", "decisions", "open_questions"]  # lists of non-empty strings
+    ACTION_ITEM_KEYS = ["owner", "task", "due"]  # every action item has these
     PLACEHOLDERS = {"undefined", "null", "none", "n/a", "na", "unknown", "tbd", ""}
-    CHECK_PLACEHOLDERS = True    # R6: unknowns are JSON null, except where the contract says otherwise
+    CHECK_PLACEHOLDERS = True  # R6: unknowns are JSON null, except where the contract says otherwise
     # The prompt contract writes "undefined" for an unstated role/organisation/reports_to and
     # pairs each with an evidence time (R7); "unassigned" is the contract's unnamed owner.
     EVIDENCE_FIELDS = {"role": "role_at", "organisation": "organisation_at", "reports_to": "reports_to_at"}
     CONTRACT_UNKNOWN = "undefined"
     TIME = re.compile(r"^\[?\d{1,2}:\d{2}(:\d{2})?\]?$")
-    SPEAKER_LABEL = re.compile(r"\bSPEAKER_\d+\b")                                  # R8
-    MONEY = re.compile(r"[$€£₹]\s?\d|\b\d[\d.,]*\s?(k|m|mn|million|billion|lakhs?|crores?)?\s?"
-                       r"(usd|inr|eur|gbp|dollars?|rupees?|euros?|pounds?)\b|"
-                       r"\b(usd|inr|eur|gbp|rs\.?)\s?\d", re.IGNORECASE)            # R9
+    SPEAKER_LABEL = re.compile(r"\bSPEAKER_\d+\b")  # R8
+    MONEY = re.compile(
+        r"[$€£₹]\s?\d|\b\d[\d.,]*\s?(k|m|mn|million|billion|lakhs?|crores?)?\s?"
+        r"(usd|inr|eur|gbp|dollars?|rupees?|euros?|pounds?)\b|"
+        r"\b(usd|inr|eur|gbp|rs\.?)\s?\d",
+        re.IGNORECASE,
+    )  # R9
     # -----------------------------------------------------------------------------------
 
     def parse(value):
         # Unwrap up to twice: a trace may hold the chat completion as a dict or as a JSON
         # string, and the completion's content is itself the (possibly fenced) notes JSON.
         for _ in range(3):
-            if isinstance(value, dict) and value.get("choices"):      # Playground / gateway
+            if isinstance(value, dict) and value.get("choices"):  # Playground / gateway
                 value = (value["choices"][0].get("message") or {}).get("content", "")
             if isinstance(value, str):
                 text = re.sub(r"^```(?:json)?\s*|\s*```$", "", value.strip(), flags=re.IGNORECASE)
@@ -133,8 +137,11 @@ def summary_json_format(outputs):
                     walk(v, f"{path}[{i}]")
             elif isinstance(node, str) and node.strip().lower() in PLACEHOLDERS:
                 field = path.rsplit(".", 1)[-1]
-                allowed = (path.startswith("$.people[") and field in EVIDENCE_FIELDS
-                           and node.strip().lower() == CONTRACT_UNKNOWN)
+                allowed = (
+                    path.startswith("$.people[")
+                    and field in EVIDENCE_FIELDS
+                    and node.strip().lower() == CONTRACT_UNKNOWN
+                )
                 if not allowed:
                     found.append(path)
 
@@ -181,8 +188,9 @@ def main() -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--dry-run", nargs="+", metavar="TRACE_ID", help="score these traces locally")
     group.add_argument("--register", action="store_true", help=f"register in experiment {EXPERIMENT_ID}")
-    group.add_argument("--run", nargs="+", metavar="TRACE_ID",
-                       help="run the registered judge on these traces as a UI evaluation run")
+    group.add_argument(
+        "--run", nargs="+", metavar="TRACE_ID", help="run the registered judge on these traces as a UI evaluation run"
+    )
     args = parser.parse_args()
 
     import mlflow
@@ -208,19 +216,22 @@ def main() -> int:
         import requests
 
         base = uri.rstrip("/")
-        listing = requests.get(f"{base}/ajax-api/3.0/mlflow/scorers/list",
-                               params={"experiment_id": EXPERIMENT_ID}, timeout=30)
+        listing = requests.get(
+            f"{base}/ajax-api/3.0/mlflow/scorers/list", params={"experiment_id": EXPERIMENT_ID}, timeout=30
+        )
         listing.raise_for_status()
-        versions = [s["scorer_version"] for s in listing.json().get("scorers", [])
-                    if s["scorer_name"] == JUDGE_NAME]
+        versions = [s["scorer_version"] for s in listing.json().get("scorers", []) if s["scorer_name"] == JUDGE_NAME]
         if not versions:
             print(f"{JUDGE_NAME} is not registered in experiment {EXPERIMENT_ID}; run --register first")
             return 1
         response = requests.post(
             f"{base}/ajax-api/3.0/mlflow/genai/evaluate/invoke",
-            json={"experiment_id": EXPERIMENT_ID, "trace_ids": args.run,
-                  "serialized_scorers": [json.dumps({"name": JUDGE_NAME})],
-                  "scorer_versions": [max(versions)]},
+            json={
+                "experiment_id": EXPERIMENT_ID,
+                "trace_ids": args.run,
+                "serialized_scorers": [json.dumps({"name": JUDGE_NAME})],
+                "scorer_versions": [max(versions)],
+            },
             timeout=60,
         )
         if not response.ok:

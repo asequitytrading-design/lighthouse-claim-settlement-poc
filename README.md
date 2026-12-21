@@ -2,7 +2,7 @@
 
 A Python-first starter for prompt versioning and evaluation for a synthetic life and health claim settlement preparation assistant. It spans short-term disability, long-term disability, life, accident, critical illness, and dental claims. The assistant organizes evidence for a human examiner; it does not determine coverage, eligibility, diagnosis, or benefit amounts.
 
-Progress, environment state and open actions: [docs/ledger.md](docs/ledger.md).
+Progress, current state and open actions: [docs/ledger/](docs/ledger/README.md) (`python3 scripts/ledger.py status`).
 
 **Client Databricks workspace (no Docker, no Kong, no gateway):** [docs/databricks-app-runbook.md](docs/databricks-app-runbook.md) is the step-by-step guide; the features that are switched off and how to enable them: [docs/feature-flags.md](docs/feature-flags.md); every required configuration field with file and line: [docs/required-config.md](docs/required-config.md).
 
@@ -58,14 +58,14 @@ python3 -m venv .venv && source .venv/bin/activate && python -m pip install -e '
 python -m pytest                # offline unit tests: a good first check
 python scripts/register_prompt.py --profile local
 python scripts/evaluate.py --profile local --prompt-version 1 --model mock           # plumbing only
-python scripts/evaluate.py --profile local --prompt-version 1 --model claims-medium  # qwen3.5-9b via Kong
-python scripts/evaluate.py --profile local --prompt-version 1 --model claims-medium --scorer-mode llm-judges  # + gemma4 judges
+python scripts/evaluate.py --profile local --prompt-version 1 --model medium  # qwen3.5-9b via Kong
+python scripts/evaluate.py --profile local --prompt-version 1 --model medium --scorer-mode llm-judges  # + gemma4 judges
 ```
 
 Then open the MLflow UI at http://localhost:5000. Stop the stack with `docker compose down` (data is kept in
 Docker volumes). For Databricks, follow [docs/databricks-setup.md](docs/databricks-setup.md).
 
-Environment differences live in `config/profiles/{local,databricks}.yaml`; code uses logical model names (`claims-small`, `claims-medium`, `claims-judge`, `mock`) and the gateway picks the physical model. See [docs/local-development.md](docs/local-development.md) and [docs/decisions.md](docs/decisions.md). The mock validates plumbing only, not model quality. Never expose the local stack or place real claim data in it.
+Environment differences live in `config/profiles/{local,databricks}.yaml`; code uses logical model names (`small`, `medium`, `judge`, `mock`) and the gateway picks the physical model. See [docs/local-development.md](docs/local-development.md) and [docs/decisions.md](docs/decisions.md). The mock validates plumbing only, not model quality. Never expose the local stack or place real claim data in it.
 
 ## Developer workflow
 

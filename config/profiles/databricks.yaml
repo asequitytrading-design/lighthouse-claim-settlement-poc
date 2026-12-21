@@ -8,6 +8,9 @@ mlflow:
   tracking_uri: databricks
   registry_uri: databricks-uc   # prompts live in Unity Catalog (catalog.schema.name)
   experiment: ${LIGHTHOUSE_EXPERIMENT:-/Shared/lighthouse-claim-settlement-poc}
+  # One experiment per use case (ADR-030): off until tested on a workspace. Each new experiment needs
+  # CAN_EDIT for the app's service principal, or approvals from the app fail.
+  experiment_per_use_case: ${LIGHTHOUSE_EXPERIMENT_PER_USE_CASE:-false}
   # Traces (spans, judge assessments, human labels) in Unity Catalog Delta tables next to the
   # prompts: <catalog>.<schema>.<table_prefix>_otel_spans ... (ADR-017). Empty prefix:
   # lh_<experiment name>. Falls back to MLflow storage, with a warning, where unavailable.
@@ -32,20 +35,20 @@ gateway:
 # Same logical names as the local profile. upstream_model is the qualified
 # Unity Gateway model service. VERIFY which services the workspace offers.
 models:
-  claims-small:
+  small:
     upstream_model: ${UNITY_GATEWAY_SMALL_MODEL}
     params: {temperature: 0}
-  claims-medium:
+  medium:
     upstream_model: ${UNITY_GATEWAY_MEDIUM_MODEL}
     params: {temperature: 0}
-  claims-judge:
+  judge:
     upstream_model: ${UNITY_GATEWAY_JUDGE_MODEL}
     params: {temperature: 0}
   # candidate app models (config/model_catalog.yaml): Playground comparison and model switching
-  claims-alt-qwen-next:
+  alt-qwen-next:
     upstream_model: ${UNITY_GATEWAY_ALT_QWEN_MODEL:-system.ai.qwen3-next-80b-a3b-instruct}
     params: {temperature: 0}
-  claims-alt-llama:
+  alt-llama:
     upstream_model: ${UNITY_GATEWAY_ALT_LLAMA_MODEL:-system.ai.llama-4-maverick}
     params: {temperature: 0}
   embed-default:                 # knowledge-base + query embeddings (config/model_catalog.yaml)
@@ -58,8 +61,8 @@ models:
     kind: mock
 
 defaults:
-  app_model: claims-medium
-  judge_model: claims-judge
+  app_model: medium
+  judge_model: judge
 
 evaluation:
   max_workers: 4
@@ -82,4 +85,19 @@ platform:
   dialect: databricks                     # PlatformStore SQL dialect: databricks | postgres | snowflake
   usage_source: databricks_system_table   # UsageSource: databricks_system_table | none
   tool_provider: databricks_managed_mcp   # ToolProvider: databricks_managed_mcp | mcp_servers (+ mcp_servers: {tool: url})
+  # ScorerStore: uc_volume needs an existing volume with READ/WRITE VOLUME for the app's service principal
+  # and scorer_root /Volumes/<catalog>/<schema>/<volume>; none until it was tested on a workspace (US10).
+  scorer_store: ${LIGHTHOUSE_SCORER_STORE:-none}
+  scorer_root: ${LIGHTHOUSE_SCORER_ROOT:-}
   identity: databricks_apps               # Identity: databricks_apps | oidc_header (+ identity_header) | none
+
+# Operational store for background jobs (ADR-048, QD-9): none until the worker is wired (Q3); then lakebase, which
+# uses the Lakebase database resource bound to the app (PGHOST, PGDATABASE, PGUSER) and a short-lived token.
+ops_store:
+  kind: ${LIGHTHOUSE_OPS_STORE:-none}
+  lakebase_instance: ${LIGHTHOUSE_LAKEBASE_INSTANCE:-}
+  host: ${LIGHTHOUSE_OPS_PGHOST:-}          # outside the app (laptop, notebook, job); the app uses its database resource
+  database: ${LIGHTHOUSE_OPS_PGDATABASE:-}
+  user: ${LIGHTHOUSE_OPS_PGUSER:-}
+  schema: lighthouse_ops
+  prefix: lh_

@@ -2,7 +2,9 @@
 // org switch; useAccess().can(permission) hides buttons a role does not allow (the API enforces
 // the same rules; the UI only avoids offering what would be refused). With access control off,
 // or nobody signed in while it only audits, everything is shown as before.
-import { Building2, Check, ChevronDown, Loader2, LogIn, LogOut, ShieldCheck } from "lucide-react";
+import { Mark, PRODUCT } from "../brand";
+import { usePageTitle } from "./a11y";
+import { Building2, Check, ChevronDown, Loader2, LogIn, LogOut } from "lucide-react";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { access, ErrorDetail, Me, Providers } from "../api";
 import { btn, ErrorNotice, Modal } from "./ui";
@@ -20,8 +22,13 @@ type AccessState = {
 };
 
 const AccessContext = createContext<AccessState>({
-  me: null, loading: false, can: () => true, canOwn: () => true,
-  switchOrg: async () => undefined, signOut: async () => undefined, refresh: async () => undefined,
+  me: null,
+  loading: false,
+  can: () => true,
+  canOwn: () => true,
+  switchOrg: async () => undefined,
+  signOut: async () => undefined,
+  refresh: async () => undefined,
 });
 
 export const useAccess = () => useContext(AccessContext);
@@ -30,32 +37,58 @@ export function AccessProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
   const refresh = useCallback(async () => {
-    try { setMe(await access.me()); } catch { setMe(null); } finally { setLoading(false); }
+    try {
+      setMe(await access.me());
+    } catch {
+      setMe(null);
+    } finally {
+      setLoading(false);
+    }
   }, []);
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
   const restricted = !!me?.signed_in && me.access_mode !== "off";
   const can = (p: string) => !restricted || !!me?.permissions?.all.includes(p);
   const canOwn = (p: string) => can(p) || !!me?.permissions?.own.includes(p);
-  const switchOrg = async (org: string) => { setMe(await access.switchOrg(org)); window.location.reload(); };
-  const signOut = async () => { await access.logout().catch(() => undefined); window.location.assign("/"); };
+  const switchOrg = async (org: string) => {
+    setMe(await access.switchOrg(org));
+    window.location.reload();
+  };
+  const signOut = async () => {
+    await access.logout().catch(() => undefined);
+    window.location.assign("/");
+  };
   return <AccessContext.Provider value={{ me, loading, can, canOwn, switchOrg, signOut, refresh }}>{children}</AccessContext.Provider>;
 }
 
 /** Wraps the app: the sign-in page when access control asks for a person and nobody is signed in. */
 export function SignInGate({ children }: { children: ReactNode }) {
   const { me, loading } = useAccess();
-  const [providers, setProviders] = useState<Providers | null>(null);
-  useEffect(() => { access.providers().then(setProviders).catch(() => setProviders(null)); }, []);
+  const [providers, setProviders] = useState<Providers | null | undefined>(undefined); // undefined: not known yet
+  useEffect(() => {
+    access
+      .providers()
+      .then(setProviders)
+      .catch(() => setProviders(null));
+  }, []);
   const onSignInPage = window.location.pathname === "/signin";
-  if (loading) return <div className="h-full grid place-items-center text-muted"><Loader2 className="animate-spin" size={20} /></div>;
+  // nobody signed in: wait for the sign-in options, or the app would open for a moment and be refused everywhere
+  if (loading || (providers === undefined && !me?.signed_in))
+    return (
+      <div className="h-full grid place-items-center text-muted">
+        <Loader2 className="animate-spin" size={20} />
+      </div>
+    );
   const needed = !!me && !me.signed_in && !!providers?.available && (me.access_mode === "enforce" || onSignInPage);
-  if (needed || onSignInPage) return <SignInPage providers={providers} />;
+  if (needed || onSignInPage) return <SignInPage providers={providers ?? null} />;
   return <>{children}</>;
 }
 
 const SIGN_IN_ERRORS: Record<string, string> = {
   identity_rejected: "Your sign-in could not be confirmed. Please try again.",
-  sign_in_refused: "You signed in, but no organization has given your account a role yet. Please ask an administrator of your organization to add you.",
+  sign_in_refused:
+    "You signed in, but no organization has given your account a role yet. Please ask an administrator of your organization to add you.",
   not_signed_in: "Your sign-in has expired. Please sign in again.",
 };
 
@@ -65,17 +98,25 @@ function SignInPage({ providers }: { providers: Providers | null }) {
   const reference = params.get("reference");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
+  usePageTitle("Sign in");
   const done = () => window.location.assign("/");
   const persona = async (key: string) => {
-    setBusy(key); setError(null);
-    try { await access.devLogin(key); done(); } catch (e) { setError(e); setBusy(null); }
+    setBusy(key);
+    setError(null);
+    try {
+      await access.devLogin(key);
+      done();
+    } catch (e) {
+      setError(e);
+      setBusy(null);
+    }
   };
   return (
-    <div className="h-full grid place-items-center bg-bg p-6">
+    <main className="h-full grid place-items-center bg-bg p-6">
       <div className="w-full max-w-md rounded-2xl border border-line bg-panel p-6 space-y-5">
         <div className="flex items-center gap-2">
-          <ShieldCheck size={20} className="text-accent" />
-          <h1 className="text-lg font-semibold">Sign in to Lighthouse</h1>
+          <Mark className="h-9 w-9 shrink-0" />
+          <h1 className="text-lg font-semibold">Sign in to {PRODUCT}</h1>
         </div>
         {code && (
           <div role="alert" className="rounded-xl border border-bad/40 bg-bad/10 px-4 py-3 text-sm">
@@ -85,7 +126,9 @@ function SignInPage({ providers }: { providers: Providers | null }) {
         )}
         <ErrorNotice error={error} compact />
         {providers?.sso && (
-          <a href="/auth/login?next=/" className={`${btn.primary} w-full`}><LogIn size={14} /> Sign in with single sign-on</a>
+          <a href="/auth/login?next=/" className={`${btn.primary} w-full`}>
+            <LogIn size={14} /> Sign in with single sign-on
+          </a>
         )}
         {providers?.provider === "dev" && (
           <div className="space-y-2">
@@ -93,7 +136,11 @@ function SignInPage({ providers }: { providers: Providers | null }) {
             <div className="grid gap-2">
               {providers.personas.map((p) => (
                 <button key={p.key} onClick={() => persona(p.key)} disabled={!!busy} className={`${btn.secondary} justify-between w-full`}>
-                  <span>{p.name}</span>{busy === p.key ? <Loader2 size={14} className="animate-spin" /> : <LogIn size={14} />}
+                  <span className="text-left">
+                    {p.name}
+                    {p.title && <span className="block text-xs font-normal text-muted">{p.title}</span>}
+                  </span>
+                  {busy === p.key ? <Loader2 size={14} className="animate-spin" /> : <LogIn size={14} />}
                 </button>
               ))}
             </div>
@@ -103,7 +150,7 @@ function SignInPage({ providers }: { providers: Providers | null }) {
           <p className="text-sm text-muted">Sign-in is not set up in this environment. Please contact your workspace administrator.</p>
         )}
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -114,26 +161,48 @@ export function UserMenu({ collapsed, placement = "sidebar" }: { collapsed: bool
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const close = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const close = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", esc);
+    };
   }, []);
   if (!me?.signed_in || !me.principal) {
     if (!me || me.access_mode === "off") return null;
     return collapsed ? null : (
-      <a href="/signin" className={`${btn.secondary} ${header ? "" : "w-full"}`}><LogIn size={14} /> Sign in</a>
+      <a href="/signin" className={`${btn.secondary} ${header ? "" : "w-full"}`}>
+        <LogIn size={14} /> Sign in
+      </a>
     );
   }
   const name = me.principal.display_name || me.principal.email || "Signed in";
-  const initials = name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  const initials = name
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
   const roles = [...(me.platform_roles ?? []), ...(me.roles ?? []).map((r) => r.replace("@org", ""))];
   return (
     <div ref={ref} className="relative">
-      <button onClick={() => setOpen((o) => !o)} title={`${name} · ${me.active_org?.name ?? ""}`} aria-label="Account and organization"
-              className={`${header ? "max-w-xs" : "w-full"} flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-sunken text-left`}>
-        <span className="h-7 w-7 shrink-0 rounded-full bg-accent/15 text-accent grid place-items-center text-xs font-semibold">{initials}</span>
+      <button
+        onClick={() => setOpen((o) => !o)}
+        title={`${name} · ${me.active_org?.name ?? ""}`}
+        aria-expanded={open}
+        className={`${header ? "max-w-xs" : "w-full"} flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-sunken text-left`}
+      >
+        <span className="h-7 w-7 shrink-0 rounded-full bg-accent/15 text-accent grid place-items-center text-xs font-semibold">
+          {initials}
+        </span>
         {!collapsed && (
-          <span className="min-w-0 flex-1">
+          <span className="min-w-0 flex-1 max-sm:sr-only">
             <span className="block text-sm truncate">{name}</span>
             <span className="block text-xs text-muted truncate">{me.active_org?.name ?? "No organization"}</span>
           </span>
@@ -141,7 +210,9 @@ export function UserMenu({ collapsed, placement = "sidebar" }: { collapsed: bool
         {!collapsed && <ChevronDown size={14} className="text-muted shrink-0" />}
       </button>
       {open && (
-        <div className={`absolute ${header ? "top-full right-0 mt-2" : "bottom-full left-0 mb-2"} w-72 rounded-xl border border-line bg-panel shadow-lg p-2 z-50 space-y-1`}>
+        <div
+          className={`absolute ${header ? "top-full right-0 mt-2" : "bottom-full left-0 mb-2"} w-72 rounded-xl border border-line bg-panel shadow-lg p-2 z-50 space-y-1`}
+        >
           <div className="px-2 py-1.5">
             <div className="text-sm font-medium truncate">{name}</div>
             {me.principal.email && <div className="text-xs text-muted truncate">{me.principal.email}</div>}
@@ -150,10 +221,16 @@ export function UserMenu({ collapsed, placement = "sidebar" }: { collapsed: bool
           </div>
           {(me.orgs ?? []).length > 0 && <div className="px-2 pt-1 text-xs text-muted">Organization</div>}
           {(me.orgs ?? []).map((o) => (
-            <button key={o.org_id} onClick={() => o.org_id !== me.active_org?.org_id && switchOrg(o.org_id)}
-                    className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-sunken text-left">
+            <button
+              key={o.org_id}
+              onClick={() => o.org_id !== me.active_org?.org_id && switchOrg(o.org_id)}
+              className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-sunken text-left"
+            >
               <Building2 size={14} className="text-muted shrink-0" />
-              <span className="flex-1 truncate">{o.name}{o.status !== "active" && <span className="text-xs text-muted"> ({o.status})</span>}</span>
+              <span className="flex-1 truncate">
+                {o.name}
+                {o.status !== "active" && <span className="text-xs text-muted"> ({o.status})</span>}
+              </span>
               {o.org_id === me.active_org?.org_id && <Check size={14} className="text-accent" />}
             </button>
           ))}
@@ -178,25 +255,49 @@ export function ErrorDetailsLink({ reference }: { reference: string }) {
   const [error, setError] = useState<unknown>(null);
   if (!me?.signed_in || !me.permissions?.all.includes("error.details.view")) return null;
   const show = () => {
-    setOpen(true); setError(null);
-    access.errorDetails(reference).then(setDetail).catch((e) => setError(e));
+    setOpen(true);
+    setError(null);
+    access
+      .errorDetails(reference)
+      .then(setDetail)
+      .catch((e) => setError(e));
   };
-  const block = (title: string, lines: string[]) => lines.length > 0 && (
-    <div>
-      <div className="text-xs font-medium text-muted mb-1">{title}</div>
-      <pre className="text-xs font-mono whitespace-pre-wrap break-all rounded-lg bg-sunken p-3 max-h-72 overflow-y-auto scrollbar-thin">{lines.join("\n")}</pre>
-    </div>
-  );
+  const block = (title: string, lines: string[]) =>
+    lines.length > 0 && (
+      <div>
+        <div className="text-xs font-medium text-muted mb-1">{title}</div>
+        <pre className="text-xs font-mono whitespace-pre-wrap break-all rounded-lg bg-sunken p-3 max-h-72 overflow-y-auto scrollbar-thin">
+          {lines.join("\n")}
+        </pre>
+      </div>
+    );
   return (
     <>
-      <button onClick={show} className={btn.link}>View details</button>
+      <button onClick={show} className={btn.link}>
+        View details
+      </button>
       {open && (
-        <Modal wide title="Error details" subtitle={`Reference ${reference} · visible to administrators only; kept for 24 hours`} onClose={() => setOpen(false)}>
-          {error ? <p className="text-sm text-muted">The details for this reference are no longer kept (they last 24 hours and are not shared between app instances), or they belong to another organization. The server log still has the reference.</p>
-            : !detail ? <div className="grid place-items-center p-6 text-muted"><Loader2 size={16} className="animate-spin" /></div>
-            : (
+        <Modal
+          wide
+          title="Error details"
+          subtitle={`Reference ${reference} · visible to administrators only; kept for 24 hours`}
+          onClose={() => setOpen(false)}
+        >
+          {error ? (
+            <p className="text-sm text-muted">
+              The details for this reference are no longer kept (they last 24 hours and are not shared between app instances), or they
+              belong to another organization. The server log still has the reference.
+            </p>
+          ) : !detail ? (
+            <div className="grid place-items-center p-6 text-muted">
+              <Loader2 size={16} className="animate-spin" />
+            </div>
+          ) : (
             <div className="space-y-4 text-sm">
-              <div className="text-xs text-muted">{detail.occurred_at} · {detail.method} {detail.path} · {detail.status} {detail.code}{detail.org_id ? ` · ${detail.org_id}` : ""}</div>
+              <div className="text-xs text-muted">
+                {detail.occurred_at} · {detail.method} {detail.path} · {detail.status} {detail.code}
+                {detail.org_id ? ` · ${detail.org_id}` : ""}
+              </div>
               {block("Error", detail.error)}
               {block("Log lines of this request", detail.log_lines)}
               {block("Traceback (last lines)", detail.traceback)}

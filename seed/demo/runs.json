@@ -30,11 +30,11 @@
    "gateway_route": "system.ai.qwen35-122b-a10b",
    "git_commit": "unknown",
    "judge_base_url": "",
-   "judge_model": "claims-judge",
+   "judge_model": "judge",
    "judge_model_uri": "openai:/system.ai.gpt-oss-120b",
    "judge_weight": "0.4",
-   "model_alias": "claims-medium",
-   "model_service": "claims-medium",
+   "model_alias": "medium",
+   "model_service": "medium",
    "pass_threshold": "0.8",
    "profile": "databricks",
    "prompt_name": "@@CATALOG@@.@@PREFIX@@lighthouse.claim_settlement_review",
@@ -44,7 +44,7 @@
    "scorer_version": "spec:claim_settlement_review:0786f80f"
   },
   "run_id": "10f758e4381b48ed97697836b5394740",
-  "run_name": "claim_settlement_review-4-claims-medium",
+  "run_name": "claim_settlement_review-4-medium",
   "start_ms": 1795774161434,
   "status": "FINISHED",
   "tags": {
@@ -55,7 +55,7 @@
    "lighthouse.prompt_reference": "latest",
    "lighthouse.served_models": "qwen35-122b-a10b",
    "lighthouse.verdict": "BLOCKED",
-   "mlflow.runName": "claim_settlement_review-4-claims-medium"
+   "mlflow.runName": "claim_settlement_review-4-medium"
   }
  },
  {
@@ -89,11 +89,11 @@
    "gateway_route": "system.ai.qwen35-122b-a10b",
    "git_commit": "fbdcc95",
    "judge_base_url": "",
-   "judge_model": "claims-judge",
+   "judge_model": "judge",
    "judge_model_uri": "openai:/system.ai.gpt-oss-120b",
    "judge_weight": "0.4",
-   "model_alias": "claims-medium",
-   "model_service": "claims-medium",
+   "model_alias": "medium",
+   "model_service": "medium",
    "pass_threshold": "0.8",
    "profile": "databricks",
    "prompt_name": "@@CATALOG@@.@@PREFIX@@lighthouse.claim_settlement_review",
@@ -103,7 +103,7 @@
    "scorer_version": "spec:claim_settlement_review:0786f80f"
   },
   "run_id": "1ee28c793c2f4964ab7bcb559db2a562",
-  "run_name": "claim_settlement_review-4-claims-medium",
+  "run_name": "claim_settlement_review-4-medium",
   "start_ms": 1795775451228,
   "status": "FINISHED",
   "tags": {
@@ -121,7 +121,7 @@
    "lighthouse_approval_record_id": "f7d3aac1df034917bc676a212b8c4f9c",
    "lighthouse_approval_reviewer": "Abhay",
    "lighthouse_approval_run_id": "1ee28c793c2f4964ab7bcb559db2a562",
-   "mlflow.runName": "claim_settlement_review-4-claims-medium"
+   "mlflow.runName": "claim_settlement_review-4-medium"
   }
  },
  {
@@ -155,11 +155,11 @@
    "gateway_route": "system.ai.qwen35-122b-a10b",
    "git_commit": "fbdcc95",
    "judge_base_url": "",
-   "judge_model": "claims-judge",
+   "judge_model": "judge",
    "judge_model_uri": "openai:/system.ai.gpt-oss-120b",
    "judge_weight": "0.4",
-   "model_alias": "claims-medium",
-   "model_service": "claims-medium",
+   "model_alias": "medium",
+   "model_service": "medium",
    "pass_threshold": "0.8",
    "profile": "databricks",
    "prompt_name": "@@CATALOG@@.@@PREFIX@@lighthouse.claim_settlement_review",
@@ -169,7 +169,7 @@
    "scorer_version": "spec:claim_settlement_review:0786f80f"
   },
   "run_id": "3adc3c44688d4d77a75c4973b5ad74d5",
-  "run_name": "claim_settlement_review-draft-3a0a6d0e-claims-medium",
+  "run_name": "claim_settlement_review-draft-3a0a6d0e-medium",
   "start_ms": 1795774866029,
   "status": "FINISHED",
   "tags": {
@@ -180,7 +180,7 @@
    "lighthouse.prompt_reference": "file:/var/folders/1k/w9b394xd61d97h4qzc0pm57h0000gp/T/claim_settlement_review_draft.txt",
    "lighthouse.served_models": "qwen35-122b-a10b",
    "lighthouse.verdict": "READY FOR HUMAN REVIEW",
-   "mlflow.runName": "claim_settlement_review-draft-3a0a6d0e-claims-medium"
+   "mlflow.runName": "claim_settlement_review-draft-3a0a6d0e-medium"
   }
  },
  {
@@ -214,11 +214,11 @@
    "gateway_route": "system.ai.qwen35-122b-a10b",
    "git_commit": "unknown",
    "judge_base_url": "",
-   "judge_model": "claims-judge",
+   "judge_model": "judge",
    "judge_model_uri": "openai:/system.ai.gpt-oss-120b",
    "judge_weight": "0.4",
-   "model_alias": "claims-medium",
-   "model_service": "claims-medium",
+   "model_alias": "medium",
+   "model_service": "medium",
    "pass_threshold": "0.8",
    "profile": "databricks",
    "prompt_name": "@@CATALOG@@.@@PREFIX@@lighthouse.claim_settlement_review",
@@ -228,7 +228,7 @@
    "scorer_version": "spec:claim_settlement_review:0786f80f"
   },
   "run_id": "55ad0c0d4b634af1b875cfc9e77a3243",
-  "run_name": "claim_settlement_review-draft-3a0a6d0e-claims-medium",
+  "run_name": "claim_settlement_review-draft-3a0a6d0e-medium",
   "start_ms": 1795773857884,
   "status": "FINISHED",
   "tags": {
@@ -239,7 +239,7 @@
    "lighthouse.prompt_reference": "file:/tmp/claim_settlement_review_draft.txt",
    "lighthouse.served_models": "qwen35-122b-a10b",
    "lighthouse.verdict": "BLOCKED",
-   "mlflow.runName": "claim_settlement_review-draft-3a0a6d0e-claims-medium"
+   "mlflow.runName": "claim_settlement_review-draft-3a0a6d0e-medium"
   }
  },
  {
@@ -272,11 +272,11 @@
    "gateway_route": "system.ai.qwen3-next-80b-a3b-instruct",
    "git_commit": "1180c7b",
    "judge_base_url": "",
-   "judge_model": "claims-judge",
+   "judge_model": "judge",
    "judge_model_uri": "openai:/system.ai.gpt-oss-120b",
    "judge_weight": "0.4",
-   "model_alias": "claims-alt-qwen-next",
-   "model_service": "claims-alt-qwen-next",
+   "model_alias": "alt-qwen-next",
+   "model_service": "alt-qwen-next",
    "pass_threshold": "0.8",
    "profile": "databricks",
    "prompt_name": "@@CATALOG@@.@@PREFIX@@lighthouse.claim_evidence_request",
@@ -286,7 +286,7 @@
    "scorer_version": "spec:claim_evidence_request:9dfd05bd"
   },
   "run_id": "58c0676aee1e413ebe24e0b90593c236",
-  "run_name": "claim_evidence_request-1-claims-alt-qwen-next",
+  "run_name": "claim_evidence_request-1-alt-qwen-next",
   "start_ms": 1795971693108,
   "status": "FINISHED",
   "tags": {
@@ -304,7 +304,7 @@
    "lighthouse_approval_record_id": "b8595602d4504c6991b65aa501910c9d",
    "lighthouse_approval_reviewer": "Abhay",
    "lighthouse_approval_run_id": "58c0676aee1e413ebe24e0b90593c236",
-   "mlflow.runName": "claim_evidence_request-1-claims-alt-qwen-next"
+   "mlflow.runName": "claim_evidence_request-1-alt-qwen-next"
   }
  },
  {
@@ -338,11 +338,11 @@
    "gateway_route": "system.ai.qwen35-122b-a10b",
    "git_commit": "fbdcc95",
    "judge_base_url": "",
-   "judge_model": "claims-judge",
+   "judge_model": "judge",
    "judge_model_uri": "openai:/system.ai.gpt-oss-120b",
    "judge_weight": "0.4",
-   "model_alias": "claims-medium",
-   "model_service": "claims-medium",
+   "model_alias": "medium",
+   "model_service": "medium",
    "pass_threshold": "0.8",
    "profile": "databricks",
    "prompt_name": "@@CATALOG@@.@@PREFIX@@lighthouse.claim_settlement_review",
@@ -352,7 +352,7 @@
    "scorer_version": "spec:claim_settlement_review:0786f80f"
   },
   "run_id": "8aa8f89c74514d1bab3cf9e7b237539d",
-  "run_name": "claim_settlement_review-4-claims-medium",
+  "run_name": "claim_settlement_review-4-medium",
   "start_ms": 1795773987070,
   "status": "FINISHED",
   "tags": {
@@ -363,7 +363,7 @@
    "lighthouse.prompt_reference": "4",
    "lighthouse.served_models": "qwen35-122b-a10b",
    "lighthouse.verdict": "READY FOR HUMAN REVIEW",
-   "mlflow.runName": "claim_settlement_review-4-claims-medium"
+   "mlflow.runName": "claim_settlement_review-4-medium"
   }
  },
  {
@@ -396,11 +396,11 @@
    "gateway_route": "system.ai.qwen3-next-80b-a3b-instruct",
    "git_commit": "1180c7b",
    "judge_base_url": "",
-   "judge_model": "claims-judge",
+   "judge_model": "judge",
    "judge_model_uri": "openai:/system.ai.gpt-oss-120b",
    "judge_weight": "0.4",
-   "model_alias": "claims-alt-qwen-next",
-   "model_service": "claims-alt-qwen-next",
+   "model_alias": "alt-qwen-next",
+   "model_service": "alt-qwen-next",
    "pass_threshold": "0.8",
    "profile": "databricks",
    "prompt_name": "@@CATALOG@@.@@PREFIX@@lighthouse.claim_evidence_request",
@@ -410,7 +410,7 @@
    "scorer_version": "spec:claim_evidence_request:9dfd05bd"
   },
   "run_id": "9a0989906f05495a98ba8083efd92d8d",
-  "run_name": "claim_evidence_request-2-claims-alt-qwen-next",
+  "run_name": "claim_evidence_request-2-alt-qwen-next",
   "start_ms": 1795966877845,
   "status": "FINISHED",
   "tags": {
@@ -428,7 +428,7 @@
    "lighthouse_approval_record_id": "da60139f6d3d4e7ea638f514bfcf831b",
    "lighthouse_approval_reviewer": "Abhay",
    "lighthouse_approval_run_id": "9a0989906f05495a98ba8083efd92d8d",
-   "mlflow.runName": "claim_evidence_request-2-claims-alt-qwen-next"
+   "mlflow.runName": "claim_evidence_request-2-alt-qwen-next"
   }
  },
  {
@@ -462,11 +462,11 @@
    "gateway_route": "system.ai.qwen35-122b-a10b",
    "git_commit": "1180c7b",
    "judge_base_url": "",
-   "judge_model": "claims-judge",
+   "judge_model": "judge",
    "judge_model_uri": "openai:/system.ai.gpt-oss-120b",
    "judge_weight": "0.4",
-   "model_alias": "claims-medium",
-   "model_service": "claims-medium",
+   "model_alias": "medium",
+   "model_service": "medium",
    "pass_threshold": "0.8",
    "profile": "databricks",
    "prompt_name": "@@CATALOG@@.@@PREFIX@@lighthouse.claim_settlement_review",
@@ -476,7 +476,7 @@
    "scorer_version": "spec:claim_settlement_review:0786f80f"
   },
   "run_id": "b62b7dec5c74415886c3e19b06eaa042",
-  "run_name": "claim_settlement_review-3-claims-medium",
+  "run_name": "claim_settlement_review-3-medium",
   "start_ms": 1795961133906,
   "status": "FINISHED",
   "tags": {
@@ -494,7 +494,7 @@
    "lighthouse_approval_record_id": "7753eae6558245c2b37f6806e17a536f",
    "lighthouse_approval_reviewer": "Abhay",
    "lighthouse_approval_run_id": "b62b7dec5c74415886c3e19b06eaa042",
-   "mlflow.runName": "claim_settlement_review-3-claims-medium"
+   "mlflow.runName": "claim_settlement_review-3-medium"
   }
  },
  {
@@ -528,11 +528,11 @@
    "gateway_route": "system.ai.qwen35-122b-a10b",
    "git_commit": "fbdcc95",
    "judge_base_url": "",
-   "judge_model": "claims-judge",
+   "judge_model": "judge",
    "judge_model_uri": "openai:/system.ai.gpt-oss-120b",
    "judge_weight": "0.4",
-   "model_alias": "claims-medium",
-   "model_service": "claims-medium",
+   "model_alias": "medium",
+   "model_service": "medium",
    "pass_threshold": "0.8",
    "profile": "databricks",
    "prompt_name": "@@CATALOG@@.@@PREFIX@@lighthouse.claim_settlement_review",
@@ -542,7 +542,7 @@
    "scorer_version": "spec:claim_settlement_review:0786f80f"
   },
   "run_id": "dfaf84fb841742f68c4844c95de3b6f9",
-  "run_name": "claim_settlement_review-4-claims-medium",
+  "run_name": "claim_settlement_review-4-medium",
   "start_ms": 1795771886345,
   "status": "FINISHED",
   "tags": {
@@ -553,7 +553,7 @@
    "lighthouse.prompt_reference": "4",
    "lighthouse.served_models": "qwen35-122b-a10b",
    "lighthouse.verdict": "BLOCKED",
-   "mlflow.runName": "claim_settlement_review-4-claims-medium"
+   "mlflow.runName": "claim_settlement_review-4-medium"
   }
  }
 ]

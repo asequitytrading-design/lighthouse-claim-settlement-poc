@@ -1,0 +1,54 @@
+# Retiring agents, prompts and use cases (ADR-037) and handing prompts to agents (ADR-038).
+# Change these to fit an organization; the code reads them (lighthouse_poc/lifecycle.py) and never hard-codes them.
+# A wrong value stops the app at start with the field named. Required fields: docs/required-config.md.
+
+retire:
+  # Never retired, whatever the role: the app itself needs them. Prompts are short names (any prefix);
+  # the profile's own prompt (registry.prompt_name) is always protected as well.
+  protected:
+    use_cases: [use_case_studio]
+    prompts: [studio_scorer_draft, studio_dataset_draft]
+    default_agent: true              # the agent marked is_default (Home and links open it)
+
+  # What blocks a retirement until it is dealt with. Remove an item to stop checking it (not recommended:
+  # the thing that relied on it then fails at run time instead).
+  #   agent:    nothing (an agent is the last thing anything relies on)
+  #   prompt:   live_agent (an agent that is not retired runs it), saved_configuration (pins a version),
+  #             running_evaluation
+  #   use_case: live_agent (an agent that is not retired serves it), open_prompt (one of its prompts is not
+  #             retired), running_evaluation
+  #   scorer:   saved_configuration (chose this version and cannot run without it)
+  refuse_while:
+    prompt: [live_agent, saved_configuration, running_evaluation]
+    use_case: [live_agent, open_prompt, running_evaluation]
+    scorer: [saved_configuration]
+
+  # Nothing under a retired use case changes any more (its settings, scorers, datasets, configurations, studio).
+  freeze_retired_use_cases: true
+
+# How a status is shown wherever agents and use cases are listed: its label and the colour of its badge.
+# Tones are the brand's colour tokens (docs/brand-guidelines.md): ok (green), warn (amber), bad (red),
+# accent (blue), muted (grey). The codes are fixed; only how they look changes here.
+statuses:
+  live: {label: live, tone: ok}
+  active: {label: active, tone: ok}
+  draft: {label: draft, tone: muted}
+  paused: {label: paused, tone: warn}
+  retired: {label: retired, tone: bad}
+
+# Columns a list shows (true / false).
+columns:
+  use_cases: {status: true}
+
+# The status filter above each list: the choices in order, and the one a page opens on.
+filters:
+  agents: {options: [all, live, retired], default: all}
+  prompts: {options: [all, published, retired], default: all}
+  use_cases: {options: [all, active, retired], default: all}
+
+releases:
+  enabled: true                      # write prompt_release on publish, agent changes and retirements
+  keep_previous: true                # keep the version before the current one in slot `previous`
+  slots: {current: current, previous: previous}
+  sync_actor: lighthouse-sync        # created_by of rows written by `lighthouse platform releases sync`
+  app_actor: lighthouse-app          # created_by when nobody is signed in

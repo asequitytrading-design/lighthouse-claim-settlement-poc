@@ -80,7 +80,7 @@ resources:
         data: synthetic
 
       # Defaults give a first run that needs no model access (mock app model,
-      # deterministic gates). Override per run, e.g. app_model=claims-medium,
+      # deterministic gates). Override per run, e.g. app_model=medium,
       # scorer_mode=llm-judges, judge_model=databricks-managed-judge.
       parameters:
         - name: app_model

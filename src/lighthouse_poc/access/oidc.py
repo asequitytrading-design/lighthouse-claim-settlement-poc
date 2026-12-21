@@ -12,6 +12,7 @@ locally, Entra ID or Okta at the client. Only configuration changes between them
 
 Tokens are never logged or stored; only the verified claims leave this module.
 """
+
 from __future__ import annotations
 
 import base64
@@ -27,10 +28,10 @@ from typing import Any, Callable, Mapping
 from urllib.parse import urlencode
 
 from ..exceptions import ConfigurationError
-from .providers import IdentityProvider, IdentityRejected, VerifiedIdentity
+from .providers import IdentityProvider, IdentityRejected, VerifiedIdentity, _verified
 
 LOG = logging.getLogger("lighthouse_poc.access.oidc")
-PENDING_TTL = 600                     # seconds a sign-in may take at the IdP
+PENDING_TTL = 600  # seconds a sign-in may take at the IdP
 SECRET_ENV = "LIGHTHOUSE_SESSION_SECRET"
 
 
@@ -100,8 +101,13 @@ class OidcProvider(IdentityProvider):
     interactive = True
     STATE_COOKIE = "lh_oidc"
 
-    def __init__(self, settings: OidcSettings, http: Any = None, cookie: SignedCookie | None = None,
-                 jwks_client_factory: Callable[[str], Any] | None = None):
+    def __init__(
+        self,
+        settings: OidcSettings,
+        http: Any = None,
+        cookie: SignedCookie | None = None,
+        jwks_client_factory: Callable[[str], Any] | None = None,
+    ):
         self.settings = settings
         self._http = http
         self.cookie = cookie or SignedCookie(session_secret())
@@ -118,14 +124,23 @@ class OidcProvider(IdentityProvider):
         secret = os.environ.get(secret_env) if secret_env else None
         if secret_env and not secret:
             raise ConfigurationError(f"access.oidc_client_secret_env names {secret_env}, which is not set")
-        return cls(OidcSettings(access.oidc_issuer.rstrip("/"), access.oidc_client_id, secret,
-                                access.oidc_redirect_uri, access.oidc_scopes, access.groups_claim))
+        return cls(
+            OidcSettings(
+                access.oidc_issuer.rstrip("/"),
+                access.oidc_client_id,
+                secret,
+                access.oidc_redirect_uri,
+                access.oidc_scopes,
+                access.groups_claim,
+            )
+        )
 
     # ------------------------------------------------------------- discovery
     @property
     def http(self):
         if self._http is None:
             import httpx
+
             self._http = httpx.Client(timeout=10.0)
         return self._http
 
@@ -146,6 +161,7 @@ class OidcProvider(IdentityProvider):
                 self._jwks = self._jwks_factory(uri)
             else:
                 import jwt
+
                 self._jwks = jwt.PyJWKClient(uri, cache_keys=True, lifespan=3600)
         return self._jwks
 
@@ -153,11 +169,20 @@ class OidcProvider(IdentityProvider):
     def authorization_url(self, next_path: str | None = None) -> tuple[str, str]:
         state, nonce, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(48)
         challenge = _b64(hashlib.sha256(verifier.encode()).digest())
-        query = {"response_type": "code", "client_id": self.settings.client_id,
-                 "redirect_uri": self.settings.redirect_uri, "scope": self.settings.scopes, "state": state,
-                 "nonce": nonce, "code_challenge": challenge, "code_challenge_method": "S256"}
+        query = {
+            "response_type": "code",
+            "client_id": self.settings.client_id,
+            "redirect_uri": self.settings.redirect_uri,
+            "scope": self.settings.scopes,
+            "state": state,
+            "nonce": nonce,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+        }
         url = f"{self.metadata()['authorization_endpoint']}?{urlencode(query)}"
-        pending = self.cookie.dumps({"state": state, "nonce": nonce, "verifier": verifier, "next": safe_next(next_path)})
+        pending = self.cookie.dumps(
+            {"state": state, "nonce": nonce, "verifier": verifier, "next": safe_next(next_path)}
+        )
         return url, pending
 
     def complete(self, code: str | None, state: str | None, pending_cookie: str | None) -> tuple[VerifiedIdentity, str]:
@@ -165,13 +190,19 @@ class OidcProvider(IdentityProvider):
         pending = self.cookie.loads(pending_cookie)
         if not code or not state or not hmac.compare_digest(str(state), str(pending.get("state", ""))):
             raise IdentityRejected("sign-in state does not match")
-        form = {"grant_type": "authorization_code", "code": code, "redirect_uri": self.settings.redirect_uri,
-                "client_id": self.settings.client_id, "code_verifier": pending["verifier"]}
+        form = {
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": self.settings.redirect_uri,
+            "client_id": self.settings.client_id,
+            "code_verifier": pending["verifier"],
+        }
         if self.settings.client_secret:
             form["client_secret"] = self.settings.client_secret
         try:
-            response = self.http.post(self.metadata()["token_endpoint"], data=form,
-                                      headers={"Accept": "application/json"})
+            response = self.http.post(
+                self.metadata()["token_endpoint"], data=form, headers={"Accept": "application/json"}
+            )
         except Exception as exc:
             raise IdentityRejected(f"token endpoint unreachable ({type(exc).__name__})") from exc
         if response.status_code != 200:
@@ -184,11 +215,18 @@ class OidcProvider(IdentityProvider):
 
     def verify_id_token(self, token: str, nonce: str) -> dict:
         import jwt
+
         try:
             key = self._jwks_client().get_signing_key_from_jwt(token).key
-            claims = jwt.decode(token, key, algorithms=["RS256", "RS384", "RS512", "ES256", "ES384", "PS256"],
-                                audience=self.settings.client_id, issuer=self.settings.issuer,
-                                options={"require": ["exp", "iat", "sub", "iss", "aud"]}, leeway=30)
+            claims = jwt.decode(
+                token,
+                key,
+                algorithms=["RS256", "RS384", "RS512", "ES256", "ES384", "PS256"],
+                audience=self.settings.client_id,
+                issuer=self.settings.issuer,
+                options={"require": ["exp", "iat", "sub", "iss", "aud"]},
+                leeway=30,
+            )
         except jwt.PyJWTError as exc:
             raise IdentityRejected(f"ID token rejected ({type(exc).__name__})") from exc
         if not hmac.compare_digest(str(claims.get("nonce", "")), nonce):
@@ -201,5 +239,12 @@ class OidcProvider(IdentityProvider):
             groups = [groups]
         # Keycloak's group mapper may send full paths ("/lh-ap-admins"); Entra sends object IDs
         names = tuple(str(g).lstrip("/") for g in groups)
-        return VerifiedIdentity(str(claims["iss"]), str(claims["sub"])[:320], self.key, claims.get("email"),
-                                claims.get("name") or claims.get("preferred_username") or claims.get("email"), names)
+        return VerifiedIdentity(
+            str(claims["iss"]),
+            str(claims["sub"])[:320],
+            self.key,
+            claims.get("email"),
+            claims.get("name") or claims.get("preferred_username") or claims.get("email"),
+            names,
+            email_verified=_verified(claims),
+        )

@@ -10,16 +10,18 @@
 features:
   # ---- Sidebar: Workspace -------------------------------------------------------------------
   home: true            # tab "Home"                landing page
-  agents: true          # tab "Agent Registry"             Claims Copilot chat. Needs: Genie space, Vector Search index, embedding endpoint
+  agents: true          # agent chat (Agent Registry → View → Open agent; Home → Live agents → Open). Needs: Genie space, Vector Search index, embedding endpoint
+  agents_old: true      # page "Agent Registry Old" (#agentsold, not in the left panel): the earlier read-only agent list. Safe to switch off
+  agent_marketplace: true   # tab "Agent Registry"   every agent with its prompt; create, edit, delete. Needs: revision 0016 (or `platform agents sync`)
   usecases: true        # tab "Use cases"           gates, rubric and judges per use case
 
   # ---- Sidebar: Build -----------------------------------------------------------------------
   registry: true        # tab "Prompt Registry"     prompts, versions, aliases
   playground: true      # tab "Playground"          try a prompt on a model
-  datasets: true        # tab "Datasets"            golden sets / evaluation datasets
+  datasets: true        # page "Golden Datasets"            golden sets / evaluation datasets
   evals: true           # tab "Evaluations"         runs, jobs, judges
   review: true          # tab "Review & Publish"    human approval before @champion moves
-  scorers: true         # tab "Prompt & Model Scorer"      (preview) and the judge toggle in "Run evaluation"
+  scorers: true         # page "Prompt Scorers"             every scorer of the organization, and the judge toggle in "Run evaluation"
 
   # ---- Sidebar: Operate ---------------------------------------------------------------------
   models: true          # tab "Model Management"            model catalog and upgrade pages. Needs: `platform models sync` done
@@ -29,6 +31,7 @@ features:
 
   # ---- Sidebar: Admin (collapsed group at the bottom) ---------------------------------------
   access: true          # tabs "Access & roles" and "Organizations"  members, roles, groups, audit. Needs: access.mode audit/enforce
+  activity: true        # background jobs: /api/jobs and live updates (page "Activity" with Q5). Needs nothing; Postgres ops_store for jobs that survive a restart
   roadmap: true         # tab "Environments"   ("soon" preview, no backend)
   cli_guide: true        # tab "Developer guide"
   doctor: true           # tab "Doctor"              setup and access checks. Needs: config/workspace.yaml (generated)

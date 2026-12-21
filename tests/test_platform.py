@@ -1,5 +1,6 @@
 """AI Marketplace data platform (ADR-012/013): naming, migrations, model catalog, knowledge,
 gateway embeddings and the verification runner. Offline: no workspace, no model calls."""
+
 import json
 import logging
 import re
@@ -10,13 +11,22 @@ import pytest
 
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.exceptions import ConfigurationError, ModelInvocationError
-from lighthouse_poc.gateway import (REQUEST_TAGS_HEADER, GatewayEmbeddingClient,
-                                    build_embedding_model, request_tag_headers)
-from lighthouse_poc.platform.knowledge import (Chunk, Document, KnowledgeStore,
-                                               VectorIndexManager, chunk_document, load_documents)
+from lighthouse_poc.gateway import (
+    REQUEST_TAGS_HEADER,
+    GatewayEmbeddingClient,
+    build_embedding_model,
+    request_tag_headers,
+)
+from lighthouse_poc.platform.knowledge import (
+    Chunk,
+    Document,
+    KnowledgeStore,
+    VectorIndexManager,
+    chunk_document,
+    load_documents,
+)
 from lighthouse_poc.platform.migrations import SchemaMigrator, render
-from lighthouse_poc.platform.model_catalog import (ModelCatalogSync, approved_models,
-                                                   load_model_catalog)
+from lighthouse_poc.platform.model_catalog import ModelCatalogSync, approved_models, load_model_catalog
 from lighthouse_poc.platform.naming import TABLE_SCHEMAS, PlatformNames, dev_prefix
 from lighthouse_poc.platform.observability import EventWriter, ModelInvocation
 from lighthouse_poc.platform.sql import float_array, literal
@@ -67,8 +77,8 @@ def test_offline_sql_creates_every_object_with_qualified_names():
         assert f"CREATE TABLE IF NOT EXISTS {NAMES.fq(schema(NAMES), table)}" in sql
     for view in VIEWS:
         assert re.search(rf"CREATE OR REPLACE VIEW workspace\.dev_alex_ai_\w+\.{view}\b", sql)
-    assert "dev_alex_ai_marketplace.alembic_version" in sql      # version table location
-    assert "{" not in sql.replace("{}", "")                       # every placeholder rendered
+    assert "dev_alex_ai_marketplace.alembic_version" in sql  # version table location
+    assert "{" not in sql.replace("{}", "")  # every placeholder rendered
     assert "delta.columnMapping.mode" in sql and "delta.enableChangeDataFeed" in sql
     assert "ADD COLUMNS (served_model" in sql and "UPDATE workspace.dev_alex_ai_observability" in sql
 
@@ -87,21 +97,39 @@ def test_online_actions_need_an_engine():
 # ---------------------------------------------------------------- model catalog
 def test_repo_model_catalog_is_valid_and_routes_every_role():
     entries = load_model_catalog()
-    assert {e.key for e in approved_models(entries, "app")} >= {"claims-small", "claims-medium"}
-    assert [e.key for e in approved_models(entries, "judge")] == ["claims-judge"]
+    assert {e.key for e in approved_models(entries, "app")} >= {"small", "medium"}
+    assert [e.key for e in approved_models(entries, "judge")] == ["judge"]
     [embed] = approved_models(entries, "embedding")
     assert embed.embedding_dimensions == 1024 and embed.task == "embeddings"
-    medium = next(e for e in entries if e.key == "claims-medium")
-    judge = next(e for e in entries if e.key == "claims-judge")
-    assert medium.family != judge.family                          # ADR-003
+    medium = next(e for e in entries if e.key == "medium")
+    judge = next(e for e in entries if e.key == "judge")
+    assert medium.family != judge.family  # ADR-003
 
 
-@pytest.mark.parametrize("entry, message", [
-    ({"key": "x", "model_service": "system.ai.x", "task": "chat", "status": "approved", "roles": ["boss"]}, "roles"),
-    ({"key": "x", "model_service": "x", "task": "chat", "status": "approved", "roles": ["app"]}, "catalog.schema.model"),
-    ({"key": "x", "model_service": "system.ai.x", "task": "embeddings", "status": "approved", "roles": ["embedding"]}, "embedding_dimensions"),
-    ({"key": "x", "model_service": "system.ai.x", "task": "chat", "status": "live", "roles": ["app"]}, "status"),
-])
+@pytest.mark.parametrize(
+    "entry, message",
+    [
+        (
+            {"key": "x", "model_service": "system.ai.x", "task": "chat", "status": "approved", "roles": ["boss"]},
+            "roles",
+        ),
+        (
+            {"key": "x", "model_service": "x", "task": "chat", "status": "approved", "roles": ["app"]},
+            "catalog.schema.model",
+        ),
+        (
+            {
+                "key": "x",
+                "model_service": "system.ai.x",
+                "task": "embeddings",
+                "status": "approved",
+                "roles": ["embedding"],
+            },
+            "embedding_dimensions",
+        ),
+        ({"key": "x", "model_service": "system.ai.x", "task": "chat", "status": "live", "roles": ["app"]}, "status"),
+    ],
+)
 def test_invalid_catalog_entries_are_rejected(tmp_path, entry, message):
     path = tmp_path / "catalog.yaml"
     path.write_text(json.dumps({"models": [entry]}))
@@ -114,7 +142,7 @@ def test_catalog_sync_is_a_type_2_merge():
     close_changed, close_removed, open_new = ModelCatalogSync(NAMES, LOG).statements(entries)
     table = NAMES.table("model_catalog")
     assert close_changed.startswith(f"MERGE INTO {table}") and "t.record_hash <> s.record_hash" in close_changed
-    assert "is_current = false" in close_removed and "NOT IN ('claims-small'" in close_removed
+    assert "is_current = false" in close_removed and "NOT IN ('small'" in close_removed
     assert "LEFT ANTI JOIN" in open_new and "current_timestamp(), NULL, true" in open_new
 
 
@@ -137,8 +165,9 @@ def test_chunks_respect_the_size_limit_and_keep_all_text():
     chunks = chunk_document(doc, max_chars=300)
     assert all(len(c.text) <= 300 for c in chunks)
     assert [c.chunk_index for c in chunks] == list(range(len(chunks)))
-    assert "".join(c.text.replace("\n", "").replace(" ", "") for c in chunks) == \
-        doc.text.replace("\n", "").replace(" ", "")
+    assert "".join(c.text.replace("\n", "").replace(" ", "") for c in chunks) == doc.text.replace("\n", "").replace(
+        " ", ""
+    )
 
 
 def test_chunk_merge_needs_one_vector_per_chunk():
@@ -170,8 +199,14 @@ def test_free_edition_reuses_the_only_endpoint():
 
 
 def test_index_wait_triggers_one_sync_and_waits_for_all_rows():
-    states = iter([{"ready": False}, {"ready": True, "indexed_row_count": 0},
-                   {"ready": True, "indexed_row_count": 5}, {"ready": True, "indexed_row_count": 13}])
+    states = iter(
+        [
+            {"ready": False},
+            {"ready": True, "indexed_row_count": 0},
+            {"ready": True, "indexed_row_count": 5},
+            {"ready": True, "indexed_row_count": 13},
+        ]
+    )
     index = SimpleNamespace(syncs=0)
     index.describe = lambda: {"status": next(states)}
     index.sync = lambda: setattr(index, "syncs", index.syncs + 1)
@@ -184,7 +219,9 @@ def test_request_tags_go_only_to_unity_gateway():
     tags = {"lh_event_id": "e1", "lh_use_case": "uc", "empty": ""}
     header = request_tag_headers("unity_gateway", tags)
     assert json.loads(header[REQUEST_TAGS_HEADER]) == {"lh_event_id": "e1", "lh_use_case": "uc"}
-    assert request_tag_headers("kong", tags) == {}
+    assert "X-Lighthouse-Tags" in request_tag_headers("kong", tags) and "X-Lighthouse-Org" not in request_tag_headers(
+        "kong", tags
+    )
 
 
 class FakeEmbeddings:
@@ -200,9 +237,9 @@ class FakeEmbeddings:
 
 def _embed_client(fake, kind="unity_gateway"):
     from lighthouse_poc.config import ModelRoute
+
     route = ModelRoute(alias="embed-default", upstream_model="system.ai.e", task="embeddings")
-    return GatewayEmbeddingClient("http://x", route, kind, None, LOG,
-                                  client=SimpleNamespace(embeddings=fake))
+    return GatewayEmbeddingClient("http://x", route, kind, None, LOG, client=SimpleNamespace(embeddings=fake))
 
 
 def test_embedding_client_orders_vectors_and_sends_tags():
@@ -222,18 +259,30 @@ def test_profile_embedding_model_and_platform_section():
     assert profile.platform.catalog == "workspace" and profile.platform.schema_prefix == ""
     assert profile.model("embed-default").task == "embeddings"
     with pytest.raises(ConfigurationError, match="not a gateway embeddings model"):
-        build_embedding_model(profile, "claims-medium", LOG)
+        build_embedding_model(profile, "medium", LOG)
 
 
 # ---------------------------------------------------------------- events and verification
 def test_invocation_insert_has_no_text_fields_and_tags_identify_the_event():
-    event = ModelInvocation(event_id="e1", status="ok", purpose="probe", model_key="k",
-                            model_service="system.ai.k", use_case_id="uc", environment="dev")
+    event = ModelInvocation(
+        event_id="e1",
+        status="ok",
+        purpose="probe",
+        model_key="k",
+        model_service="system.ai.k",
+        use_case_id="uc",
+        environment="dev",
+    )
     sql = EventWriter(NAMES, LOG).invocation_insert([event])
     assert sql.startswith("INSERT INTO workspace.dev_alex_ai_observability.model_invocation")
     assert "prompt_text" not in sql and "response" not in sql
-    assert event.request_tags() == {"lh_event_id": "e1", "lh_purpose": "probe", "lh_model_key": "k",
-                                    "lh_use_case": "uc", "lh_environment": "dev"}
+    assert event.request_tags() == {
+        "lh_event_id": "e1",
+        "lh_purpose": "probe",
+        "lh_model_key": "k",
+        "lh_use_case": "uc",
+        "lh_environment": "dev",
+    }
 
 
 def test_verifier_skips_dependent_steps_after_a_required_failure():
@@ -247,8 +296,13 @@ def test_verifier_skips_dependent_steps_after_a_required_failure():
 
 
 def test_index_build_in_progress_means_wait_not_fail():
-    states = iter([{"ready": True, "indexed_row_count": 0}, {"ready": True, "indexed_row_count": 0},
-                   {"ready": True, "indexed_row_count": 13}])
+    states = iter(
+        [
+            {"ready": True, "indexed_row_count": 0},
+            {"ready": True, "indexed_row_count": 0},
+            {"ready": True, "indexed_row_count": 13},
+        ]
+    )
     index = SimpleNamespace(attempts=0)
     index.describe = lambda: {"status": next(states)}
 
@@ -256,6 +310,7 @@ def test_index_build_in_progress_means_wait_not_fail():
         index.attempts += 1
         if index.attempts == 1:
             raise Exception("Index is not ready to sync yet. Pipeline is in state RUNNING")
+
     index.sync = sync
     status = VectorIndexManager(NAMES, LOG).sync_and_wait(index, expected_rows=13, sleep=lambda s: None)
     assert status["indexed_row_count"] == 13 and index.attempts == 2
@@ -264,13 +319,15 @@ def test_index_build_in_progress_means_wait_not_fail():
 def test_new_index_needs_no_extra_sync():
     index = SimpleNamespace(describe=lambda: {"status": {"ready": True, "indexed_row_count": 13}})
     index.sync = lambda: (_ for _ in ()).throw(AssertionError("no sync for a new index"))
-    VectorIndexManager(NAMES, LOG).sync_and_wait(index, expected_rows=13, sleep=lambda s: None,
-                                                 require_sync=False)
+    VectorIndexManager(NAMES, LOG).sync_and_wait(index, expected_rows=13, sleep=lambda s: None, require_sync=False)
 
 
 # ---------------------------------------------------------------- rate card and cost (0003)
-from lighthouse_poc.platform.dashboard import (GRID_WIDTH, DashboardPublisher,  # noqa: E402
-                                               ObservabilityDashboard)
+from lighthouse_poc.platform.dashboard import (
+    GRID_WIDTH,
+    DashboardPublisher,  # noqa: E402
+    ObservabilityDashboard,
+)
 from lighthouse_poc.platform.pricing import RateCardSync, load_rate_card  # noqa: E402
 from lighthouse_poc.platform.sample_traffic import SampleTrafficGenerator  # noqa: E402
 
@@ -284,16 +341,51 @@ def test_repo_rate_card_prices_every_routable_model():
     assert all(p.currency == "USD" and p.input_per_1m_tokens >= 0 for p in prices)
 
 
-@pytest.mark.parametrize("rate, message", [
-    ({"model_key": "nope", "effective_from": "2026-01-01", "input_per_1m_tokens": 1,
-      "output_per_1m_tokens": 1, "price_source": "list"}, "not in config/model_catalog"),
-    ({"model_key": "claims-small", "effective_from": "01/01/2026", "input_per_1m_tokens": 1,
-      "output_per_1m_tokens": 1, "price_source": "list"}, "YYYY-MM-DD"),
-    ({"model_key": "claims-small", "effective_from": "2026-01-01", "input_per_1m_tokens": -1,
-      "output_per_1m_tokens": 1, "price_source": "list"}, ">= 0"),
-    ({"model_key": "claims-small", "effective_from": "2026-01-01", "input_per_1m_tokens": 1,
-      "output_per_1m_tokens": 1, "price_source": "guess"}, "price_source"),
-])
+@pytest.mark.parametrize(
+    "rate, message",
+    [
+        (
+            {
+                "model_key": "nope",
+                "effective_from": "2026-01-01",
+                "input_per_1m_tokens": 1,
+                "output_per_1m_tokens": 1,
+                "price_source": "list",
+            },
+            "not in config/model_catalog",
+        ),
+        (
+            {
+                "model_key": "small",
+                "effective_from": "01/01/2026",
+                "input_per_1m_tokens": 1,
+                "output_per_1m_tokens": 1,
+                "price_source": "list",
+            },
+            "YYYY-MM-DD",
+        ),
+        (
+            {
+                "model_key": "small",
+                "effective_from": "2026-01-01",
+                "input_per_1m_tokens": -1,
+                "output_per_1m_tokens": 1,
+                "price_source": "list",
+            },
+            ">= 0",
+        ),
+        (
+            {
+                "model_key": "small",
+                "effective_from": "2026-01-01",
+                "input_per_1m_tokens": 1,
+                "output_per_1m_tokens": 1,
+                "price_source": "guess",
+            },
+            "price_source",
+        ),
+    ],
+)
 def test_invalid_rates_are_rejected(tmp_path, rate, message):
     path = tmp_path / "pricing.yaml"
     path.write_text(json.dumps({"currency": "USD", "rates": [rate]}))
@@ -302,8 +394,13 @@ def test_invalid_rates_are_rejected(tmp_path, rate, message):
 
 
 def test_duplicate_rate_periods_are_rejected(tmp_path):
-    rate = {"model_key": "claims-small", "effective_from": "2026-01-01", "input_per_1m_tokens": 1,
-            "output_per_1m_tokens": 1, "price_source": "list"}
+    rate = {
+        "model_key": "small",
+        "effective_from": "2026-01-01",
+        "input_per_1m_tokens": 1,
+        "output_per_1m_tokens": 1,
+        "price_source": "list",
+    }
     path = tmp_path / "pricing.yaml"
     path.write_text(json.dumps({"currency": "USD", "rates": [rate, rate]}))
     with pytest.raises(ConfigurationError, match="Duplicate"):
@@ -314,14 +411,16 @@ def test_rate_card_sync_is_one_mirroring_merge():
     sql = RateCardSync(NAMES, LOG).statement(load_rate_card())
     assert sql.startswith(f"MERGE INTO {NAMES.table('model_price')}")
     assert "t.effective_from = s.effective_from" in sql
-    assert "WHEN NOT MATCHED BY SOURCE THEN DELETE" in sql
+    assert (
+        "WHEN NOT MATCHED BY SOURCE AND t.edited_by IS NULL THEN DELETE" in sql
+    )  # ADR-041: a price given in the app stays
     assert "DATE '2026-01-01'" in sql and "CAST(0.07 AS DOUBLE)" in sql
 
 
 def test_cost_revision_prices_calls_on_their_date():
     sql = SchemaMigrator(NAMES, LOG).offline_sql()
     assert "CREATE TABLE IF NOT EXISTS workspace.dev_alex_ai_marketplace.model_price" in sql
-    view = sql[sql.index("VIEW workspace.dev_alex_ai_observability.v_model_call_cost"):]
+    view = sql[sql.index("VIEW workspace.dev_alex_ai_observability.v_model_call_cost") :]
     assert "FULL OUTER JOIN workspace.dev_alex_ai_observability.v_gateway_usage" in view
     assert "CAST(c.event_time AS DATE) >= p.effective_from" in view
     assert "input_tokens * p.input_usd_per_1m_tokens / 1e6 AS input_cost_usd" in view
@@ -345,13 +444,14 @@ def test_dashboard_widgets_reference_existing_datasets_and_fields():
             assert query["datasetName"] in datasets
             for f in query["fields"]:
                 column = f["expression"].split("`")[1]
-                assert column in ("*", "associative_filter_predicate_group") or \
-                    column in datasets[query["datasetName"]], (widget["name"], column)
+                assert (
+                    column in ("*", "associative_filter_predicate_group") or column in datasets[query["datasetName"]]
+                ), (widget["name"], column)
         spec = widget.get("spec", {})
         names_in_queries = {f["name"] for q in queries.values() for f in q["fields"]}
         encodings = spec.get("encodings", {})
         for key, enc in encodings.items():
-            for e in (enc if isinstance(enc, list) else [enc]):
+            for e in enc if isinstance(enc, list) else [enc]:
                 if key == "fields":
                     assert e["queryName"] in queries
                 assert e["fieldName"] in names_in_queries, (widget["name"], key)
@@ -364,8 +464,7 @@ def test_dashboard_layout_fits_the_grid_without_overlaps():
         for item in page["layout"]:
             p = item["position"]
             assert p["x"] >= 0 and p["x"] + p["width"] <= GRID_WIDTH, item["widget"]["name"]
-            area = {(x, y) for x in range(p["x"], p["x"] + p["width"])
-                    for y in range(p["y"], p["y"] + p["height"])}
+            area = {(x, y) for x in range(p["x"], p["x"] + p["width"]) for y in range(p["y"], p["y"] + p["height"])}
             assert not cells & area, f"overlap at {item['widget']['name']}"
             cells |= area
 
@@ -373,18 +472,28 @@ def test_dashboard_layout_fits_the_grid_without_overlaps():
 def test_dashboard_covers_usage_latency_tokens_and_cost_per_model():
     dashboard = ObservabilityDashboard(NAMES)
     fields = {r["fields"] for r in dashboard.widget_rows()}
-    for measure in ("count(*)", "avg(latency_ms)", "sum(input_tokens)", "sum(output_tokens)",
-                    "sum(input_cost_usd)", "sum(output_cost_usd)", "sum(total_cost_usd)"):
+    for measure in (
+        "count(*)",
+        "avg(latency_ms)",
+        "sum(input_tokens)",
+        "sum(output_tokens)",
+        "sum(input_cost_usd)",
+        "sum(output_cost_usd)",
+        "sum(total_cost_usd)",
+    ):
         assert any(measure in f for f in fields), measure
     pages = [p.display_name for p in dashboard.pages]
     assert pages == ["Overview", "Model drill-down"]
-    assert any(r["type"] == "table" and "event_time" in r["fields"] and r["page"] == "Model drill-down"
-               for r in dashboard.widget_rows())
+    assert any(
+        r["type"] == "table" and "event_time" in r["fields"] and r["page"] == "Model drill-down"
+        for r in dashboard.widget_rows()
+    )
 
 
 class _FakeWorkspace:
     def __init__(self, existing_id=None):
         from databricks.sdk.errors import NotFound
+
         self.calls = []
         self.config = SimpleNamespace(host="https://example.cloud.databricks.com/")
 
@@ -392,12 +501,13 @@ class _FakeWorkspace:
             if existing_id is None:
                 raise NotFound("missing")
             return SimpleNamespace(resource_id=existing_id)
-        self.workspace = SimpleNamespace(get_status=get_status,
-                                         mkdirs=lambda p: self.calls.append(("mkdirs", p)))
+
+        self.workspace = SimpleNamespace(get_status=get_status, mkdirs=lambda p: self.calls.append(("mkdirs", p)))
         self.lakeview = SimpleNamespace(
             create=lambda dashboard: self.calls.append(("create", dashboard)) or SimpleNamespace(dashboard_id="new"),
             update=lambda i, dashboard: self.calls.append(("update", i)) or SimpleNamespace(dashboard_id=i),
-            publish=lambda i, **kw: self.calls.append(("publish", i, kw)))
+            publish=lambda i, **kw: self.calls.append(("publish", i, kw)),
+        )
 
 
 @pytest.mark.parametrize("existing, action", [(None, "create"), ("abc", "update")])
@@ -420,8 +530,7 @@ class _Chat:
         assert tags["lh_use_case"] == "claim_settlement_demo" and tags["lh_event_id"]
         if self.fail:
             raise ModelInvocationError("busy", "rate_limit")
-        return SimpleNamespace(text="Missing item named.", prompt_tokens=10, completion_tokens=5,
-                               served_model="m")
+        return SimpleNamespace(text="Missing item named.", prompt_tokens=10, completion_tokens=5, served_model="m")
 
 
 class _Embed:
@@ -445,26 +554,30 @@ class _Engine:
 
             def execute(self, statement):
                 engine.statements.append(str(statement))
+
         return _Conn()
 
 
 def test_sample_traffic_records_real_outcomes_including_failures():
     models = load_model_catalog()
     engine = _Engine()
-    judge_fails = lambda m: _Chat(fail=m.key == "claims-judge")   # noqa: E731
-    summary = SampleTrafficGenerator(models, NAMES, engine, LOG, chat_factory=judge_fails,
-                                     embed_factory=lambda m: _Embed()).run(rounds=1)
-    assert summary.calls == 18 and summary.errors == 6          # 6 cases x (app, judge, embed)
+    judge_fails = lambda m: _Chat(fail=m.key == "judge")  # noqa: E731
+    summary = SampleTrafficGenerator(
+        models, NAMES, engine, LOG, chat_factory=judge_fails, embed_factory=lambda m: _Embed()
+    ).run(rounds=1)
+    assert summary.calls == 18 and summary.errors == 6  # 6 cases x (app, judge, embed)
     [insert] = engine.statements
     assert insert.startswith(f"INSERT INTO {NAMES.table('model_invocation')}")
-    assert "'rate_limit'" in insert and "Synthetic case" not in insert   # no prompt text stored
+    assert "'rate_limit'" in insert and "Synthetic case" not in insert  # no prompt text stored
 
 
 def test_sample_traffic_stops_on_configuration_errors():
     def broken(_):
         raise ConfigurationError("DATABRICKS_HOST missing")
-    generator = SampleTrafficGenerator(load_model_catalog(), NAMES, _Engine(), LOG,
-                                       chat_factory=broken, embed_factory=broken)
+
+    generator = SampleTrafficGenerator(
+        load_model_catalog(), NAMES, _Engine(), LOG, chat_factory=broken, embed_factory=broken
+    )
     with pytest.raises(ConfigurationError):
         generator.run(rounds=1)
 
@@ -478,14 +591,24 @@ def test_explorer_notebook_queries_only_platform_objects():
 
 
 # ---------------------------------------------------------------- retrieval strategies
-from lighthouse_poc.platform.retrieval import (KnowledgeCorpus, LlmRerankStrategy,  # noqa: E402
-                                               SampleQuery, build_explorer, load_sample_queries,
-                                               rank_matrix, recommend, route_products, summarise)
+from lighthouse_poc.platform.retrieval import (
+    KnowledgeCorpus,
+    LlmRerankStrategy,  # noqa: E402
+    SampleQuery,
+    build_explorer,
+    load_sample_queries,
+    rank_matrix,
+    recommend,
+    route_products,
+    summarise,
+)
 
-_CHUNKS = [("kb-life-evidence", 0, "life checklist death certificate"),
-           ("kb-life-evidence", 1, "beneficiary identity document"),
-           ("kb-dental-evidence", 0, "itemised statement procedure codes"),
-           ("kb-handoff-format", 0, "benefit_determination Not determined")]
+_CHUNKS = [
+    ("kb-life-evidence", 0, "life checklist death certificate"),
+    ("kb-life-evidence", 1, "beneficiary identity document"),
+    ("kb-dental-evidence", 0, "itemised statement procedure codes"),
+    ("kb-handoff-format", 0, "benefit_determination Not determined"),
+]
 
 
 class _FakeIndex:
@@ -496,11 +619,13 @@ class _FakeIndex:
 
     def similarity_search(self, columns, num_results, filters=None, **kw):
         self.calls.append({"filters": filters, **kw})
-        rows = [c for c in [_CHUNKS[2], _CHUNKS[1], _CHUNKS[0], _CHUNKS[3]]
-                if not filters or c[0] in filters["doc_id"]][:num_results]
-        return {"manifest": {"columns": [{"name": n} for n in columns + ["score"]]},
-                "result": {"data_array": [[f"{d}-{i:03d}", d, i, t, 0.9 - n / 10]
-                                          for n, (d, i, t) in enumerate(rows)]}}
+        rows = [
+            c for c in [_CHUNKS[2], _CHUNKS[1], _CHUNKS[0], _CHUNKS[3]] if not filters or c[0] in filters["doc_id"]
+        ][:num_results]
+        return {
+            "manifest": {"columns": [{"name": n} for n in columns + ["score"]]},
+            "result": {"data_array": [[f"{d}-{i:03d}", d, i, t, 0.9 - n / 10] for n, (d, i, t) in enumerate(rows)]},
+        }
 
 
 class _QEmbed:
@@ -509,8 +634,9 @@ class _QEmbed:
 
     def embed(self, texts, tags=None):
         self.batches.append((list(texts), tags))
-        return SimpleNamespace(vectors=[[0.1] * 4 for _ in texts], prompt_tokens=len(texts),
-                               served_model="e", dimensions=4)
+        return SimpleNamespace(
+            vectors=[[0.1] * 4 for _ in texts], prompt_tokens=len(texts), served_model="e", dimensions=4
+        )
 
 
 class _Reranker:
@@ -525,13 +651,17 @@ class _Reranker:
 def _explorer(answer='{"order": [2, 1, 3]}'):
     models = {m.key: m for m in load_model_catalog()}
     corpus = KnowledgeCorpus.from_rows(
-        [{"doc_id": "kb-life-evidence", "product_line": "life", "title": "Life"},
-         {"doc_id": "kb-dental-evidence", "product_line": "dental", "title": "Dental"},
-         {"doc_id": "kb-handoff-format", "product_line": "all", "title": "Handoff"}],
-        [{"doc_id": d, "chunk_index": i, "text": t} for d, i, t in _CHUNKS])
+        [
+            {"doc_id": "kb-life-evidence", "product_line": "life", "title": "Life"},
+            {"doc_id": "kb-dental-evidence", "product_line": "dental", "title": "Dental"},
+            {"doc_id": "kb-handoff-format", "product_line": "all", "title": "Handoff"},
+        ],
+        [{"doc_id": d, "chunk_index": i, "text": t} for d, i, t in _CHUNKS],
+    )
     embed, index = _QEmbed(), _FakeIndex()
-    explorer = build_explorer(index, NAMES.vector_index, corpus, models["embed-default"], embed,
-                              models["claims-small"], _Reranker(answer), LOG)
+    explorer = build_explorer(
+        index, NAMES.vector_index, corpus, models["embed-default"], embed, models["small"], _Reranker(answer), LOG
+    )
     return explorer, embed, index
 
 
@@ -539,7 +669,7 @@ def test_repo_sample_queries_name_existing_documents():
     queries = load_sample_queries()
     docs = {d.doc_id for d in load_documents()}
     assert 10 <= len(queries) <= 15
-    assert {q.expected_doc_id for q in queries} == docs          # every document is asked about
+    assert {q.expected_doc_id for q in queries} == docs  # every document is asked about
     assert {q.style for q in queries} >= {"keyword", "paraphrase", "exact_term"}
 
 
@@ -552,12 +682,11 @@ def test_product_router():
 def test_strategies_share_one_embedding_call_and_score_by_document():
     explorer, embed, index = _explorer()
     query = SampleQuery("q", "beneficiary has no identity document", "kb-life-evidence")
-    results = explorer.run(["dense", "hybrid", "filtered_hybrid", "parent_document", "llm_rerank"],
-                           [query], k=3)
+    results = explorer.run(["dense", "hybrid", "filtered_hybrid", "parent_document", "llm_rerank"], [query], k=3)
     assert len(embed.batches) == 1 and embed.batches[0][1]["lh_purpose"] == "embedding_query"
     by = {r.strategy: r for r in results}
-    assert by["dense"].doc_ranking[0] == "kb-dental-evidence"           # the planted miss
-    assert by["filtered_hybrid"].doc_ranking[0] == "kb-life-evidence"    # router filter fixes it
+    assert by["dense"].doc_ranking[0] == "kb-dental-evidence"  # the planted miss
+    assert by["filtered_hybrid"].doc_ranking[0] == "kb-life-evidence"  # router filter fixes it
     assert index.calls[2]["filters"] == {"doc_id": ["kb-handoff-format", "kb-life-evidence"]}
     assert index.calls[1]["query_type"] == "HYBRID" and index.calls[1]["query_text"]
     assert by["parent_document"].hits[1].text == "life checklist death certificate\n\nbeneficiary identity document"
@@ -583,13 +712,14 @@ def test_explorer_events_carry_no_query_text():
     explorer.run(["dense", "llm_rerank"], [SampleQuery("q", "secret phrasing", "kb-life-evidence")], k=3)
     engine = _Engine()
     written = explorer.flush_events(NAMES, engine, LOG)
-    assert written == 1 + 1 + 2                 # embedding batch + rerank call + 2 index queries
+    assert written == 1 + 1 + 2  # embedding batch + rerank call + 2 index queries
     assert all("secret phrasing" not in s for s in engine.statements)
     assert explorer.backend.queries == [] and explorer.encoder.events == []
 
 
 def test_relevance_gate_uses_calibrated_dense_thresholds():
     from lighthouse_poc.platform.retrieval import RelevanceGate
+
     gate = RelevanceGate()
     assert gate.verdict(0.42) == "NO RELEVANT KNOWLEDGE"
     assert gate.verdict(0.53) == "BORDERLINE"
@@ -599,12 +729,13 @@ def test_relevance_gate_uses_calibrated_dense_thresholds():
 
 def test_single_query_report_checks_samples_and_free_text():
     from lighthouse_poc.platform.retrieval import run_single
+
     explorer, _, _ = _explorer()
     samples = [SampleQuery("q06", "beneficiary has no identity document", "kb-life-evidence")]
     report = run_single(explorer, " beneficiary has no identity document ", "filtered_hybrid", 3, samples)
     assert report.query.query_id == "q06" and report.routed_products == ["life"]
     assert report.expected_check() == "expected kb-life-evidence: rank 1"
-    assert report.relevance == "RELEVANT"          # fake index scores the top hit 0.9
+    assert report.relevance == "RELEVANT"  # fake index scores the top hit 0.9
     free = run_single(explorer, "best pizza in Rome", "dense", 3, samples)
     assert free.query.query_id == "custom" and "free-text" in free.expected_check()
     with pytest.raises(ConfigurationError):
@@ -612,14 +743,33 @@ def test_single_query_report_checks_samples_and_free_text():
 
 
 # ---------------------------------------------------------------- grounded answers
-from lighthouse_poc.platform.grounding import (NO_INFORMATION, GroundedAnswerer,  # noqa: E402
-                                               RetrievalConfidence, ground, verify_quotes)
+from lighthouse_poc.platform.grounding import (
+    NO_INFORMATION,
+    GroundedAnswerer,  # noqa: E402
+    RetrievalConfidence,
+    ground,
+    verify_quotes,
+)
 from lighthouse_poc.platform.retrieval import Hit  # noqa: E402
 
-_PASSAGES = [Hit(1, "kb-life-evidence", "kb-life-evidence-001", 1, 0.9,
-                 "Each named beneficiary must provide a proof of identity document."),
-             Hit(2, "kb-dental-evidence", "kb-dental-evidence-000", 0, 0.8,
-                 "The itemised statement lists procedure codes and treatment dates.")]
+_PASSAGES = [
+    Hit(
+        1,
+        "kb-life-evidence",
+        "kb-life-evidence-001",
+        1,
+        0.9,
+        "Each named beneficiary must provide a proof of identity document.",
+    ),
+    Hit(
+        2,
+        "kb-dental-evidence",
+        "kb-dental-evidence-000",
+        0,
+        0.8,
+        "The itemised statement lists procedure codes and treatment dates.",
+    ),
+]
 
 
 class _Grounder:
@@ -640,8 +790,10 @@ def _answerer(reply, error=None):
 
 
 def _dense(life=0.66, dental=0.55):
-    return [Hit(1, "kb-life-evidence", "kb-life-evidence-001", 1, life, ""),
-            Hit(2, "kb-dental-evidence", "kb-dental-evidence-000", 0, dental, "")]
+    return [
+        Hit(1, "kb-life-evidence", "kb-life-evidence-001", 1, life, ""),
+        Hit(2, "kb-dental-evidence", "kb-dental-evidence-000", 0, dental, ""),
+    ]
 
 
 def test_retrieval_confidence_is_zero_below_the_floor():
@@ -665,15 +817,26 @@ def test_model_says_passages_do_not_answer():
 
 
 def test_grounded_answer_needs_verbatim_quotes():
-    good = json.dumps({"answerable": True, "answer": "Each beneficiary needs proof of identity.",
-                       "citations": [1], "quotes": ["each named beneficiary must provide a proof of "
-                                                    "identity  document"]})
+    good = json.dumps(
+        {
+            "answerable": True,
+            "answer": "Each beneficiary needs proof of identity.",
+            "citations": [1],
+            "quotes": ["each named beneficiary must provide a proof of identity  document"],
+        }
+    )
     answerer, _ = _answerer(good)
     result = answerer.answer("beneficiary without ID", _PASSAGES, _dense())
     assert result.grounded and result.cited_chunks == ["kb-life-evidence-001"]
-    assert result.grounding_score == 0.8                     # (0.66 - 0.50) / 0.20, all quotes verified
-    invented = json.dumps({"answerable": True, "answer": "x", "citations": [1],
-                           "quotes": ["Beneficiaries must be paid within 30 days of the claim."]})
+    assert result.grounding_score == 0.8  # (0.66 - 0.50) / 0.20, all quotes verified
+    invented = json.dumps(
+        {
+            "answerable": True,
+            "answer": "x",
+            "citations": [1],
+            "quotes": ["Beneficiaries must be paid within 30 days of the claim."],
+        }
+    )
     answerer, _ = _answerer(invented)
     result = answerer.answer("beneficiary without ID", _PASSAGES, _dense())
     assert result.answer == NO_INFORMATION and "verification" in result.refusal_reason
@@ -681,38 +844,54 @@ def test_grounded_answer_needs_verbatim_quotes():
 
 
 def test_partly_verified_quotes_lower_the_score_and_errors_fail_closed():
-    half = json.dumps({"answerable": True, "answer": "x", "citations": [1, 2],
-                       "quotes": ["The itemised statement lists procedure codes", "made up support sentence"]})
+    half = json.dumps(
+        {
+            "answerable": True,
+            "answer": "x",
+            "citations": [1, 2],
+            "quotes": ["The itemised statement lists procedure codes", "made up support sentence"],
+        }
+    )
     answerer, _ = _answerer(half)
     result = answerer.answer("dental codes", _PASSAGES, _dense())
-    assert result.grounded and result.grounding_score == 0.4        # best cited 0.8 x 1/2
+    assert result.grounded and result.grounding_score == 0.4  # best cited 0.8 x 1/2
     answerer, _ = _answerer("", error=ModelInvocationError("down", "rate_limit"))
     result = answerer.answer("dental codes", _PASSAGES, _dense())
     assert result.answer == NO_INFORMATION and "rate_limit" in result.refusal_reason
     assert answerer.events[0].status == "error"
-    assert verify_quotes(["short"], [1], _PASSAGES) == ([], ["short"])     # too short to count
+    assert verify_quotes(["short"], [1], _PASSAGES) == ([], ["short"])  # too short to count
 
 
 def test_ground_uses_single_query_report_and_parent_documents():
     from lighthouse_poc.platform.retrieval import run_single
+
     explorer, _, _ = _explorer()
-    reply = json.dumps({"answerable": True, "answer": "ID document per beneficiary.", "citations": [2],
-                        "quotes": ["beneficiary identity document"]})
+    reply = json.dumps(
+        {
+            "answerable": True,
+            "answer": "ID document per beneficiary.",
+            "citations": [2],
+            "quotes": ["beneficiary identity document"],
+        }
+    )
     answerer, _ = _answerer(reply)
     explorer.event_sources.append(answerer)
     report = run_single(explorer, "beneficiary has no identity document", "parent_document", 3)
     assert len(report.dense_hits) == 4
     result = ground(answerer, report)
     assert result.grounded and result.cited_chunks == ["kb-life-evidence (document)"]
-    assert result.grounding_score == 1.0     # whole document scored by its best chunk (0.8 in the fake)
+    assert result.grounding_score == 1.0  # whole document scored by its best chunk (0.8 in the fake)
     engine = _Engine()
     assert explorer.flush_events(NAMES, engine, LOG) >= 2 and answerer.events == []
 
 
 def test_grounding_retries_one_empty_model_reply():
     from lighthouse_poc.exceptions import ModelInvocationError as _MIE
-    replies = [_MIE("empty", "empty_response"),
-               SimpleNamespace(text='{"answerable": false}', prompt_tokens=1, completion_tokens=1, served_model="m")]
+
+    replies = [
+        _MIE("empty", "empty_response"),
+        SimpleNamespace(text='{"answerable": false}', prompt_tokens=1, completion_tokens=1, served_model="m"),
+    ]
 
     class _Flaky:
         def complete_messages(self, messages, tags=None):
@@ -720,6 +899,37 @@ def test_grounding_retries_one_empty_model_reply():
             if isinstance(reply, Exception):
                 raise reply
             return reply
+
     answerer = GroundedAnswerer(load_model_catalog()[0], _Flaky(), LOG)
     result = answerer.answer("pet insurance", _PASSAGES, _dense())
-    assert result.refusal_reason == "model: passages do not contain the answer"    # retried, not "call failed"
+    assert result.refusal_reason == "model: passages do not contain the answer"  # retried, not "call failed"
+
+
+# ---------------------------------------------------------------- model names without a use case in them (X-22)
+def test_earlier_model_names_are_read_as_the_current_ones(tmp_path):
+    from lighthouse_poc.config import PROJECT_ROOT
+    from lighthouse_poc.config import load_profile
+    from lighthouse_poc.model_names import current_model_name
+    from lighthouse_poc.platform.workspace_config import load_workspace_config
+
+    assert load_profile("local", env={}).model("claims-medium").alias == "medium"
+    assert current_model_name("claims-other") == "claims-other"
+    text = (PROJECT_ROOT / "tests" / "fixtures" / "workspace.placeholder.yaml").read_text(encoding="utf-8")
+    old = tmp_path / "workspace.yaml"
+    old.write_text(text.replace("  small:", "  claims-small:").replace("  judge:", "  claims-judge:"), encoding="utf-8")
+    assert set(load_workspace_config(old).model_routes) == {"small", "medium", "judge", "embed-default"}
+
+
+def test_no_shared_name_mentions_a_use_case():
+    import yaml
+    from lighthouse_poc.config import PROJECT_ROOT
+    from lighthouse_poc.config import load_profile
+
+    for profile in ("local", "databricks", "databricks-serving"):
+        assert not [m for m in load_profile(profile, env={"DATABRICKS_HOST": "https://x"}).models if "claim" in m]
+    catalog = yaml.safe_load((PROJECT_ROOT / "config" / "model_catalog.yaml").read_text(encoding="utf-8"))
+    assert not [m["key"] for m in catalog["models"] if "claim" in m["key"]]
+    kong = PROJECT_ROOT / "kong" / "kong.yaml"
+    if kong.exists():  # the local stack's routes (not in a client copy)
+        routes = [r for s in yaml.safe_load(kong.read_text(encoding="utf-8"))["services"] for r in s["routes"]]
+        assert {p for r in routes for p in r["paths"]} == {"/ai/small", "/ai/medium", "/ai/judge", "/ai/judge-alt"}

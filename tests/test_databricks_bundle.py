@@ -1,4 +1,5 @@
 """Bundle/code consistency and Databricks-path helpers (offline)."""
+
 import logging
 import re
 import sys
@@ -46,9 +47,9 @@ def test_job_parameter_defaults_name_real_profile_models():
 
 def test_env_overrides_cover_every_profile_variable():
     profile_text = (ROOT / "config" / "profiles" / "databricks.yaml").read_text()
-    serving_text = (ROOT / "config" / "profiles" / "databricks-serving.yaml").read_text()   # ADR-027
+    serving_text = (ROOT / "config" / "profiles" / "databricks-serving.yaml").read_text()  # ADR-027
     profile_vars = set(re.findall(r"\$\{([A-Z_]+)", profile_text + serving_text))
-    required = set(re.findall(r"\$\{([A-Z_]+)\}", profile_text))   # no ":-default"
+    required = set(re.findall(r"\$\{([A-Z_]+)\}", profile_text))  # no ":-default"
     passed = {pair.split("=", 1)[0] for pair in env_args(TASKS["evaluate"])}
     # Every variable without a default must be supplied by the job; DATABRICKS_HOST is resolved
     # at runtime from databricks-sdk auth, GIT_COMMIT is extra lineage for the script.
@@ -62,15 +63,16 @@ def test_env_overrides_cover_every_profile_variable():
 def test_evaluate_scores_registered_version_against_champion():
     params = TASKS["evaluate"]["spark_python_task"]["parameters"]
     assert TASKS["evaluate"]["spark_python_task"]["python_file"].endswith("scripts/lighthouse.py")
-    command = params[params.index("eval"):]
+    command = params[params.index("eval") :]
     assert command[command.index("--prompt") + 1] == "{{tasks.register_prompt.values.prompt_version}}"
     assert command[command.index("--baseline") + 1] == "@champion"
-    assert "--baseline-optional" in command                  # first deploy: no champion yet
+    assert "--baseline-optional" in command  # first deploy: no champion yet
     assert command[command.index("--scorer-mode") + 1] == "{{job.parameters.scorer_mode}}"
     # Global options (profile, --env) come before the subcommand.
     assert params.index("--profile") < params.index("eval")
     assert max(i for i, p in enumerate(params) if p == "--env") < params.index("eval")
     from lighthouse_poc.cli import build_parser
+
     # Substitute what Databricks fills in: job parameter defaults and the task value.
     values = {f"{{{{job.parameters.{p['name']}}}}}": p["default"] for p in JOB["parameters"]}
     values["{{tasks.register_prompt.values.prompt_version}}"] = "3"
@@ -97,7 +99,7 @@ def test_empty_override_counts_as_unset_for_profiles(tmp_path):
     env = {"UNITY_GATEWAY_MEDIUM_MODEL": "", "DATABRICKS_HOST": "https://h"}
     with pytest.raises(ConfigurationError, match="UNITY_GATEWAY_MEDIUM_MODEL"):
         # no workspace file: the test must not depend on the values filled into config/workspace.yaml
-        load_profile("databricks", env=env, workspace_file=tmp_path / "absent.yaml").model("claims-medium").request_model()
+        load_profile("databricks", env=env, workspace_file=tmp_path / "absent.yaml").model("medium").request_model()
 
 
 # ---------------------------------------------------------------- registry idempotency
@@ -111,8 +113,8 @@ class FakePromptApi:
     """Fakes MlflowClient.search_prompt_versions plus mlflow.genai load/register."""
 
     def __init__(self, templates=None, pages=None, error=None):
-        self.templates = templates or {}          # version -> template
-        self.pages = pages                        # optional explicit paging
+        self.templates = templates or {}  # version -> template
+        self.pages = pages  # optional explicit paging
         self.error, self.registered, self.searched = error, [], []
 
     def search_prompt_versions(self, name, max_results=None, page_token=None):
@@ -122,6 +124,7 @@ class FakePromptApi:
         if not self.templates:
             from mlflow.exceptions import MlflowException
             from mlflow.protos.databricks_pb2 import RESOURCE_DOES_NOT_EXIST
+
             raise MlflowException("missing", error_code=RESOURCE_DOES_NOT_EXIST)
         if self.pages:
             return self.pages[page_token]
@@ -143,6 +146,7 @@ def prompt_api(monkeypatch):
         monkeypatch.setattr("mlflow.genai.load_prompt", api.load_prompt)
         monkeypatch.setattr("mlflow.genai.register_prompt", api.register_prompt)
         return api
+
     return install
 
 
@@ -163,8 +167,7 @@ def test_register_if_changed_creates_version_for_new_or_changed(prompt_api):
 
 
 def test_latest_follows_pagination(prompt_api):
-    pages = {None: Page([SimpleNamespace(version="1")], token="t2"),
-             "t2": Page([SimpleNamespace(version="7")])}
+    pages = {None: Page([SimpleNamespace(version="1")], token="t2"), "t2": Page([SimpleNamespace(version="7")])}
     api = prompt_api(FakePromptApi(templates={1: "a", 7: "b"}, pages=pages))
     assert MLflowPromptRegistry(LOGGER).latest("c.s.p").version == 7
     assert api.searched == [None, "t2"]
@@ -181,6 +184,7 @@ def test_load_alias_errors_are_typed(monkeypatch):
     def missing(name_or_uri):
         assert name_or_uri == "prompts:/c.s.p@champion"
         raise RuntimeError("NOT_FOUND")
+
     monkeypatch.setattr("mlflow.genai.load_prompt", missing)
     with pytest.raises(PromptRegistryError, match="@champion"):
         MLflowPromptRegistry(LOGGER).load_alias("c.s.p", "champion")
@@ -189,6 +193,7 @@ def test_load_alias_errors_are_typed(monkeypatch):
 def test_registry_lookup_errors_are_not_treated_as_missing(prompt_api):
     from mlflow.exceptions import MlflowException
     from mlflow.protos.databricks_pb2 import PERMISSION_DENIED
+
     prompt_api(FakePromptApi(error=MlflowException("denied", error_code=PERMISSION_DENIED)))
     with pytest.raises(PromptRegistryError):
         MLflowPromptRegistry(LOGGER).register_if_changed("c.s.p", "t", "note")
@@ -203,8 +208,11 @@ def test_publish_task_value_fails_loudly_outside_databricks(monkeypatch):
 
 def test_publish_task_value_uses_dbutils(monkeypatch):
     calls = []
-    fake = SimpleNamespace(dbutils=SimpleNamespace(jobs=SimpleNamespace(
-        taskValues=SimpleNamespace(set=lambda key, value: calls.append((key, value))))))
+    fake = SimpleNamespace(
+        dbutils=SimpleNamespace(
+            jobs=SimpleNamespace(taskValues=SimpleNamespace(set=lambda key, value: calls.append((key, value))))
+        )
+    )
     monkeypatch.setitem(sys.modules, "databricks.sdk.runtime", fake)
     publish_task_value("prompt_version", "3", LOGGER)
     assert calls == [("prompt_version", "3")]
@@ -223,6 +231,7 @@ def test_ensure_databricks_host_uses_sdk_when_unset():
 def test_ensure_databricks_host_errors_are_typed():
     def broken():
         raise RuntimeError("no auth")
+
     with pytest.raises(ConfigurationError):
         ensure_databricks_host(LOGGER, {}, broken)
     with pytest.raises(ConfigurationError):

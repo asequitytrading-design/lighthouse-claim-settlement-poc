@@ -92,7 +92,7 @@ Open `config/workspace.yaml` and replace every `<...>`:
 | 16 | `lakebase.branch` | any value on a provisioned instance (autoscaling projects: the branch, e.g. `main`) |
 | 17 | `lakebase.database` | `databricks_postgres` |
 | 18 | `experiment` | `/Workspace/Users/<you>/lighthouse-claim-settlement-poc-uc-dev` |
-| 28-30 | `model_routes.claims-small/medium/judge` | **serving endpoint names** from Serving → endpoints |
+| 28-30 | `model_routes.small/medium/judge` | **serving endpoint names** from Serving → endpoints |
 | 31 | `model_routes.embed-default` | any value (only used when the vector feature is on) |
 
 Leave lines 20, 21, 23 (`secrets`, `gateway`) as `not-used` and line 34 (`services`) as `{}`:
@@ -120,7 +120,7 @@ lighthouse --profile databricks-serving platform verify --catalog $CATALOG --pre
 lighthouse --profile databricks-serving platform models sync --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE
 ```
 
-`verify` applies **all** Alembic revisions up to the head (0001 to 0011; the app refuses to write
+`verify` applies **all** Alembic revisions up to the head (0001 to 0015; the app refuses to write
 rows while the schema is behind head). It creates the schemas `<prefix>ai_marketplace`,
 `<prefix>ai_observability`, `<prefix>ai_knowledge`, `<prefix>ai_claims`; the claims and
 knowledge tables are unused while those features are off, and harmless. `--no-vectors` skips Vector
@@ -185,7 +185,7 @@ Open the app URL. Checklist (also `GET /api/health`, which reports `features` an
 |---|---|---|---|
 | 1 | Prompt registry | Prompt Registry | the seeded prompt with versions; `@champion` shown |
 | 2 | Evaluations | Evaluations → Run evaluation | a run starts; verdict and score appear; Review & publish shows the evidence |
-| 3 | Scorers | Evaluations → judges toggle; Scorer library | LLM judges score the run; the library page is a preview |
+| 3 | Scorers | Evaluations → judges toggle; Prompt Scorers | LLM judges score the run; the Prompt Scorers page lists every scorer with its latest pass rate |
 | 4 | Observability | Observability → Overview, Traces | model calls from the evaluation (app-recorded; no gateway rows) |
 | 5 | Lakebase | Observability → Lakebase tab; Home → Platform | `connected`, schema `lighthouse_app`, `pgvector installed`, table counts |
 | - | Switched off | `/#agents`, `/#gateway`, `/#doctor` | not in the left panel; the address opens Home |
@@ -193,7 +193,7 @@ Open the app URL. Checklist (also `GET /api/health`, which reports `features` an
 **Fallbacks** when models are not reachable: run the job with the mock model and the managed judge:
 `databricks bundle run lighthouse_prompt_eval -t dev` (defaults: `app_model=mock`,
 `judge_model=databricks-managed-judge`). With a real model:
-`--params app_model=claims-medium,scorer_mode=llm-judges,judge_model=claims-judge`.
+`--params app_model=medium,scorer_mode=llm-judges,judge_model=judge`.
 
 ## 9. Suggested demo order (10 minutes)
 

@@ -1,4 +1,5 @@
 """Keep unit tests hermetic: no writes to a real MLflow server or the repo directory."""
+
 import os
 import tempfile
 from pathlib import Path
@@ -9,6 +10,11 @@ os.environ.setdefault("LIGHTHOUSE_GATEWAY_USAGE_SOURCE", "system_table")
 # Tests must not depend on the environment rendered into config/workspace.yaml (dev, local ...): they read
 # the shipped placeholder file unless a test passes its own.
 os.environ["LIGHTHOUSE_WORKSPACE_FILE"] = str(Path(__file__).parent / "fixtures" / "workspace.placeholder.yaml")
+# Display names of this computer (.env, X-33) never reach a test.
+os.environ["LIGHTHOUSE_DEV_NAMES"] = ""
+# No test reaches a real gateway's Admin API (ADR-039).
+os.environ["LIGHTHOUSE_GATEWAY_ADMIN"] = "none"
+os.environ["LIGHTHOUSE_USAGE_SOURCE"] = "none"
 os.environ["MLFLOW_TRACKING_URI"] = f"sqlite:///{_TMP}/mlflow.db"
 
 import mlflow  # noqa: E402
@@ -20,3 +26,20 @@ def _disable_tracing():
     mlflow.tracing.disable()
     yield
     mlflow.tracing.enable()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_gateway(monkeypatch):
+    """A test that forgets to inject a client must fail here, never change the gateway on this computer (ADR-039):
+    profiles loaded with ``env={}`` use the defaults, where the local gateway is switched on."""
+    from lighthouse_poc.exceptions import GatewayAdminUnreachable
+    from lighthouse_poc.platform.gateway_admin import KongGatewayAdmin
+
+    real = KongGatewayAdmin._http
+
+    def guarded(self):
+        if self._client is None and (self._config.url or "").startswith(("http://localhost", "http://127.")):
+            raise GatewayAdminUnreachable("tests never call a real gateway")
+        return real(self)
+
+    monkeypatch.setattr(KongGatewayAdmin, "_http", guarded)

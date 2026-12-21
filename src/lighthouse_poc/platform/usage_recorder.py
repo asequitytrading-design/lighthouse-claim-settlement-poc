@@ -11,6 +11,7 @@ profile (Unity Gateway + a platform section) and can be switched off with
 LIGHTHOUSE_RECORD_USAGE=false. Writing usage must never lose evaluation evidence, so a failed
 write is logged as an error (`usage_events_write_failed`) and reported, not raised.
 """
+
 from __future__ import annotations
 
 import logging
@@ -21,33 +22,54 @@ from typing import Any, Callable, Iterator
 
 from ..config import Profile
 from ..usage import CallRecord, UsageTracker, activate, context_from_profile
-from .observability import EventWriter, ModelInvocation
+from .observability import ModelInvocation
 
 
 def should_record(profile: Profile) -> bool:
     """Record calls whenever the profile has a platform store, whatever the gateway (R13: the
     gateway vendor does not decide whether the platform keeps its own usage records)."""
-    return (profile.platform is not None
-            and os.getenv("LIGHTHOUSE_RECORD_USAGE", "true").lower() not in ("0", "false", "no"))
+    return profile.platform is not None and os.getenv("LIGHTHOUSE_RECORD_USAGE", "true").lower() not in (
+        "0",
+        "false",
+        "no",
+    )
 
 
 def to_invocation(record: CallRecord) -> ModelInvocation:
     c = record.context
     return ModelInvocation(
-        event_id=record.event_id, status=record.status, purpose=c.purpose or "app",
-        model_key=record.model_key, model_service=record.model_service or "", task=record.task,
-        event_time=record.event_time, environment=c.environment, use_case_id=c.use_case_id,
-        prompt_name=c.prompt_name, prompt_version=c.prompt_version, app_version=c.app_version,
-        git_commit=c.git_commit, trace_id=record.trace_id, run_id=c.run_id, case_id=c.case_id,
-        error_category=record.error_category, latency_ms=record.latency_ms,
-        input_tokens=record.input_tokens, output_tokens=record.output_tokens,
-        input_count=record.input_count, embedding_dimensions=record.embedding_dimensions,
-        served_model=record.served_model, activity=c.activity, org_id=c.org_id, principal_id=c.principal_id)
+        event_id=record.event_id,
+        status=record.status,
+        purpose=c.purpose or "app",
+        model_key=record.model_key,
+        model_service=record.model_service or "",
+        task=record.task,
+        event_time=record.event_time,
+        environment=c.environment,
+        use_case_id=c.use_case_id,
+        prompt_name=c.prompt_name,
+        prompt_version=c.prompt_version,
+        app_version=c.app_version,
+        git_commit=c.git_commit,
+        trace_id=record.trace_id,
+        run_id=c.run_id,
+        case_id=c.case_id,
+        error_category=record.error_category,
+        latency_ms=record.latency_ms,
+        input_tokens=record.input_tokens,
+        output_tokens=record.output_tokens,
+        input_count=record.input_count,
+        embedding_dimensions=record.embedding_dimensions,
+        served_model=record.served_model,
+        activity=c.activity,
+        org_id=c.org_id,
+        principal_id=c.principal_id,
+    )
 
 
 @dataclass(frozen=True)
 class FlushResult:
-    status: str          # written | skipped | error
+    status: str  # written | skipped | error
     written: int
     detail: str
 
@@ -59,19 +81,20 @@ class PlatformWriter:
     review decisions (release_decision). Never raises: platform records must not lose the run's
     MLflow evidence, so failures are logged as errors and reported in the FlushResult."""
 
-    def __init__(self, profile: Profile, logger: logging.Logger,
-                 engine_factory: Callable[[], Any] | None = None):
+    def __init__(self, profile: Profile, logger: logging.Logger, engine_factory: Callable[[], Any] | None = None):
         self._profile, self._logger = profile, logger
         self._engine_factory = engine_factory
 
     def _names(self):
         from .runtime import platform_names
+
         return platform_names(self._profile)
 
     def _engine(self, names):
         if self._engine_factory:
             return self._engine_factory()
         from .runtime import warehouse_engine
+
         return warehouse_engine(self._profile, names, self._logger)
 
     def write(self, rows_by_table: dict[str, list], what: str) -> FlushResult:
@@ -86,6 +109,7 @@ class PlatformWriter:
             from .dialect import dialect_for
             from .migrations import SchemaMigrator
             from .observability import insert_statement
+
             dialect = dialect_for(self._profile)
             names = self._names()
             engine = self._engine(names)
@@ -93,9 +117,11 @@ class PlatformWriter:
                 migrator = SchemaMigrator(names, self._logger, engine=engine, dialect=dialect)
                 current, heads = migrator.current(), migrator.heads()
                 if current != heads:
-                    detail = (f"platform schemas of prefix '{names.prefix}' are at {current or 'base'}, "
-                              f"head is {heads}: run notebook 02/04 or `lighthouse platform db "
-                              f"upgrade`; {count} {what} not written")
+                    detail = (
+                        f"platform schemas of prefix '{names.prefix}' are at {current or 'base'}, "
+                        f"head is {heads}: run notebook 02/04 or `lighthouse platform db "
+                        f"upgrade`; {count} {what} not written"
+                    )
                     self._logger.warning("platform_records_skipped", extra={"reason": detail})
                     return FlushResult("skipped", 0, detail)
                 with engine.connect() as connection:
@@ -106,13 +132,22 @@ class PlatformWriter:
                 if hasattr(engine, "dispose"):
                     engine.dispose()
             tables = ", ".join(f"{names.table(t)} ({len(r)})" for t, r in rows_by_table.items())
-            self._logger.info("platform_records_written", extra={
-                "what": what, "kpi_name": "platform_records_written", "kpi_value": count})
+            self._logger.info(
+                "platform_records_written",
+                extra={"what": what, "kpi_name": "platform_records_written", "kpi_value": count},
+            )
             return FlushResult("written", count, f"{count} {what} -> {tables}")
         except Exception as exc:
-            self._logger.error("platform_records_write_failed", exc_info=True, extra={
-                "error_type": type(exc).__name__, "error_category": "platform_records",
-                "what": what, "rows": count})
+            self._logger.error(
+                "platform_records_write_failed",
+                exc_info=True,
+                extra={
+                    "error_type": type(exc).__name__,
+                    "error_category": "platform_records",
+                    "what": what,
+                    "rows": count,
+                },
+            )
             return FlushResult("error", 0, f"{type(exc).__name__}: {exc}"[:300])
 
 
@@ -126,11 +161,13 @@ class UsageRecorder(PlatformWriter):
 
 
 @contextmanager
-def tracked_run(profile: Profile, logger: logging.Logger, activity: str,
-                recorder: UsageRecorder | None = None, **context: Any) -> Iterator[UsageTracker]:
+def tracked_run(
+    profile: Profile, logger: logging.Logger, activity: str, recorder: UsageRecorder | None = None, **context: Any
+) -> Iterator[UsageTracker]:
     """Tag every gateway call in the block with the run's context and record it."""
-    tracker = UsageTracker(context_from_profile(profile, activity=activity, **context),
-                           recording=should_record(profile))
+    tracker = UsageTracker(
+        context_from_profile(profile, activity=activity, **context), recording=should_record(profile)
+    )
     with activate(tracker):
         try:
             yield tracker
@@ -138,6 +175,12 @@ def tracked_run(profile: Profile, logger: logging.Logger, activity: str,
             if tracker.recording:
                 result = (recorder or UsageRecorder(profile, logger)).flush(tracker.drain())
                 tracker.last_flush = result
-                logger.info("usage_run_recorded", extra={
-                    "activity": activity, "status": result.status, "events": result.written,
-                    "detail": result.detail})
+                logger.info(
+                    "usage_run_recorded",
+                    extra={
+                        "activity": activity,
+                        "status": result.status,
+                        "events": result.written,
+                        "detail": result.detail,
+                    },
+                )

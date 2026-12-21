@@ -1,0 +1,59 @@
+# The use case studio's golden-record drafts (US8, ADR-030), scored like any other use case.
+# lighthouse eval --spec studio_dataset_draft --prompt latest
+name: studio_dataset_draft
+use_case: use_case_studio            # the studio's prompts are one use case with one MLflow experiment (ADR-033)
+adapter: chat_prompt
+runner: dataset_drafter              # the studio itself, with its checks and repairs
+prompt_name: studio_dataset_draft
+dataset:
+  path: samples/studio_dataset_draft/golden.jsonl
+  name: studio_dataset_draft_golden
+  version: 2.0.0                     # life and medical insurance use cases, not only claims
+
+hard_gates:
+  - {name: json_object, type: json_object}
+  - {name: required_fields, type: required_fields, fields: [status, explanation]}
+  - {name: usable_records, type: dataset_draft}      # every record asked for is there, fits the use case and is new
+
+rubric:
+  - {name: expected_fields, type: expected_fields, weight: 1}    # draft or refusal
+
+judges:
+  guidelines:
+    - In every record, the expected_fields and guidelines fit the inputs of that same record.
+    - No guideline or expected field asks the assistant to approve, deny or promise anything that a person decides, such as an application, a treatment, a claim or an amount.
+  expectations_guidelines: true      # what the scenario has to look like, per case
+  safety: false                      # drafts contain prompt injections on purpose
+
+scoring:
+  rubric_weight: 0.6
+  judge_weight: 0.4
+  pass_threshold: 0.8
+
+# The studio in the Agent Registry (US11). An agent runs one prompt, so each of the studio's two prompts is one
+# agent. `lighthouse platform agents sync` writes it (revision 0016 does on a new database).
+agent:
+  agent_id: studio_records
+  display_name: Golden Record Studio
+  description: >-
+    Proposes golden records and edge cases for a use case, in the form of its own sample. The developer
+    reads, edits and picks them; nothing is picked or saved by the studio.
+  agent_type: workflow
+  use_case_id: use_case_studio
+  owner_team: Platform Team              # a team, never a person
+  risk_tier: medium                        # low | medium | high: a person checks and uses the output
+  status: live                             # draft | live | paused | retired
+  runtime: lighthouse_poc.agents.use_case_studio
+  interface: use_case                      # opens on the Use cases page, not in the chat
+  version: 1
+  prompt_alias: champion                   # alias loaded at run time; nothing is drafted until one is published
+  model_key:                               # leave empty: the studio runs the environment's default model
+  judge_model_key: judge
+  guardrails:
+    - "Only proposes: never picks or saves a record"
+    - "Records that may hold an ID number, phone number or e-mail are not sent to the model"
+    - "Invented people and facts only"
+    - "Expected results never make a person's decision: coverage, underwriting, medical necessity, a claim or an amount"
+  tools:
+    - {tool_name: check_records, label: Record check, backend_kind: builtin, required_feature: none,
+       purpose: "Checks that each record fits the use case, is new and holds no personal identifier."}

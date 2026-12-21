@@ -18,6 +18,7 @@ services:
       - name: key-auth
         config:
           key_names: [apikey]
+          key_in_query: false      # URLs end up in logs
           hide_credentials: true
       # Provider capability shims (second block below): Ollama answers `response_format` (JSON mode) with
       # HTTP 501, which MLflow judges only retry without JSON mode after HTTP 400.
@@ -60,8 +61,8 @@ services:
                 end
               end
     routes:
-      - name: claims-small
-        paths: [/ai/claims-small]
+      - name: small
+        paths: [/ai/small]
         strip_path: true
         tags: [lighthouse, app-model]
         plugins:
@@ -76,8 +77,8 @@ services:
               logging:
                 log_statistics: true
                 log_payloads: false
-      - name: claims-medium
-        paths: [/ai/claims-medium]
+      - name: medium
+        paths: [/ai/medium]
         strip_path: true
         tags: [lighthouse, app-model]
         plugins:
@@ -92,8 +93,8 @@ services:
               logging:
                 log_statistics: true
                 log_payloads: false
-      - name: claims-judge
-        paths: [/ai/claims-judge]
+      - name: judge
+        paths: [/ai/judge]
         strip_path: true
         tags: [lighthouse, judge-model]
         plugins:
@@ -103,6 +104,22 @@ services:
               model:
                 provider: openai
                 name: gemma4-e4b-32k:latest
+                options:
+                  upstream_url: ${{ env "DECK_OLLAMA_UPSTREAM" }}/v1/chat/completions
+              logging:
+                log_statistics: true
+                log_payloads: false
+      - name: judge-alt
+        paths: [/ai/judge-alt]
+        strip_path: true
+        tags: [lighthouse, judge-model]
+        plugins:
+          - name: ai-proxy
+            config:
+              route_type: llm/v1/chat
+              model:
+                provider: openai
+                name: qwen3.5-9b-32k:latest
                 options:
                   upstream_url: ${{ env "DECK_OLLAMA_UPSTREAM" }}/v1/chat/completions
               logging:
@@ -121,8 +138,18 @@ plugins:
       header_name: X-Correlation-ID
       generator: uuid
       echo_downstream: true
-  # Token/latency statistics per request, without prompt or response payloads.
+  # One line per call: who called, tokens, latency and status, without prompt or response payloads.
+  # Nebula reads the file into Observability (platform/kong_usage.py); Kong never waits for Nebula.
+  # `return nil` removes a field: credentials must never be in the log.
   - name: file-log
     config:
-      path: /dev/stdout
-      reopen: false
+      path: /var/log/nebula/calls.jsonl
+      reopen: true
+      custom_fields_by_lua:
+        request.headers.authorization: return nil
+        request.headers.apikey: return nil
+        request.headers.cookie: return nil
+        request.querystring: return nil
+        request.url: return nil
+        upstream_uri: return nil
+        request.uri: return kong.request.get_path()

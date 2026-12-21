@@ -16,15 +16,15 @@ gateway:
   max_retries: 2
 
 models:
-  claims-small:
+  small:
     upstream_model: ${SERVING_SMALL_ENDPOINT:-databricks-claude-haiku-4-5}
-  claims-medium:
+  medium:
     upstream_model: ${SERVING_MEDIUM_ENDPOINT:-databricks-claude-haiku-4-5}
-  claims-judge:
+  judge:
     upstream_model: ${SERVING_JUDGE_ENDPOINT:-databricks-claude-haiku-4-5}
-  claims-alt-qwen-next:
+  alt-qwen-next:
     upstream_model: ${SERVING_ALT_QWEN_ENDPOINT:-databricks-gpt-oss-20b}
-  claims-alt-llama:
+  alt-llama:
     upstream_model: ${SERVING_ALT_LLAMA_ENDPOINT:-databricks-llama-4-maverick}
   embed-default:
     task: embeddings
@@ -32,3 +32,14 @@ models:
 
 platform:
   usage_source: none        # no gateway system table; app-recorded model_invocation rows still feed observability
+
+# Operational store for background jobs (ADR-048, QD-9): none until the worker is wired (Q3); then lakebase, which
+# uses the Lakebase database resource bound to the app (PGHOST, PGDATABASE, PGUSER) and a short-lived token.
+ops_store:
+  kind: ${LIGHTHOUSE_OPS_STORE:-none}
+  lakebase_instance: ${LIGHTHOUSE_LAKEBASE_INSTANCE:-}
+  host: ${LIGHTHOUSE_OPS_PGHOST:-}          # outside the app (laptop, notebook, job); the app uses its database resource
+  database: ${LIGHTHOUSE_OPS_PGDATABASE:-}
+  user: ${LIGHTHOUSE_OPS_PGUSER:-}
+  schema: lighthouse_ops
+  prefix: lh_

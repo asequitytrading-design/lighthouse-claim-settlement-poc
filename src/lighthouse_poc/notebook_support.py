@@ -3,6 +3,7 @@
 The notebook runs the same commands a developer runs in a terminal (`lighthouse try`, `eval`,
 `promote`), in-process, so the code path, MLflow lineage and usage tracking are identical.
 """
+
 from __future__ import annotations
 
 import io
@@ -25,8 +26,11 @@ def notebook_profile(env=None) -> str:
     return (os.environ if env is None else env).get("LIGHTHOUSE_PROFILE") or NOTEBOOK_PROFILE
 
 
-MODEL_ENV = {"claims-small": "UNITY_GATEWAY_SMALL_MODEL", "claims-medium": "UNITY_GATEWAY_MEDIUM_MODEL",
-             "claims-judge": "UNITY_GATEWAY_JUDGE_MODEL"}
+MODEL_ENV = {
+    "small": "UNITY_GATEWAY_SMALL_MODEL",
+    "medium": "UNITY_GATEWAY_MEDIUM_MODEL",
+    "judge": "UNITY_GATEWAY_JUDGE_MODEL",
+}
 
 
 @dataclass(frozen=True)
@@ -44,8 +48,7 @@ class CliResult:
         return json.loads(self.output[start:])
 
 
-def run_cli(args: list[str], profile: str | None = None, echo: bool = True,
-            main: Callable | None = None) -> CliResult:
+def run_cli(args: list[str], profile: str | None = None, echo: bool = True, main: Callable | None = None) -> CliResult:
     """Run `lighthouse --profile <profile> <args>` and return its exit code and output."""
     if main is None:
         from .cli import main
@@ -55,7 +58,7 @@ def run_cli(args: list[str], profile: str | None = None, echo: bool = True,
     try:
         with redirect_stdout(buffer):
             code = main(argv, out=buffer)
-    except SystemExit as exc:          # argparse usage errors
+    except SystemExit as exc:  # argparse usage errors
         code = int(exc.code or 0)
     result = CliResult(command, int(code or 0), buffer.getvalue())
     if echo:

@@ -10,6 +10,7 @@ Drafts let developers iterate without creating registry versions. A draft is lab
 the hash of its content (``draft-<sha>``) so every trace and run says exactly which text
 ran; only registered versions can be approved and published.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -28,7 +29,7 @@ REF_HELP = "prompt reference: <version> | @<alias> | latest | file:<path>"
 
 @dataclass(frozen=True)
 class PromptRef:
-    kind: str   # version | alias | latest | file
+    kind: str  # version | alias | latest | file
     value: str
 
     @classmethod
@@ -48,11 +49,12 @@ class PromptRef:
 @dataclass(frozen=True)
 class ResolvedPrompt:
     """A prompt template plus the lineage needed to label traces and runs."""
+
     name: str
-    label: str                     # registered version number or draft-<sha>
-    template: str | list           # text, or chat messages [{"role", "content"}]
-    source: str                    # registry | file
-    reference: str                 # what the developer asked for, e.g. @champion
+    label: str  # registered version number or draft-<sha>
+    template: str | list  # text, or chat messages [{"role", "content"}]
+    source: str  # registry | file
+    reference: str  # what the developer asked for, e.g. @champion
     aliases: tuple[str, ...] = ()
     commit_message: str | None = None
     creation_timestamp: int | None = None
@@ -94,14 +96,18 @@ def draft_label(template: str | list) -> str:
     return "draft-" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
 
 
-def _chat_template(text: str, path: Path) -> list:
+def chat_template(text: str, what: str) -> list:
+    """The messages of a chat prompt from its text (``ResolvedPrompt.text``); ``what`` names it in an error."""
     try:
         messages = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise ConfigurationError(f"Chat draft {path} is not valid JSON") from exc
-    if not (isinstance(messages, list) and messages and all(
-            isinstance(m, dict) and {"role", "content"} <= set(m) for m in messages)):
-        raise ConfigurationError(f"Chat draft {path} must be a list of {{role, content}} messages")
+        raise ConfigurationError(f"{what} is not valid JSON") from exc
+    if not (
+        isinstance(messages, list)
+        and messages
+        and all(isinstance(m, dict) and {"role", "content"} <= set(m) for m in messages)
+    ):
+        raise ConfigurationError(f"{what} must be a list of {{role, content}} messages")
     return messages
 
 
@@ -124,9 +130,10 @@ class PromptResolver:
             if not template.strip():
                 raise ConfigurationError(f"Draft prompt {path} is empty")
             if path.suffix.lower() == ".json":
-                template = _chat_template(template, path)
-            return ResolvedPrompt(self._name, draft_label(template), template, "file",
-                                  f"file:{ref.value}", path=str(path))
+                template = chat_template(template, f"Chat draft {path}")
+            return ResolvedPrompt(
+                self._name, draft_label(template), template, "file", f"file:{ref.value}", path=str(path)
+            )
         if ref.kind == "latest":
             prompt = self._registry.latest(self._name)
             if prompt is None:
@@ -141,10 +148,23 @@ class PromptResolver:
 
 def from_prompt_version(prompt, name: str, reference: str) -> ResolvedPrompt:
     return ResolvedPrompt(
-        name=name, label=str(prompt.version), template=prompt.template, source="registry",
+        name=name,
+        label=str(prompt.version),
+        template=prompt.template,
+        source="registry",
         reference=reference,
-        aliases=tuple(sorted(set(getattr(prompt, "aliases", None) or ())
-                             | ({reference[1:]} if reference.startswith("@") else set()))),
+        aliases=tuple(
+            sorted(
+                set(getattr(prompt, "aliases", None) or ()) | ({reference[1:]} if reference.startswith("@") else set())
+            )
+        ),
         commit_message=getattr(prompt, "commit_message", None),
         creation_timestamp=getattr(prompt, "creation_timestamp", None),
-        tags=dict(getattr(prompt, "tags", None) or {}))
+        tags=dict(getattr(prompt, "tags", None) or {}),
+    )
+
+
+def resolve_prompt(profile, short_name: str) -> str:
+    """A registry prompt name with this environment's prefix (the profile's prompt lives in the same schema)."""
+    prefix = profile.prompt_name.rsplit(".", 1)[0] if "." in profile.prompt_name else ""
+    return f"{prefix}.{short_name}" if prefix else short_name

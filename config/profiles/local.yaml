@@ -6,6 +6,8 @@ environment: local
 mlflow:
   tracking_uri: ${MLFLOW_TRACKING_URI:-http://localhost:5000}
   experiment: /lighthouse-claim-settlement-poc
+  # A use case is an experiment (ADR-030): its evaluations log to <experiment>-<use case>
+  experiment_per_use_case: ${LIGHTHOUSE_EXPERIMENT_PER_USE_CASE:-true}
 
 registry:
   prompt_name: claim_settlement_review
@@ -27,26 +29,26 @@ gateway:
 # The judge declares its model on purpose: MLflow judges must name a model, and Kong
 # rejects any name other than the pinned one, so judge lineage cannot drift silently.
 models:
-  claims-small:
-    route: claims-small
+  small:
+    route: small
     params: {temperature: 0, reasoning_effort: none}
-  claims-medium:
-    route: claims-medium
+  medium:
+    route: medium
     params: {temperature: 0, reasoning_effort: none}
-  claims-judge:
-    route: claims-judge
+  judge:
+    route: judge
     upstream_model: gemma4-e4b-32k:latest   # must equal ai-proxy model.name in kong/kong.yaml
     params: {temperature: 0, reasoning_effort: none}
-  claims-judge-alt:                         # alternate judge: same route family as claims-medium
-    route: claims-medium
+  judge-alt:                         # alternate judge; a route of its own, so medium can move to another model
+    route: judge-alt
     upstream_model: qwen3.5-9b-32k:latest
     params: {temperature: 0, reasoning_effort: none}
   mock:
     kind: mock
 
 defaults:
-  app_model: claims-medium
-  judge_model: claims-judge
+  app_model: medium
+  judge_model: judge
 
 # One Ollama host serves app and judge models; keep concurrency low so models are not
 # swapped in and out of memory on every request.

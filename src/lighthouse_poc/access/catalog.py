@@ -1,9 +1,11 @@
 """Role catalog: roles and their permissions from ``config/access/roles.yaml`` (AC-D5).
 
 The file is validated on load: unknown permissions, unknown scopes and a platform-scope role that
-could approve or publish (AC-D3: superadmins manage, never approve) are configuration errors, so a
-bad change fails at start-up and in CI, not at the first check.
+could approve or publish without ``access.override`` are configuration errors, so a bad change fails
+at start-up and in CI, not at the first check. ``"*"`` stands for every permission of the file (ADR-045:
+the superadmin holds them all, new ones included).
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -21,8 +23,10 @@ OWN = ":own"
 
 # Separation of duties (fixed rule): the author never performs these on their own work, and no
 # platform-scope role may hold them.
-SOD_PERMISSIONS = frozenset({"prompt.version.approve", "prompt.version.publish"})
+SOD_PERMISSIONS = frozenset({"prompt.version.approve", "prompt.version.publish", "scorer.version.approve"})
 # Roles the engine relies on for the last-admin rule.
+ALL = "*"  # every permission of the catalog (ADR-045)
+OVERRIDE = "access.override"  # past separation of duties, sharing and suspension (ADR-045)
 ORG_ADMIN_ROLE = "org_admin"
 SUPERADMIN_ROLE = "superadmin"
 
@@ -32,8 +36,8 @@ class RoleDefinition:
     name: str
     scope: ScopeType
     description: str
-    permissions: frozenset[str]        # unqualified: every resource in scope
-    own_permissions: frozenset[str]    # ":own": owned or shared resources only
+    permissions: frozenset[str]  # unqualified: every resource in scope
+    own_permissions: frozenset[str]  # ":own": owned or shared resources only
 
     def grants(self, permission: str) -> bool:
         return permission in self.permissions or permission in self.own_permissions
@@ -81,10 +85,17 @@ class RoleCatalog:
             plain, own = set(), set()
             for entry in spec.get("permissions") or []:
                 entry = str(entry)
+                if entry == ALL:
+                    plain |= {str(k) for k in permissions}
+                    continue
                 (own if entry.endswith(OWN) else plain).add(entry.removesuffix(OWN))
             parsed[str(name)] = RoleDefinition(
-                name=str(name), scope=scope, description=str(spec.get("description") or ""),
-                permissions=frozenset(plain), own_permissions=frozenset(own - plain))
+                name=str(name),
+                scope=scope,
+                description=str(spec.get("description") or ""),
+                permissions=frozenset(plain),
+                own_permissions=frozenset(own - plain),
+            )
         return cls({str(k): str(v) for k, v in permissions.items()}, parsed)
 
     # -------------------------------------------------------------- validation
@@ -97,10 +108,12 @@ class RoleCatalog:
                 if role.own_permissions:
                     raise RoleCatalogError(f"platform role {role.name!r} cannot hold ':own' permissions")
                 forbidden = sorted(role.all_permissions() & SOD_PERMISSIONS)
-                if forbidden:
+                if forbidden and OVERRIDE not in role.permissions:
                     raise RoleCatalogError(
                         f"platform role {role.name!r} cannot approve or publish ({forbidden}): "
-                        "approvals belong to a reviewer or org admin of the organization")
+                        "approvals belong to a reviewer or org admin of the organization, or to a role with "
+                        f"{OVERRIDE}"
+                    )
         for required, scope in ((ORG_ADMIN_ROLE, ScopeType.ORG), (SUPERADMIN_ROLE, ScopeType.PLATFORM)):
             role = self.roles.get(required)
             if role is None or role.scope is not scope:

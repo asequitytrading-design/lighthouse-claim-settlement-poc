@@ -10,7 +10,7 @@ Verified on the Free Edition workspace on 2026-11-27. Synthetic data only.
 
 ```
  applications (claim settlement assistant, lighthouse eval/try, notebooks, jobs)
-      │  logical model keys (claims-medium, claims-judge, embed-default ...)
+      │  logical model keys (medium, judge, embed-default ...)
       ▼
  GatewayChatClient / GatewayEmbeddingClient ──► Unity Gateway  <host>/ai-gateway/mlflow/v1
       │  header Databricks-Ai-Gateway-Request-Tags:            │  routes to system.ai.<model>
@@ -92,11 +92,11 @@ Probed through Unity Gateway on 2026-11-27 (chat "Reply OK"; embeddings dimensio
 
 | Key | Model service | Task | Role | Status |
 |---|---|---|---|---|
-| `claims-small` | `system.ai.gpt-oss-20b` | chat | app | approved |
-| `claims-medium` | `system.ai.qwen35-122b-a10b` | chat | app (default) | approved |
-| `claims-judge` | `system.ai.gpt-oss-120b` | chat | judge (different family, ADR-003) | approved |
-| `claims-alt-qwen-next` | `system.ai.qwen3-next-80b-a3b-instruct` | chat | app | candidate |
-| `claims-alt-llama` | `system.ai.llama-4-maverick` | chat | app, judge | candidate |
+| `small` | `system.ai.gpt-oss-20b` | chat | app | approved |
+| `medium` | `system.ai.qwen35-122b-a10b` | chat | app (default) | approved |
+| `judge` | `system.ai.gpt-oss-120b` | chat | judge (different family, ADR-003) | approved |
+| `alt-qwen-next` | `system.ai.qwen3-next-80b-a3b-instruct` | chat | app | candidate |
+| `alt-llama` | `system.ai.llama-4-maverick` | chat | app, judge | candidate |
 | `embed-default` | `system.ai.qwen3-embedding-0-6b` | embeddings (1024-d) | embedding | approved |
 | `frontier-claude-sonnet`, `frontier-gpt`, `frontier-gemini` | `system.ai.databricks-…` | chat | app, judge | unavailable (404 on Free Edition) |
 | `embed-gte-large`, `embed-bge-large` | `system.ai.gte_large_en_v1_5`, `bge_large_en_v1_5` | embeddings | embedding | unavailable (serving endpoints only, not routed by the gateway) |
@@ -118,7 +118,7 @@ replace them with contract rates (`price_source: contract`) before using cost fo
 | `hybrid` | Vector Search `HYBRID` (full-text + vector, rank fusion) | MRR 0.911, hit@1 0.87, ~390 ms |
 | `filtered_hybrid` | rules-based product router → `doc_id IN (...)` filter, then hybrid | MRR 0.956, hit@1 0.93, ~390 ms |
 | `parent_document` | hybrid chunks grouped per document; whole documents returned | MRR 0.911, hit@1 0.87, ~440 ms |
-| `llm_rerank` | hybrid top 8 re-ordered by `claims-small` through the gateway | MRR 1.000, hit@1 1.00, ~2,400 ms, +1 call/query |
+| `llm_rerank` | hybrid top 8 re-ordered by `small` through the gateway | MRR 1.000, hit@1 1.00, ~2,400 ms, +1 call/query |
 
 All five reach hit@3 = 1.0. Proposal (not yet decided): `filtered_hybrid` as the assistant's
 default with parent-document context; `llm_rerank` only where the first passage must be right.
@@ -134,7 +134,7 @@ the knowledge base."*
 
 1. **Retrieval confidence**: dense similarity of the best chunk, `(sim - 0.50) / (0.70 - 0.50)`
    clipped to 0..1. Below 0.50 the answer is refused with no model call.
-2. **Answerability**: `claims-small` answers only from the retrieved passages, with passage
+2. **Answerability**: `small` answers only from the retrieved passages, with passage
    citations and verbatim quotes, or replies not answerable (purpose `grounded_answer`).
 3. **Quote verification**: code checks each quote appears in a cited passage.
 

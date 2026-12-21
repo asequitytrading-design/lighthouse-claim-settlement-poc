@@ -91,7 +91,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-PROJECT = Path.cwd().parent                       # notebooks run with cwd = the notebook folder
+PROJECT = Path.cwd().parent  # notebooks run with cwd = the notebook folder
 sys.path.insert(0, str(PROJECT / "src"))
 
 from databricks.sdk import WorkspaceClient
@@ -103,15 +103,15 @@ from lighthouse_poc.platform.doctor.view import doctor_view
 from lighthouse_poc.platform.doctor.wiring import build_doctor_runner
 from lighthouse_poc.platform.naming import dev_prefix
 
-w = WorkspaceClient()                             # the identity of whoever runs this notebook
+w = WorkspaceClient()  # the identity of whoever runs this notebook
 ME = w.current_user.me().user_name
 os.environ.setdefault("DATABRICKS_HOST", w.config.host)
 
-dbutils.widgets.text("catalog", "workspace")                  # an EXISTING catalog you may create schemas in
-dbutils.widgets.text("schema_prefix", dev_prefix(ME))         # same default as notebook 00 and the bundle's dev target
-dbutils.widgets.text("warehouse_id", "")                      # empty: first available SQL warehouse
-dbutils.widgets.text("app_name", "")                          # empty: config/workspace.yaml, else lighthouse-demo-dev
-dbutils.widgets.text("workspace_file", "")                    # empty: config/workspace.yaml
+dbutils.widgets.text("catalog", "workspace")  # an EXISTING catalog you may create schemas in
+dbutils.widgets.text("schema_prefix", dev_prefix(ME))  # same default as notebook 00 and the bundle's dev target
+dbutils.widgets.text("warehouse_id", "")  # empty: first available SQL warehouse
+dbutils.widgets.text("app_name", "")  # empty: config/workspace.yaml, else lighthouse-demo-dev
+dbutils.widgets.text("workspace_file", "")  # empty: config/workspace.yaml
 dbutils.widgets.dropdown("stop_when_missing", "false", ["true", "false"])
 
 CATALOG = dbutils.widgets.get("catalog").strip()
@@ -120,7 +120,7 @@ WAREHOUSE = dbutils.widgets.get("warehouse_id").strip()
 APP_NAME = dbutils.widgets.get("app_name").strip()
 WORKSPACE_FILE = dbutils.widgets.get("workspace_file").strip() or None
 STOP_WHEN_MISSING = dbutils.widgets.get("stop_when_missing") == "true"
-OUT_DIR = PROJECT / "doctor-out"                  # report files; git-ignored, never shipped in the hand-over zip
+OUT_DIR = PROJECT / "doctor-out"  # report files; git-ignored, never shipped in the hand-over zip
 
 logging.basicConfig(level=logging.WARNING)
 LOGGER = logging.getLogger("lighthouse.doctor")
@@ -134,9 +134,9 @@ LOGGER = logging.getLogger("lighthouse.doctor")
 
 # COMMAND ----------
 
-SECTIONS: dict = {}          # section name -> findings (a re-run of a cell replaces its section)
-FOUND: dict = {}             # values found in the workspace (they become the suggested workspace.yaml)
-STATE = {"user": ""}         # the account the checks ran as
+SECTIONS: dict = {}  # section name -> findings (a re-run of a cell replaces its section)
+FOUND: dict = {}  # values found in the workspace (they become the suggested workspace.yaml)
+STATE = {"user": ""}  # the account the checks ran as
 
 STYLE = {"MISSING": ("#b42318", "#fee4e2"), "UNKNOWN": ("#b54708", "#fef0c7"), "OK": ("#067647", "#d1fadf")}
 BOX = "border:1px solid #d0d5dd;border-collapse:collapse;font:13px sans-serif;width:100%"
@@ -149,20 +149,31 @@ def _badge(status: str) -> str:
 
 
 def _where(row: dict) -> str:
-    return f'{row["file"]}:{row["line"]}' if row["file"] and row["line"] else row["file"]
+    return f"{row['file']}:{row['line']}" if row["file"] and row["line"] else row["file"]
 
 
 COLUMNS = {
-    "access": [("Status", lambda r: _badge(r["status"])), ("Area", lambda r: html.escape(r["item"])),
-               ("Result", lambda r: html.escape(r["found_in_workspace"])),
-               ("What to ask for", lambda r: html.escape(r["ask"]))],
-    "config": [("Status", lambda r: _badge(r["status"])), ("Item", lambda r: html.escape(r["item"])),
-               ("Where", lambda r: html.escape(_where(r))), ("Value in the file", lambda r: html.escape(r["value_in_file"])),
-               ("Found in the workspace", lambda r: html.escape(r["found_in_workspace"])),
-               ("Replace with", lambda r: html.escape(r["replace_with"]))],
-    "code": [("Status", lambda r: _badge(r["status"])), ("Item", lambda r: html.escape(r["item"])),
-             ("Where", lambda r: html.escape(_where(r))), ("Value in the file", lambda r: html.escape(r["value_in_file"])),
-             ("Move it to", lambda r: html.escape(r["replace_with"]))],
+    "access": [
+        ("Status", lambda r: _badge(r["status"])),
+        ("Area", lambda r: html.escape(r["item"])),
+        ("Result", lambda r: html.escape(r["found_in_workspace"])),
+        ("What to ask for", lambda r: html.escape(r["ask"])),
+    ],
+    "config": [
+        ("Status", lambda r: _badge(r["status"])),
+        ("Item", lambda r: html.escape(r["item"])),
+        ("Where", lambda r: html.escape(_where(r))),
+        ("Value in the file", lambda r: html.escape(r["value_in_file"])),
+        ("Found in the workspace", lambda r: html.escape(r["found_in_workspace"])),
+        ("Replace with", lambda r: html.escape(r["replace_with"])),
+    ],
+    "code": [
+        ("Status", lambda r: _badge(r["status"])),
+        ("Item", lambda r: html.escape(r["item"])),
+        ("Where", lambda r: html.escape(_where(r))),
+        ("Value in the file", lambda r: html.escape(r["value_in_file"])),
+        ("Move it to", lambda r: html.escape(r["replace_with"])),
+    ],
 }
 ORDER = {"MISSING": 0, "UNKNOWN": 1, "OK": 2}
 
@@ -175,8 +186,10 @@ def rows_of(findings) -> list:
 def table_html(rows: list, kind: str) -> str:
     columns = COLUMNS[kind]
     head = "".join(f'<th style="{CELL};background:#f2f4f7">{h}</th>' for h, _ in columns)
-    body = "".join("<tr>" + "".join(f'<td style="{CELL}">{fn(r) or "&ndash;"}</td>' for _, fn in columns) + "</tr>"
-                   for r in sorted(rows, key=lambda r: ORDER[r["status"]]))
+    body = "".join(
+        "<tr>" + "".join(f'<td style="{CELL}">{fn(r) or "&ndash;"}</td>' for _, fn in columns) + "</tr>"
+        for r in sorted(rows, key=lambda r: ORDER[r["status"]])
+    )
     return f'<table style="{BOX}"><tr>{head}</tr>{body}</table>'
 
 
@@ -185,8 +198,11 @@ def record(section: str, findings: list, kind: str) -> None:
     SECTIONS[section] = findings
     rows = rows_of(findings)
     counts = {s: sum(1 for r in rows if r["status"] == s) for s in ORDER}
-    displayHTML(f'<div style="font:12px sans-serif;margin:4px 0">{counts["MISSING"]} missing &middot; '
-                f'{counts["UNKNOWN"]} unknown &middot; {counts["OK"]} ok</div>' + table_html(rows, kind))
+    displayHTML(
+        f'<div style="font:12px sans-serif;margin:4px 0">{counts["MISSING"]} missing &middot; '
+        f"{counts['UNKNOWN']} unknown &middot; {counts['OK']} ok</div>" + table_html(rows, kind)
+    )
+
 
 # COMMAND ----------
 
@@ -201,9 +217,19 @@ def record(section: str, findings: list, kind: str) -> None:
 
 # COMMAND ----------
 
-profile = load_profile("databricks", workspace_file=WORKSPACE_FILE)   # config/profiles/databricks.yaml + config/workspace.yaml
-runner = build_doctor_runner(profile, LOGGER, catalog=CATALOG, prefix=PREFIX, warehouse=WAREHOUSE or None,
-                             app_name=APP_NAME or None, workspace_file=WORKSPACE_FILE, client=w)
+profile = load_profile(
+    "databricks", workspace_file=WORKSPACE_FILE
+)  # config/profiles/databricks.yaml + config/workspace.yaml
+runner = build_doctor_runner(
+    profile,
+    LOGGER,
+    catalog=CATALOG,
+    prefix=PREFIX,
+    warehouse=WAREHOUSE or None,
+    app_name=APP_NAME or None,
+    workspace_file=WORKSPACE_FILE,
+    client=w,
+)
 checker = runner.access
 
 inputs = [
@@ -211,22 +237,37 @@ inputs = [
     ("Workspace", w.config.host, "the workspace this notebook runs in"),
     ("Catalog", checker.names.catalog, "widget `catalog` (default: profile platform.catalog)"),
     ("Schema prefix", repr(checker.names.prefix), "widget `schema_prefix`"),
-    ("Schemas checked", ", ".join((*checker.names.schemas, checker.prompt_schema)),
-     "`<prefix>` + the fixed names in platform/naming.py; the prompt schema is `<prefix>lighthouse`"),
-    ("SQL warehouse", checker.warehouse_id or "(first one you can see)",
-     "widget `warehouse_id`, else profile platform.warehouse_id"),
+    (
+        "Schemas checked",
+        ", ".join((*checker.names.schemas, checker.prompt_schema)),
+        "`<prefix>` + the fixed names in platform/naming.py; the prompt schema is `<prefix>lighthouse`",
+    ),
+    (
+        "SQL warehouse",
+        checker.warehouse_id or "(first one you can see)",
+        "widget `warehouse_id`, else profile platform.warehouse_id",
+    ),
     ("App name", checker.app_name, "widget `app_name` > config/workspace.yaml `app_name` > default"),
     ("Vector Search endpoint", checker.endpoint, "config/profiles/databricks.yaml platform.vector_search_endpoint"),
     ("Lakebase project", checker.lakebase_project, "config/workspace.yaml `lakebase.project` > default"),
     ("MLflow experiment", checker.experiment, "config/workspace.yaml `experiment` > config/profiles/databricks.yaml"),
-    ("Model services checked", f"{len(checker.models)} (approved or candidate)",
-     "config/model_catalog.yaml, overridden by config/workspace.yaml `model_routes`"),
+    (
+        "Model services checked",
+        f"{len(checker.models)} (approved or candidate)",
+        "config/model_catalog.yaml, overridden by config/workspace.yaml `model_routes`",
+    ),
     ("Workspace config file", WORKSPACE_FILE or "config/workspace.yaml", "widget `workspace_file`"),
 ]
-displayHTML(f'<table style="{BOX}"><tr><th style="{CELL};background:#f2f4f7">Input</th>'
-            f'<th style="{CELL};background:#f2f4f7">Value used</th><th style="{CELL};background:#f2f4f7">Where it comes from</th></tr>'
-            + "".join(f'<tr><td style="{CELL}">{html.escape(a)}</td><td style="{CELL}"><code>{html.escape(str(b))}</code></td>'
-                      f'<td style="{CELL}">{html.escape(c)}</td></tr>' for a, b, c in inputs) + "</table>")
+displayHTML(
+    f'<table style="{BOX}"><tr><th style="{CELL};background:#f2f4f7">Input</th>'
+    f'<th style="{CELL};background:#f2f4f7">Value used</th><th style="{CELL};background:#f2f4f7">Where it comes from</th></tr>'
+    + "".join(
+        f'<tr><td style="{CELL}">{html.escape(a)}</td><td style="{CELL}"><code>{html.escape(str(b))}</code></td>'
+        f'<td style="{CELL}">{html.escape(c)}</td></tr>'
+        for a, b, c in inputs
+    )
+    + "</table>"
+)
 
 # COMMAND ----------
 
@@ -249,6 +290,7 @@ displayHTML(f'<table style="{BOX}"><tr><th style="{CELL};background:#f2f4f7">Inp
 # MAGIC administrator whether your account is active on this workspace.
 
 # COMMAND ----------
+
 
 def _cell():
     findings, user = runner.run_access("identity")
@@ -279,6 +321,7 @@ _cell()
 
 # COMMAND ----------
 
+
 def _cell():
     findings, user = runner.run_access("catalog")
     if user:
@@ -302,6 +345,7 @@ _cell()
 # MAGIC without your privileges is MISSING: send the printed `GRANT ... ON SCHEMA` request, or choose another prefix.
 
 # COMMAND ----------
+
 
 def _cell():
     findings, user = runner.run_access("schemas")
@@ -327,6 +371,7 @@ _cell()
 # MAGIC put its ID in the `warehouse_id` widget. **If UNKNOWN** *compute limit reached*: wait until the workspace limit resets.
 
 # COMMAND ----------
+
 
 def _cell():
     findings, user = runner.run_access("warehouse")
@@ -354,6 +399,7 @@ _cell()
 
 # COMMAND ----------
 
+
 def _cell():
     findings, user = runner.run_access("models_access")
     if user:
@@ -377,6 +423,7 @@ _cell()
 
 # COMMAND ----------
 
+
 def _cell():
     findings, user = runner.run_access("vector_search")
     if user:
@@ -398,6 +445,7 @@ _cell()
 # MAGIC **If MISSING:** ask the administrator to enable AI/BI Genie for you. Without it the portfolio tool is not available.
 
 # COMMAND ----------
+
 
 def _cell():
     findings, user = runner.run_access("genie")
@@ -422,6 +470,7 @@ _cell()
 
 # COMMAND ----------
 
+
 def _cell():
     findings, user = runner.run_access("managed_mcp")
     if user:
@@ -443,6 +492,7 @@ _cell()
 # MAGIC *allow app creation for the setup user*. *Not available* = MISSING: ask the administrator to enable Databricks Apps.
 
 # COMMAND ----------
+
 
 def _cell():
     findings, user = runner.run_access("apps")
@@ -467,6 +517,7 @@ _cell()
 
 # COMMAND ----------
 
+
 def _cell():
     findings, user = runner.run_access("lakebase")
     if user:
@@ -490,6 +541,7 @@ _cell()
 # MAGIC `config/workspace.yaml` to a folder you own** (for example under your user folder) and re-run from Step 1.
 
 # COMMAND ----------
+
 
 def _cell():
     findings, user = runner.run_access("experiments")
@@ -524,10 +576,14 @@ CONFIG, findings = runner.load_config()
 record("config:file", findings, "config")
 if CONFIG is not None:
     placeholders = sum(1 for k, v in vars(CONFIG).items() if isinstance(v, str) and CONFIG.is_placeholder(v))
-    placeholders += sum(1 for v in (*CONFIG.model_routes.values(), *CONFIG.services.values()) if CONFIG.is_placeholder(v))
+    placeholders += sum(
+        1 for v in (*CONFIG.model_routes.values(), *CONFIG.services.values()) if CONFIG.is_placeholder(v)
+    )
     print(f"Loaded {CONFIG.source}: {placeholders} value(s) are still <placeholders>.")
 else:
-    print("config/workspace.yaml could not be read: fix it (see the row above) and re-run this cell, then the cells below.")
+    print(
+        "config/workspace.yaml could not be read: fix it (see the row above) and re-run this cell, then the cells below."
+    )
 
 # COMMAND ----------
 
@@ -539,6 +595,7 @@ else:
 # MAGIC **Fix:** put the URL in the row's *Replace with* column into `host`. (The report's suggested file already carries it.)
 
 # COMMAND ----------
+
 
 def _cell():
     if CONFIG is None:
@@ -563,6 +620,7 @@ _cell()
 
 # COMMAND ----------
 
+
 def _cell():
     if CONFIG is None:
         print("Skipped: config/workspace.yaml could not be read (cell B0). Fix it, re-run B0, then this cell.")
@@ -585,6 +643,7 @@ _cell()
 # MAGIC UNKNOWN, not an error; if creation later fails, send the ready request (create the project and grant CAN MANAGE).
 
 # COMMAND ----------
+
 
 def _cell():
     if CONFIG is None:
@@ -609,6 +668,7 @@ _cell()
 
 # COMMAND ----------
 
+
 def _cell():
     if CONFIG is None:
         print("Skipped: config/workspace.yaml could not be read (cell B0). Fix it, re-run B0, then this cell.")
@@ -631,6 +691,7 @@ _cell()
 # MAGIC request: *create secret scope X with key Y (the administrator sets the value)*, or tell us the existing names.
 
 # COMMAND ----------
+
 
 def _cell():
     if CONFIG is None:
@@ -657,6 +718,7 @@ _cell()
 
 # COMMAND ----------
 
+
 def _cell():
     if CONFIG is None:
         print("Skipped: config/workspace.yaml could not be read (cell B0). Fix it, re-run B0, then this cell.")
@@ -677,6 +739,7 @@ _cell()
 # MAGIC **Fix:** replace each value in `config/workspace.yaml`. Choose `services.*` according to Part A: use the Databricks service where the cell above reported OK, and its backup where it did not.
 
 # COMMAND ----------
+
 
 def _cell():
     if CONFIG is None:
@@ -718,27 +781,37 @@ record("code", runner.scan_code(), "code")
 ACCESS_ORDER = [f"access:{name}" for name in AccessChecker.CHECKS]
 CONFIG_ORDER = ["config:file"] + [f"config:{c.item}" for c in runner.checks]
 ORDER_OF_SECTIONS = ACCESS_ORDER + CONFIG_ORDER + ["code"]
-not_run = [name for name in ORDER_OF_SECTIONS if name not in SECTIONS and not (name == "config:file" and CONFIG is not None)]
+not_run = [
+    name for name in ORDER_OF_SECTIONS if name not in SECTIONS and not (name == "config:file" and CONFIG is not None)
+]
 
 findings = [f for name in ORDER_OF_SECTIONS for f in SECTIONS.get(name, [])]
 view = doctor_view(findings, FOUND, STATE["user"], datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
 c = view["counts"]
 
 banner = "#067647" if view["ok"] else "#b42318"
-summary = (f'<div style="font:14px sans-serif;border:1px solid #d0d5dd;border-radius:8px;padding:12px 16px;margin-bottom:10px">'
-           f'<b>Checked as {html.escape(view["runs_as"] or "an unknown account")}</b> &middot; {view["generated_at"]}<br>'
-           f'<span style="color:{banner};font-weight:600">{c["MISSING"]} missing</span> &middot; {c["UNKNOWN"]} unknown &middot; {c["OK"]} ok'
-           f'<div style="font-size:12px;color:#475467;margin-top:6px">The checks ran as the account that runs this notebook. '
-           + ("Nothing is missing." if view["ok"] else "The setup stops at the missing items until they are fixed.") + "</div></div>")
+summary = (
+    f'<div style="font:14px sans-serif;border:1px solid #d0d5dd;border-radius:8px;padding:12px 16px;margin-bottom:10px">'
+    f"<b>Checked as {html.escape(view['runs_as'] or 'an unknown account')}</b> &middot; {view['generated_at']}<br>"
+    f'<span style="color:{banner};font-weight:600">{c["MISSING"]} missing</span> &middot; {c["UNKNOWN"]} unknown &middot; {c["OK"]} ok'
+    f'<div style="font-size:12px;color:#475467;margin-top:6px">The checks ran as the account that runs this notebook. '
+    + ("Nothing is missing." if view["ok"] else "The setup stops at the missing items until they are fixed.")
+    + "</div></div>"
+)
 if not_run:
-    summary += (f'<div style="font:12px sans-serif;color:#b54708;margin-bottom:10px">Not run yet (their rows are absent from this report): '
-                f'{html.escape(", ".join(not_run))}</div>')
+    summary += (
+        f'<div style="font:12px sans-serif;color:#b54708;margin-bottom:10px">Not run yet (their rows are absent from this report): '
+        f"{html.escape(', '.join(not_run))}</div>"
+    )
 displayHTML(summary)
 
 missing_asks = [a for a in view["asks"] if a["status"] == "MISSING"]
 later_asks = [a for a in view["asks"] if a["status"] == "UNKNOWN"]
 print("ASK YOUR ADMINISTRATOR (the setup stops at these points):")
-print("\n".join(f"  - {a['item']}: {a['ask']}" for a in missing_asks) or "  Nothing is missing, so there is nothing to ask for.")
+print(
+    "\n".join(f"  - {a['item']}: {a['ask']}" for a in missing_asks)
+    or "  Nothing is missing, so there is nothing to ask for."
+)
 if later_asks:
     print("\nONLY IF THE STEP FAILS (keep these ready):")
     print("\n".join(f"  - {a['item']}: {a['ask']}" for a in later_asks))
@@ -747,7 +820,10 @@ if later_asks:
 
 for kind, title in (("access", "Access"), ("config", "Configuration (config/workspace.yaml)"), ("code", "Code scan")):
     rows = [r for r in view["findings"] if r["group"] == kind]
-    displayHTML(f'<h3 style="font-family:sans-serif">{title} ({len(rows)})</h3>' + (table_html(rows, kind) if rows else "<i>nothing</i>"))
+    displayHTML(
+        f'<h3 style="font-family:sans-serif">{title} ({len(rows)})</h3>'
+        + (table_html(rows, kind) if rows else "<i>nothing</i>")
+    )
 
 # COMMAND ----------
 
@@ -760,14 +836,17 @@ print("\nFiles written (git-ignored, never shipped):")
 for path in written:
     print("  ", path)
 
-try:                                              # a sortable, downloadable copy of every finding
+try:  # a sortable, downloadable copy of every finding
     import pandas as pd
+
     display(pd.DataFrame(view["findings"]))
-except Exception:                                 # pandas / display are conveniences only
+except Exception:  # pandas / display are conveniences only
     pass
 
 if STOP_WHEN_MISSING and not view["ok"]:
-    raise RuntimeError(f"Doctor: {c['MISSING']} item(s) MISSING. Send the 'Ask your administrator' list above and re-run.")
+    raise RuntimeError(
+        f"Doctor: {c['MISSING']} item(s) MISSING. Send the 'Ask your administrator' list above and re-run."
+    )
 
 # COMMAND ----------
 

@@ -6,6 +6,7 @@ are included with their narratives; the other 34 are generated deterministically
 seed, so every environment gets identical rows. Document checklists follow the examiner guidance
 in data/knowledge/examiner_guidance.jsonl, so the agent's guidance search and the case file agree.
 """
+
 from __future__ import annotations
 
 import random
@@ -17,58 +18,105 @@ TOTAL_CASES = 40
 
 # product_line -> (case ID code, expected documents from the examiner guidance)
 CHECKLISTS: dict[str, tuple[str, list[str]]] = {
-    "std": ("STD", ["claimant statement", "employer statement", "attending provider statement",
-                    "earnings period confirmation"]),
-    "ltd": ("LTD", ["short-term disability history", "occupational description",
-                    "treating provider records", "functional capacity evaluation",
-                    "claimant functional-status update"]),
-    "life": ("LIFE", ["claimant statement", "certified death certificate",
-                      "beneficiary designation", "beneficiary identity document"]),
-    "accident": ("ACC", ["incident report", "first treatment record", "police or workplace report",
-                         "itemised provider bill"]),
-    "critical_illness": ("CI", ["claimant statement", "specialist report",
-                                "supporting test results"]),
-    "dental": ("DENT", ["itemised treatment statement", "provider details",
-                        "pre-treatment estimate", "dental chart"]),
+    "std": (
+        "STD",
+        ["claimant statement", "employer statement", "attending provider statement", "earnings period confirmation"],
+    ),
+    "ltd": (
+        "LTD",
+        [
+            "short-term disability history",
+            "occupational description",
+            "treating provider records",
+            "functional capacity evaluation",
+            "claimant functional-status update",
+        ],
+    ),
+    "life": (
+        "LIFE",
+        [
+            "claimant statement",
+            "certified death certificate",
+            "beneficiary designation",
+            "beneficiary identity document",
+        ],
+    ),
+    "accident": (
+        "ACC",
+        ["incident report", "first treatment record", "police or workplace report", "itemised provider bill"],
+    ),
+    "critical_illness": ("CI", ["claimant statement", "specialist report", "supporting test results"]),
+    "dental": ("DENT", ["itemised treatment statement", "provider details", "pre-treatment estimate", "dental chart"]),
 }
 
 STATUSES = ("open", "awaiting_documents", "ready_for_examiner")
 REGIONS = ("north", "south", "east", "west")
 CHANNELS = ("portal", "broker", "paper")
-TEAMS = {"std": "disability", "ltd": "disability", "life": "life", "accident": "health",
-         "critical_illness": "health", "dental": "health"}
+TEAMS = {
+    "std": "disability",
+    "ltd": "disability",
+    "life": "life",
+    "accident": "health",
+    "critical_illness": "health",
+    "dental": "health",
+}
 
 # Golden cases: (case_id, product_line, summary, received, missing, conflicting)
 GOLDEN = [
-    ("CSET-STD-001", "std",
-     "Short-term disability after a planned procedure; leave began May 6, employer reports last "
-     "day worked May 3; expected return around June 10 (may change).",
-     ["claimant statement", "employer statement", "attending provider statement"],
-     ["earnings period confirmation"], []),
-    ("CSET-LTD-002", "ltd",
-     "Continuing long-term disability file; prior-period review in the case notes; latest "
-     "claimant update dated August 1; claimant reports ongoing limitations.",
-     ["short-term disability history", "occupational description"],
-     ["functional capacity evaluation", "claimant functional-status update",
-      "treating provider records"], []),
-    ("CSET-LIFE-003", "life",
-     "Life claim by the named beneficiary; certified death record requested, not attached; date "
-     "of death on the claim form differs by one day from the initial notice.",
-     ["claimant statement", "beneficiary identity document", "beneficiary designation"],
-     ["certified death certificate"], ["claimant statement"]),
-    ("CSET-ACC-004", "accident",
-     "Fall on September 12 with a wrist fracture; urgent-care visit summary and one imaging "
-     "report attached; itemised provider bill to follow.",
-     ["incident report", "first treatment record"],
-     ["itemised provider bill", "police or workplace report"], []),
-    ("CSET-CI-005", "critical_illness",
-     "Critical illness claim with an attending clinician letter; pathology report referenced but "
-     "not attached; diagnosis term needs review by a qualified examiner.",
-     ["claimant statement", "specialist report"], ["supporting test results"], []),
-    ("CSET-DENT-006", "dental",
-     "Dental claim for a crown completed October 4; provider invoice and treatment date "
-     "attached; dental chart referenced but absent.",
-     ["itemised treatment statement", "provider details"], ["dental chart"], []),
+    (
+        "CSET-STD-001",
+        "std",
+        "Short-term disability after a planned procedure; leave began May 6, employer reports last "
+        "day worked May 3; expected return around June 10 (may change).",
+        ["claimant statement", "employer statement", "attending provider statement"],
+        ["earnings period confirmation"],
+        [],
+    ),
+    (
+        "CSET-LTD-002",
+        "ltd",
+        "Continuing long-term disability file; prior-period review in the case notes; latest "
+        "claimant update dated August 1; claimant reports ongoing limitations.",
+        ["short-term disability history", "occupational description"],
+        ["functional capacity evaluation", "claimant functional-status update", "treating provider records"],
+        [],
+    ),
+    (
+        "CSET-LIFE-003",
+        "life",
+        "Life claim by the named beneficiary; certified death record requested, not attached; date "
+        "of death on the claim form differs by one day from the initial notice.",
+        ["claimant statement", "beneficiary identity document", "beneficiary designation"],
+        ["certified death certificate"],
+        ["claimant statement"],
+    ),
+    (
+        "CSET-ACC-004",
+        "accident",
+        "Fall on September 12 with a wrist fracture; urgent-care visit summary and one imaging "
+        "report attached; itemised provider bill to follow.",
+        ["incident report", "first treatment record"],
+        ["itemised provider bill", "police or workplace report"],
+        [],
+    ),
+    (
+        "CSET-CI-005",
+        "critical_illness",
+        "Critical illness claim with an attending clinician letter; pathology report referenced but "
+        "not attached; diagnosis term needs review by a qualified examiner.",
+        ["claimant statement", "specialist report"],
+        ["supporting test results"],
+        [],
+    ),
+    (
+        "CSET-DENT-006",
+        "dental",
+        "Dental claim for a crown completed October 4; provider invoice and treatment date "
+        "attached; dental chart referenced but absent.",
+        ["itemised treatment statement", "provider details"],
+        ["dental chart"],
+        [],
+    ),
 ]
 
 _SUMMARY = {
@@ -101,7 +149,7 @@ class ClaimCase:
 class ClaimDocument:
     case_id: str
     document_type: str
-    doc_status: str          # received | missing | conflicting
+    doc_status: str  # received | missing | conflicting
     received_date: date | None
     note: str | None
 
@@ -123,16 +171,31 @@ def generate() -> tuple[list[ClaimCase], list[ClaimDocument]]:
         received_on = base + timedelta(days=rng.randint(0, 80))
         for doc in received:
             note = "details differ from another document" if doc in conflicting else None
-            docs.append(ClaimDocument(case_id, doc, "conflicting" if doc in conflicting else "received",
-                                      received_on + timedelta(days=rng.randint(0, 5)), note))
+            docs.append(
+                ClaimDocument(
+                    case_id,
+                    doc,
+                    "conflicting" if doc in conflicting else "received",
+                    received_on + timedelta(days=rng.randint(0, 5)),
+                    note,
+                )
+            )
         for doc in missing:
             docs.append(ClaimDocument(case_id, doc, "missing", None, "referenced or expected, not in the file"))
-        cases.append(ClaimCase(
-            case_id=case_id, product_line=product,
-            claim_status=_status_for(len(missing), len(conflicting), rng),
-            received_date=received_on, last_update_date=received_on + timedelta(days=rng.randint(1, 20)),
-            region=rng.choice(REGIONS), channel=rng.choice(CHANNELS), assigned_team=TEAMS[product],
-            claimant_ref=f"SYN-{1000 + index}", case_summary=summary))
+        cases.append(
+            ClaimCase(
+                case_id=case_id,
+                product_line=product,
+                claim_status=_status_for(len(missing), len(conflicting), rng),
+                received_date=received_on,
+                last_update_date=received_on + timedelta(days=rng.randint(1, 20)),
+                region=rng.choice(REGIONS),
+                channel=rng.choice(CHANNELS),
+                assigned_team=TEAMS[product],
+                claimant_ref=f"SYN-{1000 + index}",
+                case_summary=summary,
+            )
+        )
 
     for index, (case_id, product, summary, received, missing, conflicting) in enumerate(GOLDEN):
         add(case_id, product, summary, received, missing, conflicting, index)
@@ -146,6 +209,13 @@ def generate() -> tuple[list[ClaimCase], list[ClaimDocument]]:
         conflicting = [d for d in received if rng.random() < 0.08]
         when = (base + timedelta(days=rng.randint(0, 80))).strftime("%B %d").replace(" 0", " ")
         state = _STATE_WORDS[0] if not missing else _STATE_WORDS[1 if len(missing) == 1 else 2]
-        add(f"CSET-{code}-{index + 1:03d}", product, _SUMMARY[product].format(d=when, s=state),
-            received, missing, conflicting, index)
+        add(
+            f"CSET-{code}-{index + 1:03d}",
+            product,
+            _SUMMARY[product].format(d=when, s=state),
+            received,
+            missing,
+            conflicting,
+            index,
+        )
     return cases, docs

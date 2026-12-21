@@ -4,12 +4,13 @@ Names come from the platform config (catalog + schema prefix): claims data and t
 in <prefix>ai_claims, the knowledge index in <prefix>ai_knowledge, the Genie space from
 platform.genie_space_id or found by title (create it with `lighthouse platform genie ensure`).
 """
+
 from __future__ import annotations
 
 import logging
 from typing import Any
 
-from ...config import Profile, require, workspace_host
+from ...config import Profile, workspace_host
 from ...exceptions import ConfigurationError
 from ..core.tools import Tool
 from ..tools.databricks_tools import ClaimCaseTool, GuidanceSearchTool, PortfolioTool
@@ -17,22 +18,38 @@ from ..tools.providers import DatabricksManagedMcp, tool_provider_for
 
 
 def _answerer(profile: Profile, logger: logging.Logger):
-    """Grounding check for guidance (claims-small through Unity Gateway, tracked by the run)."""
+    """Grounding check for guidance (small through Unity Gateway, tracked by the run)."""
     from ...gateway import build_chat_model
     from ...platform.grounding import GroundedAnswerer
     from ...platform.model_catalog import load_model_catalog
-    entry = {m.key: m for m in load_model_catalog()}["claims-small"]
-    return GroundedAnswerer(entry, build_chat_model(profile, entry.key, logger), logger,
-                            environment=profile.platform.environment, own_events=False)
+
+    entry = {m.key: m for m in load_model_catalog()}["small"]
+    return GroundedAnswerer(
+        entry,
+        build_chat_model(profile, entry.key, logger),
+        logger,
+        environment=profile.platform.environment,
+        own_events=False,
+    )
 
 
-def build_tools(profile: Profile, logger: logging.Logger, auth: Any = None, embedder: Any = None,
-                workspace: Any = None, http: Any = None, answerer: Any = None,
-                cache: Any = None, cache_threshold: float = 0.95, grounding: bool = True,
-                portfolio: bool = True) -> dict[str, Tool]:
+def build_tools(
+    profile: Profile,
+    logger: logging.Logger,
+    auth: Any = None,
+    embedder: Any = None,
+    workspace: Any = None,
+    http: Any = None,
+    answerer: Any = None,
+    cache: Any = None,
+    cache_threshold: float = 0.95,
+    grounding: bool = True,
+    portfolio: bool = True,
+) -> dict[str, Tool]:
     from ...gateway import build_auth
     from ...platform.genie import GenieSpaces, space_title
     from ...platform.runtime import platform_names
+
     platform = profile.platform
     if platform is None:
         raise ConfigurationError(f"Profile '{profile.name}' has no platform section (Databricks only)")
@@ -41,6 +58,7 @@ def build_tools(profile: Profile, logger: logging.Logger, auth: Any = None, embe
     auth = auth or build_auth(profile.gateway.auth)
     if embedder is None:
         from ...gateway import build_embedding_model
+
         embedder = build_embedding_model(profile, platform.embedding_model, logger)
     # ToolProvider port (R13): the profile decides which MCP servers answer each tool
     provider_key = (platform.tool_provider or DatabricksManagedMcp.key).lower()
@@ -50,6 +68,7 @@ def build_tools(profile: Profile, logger: logging.Logger, auth: Any = None, embe
     elif not space_id and provider_key == DatabricksManagedMcp.key:
         if workspace is None:
             from databricks.sdk import WorkspaceClient
+
             workspace = WorkspaceClient()
         space_id = GenieSpaces(workspace, logger).find(space_title(names))
     provider = tool_provider_for(profile, names, host, space_id)
@@ -60,21 +79,33 @@ def build_tools(profile: Profile, logger: logging.Logger, auth: Any = None, embe
     guidance = provider.endpoint("search_guidance")
     if guidance:
         tools["search_guidance"] = GuidanceSearchTool(
-            guidance.client(auth, logger, http=http), embedder,
+            guidance.client(auth, logger, http=http),
+            embedder,
             answerer=(answerer if answerer is not None else _answerer(profile, logger)) if grounding else None,
-            cache=cache, cache_threshold=cache_threshold,
+            cache=cache,
+            cache_threshold=cache_threshold,
             # grounded and ungrounded results differ: separate cache namespaces
             cache_namespace=f"guidance:{names.vector_index}:{platform.embedding_model}:"
-                            f"{'grounded' if grounding else 'raw'}")
+            f"{'grounded' if grounding else 'raw'}",
+        )
     sql = provider.endpoint("ask_portfolio") if portfolio else None
     if sql:
         tools["ask_portfolio"] = PortfolioTool(sql.client(auth, logger, http=http))
     elif portfolio:
-        reason = (f"no Genie space '{space_title(names)}': run lighthouse platform genie ensure"
-                  if provider.key == DatabricksManagedMcp.key else f"no ask_portfolio server in {provider.key}")
+        reason = (
+            f"no Genie space '{space_title(names)}': run lighthouse platform genie ensure"
+            if provider.key == DatabricksManagedMcp.key
+            else f"no ask_portfolio server in {provider.key}"
+        )
         logger.warning("portfolio_tool_unavailable", extra={"reason": reason})
     missing = [t for t in ("get_claim_case", "search_guidance") if t not in tools]
     if missing:
-        logger.warning("agent_tools_skipped", extra={"tools": missing, "provider": provider.key,
-                                                     "reason": "SKIPPED: no MCP server configured for these tools"})
+        logger.warning(
+            "agent_tools_skipped",
+            extra={
+                "tools": missing,
+                "provider": provider.key,
+                "reason": "SKIPPED: no MCP server configured for these tools",
+            },
+        )
     return tools

@@ -1,4 +1,5 @@
 """One row of the doctor report."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ class DoctorFinding:
     request for the administrator) or UNKNOWN (could not be verified; ``ask`` says what to request
     if the step later fails).
     """
+
     item: str
     file: str = ""
     line: int | None = None

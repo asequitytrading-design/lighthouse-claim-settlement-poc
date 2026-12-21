@@ -9,7 +9,7 @@ behind Kong, the organisation's selected AI gateway) and run unchanged on Databr
 **Decision.**
 - `config/profiles/<env>.yaml` holds everything environment-specific: tracking URI,
   experiment, prompt namespace, gateway kind/base URL/auth, and a map of **logical model
-  names** (`claims-small`, `claims-medium`, `claims-judge`, `mock`) to gateway routes or
+  names** (`small`, `medium`, `judge`, `mock`) to gateway routes or
   model services. Secrets and workspace values come from `${ENV}` references.
 - One `GatewayChatClient` speaks the OpenAI chat-completions API to either gateway.
   Auth is an injected `AuthProvider` (`api_key_header` for Kong, `databricks_sdk`
@@ -36,7 +36,7 @@ Kong runs 2 nginx workers to fit Docker Desktop's default 2 GB VM next to MLflow
 
 ## ADR-003: Judge model separate from the application model family (2026-11-25)
 
-**Decision.** Local judge route `claims-judge` → gemma4-e4b; qwen3.5-9b is the alternate.
+**Decision.** Local judge route `judge` → gemma4-e4b; qwen3.5-9b is the alternate.
 gpt-oss:20b was ruled out as too heavy for the development machine.
 
 **Consequences.** Judge results remain review evidence only; calibrate against SME labels
@@ -113,8 +113,8 @@ lineage params, linked prompt version and 6 traces. Fixes found by the first dep
 - Unity Gateway is available on Free Edition and serves chat completions; gpt-oss-20b/120b,
   qwen35-122b-a10b, qwen3-next-80b and llama-4-maverick answer, Gemma/Llama-3 endpoints and
   frontier models do not. Qwen3.5 returns content as typed parts, so the client keeps only
-  text parts. Bundle defaults: claims-small gpt-oss-20b, claims-medium qwen35-122b-a10b,
-  claims-judge gpt-oss-120b. Real run via the gateway (app + judge): 6/6 on gates and
+  text parts. Bundle defaults: small gpt-oss-20b, medium qwen35-122b-a10b,
+  judge gpt-oss-120b. Real run via the gateway (app + judge): 6/6 on gates and
   judges, no judge errors, no Authorization/Bearer strings in traces.
 - CI exports `BUNDLE_VAR_*` only when the GitHub variable is set, so empty variables keep the
   bundle defaults.
@@ -252,7 +252,7 @@ endpoints for the Kong routes, with app endpoints tracking into `/lighthouse-ui-
 and registered judges. Custom code judges (`src/lighthouse_poc/ui_judges.py`) mirror the
 triage spec's gates and rubric so reviewers can run them on any trace from the Judges page.
 They are self-contained because MLflow stores and re-creates only the function body, and they
-accept dict, JSON-string and chat-completion outputs. LLM judges use `gateway:/kong-claims-judge`.
+accept dict, JSON-string and chat-completion outputs. LLM judges use `gateway:/kong-judge`.
 
 **Consequences.** `MLFLOW_SERVER_ENABLE_CUSTOM_SCORERS=true` is set on the local server only:
 it executes registered code. The UI judge copies duplicate the spec criteria; tests check that
@@ -827,7 +827,8 @@ ECS/EKS, platform data in Aurora). Plan: `docs/spec-access-control.md` (items AC
 **Decision.**
 1. **One deployment = one enterprise with many organizations**; row-level isolation (`org_id` on
    every org-owned record, every named query filtered by the caller's orgs). A schema or catalog per
-   org stays the enterprise option. Existing data belongs to the org **AgenticPlatform**.
+   org stays the enterprise option. Existing data belongs to the org **AgenticPlatform**
+   (shown as **Platform Team** since revision 0028; the ID `agenticplatform` stays).
 2. **Roles in config, bindings in data.** `config/access/roles.yaml` defines permissions and roles
    (superadmin and auditor at platform scope; org admin, developer, reviewer, viewer at org scope;
    `:own` permissions apply to owned or shared resources) and changes only by pull request. Who
@@ -917,7 +918,7 @@ Plan: `docs/spec-use-case-studio.md`, items US0-US12; it replaces roadmap items 
    prompts and models; runs use only that selection plus the built-in gates.
 6. **The studio is an agent built on the platform**: its own prompts in the registry, its own golden
    set and evaluation configuration, and tracked model calls. Each draft is checked against the schema,
-   with a repair loop. Locally it uses `claims-medium`; Databricks models are used only in a small
+   with a repair loop. Locally it uses `medium`; Databricks models are used only in a small
    finalisation run, with the Lead's OK.
 
 **Consequences.**
@@ -927,3 +928,623 @@ Plan: `docs/spec-use-case-studio.md`, items US0-US12; it replaces roadmap items 
 - Scorer files are not code and cannot run code, so the platform executes no developer-supplied
   Python in this phase.
 - Registering the studio in the Agent Registry waits for the Agent Registry work in progress (US11).
+- **MLflow shows the whole use case (X-20).** Its experiment has the prompt, the golden set and the LLM judges in their
+  tabs, and every check by name in its description. Rule-based checks are not registered in MLflow: it would keep them as
+  Python code, and one such entry makes a server refuse to list any judge. All of it is a copy; a step that fails is
+  reported as skipped and stops nothing.
+
+## ADR-031: Agents are created, edited and deleted in the Agent Registry Marketplace; versions are history (2026-12-15)
+
+**Context.** The Agent Registry (ADR-026) held the Claims Copilot, and agents could be added only as
+`agent:` blocks in `config/evals/*.yaml` written by revision 0016 or `lighthouse platform agents sync`. Teams
+want to register and maintain their agents from the app, with the same governance as prompts: who owns an
+agent, which prompt it runs, how risky it is, and what each version was made of.
+
+**Decision.**
+1. **A new tab, Agent Registry** (feature `agent_marketplace`), lists every agent with the one prompt it
+   runs, in a list view (default) or as tiles. The earlier Agents page is renamed *Agent Registry Old*, hidden from the
+   left panel and given its own switch (`agents_old`): nothing depends on it. The Agent Registry is the way
+   into every agent: **View → Open agent** opens the chat (feature `agents`), and Home's *Live agents* and the
+   chat read the Agent Registry's list. The list reads only the registry tables; each agent's prompt is read from the
+   Prompt Registry on its own call with a time limit (`LIGHTHOUSE_PROMPT_LOOKUP_TIMEOUT`), so a slow MLflow
+   never blocks the page.
+2. **Agents are created, edited and deleted on that tab** (`agent.create`, `agent.edit` on the agent itself:
+   developers for their own agents, org admins for their organization's). The agent ID is generated
+   (`agt_` + 10 letters and digits) and never changes. The owner team is the signed-in person's active
+   organization, and the agent belongs to that organization (ADR-028).
+3. **The form's choices are configuration, not code.** Types and risk tiers, with how to choose a tier, come
+   from `config/agent_options.yaml`; models and judge models from the model catalog; evaluation specs from
+   `config/evals`; prompts from the Prompt Registry. Agent statuses keep fixed codes, because the registry's
+   rule for "runs in this app" uses them.
+4. **An agent and its prompt are one to one.** A prompt another agent runs cannot be chosen. The agent runs
+   the prompt's published alias (`@champion`, ADR-010). Choosing a prompt fills its guardrails from the
+   evaluation spec that tests it (hard gates and judge guidelines); the person may edit them.
+5. **A registered version is never rewritten.** The agent's own fields (name, status, risk tier, …) change in
+   place. Changing what a version is made of (prompt, model, judge, spec, guardrails, tools, notes) needs a
+   higher version number, so runs and conversations keep pointing at what they used.
+6. **Deleting removes the agent with its versions and tools.** The default agent (Claims Copilot) cannot be
+   deleted, only retired. Writes are ordered for warehouses without transactions (versions and tools before
+   the agent row; on delete the agent row first) and run in one transaction where the dialect has them.
+
+**Consequences.**
+- New agents need no pull request. `config/evals` `agent:` blocks remain a seed format: `platform agents
+  sync` sets a configured agent's fields back to its file, and registers a deleted one again.
+- Deleting loses an agent's version history; retiring keeps it. The confirmation says so.
+- Revision 0016 is data only. The coupling map moves to 1.11.0 (no new vendor construct).
+- The Use case studio is registered as two agents, one for each of its prompts (US11, 2026-12-15), from `agent:`
+  blocks in its evaluation specs. A runtime names the interface it opens in: `chat`, or `use_case` for the studio,
+  which opens on the Use cases page. Only `chat` agents are accepted by the chat API.
+
+## ADR-032: Logical model names name no use case (2026-12-16)
+
+**Context.** The names `claims-small`, `claims-medium`, `claims-judge` and others came from the first use case. Lighthouse is a
+platform for any life or medical insurance use case, and developers of an underwriting use case picked a "claims" model.
+
+**Decision.** The names say what a model is for: `small`, `medium`, `judge`, `judge-alt`, `alt-qwen-next`, `alt-llama`. The same
+names are used in the profiles, the model catalog and prices, Kong (`/ai/<name>`) and the MLflow AI Gateway (`kong-<name>`).
+
+**Consequences.**
+- Revision 0017 renames stored rows, so prices, costs and quality history stay connected. It changes data only.
+- Old names in workspace files, saved evaluation configurations, commands and request tags of earlier calls are read as the
+  new ones (`lighthouse_poc/model_names.py`). Nothing writes them any more.
+- MLflow runs keep the model name they were logged with: run parameters cannot be changed.
+- The three claims evaluation specs name a model in a comment, which is part of their fingerprint: runs that were not approved
+  yet have to be repeated. The same goes for runs of an evaluation configuration saved with an old name.
+
+## ADR-033: A use case can have several prompts (2026-12-16)
+
+**Context.** A use case is an MLflow experiment (ADR-030), but each evaluation spec had an experiment of its own, so a use case
+had exactly one prompt. The Use case studio, which has two, appeared as two use cases. MLflow links many prompts to one
+experiment, and one prompt to several experiments (prompt tag `_mlflow_experiment_ids`).
+
+**Decision.** An evaluation spec still scores one prompt: its golden set, gates, rubric and judges. The optional key `use_case:`
+names the use case it belongs to; without it the spec's own name is the use case, as before. Specs with the same `use_case:`
+share one experiment, `<base>-<use case>`, and one row on the Use cases page. The studio's two prompts are the first example
+(`use_case_studio`).
+
+**Consequences.**
+- Scorers, datasets, evaluation configurations and organization ownership stay with the spec. `use_case:` is not part of its
+  fingerprint: naming a use case does not invalidate runs or approvals.
+- In a shared experiment the registered judges carry the name of their spec, and the description has a line per prompt.
+- `lighthouse platform experiments sync` gives the use case the newest experiment its specs had before, with its runs, and
+  links the other prompts and golden sets to it. The other experiments stay readable; MLflow cannot move runs.
+- On Databricks a golden set belongs to one experiment, so it may be reported as skipped; everything else uses the same calls.
+- Revision 0018 gives the studio's two agents the shared use case. Studio calls are recorded under `use_case_studio`; earlier
+  calls keep the name they were recorded with.
+- A use case created in the app still has one prompt of its own. Several there need the inputs and output fields per prompt
+  in the table, which is a separate item.
+
+## ADR-034: Prompt versions and whole prompts can be deleted; their history stays (2026-12-16)
+
+*Superseded by ADR-037 (2026-12-17): prompts and agents are retired, never deleted.*
+
+**Context.** People asked to edit and delete prompts in the Prompt Registry, and old prompts should not pile up. Versions
+are immutable and approvals are bound to the exact text that was evaluated (ADR-009), so changing a version in place would
+break that evidence.
+
+**Decision.** *Edit prompt* opens a version's text and saving registers the next version, pending review (the former *New
+version*). *Delete* lets the person tick one, several or all versions:
+- **Some versions** (`prompt.version.delete`): refused, nothing changed, while one of them is published (has an alias), is
+  pinned by a saved configuration that is not archived, or has an evaluation queued or running.
+- **All versions = the whole prompt** (`prompt.delete`), also its only or published version: refused while the app itself
+  needs it (the profile's prompt, the use case studio's two prompts), an agent runs it, a saved configuration uses it, or an
+  evaluation of it is queued or running. Its aliases go first, then every version, then the prompt.
+
+Each refusal names every reason and what to do first. Both permissions belong to org admins (any prompt of their
+organization) and developers (their own prompts and those shared with them); the list and the prompt page show *Edit* and
+*Delete* only to people the same rules allow on that prompt. Pages show who created each prompt: its owner in the
+organization, else the name recorded on its first version.
+
+**Consequences.**
+- Evaluation runs, case results, release decisions, usage and cost rows are kept, so audits and cost reports still add up.
+  A deleted version is recorded on its prompt (tag `lighthouse_deleted_v<n>`: who, when); a page that links to a deleted
+  version or prompt says so.
+- The prompt's ownership row stays with the history (so a deleted prompt's runs stay with its organization). A prompt created
+  again under the same name belongs to its new creator (`AccessStore.reown_resource`).
+- Version numbers are not reused; a seed export reproduces a deleted version as a gap.
+
+## ADR-035: The web UI follows the client's brand guidelines and WCAG 2.1 AA (2026-12-17)
+
+**Context.** The platform is shown to a client with its own brand guidelines, which also ask for WCAG 2.1 AA. The UI had its own
+palette, a font loaded from a font host, and 113 places below the required contrast.
+
+**Decision.** The rules live in `docs/brand-guidelines.md`, in our own words; the client's document, logos and pictures stay out of
+this public repository. Colours, type and focus are tokens in `web/src/index.css`; components hold no colour values. The font is part
+of the app's build. `tests/test_brand_rules.py` computes the contrast of every token pair in both themes and refuses colours, small
+text and gradients of a component's own.
+
+**Consequences.**
+- Another client's brand is a change of the tokens, not of the components.
+- Where the guidelines are silent the rule is ours: the dark theme, dense tables, and dark red for errors (the client's red is an
+  illustration colour; their brand team is asked).
+- The app makes no request to a font host, so it also works in a closed network.
+
+## ADR-036: The product is shown as Nebula; internal names stay lighthouse (2026-12-17)
+
+**Context.** The Lead's management named the platform Nebula for demonstrations. *lighthouse* is in about 3,000 places: the command, the
+package, environment variables, request headers, database and MLflow tags.
+
+**Decision.** What people read says Nebula, from one place (`web/src/brand.tsx`), with its own mark. Internal names stay, because renaming them
+would break deployed settings, recorded tags and the prompts' history without anyone seeing a benefit. Notes in MLflow experiments are
+signed with the new name; notes signed with the old one are still recognised as ours and updated.
+
+**Consequences.**
+- Another name is one line and one drawing.
+- The first mark (two orbits) was replaced by a star in a sweep of light on 2026-12-17 (X-32), the Lead's choice.
+- Name and mark are for demonstrations until the client's brand team approves them (`docs/brand-guidelines.md`, section 1).
+
+## ADR-037: Agents, prompts and use cases are retired, never deleted; their main tables keep SCD2 history (2026-12-17)
+
+**Context.** Deleting an agent or a prompt (ADR-031, ADR-034) removed it from the registry, so a past evaluation, decision or
+conversation could point at something that no longer existed, and nothing recorded when it stopped being used. People asked
+to keep everything and only mark it as no longer active.
+
+**Decision.** *Delete* becomes **Retire** on the Agent Registry and the Prompt Registry (same roles: `agent.edit`, and
+`prompt.version.retire` / `prompt.retire`, which replace `prompt.version.delete` / `prompt.delete`). Retired is final: a retired
+agent or prompt is never edited, run, evaluated, published or restored.
+- **Main tables are SCD2** (revision 0019): `agent` and `org_resource` (the prompt's organization and owner) get `is_active`,
+  `retired_at`, `retired_by`, `valid_from`, `valid_to`, `is_current` next to `created_at` / `updated_at` (`org_resource` also
+  `status` and `updated_at`); the primary keys add `valid_from`. Every change, retiring included, copies the current row with
+  its new values and closes the old one in one statement (`platform/scd2.py`), so a reader filtering `is_current` sees one row
+  at every moment, also on Databricks without transactions. No new table; nothing is deleted.
+- **Agents:** *Retire* sets `status = retired`, `is_active = FALSE`, `retired_at`, `retired_by`. The default agent is never
+  retired. A retired agent frees its prompt for another agent. The edit form no longer offers the status *retired*.
+- **Prompts:** *Retire* takes one, several or all remaining versions; all of them retires the prompt (its main row gets
+  `status = retired`). A retired version gets the tag `lighthouse_retired` (who, when) and the status *retired*; retiring the
+  published version removes `@champion`. Refused, nothing changed: while a live agent runs the prompt (retire or move the
+  agent first), a saved configuration pins it, an evaluation runs, or the app itself needs it.
+- **Use cases** (revision 0021): the main table `use_case` is SCD2 too (same columns; it never had a primary key, none
+  is added). *Edit* opens a use case made in the app at its first step (`usecase.edit`); one of `config/evals` is changed
+  in its file, so its Edit is disabled with that reason. *Retire* (`usecase.retire`: org admins, developers their own)
+  is refused while an agent that is not retired serves it, one of its prompts is not retired, an evaluation runs, or the
+  app needs it (`use_case_studio`); a use case of `config/evals` gets its first row when it is retired. Nothing under a
+  retired use case changes any more (one middleware refuses writes under `/api/usecases/<name>/`), and it gets no new
+  prompts. Retiring follows the order agent → prompt → use case.
+- **Who is a person's e-mail** (ADR-040): `retired_by`, `created_by` and `updated_by` of agents, prompts, use cases and
+  prompt releases hold the signed-in person's e-mail, not their sign-in ID (`api/person.py`; without an e-mail the display
+  name, without sign-in the forwarded user or the machine's login name). Ownership and separation-of-duties checks keep
+  using the principal ID.
+- **Filters:** the Agent Registry filters *All / Live / Retired*, the Prompt Registry *All / Published / Retired*, Use
+  cases *All / Active / Retired*.
+
+**Consequences.**
+- Evaluation runs, decisions, usage, conversations and agent versions keep pointing at something that still exists.
+- `lighthouse platform agents sync` never brings a retired agent back (it changes only rows that are not retired).
+- Seed packs exported before 0019 import with the SCD2 columns filled (`valid_from = created_at`, current, active).
+- Prompts deleted before this change stay listed as deleted (`lighthouse_deleted_v<n>`).
+- Not yet run on a Databricks workspace: the key change (`DROP CONSTRAINT` / `ADD CONSTRAINT ... PRIMARY KEY`) is tested
+  on Postgres only.
+
+## ADR-038: prompt_release holds the published prompt each agent runs and the one before it (2026-12-17)
+
+**Context.** The architecture page planned a table that hands the approved prompt to the application on publish, so
+the application can run it (and fall back to the previous version) without asking the Prompt Registry. Until now
+agents loaded `@champion` from the registry on start.
+
+**Decision.** Revision 0020 creates `<mkt>.prompt_release` the way every platform table is created: an Alembic
+revision (`CREATE TABLE IF NOT EXISTS`, translated per dialect) applied by `lighthouse platform db upgrade`,
+`scripts/setup_local.py` and notebook 02. Columns: `agent_id`, `prompt_name`, `slot` (`current` | `previous`),
+`prompt_version`, `template`, `model_key`, `release_decision_id`, `published_at`, and the SCD2 and retire columns of
+ADR-037 (`created_by`, `created_at`, `updated_at`, `is_active`, `retired_at`, `retired_by`, `valid_from`, `valid_to`,
+`is_current`). Key `(agent_id, prompt_name, slot, valid_from)`. The references to `agent`, `model_catalog` and
+`release_decision` are documented in column comments, not declared: those keys are SCD2 too.
+- **Written** (`platform/prompt_release.py`): on publish, to every agent that is not retired and runs the prompt
+  (`current` moves to `previous`); when an agent is created or edited (its other prompts' releases end); retired with
+  the agent or the prompt. `lighthouse platform releases sync` gives every agent its published prompt (re-runnable;
+  local setup runs it after the prompts). `model_key` is the approval's model, read from `release_decision`.
+- A failed release write is logged and reported (`"release": "failed"` in the answer); it never undoes the publish,
+  edit or retirement. The next publish or sync writes it again.
+
+**Consequences.**
+- Agents can read their prompt from the table later; today they still load `@champion` (no runtime change yet).
+- `lighthouse promote` (CLI) does not write releases itself; run `lighthouse platform releases sync` after it.
+- Not yet run on a Databricks workspace (Postgres and offline SQL only).
+
+## ADR-039: Nebula writes agents and their keys to the AI gateway; the gateway applies them by itself (2026-12-17)
+
+**Context.** Agents were unknown to Kong: every call used one shared key, and Kong was configured by hand, so it could
+drift from the Agent Registry. People should configure agents in one place, and agents must keep working when Nebula
+is down (`docs/spec-ai-gateway.md`).
+
+**Decision.** A `GatewayAdmin` port (`platform/gateway_admin.py`; `gateway.admin` in the profile: `kong` or `none`)
+and a sync service (`platform/gateway_agents.py`, table `gateway_agent`, revision 0022).
+- **The registry is the source of truth.** Creating, editing or retiring an agent writes Kong at once. A failed write
+  never undoes the save: the agent shows *failed* and the next check tries again. The app compares both sides every
+  `check_seconds` (60) and repairs Kong; `lighthouse platform gateway sync` does it once.
+- **Only our own objects.** Each has the tags `managed-by:nebula` and `nebula-env:<environment>`. Deployments that share
+  a gateway need different `gateway.admin.environment` values, or they would remove each other's agents.
+- **Nothing changes when the registry cannot be read.** Kong is listed before the registry is read, so an agent created
+  during a check is never taken for a leftover.
+- **Keys** are created by a person with `agent.edit` on the agent, shown once and kept only in Kong. The table holds the
+  key's ID. Replacing adds the new key first and then removes the old ones. Retiring removes the agent and its keys.
+
+**Usage (item B3, revision 0023).** Kong appends one JSON line per call to a file (`file-log`); the app reads it every
+`platform.usage_collect_seconds` (15), and `lighthouse platform usage sync` reads it once (`platform.usage_source:
+kong_log`, `platform/kong_usage.py`). Kong never waits for Nebula: calls made while Nebula is down arrive afterwards.
+- **Who called comes from the key**, through the tags on Kong's consumer. Headers attribute only the platform's own
+  calls (`X-Lighthouse-Tags`). The prompt (`X-Nebula-Prompt: <name>@<version>`) is stored as the agent reports it.
+- **No credentials in the log.** `kong/kong.yaml` removes the key, authorization and cookie headers and the query
+  string, and no longer accepts a key in the URL. Prompt and answer text were never in it.
+
+**Model aliases (item AG4, revision 0024).** Agents call an alias (`small`); the platform team chooses the model behind it.
+- **Only the model's name is changed** on the route's `ai-proxy` plugin. Provider, address and credentials stay in Kong.
+  This is the one Kong object Nebula changes without having created it. The choices are `gateway.admin.models` in the
+  profile, changed by pull request. Every change is a new row in `gateway_model` (who, when, from, to).
+- **A judge's model is fixed.** Evaluations send its name and Kong refuses any other. `judge-alt` got a route of its own,
+  because it shared `medium`'s and would have stopped working when `medium` moved.
+- **Who.** A new permission, `gateway.model.manage`, held by the platform superadmin: all organizations share the aliases.
+- **Which agent may call which alias** is stored in `gateway_agent.allowed_models` (empty: all) and enforced with Kong's
+  `acl` plugin, which refuses the group `nebula-blocked:<alias>`. A refuse list leaves every other consumer of the same
+  Kong alone; an allow list would have locked them out.
+
+**Stop and resume (item AG7, revision 0025).** An administrator (`org.settings.manage`) stops an agent's model calls with
+an optional reason; only an administrator resumes it. The agent keeps its entry, key and model choice.
+- The stop is stored on `gateway_agent` first, then Kong refuses the agent on every alias with the same access list as
+  above, before a model is reached. A new key, an edit or a wider model choice does not undo it. An agent that is
+  *paused* in the registry is refused the same way.
+- If Kong does not answer, the stop is not active yet: the page says that calls may still go through, and the regular
+  check writes it.
+- Agents that run inside the app (chat, studio) use the platform's key, so the app refuses them itself.
+- Budgets (AG5) will use this stop.
+
+**Rejected.** Kong asking Nebula before each call: it would stop every agent when Nebula stops.
+
+**Consequences.**
+- Open-source Kong has no sign-in on its Admin API and stores keys readable in its database: keep both reachable from
+  the platform only. The paid edition's token and workspace settings exist (`token_env`, `workspace`), tested with a
+  stand-in only.
+- An agent may call every alias until someone limits it. A stop covers the aliases in the profile: a route Nebula does not
+  know stays open to the agent's key. Calls already running finish.
+- If the platform's database cannot be read, the app does not know of a stop and lets its own agents answer (logged as
+  `gateway_stop_not_checked`); Kong keeps refusing the others.
+- Kong allows one `acl` plugin per route. A route that already has one from another team is left alone, and an agent that
+  should be blocked there shows *failed*.
+- Refused calls count as errors of the agent and of the alias, so an agent that keeps trying raises the error rate.
+- Published prompts were evaluated with the model the alias had then; the page asks for a new evaluation, nothing
+  enforces it. Prices are kept per alias, so costs are wrong after a change until the rate card follows.
+- A key added to one of our agents by hand in Kong is not noticed. A key deleted in Kong is reported as missing and
+  cannot be brought back; a person creates a new one.
+- The platform's own calls still use the shared key.
+- One process should read the log at a time: two reading at the same moment could store a call twice. Lines not yet read
+  when the file is rotated are lost; rotate rarely, or run the sync first. Kong's file is not rotated for you.
+- Refused calls without a valid key are in Kong's log only: there is no agent to charge them to.
+- Off on the Databricks profiles; the regular check would also keep a SQL warehouse awake.
+## ADR-040: Every model can have an alias, kept in the table model_alias and in config/model_aliases.yaml (2026-12-17)
+
+> Superseded by ADR-041: the page, the alias and its table are removed. What it decided about names in the records (a
+> person's e-mail in `created_by`, `updated_by` and `retired_by`) stays.
+
+**Context.** People asked to choose models by a stable name, so that replacing a model does not change agents,
+settings or evaluations, and to edit that name in the app. The model list itself is governed by
+`config/model_catalog.yaml` and the rate card by `config/model_pricing.yaml` (CLAUDE.md), synced into tables.
+
+**Decision.** A new page **Model catalog** (Operate, below Model Management; feature `model_catalog`) lists every model
+with its role, status, gateway route, price and calls (read-only, from the catalog and rate card) and its **alias,
+display name and description**, which org admins and the platform superadmin edit (`model.alias.edit`; the page needs
+`model.catalog.view`: superadmin, auditor, org admins, developers). They live in a new table `<mkt>.model_alias`
+(revision 0026), SCD2 like `agent` (ADR-037): every save adds a version with who and when; the page shows the current
+one and the history.
+- **Kept in step with a file:** a save writes the table and then `config/model_aliases.yaml`; an edit of the file is
+  applied by `lighthouse platform models sync` (local setup) and notebook 02. The newest change is in both places. A
+  deployed app cannot write the file: the table still changes, the page says so, and `lighthouse platform models
+  aliases export` writes the file for Git. A model the file no longer lists loses its alias (a new version).
+- **Used at run time:** `Profile.model` resolves an alias to its model (a resolver the app and the CLI register, reading
+  the table), so agents, the Playground, evaluations, chat and `lighthouse eval --model <alias>` accept it. The agent
+  form offers models by alias; an agent that stored the key keeps working, and alias or key count as the same model.
+  Records of what ran (calls, usage, runs, decisions) keep the model key.
+- Rules for an alias (`rules.pattern` in the file): lower case, unique, never another model's key.
+- **Who changed it is the person's e-mail** (their login, not the sign-in label): it goes into `created_by` and
+  `updated_by` of the table, so History shows it for every version; without an e-mail the display name, without
+  sign-in the user the host forwards, else the machine's login name. The file is committed to the repository, which
+  holds no e-mails (CLAUDE.md), so `updated_by` and `updated_at` are written to it only where `rules.write_changed_by`
+  is true (a deployment whose copy stays private). Sync records a hand edit of the values as `config sync`, and keeps
+  a new name found in the file (a change made in another copy of the app).
+
+**Consequences.**
+- Replacing a model: give the new model the alias in the app (or the file); nothing that uses the alias changes.
+- The YAML sync of the catalog never touches aliases; aliases never change the catalog's record hash.
+- Not yet run on a Databricks workspace (Postgres and offline SQL only).
+
+## ADR-041: Models are added and edited in Model Management, Catalog (2026-12-17)
+
+**Context.** The model list and the prices changed only through a pull request. An administrator needs to add a model and
+change one in the app. ADR-040 answered with a page of its own and a second name per model (alias), which is not what was
+asked: a model already has a name, and *alias* already means the route agents call in the AI Gateway.
+
+**Decision.** The **Catalog** tab gets **Add model** and **Edit**: name (fixed once saved), provider model, type, use, status,
+provider, family, gateway route, price and notes.
+- `config/model_catalog.yaml` and `config/model_pricing.yaml` give a new environment its first models. A model saved in the
+  app is a new version of its `model_catalog` row with `edited_by` (revision 0029), and `lighthouse platform models sync`
+  leaves it alone from then on; the same holds for a price.
+- The gateway route is part of the model, so a model added in the app can be called at once. `profile.models` follows the
+  table (`platform/live.py`): within 15 s in every copy of the app and in evaluation jobs, without a restart.
+- A judge must name its model in Kong, so a judge never changes unnoticed. A default model cannot be retired.
+- **Retire** (X-42) asks for confirmation and sets the status `retired`: the model is no longer offered or accepted for agents,
+  evaluations and the Playground. A default model, and one an agent still uses, is refused with the reason. Unlike agents and
+  prompts, retiring a model is not final: an administrator can edit it and change the status.
+- A price counts from the day it is saved. Earlier calls keep the price they had.
+- Models are shared by all organizations: `model.catalog.edit` counts in Platform Team only (superadmin and its organization
+  admins). Every save is in the access audit.
+- The page **Model catalog**, the alias, `config/model_aliases.yaml` and the table `model_alias` are removed. An agent that
+  stored an alias gets the model's name back in the same revision.
+
+**Consequences.**
+- Adding a model does not create its route in Kong: the gateway's team does, because the route holds the provider's credentials.
+- If the tables cannot be read, models stay as last read, or as in the files after a restart.
+- Notebooks that build the workspace read the files, not what was edited in the app.
+- Not run on Databricks. There, the app reads the tables in the background every 10 minutes, so another copy of the app sees a
+  change later; the copy that saved it sees it at once.
+
+## ADR-042: The Kong connection is configured in Nebula (2026-12-17)
+
+**Context.** The addresses of Kong, the platform's key and the Admin API came from the profile and environment variables. In a
+client environment the gateway is another one, and an administrator must be able to enter and change it without a release.
+
+**Decision.** *AI Gateway → Configure connection* asks for everything Nebula needs: address for model calls, key and its header,
+Admin API address, token and workspace, environment name and the models an alias may use. It shows what is in force and lists
+what to ask the Kong team for.
+- Table `gateway_connection` (revision 0030) holds at most one row. Without a row the deployment's settings count, and the page
+  can go back to them.
+- `profile.gateway` follows the table (`LiveGateway`, `platform/live.py`): chat, judges, evaluation jobs and the agents' check use
+  a saved connection within 15 s (Postgres), without a restart.
+- **Secrets:** key and token are encrypted with `LIGHTHOUSE_SECRETS_KEY` from the deployment's secret store, never returned, logged
+  or kept in the browser. Without that variable no secret can be stored. A stored secret that cannot be read stops the calls; the
+  deployment's key is not used in its place.
+- **A key belongs to the host it was entered for.** Another host needs the key again, so nobody can send a stored key elsewhere.
+- **Nothing is saved that does not work.** `platform/gateway_probe.py` checks the address, the key, the routes, the Admin API, its
+  database and its permissions, and that a new key works at the address for model calls. It calls no model. It creates a consumer
+  for a few seconds and removes it. Missing routes are warnings, because the Kong team may add them later.
+- Every Nebula on one Kong needs its own environment name. A name that another Nebula uses there is refused, because the regular
+  check would remove its agents.
+- Link-local addresses (cloud metadata) are refused, redirects are not followed and answers are not shown.
+- `gateway.connection.manage` counts in Platform Team only (superadmin and its organization admins), because every organization
+  uses the same gateway. Every save is in the access audit.
+
+**Consequences.**
+- In another Kong every agent needs a new key. Agents and keys in the Kong used before stay there until its team removes them.
+- Tested with open-source Kong 3.9.3. Not tested: paid Kong (token, workspace), several Kong nodes, a private certificate authority.
+- Konnect and a Kong without a database are not supported for agents and keys; model calls through them work with the management
+  switched off.
+- Unity Gateway and direct serving have no connection to enter: the workspace identity is used.
+
+## ADR-043: Prompts belong to people and are shared (2026-12-17)
+
+**Context.** Everybody in an organization saw every prompt, and nobody owned the prompts that a script had registered. People
+want to work on their own prompts and decide who else sees them.
+
+**Decision.** A person sees the prompts they own and the ones shared with them. Organization admins, reviewers and the platform
+roles see every prompt (`prompt.view.all`), because they review and administer.
+- **Can view:** read the versions, try them in the Playground, clone. **Can edit:** also add versions, evaluate, and review where
+  the role and the self-approval setting allow. Retiring, sharing and changing the owner stay with the owner and administrators. A
+  share never gives more than the person's role.
+- **Inside the organization** a prompt is shared with a person or with everyone. **Outside** it is shared with one person by exact
+  e-mail, always *Can view*; the API refuses anything else. That person gets the text and versions, never runs, reviews, tags or
+  the people who registered a version, and cannot run the prompt in its own organization.
+- **Clone** creates a use case and a prompt of the person's own in their active organization, because a prompt is tested by its use
+  case. The golden dataset can come along inside the organization only; records never leave it, and neither do the field descriptions (X-45): outside, only the text and the names of the
+  inputs and output fields are copied. Prompt scorers are not copied.
+- Table `resource_share` (revision 0033): a share that ends keeps its row. A share given inside ends with the membership. Shares,
+  ends and new owners are in the access audit.
+- One place decides: `access/sharing.py` gives the level, the policy engine applies it, and lists filter with the same object.
+  A prompt that is not shared and one that does not exist get the same answer.
+- Prompts without an owner are seen by administrators and reviewers only. `lighthouse platform prompts assign-owner --email` gives
+  them to a person; the local setup gives them to the `ap-developer` persona. Administrators can change the owner in *Share*.
+
+**Consequences.**
+- Use cases, golden datasets and prompt scorers stay visible to the whole organization; a use case or agent whose prompt is hidden
+  says so.
+- MLflow's own pages are not restricted: whoever opens MLflow directly sees every prompt there.
+- In the modes `off` and `audit` nothing is hidden.
+- A prompt made of chat messages stays one when edited or cloned; before, an edit saved the messages as plain text.
+- Not run on Databricks.
+
+### Addition to ADR-037: ask first, and say what depends on it (X-46, 2026-12-18)
+
+Retiring, archiving, deleting and revoking always ask, with the answer of `GET <thing>/impact`. That route runs the checks of the action
+itself (`check=True`, or the same function), so the dialog and the action cannot disagree; the server still checks again when the action
+runs. New refusal: an approved prompt scorer version that a saved configuration chose is not retired, because the configuration could no
+longer run (`refuse_while.scorer` in `config/lifecycle.yaml`). Retiring a model does not stop for configurations, which may belong to
+other organizations: it says how many will no longer run, without naming them.
+
+## ADR-044: People belong to one organization and can be added before their first sign-in (2026-12-18)
+
+**Context.** A person appeared on *Access & roles* only after their first sign-in, so onboarding several people meant waiting for each
+of them. Roles could be granted in any organization, so editing a person could put them in a second organization by accident, and
+identity-provider groups could do the same. The platform had one way to stop someone (disable) and no place for superadmins and
+auditors (docs/spec-user-org-management.md, UM-D1, UM-D2, UM-D10; item UM2).
+
+**Decision.**
+- **One home organization** (`principal.home_org_id`, now also for people). It is set when the person is added and no form or request
+  body carries an organization (`extra="forbid"`). Changing it is a separate superadmin action (UM4). People who held roles in two
+  organizations before keep them (revision 0035 sets their home: Platform Team when they have a role there, else their oldest role's).
+- **Added before the first sign-in.** *Add person* creates the person `invited`, with their roles. At the first sign-in the identity is
+  linked by e-mail, **only when the identity provider vouches for the address**: `email_verified` in OIDC, the Databricks Apps headers,
+  a signed ALB token, the dev personas. Otherwise the sign-in is refused (`email_not_verified`) and a just-in-time principal claims no
+  address, so nobody takes over an invitation or a future one.
+- **E-mail addresses are unique** across the platform, compared as `email_key` (NFKC, trimmed, lower case): unique index on Postgres;
+  on Unity Catalog the store reads again after writing and takes a losing row back. An address of another organization's person is
+  refused (`person_in_other_org`); only superadmins are told which organization.
+- **Who manages whom** (UM-D6): an organization's org admins; superadmins where it has no active org admin, and suspending always.
+  Org admins never see or give platform roles; superadmins add superadmins and auditors (*Platform roles*).
+- **Statuses** `invited`, `active`, `suspended` (`disabled` becomes `suspended`). Suspending ends the sessions at once and keeps roles,
+  prompts and history; only an `invited` person can be removed.
+- **Groups follow the home** (UM-D10): a mapping into another organization is not applied; the sign-in goes on and the audit records
+  `other_org`. A new person's home comes from their groups when nobody added them.
+- **Default superadmin at installation** (UM-D8): `lighthouse access bootstrap` (notebook 00 step 1) installs the `email:` entries of
+  `access.bootstrap_superadmins` as invited superadmins of Platform Team; idempotent; prints no address.
+
+**Consequences.**
+- *Access & roles → People* replaces *Members*; `POST /api/access/orgs/{org_id}/members` is gone (the people route does it).
+- A group setup that put a new person in two organizations now gives them one; the second shows as `other_org` in the audit.
+- The unsigned oauth2-proxy headers (`trust_unsigned_headers`) never count as verified: invited people behind such a proxy are
+  linked only after the proxy passes a verified claim.
+- Not run on Databricks.
+
+## ADR-045: The superadmin may do everything (2026-12-19)
+
+**Context.** AC-D3 let superadmins manage organizations, people and settings but not build, run, approve or publish, and they managed an
+organization's people only where it had no active org admin. On a client workspace the one superadmin who set it up could not show the
+platform's capabilities without first creating extra people and switching between them. The Lead decided after the client demo of
+2026-12-19 that the superadmin is a full administrator.
+
+**Decision.**
+- **Every permission.** `superadmin` holds `["*"]` in `config/access/roles.yaml`: every permission of the catalogue, new ones included.
+- **`access.override`** (part of `*`): the policy engine grants a platform role that holds it every permission on every resource, past
+  separation of duties (an organization's `self_approval: blocked`), prompt sharing and a suspended organization. Decisions carry the
+  rule `override`, so the audit shows that the superadmin's override, not an org role, allowed them. An approval of one's own work is
+  still recorded as self-approved.
+- **People everywhere.** The superadmin manages the people of every organization, also one with an active org admin.
+- **Own org roles.** The superadmin may give themselves developer, reviewer or org admin in any organization (*Add person* with their own
+  address, then the pencil) and take them back later (*Edit* → *Viewer*). For everybody else a person still belongs to one organization
+  (UM-D1).
+- **Still fixed:** nobody changes their own platform role; the platform keeps one superadmin and every organization an org admin; nobody
+  suspends themselves; a suspended superadmin can do nothing. The auditor stays read-only; a platform role other than one with
+  `access.override` still cannot approve or publish (the catalogue refuses it at start-up).
+
+**Consequences.** AC-D3 is replaced. Organizations that need separation of duties against the platform team keep few superadmins; every
+superadmin action is in the audit with rule `override`.
+
+
+## ADR-046: One access context per request, read at once and kept for that request only (2026-12-21)
+
+**Status:** accepted (PF1, `docs/spec-performance.md`). Builds on ADR-028 (access control); decision PD-2 fixes the
+limit: access stays exactly as strict.
+
+**Context.** The PF0 baseline showed that every API call began with four to five statements for who is asking (the
+session, the person, their bindings, each organization) and a second read of the bindings for the route's permission
+check, and a prompt list read the same people and resources up to seventeen times. On the client's workspace each statement is a warehouse round
+trip, so an idle evaluation poll cost at least seven.
+
+**Decision.**
+- **One statement for the session** (`AccessStore.resolve_session`, the named query `session_context`): the session, its
+  person, their unrevoked bindings and the organizations those bindings name, joined. Validity, expiry, idle limit,
+  suspension, revocation and a binding's expiry are decided exactly as before, in `SignInService.resolve`. A person
+  with a platform role needs one more read, the list of every organization, now without counting them.
+- **Reuse inside one request, never longer** (`access/request_scope.py`): the store keeps what it read about the person,
+  bindings, organizations, the resource map and shares until the request's handler has returned. The access middleware
+  opens the scope around one request and closes it; a streaming response, which goes on after the handler, reads the
+  store again. Any write that can change what was read (the store's `_execute`: grants, revokes, suspensions, status and
+  organization changes, resource and share changes) empties it, before and after the write. A session's last-seen time,
+  a new session and audit rows do not (nothing read depends on them). There is **no time to live and no sharing between
+  requests**: a revoked session, a suspended person, a changed role or a suspended organization is seen by the very next request.
+- **The built UI's own files** (`/assets/`, GET and HEAD) skip session resolution; the list is anchored to that prefix
+  and data routes are never on it.
+
+**Not done, on purpose.** No cache of permissions between requests, no token-based or signed session that skips the
+store (both would delay revocation), and the touch of a session's last-seen time is PF3's.
+
+**Consequences.** An idle `/api/evals/jobs` poll asks the store once instead of five times locally (seven or more on
+the client's workspace); the Progress log of PF1 has the before and after for every PD-4 route. A new store write must
+go through `_execute` (the default) unless it provably changes nothing a request reads. Code that reads access state
+outside a request (the CLI, the worker) is unchanged: no scope, every read goes to the store.
+
+## ADR-048: Background jobs on PgQueuer in an operational Postgres store (2026-12-21)
+
+> **Status:** accepted (Q0, #171). Measured locally and on the Free Edition workspace (Lakebase, with the Lead's OK,
+> 2026-12-21). The worker's hosting on **enterprise** Databricks stays open: Free Edition refused to create a second app, so it is
+> tested on the enterprise workspace before Q3 chooses the mode there.
+
+**Context.** Long actions block the person who starts them and are lost on a restart (`docs/spec-async-jobs.md`). The
+plan puts them on a queue in Postgres (QD-1 to QD-11) with PgQueuer as the engine. Before Q1 builds the store, the
+spike (`scripts/spike_pgqueuer.py`) checked the library on our own database. The POC runs today on Databricks **Free
+Edition** but goes to an **enterprise Databricks** workspace, and from the dev environment to **AWS** (Amazon RDS for
+PostgreSQL); every answer is recorded per environment so that a Free Edition limit is never taken for the design.
+
+**Measured** (PgQueuer 2.3.1, Postgres 16, local `demo-pg`, 2026-12-21; `python scripts/spike_pgqueuer.py all`):
+
+| Question | Answer | Measurement |
+|---|---|---|
+| Install and upgrade in our schema | `pgq upgrade` creates everything in schema and prefix of our choice (`--schema`, `--prefix` or `PGQUEUER_SCHEMA`/`PGQUEUER_PREFIX`); a second `pgq upgrade --plan` says *already up to date*; `pgq verify --expect present` passes | upgrade 0.3 s; idempotent |
+| Enqueue together with our own row | Yes, on an autocommit psycopg connection inside `conn.transaction()`: a rollback leaves neither row, a commit both | 0 rows after rollback, 1 after commit |
+| Dedupe | Native `dedupe_key`: a second enqueue raises `DuplicateJobError`, or returns `None` with `on_conflict="skip"`; it holds only while the job is queued or picked (partial unique index) | 1 queue row for 3 enqueues |
+| Wake-up with NOTIFY | A worker LISTENs; an idle worker starts a new job at once | p50 59 ms, p95 93 ms |
+| Wake-up without NOTIFY | There is **no listener switch** in 2.3.1 (the spec's `--listener-mode disabled` does not exist): the worker also polls every `dequeue_timeout`, so a lost NOTIFY (a transaction pooler) costs up to that interval, never the job | p50 9.0 s, p95 9.6 s at `dequeue_timeout` 10 s; the spike enqueued each job 0.7-1.9 s after the worker's last poll, so this is close to the worst case: random arrivals wait about half the interval on average |
+| Throughput, 1 and 3 workers | Scales with workers; no job ran twice; work spread evenly (102/104/94) | 300 jobs of 50 ms, 4 at a time per worker: 24.7 jobs/s on 1, 76.5 on 3 (3.1 times) |
+| A worker killed during a job | Another worker runs the job again once the heartbeat is older than `heartbeat_timeout`; the first run never finished, so **handlers must be idempotent** | re-run 6.0 s after SIGKILL at a 6 s timeout; the job ran twice |
+
+**Measured on Lakebase, Free Edition** (autoscaling project, 1 CU, Postgres 16.16; spike run from a laptop about 270 ms away,
+so the timings carry that distance; the endpoint was switched on for the run and off afterwards):
+
+| Question | Answer | Measurement |
+|---|---|---|
+| Install and upgrade | Same as locally: `pgq upgrade` in our schema, a second plan is empty, `verify` passes; the signed-in identity created the schema | upgrade 8.7 s (many round trips at 270 ms) |
+| Enqueue with our row, dedupe | Same as locally | atomic; `DuplicateJobError` / `None` |
+| NOTIFY, direct host | Delivered | 266 ms (about one round trip); spike wake-up p50 0.8 s |
+| NOTIFY, pooled host | **Not delivered** (transaction pooler); the worker must use the direct host, or rely on polling | nothing within 8 s |
+| Throughput from a laptop | Bound by the round trip, not by Lakebase: every job costs a few round trips. A worker in the same region as Lakebase is expected to come close to the local numbers; Q3 measures it there | 1.7 jobs/s on 1 worker, 4.9 on 3; no job ran twice |
+| Heartbeat re-run | Same as locally | re-run 8.3 s after SIGKILL at a 6 s timeout |
+| Token and open connections | The OAuth credential is checked **only when connecting**: an open connection kept working past its token's expiry; a new connection with an expired token is refused | open connection fine at 455 s with a 330 s token |
+| Idle compute | A connection that only LISTENs does not keep the endpoint active: it went IDLE about 3-4 min after the last query. A query every 20 s kept it ACTIVE for the whole test. A polling worker therefore keeps Lakebase compute running | states logged every 20-75 s |
+| Endpoint switched off | Twice the endpoint was found **disabled** a few minutes after the last activity, without anyone in the session stopping it; an open connection then ends (`AdminShutdown`). Most likely Free Edition's own idle stop; not seen on enterprise | 2 of 2 idle periods |
+| A second app | **Refused** twice ("Cannot create Databricks App, please try again later") with 1 app in the workspace; Free Edition documents up to 3 apps per account and stops apps 24 h after a start | worker-app test not possible |
+
+**Per environment:**
+
+| Point | Local | Free Edition (POC today) | Enterprise Databricks (POC target) | AWS (dev environment) |
+|---|---|---|---|---|
+| Operational store | Postgres in the developer stack | Lakebase autoscaling project, 1 CU, scale to zero | Lakebase sized for the workspace (more CU; no automatic disable expected, not measured) | Amazon RDS for PostgreSQL |
+| `pgq upgrade` in `lighthouse_ops` | measured | measured; run by the identity that runs migrations and owns the schema | same; the app's service principal needs a role and grants on the schema (PF7) | same as local |
+| Worker connection | direct | **direct host** (the pooled host drops NOTIFY); reconnect with a fresh token, since a suspend or disable ends the connection | direct host; reconnect with a fresh token | direct, not through RDS Proxy (expected to pin LISTEN sessions; not measured); Secrets Manager or IAM authentication |
+| Idle cost | n/a | a polling worker keeps the 1 CU running and uses the daily allowance: on Free Edition the worker runs embedded; **Q3 builds** an idle stop (the run loop ends after a quiet period and restarts on the next enqueue) so Lakebase can scale to zero | a running worker keeps Lakebase active: sized and paid as an always-on service | always on |
+| Where the worker runs | its own process or compose service | **embedded** in the app (QD-8); a second app was refused, apps stop after 24 h | *open*: a second Databricks App without a UI, or a continuous job on serverless compute; tested on the enterprise workspace (Q3) | its own ECS service, scaled on queue depth |
+
+**Decision.**
+- **PgQueuer `>=2.3,<3`** (optional extra `jobs`), always behind the `JobQueue` port (QD-3); the in-memory adapter serves tests.
+- **Store:** schema `lighthouse_ops`, prefix `lh_`, PgQueuer's objects applied only by `pgq upgrade` from our migration step after
+  our `alembic_ops` revisions (Q1); it is idempotent, so every deploy runs it.
+- **Enqueue** writes our `job` row and PgQueuer's queue row in one transaction on one autocommit connection (`conn.transaction()`).
+- **Dedupe:** our unique index on `job` stays the rule (it also covers finished jobs); the same key may also go to PgQueuer.
+- **Settings:** `dequeue_timeout` 5 s (a lost NOTIFY costs at most 5 s; an idle worker polls a few cheap queries every 5 s);
+  `heartbeat_timeout` 30 s (heartbeats go out at half of it whatever the job's length, as PgQueuer's `QueueManager.run` documents, not measured; a lost worker's job
+  restarts after about 30 s, as measured at 6 s).
+- **Handlers are idempotent** and declare it in the registry (QD-4); a re-run must give the same result and the same records.
+- **Live updates (Q4):** each API process holds one `LISTEN` connection on the store while any job stream is open
+  (`jobs/feed.py`, `JobWakeups`); streams close after 5 minutes and the browser reopens them, so on Lakebase an open
+  Activity tab, like a polling worker, keeps the compute from scaling to zero.
+  NOTIFY is trusted only after one has arrived on the current listening connection: a pooler can accept `LISTEN`
+  and drop every notification, so until then streams poll with backoff (2 s, growing to 15 s) instead of waiting for
+  a wake-up; nothing is lost either way, since every cycle re-reads the person's changed jobs.
+- **Worker hosting** follows QD-8: embedded where only one app runs (Free Edition today), its own service where the platform allows;
+  the enterprise choice is made by the open hosting test, not by Free Edition's limits.
+- **Connections:** the worker uses the direct host, reconnects with a fresh credential whenever a connection ends (token, suspend,
+  disable). 2.3.1 polls every `dequeue_timeout` as long as its run loop runs, so letting Lakebase scale to zero on Free Edition
+  needs an idle stop in the embedded worker: **Q3 builds it** (see the Q3 spec); it is not available yet.
+
+**Consequences.** Q1 builds the store and the upgrade step with these settings; Q2 the port and the transaction; Q3 the worker, its
+reconnect with fresh credentials and its modes. The hosting row for enterprise Databricks is filled in by Q3's test on that workspace.
+Nothing in the design depends on a Free Edition limit: an endpoint that switches off or a refused app costs wake-up time or forces the
+embedded mode, never a job.
+
+## ADR-049: Three modules with enforced boundaries, and the path to separate repositories (2026-12-21)
+
+**Status:** accepted (Lead, item Q12; spec `docs/spec-async-jobs.md` QD-10, QD-11).
+
+**Context.** Background jobs add a worker beside the API (ADR-048), and the target is separate repositories for core,
+API with web, and worker. Code that has grown together cannot be split by moving folders; the boundaries have to hold
+before anything moves, and every assistant (Claude Code, Copilot) has to see the rules of the module it works in.
+
+**Decision.**
+- **Modules:** core (`src/lighthouse_poc` except `api/`), api (`src/lighthouse_poc/api`), web
+  (`apps/lighthouse_demo/web`), and the worker when Q3 adds it. Q13 moves them into `packages/core`, `services/api`,
+  `services/worker`, `services/web`.
+- **Imports are contracts** (`import-linter`, `[tool.importlinter]` in `pyproject.toml`, run by `pytest` through
+  `tests/test_module_boundaries.py`, so by `check_before_pr.py` and CI): core never imports the API. The jobs
+  package (Q2) and the worker (Q3) bring their contracts in the same pull request (worker never imports the API; API
+  and worker meet only through the jobs contracts); the test fails when the package exists without them, and when a
+  new core package is missing from the contract. What core needed from the API moved to core
+  (`prompt_service`, `dataset_records`, `prompts.resolve_prompt`); the API re-exports the old names.
+- **Web and API meet only over HTTP.** The OpenAPI schema is committed (`apps/lighthouse_demo/web/openapi.json`,
+  `scripts/export_openapi.py`); the build generates TypeScript types from it (`openapi-typescript`,
+  `src/generated/openapi.ts`). A stale schema, a stale generated file or a path the client calls that the API does not
+  define fails the checks; request bodies in `src/api.ts` are typed from it (`send<"Model">`), so a changed request
+  model fails `tsc`. Responses are untyped in the schema today (no `response_model`); typing them is follow-up work per
+  route, not a precondition.
+- **Context travels with each module:** `AGENTS.md` per module folder (written so it ships to the client), a
+  `CLAUDE.md` beside it that imports it, and `.github/instructions/<module>.instructions.md` (`applyTo` the module's
+  paths), the same in the client's Copilot kit. The shared rules moved from `CLAUDE.md` to `docs/rules/`
+  (`engineering.md`, `team-workflow.md`) unchanged; `CLAUDE.md` imports them, so nothing an assistant reads was lost.
+- **The board has an *Area* column** (`core`, `api`, `worker`, `web`, `docs`); `ledger.py status --area` filters by it.
+  At the split each repository takes its module's rows.
+
+**Consequences.** A pull request that crosses a boundary fails before review. Changing a route means committing the
+new schema and types with it. The worker module adds its context files and contracts when it is created (Q3).

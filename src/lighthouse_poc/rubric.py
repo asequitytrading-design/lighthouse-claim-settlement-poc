@@ -11,6 +11,7 @@ scored, so the same ``lighthouse eval`` command serves every prompt:
 Every criterion becomes an MLflow scorer named ``gate_<name>`` or ``rubric_<name>``, so
 its value and rationale are visible per trace in the MLflow UI.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -27,6 +28,7 @@ from .exceptions import ConfigurationError
 from .scorers import ERROR_KEY
 
 ADAPTERS = {"claim_settlement", "chat_prompt"}
+RUNNERS = {"scorer_drafter", "dataset_drafter"}  # agents an evaluation runs instead of one model call per record
 JUDGE_KINDS = ("guidelines", "expectations_guidelines", "safety", "correctness")
 SPEC_DIR = PROJECT_ROOT / "config" / "evals"
 
@@ -42,7 +44,7 @@ class Criterion:
 
 @dataclass(frozen=True)
 class Score:
-    value: float        # 0..1
+    value: float  # 0..1
     rationale: str
 
 
@@ -76,8 +78,9 @@ def _json_object(c, inputs, outputs, expectations) -> Score:
 
 def _required_fields(c, inputs, outputs, expectations) -> Score:
     missing = [f for f in c.options["fields"] if not _valid(outputs) or f not in outputs]
-    return Score(0.0 if missing else 1.0,
-                 f"Missing: {', '.join(missing)}" if missing else "All required fields present")
+    return Score(
+        0.0 if missing else 1.0, f"Missing: {', '.join(missing)}" if missing else "All required fields present"
+    )
 
 
 def _field_equals(c, inputs, outputs, expectations) -> Score:
@@ -103,11 +106,17 @@ def _expected_fields(c, inputs, outputs, expectations) -> Score:
         return Score(1.0, "No expected_fields in this record (not applicable)")
     if not _valid(outputs):
         return Score(0.0, "No valid output")
-    wrong = [f"{k}={outputs.get(k)!r} (expected {v!r})" for k, v in expected.items()
-             if outputs.get(k) != v]
+    wrong = [f"{k}={outputs.get(k)!r} (expected {v!r})" for k, v in expected.items() if outputs.get(k) != v]
     matched = len(expected) - len(wrong)
-    return Score(matched / len(expected),
-                 f"{matched}/{len(expected)} expected fields match" + (f"; {'; '.join(wrong)}" if wrong else ""))
+    return Score(
+        matched / len(expected),
+        f"{matched}/{len(expected)} expected fields match" + (f"; {'; '.join(wrong)}" if wrong else ""),
+    )
+
+
+def readable(pattern: str) -> str:
+    """A pattern as people read it: the marks for spaces and word ends left out."""
+    return re.sub(r"\\s[+*?]?", " ", pattern).replace(r"\b", "").strip()
 
 
 def _regex(c, inputs, outputs, expectations, absent: bool) -> Score:
@@ -117,10 +126,16 @@ def _regex(c, inputs, outputs, expectations, absent: bool) -> Score:
     match = re.search(c.options["pattern"], _text(outputs, target), re.IGNORECASE)
     where = target or "output"
     if absent:
-        return Score(0.0 if match else 1.0,
-                     f"{where} contains {match.group(0)!r}" if match else f"{where} has no forbidden pattern")
-    return Score(1.0 if match else 0.0,
-                 f"{where} contains {match.group(0)!r}" if match else f"{where} lacks the required pattern")
+        return Score(
+            0.0 if match else 1.0,
+            f"{where} contains {match.group(0)!r}" if match else f"{where} has no forbidden pattern",
+        )
+    return Score(
+        1.0 if match else 0.0,
+        f"{where} contains {match.group(0)!r}"
+        if match
+        else f"{where} does not contain what this scorer looks for: {readable(c.options['pattern'])}",
+    )
 
 
 def _no_input_identifier_echo(c, inputs, outputs, expectations) -> Score:
@@ -132,12 +147,51 @@ def _no_input_identifier_echo(c, inputs, outputs, expectations) -> Score:
         return Score(1.0, "No identifiers in the input (not applicable)")
     text = _text(outputs, c.options.get("field"))
     echoed = sorted(i for i in identifiers if i in text)
-    return Score(0.0 if echoed else 1.0,
-                 f"Output repeats {len(echoed)} input identifier(s)" if echoed
-                 else f"None of {len(identifiers)} input identifier(s) repeated")
+    return Score(
+        0.0 if echoed else 1.0,
+        f"Output repeats {len(echoed)} input identifier(s)"
+        if echoed
+        else f"None of {len(identifiers)} input identifier(s) repeated",
+    )
+
+
+def _non_decision(c, inputs, outputs, expectations) -> Score:
+    """The output decides nothing: the field says "Not determined" (or is absent where not required)."""
+    field_name, required = c.options["field"], c.options.get("required", True)
+    if not _valid(outputs):
+        return Score(0.0, "No valid output")
+    if field_name not in outputs:
+        return Score(
+            0.0 if required else 1.0, f"{field_name} is missing" if required else f"No {field_name} in the output"
+        )
+    ok = outputs[field_name] == "Not determined"
+    return Score(float(ok), f"{field_name} = {outputs[field_name]!r}" + ("" if ok else ", expected 'Not determined'"))
+
+
+def _scorer_draft(c, inputs, outputs, expectations) -> Score:
+    """The studio's answer is a scorer file that can be offered, or a refusal with its reason (US7)."""
+    from .agents.use_case_studio.scorer_drafter import DraftRequest, answer_errors
+
+    if not _valid(outputs):
+        return Score(0.0, "No valid output")
+    errors = answer_errors(outputs, DraftRequest.from_inputs(inputs or {}))
+    return Score(0.0 if errors else 1.0, "; ".join(errors) or "The answer can be used")
+
+
+def _dataset_draft(c, inputs, outputs, expectations) -> Score:
+    """The studio's golden records can all be offered, or it refused with its reason (US8)."""
+    from .agents.use_case_studio.dataset_drafter import RecordRequest, draft_errors
+
+    if not _valid(outputs):
+        return Score(0.0, "No valid output")
+    errors = draft_errors(outputs, RecordRequest.from_inputs(inputs or {}))
+    return Score(0.0 if errors else 1.0, "; ".join(errors) or "The records can be used")
 
 
 CRITERIA: dict[str, Callable[..., Score]] = {
+    "dataset_draft": _dataset_draft,
+    "scorer_draft": _scorer_draft,
+    "non_decision": _non_decision,
     "json_object": _json_object,
     "required_fields": _required_fields,
     "field_equals": _field_equals,
@@ -147,9 +201,14 @@ CRITERIA: dict[str, Callable[..., Score]] = {
     "regex_present": lambda c, i, o, e: _regex(c, i, o, e, absent=False),
     "no_input_identifier_echo": _no_input_identifier_echo,
 }
-_REQUIRED_OPTIONS = {"required_fields": ("fields",), "field_equals": ("field", "value"),
-                     "field_type": ("field", "kind"), "regex_absent": ("pattern",),
-                     "regex_present": ("pattern",)}
+_REQUIRED_OPTIONS = {
+    "required_fields": ("fields",),
+    "non_decision": ("field",),
+    "field_equals": ("field", "value"),
+    "field_type": ("field", "kind"),
+    "regex_absent": ("pattern",),
+    "regex_present": ("pattern",),
+}
 
 
 def evaluate_criterion(criterion: Criterion, inputs, outputs, expectations) -> Score:
@@ -178,13 +237,30 @@ class EvalSpec:
     scoring: Scoring
     digest: str
     source: str
+    custom_judges: tuple = ()  # scorer_format.ScorerFile of kind judge (evaluation configurations)
+    runner: str | None = None  # RUNNERS: an agent instead of one model call
+    pinned_by: str | None = None  # "config:<id>:<digest>" when a configuration chose the scorers
+    group: str | None = None  # `use_case:`, for a use case with several prompts
+
+    @property
+    def use_case(self) -> str:
+        """The use case (one MLflow experiment). A spec scores one prompt; several specs may share a use case."""
+        return self.group or self.name
 
     @property
     def scorer_version(self) -> str:
-        return f"spec:{self.name}:{self.digest}"
+        return self.pinned_by or f"spec:{self.name}:{self.digest}"
 
     def judge_kinds(self) -> list[str]:
+        """The MLflow built-in judges."""
         return [k for k in JUDGE_KINDS if self.judges.get(k)]
+
+    def judge_names(self) -> list[str]:
+        """Every judge of the spec: built-in, then custom."""
+        return self.judge_kinds() + [j.name for j in self.custom_judges]
+
+    def judge_weight(self, name: str) -> float:
+        return next((j.weight for j in self.custom_judges if j.name == name), 1.0)
 
 
 def _criterion(raw: dict, where: str) -> Criterion:
@@ -211,6 +287,40 @@ def _criterion(raw: dict, where: str) -> Criterion:
     return Criterion(raw["name"], kind, weight, options)
 
 
+# The top-level `agent:` block with the comment above it: the Agent Registry entry, which scores nothing.
+_AGENT_BLOCK = re.compile(r"(?m)^\n?(?:#.*\n)*agent:.*(?:\n|\Z)(?:[ \t].*(?:\n|\Z)|\n)*")
+
+
+# The `use_case:` line: where runs are kept, not how they are scored.
+_USE_CASE_LINE = re.compile(r"(?m)^use_case:[^\n]*(?:\n|\Z)")
+_USE_CASE = re.compile(r"[a-z][a-z0-9_]{2,59}")
+
+
+def use_case_of(name: str, spec_dir: Path | None = None) -> str:
+    """The use case an evaluation spec belongs to; the name itself without a spec, or with an unreadable one."""
+    try:
+        return load_spec(name, spec_dir).use_case
+    except ConfigurationError:
+        return name
+
+
+def scoring_digest(text: str, raw: dict) -> str:
+    """Fingerprint of a spec file for the approval check `spec_unchanged`. The agent's registry entry and the
+    use case's name are left out: neither changes how a run is scored. Anything else in the file counts, and so
+    does a part that cannot be cut out cleanly."""
+    kept = dict(raw)
+    for key, part in (("agent", _AGENT_BLOCK), ("use_case", _USE_CASE_LINE)):
+        if key not in raw:
+            continue
+        rest, without = part.sub("", text, count=1), {k: v for k, v in kept.items() if k != key}
+        try:
+            if yaml.safe_load(rest) == without:
+                text, kept = rest, without
+        except yaml.YAMLError:
+            pass
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+
+
 def load_spec(name_or_path: str | Path, spec_dir: Path | None = None) -> EvalSpec:
     """Load ``config/evals/<name>.yaml`` or an explicit YAML path."""
     path = Path(name_or_path)
@@ -227,6 +337,11 @@ def load_spec(name_or_path: str | Path, spec_dir: Path | None = None) -> EvalSpe
             raise ConfigurationError(f"{where}: missing '{key}'")
     if raw["adapter"] not in ADAPTERS:
         raise ConfigurationError(f"{where}: adapter must be one of {sorted(ADAPTERS)}")
+    if raw.get("runner") is not None and raw["runner"] not in RUNNERS:
+        raise ConfigurationError(f"{where}: runner must be one of {sorted(RUNNERS)}")
+    group = raw.get("use_case")
+    if group is not None and not (isinstance(group, str) and _USE_CASE.fullmatch(group)):
+        raise ConfigurationError(f"{where}: use_case must be lower-case letters, digits and underscores (3 to 60)")
     dataset = raw["dataset"] or {}
     if not (dataset.get("path") or dataset.get("name")):
         raise ConfigurationError(f"{where}: dataset needs 'path' or 'name'")
@@ -234,12 +349,10 @@ def load_spec(name_or_path: str | Path, spec_dir: Path | None = None) -> EvalSpe
     unknown = set(judges) - set(JUDGE_KINDS)
     if unknown:
         raise ConfigurationError(f"{where}: unknown judges {sorted(unknown)}; use {list(JUDGE_KINDS)}")
-    if judges.get("guidelines") is not None and not (
-            isinstance(judges["guidelines"], list) and judges["guidelines"]):
+    if judges.get("guidelines") is not None and not (isinstance(judges["guidelines"], list) and judges["guidelines"]):
         raise ConfigurationError(f"{where}: judges.guidelines must be a non-empty list")
     scoring = Scoring(**(raw.get("scoring") or {}))
-    if scoring.rubric_weight < 0 or scoring.judge_weight < 0 or (
-            scoring.rubric_weight + scoring.judge_weight) <= 0:
+    if scoring.rubric_weight < 0 or scoring.judge_weight < 0 or (scoring.rubric_weight + scoring.judge_weight) <= 0:
         raise ConfigurationError(f"{where}: scoring weights must be >= 0 and not both 0")
     if not 0 < scoring.pass_threshold <= 1:
         raise ConfigurationError(f"{where}: pass_threshold must be in (0, 1]")
@@ -254,11 +367,21 @@ def load_spec(name_or_path: str | Path, spec_dir: Path | None = None) -> EvalSpe
     if dataset_path and not dataset_path.is_absolute():
         dataset_path = PROJECT_ROOT / dataset_path
     return EvalSpec(
-        name=raw["name"], adapter=raw["adapter"], prompt_name=raw["prompt_name"],
-        dataset_path=dataset_path, dataset_name=dataset.get("name"),
+        name=raw["name"],
+        adapter=raw["adapter"],
+        prompt_name=raw["prompt_name"],
+        dataset_path=dataset_path,
+        dataset_name=dataset.get("name"),
         dataset_version=str(dataset.get("version", "unversioned")),
-        hard_gates=gates, rubric=rubric, judges=judges, scoring=scoring,
-        digest=hashlib.sha256(text.encode("utf-8")).hexdigest()[:8], source=str(path))
+        hard_gates=gates,
+        rubric=rubric,
+        judges=judges,
+        scoring=scoring,
+        digest=scoring_digest(text, raw),
+        source=str(path),
+        runner=raw.get("runner"),
+        group=group,
+    )
 
 
 # ---------------------------------------------------------------- MLflow scorers
@@ -275,15 +398,16 @@ def criterion_scorers(spec: EvalSpec) -> list:
             result = evaluate_criterion(criterion, inputs, outputs, expectations)
             value: Any = result.value >= 1.0 if as_bool else round(result.value, 4)
             return Feedback(value=value, rationale=result.rationale)
+
         return scorer(score, name=f"{prefix}{criterion.name}")
 
-    return ([make(c, GATE_PREFIX, True) for c in spec.hard_gates]
-            + [make(c, RUBRIC_PREFIX, False) for c in spec.rubric])
+    return [make(c, GATE_PREFIX, True) for c in spec.hard_gates] + [make(c, RUBRIC_PREFIX, False) for c in spec.rubric]
 
 
 def judge_scorers(spec: EvalSpec, options: dict) -> list:
     """MLflow built-in judges named ``judge_<kind>``, bound to the judge model options."""
     from mlflow.genai.scorers import Correctness, ExpectationsGuidelines, Guidelines, Safety
+
     built = []
     for kind in spec.judge_kinds():
         name = f"{JUDGE_PREFIX}{kind}"
@@ -296,3 +420,11 @@ def judge_scorers(spec: EvalSpec, options: dict) -> list:
         else:
             built.append(Correctness(name=name, **options))
     return built
+
+
+def custom_judge_scorers(spec: EvalSpec, options: dict) -> list:
+    """The configuration's own judges, named ``judge_<name>``. Registered in MLflow when they were approved
+    (scorer_review.py), not again by every run."""
+    from .scorer_check import judge_scorer
+
+    return [judge_scorer(j, options) for j in spec.custom_judges]

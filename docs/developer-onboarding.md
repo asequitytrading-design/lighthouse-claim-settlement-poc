@@ -24,7 +24,7 @@ expose it.
 | Python **3.12** (3.10+ works; CI uses 3.12) | `brew install python@3.12` | WSL: `sudo apt install python3.12 python3.12-venv`; PowerShell: python.org installer (tick "Add to PATH") |
 | Docker Desktop, **4 GB+ memory** (Settings → Resources) | docker.com | docker.com, with the **WSL2 backend** and WSL integration for your distro on |
 | Ollama (local models) | ollama.com (macOS app) | ollama.com **Windows** installer (runs on Windows, used from Docker and WSL) |
-| Node.js **20+** (Track B, web UI) | `brew install node` | WSL: nvm or NodeSource; PowerShell: nodejs.org LTS |
+| Node.js **22.6+** (Track B, web UI; `npm test` runs TypeScript directly) | `brew install node` | WSL: nvm or NodeSource; PowerShell: nodejs.org LTS |
 | openssl (generate local secrets) | preinstalled | WSL: preinstalled; PowerShell: see step A2 |
 | Databricks CLI (Track C only) | `brew install databricks/tap/databricks` | WSL: `curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh \| sh`; PowerShell: `winget install Databricks.DatabricksCLI` |
 
@@ -78,7 +78,7 @@ openssl rand -hex 32     # paste as MLFLOW_CRYPTO_KEK_PASSPHRASE
 
 ### A3. Local models (once, ~21 GB)
 
-Kong routes the logical models (`claims-small`, `claims-medium`, `claims-judge`) to Ollama models
+Kong routes the logical models (`small`, `medium`, `judge`) to Ollama models
 with a 32k context (`kong/kong.yaml`). Pull the base models and create the 32k copies:
 
 ```bash
@@ -122,10 +122,10 @@ docker compose ps                     # all "running" / "healthy"
 ```bash
 set -a; . ./.env; set +a              # PowerShell: the lighthouse CLI reads .env itself; for curl set $env:KONG_API_KEY
 curl -s -H "apikey: $KONG_API_KEY" -H 'Content-Type: application/json' \
-  localhost:8100/ai/claims-small/chat/completions -d '{"messages":[{"role":"user","content":"Reply: ok"}]}'
+  localhost:8100/ai/small/chat/completions -d '{"messages":[{"role":"user","content":"Reply: ok"}]}'
 lighthouse cases                                                                       # golden case IDs
 lighthouse try --prompt file:prompts/claim_settlement_v1.txt --case CSET-LTD-002 --model mock          # wiring
-lighthouse try --prompt file:prompts/claim_settlement_v1.txt --case CSET-LTD-002 --model claims-small  # real model
+lighthouse try --prompt file:prompts/claim_settlement_v1.txt --case CSET-LTD-002 --model small  # real model
 ```
 
 1. The `curl` returns a `chat.completion` whose `model` is `qwen3.5-4b-32k`.
@@ -151,14 +151,14 @@ apps/lighthouse_demo/run_local.sh --local # serves http://localhost:8787 (rebuil
 
 Each step is safe to repeat and leaves what is already right alone: `.venv` (reinstalled when
 `pyproject.toml` changed; uses `uv` when installed), `.env` from `.env.example` with the empty local
-secrets generated (`KONG_API_KEY`, `MLFLOW_CRYPTO_KEK_PASSPHRASE`, `LIGHTHOUSE_SESSION_SECRET`; existing
+secrets generated (`KONG_API_KEY`, `MLFLOW_CRYPTO_KEK_PASSPHRASE`, `LIGHTHOUSE_SESSION_SECRET`, `LIGHTHOUSE_SECRETS_KEY`; existing
 values are never replaced), the compose stack (MLflow, Kong, `demo-pg`, Keycloak) and the Kong routes,
 the `lighthouse` database, **the platform migrations to head**, the model catalog and rate card, the
 sign-in organizations and group mappings of `config/access/dev_personas.yaml`, the starter prompt (only
 when the local registry has none) and the UI build. It never touches a Databricks workspace and does not
 pull the Ollama models (A3); the check says when they are missing. It ends with `Ready` or lists what failed.
 
-Why after every pull: a pull can bring a new platform revision (access control added 0010 and 0011).
+Why after every pull: a pull can bring a new platform revision (access control added 0010 and 0011, use cases as experiments 0012, scorers 0013 and 0014, evaluation configurations 0015, Agent Registry Marketplace agents 0016).
 Until it is applied, sign-in fails ("Part of the platform is not set up yet") and the app logs
 `platform_schema_behind` at start.
 
@@ -167,16 +167,16 @@ The steps it runs, if you need one on its own:
 ```bash
 docker compose up -d                                          # demo-pg creates the lighthouse database on first start
 docker compose exec demo-pg psql -U lighthouse -d lighthouse_demo -c "CREATE DATABASE lighthouse"   # older demo-pg volume only
-lighthouse --profile local-postgres platform db upgrade      # platform tables (migrations 0001-0011)
+lighthouse --profile local-postgres platform db upgrade      # platform tables (migrations 0001-0016)
 lighthouse --profile local-postgres platform models sync     # model catalog + rate card
 python scripts/register_prompt.py --profile local            # a prompt in the local MLflow registry
 ```
 
 Open http://localhost:8787. Works locally: **Playground** (local models; each call is recorded in
 Postgres), **Prompt Registry** (local MLflow), **Evaluations → Runs**, **Dashboard** (reads the
-recorded calls and the rate card from Postgres), **Developer CLI**, roadmap pages. Databricks-only
-for now: **Claims Copilot** tools (Genie, Vector Search, managed MCP), **Use cases** and
-**Datasets** (they need Unity Catalog; the page says so). UI hot reload while you edit:
+recorded calls and the rate card from Postgres), **Use cases** and **Golden Datasets** (versions in Postgres, a copy
+in MLflow), **Developer CLI**, roadmap pages. Databricks-only for now: **Claims Copilot** tools (Genie,
+Vector Search, managed MCP). UI hot reload while you edit:
 `apps/lighthouse_demo/run_local.sh --local --dev` (UI on http://localhost:5173).
 
 Verify: `python3 scripts/setup_local.py --check` ends with `Ready`; on http://localhost:8787 sign in
@@ -218,8 +218,11 @@ lifts (the app says so politely). Then work on Track A/B. More: [developer-workf
 |---|---|
 | Start / stop the local stack | `docker compose up -d` / `docker compose down` (data stays in Docker volumes) |
 | Unit tests | `python -m pytest -q` |
-| Try a prompt on one case | `lighthouse try --prompt file:<path> --case <id> --model claims-small` |
+| Python checks | `ruff check .` (`--fix` for the simple ones); layout: `ruff format .` (CI fails on unformatted code) |
+| UI checks | `npm run lint` in `apps/lighthouse_demo/web` (errors fail CI, warnings do not); layout: `npm run format` (Prettier, 140 columns; `npm run format:check` fails CI) |
+| Try a prompt on one case | `lighthouse try --prompt file:<path> --case <id> --model small` |
 | Golden evaluation | `lighthouse eval ...` ([developer-workflow.md](developer-workflow.md)) |
+| Evaluation of a saved configuration | `lighthouse eval --config <id>`; ID on the use case's **Configurations** tab |
 | After every `git pull` (local) | `python3 scripts/setup_local.py` |
 | Demo app (local / Databricks dev) | `apps/lighthouse_demo/run_local.sh --local` / `apps/lighthouse_demo/run_local.sh` |
 | Reload gateway routes after editing `kong/kong.yaml` | `docker compose run --rm kong-seed` |
@@ -236,9 +239,10 @@ lifts (the app says so politely). Then work on Track A/B. More: [developer-workf
 | `ModuleNotFoundError` (alembic, fastapi, psycopg) | install all extras: `python -m pip install -e '.[dev,platform,app]'` |
 | `database "lighthouse" does not exist` | `python3 scripts/setup_local.py` (creates it) |
 | Sign-in fails after a pull: "Part of the platform is not set up yet", or `platform_schema_behind` in the app log | the platform schema is behind the code: `python3 scripts/setup_local.py` (applies the migrations, writes the sign-in data), then restart the app |
+| Your own names on the sign-in page (optional) | write `config/access/dev_names.local.yaml` (git-ignored) with lines like `ap-developer: <name>`, set `LIGHTHOUSE_DEV_NAMES=config/access/dev_names.local.yaml` in `.env`, restart |
 | Sign-in page shows old screens or no personas | the UI build is older than the code: `python3 scripts/setup_local.py` (or restart `run_local.sh --local`, which rebuilds it) |
 | "This account cannot use the platform yet" | expected for the *Unmapped Person* persona (no role); pick another persona |
-| Datasets / Use cases page shows a configuration message locally | expected: they need Unity Catalog (Track C) |
+| Golden Datasets page says golden datasets are not available | the profile has no dataset store: use `local-postgres` (datasets in the platform database), or Databricks |
 | Databricks: "hit your free daily limit" | Free Edition compute allowance used up; wait until it lifts, work locally meanwhile |
 | Databricks: `PERMISSION_DENIED` | missing grant: ask your admin; never use another developer's prefix |
 

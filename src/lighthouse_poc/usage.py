@@ -16,6 +16,7 @@ Context comes from three levels, most specific last:
 
 Never put prompt text, responses, claim narratives or health details in tags or records.
 """
+
 from __future__ import annotations
 
 import threading
@@ -26,28 +27,34 @@ from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timezone
 from typing import Any, Iterator, Mapping
 
-TAG_NAMES = {"use_case_id": "lh_use_case", "purpose": "lh_purpose", "environment": "lh_environment",
-             "activity": "lh_activity", "prompt_version": "lh_prompt_version", "run_id": "lh_run_id",
-             "org_id": "lh_org"}
+TAG_NAMES = {
+    "use_case_id": "lh_use_case",
+    "purpose": "lh_purpose",
+    "environment": "lh_environment",
+    "activity": "lh_activity",
+    "prompt_version": "lh_prompt_version",
+    "run_id": "lh_run_id",
+    "org_id": "lh_org",
+}
 
 # Activities: what kind of work made the call (dashboard filter "activity").
-ACTIVITIES = {"app", "try", "eval", "demo", "explorer", "verify", "notebook", "playground"}
+ACTIVITIES = {"app", "try", "eval", "demo", "explorer", "verify", "notebook", "playground", "studio"}
 
 
 @dataclass(frozen=True)
 class UsageContext:
     use_case_id: str | None = None
-    purpose: str | None = None              # app | judge | embedding_index | embedding_query | rerank | grounded_answer | probe
-    environment: str | None = None          # dev | ci | prod
-    activity: str | None = None             # see ACTIVITIES
+    purpose: str | None = None  # app | judge | embedding_index | embedding_query | rerank | grounded_answer | probe
+    environment: str | None = None  # dev | ci | prod
+    activity: str | None = None  # see ACTIVITIES
     prompt_name: str | None = None
     prompt_version: str | None = None
     run_id: str | None = None
-    case_id: str | None = None              # synthetic case ID only
+    case_id: str | None = None  # synthetic case ID only
     app_version: str | None = None
     git_commit: str | None = None
-    org_id: str | None = None               # organization the call is charged to (ADR-028, AC9)
-    principal_id: str | None = None         # who started it (opaque ID; never an e-mail); not a tag
+    org_id: str | None = None  # organization the call is charged to (ADR-028, AC9)
+    principal_id: str | None = None  # who started it (opaque ID; never an e-mail); not a tag
 
     def merged(self, **overrides: Any) -> "UsageContext":
         """A copy with every non-empty override applied (None keeps the current value)."""
@@ -65,15 +72,21 @@ def context_from_profile(profile: Any, **overrides: Any) -> UsageContext:
     """Profile defaults: platform.use_case / platform.environment (Databricks profile only)."""
     platform = getattr(profile, "platform", None)
     from .access.model import DEFAULT_ORG_ID
-    base = UsageContext(use_case_id=getattr(platform, "use_case", None),
-                        environment=getattr(platform, "environment", None), purpose="app",
-                        activity="app", org_id=DEFAULT_ORG_ID)
+
+    base = UsageContext(
+        use_case_id=getattr(platform, "use_case", None),
+        environment=getattr(platform, "environment", None),
+        purpose="app",
+        activity="app",
+        org_id=DEFAULT_ORG_ID,
+    )
     return base.merged(**overrides)
 
 
 @dataclass
 class CallRecord:
     """Outcome of one model call (no prompt or response text)."""
+
     event_id: str
     context: UsageContext
     model_key: str
@@ -121,7 +134,7 @@ class UsageTracker:
     def __init__(self, context: UsageContext | None = None, recording: bool = False):
         self.context = context or UsageContext()
         self.recording = recording
-        self.last_flush: Any = None          # set by the platform recorder after writing
+        self.last_flush: Any = None  # set by the platform recorder after writing
         self._records: list[CallRecord] = []
         self._lock = threading.Lock()
 
@@ -137,8 +150,9 @@ class UsageTracker:
             context = context.merged(**{f.name: getattr(case, f.name) for f in fields(case)})
         return context.merged(purpose=purpose) if purpose else context
 
-    def begin(self, model_key: str, explicit: Mapping[str, Any] | None = None,
-              purpose: str | None = None) -> tuple[str, UsageContext, dict[str, str], bool]:
+    def begin(
+        self, model_key: str, explicit: Mapping[str, Any] | None = None, purpose: str | None = None
+    ) -> tuple[str, UsageContext, dict[str, str], bool]:
         """Event ID, context and tags for one call. A caller that passes its own lh_event_id
         records the event itself (verification, demo traffic, retrieval explorer): owned=True."""
         explicit = {k: str(v) for k, v in (explicit or {}).items() if v not in (None, "")}
@@ -155,8 +169,7 @@ class UsageTracker:
 
     def judge_tags(self, judge_model_key: str) -> dict[str, str]:
         """Tags for LLM judge calls made inside MLflow evaluation (no per-call hook there)."""
-        return {**self.context.merged(purpose="judge", case_id=None).tags(),
-                "lh_model_key": judge_model_key}
+        return {**self.context.merged(purpose="judge", case_id=None).tags(), "lh_model_key": judge_model_key}
 
     def drain(self) -> list[CallRecord]:
         with self._lock:

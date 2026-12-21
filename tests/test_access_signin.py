@@ -1,9 +1,11 @@
 """Sign-in (AC3, ADR-028): providers, sign-in service, sessions, CSRF, /auth and /api/me (offline)."""
+
 import base64
 import json
 import logging
 import time
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,8 +14,15 @@ from lighthouse_poc.access import RoleCatalog
 from lighthouse_poc.access.authorizer import Authorizer
 from lighthouse_poc.access.memory_store import MemoryAccessStore
 from lighthouse_poc.access.model import AccessMode
-from lighthouse_poc.access.providers import (DatabricksAppsProvider, DevDirectory, DevPersonaProvider,
-                                             IdentityRejected, OidcHeaderProvider, VerifiedIdentity, provider_for)
+from lighthouse_poc.access.providers import (
+    DatabricksAppsProvider,
+    DevDirectory,
+    DevPersonaProvider,
+    IdentityRejected,
+    OidcHeaderProvider,
+    VerifiedIdentity,
+    provider_for,
+)
 from lighthouse_poc.access.runtime import AccessRuntime
 from lighthouse_poc.access.signin import SignInRefused, SignInService
 from lighthouse_poc.api.app import create_app
@@ -22,6 +31,7 @@ from lighthouse_poc.api.settings import AppSettings
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.exceptions import ConfigurationError
 from lighthouse_poc.sessions.store import SqliteSessionStore
+from tests.access_people import in_second_org, with_two_orgs
 
 LOG = logging.getLogger("test_access_signin")
 DIRECTORY = DevDirectory.load()
@@ -40,17 +50,31 @@ def _runtime(mode="enforce", provider=None, clock=None, bootstrap=()):
     catalog = RoleCatalog.load()
     auth = Authorizer(catalog, store, mode=mode, audit=store, logger=LOG, clock=store.clock)
     from lighthouse_poc.access.admin import AccessAdmin
+
     provider = provider or DevPersonaProvider(DIRECTORY)
     seed = DIRECTORY if isinstance(provider, DevPersonaProvider) else None
-    return AccessRuntime(AccessMode(mode), catalog, auth, provider, store,
-                         SignInService(store, auth, 8, 60, bootstrap), AccessAdmin(store, auth),
-                         seed, DIRECTORY.issuer if seed else None)
+    return AccessRuntime(
+        AccessMode(mode),
+        catalog,
+        auth,
+        provider,
+        store,
+        SignInService(store, auth, 8, 60, bootstrap),
+        AccessAdmin(store, auth),
+        seed,
+        DIRECTORY.issuer if seed else None,
+    )
 
 
 def _client(runtime):
     profile = load_profile("local", env={})
-    services = AppServices(profile, AppSettings(session_store="sqlite", sqlite_path=":memory:"),
-                           SqliteSessionStore(":memory:"), LOG, query=lambda sql: [])
+    services = AppServices(
+        profile,
+        AppSettings(session_store="sqlite", sqlite_path=":memory:"),
+        SqliteSessionStore(":memory:"),
+        LOG,
+        query=lambda sql: [],
+    )
     services.access_runtime = runtime
     return TestClient(create_app(services))
 
@@ -63,7 +87,13 @@ def _login(client, persona):
 def test_providers_list_the_dev_personas():
     body = _client(_runtime()).get("/auth/providers").json()
     assert body["provider"] == "dev" and body["access_mode"] == "enforce"
-    assert {"key": "ap-reviewer", "name": "AgenticPlatform Reviewer"} in body["personas"]
+    assert {"key": "ap-reviewer", "name": "Platform Team Reviewer", "title": None} in body["personas"]
+
+
+def test_a_hidden_persona_is_not_offered_but_still_signs_in():
+    client = _client(_runtime())
+    assert "auditor" not in [p["key"] for p in client.get("/auth/providers").json()["personas"]]
+    assert _login(client, "auditor").status_code == 200  # tests and scripts use the key
 
 
 def test_dev_login_sets_a_session_and_me_reports_roles():
@@ -75,27 +105,56 @@ def test_dev_login_sets_a_session_and_me_reports_roles():
     me = client.get("/api/me").json()
     assert me["signed_in"] and me["active_org"]["org_id"] == "agenticplatform"
     assert "prompt.version.approve" in me["permissions"]["all"] and me["roles"] == ["reviewer@org"]
-    assert me["principal"]["display_name"] == "AgenticPlatform Reviewer"
+    assert me["principal"]["display_name"] == "Platform Team Reviewer"
 
 
-def test_groups_give_roles_in_several_orgs_and_the_org_can_be_switched():
-    client = _client(_runtime())
+def test_a_person_with_roles_in_several_orgs_can_switch_between_them():
+    runtime = _runtime()
+    client = _client(runtime)
+    first = _login(client, "gb-developer").json()
+    in_second_org(runtime.store, first["principal"]["principal_id"])  # held before UM2: kept
     me = _login(client, "gb-developer").json()
     assert {o["org_id"] for o in me["orgs"]} == {"agenticplatform", "group-benefits"}
     assert me["active_org"]["org_id"] == "agenticplatform" and me["roles"] == ["viewer@org"]
-    switched = client.post("/api/me/org", json={"org_id": "group-benefits"},
-                           headers={"x-lighthouse-csrf": client.cookies.get("lh_csrf")}).json()
+    switched = client.post(
+        "/api/me/org", json={"org_id": "group-benefits"}, headers={"x-lighthouse-csrf": client.cookies.get("lh_csrf")}
+    ).json()
     assert switched["active_org"]["org_id"] == "group-benefits" and switched["roles"] == ["developer@org"]
-    assert client.get("/api/me").json()["active_org"]["org_id"] == "group-benefits"     # kept in the session
-    refused = client.post("/api/me/org", json={"org_id": "dental"},
-                          headers={"x-lighthouse-csrf": client.cookies.get("lh_csrf")})
+    assert client.get("/api/me").json()["active_org"]["org_id"] == "group-benefits"  # kept in the session
+    refused = client.post(
+        "/api/me/org", json={"org_id": "dental"}, headers={"x-lighthouse-csrf": client.cookies.get("lh_csrf")}
+    )
     assert refused.status_code == 403 and refused.json()["detail"]["code"] == "no_org_access"
+
+
+def test_a_group_of_another_org_than_the_home_gives_nothing_and_is_recorded():
+    """UM-D10: groups never move a person, nor put them in a second organization. A new person whose groups map to
+    two organizations gets one home (Platform Team when it is one of them, the rule of revision 0035)."""
+    runtime = _runtime(provider=DevPersonaProvider(with_two_orgs(DIRECTORY)))
+    client = _client(runtime)
+    me = _login(client, "gb-developer").json()
+    assert [o["org_id"] for o in me["orgs"]] == ["agenticplatform"] and me["roles"] == ["viewer@org"]
+    pid = me["principal"]["principal_id"]
+    assert runtime.store.get_principal(pid).home_org_id == "agenticplatform"
+    assert any(
+        e["reason"] == "other_org" and e["outcome"] == "deny" and e["org_id"] == "group-benefits"
+        for e in runtime.store.events
+    )
+    runtime.store.set_home_org(pid, "group-benefits")  # their home is elsewhere: the next sign-in
+    runtime.store.revoke_binding(runtime.store.bindings_for(pid)[0].binding_id, "test")
+    again = _login(client, "gb-developer").json()
+    assert [o["org_id"] for o in again["orgs"]] == ["group-benefits"]
+
+
+def test_the_group_benefits_developer_works_in_group_benefits_only():
+    me = _login(_client(_runtime()), "gb-developer").json()
+    assert [o["org_id"] for o in me["orgs"]] == ["group-benefits"] and me["roles"] == ["developer@org"]
 
 
 def test_superadmin_sees_every_org():
     me = _login(_client(_runtime()), "platform-admin").json()
     assert me["platform_roles"] == ["superadmin"] and len(me["orgs"]) == 2
-    assert "org.create" in me["permissions"]["all"] and "prompt.version.approve" not in me["permissions"]["all"]
+    assert "org.create" in me["permissions"]["all"] and "prompt.version.approve" in me["permissions"]["all"]  # ADR-045
 
 
 def test_person_without_a_role_is_refused_politely():
@@ -112,11 +171,11 @@ def test_logout_ends_the_session():
 
 def test_csrf_is_required_for_changes_once_access_is_on():
     client = _client(_runtime("enforce"))
-    _login(client, "gb-developer")
+    _login(client, "platform-admin")
     blocked = client.post("/api/me/org", json={"org_id": "group-benefits"})
     assert blocked.status_code == 403 and blocked.json()["detail"]["code"] == "csrf_failed"
     off = _client(_runtime("off"))
-    _login(off, "gb-developer")
+    _login(off, "platform-admin")
     assert off.post("/api/me/org", json={"org_id": "group-benefits"}).status_code == 200
 
 
@@ -126,12 +185,12 @@ def test_sessions_end_when_idle_expired_or_disabled():
     client = _client(runtime)
     _login(client, "ap-admin")
     clock.now += timedelta(minutes=30)
-    assert client.get("/api/me").json()["signed_in"]                 # used: idle timer restarts
+    assert client.get("/api/me").json()["signed_in"]  # used: idle timer restarts
     clock.now += timedelta(minutes=61)
-    assert not client.get("/api/me").json()["signed_in"]             # idle too long
+    assert not client.get("/api/me").json()["signed_in"]  # idle too long
     _login(client, "ap-admin")
     clock.now += timedelta(hours=9)
-    assert not client.get("/api/me").json()["signed_in"]             # absolute lifetime
+    assert not client.get("/api/me").json()["signed_in"]  # absolute lifetime
     me = _login(client, "ap-admin").json()
     runtime.store.set_principal_active(me["principal"]["principal_id"], False)
     assert not client.get("/api/me").json()["signed_in"]
@@ -139,8 +198,12 @@ def test_sessions_end_when_idle_expired_or_disabled():
 
 def test_dev_login_only_from_this_computer():
     client = _client(_runtime())
-    assert client.post("/auth/dev/login", json={"persona": "ap-admin"},
-                       headers={"x-forwarded-for": "203.0.113.9"}).status_code == 404
+    assert (
+        client.post(
+            "/auth/dev/login", json={"persona": "ap-admin"}, headers={"x-forwarded-for": "203.0.113.9"}
+        ).status_code
+        == 404
+    )
 
 
 def test_dev_login_is_not_offered_by_other_providers():
@@ -157,7 +220,8 @@ def test_group_roles_follow_the_groups_and_manual_roles_stay():
     _, ctx = service.sign_in(first)
     pid = ctx.principal.principal_id
     from lighthouse_poc.access import Scope
-    store.add_binding(pid, "viewer", Scope.org("group-benefits"), "admin")             # manual grant
+
+    store.add_binding(pid, "viewer", Scope.org("group-benefits"), "admin")  # manual grant
     service.sign_in(VerifiedIdentity(DIRECTORY.issuer, "dev:x", "dev", "x@corp.example", "X", ("lh-ap-developers",)))
     roles = sorted((b.role, b.scope.id, b.source) for b in store.bindings_for(pid))
     assert roles == [("developer", "agenticplatform", "idp_group"), ("viewer", "group-benefits", "manual")]
@@ -171,7 +235,7 @@ def test_identity_is_keyed_on_issuer_and_subject_not_email():
     b = VerifiedIdentity("https://other-idp", "dev:a", "oidc", "same@corp.example", "B", ())
     _, ctx = runtime.signin.sign_in(a)
     with pytest.raises(SignInRefused):
-        runtime.signin.sign_in(b)                                    # a different person: no roles
+        runtime.signin.sign_in(b)  # a different person: no roles
     assert runtime.store.find_by_identity("https://other-idp", "dev:a").principal_id != ctx.principal.principal_id
 
 
@@ -181,16 +245,18 @@ def test_bootstrap_superadmin_by_email_only_once():
     _, ctx = runtime.signin.sign_in(first)
     assert ctx.platform_roles == ("superadmin",)
     later = _runtime(bootstrap=("email:first@corp.example",))
-    later.store.add_binding("someone", "superadmin", __import__("lighthouse_poc.access", fromlist=["Scope"]).Scope.platform(), "x")
+    later.store.add_binding(
+        "someone", "superadmin", __import__("lighthouse_poc.access", fromlist=["Scope"]).Scope.platform(), "x"
+    )
     with pytest.raises(SignInRefused):
-        later.signin.sign_in(first)                                  # a superadmin exists: no bootstrap
+        later.signin.sign_in(first)  # a superadmin exists: no bootstrap
 
 
 # ---------------------------------------------------------- header providers
 def test_databricks_apps_headers_sign_in_only_when_access_is_on():
     on = _client(_runtime("audit", provider=DatabricksAppsProvider("https://w")))
     response = on.get("/api/me", headers={"x-forwarded-email": "nobody@corp.example", "x-forwarded-user": "42"})
-    assert response.status_code == 200 and response.json()["signed_in"] is False   # no role: refused, page still loads
+    assert response.status_code == 200 and response.json()["signed_in"] is False  # no role: refused, page still loads
     off = _client(_runtime("off", provider=DatabricksAppsProvider("https://w")))
     assert off.get("/api/me", headers={"x-forwarded-email": "a@corp.example"}).json()["signed_in"] is False
 
@@ -200,6 +266,7 @@ def test_databricks_apps_user_with_a_role_gets_a_session_cookie():
     pid = runtime.store.create_principal(email="lead@corp.example").principal_id
     runtime.store.link_identity("databricks:https://w", "42", pid, "databricks_apps")
     from lighthouse_poc.access import Scope
+
     runtime.store.add_binding(pid, "org_admin", Scope.org("agenticplatform"), "seed")
     client = _client(runtime)
     response = client.get("/api/me", headers={"x-forwarded-email": "lead@corp.example", "x-forwarded-user": "42"})
@@ -208,28 +275,42 @@ def test_databricks_apps_user_with_a_role_gets_a_session_cookie():
 
 def _alb_token(key, claims, alg="ES256", kid="k1"):
     import jwt
+
     return jwt.encode(claims, key, algorithm=alg, headers={"kid": kid, "signer": "arn:alb"})
 
 
 def _ec_keys():
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ec
+
     private = ec.generate_private_key(ec.SECP256R1())
-    public = private.public_key().public_bytes(serialization.Encoding.PEM,
-                                               serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+    public = (
+        private.public_key()
+        .public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+        .decode()
+    )
     return private, public
 
 
 def test_alb_oidc_token_is_verified():
     private, public = _ec_keys()
     provider = OidcHeaderProvider("groups", "eu-west-1", key_fetcher=lambda kid: public, expected_signer="arn:alb")
-    claims = {"sub": "u1", "email": "u1@corp.example", "iss": "https://login.idp.example", "groups": ["gb-reviewers"],
-              "exp": int(time.time()) + 60}
+    claims = {
+        "sub": "u1",
+        "email": "u1@corp.example",
+        "iss": "https://login.idp.example",
+        "groups": ["gb-reviewers"],
+        "exp": int(time.time()) + 60,
+    }
     identity = provider.from_headers({"x-amzn-oidc-data": _alb_token(private, claims)})
-    assert (identity.issuer, identity.subject, identity.groups) == ("https://login.idp.example", "u1", ("gb-reviewers",))
+    assert (identity.issuer, identity.subject, identity.groups) == (
+        "https://login.idp.example",
+        "u1",
+        ("gb-reviewers",),
+    )
     other, _ = _ec_keys()
     with pytest.raises(IdentityRejected):
-        provider.from_headers({"x-amzn-oidc-data": _alb_token(other, claims)})          # wrong key
+        provider.from_headers({"x-amzn-oidc-data": _alb_token(other, claims)})  # wrong key
     with pytest.raises(IdentityRejected):
         provider.from_headers({"x-amzn-oidc-data": _alb_token(private, {**claims, "exp": int(time.time()) - 5})})
     with pytest.raises(IdentityRejected):
@@ -255,6 +336,7 @@ def test_spoofed_alb_header_is_refused_with_a_notice():
 def test_dev_provider_is_refused_outside_local_profiles():
     profile = load_profile("databricks", env={"DATABRICKS_HOST": "https://h"})
     from dataclasses import replace
+
     profile = replace(profile, platform=replace(profile.platform, identity="dev"))
     with pytest.raises(ConfigurationError, match="local profiles only"):
         provider_for(profile)
@@ -262,9 +344,45 @@ def test_dev_provider_is_refused_outside_local_profiles():
 
 def test_access_on_without_a_store_is_a_configuration_error():
     from dataclasses import replace
+
     profile = load_profile("local", env={})
     profile = replace(profile, access=replace(profile.access, mode="enforce"))
     with pytest.raises(ConfigurationError, match="needs a platform store"):
         AccessRuntime.build(profile, None, LOG)
     dev = replace(profile, access=replace(profile.access, mode="enforce", identity="dev"))
-    assert AccessRuntime.build(dev, None, LOG).available                # dev sign-in in memory
+    assert AccessRuntime.build(dev, None, LOG).available  # dev sign-in in memory
+
+
+# ---------------------------------------------------------- local display names (X-33)
+def test_local_display_names_replace_the_name_and_keep_what_the_person_is(tmp_path):
+    names = tmp_path / "names.yaml"
+    names.write_text("ap-developer: Test Name\n", encoding="utf-8")
+    people = DevDirectory.load().with_names(names)
+    named, other = people.persona("ap-developer"), people.persona("ap-reviewer")
+    assert (named.name, named.title, named.groups) == ("Test Name", "Platform Team Developer", ("lh-ap-developers",))
+    assert (other.name, other.title) == ("Platform Team Reviewer", None)
+    assert DevPersonaProvider(people).identify("ap-developer").display_name == "Test Name"
+
+
+def test_a_wrong_display_name_file_is_refused(tmp_path):
+    with pytest.raises(ConfigurationError, match="not found"):
+        DevDirectory.load().with_names(tmp_path / "missing.yaml")
+    names = tmp_path / "names.yaml"
+    names.write_text("ap-develper: Test Name\n", encoding="utf-8")
+    with pytest.raises(ConfigurationError, match="ap-develper"):
+        DevDirectory.load().with_names(names)
+
+
+def test_local_organizations_follow_the_name_in_the_file():
+    """X-39: renamed in the personas file -> renamed in a database that already has them; the ID stays."""
+    store = MemoryAccessStore()
+    store.create_org("group-benefits", "Old name", "dev-directory")
+    runtime = AccessRuntime.__new__(AccessRuntime)
+    runtime.__dict__.update(
+        _seeded=False,
+        store=store,
+        seed_issuer="i",
+        seed=SimpleNamespace(organizations=(("group-benefits", "Benefits Team"),), group_mappings=()),
+    )
+    runtime.ensure_directory()
+    assert store.get_org("group-benefits").name == "Benefits Team"

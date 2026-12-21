@@ -19,6 +19,20 @@ class PromptRegistryError(LighthouseError):
     """Prompt registry failed."""
 
 
+class PromptVersionNotFound(LighthouseError):
+    """The prompt has no version with this number (never registered, or deleted before retiring existed)."""
+
+
+class PromptRetireRefused(LighthouseError):
+    """A prompt or version is not retired while something relies on it: an agent that runs it, a saved
+    configuration that pins it, an evaluation queued or running, the app itself; or it is retired already
+    (retired is final, ADR-037). ``reasons`` name each of them; the message says what to do first."""
+
+    def __init__(self, message: str, reasons: list[str], steps: list[str] | None = None):
+        super().__init__(message)
+        self.reasons, self.steps = reasons, steps or []
+
+
 class ModelInvocationError(LighthouseError):
     """Model gateway call failed.
 
@@ -31,8 +45,49 @@ class ModelInvocationError(LighthouseError):
         self.category = category
 
 
+class GatewayAdminError(LighthouseError):
+    """Nebula could not change or read the AI gateway's settings (GatewayAdmin port, ADR-039).
+
+    ``code`` is a stable, log-safe label: off, unreachable, not_allowed, refused, registry_unavailable.
+    """
+
+    code = "refused"
+
+
+class GatewayAdminOff(GatewayAdminError):
+    """This environment does not manage its gateway (gateway.admin.kind: none)."""
+
+    code = "off"
+
+
+class GatewayAdminUnreachable(GatewayAdminError):
+    """The gateway's Admin API did not answer, or answered with a server error."""
+
+    code = "unreachable"
+
+
+class GatewayAdminNotAllowed(GatewayAdminError):
+    """The gateway's Admin API refused our account."""
+
+    code = "not_allowed"
+
+
+class GatewayRegistryUnavailable(GatewayAdminError):
+    """The Agent Registry cannot be read, so nothing in the gateway is compared or changed."""
+
+    code = "registry_unavailable"
+
+
 class OutputValidationError(LighthouseError):
     """Output contract failed."""
+
+
+class StudioNotPublished(LighthouseError):
+    """The studio has no approved prompt version to work with."""
+
+
+class AgentStopped(LighthouseError):
+    """An administrator stopped the agent, or it is paused (AG7)."""
 
 
 class EvaluationError(LighthouseError):

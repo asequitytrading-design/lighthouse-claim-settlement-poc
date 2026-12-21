@@ -1,0 +1,58 @@
+# Choices of the Agent Registry Marketplace form (create / edit an agent) and of the `agent:` blocks in
+# config/evals/*.yaml. Configuration, not code: another organization changes the lists here.
+#   types       agent_type values (agent.agent_type); the first is the default
+#   statuses    agent.status values; the codes are fixed by the registry (a "live" agent with the app's
+#               runtime and interface "chat" opens in this app), only the wording may change here
+#   risk_tiers  agent.risk_tier values with how to choose one (shown behind the "i" next to the field)
+#   app_interfaces  where an agent of this app opens: chat, or use_case (the Use cases page, for the studio)
+
+types:
+  - code: assistant
+    label: Assistant
+    description: Talks with a person in a conversation and prepares work for them (for example the Claims Copilot).
+  - code: workflow
+    label: Workflow
+    description: Runs fixed steps on one input without a conversation (for example intake triage or a request letter).
+  - code: extractor
+    label: Extractor
+    description: Reads documents or messages and returns structured fields for a person to check.
+  - code: knowledge
+    label: Knowledge
+    description: Answers questions from approved guidance or a knowledge base, quoting its sources.
+  - code: reviewer
+    label: Reviewer
+    description: Checks a draft, a file or another agent's output against rules and lists what to correct.
+
+statuses:
+  - {code: draft, label: Draft, description: Being built; not offered to users.}
+  - {code: live, label: Live, description: In use; opens in this app when its runtime runs here.}
+  - {code: paused, label: Paused, description: Temporarily not offered; configuration kept.}
+  - {code: retired, label: Retired, description: No longer used; kept for history.}
+
+risk_tiers:
+  how_to_choose: >-
+    Score the agent on the four factors below and take the highest tier any factor reaches (one high
+    factor makes the agent high risk). Re-assess when the agent's tools, data or audience change.
+  factors:
+    - name: Impact of the output
+      low: Internal drafts or summaries a person always rewrites.
+      medium: Output a person checks and uses (classifications, letters, routing).
+      high: Output that shapes a claim, a payment or a customer's outcome, even with a person approving it.
+    - name: Data it reads
+      low: Public or synthetic data only.
+      medium: Internal business data without personal details.
+      high: Personal, health or financial details of claimants or policyholders.
+    - name: Autonomy
+      low: Answers only; no tools that act.
+      medium: Calls read-only tools (case lookup, guidance search, portfolio questions).
+      high: Calls tools that change records or send messages.
+    - name: Audience
+      low: The building team only.
+      medium: Employees in one function (for example claims examiners).
+      high: Customers or other external parties, directly or through a person.
+  tiers:
+    - {code: low, label: Low, description: Every factor is low. Standard review before going live.}
+    - {code: medium, label: Medium, description: At least one factor is medium and none is high. Evaluation run and a reviewer's approval before going live.}
+    - {code: high, label: High, description: At least one factor is high. Evaluation with hard gates, approval by a reviewer who did not build it, and periodic re-evaluation.}
+
+app_interfaces: [chat, use_case]

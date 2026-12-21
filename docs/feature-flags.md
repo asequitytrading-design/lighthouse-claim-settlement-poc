@@ -38,17 +38,20 @@ Check the result: `GET /api/health` → `features` (and the left panel). An unkn
 | `review` | on | Review & publish | `/api/review` | as `registry` |
 | `evals` | on | Evaluations | `/api/evals` | warehouse, eval job, model endpoints |
 | `datasets` | on | Datasets | `/api/datasets` | `<prefix>ai_marketplace` tables |
-| `usecases` | on | Use cases | `/api/usecases` | as `datasets` |
+| `usecases` | on | Use cases (with *All experiments* for administrators) | `/api/usecases`, `/api/experiments`, `/api/scorers` | as `datasets` |
 | `playground` | on | Playground | `/api/playground` | serving endpoints (`CAN_QUERY`) |
-| `scorers` | on | Scorer library (preview), judges toggle | none | judge endpoint or `databricks-managed-judge` |
+| `scorers` | on | Scorers page, judges toggle | `/api/scorer-library` | platform tables; judge endpoint or `databricks-managed-judge` |
 | `observability` | on | Observability: Overview, Model drill-down, Traces | `/api/dashboard`, `/api/usage`, `/api/traces` | warehouse, `ai_observability` views |
 | `lakebase` | on | Observability → Lakebase tab; Home → Platform | none (status in `/api/health`) | Lakebase instance, `vector` extension |
-| `agents` | on | Agents, Claims Copilot chat | `/api/chat`, `/api/sessions`, `/api/cache`, `/api/agents` | see "Agents" below |
+| `agents` | on | Agent chat: **Open agent** in the Agent Registry and **Open** under *Live agents* on Home | `/api/chat`, `/api/sessions`, `/api/cache` | see "Agents" below |
+| `agents_old` | on | Agent Registry Old (`#agentsold`, not in the left panel): the earlier read-only agent list | `/api/agents` | nothing depends on it: the Agent Registry, Home and the chat read `/api/agents/marketplace`; switch it off with `-agents_old` |
+| `agent_marketplace` | on | Agent Registry (left panel): every registered agent with the one prompt it runs | `/api/agents/marketplace` (longest prefix: not covered by `agents`) | agents come from `agent:` blocks in `config/evals/*.yaml` (revision 0016, `lighthouse platform agents sync`) or are created, edited and deleted on the page (`agent.create` / `agent.edit`; form choices from `config/agent_options.yaml`, the model catalog, `config/evals` and the Prompt Registry); prompts from the Prompt Registry, waiting at most `LIGHTHOUSE_PROMPT_LOOKUP_TIMEOUT` seconds (default 8) |
 | `models` | on | Models, model upgrade | `/api/platform/models` | model catalog synced |
 | `gateway` | on | AI Gateway | `/api/platform/gateway` | see "AI Gateway" below |
 | `doctor` | on | Doctor (not listed in the left panel since X-14; open `/#doctor`, needs `doctor.run`) | `/api/platform/doctor` | `config/workspace.yaml` filled |
 | `cli_guide` | on | Developer guide (left panel, Operate) | `/api/cli` | none |
 | `access` | on | Access & roles, Organizations (members, group mappings, settings, audit, organizations), in the *Admin* overlay menu, shown only to people with an admin permission (X-14) | `/api/access` | access control on (`access.mode` audit or enforce); sign-in, `/api/me` and `/auth` stay available when off |
+| `activity` | on | Background jobs (Q4): `/api/jobs` lists, details, cancels and streams them; the *Activity* page and header tray come with Q5 | `/api/jobs` | none (in memory); `ops_store` postgres or lakebase for jobs that survive a restart and for live updates across processes |
 | `roadmap` | on | Environments ("soon" preview; not listed in the left panel since X-14, open `/#environments`) | none | none |
 
 `/api/health`, `/api/models` (Playground model list) and `/api/warmup` are always on; warm-up skips
@@ -111,6 +114,12 @@ Needs access control on in the profile (`access.mode: audit` or `enforce`, an `i
 platform store; ADR-028). With the flag off the two pages and `/api/access/*` are gone, while sign-in,
 `/api/me` and the org switcher stay, because they are part of access control itself. Test:
 `pytest tests/test_access_admin_api.py`.
+
+## Switches that are not tabs
+
+| Setting | What it does | Default | Where |
+|---|---|---|---|
+| `LIGHTHOUSE_REQUEST_TIMING` | `off` removes the `Server-Timing` response header and the `request_timing` log line (PF0; the counters stay but cost only a context lookup). Nothing else changes. | on | environment of the app (`AppSettings.request_timing`, `api/settings.py`); `tests/test_request_timing.py` |
 
 ## Turning a demo feature off
 Example: no Lakebase on the workspace. `features: "-lakebase"`, bundle variable `session_store: sqlite`, and

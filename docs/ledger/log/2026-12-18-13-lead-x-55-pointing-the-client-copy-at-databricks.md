@@ -1,0 +1,3 @@
+# 2026-12-18 (Lead: X-55 pointing the client copy at Databricks, hand-over v6)
+
+- Found while answering the Lead: `lighthouse` uses the profile `local` (local stack) when none is given, and the v5 guide copied the runbook's `--profile databricks` (Unity Gateway; `platform verify` calls every model through it). The guide now uses `--profile databricks-serving` everywhere, sets `LIGHTHOUSE_PROFILE`, and points the copy through `scripts/lh_env.py` (`dev.local.yaml` with the values the agent finds read-only; `check`, `render`, `show`, a pointing check; `clean` before commits). Simulated on a fresh copy of the zip. Hand-over zip v6.

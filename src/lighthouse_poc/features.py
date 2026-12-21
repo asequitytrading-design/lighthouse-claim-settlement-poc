@@ -6,6 +6,7 @@ A feature that is off is hidden in the UI (the UI reads the map from ``/api/heal
 routes answer with a catalogued "turned off" notice. Nothing is deleted: switching it back on
 restores everything.
 """
+
 from __future__ import annotations
 
 import os
@@ -28,17 +29,20 @@ API_PREFIXES: Mapping[str, tuple[str, ...]] = {
     "review": ("/api/review",),
     "evals": ("/api/evals",),
     "datasets": ("/api/datasets",),
-    "usecases": ("/api/usecases",),
+    "usecases": ("/api/usecases", "/api/experiments", "/api/scorers"),
     "playground": ("/api/playground",),
-    "scorers": (),
+    "scorers": ("/api/scorer-library",),
     "observability": ("/api/dashboard", "/api/usage", "/api/traces"),
     "lakebase": (),
-    "agents": ("/api/chat", "/api/sessions", "/api/cache", "/api/agents"),
+    "agents": ("/api/chat", "/api/sessions", "/api/cache"),  # agent chat: conversations and the answer cache
+    "agents_old": ("/api/agents",),  # the earlier Agents page ("Agent Registry Old") and its list
+    "agent_marketplace": ("/api/agents/marketplace",),  # the Agent Registry: more specific than "agents_old"
     "models": ("/api/platform/models",),
     "gateway": ("/api/platform/gateway",),
     "doctor": ("/api/platform/doctor",),
     "cli_guide": ("/api/cli",),
     "access": ("/api/access",),
+    "activity": ("/api/jobs",),  # background jobs and their live updates (Q4); the Activity page comes with Q5
     "roadmap": (),
 }
 KNOWN_FEATURES = tuple(API_PREFIXES)
@@ -47,6 +51,7 @@ KNOWN_FEATURES = tuple(API_PREFIXES)
 @dataclass(frozen=True)
 class Features:
     """The resolved on/off state of every feature."""
+
     state: Mapping[str, bool]
 
     def enabled(self, feature: str) -> bool:
@@ -58,11 +63,14 @@ class Features:
         return {name: self.state[name] for name in KNOWN_FEATURES}
 
     def feature_for_path(self, path: str) -> str | None:
-        """The feature that owns an API path, or None when the path belongs to no switchable feature."""
+        """The feature that owns an API path (the longest matching prefix: /api/agents/marketplace belongs to
+        agent_marketplace, /api/agents to agents_old), or None when the path belongs to no switchable feature."""
+        owner, longest = None, -1
         for feature, prefixes in API_PREFIXES.items():
-            if any(path == p or path.startswith(p + "/") for p in prefixes):
-                return feature
-        return None
+            for p in prefixes:
+                if (path == p or path.startswith(p + "/")) and len(p) > longest:
+                    owner, longest = feature, len(p)
+        return owner
 
     def blocks(self, path: str) -> str | None:
         """The name of the switched-off feature that owns ``path``, else None."""
@@ -72,7 +80,7 @@ class Features:
 
 def _defaults(path: Path) -> dict[str, bool]:
     if not path.is_file():
-        return {name: True for name in KNOWN_FEATURES}      # no file: everything on (legacy behaviour)
+        return {name: True for name in KNOWN_FEATURES}  # no file: everything on (legacy behaviour)
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:
@@ -99,7 +107,6 @@ def load_features(env: Mapping[str, str] | None = None, path: Path | None = None
         on = not token.startswith("-")
         name = token.lstrip("+-").strip()
         if name not in state:
-            raise ConfigurationError(
-                f"{FEATURES_ENV_VAR}: unknown feature '{name}'. Known: {list(KNOWN_FEATURES)}")
+            raise ConfigurationError(f"{FEATURES_ENV_VAR}: unknown feature '{name}'. Known: {list(KNOWN_FEATURES)}")
         state[name] = on
     return Features(state)

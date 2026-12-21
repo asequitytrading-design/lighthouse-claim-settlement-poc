@@ -50,11 +50,11 @@ Models the demo uses by default (`config/model_catalog.yaml`):
 
 | Logical name | Model service | Role |
 |---|---|---|
-| claims-alt-qwen-next (app default) | `system.ai.qwen3-next-80b-a3b-instruct` | copilot |
-| claims-small | `system.ai.gpt-oss-20b` | app |
-| claims-medium | `system.ai.qwen35-122b-a10b` | app |
-| claims-judge | `system.ai.gpt-oss-120b` | LLM judge |
-| claims-alt-llama | `system.ai.llama-4-maverick` | candidate |
+| alt-qwen-next (app default) | `system.ai.qwen3-next-80b-a3b-instruct` | copilot |
+| small | `system.ai.gpt-oss-20b` | app |
+| medium | `system.ai.qwen35-122b-a10b` | app |
+| judge | `system.ai.gpt-oss-120b` | LLM judge |
+| alt-llama | `system.ai.llama-4-maverick` | candidate |
 | embed-default | `system.ai.qwen3-embedding-0-6b` | embeddings |
 
 If the workspace offers different models, change **only** `config/model_catalog.yaml` (and the
@@ -220,9 +220,31 @@ Search endpoint and index (10-20 minutes). Every check must be `PASSED` or `SKIP
 Note the Genie space ID printed by `genie ensure`.
 
 **Upgrading an existing deployment.** When a release adds migrations (for example
+`0027_model_alias`, a table that 0029 removes again;
+`0028_default_org_name`, the default organization shown as *Platform Team*;
+`0029_model_catalog_edit`, models and prices edited in the app;
+`0030_gateway_connection`, a new table for the Kong connection entered in the app (empty: the deployment's settings count);
+`0032_prompt_scorer_studio`, the agent *Scorer Studio* shown as *Prompt Scorer Studio*;
+`0033_resource_share`, a new empty table for shared prompts. With access control enforced, developers and viewers now see only their own and shared prompts: after the upgrade run `lighthouse platform prompts assign-owner --email <a developer or org admin who has signed in>` once, so that no prompt is without an owner;
+`0034_org_name_key`, a new column that makes organization names unique across the platform; two organizations whose names are the same in any case or spacing are reported in the log and by `lighthouse platform doctor` and are not renamed: rename one in the app (or ask the administrator), then run the upgrade again;
+`0035_people`, a new column that makes e-mail addresses unique across the platform, statuses `invited` and `suspended` (`disabled` becomes `suspended`) and a home organization for every person (Platform Team when they have a role there, otherwise the organization of their oldest role). Addresses shared by several people are reported in the log by principal ID and are not merged; people who hold roles in two organizations keep them. Then run `lighthouse access bootstrap` (notebook 00 step 1 does it) to install the default superadmin;
+`0022_gateway_agent`, a new table for agents in the AI gateway (empty where the gateway is managed elsewhere);
+`0023_gateway_usage_agent`, two columns on `gateway_usage` (agent and prompt name) and the views that show them;
+`0024_gateway_model`, a new table for the model behind each gateway alias and a column for the aliases an agent may call;
+`0025_gateway_agent_stop`, columns for an administrator's stop of an agent;
+`0021_use_case_scd2`, use cases are retired instead of deleted: `use_case` keeps SCD2 history (new columns only);
+`0020_prompt_release`, the table of prompts released to agents (notebook 02 fills it right after the migrations; CLI: `lighthouse platform releases sync`);
+`0019_retire_scd2`, agents and prompts are retired instead of deleted: `agent` and `org_resource` keep SCD2 history (new columns, keys add `valid_from`);
+`0018_studio_use_case`, the studio's two agents in one use case (two rows, no table changed);
+`0017_model_names`, model names without the `claims-` prefix in existing rows (no price or score changed);
+`0016_agent_marketplace`, the Agent Registry Marketplace agents configured in `config/evals` (rows only, no table changed);
+`0015_eval_config`, the table of saved evaluation configurations and two columns on `eval_run`;
+`0014_scorer_review`, columns for a scorer version's check result and the reviewer's note;
+`0013_scorer_versions`, two new empty tables for scorer files;
+`0012_use_case_experiment`, the experiment, label and settings of a use case, no existing row changed;
 `0011_org_self_approval`, the organization setting that allows or blocks self-approval, every
 existing organization `allowed`; `0010_access_control`, organizations, roles and the access audit, with every existing row in the org
-AgenticPlatform; or `0009_agent_registry`, the Agent Registry with the Claims Copilot as its default entry), apply them with or before the bundle deploy; while the schema is
+Platform Team; or `0009_agent_registry`, the Agent Registry with the Claims Copilot as its default entry), apply them with or before the bundle deploy; while the schema is
 behind the code the app records no usage or platform rows:
 
 ```powershell
@@ -231,7 +253,23 @@ lighthouse --profile databricks platform db sql --from <current revision> --cata
 lighthouse --profile databricks platform db upgrade --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE
 ```
 
-Route B: re-run notebook 00 step 1 or notebook 02 (cell *Apply pending migrations*).
+The operational store for background jobs (Postgres: Lakebase now, Amazon RDS for PostgreSQL later) has its own
+revisions (`ops_0001` job tables, `ops_0002` `schedule_run` for the worker schedules, ...) and PgQueuer's tables;
+one command applies both, with or before the deploy (without `schedule_run` every schedule round fails its claim, so
+the gateway check and the usage collection never run), and is
+idempotent. Without a store (`ops_store.kind: none`, the default until the worker is wired) it reports SKIPPED.
+With `LIGHTHOUSE_OPS_STORE=lakebase`, a run outside the app (this laptop, a notebook, a job) also needs the database:
+`LIGHTHOUSE_OPS_PGHOST` (the Lakebase endpoint's host), `LIGHTHOUSE_OPS_PGUSER` (your identity) and, if not
+`databricks_postgres`, `LIGHTHOUSE_OPS_PGDATABASE`; the app itself uses its bound database resource. A store that is
+configured but cannot connect reports `NOT_BOUND` and the command exits 1:
+
+```powershell
+lighthouse --profile databricks platform ops status
+lighthouse --profile databricks platform ops sql
+lighthouse --profile databricks platform ops upgrade
+```
+
+Route B: re-run notebook 00 step 1 or notebook 02 (cells *Apply pending migrations* and *Operational store*).
 
 ### A7. Lakebase (step 3)
 
@@ -294,12 +332,20 @@ the job only to show a new run from this workspace:
 ```powershell
 databricks bundle run lighthouse_prompt_eval -t dev
 # real models instead of the mock:
-databricks bundle run lighthouse_prompt_eval -t dev --params app_model=claims-medium,scorer_mode=llm-judges,judge_model=claims-judge
+databricks bundle run lighthouse_prompt_eval -t dev --params app_model=medium,scorer_mode=llm-judges,judge_model=judge
 ```
 
 Optional, human decision: approve a prompt version (notebook `05_prompt_experiments_guide`, step 9)
 so the handoff uses the governed `@champion` template. Without approval the copilot says it wrote the
 handoff without the approved template. That is expected behaviour, not an error.
+
+**Show each use case in MLflow.** Adds the prompt, golden set and list of checks to the experiment where they are missing.
+It changes no prompt, approval or score and can be repeated. Needs *Can edit* on the experiment; a step the workspace
+does not offer says `skipped` and why:
+
+```powershell
+lighthouse --profile databricks-serving platform experiments sync
+```
 
 ### A11. Start, warm up, share (step 7)
 
@@ -334,6 +380,7 @@ Lakebase **instance** instead, start and stop it on its page in the UI; the app 
 
    ```python
    import zipfile, os
+
    me = spark.sql("select current_user()").first()[0]
    src = "/Volumes/<catalog>/<schema>/uploads/lighthouse-claim-settlement-poc.zip"
    dst = f"/Workspace/Users/{me}/"
@@ -375,8 +422,8 @@ Notebook `00_workspace_setup`, **step 3** (grants, authoring) and **step 4** (de
 ### B6. Optional: a fresh evaluation run
 
 **Jobs & Pipelines →** `[dev <you>] lighthouse-prompt-eval-dev` **→ Run now** (defaults: mock model).
-**Run now with different parameters**: `app_model=claims-medium`, `scorer_mode=llm-judges`,
-`judge_model=claims-judge` for a real-model run.
+**Run now with different parameters**: `app_model=medium`, `scorer_mode=llm-judges`,
+`judge_model=judge` for a real-model run.
 
 ### B7. Start and share (step 7)
 
@@ -402,7 +449,7 @@ ledger, CI workflows and local-only experiments.
 
 Access control is **off** in the shipped Databricks profiles. Turn it on in two steps, first
 `audit` (every check is recorded in `access_audit`, nothing is blocked), then `enforce` once the
-audit shows no unexpected refusals. Migrations must be at head (revision 0011 or later) first.
+audit shows no unexpected refusals. Migrations must be at head (revision 0027 or later) first.
 
 **1. Choose how people sign in** (`platform.identity` in the profile):
 
@@ -424,9 +471,14 @@ audit shows no unexpected refusals. Migrations must be at head (revision 0011 or
   no groups and no manual role signs in to nothing and is refused politely.
 - Okta and other providers work the same way: issuer URL, client, a `groups` claim.
 
-**3. Map groups to roles.** The first superadmin comes from `access.bootstrap_superadmins`
-(`email:<address>` or `<issuer>|<subject>`), applied at that person's first sign-in; remove it
-afterwards. The superadmin creates organizations (*Admin → Organizations*) and maps identity-provider
+**3. Map groups to roles.** The default superadmin comes from `access.bootstrap_superadmins`
+(`LIGHTHOUSE_BOOTSTRAP_SUPERADMINS=email:<address>` in the environment's secret configuration, never in git).
+`lighthouse access bootstrap` (notebook 00 step 1) installs that person at once: invited, in Platform Team, with the
+platform role superadmin; their account links at their first sign-in, and only when the identity provider has verified
+the address (`email_verified`; the Databricks Apps headers and a signed ALB token count as verified). An
+`<issuer>|<subject>` entry still applies at that person's first sign-in. Superadmins add further superadmins and
+auditors on *Access & roles → Platform roles*; org admins add the people of their organization on *People* before their
+first sign-in. The superadmin creates organizations (*Admin → Organizations*) and maps identity-provider
 groups to roles per organization (*Admin → Access & roles → Identity-provider groups*); org admins
 manage their own organization from then on. Roles: `superadmin`, `auditor` (platform);
 `org_admin`, `developer`, `reviewer`, `viewer` (organization). Developers, reviewers and org admins
@@ -448,6 +500,11 @@ Set `LIGHTHOUSE_SESSION_SECRET` (a long random value from the secret store) for 
 use a service principal created by an org admin and set `LIGHTHOUSE_PRINCIPAL_ID`; people using the
 CLI set `LIGHTHOUSE_USER` to their sign-in address so approvals keep separation of duties.
 
+**Kong connection (profiles with `gateway.kind: kong`).** Set `LIGHTHOUSE_SECRETS_KEY` (at least 32 random characters from the
+secret store, the same for every replica and job). For a private certificate authority set `SSL_CERT_FILE`. Then a superadmin or a
+Platform Team admin opens *AI Gateway → Configure connection*, sends the list shown there to the Kong team, enters the answers,
+presses *Test connection* and *Save connection*. No restart is needed. If the secrets key changes, enter key and token again.
+
 **Checks:** sign in, open the account menu at the top right (person, roles, organization); as a developer with
 self-approval `blocked`, *Approve* is not offered on your own version; as an org admin, *Access & roles* lists members and the audit;
 a failure notice shows **View details** to admins only.
@@ -459,6 +516,7 @@ a failure notice shows **View details** to admins only.
 | Access | notebook 00 step 0b / `lighthouse platform access-check` | nothing `MISSING` |
 | Demo data | notebook 00 step 4 / `platform seed import` | every line `OK`; app → Prompt Registry shows `claim_settlement_review` v3-v4 (v4 published) and `claim_evidence_request` v1-v2; Evaluations lists the imported runs |
 | Platform | `lighthouse platform verify` / notebook 00 step 1 | all `PASSED` or `SKIPPED` with a reason |
+| Operational store | `lighthouse platform ops status` / notebook 02 *Operational store* | `OK`, or `SKIPPED` while no store is configured; `NOT_BOUND` means the database is not set (see above) |
 | Data | Catalog Explorer → `<prefix>ai_claims.claim_case` | 40 rows |
 | App | `/api/health` on the app URL (signed in) | `ok`; `live_settings` listed |
 | Warm-up | `demo_env.py up` (route B: notebook 06 step 2, then one copilot question) | copilot, claim_case, guidance, genie, warehouse: `ok` |
@@ -467,6 +525,44 @@ a failure notice shows **View details** to admins only.
 | Evaluations | app → Evaluations, or the MLflow experiment `lighthouse-claim-settlement-poc-uc-dev` | the job's run with verdict |
 
 Demo script and fallback screenshots: `docs/demo-script.md`, `apps/lighthouse_demo/fallback/`.
+
+## Measure the app
+
+When a page is slow, measure before changing anything. There are two views, and they answer different questions.
+
+**1. What the app counts for every request.** Each answer carries a `Server-Timing` header, and the app logs one
+`request_timing` line per API call (route template, status, milliseconds, number of SQL statements, query-cache hits and
+misses; never a cookie, a person, an ID or SQL text). `LIGHTHOUSE_REQUEST_TIMING=off` turns both off. To measure the
+routes people meet, sign in with a browser, copy the `lh_session` cookie into a file (`lh_session=<value>`, one line,
+kept out of any repository) and run, from a machine that can reach the app:
+
+```
+python3 scripts/perf_probe.py https://<app-address> --cookie-file <file> --runs 20 --json before.json
+```
+
+It reads only (GET), prints per route the first call (cold), the p50 and p95 of the others (warm) and the statements
+and SQL time the app counted, and never prints the cookie. Run it again after a change, with the same number of runs,
+and compare. Use an org admin for the `people` scenario.
+
+**2. What the SQL warehouse saw.** Ask the workspace administrator to export the app service principal's statements
+from `system.query.history` for the time of a probe run. It needs `USE SCHEMA` on `system.query` and `SELECT` on
+`system.query.history` for whoever runs it (a metastore admin can grant them). The export leaves out the statement text,
+which can hold people's e-mail addresses and names:
+
+```sql
+SELECT statement_id, start_time, end_time, statement_type, execution_status,
+       total_duration_ms, execution_duration_ms, compilation_duration_ms,
+       waiting_for_compute_duration_ms, waiting_at_capacity_duration_ms,
+       read_rows, produced_rows
+FROM system.query.history
+WHERE executed_by = '<application ID of the app service principal>'
+  AND start_time BETWEEN TIMESTAMP '<start of the run>' AND TIMESTAMP '<end of the run>'
+ORDER BY start_time
+```
+
+Waiting for compute or capacity points at the warehouse starting or being busy; a long compilation or execution of
+few statements points at the statement itself; many short statements point at the app asking too often. (Column names
+are those of the system table's documentation: if one is missing in your workspace, drop it and tell us.)
 
 ## Troubleshooting
 

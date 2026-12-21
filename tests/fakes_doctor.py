@@ -1,4 +1,5 @@
 """Test doubles for the doctor: an in-memory WorkspaceProbe and a workspace.yaml writer."""
+
 from pathlib import Path
 
 HOST = "https://adb-1.azuredatabricks.net"
@@ -17,8 +18,8 @@ secrets:
 gateway:
   base_url: https://gateway.invalid/ai
 model_routes:
-  claims-small: route-small
-  claims-medium: route-medium
+  small: route-small
+  medium: route-medium
 services:
   vector_index: vector_search
 """
@@ -36,9 +37,19 @@ def write_workspace(directory: Path, **replacements: str) -> Path:
 class FakeWorkspaceProbe:
     """Settable answers; ``errors`` maps a method name to an exception it raises."""
 
-    def __init__(self, host=HOST, apps=("my-app",), projects=("my-project",), experiments=("/Shared/my-experiment",),
-                 folders=("/Shared",), secrets=None, reachable=True, routes=("route-small", "route-medium"),
-                 errors=None, endpoints=("databricks-gpt-oss-20b",)):
+    def __init__(
+        self,
+        host=HOST,
+        apps=("my-app",),
+        projects=("my-project",),
+        experiments=("/Shared/my-experiment",),
+        folders=("/Shared",),
+        secrets=None,
+        reachable=True,
+        routes=("route-small", "route-medium"),
+        errors=None,
+        endpoints=("databricks-gpt-oss-20b",),
+    ):
         self._host, self.apps, self.projects = host, set(apps), list(projects)
         self.endpoints = list(endpoints)
         self.experiments, self.folders = set(experiments), set(folders)

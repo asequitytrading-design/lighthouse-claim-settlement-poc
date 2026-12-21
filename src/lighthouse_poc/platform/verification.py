@@ -13,6 +13,7 @@ Steps, each reported as PASS / WARN / FAIL with a short detail:
                 returns the expected document
   8 dashboard   usage views return today's events (gateway rows appear later: system tables lag)
 """
+
 from __future__ import annotations
 
 import logging
@@ -21,8 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from ..config import Profile
-from .knowledge import (KnowledgeStore, VectorIndexManager, chunk_document, load_documents,
-                        search)
+from .knowledge import KnowledgeStore, VectorIndexManager, chunk_document, load_documents, search
 from .dialect import dialect_for
 from .migrations import SchemaMigrator
 from .model_catalog import ModelCatalogSync, ModelEntry, load_model_catalog
@@ -32,19 +32,25 @@ from .usage_source import usage_source_for
 from .pricing import RateCardSync, load_rate_card
 from .runtime import catalog_chat_client, catalog_embedding_client
 
-VIEWS = ["v_model_catalog_current", "v_gateway_usage", "v_model_usage_daily", "v_eval_trend",
-         "v_model_price", "v_model_call_cost", "v_model_cost_daily"]
+VIEWS = [
+    "v_model_catalog_current",
+    "v_gateway_usage",
+    "v_model_usage_daily",
+    "v_eval_trend",
+    "v_model_price",
+    "v_model_call_cost",
+    "v_model_cost_daily",
+]
 # gateway_usage (revision 0004) is a table too; TABLE_SCHEMAS lists it
 PROBE_USE_CASE = "platform_setup_verification"
-QUERY = ("Which documents should be in a life claim file, and what makes a beneficiary record "
-         "conflicting?")
+QUERY = "Which documents should be in a life claim file, and what makes a beneficiary record conflicting?"
 EXPECTED_DOC = "kb-life-evidence"
 
 
 @dataclass
 class Check:
     step: str
-    status: str          # PASS | WARN | FAIL | SKIP
+    status: str  # PASS | WARN | FAIL | SKIP
     detail: str
 
     @property
@@ -72,10 +78,17 @@ class VerificationReport:
 class SetupVerifier:
     """Runs the verification steps; engine, clients and factories are injectable for tests."""
 
-    def __init__(self, profile: Profile, names: PlatformNames, engine: Any, logger: logging.Logger,
-                 environment: str = "dev", vector_client: Any = None,
-                 chat_factory: Callable[[ModelEntry], Any] | None = None,
-                 embed_factory: Callable[[ModelEntry], Any] | None = None):
+    def __init__(
+        self,
+        profile: Profile,
+        names: PlatformNames,
+        engine: Any,
+        logger: logging.Logger,
+        environment: str = "dev",
+        vector_client: Any = None,
+        chat_factory: Callable[[ModelEntry], Any] | None = None,
+        embed_factory: Callable[[ModelEntry], Any] | None = None,
+    ):
         self._profile, self._names, self._engine, self._logger = profile, names, engine, logger
         self._environment = environment
         self._vector_client = vector_client
@@ -88,6 +101,7 @@ class SetupVerifier:
     # ------------------------------------------------------------------ helpers
     def _query(self, sql: str, params: dict | None = None) -> list[tuple]:
         from sqlalchemy import text
+
         with self._engine.connect() as connection:
             return [tuple(r) for r in connection.execute(text(sql), params or {}).fetchall()]
 
@@ -98,10 +112,17 @@ class SetupVerifier:
         return catalog_embedding_client(self._profile, entry, self._logger)
 
     def _event(self, entry: ModelEntry, purpose: str) -> ModelInvocation:
-        return ModelInvocation(event_id=new_event_id(), status="ok", purpose=purpose,
-                               model_key=entry.key, model_service=entry.model_service,
-                               task=entry.task, environment=self._environment,
-                               use_case_id=PROBE_USE_CASE, activity="verify")
+        return ModelInvocation(
+            event_id=new_event_id(),
+            status="ok",
+            purpose=purpose,
+            model_key=entry.key,
+            model_service=entry.model_service,
+            task=entry.task,
+            environment=self._environment,
+            use_case_id=PROBE_USE_CASE,
+            activity="verify",
+        )
 
     def _embedding_entry(self) -> ModelEntry:
         key = self._profile.platform.embedding_model if self._profile.platform else "embed-default"
@@ -111,17 +132,18 @@ class SetupVerifier:
         raise LookupError(f"Embedding model {key} is not an approved catalog entry")
 
     # ------------------------------------------------------------------ steps
-    def run(self, migrate: bool = True, vectors: bool = True,
-            index_timeout_s: int = 1800) -> VerificationReport:
+    def run(self, migrate: bool = True, vectors: bool = True, index_timeout_s: int = 1800) -> VerificationReport:
         report = VerificationReport()
-        steps = [("1 workspace", self.step_workspace),
-                 ("2 migrations", lambda: self.step_migrations(migrate)),
-                 ("3 objects", self.step_objects),
-                 ("4 catalog", self.step_catalog),
-                 ("5 gateway", self.step_gateway),
-                 ("6 knowledge", self.step_knowledge),
-                 ("7 vectors", (lambda: self.step_vectors(index_timeout_s)) if vectors else None),
-                 ("8 dashboard", self.step_dashboard)]
+        steps = [
+            ("1 workspace", self.step_workspace),
+            ("2 migrations", lambda: self.step_migrations(migrate)),
+            ("3 objects", self.step_objects),
+            ("4 catalog", self.step_catalog),
+            ("5 gateway", self.step_gateway),
+            ("6 knowledge", self.step_knowledge),
+            ("7 vectors", (lambda: self.step_vectors(index_timeout_s)) if vectors else None),
+            ("8 dashboard", self.step_dashboard),
+        ]
         blocked = False
         for name, step in steps:
             if step is None:
@@ -133,16 +155,23 @@ class SetupVerifier:
             try:
                 status, detail = step()
             except Exception as exc:  # each step reports its own failure; later steps are skipped
-                self._logger.exception("platform_verification_step_failed", extra={
-                    "step": name, "error_type": type(exc).__name__})
+                self._logger.exception(
+                    "platform_verification_step_failed", extra={"step": name, "error_type": type(exc).__name__}
+                )
                 cause = f" (cause: {exc.__cause__})" if exc.__cause__ else ""
                 status, detail = "FAIL", f"{type(exc).__name__}: {exc}{cause}"[:600]
             report.add(name, status, detail)
             blocked = blocked or (status == "FAIL" and name[0] in "1234")
-        self._logger.info("platform_verification_completed", extra={
-            "passed": report.passed, "checks": len(report.checks),
-            "failed": sum(not c.ok for c in report.checks),
-            "kpi_name": "platform_verification_pass", "kpi_value": int(report.passed)})
+        self._logger.info(
+            "platform_verification_completed",
+            extra={
+                "passed": report.passed,
+                "checks": len(report.checks),
+                "failed": sum(not c.ok for c in report.checks),
+                "kpi_name": "platform_verification_pass",
+                "kpi_value": int(report.passed),
+            },
+        )
         return report
 
     def step_workspace(self) -> tuple[str, str]:
@@ -165,8 +194,10 @@ class SetupVerifier:
 
     def step_objects(self) -> tuple[str, str]:
         schemas = ", ".join(f"'{s}'" for s in self._names.schemas)
-        rows = self._query(f"SELECT table_name FROM {self._dialect.tables_relation(self._names.catalog)} "
-                           f"WHERE table_schema IN ({schemas})")
+        rows = self._query(
+            f"SELECT table_name FROM {self._dialect.tables_relation(self._names.catalog)} "
+            f"WHERE table_schema IN ({schemas})"
+        )
         present = {r[0] for r in rows}
         missing = sorted((set(TABLE_SCHEMAS) | set(VIEWS)) - present)
         if missing:
@@ -182,9 +213,11 @@ class SetupVerifier:
         if current != len(self._entries):
             return "FAIL", f"{current} current rows for {len(self._entries)} YAML entries"
         illustrative = " (illustrative rates)" if any(p.price_source == "illustrative" for p in prices) else ""
-        return "PASS", (f"{current} models current ({counts.get('opened', 0)} new/changed this sync); "
-                        f"approved: {', '.join(e.key for e in self._entries if e.status == 'approved')}; "
-                        f"{len(prices)} rates synced{illustrative}")
+        return "PASS", (
+            f"{current} models current ({counts.get('opened', 0)} new/changed this sync); "
+            f"approved: {', '.join(e.key for e in self._entries if e.status == 'approved')}; "
+            f"{len(prices)} rates synced{illustrative}"
+        )
 
     def step_gateway(self) -> tuple[str, str]:
         events, failures, notes = [], [], []
@@ -194,24 +227,21 @@ class SetupVerifier:
             try:
                 if entry.task == "chat":
                     result = self._chat_factory(entry).complete_messages(
-                        [{"role": "user", "content": "Reply with the single word OK."}],
-                        tags=event.request_tags())
+                        [{"role": "user", "content": "Reply with the single word OK."}], tags=event.request_tags()
+                    )
                     event.input_tokens, event.output_tokens = result.prompt_tokens, result.completion_tokens
                     event.served_model = result.served_model
                 else:
-                    result = self._embed_factory(entry).embed(["synthetic claim file"],
-                                                             tags=event.request_tags())
+                    result = self._embed_factory(entry).embed(["synthetic claim file"], tags=event.request_tags())
                     event.input_count, event.embedding_dimensions = 1, result.dimensions
                     event.input_tokens, event.served_model = result.prompt_tokens, result.served_model
                     if result.dimensions != entry.embedding_dimensions:
-                        raise ValueError(f"dimension {result.dimensions} != catalog "
-                                         f"{entry.embedding_dimensions}")
+                        raise ValueError(f"dimension {result.dimensions} != catalog {entry.embedding_dimensions}")
                 notes.append(entry.key)
             except Exception as exc:
                 event.status = "error"
                 event.error_category = getattr(exc, "category", type(exc).__name__)
-                (failures if entry.status == "approved" else notes).append(
-                    f"{entry.key} ({event.error_category})")
+                (failures if entry.status == "approved" else notes).append(f"{entry.key} ({event.error_category})")
             event.latency_ms = round((time.perf_counter() - started) * 1000)
             events.append(event)
         self._writer.write(self._engine, invocations=events)
@@ -220,7 +250,7 @@ class SetupVerifier:
         return "PASS", f"{len(events)} probes recorded with request tags; ok: {notes}"
 
     def step_knowledge(self) -> tuple[str, str]:
-        if self._dialect.name != "databricks":   # VectorIndex port: Databricks Vector Search only (docs/portability.md)
+        if self._dialect.name != "databricks":  # VectorIndex port: Databricks Vector Search only (docs/portability.md)
             return "SKIP", f"knowledge index is Databricks Vector Search; not ported to {self._dialect.name} yet"
         entry = self._embedding_entry()
         docs = load_documents()
@@ -233,17 +263,23 @@ class SetupVerifier:
         event.input_tokens, event.served_model = embeddings.prompt_tokens, embeddings.served_model
         store = KnowledgeStore(self._names, self._logger)
         from sqlalchemy import text
+
         with self._engine.connect() as connection:
-            for statement in (store.document_merge(docs),
-                              store.chunk_merge(chunks, embeddings.vectors, entry.key, entry.model_service),
-                              store.stale_chunk_delete(chunks)):
+            for statement in (
+                store.document_merge(docs),
+                store.chunk_merge(chunks, embeddings.vectors, entry.key, entry.model_service),
+                store.stale_chunk_delete(chunks),
+            ):
                 connection.execute(text(statement.replace(":", "\\:")))
         self._writer.write(self._engine, invocations=[event])
-        stored = self._query(f"SELECT count(*) FROM {self._names.table('document_chunk')} "
-                             "WHERE embedding IS NOT NULL")[0][0]
+        stored = self._query(f"SELECT count(*) FROM {self._names.table('document_chunk')} WHERE embedding IS NOT NULL")[
+            0
+        ][0]
         self._chunk_count = stored
-        return "PASS", (f"{len(docs)} documents, {len(chunks)} chunks embedded with {entry.key} "
-                        f"({embeddings.dimensions}-d, one gateway call); {stored} chunks stored")
+        return "PASS", (
+            f"{len(docs)} documents, {len(chunks)} chunks embedded with {entry.key} "
+            f"({embeddings.dimensions}-d, one gateway call); {stored} chunks stored"
+        )
 
     def step_vectors(self, timeout_s: int) -> tuple[str, str]:
         if self._dialect.name != "databricks":
@@ -253,18 +289,28 @@ class SetupVerifier:
         requested = self._profile.platform.vector_search_endpoint if self._profile.platform else "lighthouse-vs"
         endpoint = manager.ensure_endpoint(requested)
         index = manager.ensure_index(endpoint, entry.embedding_dimensions)
-        manager.sync_and_wait(index, expected_rows=getattr(self, "_chunk_count", 1), timeout_s=timeout_s,
-                              require_sync=not manager.created_index)
+        manager.sync_and_wait(
+            index,
+            expected_rows=getattr(self, "_chunk_count", 1),
+            timeout_s=timeout_s,
+            require_sync=not manager.created_index,
+        )
         event = self._event(entry, "embedding_query")
         query_vector = self._embed_factory(entry).embed([QUERY], tags=event.request_tags()).vectors[0]
         started = time.perf_counter()
         hits = search(index, query_vector, num_results=3)
         latency = round((time.perf_counter() - started) * 1000)
         found = [h.get("doc_id") for h in hits]
-        query = VectorQuery(event_id=event.event_id, status="ok" if hits else "error",
-                            index_name=self._names.vector_index, embedding_model_key=entry.key,
-                            num_results_requested=3, use_case_id=PROBE_USE_CASE,
-                            num_results=len(hits), latency_ms=latency)
+        query = VectorQuery(
+            event_id=event.event_id,
+            status="ok" if hits else "error",
+            index_name=self._names.vector_index,
+            embedding_model_key=entry.key,
+            num_results_requested=3,
+            use_case_id=PROBE_USE_CASE,
+            num_results=len(hits),
+            latency_ms=latency,
+        )
         event.input_count, event.embedding_dimensions = 1, len(query_vector)
         self._writer.write(self._engine, invocations=[event], queries=[query])
         if EXPECTED_DOC not in found:
@@ -274,12 +320,13 @@ class SetupVerifier:
     def step_dashboard(self) -> tuple[str, str]:
         obs = f"{self._names.catalog}.{self._names.observability}"
         source = usage_source_for(self._profile, self._names, self._logger)
-        source.sync(self._engine)                                         # views read the copy
+        source.sync(self._engine)  # views read the copy
         today = self._query(
             f"SELECT coalesce(sum(calls), 0), coalesce(sum(gateway_confirmed), 0) FROM {obs}.v_model_usage_daily "
-            f"WHERE use_case_id = :use_case AND event_date = current_date()", {"use_case": PROBE_USE_CASE})[0]
+            f"WHERE use_case_id = :use_case AND event_date = current_date()",
+            {"use_case": PROBE_USE_CASE},
+        )[0]
         if not today[0]:
             return "FAIL", "v_model_usage_daily has no events for today's probes"
         lag = "" if today[1] else " (gateway usage rows arrive later: system tables lag; re-run step 8)"
-        return ("PASS" if today[1] else "WARN",
-                f"{today[0]} events today, {today[1]} matched in {source.label}{lag}")
+        return ("PASS" if today[1] else "WARN", f"{today[0]} events today, {today[1]} matched in {source.label}{lag}")

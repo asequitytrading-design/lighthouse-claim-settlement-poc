@@ -6,7 +6,7 @@ Every prompt version is scored the same way and persisted in MLflow experiment 1
   dataset   build the evaluation dataset `meeting_summariser_transcripts` from Playground traces
             (inputs = the transcript message only; stored in the local MLflow database).
   run       one evaluation run for a prompt version: notes from the app model (Kong route
-            claims-medium, temperature 0, the prompt and the transcript as two user messages, as
+            medium, temperature 0, the prompt and the transcript as two user messages, as
             the Playground sends them), scored by --judges (default: the instant code judge).
             The run records the prompt version (linked), app model, judge endpoint and git commit.
   judge     add judges to an existing run's traces, a few at a time, so results show up per
@@ -22,6 +22,7 @@ prints transcript or notes content.
   MLFLOW_TRACKING_URI=http://localhost:5000 .venv/bin/python scripts/meeting_summariser_iterate.py judge <run_id> summary_faithful summary_action_items_owned
   MLFLOW_TRACKING_URI=http://localhost:5000 .venv/bin/python scripts/meeting_summariser_iterate.py compare
 """
+
 from __future__ import annotations
 
 import argparse
@@ -43,11 +44,11 @@ from lighthouse_poc.logging_config import configure_logging  # noqa: E402
 EXPERIMENT_ID = "10"
 PROMPT_NAME = "meeting-summariser"
 DATASET_NAME = "meeting_summariser_transcripts"
-APP_MODEL = "claims-medium"
-JUDGE_ENDPOINT = "gateway:/kong-claims-judge"
+APP_MODEL = "medium"
+JUDGE_ENDPOINT = "gateway:/kong-judge"
 ITERATION_TAG = "meeting.iteration"
-DEFAULT_RUN_JUDGES = ["summary_json_format"]   # deterministic, instant
-CODE_JUDGES = {"summary_json_format"}           # deterministic: one vote is enough
+DEFAULT_RUN_JUDGES = ["summary_json_format"]  # deterministic, instant
+CODE_JUDGES = {"summary_json_format"}  # deterministic: one vote is enough
 JUDGES = [  # registered in experiment 10; each pass uses the judge's latest version
     "summary_faithful",
     "summary_action_items_owned",
@@ -59,26 +60,30 @@ JUDGES = [  # registered in experiment 10; each pass uses the judge's latest ver
 ]
 LOCAL_URIS = ("http://localhost", "http://127.0.0.1")
 OLLAMA_URL = os.getenv("OLLAMA_HOST_URL", "http://localhost:11434")
-OLLAMA_MODELS = ["qwen3.5-9b-32k:latest"]   # app model and judge model (kong-claims-judge -> 9b)
+OLLAMA_MODELS = ["qwen3.5-9b-32k:latest"]  # app model and judge model (kong-judge -> 9b)
 
 
 def unload_models() -> None:
     """Unload the local model after a pass: long sessions grow Ollama's memory, a reload resets it."""
     import requests
+
     for name in OLLAMA_MODELS:
         try:
-            requests.post(f"{OLLAMA_URL}/api/generate", json={"model": name, "keep_alive": 0},
-                          timeout=60).raise_for_status()
+            requests.post(
+                f"{OLLAMA_URL}/api/generate", json={"model": name, "keep_alive": 0}, timeout=60
+            ).raise_for_status()
             print(f"Unloaded {name} from Ollama")
-        except requests.RequestException as exc:   # the scores are logged; only the clean-up failed
+        except requests.RequestException as exc:  # the scores are logged; only the clean-up failed
             logging.getLogger("meeting_summariser_iterate").warning(
-                "ollama_unload_failed", extra={"model": name, "error_type": type(exc).__name__})
+                "ollama_unload_failed", extra={"model": name, "error_type": type(exc).__name__}
+            )
 
 
 def require_local(uri: str) -> None:
     if not uri.startswith(LOCAL_URIS):
-        raise SystemExit(f"Refusing: tracking URI {uri!r} is not the local MLflow "
-                         "(these transcripts stay on this machine)")
+        raise SystemExit(
+            f"Refusing: tracking URI {uri!r} is not the local MLflow (these transcripts stay on this machine)"
+        )
 
 
 def transcript_from_trace(trace) -> str:
@@ -94,13 +99,15 @@ def transcript_from_trace(trace) -> str:
 def prompt_messages(template, transcript: str) -> list[dict]:
     if isinstance(template, str):
         return [{"role": "user", "content": template}, {"role": "user", "content": transcript}]
-    return [*template, {"role": "user", "content": transcript}]   # chat prompt
+    return [*template, {"role": "user", "content": transcript}]  # chat prompt
 
 
 def judge_versions(base_uri: str) -> dict[str, int]:
     import requests
-    listing = requests.get(f"{base_uri.rstrip('/')}/ajax-api/3.0/mlflow/scorers/list",
-                           params={"experiment_id": EXPERIMENT_ID}, timeout=30)
+
+    listing = requests.get(
+        f"{base_uri.rstrip('/')}/ajax-api/3.0/mlflow/scorers/list", params={"experiment_id": EXPERIMENT_ID}, timeout=30
+    )
     listing.raise_for_status()
     versions: dict[str, int] = {}
     for s in listing.json().get("scorers", []):
@@ -116,24 +123,25 @@ def cmd_dataset(args) -> int:
     records = []
     for index, trace_id in enumerate(args.trace_ids, start=1):
         transcript = transcript_from_trace(mlflow.get_trace(trace_id))
-        records.append({"inputs": {"transcript": transcript},
-                        "tags": {"case_id": f"meeting-{index}", "source_trace": trace_id}})
+        records.append(
+            {"inputs": {"transcript": transcript}, "tags": {"case_id": f"meeting-{index}", "source_trace": trace_id}}
+        )
         print(f"meeting-{index}: from {trace_id} ({len(transcript)} chars)")
-    upsert_eval_dataset(DATASET_NAME, EXPERIMENT_ID, records,
-                        tags={"local_only": "true", "contains": "real meeting transcripts"})
+    upsert_eval_dataset(
+        DATASET_NAME, EXPERIMENT_ID, records, tags={"local_only": "true", "contains": "real meeting transcripts"}
+    )
     print(f"Dataset {DATASET_NAME} in experiment {EXPERIMENT_ID}: {len(records)} records")
     return 0
 
 
 def load_records() -> list[dict]:
     from mlflow.genai import datasets
-    found = datasets.search_datasets(experiment_ids=EXPERIMENT_ID,
-                                     filter_string=f"name = '{DATASET_NAME}'")
+
+    found = datasets.search_datasets(experiment_ids=EXPERIMENT_ID, filter_string=f"name = '{DATASET_NAME}'")
     if not found:
         raise SystemExit(f"Dataset {DATASET_NAME} not found; run the dataset command first")
     frame = found[0].to_df()
-    records = [{"inputs": row["inputs"], "tags": row.get("tags") or {}}
-               for row in frame.to_dict("records")]
+    records = [{"inputs": row["inputs"], "tags": row.get("tags") or {}} for row in frame.to_dict("records")]
     return sorted(records, key=lambda r: r["tags"].get("case_id", ""))
 
 
@@ -164,40 +172,52 @@ def cmd_run(args) -> int:
         @mlflow.trace(name="summarise_meeting", span_type="CHAIN")
         def predict_fn(transcript: str) -> str:
             if mlflow.get_active_trace_id():
-                mlflow.update_current_trace(tags={"meeting.case_id": case_ids.get(transcript, "unknown"),
-                                                  "meeting.prompt_version": label})
+                mlflow.update_current_trace(
+                    tags={"meeting.case_id": case_ids.get(transcript, "unknown"), "meeting.prompt_version": label}
+                )
             return model.complete_messages(prompt_messages(prompt.template, transcript)).text
 
-        mlflow.log_params({
-            "prompt_name": PROMPT_NAME, "prompt_version": str(prompt.version),
-            "app_model": APP_MODEL, "judge_endpoint": JUDGE_ENDPOINT, "dataset": DATASET_NAME,
-            "dataset_cases": str(len(records)), "git_commit": git_commit()})
-        mlflow.set_tags({ITERATION_TAG: label, "meeting.notes": args.notes or "",
-                         "local_only": "true"})
+        mlflow.log_params(
+            {
+                "prompt_name": PROMPT_NAME,
+                "prompt_version": str(prompt.version),
+                "app_model": APP_MODEL,
+                "judge_endpoint": JUDGE_ENDPOINT,
+                "dataset": DATASET_NAME,
+                "dataset_cases": str(len(records)),
+                "git_commit": git_commit(),
+            }
+        )
+        mlflow.set_tags({ITERATION_TAG: label, "meeting.notes": args.notes or "", "local_only": "true"})
         print(f"Run {run.info.run_id} ({run_name}): notes for {len(records)} meetings, judges {judges}")
         log_judge_versions(judges, versions)
-        mlflow.genai.evaluate(data=records, predict_fn=predict_fn,
-                              scorers=[get_scorer(name=j, experiment_id=EXPERIMENT_ID) for j in judges])
+        mlflow.genai.evaluate(
+            data=records,
+            predict_fn=predict_fn,
+            scorers=[get_scorer(name=j, experiment_id=EXPERIMENT_ID) for j in judges],
+        )
         log_summary(run.info.run_id)
     return 0
 
 
 EVAL_ENV = {
-    "MLFLOW_GENAI_EVAL_MAX_WORKERS": "1",           # one Ollama model serves app and judges
+    "MLFLOW_GENAI_EVAL_MAX_WORKERS": "1",  # one Ollama model serves app and judges
     "MLFLOW_GENAI_EVAL_MAX_SCORER_WORKERS": "1",
-    "MLFLOW_GENAI_EVAL_LLM_TIMEOUT": "900",          # long transcripts on a local 9b model
-    "MLFLOW_GENAI_EVAL_ASYNC_TIMEOUT": "900",        # per-scorer limit (default 300 s)
-    "MLFLOW_SERVER_ENABLE_CUSTOM_SCORERS": "true",   # load the registered code judge
+    "MLFLOW_GENAI_EVAL_LLM_TIMEOUT": "900",  # long transcripts on a local 9b model
+    "MLFLOW_GENAI_EVAL_ASYNC_TIMEOUT": "900",  # per-scorer limit (default 300 s)
+    "MLFLOW_SERVER_ENABLE_CUSTOM_SCORERS": "true",  # load the registered code judge
 }
 
 
 def log_judge_versions(judges: list[str], versions: dict[str, int]) -> None:
     import mlflow
-    mlflow.set_tags({f"judge.{j}": f"v{versions[j]}" for j in judges})   # tags: re-runs may bump
+
+    mlflow.set_tags({f"judge.{j}": f"v{versions[j]}" for j in judges})  # tags: re-runs may bump
 
 
 def run_traces(run_id: str):
     import mlflow
+
     return mlflow.search_traces(locations=[EXPERIMENT_ID], run_id=run_id, return_type="list")
 
 
@@ -215,13 +235,13 @@ def tally(assessments, versions: dict[str, int], votes: int) -> dict[str, dict]:
         if a.name not in JUDGES or a.feedback is None:
             continue
         if str((a.metadata or {}).get(VERSION_KEY, versions.get(a.name))) != str(versions.get(a.name)):
-            continue   # an older judge version: not comparable
+            continue  # an older judge version: not comparable
         entry = out.setdefault(a.name, {"votes": [], "errors": 0})
         if a.feedback.error is not None:
             entry["errors"] += 1
         else:
             entry["votes"].append(_is_pass(a.feedback.value))
-    for name, entry in out.items():
+    for entry in out.values():
         entry["votes"] = entry["votes"][-votes:]
         cast = entry["votes"]
         entry["verdict"] = (sum(cast) * 2 > len(cast)) if cast else None
@@ -231,6 +251,7 @@ def tally(assessments, versions: dict[str, int], votes: int) -> dict[str, dict]:
 def log_summary(run_id: str, votes: int = 1) -> None:
     """Majority pass rates over the judges assessed so far on the run's traces."""
     import mlflow
+
     versions = judge_versions(mlflow.get_tracking_uri())
     tallies = [tally(t.info.assessments, versions, votes) for t in run_traces(run_id)]
     rows = [{j: e["verdict"] for j, e in t.items()} for t in tallies]
@@ -259,8 +280,10 @@ def log_summary(run_id: str, votes: int = 1) -> None:
         shown = " ".join("".join("Y" if v else "n" for v in e["votes"]) for e in valid)
         print(f"  {j}: {rate} of {len(valid)} judged   votes: {shown}")
     if checks:
-        print(f"  checks pass: {metrics['judge_checks_pass_rate']:.0%}; unresolved errors: {unresolved}"
-              + (f"; vote agreement {metrics['judge_vote_agreement']:.0%}" if multi else ""))
+        print(
+            f"  checks pass: {metrics['judge_checks_pass_rate']:.0%}; unresolved errors: {unresolved}"
+            + (f"; vote agreement {metrics['judge_vote_agreement']:.0%}" if multi else "")
+        )
     if "all_judges_pass_rate" in metrics:
         print(f"  all judges pass: {metrics['all_judges_pass_rate']:.0%} of {len(complete)} fully judged meetings")
 
@@ -280,6 +303,7 @@ def missing_votes(traces, judges: list[str], versions: dict[str, int], votes: in
 def errored(run_id: str) -> list[str]:
     """Judges with an unresolved verdict (only errors) on some trace of the run."""
     import mlflow
+
     versions = judge_versions(mlflow.get_tracking_uri())
     names = set()
     for trace in run_traces(run_id):
@@ -318,6 +342,7 @@ def _is_pass(value) -> bool:
 
 def cmd_summary(args) -> int:
     import mlflow
+
     with mlflow.start_run(run_id=args.run_id):
         log_summary(args.run_id, args.votes)
     left = errored(args.run_id)
@@ -328,22 +353,30 @@ def cmd_summary(args) -> int:
 
 def cmd_compare(args) -> int:
     import mlflow
-    runs = mlflow.search_runs(experiment_ids=[EXPERIMENT_ID],
-                              filter_string=f"tags.`{ITERATION_TAG}` != '' and attributes.status != 'KILLED'",
-                              order_by=["attributes.start_time ASC"])
+
+    runs = mlflow.search_runs(
+        experiment_ids=[EXPERIMENT_ID],
+        filter_string=f"tags.`{ITERATION_TAG}` != '' and attributes.status != 'KILLED'",
+        order_by=["attributes.start_time ASC"],
+    )
     if runs.empty:
         print("No iteration runs yet")
         return 0
-    metric_cols = ["metrics.votes", "metrics.all_judges_pass_rate", "metrics.judge_checks_pass_rate",
-                   "metrics.judge_vote_agreement",
-                   *[f"metrics.pass.{j}" for j in JUDGES]]
+    metric_cols = [
+        "metrics.votes",
+        "metrics.all_judges_pass_rate",
+        "metrics.judge_checks_pass_rate",
+        "metrics.judge_vote_agreement",
+        *[f"metrics.pass.{j}" for j in JUDGES],
+    ]
     shown = [c for c in metric_cols if c in runs.columns]
-    print("run".ljust(30), " ".join(c.split(".", 1)[1].replace("pass.", "").replace("summary_", "")[:14].rjust(14)
-                                   for c in shown))
+    print(
+        "run".ljust(30),
+        " ".join(c.split(".", 1)[1].replace("pass.", "").replace("summary_", "")[:14].rjust(14) for c in shown),
+    )
     for _, row in runs.iterrows():
         name = f"{row['tags.mlflow.runName']} [{row.get(f'tags.{ITERATION_TAG}', '')}]"
-        print(name[:30].ljust(30), " ".join(
-            ("-" if row[c] != row[c] else f"{row[c]:.2f}").rjust(14) for c in shown))
+        print(name[:30].ljust(30), " ".join(("-" if row[c] != row[c] else f"{row[c]:.2f}").rjust(14) for c in shown))
     return 0
 
 
@@ -362,8 +395,11 @@ def main() -> int:
     jd.add_argument("judges", nargs="+")
     jd.add_argument("--votes", type=int, default=1, help="valid votes per LLM judge and meeting (majority)")
     for command in (rn, jd):
-        command.add_argument("--keep-loaded", action="store_true",
-                             help="leave the model loaded in Ollama after the pass (default: unload)")
+        command.add_argument(
+            "--keep-loaded",
+            action="store_true",
+            help="leave the model loaded in Ollama after the pass (default: unload)",
+        )
     sub.add_parser("compare", help="compare iteration runs")
     sm = sub.add_parser("summary", help="recompute a run's pass rates")
     sm.add_argument("run_id")
@@ -373,9 +409,15 @@ def main() -> int:
     load_dotenv()
     configure_logging()
     import mlflow
+
     require_local(mlflow.get_tracking_uri())
-    status = {"dataset": cmd_dataset, "run": cmd_run, "judge": cmd_judge,
-              "compare": cmd_compare, "summary": cmd_summary}[args.command](args)
+    status = {
+        "dataset": cmd_dataset,
+        "run": cmd_run,
+        "judge": cmd_judge,
+        "compare": cmd_compare,
+        "summary": cmd_summary,
+    }[args.command](args)
     if args.command in ("run", "judge") and not args.keep_loaded:
         unload_models()
     return status

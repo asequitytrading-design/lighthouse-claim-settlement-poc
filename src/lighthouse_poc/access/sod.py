@@ -8,6 +8,7 @@ whatever their role; where it allows it (the default) the author may approve, an
 recorded as self-approved. A developer, reviewer or org admin of the organization approves anyone
 else's version. Rejecting is not a separation-of-duties action (an author may withdraw their own version).
 """
+
 from __future__ import annotations
 
 from typing import Mapping
@@ -27,11 +28,26 @@ def authors_of(tags: Mapping[str, str] | None) -> frozenset[str]:
     return frozenset({author}) if author else frozenset()
 
 
-def version_resource(name: str, version: str, tags: Mapping[str, str] | None, org_id: str | None = None,
-                     owner_id: str | None = None, org_active: bool = True,
-                     self_approval: bool = False) -> Resource:
-    return Resource("prompt_version", f"{name}/{version}", org_id=org_id or DEFAULT_ORG_ID, owner_id=owner_id,
-                    author_ids=authors_of(tags), org_active=org_active, self_approval=self_approval)
+def version_resource(
+    name: str,
+    version: str,
+    tags: Mapping[str, str] | None,
+    org_id: str | None = None,
+    owner_id: str | None = None,
+    org_active: bool = True,
+    self_approval: bool = False,
+    level: str | None = None,
+) -> Resource:
+    return Resource(
+        "prompt_version",
+        f"{name}/{version}",
+        org_id=org_id or DEFAULT_ORG_ID,
+        owner_id=owner_id,
+        author_ids=authors_of(tags),
+        org_active=org_active,
+        self_approval=self_approval,
+        level=level,
+    )
 
 
 def org_policy(store, org_id: str | None) -> tuple[bool, bool]:
@@ -40,19 +56,31 @@ def org_policy(store, org_id: str | None) -> tuple[bool, bool]:
     return (org.active, org.allows_self_approval) if org is not None else (True, True)
 
 
-def store_version_resource(store, name: str, version: str, tags: Mapping[str, str] | None,
-                           org_id: str | None, owner_id: str | None) -> Resource:
+def store_version_resource(
+    store,
+    name: str,
+    version: str,
+    tags: Mapping[str, str] | None,
+    org_id: str | None,
+    owner_id: str | None,
+    level: str | None = None,
+) -> Resource:
     """``version_resource`` with the organization's status and self-approval setting from the store."""
     active, allowed = org_policy(store, org_id)
-    return version_resource(name, version, tags, org_id, owner_id, org_active=active, self_approval=allowed)
+    return version_resource(
+        name, version, tags, org_id, owner_id, org_active=active, self_approval=allowed, level=level
+    )
 
 
 def decision_principals(resource: Resource, reviewer_id: str, decision: str) -> dict:
     """Org, author and reviewer principal IDs for the release decision, and whether it is a self-approval."""
     approving = decision not in ("rejected", "reject")
-    return {"org_id": resource.org_id, "author_principal_id": next(iter(resource.author_ids), None),
-            "reviewer_principal_id": reviewer_id,
-            "self_approved": approving and resource.self_approved_by(reviewer_id)}
+    return {
+        "org_id": resource.org_id,
+        "author_principal_id": next(iter(resource.author_ids), None),
+        "reviewer_principal_id": reviewer_id,
+        "self_approved": approving and resource.self_approved_by(reviewer_id),
+    }
 
 
 def permission_for(decision: str, publish: bool = False) -> str:
@@ -61,8 +89,9 @@ def permission_for(decision: str, publish: bool = False) -> str:
     return "prompt.version.approve"
 
 
-def require_decision(authorizer: Authorizer, principal: Principal | None, decision: str, resource: Resource,
-                     publish: bool = False) -> list[Decision]:
+def require_decision(
+    authorizer: Authorizer, principal: Principal | None, decision: str, resource: Resource, publish: bool = False
+) -> list[Decision]:
     """Approve (and publish when asked) or reject; the engine refuses the author unless the org allows it."""
     done = [authorizer.require(principal, permission_for(decision), resource)]
     if publish and decision not in ("rejected", "reject"):

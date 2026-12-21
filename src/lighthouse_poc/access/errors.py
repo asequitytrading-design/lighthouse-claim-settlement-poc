@@ -1,4 +1,5 @@
 """Typed access failures. The API maps each to a catalogued notice (ADR-023, item AC5)."""
+
 from __future__ import annotations
 
 from ..exceptions import ConfigurationError, LighthouseError
@@ -23,6 +24,14 @@ class PermissionDenied(AccessError):
     def __init__(self, decision: Decision):
         super().__init__(f"{decision.permission} denied ({decision.rule}): {decision.reason}")
         self.decision = decision
+
+
+class PromptNotShared(PermissionDenied):
+    """The prompt is neither the person's nor shared with them (or does not exist: the same answer)."""
+
+
+class PromptViewOnly(PermissionDenied):
+    """The prompt is shared with the person to view, and this would change or run it."""
 
 
 class SeparationOfDutiesViolation(PermissionDenied):

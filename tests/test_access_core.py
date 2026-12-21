@@ -3,6 +3,7 @@
 The role matrix below is the one in docs/spec-access-control.md; a change to config/access/roles.yaml
 that changes what a role may do fails here until the spec and this table agree.
 """
+
 import logging
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -11,11 +12,26 @@ from pathlib import Path
 import pytest
 import yaml
 
-from lighthouse_poc.access import (DEFAULT_ORG_ID, AccessMode, Authorizer, Binding,
-                                   BindingChangeRefused, BindingRules, InMemoryBindings,
-                                   NotSignedIn, PermissionDenied, Principal, RbacPolicyEngine,
-                                   Resource, RoleCatalog, RoleCatalogError, Scope,
-                                   SeparationOfDutiesViolation, build_authorizer, would_leave_no_admin)
+from lighthouse_poc.access import (
+    DEFAULT_ORG_ID,
+    AccessMode,
+    Authorizer,
+    Binding,
+    BindingChangeRefused,
+    BindingRules,
+    InMemoryBindings,
+    NotSignedIn,
+    PermissionDenied,
+    Principal,
+    RbacPolicyEngine,
+    Resource,
+    RoleCatalog,
+    RoleCatalogError,
+    Scope,
+    SeparationOfDutiesViolation,
+    build_authorizer,
+    would_leave_no_admin,
+)
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.exceptions import ConfigurationError
 
@@ -54,13 +70,19 @@ MATRIX = {
     ("dataset.record.edit", Resource("dataset", "d1", org_id=ORG_A)): {"org_admin"},
     ("eval.run", ORG_RES): {"org_admin", "developer", "reviewer"},
     ("agent.invoke", Resource("agent", "copilot", org_id=ORG_A)): {"org_admin", "developer", "reviewer"},
-    ("prompt.version.approve", VERSION): {"org_admin", "developer", "reviewer"},   # AC13
-    ("prompt.version.publish", VERSION): {"org_admin", "developer", "reviewer"},   # AC13
-    ("prompt.version.reject", VERSION): {"org_admin", "developer", "reviewer"},   # AC13
+    ("prompt.version.approve", VERSION): {"org_admin", "developer", "reviewer"},  # AC13
+    ("prompt.version.publish", VERSION): {"org_admin", "developer", "reviewer"},  # AC13
+    ("prompt.version.reject", VERSION): {"org_admin", "developer", "reviewer"},  # AC13
     ("registry.view", ORG_RES): {"superadmin", "auditor", "org_admin", "developer", "reviewer", "viewer"},
+    ("prompt.view.all", ORG_RES): {"superadmin", "auditor", "org_admin", "reviewer"},  # ADR-043
+    ("prompt.share", ORG_RES): {"superadmin", "org_admin"},  # developers: their own
+    ("prompt.owner.assign", ORG_RES): {"superadmin", "org_admin"},
     ("dashboard.view", ORG_RES): {"superadmin", "auditor", "org_admin", "developer", "reviewer", "viewer"},
     ("error.details.view", ORG_RES): {"superadmin", "org_admin"},
     ("access.audit.view", ORG_RES): {"superadmin", "auditor", "org_admin"},
+    ("job.view", ORG_RES): {"superadmin", "auditor", "org_admin", "developer", "reviewer", "viewer"},  # Q2: own jobs
+    ("job.view.all", ORG_RES): {"superadmin", "auditor", "org_admin"},
+    ("job.cancel", Resource("job", "j1", org_id=ORG_A, owner_id="someone-else")): {"superadmin", "org_admin"},
 }
 ROLES = ["superadmin", "auditor", "org_admin", "developer", "reviewer", "viewer"]
 
@@ -69,7 +91,8 @@ ROLES = ["superadmin", "auditor", "org_admin", "developer", "reviewer", "viewer"
 @pytest.mark.parametrize("role", ROLES)
 def test_role_matrix(role, permission, resource):
     decision = decide("p", [bound("p", role)], permission, resource)
-    assert decision.allowed is (role in MATRIX[(permission, resource)]), decision
+    expected = role == "superadmin" or role in MATRIX[(permission, resource)]  # ADR-045: superadmin, every cell
+    assert decision.allowed is expected, decision
 
 
 # ------------------------------------------------------------------ catalog
@@ -85,9 +108,20 @@ def _catalog(mutate):
     return RoleCatalog.from_dict(data)
 
 
-def test_platform_role_may_never_approve():
+def test_platform_role_approves_only_with_override():
     with pytest.raises(RoleCatalogError, match="cannot approve or publish"):
-        _catalog(lambda d: d["roles"]["superadmin"]["permissions"].append("prompt.version.approve"))
+        _catalog(lambda d: d["roles"]["auditor"]["permissions"].append("prompt.version.approve"))
+
+
+def test_star_holds_every_permission_new_ones_included():
+    """ADR-045: the superadmin's ["*"] covers every permission, also one added to the catalog later."""
+
+    def add(d):
+        d["permissions"]["brand.new"] = "A permission added later"
+
+    catalog = _catalog(add)
+    assert catalog.role("superadmin").permissions == frozenset(catalog.permissions)
+    assert "brand.new" in catalog.role("superadmin").permissions
 
 
 def test_unknown_permission_in_role_is_refused():
@@ -141,7 +175,7 @@ def test_self_approval_where_the_org_allows_it(role, permission):
     assert decide("author", [bound("author", role)], permission, allowed)
     assert allowed.self_approved_by("author") and not allowed.self_approved_by("someone")
     assert not decide("author", [bound("author", "viewer")], permission, allowed)
-    assert decide("root", [bound("root", "superadmin")], permission, allowed).rule == "no_role"
+    assert decide("root", [bound("root", "superadmin")], permission, allowed).rule == "override"  # ADR-045
 
 
 def test_viewer_is_read_only():
@@ -154,8 +188,17 @@ def test_org_admin_approves_another_persons_version():
     assert decide("admin", [bound("admin", "org_admin")], "prompt.version.approve", VERSION)
 
 
-def test_superadmin_never_approves_even_with_no_authorship():
-    assert decide("root", [bound("root", "superadmin")], "prompt.version.approve", VERSION).rule == "no_role"
+def test_superadmin_may_do_everything_everywhere():
+    """ADR-045: the superadmin is granted every permission, past separation of duties, sharing and suspension."""
+    root = [bound("root", "superadmin")]
+    for permission in CATALOG.permissions:
+        assert decide("root", root, permission, VERSION).rule == "override", permission
+    own_work = Resource("prompt_version", "p1/4", org_id=ORG_A, author_ids=frozenset({"root"}), self_approval=False)
+    assert decide("root", root, "prompt.version.approve", own_work)
+
+
+def test_auditor_gets_no_override():
+    assert decide("aud", [bound("aud", "auditor")], "prompt.version.approve", VERSION).rule == "no_role"
 
 
 def test_developer_edits_own_and_shared_only():
@@ -183,7 +226,8 @@ def test_suspended_org_denies_members_but_platform_can_reactivate():
     suspended = Resource.org(ORG_A, active=False)
     assert decide("a", [bound("a", "org_admin")], "registry.view", suspended).rule == "org_suspended"
     assert decide("r", [bound("r", "superadmin")], "org.manage", suspended)
-    assert not decide("r", [bound("r", "superadmin")], "org.member.manage", suspended)
+    assert decide("r", [bound("r", "superadmin")], "org.member.manage", suspended).rule == "override"  # ADR-045
+    assert not decide("aud", [bound("aud", "auditor")], "org.member.manage", suspended)
 
 
 def test_role_bound_at_the_wrong_scope_grants_nothing():
@@ -204,7 +248,18 @@ RULES = BindingRules(CATALOG, ENGINE)
 
 def test_nobody_changes_their_own_roles():
     with pytest.raises(BindingChangeRefused) as err:
-        RULES.check_grant(who("root"), [bound("root", "superadmin")], "root", "org_admin", Scope.org(ORG_A), NOW)
+        RULES.check_grant(who("admin"), [bound("admin", "org_admin")], "admin", "developer", Scope.org(ORG_A), NOW)
+    assert err.value.rule == "self_change"
+
+
+def test_a_superadmin_gives_themselves_org_roles_but_not_platform_roles():
+    """ADR-045: the superadmin adds or drops their own developer, reviewer or org admin role; never a platform role."""
+    root = [bound("root", "superadmin")]
+    for role in ("developer", "reviewer", "org_admin"):
+        RULES.check_grant(who("root"), root, "root", role, Scope.org(ORG_A), NOW)
+    RULES.check_revoke(who("root"), root, Binding("root", "developer", Scope.org(ORG_A)), [], NOW)
+    with pytest.raises(BindingChangeRefused) as err:
+        RULES.check_grant(who("root"), root, "root", "auditor", Scope.platform(), NOW)
     assert err.value.rule == "self_change"
 
 
@@ -227,11 +282,25 @@ def test_superadmin_grants_anywhere_and_developer_nowhere():
 
 def test_owner_shares_own_resource():
     mine = Resource("usecase", "mine", org_id=ORG_A, owner_id="dev")
-    RULES.check_grant(who("dev"), [bound("dev", "developer")], "peer", "developer",
-                      Scope.resource("usecase", "mine"), NOW, resource=mine)
+    RULES.check_grant(
+        who("dev"),
+        [bound("dev", "developer")],
+        "peer",
+        "developer",
+        Scope.resource("usecase", "mine"),
+        NOW,
+        resource=mine,
+    )
     with pytest.raises(BindingChangeRefused, match="not_grantable"):
-        RULES.check_grant(who("dev"), [bound("dev", "developer")], "peer", "org_admin",
-                          Scope.resource("usecase", "mine"), NOW, resource=mine)
+        RULES.check_grant(
+            who("dev"),
+            [bound("dev", "developer")],
+            "peer",
+            "org_admin",
+            Scope.resource("usecase", "mine"),
+            NOW,
+            resource=mine,
+        )
 
 
 def test_last_org_admin_cannot_be_revoked():
@@ -300,8 +369,9 @@ def test_privileged_allowed_decisions_are_audited():
         def record(self, decision, resource, mode):
             seen.append((decision.permission, decision.allowed))
 
-    auth = Authorizer(CATALOG, InMemoryBindings([bound("r", "reviewer")]), mode="enforce",
-                      audit=Sink(), clock=lambda: NOW)
+    auth = Authorizer(
+        CATALOG, InMemoryBindings([bound("r", "reviewer")]), mode="enforce", audit=Sink(), clock=lambda: NOW
+    )
     auth.check(who("r"), "registry.view", ORG_RES)
     auth.check(who("r"), "prompt.version.approve", VERSION)
     assert seen == [("prompt.version.approve", True)]

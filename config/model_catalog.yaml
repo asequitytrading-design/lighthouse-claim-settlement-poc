@@ -13,7 +13,7 @@
 # synthetic word, dimension checked).
 models:
   # --- chat models -----------------------------------------------------------------------
-  - key: claims-small
+  - key: small
     model_service: system.ai.gpt-oss-20b
     task: chat
     family: gpt-oss
@@ -22,7 +22,7 @@ models:
     status: approved
     verified: "2026-11-27"
     notes: Low-cost drafting and triage.
-  - key: claims-medium
+  - key: medium
     model_service: system.ai.qwen35-122b-a10b
     task: chat
     family: qwen
@@ -31,7 +31,7 @@ models:
     status: approved
     verified: "2026-11-27"
     notes: Default application model (same family as the local Ollama models).
-  - key: claims-judge
+  - key: judge
     model_service: system.ai.gpt-oss-120b
     task: chat
     family: gpt-oss
@@ -39,8 +39,8 @@ models:
     roles: [judge]
     status: approved
     verified: "2026-11-27"
-    notes: LLM judge; a different family from claims-medium (ADR-003).
-  - key: claims-alt-qwen-next
+    notes: LLM judge; a different family from medium (ADR-003).
+  - key: alt-qwen-next
     model_service: system.ai.qwen3-next-80b-a3b-instruct
     task: chat
     family: qwen
@@ -48,7 +48,7 @@ models:
     roles: [app]
     status: candidate
     verified: "2026-11-27"
-  - key: claims-alt-llama
+  - key: alt-llama
     model_service: system.ai.llama-4-maverick
     task: chat
     family: llama

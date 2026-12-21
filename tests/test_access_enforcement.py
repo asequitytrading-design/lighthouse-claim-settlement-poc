@@ -1,7 +1,7 @@
 """Enforcement (AC5, ADR-028): every route declares a permission; orgs see only their own work."""
+
 import logging
 
-import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
@@ -19,10 +19,11 @@ from lighthouse_poc.api.services import AppServices
 from lighthouse_poc.api.settings import AppSettings
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.sessions.store import SqliteSessionStore
+from tests.access_people import in_second_org
 
 LOG = logging.getLogger("test_access_enforcement")
 DIRECTORY = DevDirectory.load()
-LEGACY = "lh.claims.claim_settlement_review"          # existed before access control: AgenticPlatform
+LEGACY = "lh.claims.claim_settlement_review"  # existed before access control: Platform Team
 
 
 class Registry:
@@ -59,20 +60,60 @@ class Registry:
     def champion(self, name):
         return None
 
+    def versions(self, name):
+        return [{"version": "2", "aliases": []}, {"version": "1", "aliases": []}]
 
-def _app(mode="enforce", web_dist=None):
+    def deleted_versions(self, name):
+        return []
+
+    def retire_versions(self, name, versions, user=None, pinned_by=None, running=None, agents_using=None, check=False):
+        self.deleted = getattr(self, "deleted", []) + [(name, tuple(versions))]
+        return {"name": name, "versions": versions, "deleted": True}
+
+    def retire_prompt(self, name, user=None, **checks):
+        self.deleted = getattr(self, "deleted", []) + [(name, "all")]
+        return {"name": name, "versions": ["1", "2"], "deleted": True}
+
+    def created_by(self, name):
+        return None
+
+
+def _app(mode="enforce", web_dist=None, experiments=None, scorer_review=None):
     store = MemoryAccessStore(LOG)
     auth = Authorizer(RoleCatalog.load(), store, mode=mode, audit=store, logger=LOG)
-    runtime = AccessRuntime(AccessMode(mode), auth.catalog, auth, DevPersonaProvider(DIRECTORY), store,
-                            SignInService(store, auth), AccessAdmin(store, auth), DIRECTORY, DIRECTORY.issuer)
+    runtime = AccessRuntime(
+        AccessMode(mode),
+        auth.catalog,
+        auth,
+        DevPersonaProvider(DIRECTORY),
+        store,
+        SignInService(store, auth),
+        AccessAdmin(store, auth),
+        DIRECTORY,
+        DIRECTORY.issuer,
+    )
     registry = Registry()
-    services = AppServices(load_profile("local", env={}), AppSettings(session_store="sqlite", sqlite_path=":memory:",
-                                                                       **({"web_dist": web_dist} if web_dist else {})),
-                           SqliteSessionStore(":memory:"), LOG, query=lambda sql: [], registry_service=registry)
+    services = AppServices(
+        load_profile("local", env={}),
+        AppSettings(session_store="sqlite", sqlite_path=":memory:", **({"web_dist": web_dist} if web_dist else {})),
+        SqliteSessionStore(":memory:"),
+        LOG,
+        query=lambda sql: [],
+        registry_service=registry,
+    )
     services.access_runtime = runtime
-    services.use_cases = lambda: [{"name": uc, "adapter": "chat_prompt", "dataset": {"input_variables": ["case"]}}
-                                  for uc in ("intake_triage", "dental_triage", "claim_settlement_review")]
-    return create_app(services), runtime, registry
+    services._experiments, services._scorer_review = experiments, scorer_review
+    services.use_cases = lambda: [
+        {
+            "name": uc,
+            "adapter": "chat_prompt",
+            "dataset": {"input_variables": ["case"], "cases": 1, "version": "1", "source": "seed.jsonl"},
+        }
+        for uc in ("intake_triage", "dental_triage", "claim_settlement_review")
+    ]
+    app = create_app(services)
+    app.state.services = services
+    return app, runtime, registry
 
 
 class Person:
@@ -89,6 +130,16 @@ class Person:
     def get(self, path):
         return self.client.get(path)
 
+    def delete(self, path):
+        return self.client.delete(path, headers={"x-lighthouse-csrf": self.client.cookies.get("lh_csrf")})
+
+
+def give(runtime, name, person, org="agenticplatform"):
+    """The person owns the prompt: developers and viewers see only their own prompts and shared ones (ADR-043)."""
+    me = person.get("/api/me").json()["principal"]["principal_id"]
+    runtime.store.assign_resource("prompt", name, org, me)
+    return me
+
 
 def _prompts(person):
     return sorted(p["short_name"] for p in person.get("/api/prompts").json()["prompts"])
@@ -99,7 +150,9 @@ def test_every_route_declares_a_permission():
     app, _, _ = _app()
     declared = {(m, r.path) for r in app.routes if isinstance(r, APIRoute) for m in r.methods}
     missing = sorted(declared - set(ROUTES))
-    stale = sorted(set(ROUTES) - declared - {("GET", "/{path:path}"), ("GET", "/assets")})    # the UI routes exist once built
+    stale = sorted(
+        set(ROUTES) - declared - {("GET", "/{path:path}"), ("GET", "/assets")}
+    )  # the UI routes exist once built
     assert not missing, f"add these routes to api/permissions.py ROUTES: {missing}"
     assert not stale, f"ROUTES lists routes the app no longer has: {stale}"
 
@@ -116,6 +169,7 @@ def test_an_undeclared_route_is_refused_when_enforced():
 
     def forgotten():
         return {"ok": True}
+
     app.router.routes.insert(0, APIRoute("/api/forgotten", forgotten, methods=["GET"]))
     response = Person(app, "ap-admin").get("/api/forgotten")
     assert response.status_code == 403 and response.json()["detail"]["code"] == "action_not_permitted"
@@ -137,21 +191,25 @@ def test_viewer_reads_but_cannot_create():
     app, _, _ = _app()
     viewer = Person(app, "ap-viewer")
     assert viewer.get("/api/prompts").status_code == 200
-    refused = viewer.post("/api/prompts", {"use_case": "intake_triage", "template": "Hi {{case}}", "change_note": "first"})
+    refused = viewer.post(
+        "/api/prompts", {"use_case": "intake_triage", "template": "Hi {{case}}", "change_note": "first"}
+    )
     assert refused.status_code == 403 and refused.json()["detail"]["code"] == "action_not_permitted"
 
 
 def test_developer_edits_own_prompts_and_admin_edits_any_in_the_org():
     app, runtime, registry = _app()
     developer = Person(app, "ap-developer")
-    created = developer.post("/api/prompts", {"use_case": "intake_triage", "template": "Hi {{case}}", "change_note": "first"})
+    created = developer.post(
+        "/api/prompts", {"use_case": "intake_triage", "template": "Hi {{case}}", "change_note": "first"}
+    )
     assert created.status_code == 200
     me = developer.get("/api/me").json()["principal"]["principal_id"]
     assert runtime.store.resource_map("prompt")["lh.claims.intake_triage"] == ("agenticplatform", me)
     version = {"template": "Hello {{case}}", "change_note": "second"}
     assert developer.post("/api/prompts/lh.claims.intake_triage/versions", version).status_code == 200
-    assert registry.registered[-1][1] == "ap.developer@corp.example"            # the principal is the author
-    legacy = developer.post(f"/api/prompts/{LEGACY}/versions", version)          # nobody owns it: not theirs
+    assert registry.registered[-1][1] == "ap.developer@corp.example"  # the principal is the author
+    legacy = developer.post(f"/api/prompts/{LEGACY}/versions", version)  # nobody owns it: not theirs
     assert legacy.status_code == 403
     assert Person(app, "ap-admin").post(f"/api/prompts/{LEGACY}/versions", version).status_code == 200
 
@@ -167,39 +225,70 @@ def test_reviewer_cannot_author_and_viewer_cannot_approve():
     assert viewer.post(f"/api/prompts/{LEGACY}/versions/1/decision", decision).status_code == 403
 
 
-def test_superadmin_manages_but_never_builds_or_approves():
+def test_superadmin_builds_and_approves_too():
+    """ADR-045: the superadmin holds every permission, so building is allowed as well as managing."""
     app, _, _ = _app()
     admin = Person(app, "platform-admin")
     assert admin.get("/api/prompts").status_code == 200
-    assert admin.post("/api/prompts", {"use_case": "intake_triage", "template": "x {{case}}",
-                                       "change_note": "n"}).status_code == 403
+    assert (
+        admin.post(
+            "/api/prompts", {"use_case": "intake_triage", "template": "x {{case}}", "change_note": "n"}
+        ).status_code
+        == 200
+    )
+    me = admin.get("/api/me").json()
+    assert {"prompt.version.approve", "prompt.version.publish", "eval.run"} <= set(me["permissions"]["all"])
 
 
 # ---------------------------------------------------------------- isolation
 def test_orgs_see_only_their_own_prompts_and_cannot_open_others():
-    app, _, _ = _app()
+    app, runtime, _ = _app()
+    runtime.store.assign_resource("usecase", "dental_triage", "group-benefits")
     gb = Person(app, "gb-admin", org="group-benefits")
-    assert gb.post("/api/prompts", {"use_case": "dental_triage", "template": "x {{case}}",
-                                    "change_note": "n"}).status_code == 200
-    ap = Person(app, "ap-viewer")
-    assert _prompts(ap) == ["claim_settlement_review"]                            # not the dental prompt
-    assert _prompts(gb) == ["dental_triage"]                                      # not AgenticPlatform's
+    assert (
+        gb.post("/api/prompts", {"use_case": "dental_triage", "template": "x {{case}}", "change_note": "n"}).status_code
+        == 200
+    )
+    ap = Person(app, "ap-reviewer")  # sees every prompt of the organization
+    assert _prompts(ap) == ["claim_settlement_review"]  # not the dental prompt
+    assert _prompts(gb) == ["dental_triage"]  # not Platform Team's
     other = ap.get("/api/prompts/lh.claims.dental_triage/versions/1")
     assert other.status_code == 403
     queue = ap.get("/api/review/queue").json()
     assert [p["name"] for p in queue["pending"]] == [LEGACY]
-    listed = ap.get("/api/playground/prompts")                                     # reading what is published: yes
+    listed = ap.get("/api/playground/prompts")  # reading what is published: yes
     assert listed.status_code == 200 and "lh.claims.dental_triage" not in [p["name"] for p in listed.json()["prompts"]]
-    assert ap.post("/api/playground/run", {"model": "x", "prompt_name": "lh.claims.claim_settlement_review",
-                                           "input": "x"}).status_code == 403    # running a prompt: no
+    assert (
+        ap.post(
+            "/api/playground/run", {"model": "x", "prompt_name": "lh.claims.claim_settlement_review", "input": "x"}
+        ).status_code
+        != 403
+    )  # a reviewer may try it
+    assert (
+        Person(app, "ap-viewer")
+        .post("/api/playground/run", {"model": "x", "prompt_name": LEGACY, "input": "x"})
+        .status_code
+        == 403
+    )  # a viewer runs nothing
     assert [p["name"] for p in gb.get("/api/playground/prompts").json()["prompts"]] == ["lh.claims.dental_triage"]
 
 
 def test_member_of_two_orgs_sees_the_active_one():
-    app, _, _ = _app()
+    app, runtime, _ = _app()
+    runtime.store.assign_resource("usecase", "dental_triage", "group-benefits")
     Person(app, "gb-admin", org="group-benefits").post(
-        "/api/prompts", {"use_case": "dental_triage", "template": "x {{case}}", "change_note": "n"})
-    both = Person(app, "gb-developer")                                            # gb developer + ap viewer
+        "/api/prompts", {"use_case": "dental_triage", "template": "x {{case}}", "change_note": "n"}
+    )
+    both = Person(app, "gb-developer")
+    me = both.get("/api/me").json()["principal"]["principal_id"]
+    in_second_org(runtime.store, me)  # gb developer + ap viewer (before UM2)
+    both.post("/api/me/org", {"org_id": "agenticplatform"})
+    assert _prompts(both) == []  # nothing is shared with them yet
+    runtime.store.add_share("prompt", LEGACY, "agenticplatform", "person", me, "view", False, "x")
+    runtime.store.add_share(
+        "prompt", "lh.claims.dental_triage", "group-benefits", "org", "group-benefits", "view", False, "x"
+    )
+    both.post("/api/me/org", {"org_id": "agenticplatform"})
     assert _prompts(both) == ["claim_settlement_review"]
     both.post("/api/me/org", {"org_id": "group-benefits"})
     assert _prompts(both) == ["dental_triage"]
@@ -209,7 +298,10 @@ def test_use_cases_follow_their_org():
     app, runtime, _ = _app()
     runtime.store.assign_resource("usecase", "dental_triage", "group-benefits")
     ap = Person(app, "ap-viewer")
-    assert [u["name"] for u in ap.get("/api/usecases").json()["use_cases"]] == ["intake_triage", "claim_settlement_review"]
+    assert [u["name"] for u in ap.get("/api/usecases").json()["use_cases"]] == [
+        "intake_triage",
+        "claim_settlement_review",
+    ]
 
 
 # --------------------------------------------------------------------- audit
@@ -220,9 +312,10 @@ def test_audit_mode_records_but_never_blocks_or_filters():
     assert created.status_code == 200
     assert any(e["action"] == "prompt.create" and e["outcome"] == "would_deny" for e in runtime.store.events)
     Person(app, "gb-admin", org="group-benefits").post(
-        "/api/prompts", {"use_case": "dental_triage", "template": "x {{case}}", "change_note": "n"})
-    assert len(_prompts(viewer)) == 3                                             # nothing hidden in audit
-    assert TestClient(app).get("/api/prompts").status_code == 200                 # unsigned still works
+        "/api/prompts", {"use_case": "dental_triage", "template": "x {{case}}", "change_note": "n"}
+    )
+    assert len(_prompts(viewer)) == 3  # nothing hidden in audit
+    assert TestClient(app).get("/api/prompts").status_code == 200  # unsigned still works
 
 
 def test_access_off_changes_nothing():
@@ -241,3 +334,71 @@ def test_the_built_ui_loads_before_sign_in_when_enforced(tmp_path):
     assert client.get("/signin").status_code == 200
     assert client.get("/assets/index.js").status_code == 200
     assert client.get("/api/prompts").status_code == 401
+
+
+def test_edit_and_retire_follow_role_and_ownership_on_the_api_and_the_buttons():
+    """Org admins edit and retire versions of any prompt in their org, developers only of their own; reviewers,
+    viewers and platform roles neither. The versions list says which buttons to show, from the same rules."""
+    from types import SimpleNamespace
+
+    app, runtime, registry = _app()
+    app.state.services._evaluations = SimpleNamespace(runs_for_version=lambda name, version: [])  # no platform tables
+    developer = Person(app, "ap-developer")
+    assert (
+        developer.post(
+            "/api/prompts", {"use_case": "intake_triage", "template": "Hi {{case}}", "change_note": "first"}
+        ).status_code
+        == 200
+    )
+    own = "lh.claims.intake_triage"
+    flags = lambda person, name: {
+        k: person.get(f"/api/prompts/{name}/versions").json()[k]
+        for k in ("can_edit", "can_retire", "can_retire_prompt")
+    }
+    assert flags(developer, own) == {"can_edit": True, "can_retire": True, "can_retire_prompt": True}
+    assert developer.get(f"/api/prompts/{LEGACY}/versions").status_code == 403  # not theirs, not shared
+    rows = lambda person: {
+        p["name"]: (p["can_edit"], p["can_retire"], p["can_retire_prompt"])
+        for p in person.get("/api/prompts").json()["prompts"]
+    }
+    assert rows(developer) == {own: (True,) * 3}  # the list's row buttons
+    assert rows(Person(app, "ap-admin")) == {LEGACY: (True,) * 3, own: (True,) * 3}
+    assert set(rows(Person(app, "ap-reviewer")).values()) == {(False,) * 3}
+    created = {p["name"]: p["created_by"] for p in Person(app, "ap-admin").get("/api/prompts").json()["prompts"]}
+    assert created == {LEGACY: None, own: "Platform Team Developer"}  # its creator in the app
+    admin = Person(app, "ap-admin")
+    assert flags(admin, LEGACY) == {"can_edit": True, "can_retire": True, "can_retire_prompt": True}
+    assert flags(Person(app, "platform-admin"), LEGACY) == {
+        "can_edit": True,
+        "can_retire": True,
+        "can_retire_prompt": True,
+    }  # ADR-045
+    for persona in ("ap-reviewer", "auditor"):
+        person = Person(app, persona)
+        assert flags(person, LEGACY) == {"can_edit": False, "can_retire": False, "can_retire_prompt": False}, persona
+        assert person.post(f"/api/prompts/{LEGACY}/versions/retire", {"versions": ["1"]}).status_code == 403, persona
+        assert person.post(f"/api/prompts/{LEGACY}/retire", {}).status_code == 403, persona
+    assert developer.post(f"/api/prompts/{LEGACY}/versions/retire", {"versions": ["1"]}).status_code == 403
+    assert developer.post(f"/api/prompts/{LEGACY}/retire", {}).status_code == 403
+    assert developer.post(f"/api/prompts/{own}/versions/retire", {"versions": ["1"]}).status_code == 200
+    assert developer.post(f"/api/prompts/{own}/retire", {}).status_code == 200
+    assert runtime.store.resource_status("prompt", own)["status"] == "retired"  # its main row says so
+    assert (
+        runtime.store.resource_status("prompt", own)["retired_by"] == "ap.developer@corp.example"
+    )  # the e-mail, not an ID
+    assert admin.post(f"/api/prompts/{LEGACY}/versions/retire", {"versions": ["1"]}).status_code == 200
+    assert registry.deleted == [(own, ("1",)), (own, "all"), (LEGACY, ("1",))]
+
+
+def test_a_prompt_created_again_under_a_deleted_name_belongs_to_its_new_creator():
+    app, runtime, registry = _app()
+    runtime.store.assign_resource("prompt", "lh.claims.intake_triage", "agenticplatform", "someone-before")
+    developer = Person(app, "ap-developer")
+    assert (
+        developer.post(
+            "/api/prompts", {"use_case": "intake_triage", "template": "Hi {{case}}", "change_note": "first"}
+        ).status_code
+        == 200
+    )
+    me = developer.get("/api/me").json()["principal"]["principal_id"]
+    assert runtime.store.resource_map("prompt")["lh.claims.intake_triage"] == ("agenticplatform", me)

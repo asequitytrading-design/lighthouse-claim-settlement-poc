@@ -1,0 +1,37 @@
+# pr-ready (X-51, X-52): a pull request into dev that is ready for review shows the all-✅ summary of
+# scripts/check_before_pr.py and sets its Work board row to `done #<number>`. Drafts pass.
+# Pull request text reaches the script only as env values, never inside the shell command.
+name: pr-ready
+
+on:
+  pull_request:
+    branches: [dev]
+    types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-ready:
+    name: pr-ready
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check the description and the board row
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BOARD_FILE: docs/ledger/board.md
+          BOARD_DIR: docs/ledger/                # board-only pull requests may add log entries (X-60)
+        run: |
+          export CHANGED_FILES="$(git diff --name-only "$BASE_SHA"...HEAD)"
+          status=0
+          python3 scripts/pr_ready_check.py || status=1
+          python3 scripts/kit_sync_check.py || status=1          # X-52: the Copilot kit moves with our skills and rules
+          exit $status
