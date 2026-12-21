@@ -18,7 +18,7 @@ from typing import Any, Callable, Iterator, Sequence
 
 from .errors import DuplicateJob
 from .model import Job, JobEvent, JobStatus, JobViewer
-from .schedules import SLACK, ScheduleStore
+from .schedules import SLACK, STUCK, ScheduleStore
 
 UPDATABLE = {
     "status",
@@ -378,8 +378,10 @@ class PostgresScheduleStore(ScheduleStore):
         rows = self._rows(
             f"INSERT INTO {self.t} AS s (name, last_started, runs) VALUES (%s, now(), 1) "
             "ON CONFLICT (name) DO UPDATE SET last_started = now(), runs = s.runs + 1 "
-            "WHERE s.last_started IS NULL OR s.last_started <= now() - make_interval(secs => %s) RETURNING name",
-            (name, every * SLACK),
+            "WHERE s.last_started IS NULL OR (s.last_started <= now() - make_interval(secs => %s) "
+            "AND (s.last_finished >= s.last_started OR s.last_started <= now() - make_interval(secs => %s))) "
+            "RETURNING name",
+            (name, every * SLACK, every * STUCK),
         )
         return bool(rows)
 

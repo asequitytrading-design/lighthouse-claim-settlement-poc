@@ -34,16 +34,18 @@ from ..jobs.kinds import REGISTRY, JobKind
 from ..jobs.schedules import SCHEDULES, Schedule
 
 _lock = threading.Lock()
-_built: dict[tuple[int, str], Any] = {}
+_built: dict[str, tuple[Any, Any]] = {}  # purpose -> (the profile it was built for, what was built)
 
 
 def _once(profile: Any, what: str, build: Callable[[], Any]) -> Any:
-    """``build()`` once per profile object and purpose (a worker keeps one profile for its life)."""
-    key = (id(profile), what)
+    """``build()`` once per purpose for the profile in use. The entry keeps the profile itself and is compared with
+    ``is``: when the app replaces its profile (models or the Kong connection saved in the UI, ``live_profile``) the
+    next round builds anew and the old entry is dropped (an ``id`` could be reused by another object)."""
     with _lock:
-        if key not in _built:
-            _built[key] = build()
-        return _built[key]
+        entry = _built.get(what)
+        if entry is None or entry[0] is not profile:
+            entry = _built[what] = (profile, build())
+        return entry[1]
 
 
 # ------------------------------------------------------------------ gateway.check
@@ -134,6 +136,7 @@ DOCTOR = REGISTRY.register(
         "platform.doctor",
         NoInput,
         permission="doctor.run",
+        result_permission="doctor.run",  # the findings and what the app runs as: not for every job.view.all
         handler=run_doctor,
         timeout_seconds=600,
         result_kind="small",
@@ -144,6 +147,7 @@ GATEWAY_CHECK_JOB = REGISTRY.register(
         "platform.gateway_check",
         NoInput,
         permission="org.settings.manage",
+        result_permission="org.settings.manage",
         handler=run_gateway_check,
         result_kind="small",
         timeout_seconds=300,

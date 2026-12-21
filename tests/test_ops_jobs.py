@@ -134,6 +134,10 @@ def test_the_platform_operations_are_job_kinds_with_their_permissions():
     assert ops_jobs.GATEWAY_CHECK_JOB.concurrency_limit == 1  # one gateway check at a time across workers
     assert ops_jobs.RELEASE_RECORD.recheck is False and ops_jobs.RELEASE_RECORD.retries == 2
     assert ops_jobs.DOCTOR.recheck and ops_jobs.GATEWAY_CHECK_JOB.recheck  # only the evidence skips the second check
+    assert (ops_jobs.DOCTOR.result_permission, ops_jobs.GATEWAY_CHECK_JOB.result_permission) == (
+        "doctor.run",
+        "org.settings.manage",
+    )
 
 
 class _ChangingAccess:
@@ -218,3 +222,59 @@ def test_an_approval_never_fails_after_it_was_written_even_when_the_evidence_fai
 def test_a_queued_evidence_job_is_named_in_the_response():
     result = _registry_service(lambda rec: "job-7", recorder=None)._record_evidence(record(), run=None)
     assert result == {"recording": "queued", "evidence_job": "job-7"}
+
+
+def test_what_a_round_needs_is_built_again_for_a_new_profile_and_the_old_entry_is_dropped(monkeypatch):
+    monkeypatch.setattr(ops_jobs, "_built", {})
+    builds = []
+
+    def build():
+        builds.append(1)
+        return object()
+
+    first, second = SimpleNamespace(), SimpleNamespace()
+    a = ops_jobs._once(first, "gateway", build)
+    assert ops_jobs._once(first, "gateway", build) is a and len(builds) == 1  # kept for the same profile
+    b = ops_jobs._once(second, "gateway", build)  # the app saved new settings: a new profile object
+    assert b is not a and len(builds) == 2
+    assert list(ops_jobs._built) == ["gateway"] and ops_jobs._built["gateway"][0] is second  # the old one is gone
+
+
+class _Roles:
+    """Permissions per person: the org admin may run the doctor; the auditor may see every job, not run it."""
+
+    HELD = {
+        "admin": {"doctor.run", "job.view", "job.view.all"},
+        "auditor": {"job.view", "job.view.all"},
+    }
+
+    def require(self, requester, permission, *, owner_id=None, job_id=None):
+        if not self.allows(requester, permission):
+            raise PermissionError(permission)
+
+    def allows(self, requester, permission, *, owner_id=None, job_id=None):
+        return permission in self.HELD.get(requester.principal_id, set())
+
+
+def test_an_auditor_sees_that_the_doctor_ran_but_not_what_it_found():
+    jobs = JobService(InMemoryJobStore(), InMemoryJobQueue(), REGISTRY, access=_Roles(), logger=LOG)
+    admin, auditor = Requester("admin", "agenticplatform"), Requester("auditor", "agenticplatform")
+    job = jobs.enqueue(admin, "platform.doctor", {}).job
+    findings = {"user": "the app's service principal", "findings": [{"check": "warehouse", "status": "MISSING"}]}
+    with jobs.store.transaction() as tx:
+        tx.update(job.job_id, status=JobStatus.SUCCEEDED, result=findings)
+    assert jobs.get(admin, job.job_id).result == findings  # the person who ran it
+    seen = jobs.get(auditor, job.job_id)
+    assert seen.status is JobStatus.SUCCEEDED and seen.result is None  # that it ran and how it ended, not what it found
+    (listed,) = jobs.list(auditor).items
+    assert listed.job_id == job.job_id and listed.result is None
+
+
+def test_a_result_without_a_result_permission_is_shown_to_everyone_who_sees_the_job(monkeypatch):
+    seen_by = {"auditor": {"job.view", "job.view.all"}, "reviewer": {"prompt.version.approve", "job.view"}}
+    monkeypatch.setattr(_Roles, "HELD", seen_by)
+    jobs = JobService(InMemoryJobStore(), InMemoryJobQueue(), REGISTRY, access=_Roles(), logger=LOG)
+    job = jobs.enqueue(Requester("reviewer", "agenticplatform"), "release.record", {"record": asdict(record())}).job
+    with jobs.store.transaction() as tx:
+        tx.update(job.job_id, status=JobStatus.SUCCEEDED, result={"human_review": "recorded"})
+    assert jobs.get(Requester("auditor", "agenticplatform"), job.job_id).result == {"human_review": "recorded"}

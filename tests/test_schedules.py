@@ -88,10 +88,24 @@ def test_the_store_claims_a_round_once_per_interval():
     now = [datetime(2026, 12, 21, tzinfo=timezone.utc)]
     store = InMemoryScheduleStore(clock=lambda: now[0])
     assert store.claim("a", 60) and not store.claim("a", 60)
+    store.finish("a", "ok")
     now[0] += timedelta(seconds=55)  # 90 % of the interval: due again (timers of workers drift)
     assert store.claim("a", 60)
     store.finish("a", "ok")
     assert store.last()[0]["last_status"] == "ok" and store.last()[0]["runs"] == 2
+
+
+def test_a_round_slower_than_its_interval_is_not_claimed_again_while_it_runs():
+    now = [datetime(2026, 12, 21, tzinfo=timezone.utc)]
+    store = InMemoryScheduleStore(clock=lambda: now[0])
+    assert store.claim("gateway.check", 60)
+    now[0] += timedelta(seconds=90)  # due by the interval, but the first round has not finished
+    assert not store.claim("gateway.check", 60)
+    now[0] += timedelta(seconds=95)  # three intervals: its worker is taken as lost
+    assert store.claim("gateway.check", 60)
+    store.finish("gateway.check", "ok")
+    now[0] += timedelta(seconds=60)  # finished: due again after the interval as usual
+    assert store.claim("gateway.check", 60)
 
 
 def test_schedules_run_beside_the_engine_and_stop_with_the_embedded_idle_stop():

@@ -42,6 +42,10 @@ class JobKind:
     # an act the person was already allowed to do and that is already written (an approval's evidence, ADR-016): the
     # worker then runs it as the system, so a suspension or role change in between cannot lose the record.
     recheck: bool = True
+    # Who may read the result besides the person who asked. None: everyone who may see the job (``job.view.all`` in
+    # its organization). A kind whose result says more than its status (the doctor's findings, what the app runs as)
+    # names the permission to start it, so an auditor sees that it ran and how it ended, not what it found.
+    result_permission: str | None = None
 
     def __post_init__(self):
         if not _KIND.match(self.name):

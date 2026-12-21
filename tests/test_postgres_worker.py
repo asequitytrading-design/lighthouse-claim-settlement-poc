@@ -173,3 +173,34 @@ def test_concurrent_claims_of_a_schedule_round_have_one_winner(schema):
     stores[0].finish("gateway.check", "ConnectionError")
     last = {r["name"]: r for r in stores[0].last()}
     assert last["gateway.check"]["last_status"] == "ConnectionError" and last["gateway.check"]["runs"] == 1
+
+
+def test_a_slow_schedule_round_is_not_claimed_again_while_it_runs(schema):
+    """Review of #181: a round slower than its interval never runs twice at once; a lost one is taken after 3."""
+    from lighthouse_poc.config import OpsStoreConfig
+    from lighthouse_poc.jobs.store import PostgresScheduleStore
+    from lighthouse_poc.platform.ops_store import OpsStore
+
+    ops = OpsStore(OpsStoreConfig(kind="postgres", url=URL, schema=schema))
+    store = PostgresScheduleStore(ops.connect, ops.schema)
+
+    def started_ago(seconds: int, finished: bool = False) -> None:
+        connection = ops.connect()
+        try:
+            with connection.cursor() as cur:
+                cur.execute(
+                    f"UPDATE {schema}.schedule_run SET last_started = now() - make_interval(secs => %s), "
+                    "last_finished = CASE WHEN %s THEN now() ELSE NULL END WHERE name = 'slow.round'",
+                    (seconds, finished),
+                )
+            connection.commit()
+        finally:
+            connection.close()
+
+    assert store.claim("slow.round", 60)
+    started_ago(90)  # due by the interval, still running
+    assert not store.claim("slow.round", 60)
+    started_ago(200)  # more than three intervals: its worker is lost
+    assert store.claim("slow.round", 60)
+    started_ago(70, finished=True)  # finished: due again as usual
+    assert store.claim("slow.round", 60)

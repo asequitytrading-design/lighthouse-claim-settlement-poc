@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Callable, Sequence
 
@@ -169,7 +169,7 @@ class JobService:
         viewer = self.viewer(requester)
         with self.store.transaction() as tx:
             job = tx.get(job_id)
-        return self._visible(job, viewer, job_id)
+        return self._result_for(requester, self._visible(job, viewer, job_id))
 
     def events(self, requester: Requester, job_id: str) -> list[JobEvent]:
         job = self.get(requester, job_id)
@@ -190,7 +190,17 @@ class JobService:
         offset = max(0, offset)
         with self.store.transaction() as tx:
             items, total = tx.page(viewer, kind=kind, statuses=tuple(statuses), limit=limit, offset=offset)
-        return JobPage(items, total, limit, offset)
+        return JobPage([self._result_for(requester, job) for job in items], total, limit, offset)
+
+    def _result_for(self, requester: Requester, job: Job) -> Job:
+        """The job as this person may read it: without its result when the kind names a ``result_permission`` the
+        person lacks and the job is not theirs (an auditor sees that the doctor ran, not what it found)."""
+        if job.result is None or job.kind not in self.kinds or job.principal_id == requester.principal_id:
+            return job
+        needed = self.kinds.get(job.kind).result_permission
+        if needed is None or self.access.allows(requester, needed, owner_id=job.principal_id, job_id=job.job_id):
+            return job
+        return replace(job, result=None)
 
     def ahead(self, job: Job) -> int:
         with self.store.transaction() as tx:

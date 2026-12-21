@@ -5,7 +5,8 @@ module that owns the work registers it on import, like a job kind (``platform/op
 registered schedule on its own timer (``lighthouse_worker/scheduler.py``), so no API process runs daemon threads.
 
 Rounds are claimed in a ``ScheduleStore`` before they run. On Postgres (``jobs/store.py``) one ``UPDATE`` on the
-``schedule_run`` row (ops revision ops_0002) lets exactly one worker run each round, however many run; in memory
+``schedule_run`` row (ops revision ops_0002) lets exactly one worker run each round, however many run, and never
+while the last round still runs (unless it started ``STUCK`` intervals ago: its worker is lost); in memory
 (one process, no operational store) every due round runs. The store also keeps when each schedule last ran and how it
 ended (``ok`` or the error's type, never its text) for the Doctor.
 
@@ -25,6 +26,7 @@ from typing import Any, Callable
 from .errors import JobKindConflict
 
 SLACK = 0.9  # a round is due again after 90 % of the interval: timers of several workers drift a little
+STUCK = 3  # a round still running is claimed again only after this many intervals (its worker is taken as lost)
 
 
 @dataclass(frozen=True)
@@ -61,7 +63,9 @@ SCHEDULES = ScheduleRegistry()
 class ScheduleStore(ABC):
     @abstractmethod
     def claim(self, name: str, every: float) -> bool:
-        """True when this caller runs the round now (no other worker started one within ``every`` seconds)."""
+        """True when this caller runs the round now: none started within ``every`` seconds (with ``SLACK``), and the
+        last one has finished; a round still running after ``STUCK`` intervals is taken as lost (its worker died), so
+        a round slower than its interval never runs twice at once (the gateway check repairs the gateway)."""
 
     @abstractmethod
     def finish(self, name: str, status: str) -> None:
@@ -84,8 +88,13 @@ class InMemoryScheduleStore(ScheduleStore):
                 name, {"name": name, "last_started": None, "last_finished": None, "last_status": None, "runs": 0}
             )
             now = self.clock()
-            if row["last_started"] is not None and row["last_started"] > now - timedelta(seconds=every * SLACK):
-                return False
+            started, finished = row["last_started"], row["last_finished"]
+            if started is not None:
+                if started > now - timedelta(seconds=every * SLACK):
+                    return False
+                running = finished is None or finished < started
+                if running and started > now - timedelta(seconds=every * STUCK):
+                    return False
             row["last_started"], row["runs"] = now, row["runs"] + 1
             return True
 
