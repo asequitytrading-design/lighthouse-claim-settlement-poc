@@ -5,6 +5,7 @@ store was asked for."""
 import logging
 import os
 import uuid
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -293,6 +294,42 @@ def test_switching_organization_shows_on_the_next_request_and_a_foreign_one_is_r
     developer = env.login(app, "ap-developer")
     refused = developer.post("/api/me/org", json={"org_id": other.org_id}, headers=_headers(developer))
     assert refused.status_code >= 400 and developer.get("/api/me").json()["active_org"]["org_id"] == ORG
+
+
+def test_the_conditional_session_write_changes_the_row_once_on_postgres(env):
+    """PF3: of several writers of the same session at the same moment (other processes), one changes the row."""
+    from datetime import timedelta
+
+    person, _ = env.person("developer")
+    _, digest = env.session(person)
+    first_seen = env.store.get_session(digest).last_seen_at
+    later = first_seen + timedelta(minutes=5)
+    cutoff = later - timedelta(seconds=60)
+    env.store.clock = lambda: later
+    env.store.touch_session(digest, only_if_older_than=cutoff)  # due: the row was last seen long before
+    assert env.store.get_session(digest).last_seen_at == later
+    env.store.clock = lambda: later + timedelta(seconds=5)
+    env.store.touch_session(digest, only_if_older_than=cutoff)  # a second writer, same cutoff: no change
+    assert env.store.get_session(digest).last_seen_at == later
+    env.store.touch_session(digest)  # an unconditional one (organization switch) still writes
+    assert env.store.get_session(digest).last_seen_at == later + timedelta(seconds=5)
+    env.store.revoke_session(digest)
+    env.store.clock = lambda: later + timedelta(minutes=9)
+    env.store.touch_session(digest)  # a revoked session is never touched
+    assert env.store.get_session(digest).last_seen_at == later + timedelta(seconds=5)
+
+
+def test_requests_of_a_session_whose_time_is_stale_write_it_once_over_http(env):
+    app = env.app()
+    client = env.login(app, "ap-developer")
+    digest = _hash(client)
+    stale = env.store.clock() - timedelta(minutes=10)
+    # (the store has no setter for the last-seen time: write it the way a touch does)
+    env.store._execute_raw(env.store.q.touch_session(digest, stale))
+    assert env.store.get_session(digest).last_seen_at == stale
+    statements = env.reads(lambda: [client.get("/api/me") for _ in range(5)])
+    assert sum(1 for x in statements if "FROM" in x) == 5  # five requests, one read each
+    assert env.store.get_session(digest).last_seen_at > stale  # and the time was brought up to date
 
 
 # ------------------------------------------------------------------- inside one request

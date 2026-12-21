@@ -1405,7 +1405,12 @@ class AppServices:
 
     def platform_sql(self) -> tuple:
         """Uncached (query, execute) on the platform store: access control must never read a cached
-        session or binding (ADR-028). Its writes drop only the ``access`` domain of the cached reads (PF3)."""
+        session or binding (ADR-028). A write drops the cached reads of the domains of the tables it writes (PF3)."""
+        return (self._query_fn or self._warehouse), self._execute
+
+    def access_sql(self) -> tuple:
+        """The access store's (query, execute) (PF3): uncached reads as above, and writes that drop only the ``access``
+        domain of the cached reads. The features' own stores use ``platform_sql``: their writes drop their domains."""
         return (self._query_fn or self._warehouse), self._execute_access
 
     def _warehouse(self, sql: str) -> list[dict]:

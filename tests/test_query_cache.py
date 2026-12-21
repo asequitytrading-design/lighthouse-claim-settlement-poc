@@ -126,7 +126,7 @@ def _cached(services: AppServices) -> set[str]:
 def test_a_session_touch_and_an_audit_write_leave_a_cached_dashboard_read_in_place():
     warehouse = Warehouse()
     services = warehouse.services()
-    _, write = services.platform_sql()  # the access store's writer
+    _, write = services.access_sql()  # the access store's writer
     _warm(services, USAGE, EVALS, AGENTS)
     write(f"UPDATE {MKT}.auth_session SET last_seen_at = now() WHERE session_hash = 'h'")
     write(f"INSERT INTO {MKT}.access_audit (event_id, action) VALUES ('e', 'sign_in')")
@@ -218,7 +218,7 @@ def test_the_counters_give_hits_misses_and_every_eviction_with_its_reason():
     services._query(EVALS, 300)  # 2 hits
     services._execute(f"INSERT INTO {MKT}.prompt_release (prompt_name) VALUES ('p')")  # 1 dropped: write:prompts
     services._execute(f"INSERT INTO {MKT}.some_new_table (a) VALUES (1)")  # 2 dropped: write:unknown
-    services.platform_sql()[1](f"UPDATE {MKT}.auth_session SET last_seen_at = now()")  # none dropped
+    services.access_sql()[1](f"UPDATE {MKT}.auth_session SET last_seen_at = now()")  # none dropped
     stats = services.cache_stats()["query_cache"]
     assert (stats["hits"], stats["misses"], stats["entries"]) == (2, 3, 0)
     assert stats["evictions"] == {"write:prompts": 1, "write:unknown": 2} and stats["evicted"] == 3
@@ -231,7 +231,7 @@ def test_the_request_log_line_names_why_entries_were_dropped(caplog):
     token = rt._CURRENT.set(timing)
     try:
         services._execute(f"INSERT INTO {MKT}.prompt_release (prompt_name) VALUES ('p')")
-        services.platform_sql()[1](f"UPDATE {MKT}.auth_session SET last_seen_at = now()")
+        services.access_sql()[1](f"UPDATE {MKT}.auth_session SET last_seen_at = now()")
     finally:
         rt._CURRENT.reset(token)
     assert timing.cache_evicted == 1 and timing.cache_evict_reasons == {"write:prompts": 1}
@@ -245,3 +245,32 @@ def test_the_json_the_server_prints_carries_the_reasons():
     record = logging.LogRecord("x", logging.INFO, __file__, 1, "request_timing", (), None)
     record.cache_evict_reasons = "write:prompts=1"
     assert json.loads(JsonFormatter().format(record))["cache_evict_reasons"] == "write:prompts=1"
+
+
+def test_the_features_own_stores_write_through_a_writer_that_drops_their_domains():
+    """``platform_sql`` is what the evaluation, dataset, use case and scorer stores use: their writes must still drop
+    the cached reads of their tables (only the access store's writer is the narrow one)."""
+    services = Warehouse().services()
+    _warm(services, USAGE, EVALS, AGENTS)
+    services.platform_sql()[1](f"UPDATE {OBS}.eval_run SET score = 1")
+    assert _cached(services) == {USAGE, AGENTS}
+    services.platform_sql()[1](f"INSERT INTO {MKT}.some_new_table (a) VALUES (1)")
+    assert _cached(services) == set()
+
+
+def test_the_app_gives_the_access_store_the_narrow_writer(monkeypatch):
+    from lighthouse_poc.access.runtime import AccessRuntime
+    from lighthouse_poc.api.app import create_app
+
+    services = Warehouse().services()
+    seen = {}
+
+    def build(profile, sql_factory, logger, host=None):
+        seen["factory"] = sql_factory
+        raise RuntimeError("stop here: the factory is what is checked")
+
+    monkeypatch.setattr(AccessRuntime, "build", staticmethod(build))
+    with pytest.raises(RuntimeError, match="stop here"):
+        create_app(services)
+    assert seen["factory"]()[1] == services._execute_access
+    assert services.platform_sql()[1] == services._execute and services._execute != services._execute_access
