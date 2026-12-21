@@ -1,5 +1,14 @@
 """Platform operations as worker schedules and job kinds (spec-async-jobs Q10, QD-1).
 
+Job kinds (a route answers ``202`` with the job ID; the result shows where it was started and in Activity):
+- ``platform.doctor``: the read-only setup doctor (permission ``doctor.run``); its result is the Doctor page's view;
+- ``platform.gateway_check``: the gateway check on request (``org.settings.manage``), as the schedule runs it;
+- ``release.record``: an approval's evidence (human assessment on the run's traces, the ``release_decision`` row;
+  ADR-016), which used to be a thread after the approval was written. The approval itself is written before.
+
+Kept synchronous on purpose (QD-1: quick writes stay synchronous, decided 2026-12-21): creating or removing an agent's
+gateway key (the key is shown once and never stored, also not in a job's result), stopping and resuming an agent.
+
 Schedules (``lighthouse_poc.jobs.schedules``), which used to be daemon threads of the API process:
 - ``gateway.check``: compare the AI gateway with the Agent Registry and repair it (ADR-039), every
   ``gateway.admin.check_seconds`` while the profile manages its gateway;
@@ -17,6 +26,9 @@ import logging
 import threading
 from typing import Any, Callable
 
+from pydantic import BaseModel, Field
+
+from ..jobs.kinds import REGISTRY, JobKind
 from ..jobs.schedules import SCHEDULES, Schedule
 
 _lock = threading.Lock()
@@ -74,4 +86,78 @@ GATEWAY_CHECK = SCHEDULES.register(
 )
 USAGE_COLLECT = SCHEDULES.register(
     Schedule("usage.collect", usage_collect_every, usage_collect, "Kong's call log into gateway_usage (B3)")
+)
+
+
+# ------------------------------------------------------------------ job kinds
+class NoInput(BaseModel):
+    """A platform operation that takes no input: who asked and in which organization is on the job."""
+
+
+class ReleaseEvidence(BaseModel):
+    record: dict = Field(description="the approval record (approval.ApprovalRecord as a dict), already written")
+
+
+def run_doctor(ctx, _: NoInput) -> dict:
+    from datetime import datetime, timezone
+
+    from .doctor.view import doctor_view
+    from .doctor.wiring import build_doctor_runner
+
+    ctx.progress(0.1, "checking the workspace")
+    result = build_doctor_runner(ctx.profile, ctx.logger).run()
+    return doctor_view(
+        result.findings, result.found, result.user, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    )
+
+
+def run_gateway_check(ctx, _: NoInput) -> dict:
+    return gateway_check(ctx.profile, ctx.logger)
+
+
+def record_release(ctx, request: ReleaseEvidence) -> dict:
+    """``approval.record_decision`` in the worker; the result names how each part was recorded (statuses only)."""
+    from mlflow import MlflowClient
+
+    from ..approval import ApprovalRecord, record_decision
+
+    record = ApprovalRecord(**request.record)
+    run = MlflowClient().get_run(record.run_id)
+    recording = record_decision(ctx.profile, ctx.logger, record, run)
+    return {name: (part or {}).get("status") for name, part in recording.items()}
+
+
+DOCTOR = REGISTRY.register(
+    JobKind(
+        "platform.doctor",
+        NoInput,
+        permission="doctor.run",
+        handler=run_doctor,
+        timeout_seconds=600,
+        result_kind="small",
+    )
+)
+GATEWAY_CHECK_JOB = REGISTRY.register(
+    JobKind(
+        "platform.gateway_check",
+        NoInput,
+        permission="org.settings.manage",
+        handler=run_gateway_check,
+        result_kind="small",
+        timeout_seconds=300,
+        concurrency_limit=1,
+    )
+)
+RELEASE_RECORD = REGISTRY.register(
+    JobKind(
+        "release.record",
+        ReleaseEvidence,
+        permission="prompt.version.approve",
+        handler=record_release,
+        result_kind="small",
+        dedupe=lambda r: str(r.record.get("record_id") or ""),  # one recording per approval, also when asked twice
+        resource_type="prompt",
+        resource_id=lambda r: str(r.record.get("prompt_name") or ""),
+        timeout_seconds=900,  # trace search on Unity Catalog storage takes tens of seconds
+    )
 )

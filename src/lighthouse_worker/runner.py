@@ -69,9 +69,11 @@ class JobRunner:
         metrics: WorkerMetrics | None = None,
         hold_delay: float = 5.0,
         cancel_check: float = 2.0,
+        profile: Any = None,
     ):
         self.service = service
         self.kinds = kinds
+        self.profile = profile
         self.logger = logger or logging.getLogger("lighthouse_poc.worker")
         self.metrics = metrics or WorkerMetrics()
         self.hold_delay = hold_delay
@@ -148,7 +150,7 @@ class JobRunner:
         def progress(fraction: float | None, message: str | None = None) -> None:
             self.service.progress(job_id, fraction, message)
 
-        ctx = JobContext(job, request, job.attempts, progress, cancelled)
+        ctx = JobContext(job, request, job.attempts, progress, cancelled, profile=self.profile, logger=self.logger)
         watcher = asyncio.create_task(self._watch_cancel(job_id, asked))
         limit = asyncio.timeout(kind.timeout_seconds)
         self.metrics.started(kind.name)

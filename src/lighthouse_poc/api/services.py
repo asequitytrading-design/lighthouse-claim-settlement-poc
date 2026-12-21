@@ -475,6 +475,7 @@ class AppServices:
                 eval_runs=lambda name, version: self.evaluations.runs_for_version(name, version),
                 eval_configs=lambda: self.eval_configs,
                 registered=lambda name: self.experiment_view and self.experiment_view.prompt_registered(name),
+                evidence=self._enqueue_release,
             )
         return self._registry_service
 
@@ -554,6 +555,21 @@ class AppServices:
         worker = getattr(self, "_worker", None)
         if worker is not None and not worker.running:
             worker.wake()
+
+    def enqueue_operation(self, requester, kind: str, payload: dict | None = None):
+        """A platform operation as a job (Q10): ``ops_jobs`` registers its kinds; the worker runs it."""
+        import lighthouse_poc.platform.ops_jobs  # noqa: F401 - registers the kinds before the first enqueue
+
+        return self.job_service.enqueue(requester, kind, payload or {})
+
+    def _enqueue_release(self, record) -> str:
+        """An approval's evidence (``release.record``), asked as the reviewer in the prompt's organization."""
+        from dataclasses import asdict
+
+        from ..jobs import Requester
+
+        who = Requester(record.reviewer_principal_id, record.org_id)
+        return self.enqueue_operation(who, "release.record", {"record": asdict(record)}).job.job_id
 
     def stop_worker(self) -> None:
         worker = getattr(self, "_worker", None)

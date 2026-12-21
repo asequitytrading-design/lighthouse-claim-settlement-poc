@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import json
 import logging
-import threading
 import time
 from dataclasses import asdict
 from typing import Any, Callable
@@ -77,7 +76,7 @@ class PromptRegistryService:
         eval_runs: Callable[[str, str | None], list[dict]] | None = None,
         recorder: Callable[..., dict] | None = None,
         ttl: float = 300.0,
-        background: bool = True,
+        evidence: Callable[[Any], str | None] | None = None,
         eval_configs: Callable[[], Any] = lambda: None,
         registered: Callable[[str], Any] = lambda name: None,
     ):
@@ -94,7 +93,7 @@ class PromptRegistryService:
         self._eval_runs = eval_runs or (lambda name, version: [])
         self._recorder = recorder or record_decision
         self._ttl, self._cache = ttl, {}
-        self._background = background
+        self._evidence = evidence  # enqueues an approval's evidence as a job (Q10); None: recorded inline
         self.last_recording: dict = {}
 
     # ------------------------------------------------------------ clients
@@ -689,7 +688,8 @@ class PromptRegistryService:
             "published": alias is not None,
             "previous_version": record.previous_alias_version,
             "checks": [asdict(c) for c in checks],
-            "recording": "queued" if self._background else self.last_recording,
+            "recording": "queued" if self._evidence else self.last_recording,
+            "evidence_job": self.last_recording.get("job_id") if self._evidence else None,
         }
 
     def publish(self, name: str, version: str, user: Callable[[], str] | None = None) -> dict:
@@ -698,8 +698,12 @@ class PromptRegistryService:
         return result
 
     def _record_evidence(self, record, run) -> None:
-        """Human assessment on the run's traces + release_decision row. Trace search takes
-        tens of seconds on Unity Catalog storage, so it runs after the response."""
+        """Human assessment on the run's traces + release_decision row. Trace search takes tens of seconds on Unity
+        Catalog storage, so the app hands it to the worker as a job (``release.record``, Q10); without a queue
+        (CLI, notebooks) it runs here."""
+        if self._evidence is not None:
+            self.last_recording = {"job_id": self._evidence(record)}
+            return
 
         def work():
             try:
@@ -726,7 +730,4 @@ class PromptRegistryService:
                 },
             )
 
-        if self._background:
-            threading.Thread(target=work, name="release-decision", daemon=True).start()
-        else:
-            work()
+        work()

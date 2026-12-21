@@ -301,7 +301,6 @@ def _client(store=None):
         LOG,
         registry=Registry(store),
         client=Client(store),
-        background=False,
         approvals=lambda user: ApprovalService(LOG, Registry(store), Client(store), user=user or (lambda: "tester")),
         recorder=lambda *a: recorded.append(a) or {"platform_records": {"status": "skipped"}},
         ttl=0,
@@ -1378,7 +1377,7 @@ def test_a_prompt_an_agent_runs_or_a_configuration_uses_is_kept():
 
     store = Store()
     service = PromptRegistryService(
-        load_profile("local", env={}), LOG, registry=Registry(store), client=Client(store), background=False, ttl=0
+        load_profile("local", env={}), LOG, registry=Registry(store), client=Client(store), ttl=0
     )
     with pytest.raises(PromptRetireRefused) as refused:
         service.retire_prompt(

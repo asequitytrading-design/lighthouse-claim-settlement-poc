@@ -82,6 +82,7 @@ def build_worker(
         metrics=metrics,
         hold_delay=config.dequeue_timeout,
         cancel_check=config.cancel_check,
+        profile=profile,
     )
     ops = OpsStore.configured(profile.ops_store)
     if ops is not None:
@@ -126,12 +127,24 @@ async def serve(worker: Worker, stop: asyncio.Event) -> str:
             await server.wait_closed()
 
 
+def use_mlflow(profile: Profile) -> None:
+    """The tracking and registry servers of the profile, as the app sets them (handlers such as ``release.record``
+    read runs and write assessments)."""
+    import mlflow
+
+    if profile.tracking_uri:
+        mlflow.set_tracking_uri(profile.tracking_uri)
+    if profile.registry_uri:
+        mlflow.set_registry_uri(profile.registry_uri)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m lighthouse_worker", description="Run background jobs.")
     parser.add_argument("--profile", help="profile name (default: LIGHTHOUSE_PROFILE)")
     args = parser.parse_args(argv)
     configure_logging()
     profile = live_profile(load_profile(args.profile), LOG)  # models and the Kong connection saved in the app
+    use_mlflow(profile)
     if profile.worker.mode == "off":
         LOG.info("worker mode off in this profile: nothing to run")
         return 0
