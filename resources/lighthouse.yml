@@ -42,6 +42,9 @@ resources:
           - {name: LIGHTHOUSE_GATEWAY_USAGE_SOURCE, value: "${var.gateway_usage_source}"}
           - {name: LIGHTHOUSE_SESSION_STORE, value: "${var.session_store}"}
           - {name: LIGHTHOUSE_LAKEBASE_INSTANCE, value: "${var.lakebase_instance}"}
+          # Background jobs (Q3b, ADR-048): the operational store on Lakebase's direct host; none without a host
+          - {name: LIGHTHOUSE_OPS_STORE, value: "${var.ops_store}"}
+          - {name: LIGHTHOUSE_OPS_PGHOST, value: "${var.ops_store_host}"}
           - {name: LIGHTHOUSE_SQLITE_PATH, value: /tmp/lighthouse/sessions.db}
           # Genie is off in the demo scope; to enable it add LIGHTHOUSE_GENIE_SPACE_ID (docs/feature-flags.md)
           - {name: DATABRICKS_WAREHOUSE_ID, value_from: sql-warehouse}

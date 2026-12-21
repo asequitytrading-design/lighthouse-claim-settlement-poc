@@ -33,12 +33,13 @@ models:
 platform:
   usage_source: none        # no gateway system table; app-recorded model_invocation rows still feed observability
 
-# Operational store for background jobs (ADR-048, QD-9): none until the worker is wired (Q3); then lakebase, which
-# uses the Lakebase database resource bound to the app (PGHOST, PGDATABASE, PGUSER) and a short-lived token.
+# Operational store for background jobs (ADR-048, QD-9, Q3b): Lakebase on the endpoint's DIRECT host (the -pooler host
+# drops LISTEN/NOTIFY and is refused). The bundle sets LIGHTHOUSE_OPS_STORE (none when the environment names no host),
+# LIGHTHOUSE_OPS_PGHOST and LIGHTHOUSE_LAKEBASE_INSTANCE; the user is the app's service principal (DATABRICKS_CLIENT_ID).
 ops_store:
-  kind: ${LIGHTHOUSE_OPS_STORE:-none}
+  kind: ${LIGHTHOUSE_OPS_STORE:-lakebase}
   lakebase_instance: ${LIGHTHOUSE_LAKEBASE_INSTANCE:-}
-  host: ${LIGHTHOUSE_OPS_PGHOST:-}          # outside the app (laptop, notebook, job); the app uses its database resource
+  host: ${LIGHTHOUSE_OPS_PGHOST:-}          # the direct host; else the database resource bound to the app (PGHOST)
   database: ${LIGHTHOUSE_OPS_PGDATABASE:-}
   user: ${LIGHTHOUSE_OPS_PGUSER:-}
   schema: lighthouse_ops

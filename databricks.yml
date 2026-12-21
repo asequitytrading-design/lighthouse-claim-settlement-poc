@@ -87,6 +87,9 @@ variables:
   lakebase_database:
     description: Postgres database inside the Lakebase instance.
     default: databricks_postgres
+  ops_store:
+    description: Operational store for background jobs (ADR-048) - lakebase when ops_store_host is set, else none.
+    default: none
   ops_store_host:
     description: >-
       Lakebase endpoint's DIRECT host for the background-job worker (resources/optional/worker.yml; the -pooler host

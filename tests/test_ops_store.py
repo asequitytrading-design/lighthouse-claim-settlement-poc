@@ -63,8 +63,8 @@ def test_shipped_databricks_profiles_read_the_lakebase_connection_from_the_envir
     [
         ("local-postgres", "postgres"),
         ("local-oidc", "postgres"),
-        ("databricks", "none"),
-        ("databricks-serving", "none"),
+        ("databricks", "lakebase"),
+        ("databricks-serving", "lakebase"),
         ("local", "none"),
     ],
 )

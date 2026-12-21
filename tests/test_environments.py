@@ -186,3 +186,13 @@ def test_clean_writes_placeholders_and_keeps_ignored_outputs(no_local_files, mon
     assert not (out / ".databricks").exists()
     text = (out / "app.yaml").read_text()
     assert "my_catalog" not in text and "<catalog>" in text and "example.cloud" not in text
+
+
+def test_the_operational_store_follows_the_lakebase_host():
+    """Q3b: an environment that names the Lakebase direct host gets the store on Lakebase; without one it stays off."""
+    d = lh_env.load_env("dev", with_local=False)
+    d["lakebase"]["host"] = ""
+    assert lh_env.bundle_variables(d)["ops_store"] == "none"
+    d["lakebase"]["host"] = "direct.example"
+    variables = lh_env.bundle_variables(d)
+    assert (variables["ops_store"], variables["ops_store_host"]) == ("lakebase", "direct.example")
