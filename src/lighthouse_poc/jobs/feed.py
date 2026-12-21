@@ -36,13 +36,17 @@ class JobWakeups:
         self.ops = ops
         self.logger = logger or logging.getLogger("lighthouse_poc.jobs")
         self.listening = False
+        self.notified = False  # a NOTIFY has arrived since the process started listening (proof the path works)
         self._subscribers: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
         self._task: asyncio.Task | None = None
 
     def ping(self, *_: object) -> None:
         """Thread-safe: something changed; wake every stream (they read what changed for their viewer)."""
         for loop, event in list(self._subscribers):
-            loop.call_soon_threadsafe(event.set)
+            try:
+                loop.call_soon_threadsafe(event.set)
+            except RuntimeError:  # its event loop is closed: that stream is gone; the others are still woken
+                self.unsubscribe(event)
 
     def subscribe(self) -> asyncio.Event:
         event = asyncio.Event()
@@ -68,9 +72,10 @@ class JobWakeups:
                 continue
             try:
                 await connection.execute(f"LISTEN {channel}")
-                self.listening, backoff = True, 1.0
+                self.listening, self.notified, backoff = True, False, 1.0  # trusted again after the first NOTIFY
                 while self._subscribers:
                     async for _ in connection.notifies(timeout=5.0):
+                        self.notified = True
                         self.ping()
             except Exception as exc:  # noqa: BLE001 - a dropped connection: listen again
                 self.logger.warning("job feed listener ended", extra={"error_type": type(exc).__name__})
@@ -116,7 +121,7 @@ class JobFeed:
         when it is gone (suspended, role removed, organization changed) the stream sends ``access_changed`` with the
         catalogued notice and ends."""
         viewer = await asyncio.to_thread(self.service.viewer, requester)
-        wake = self.wakeups.subscribe()
+        wake: asyncio.Event | None = None  # subscribed only once the response runs: a stream never sent holds nothing
         since, seen = self.clock() - OVERLAP, {}
         wait, quiet, deadline = self.poll, 0.0, asyncio.get_running_loop().time() + timeout
         mode, sent, opened = "notify" if self.wakeups.ops is not None else "local", 0, time.monotonic()
@@ -124,17 +129,24 @@ class JobFeed:
         log.info("job stream opened", extra={"kpi_name": "jobs_stream_opened", "mode": mode, "org_id": viewer.org_id})
         try:
             yield {"type": "ready", "mode": mode, "poll": self.poll}
+            wake = self.wakeups.subscribe()  # changes since ``since`` are read on the first cycle: none is missed
+            first = True
             while True:
                 left = deadline - asyncio.get_running_loop().time()
                 if left <= 0:
                     yield {"type": "end"}
                     return
-                step = min(left, self.keepalive if self.wakeups.listening else wait)
-                try:
-                    await asyncio.wait_for(wake.wait(), timeout=step)
-                    woke = True
-                except asyncio.TimeoutError:
-                    woke = False
+                # NOTIFY is trusted only once one has arrived: a pooler can accept LISTEN and drop every notification
+                trusted = self.wakeups.listening and self.wakeups.notified
+                step = min(left, self.keepalive if trusted else wait)
+                if first:  # read at once: a change between ``ready`` and the subscription had no wake-up to wait for
+                    first, woke, step = False, False, 0.0
+                else:
+                    try:
+                        await asyncio.wait_for(wake.wait(), timeout=step)
+                        woke = True
+                    except asyncio.TimeoutError:
+                        woke = False
                 wake.clear()
                 try:
                     viewer = await asyncio.to_thread(self.service.viewer, requester)
@@ -162,7 +174,8 @@ class JobFeed:
                         quiet = 0.0
                         yield {"type": "keepalive"}
         finally:
-            self.wakeups.unsubscribe(wake)  # also when the route closes the stream (aclose) as the client leaves
+            if wake is not None:  # also when the route closes the stream (aclose) as the client leaves
+                self.wakeups.unsubscribe(wake)
             log.info(
                 "job stream closed",
                 extra={

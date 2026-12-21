@@ -291,3 +291,39 @@ def test_a_burst_of_120_changes_goes_out_in_one_cycle():
 
     times = asyncio.run(go())
     assert len(times) == 120 and times[-1] - times[0] < 0.2  # one cycle, not three polls of 0.4 s
+
+
+# ------------------------------------------------------------------ second review of #178
+def test_a_stream_that_is_never_sent_holds_no_subscription():
+    service, feed = _feed(poll=5.0)
+
+    async def go():
+        events = feed.events(Requester("p1", "org-a"), timeout=5)
+        assert (await anext(events))["type"] == "ready"  # what the route reads before the response starts
+        return set(feed.wakeups._subscribers)
+
+    assert asyncio.run(go()) == set()  # the client left before the first frame: nothing to leak
+
+
+def test_a_closed_event_loop_does_not_stop_the_other_wake_ups():
+    wakeups = JobWakeups(None, LOG)
+    dead = asyncio.new_event_loop()
+    dead.close()
+    wakeups._subscribers.add((dead, asyncio.Event()))
+
+    async def go():
+        live = wakeups.subscribe()
+        wakeups.ping()
+        await asyncio.wait_for(live.wait(), timeout=1.0)
+        return len(wakeups._subscribers)
+
+    assert asyncio.run(go()) == 1  # the live stream was woken; the dead one dropped
+
+
+def test_listening_without_any_notify_yet_still_polls():
+    """A pooler can accept LISTEN and drop every NOTIFY: until one arrives, the stream polls instead of waiting 15 s."""
+    service, feed = _feed(poll=0.2, wire=False)
+    feed.keepalive = 15.0
+    feed.wakeups.listening = True  # as if LISTEN succeeded through a pooler
+    job, took = _first_change(service, feed, lambda: service.enqueue(Requester("p1", "org-a"), "test.run", {"n": 5}))
+    assert job["status"] == "queued" and took < 2.0

@@ -1468,6 +1468,9 @@ so the timings carry that distance; the endpoint was switched on for the run and
 - **Live updates (Q4):** each API process holds one `LISTEN` connection on the store while any job stream is open
   (`jobs/feed.py`, `JobWakeups`); streams close after 5 minutes and the browser reopens them, so on Lakebase an open
   Activity tab, like a polling worker, keeps the compute from scaling to zero.
+  NOTIFY is trusted only after one has arrived on the current listening connection: a pooler can accept `LISTEN`
+  and drop every notification, so until then streams poll with backoff (2 s, growing to 15 s) instead of waiting for
+  a wake-up; nothing is lost either way, since every cycle re-reads the person's changed jobs.
 - **Worker hosting** follows QD-8: embedded where only one app runs (Free Edition today), its own service where the platform allows;
   the enterprise choice is made by the open hosting test, not by Free Edition's limits.
 - **Connections:** the worker uses the direct host, reconnects with a fresh credential whenever a connection ends (token, suspend,

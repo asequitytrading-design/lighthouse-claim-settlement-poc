@@ -85,7 +85,11 @@ def install_job_routes(app: FastAPI, services) -> None:
     async def jobs_stream(request: Request, timeout: float = 300.0):
         timeout = min(max(timeout, 1.0), 300.0)
         events = services.job_feed.events(requester_of(request), timeout=timeout)
-        first = await anext(events)  # access refused → a notice now, before the stream starts
+        try:
+            first = await anext(events)  # access refused → a notice now, before the stream starts
+        except BaseException:
+            await events.aclose()
+            raise
 
         async def frames():
             try:
