@@ -35,6 +35,7 @@ from ..access.signin import SessionContext
 from .errors import CATALOG, new_reference
 from .org_scope import locate
 from .permissions import RouteRule, rule_for
+from .request_timing import access_timer
 
 SESSION_COOKIE, CSRF_COOKIE, CSRF_HEADER = "lh_session", "lh_csrf", "x-lighthouse-csrf"
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
@@ -172,7 +173,8 @@ def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger)
                 return None, found
 
             try:
-                new_token, ctx = await run_in_threadpool(resolve)
+                with access_timer():
+                    new_token, ctx = await run_in_threadpool(resolve)
             except Exception as exc:  # rejected identity, refused sign-in, store unavailable
                 # enforce: refuse with a notice; audit: carry on unsigned (audit mode never blocks)
                 if enforce and request.url.path.startswith("/api") and not request.url.path.startswith(PUBLIC):
@@ -207,7 +209,8 @@ def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger)
                     )
         if on:
             try:
-                await run_in_threadpool(guard, request)
+                with access_timer():
+                    await run_in_threadpool(guard, request)
             except AccessError as exc:
                 return _notice(exc, logger)
         ctx = current(request)
