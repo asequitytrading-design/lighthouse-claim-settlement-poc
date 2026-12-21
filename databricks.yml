@@ -87,6 +87,11 @@ variables:
   lakebase_database:
     description: Postgres database inside the Lakebase instance.
     default: databricks_postgres
+  ops_store_host:
+    description: >-
+      Lakebase endpoint's DIRECT host for the background-job worker (resources/optional/worker.yml; the -pooler host
+      drops LISTEN/NOTIFY, ADR-048). Workspace-specific: config/environments/<env>.local.yaml (lakebase.host).
+    default: ""
   catalog:
     description: Unity Catalog catalog for the schema that holds prompts (Free Edition usually `workspace`).
     default: workspace

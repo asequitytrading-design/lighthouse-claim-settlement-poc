@@ -224,3 +224,55 @@ def test_cli_status_and_upgrade_without_a_store():
     for argv in (["platform", "ops", "status"], ["platform", "ops", "upgrade"]):
         assert cmd_platform_ops(ctx, build_parser().parse_args(argv)) == 0
     assert out.getvalue().count("SKIPPED") == 2  # never a failure without a store (QD-9)
+
+
+# ---------------------------------------------------------------------------- Q3b: Lakebase connections and grants
+def test_a_lakebase_token_is_reused_for_new_connections_and_forgotten_after_a_failure(monkeypatch):
+    calls = []
+    lake = OpsStore(
+        OpsStoreConfig(kind="lakebase"),
+        env={"PGHOST": "h", "PGUSER": "app"},
+        token_provider=lambda: calls.append(1) or f"tok{len(calls)}",
+    )
+    assert lake._password() == lake._password() == "tok1" and len(calls) == 1
+    import psycopg
+
+    def refused(**kwargs):
+        raise psycopg.OperationalError("password authentication failed")
+
+    monkeypatch.setattr(psycopg, "connect", refused)
+    with pytest.raises(psycopg.OperationalError):
+        lake.connect()
+    assert lake._password() == "tok2"  # the refused credential is not offered again
+
+
+def test_a_reused_lakebase_token_expires(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(ops_store.time, "monotonic", lambda: clock[0])
+    tokens = iter(["a", "b"])
+    lake = OpsStore(
+        OpsStoreConfig(kind="lakebase"), env={"PGHOST": "h", "PGUSER": "app"}, token_provider=lambda: next(tokens)
+    )
+    assert lake._password() == "a"
+    clock[0] += ops_store.TOKEN_REUSE_SECONDS + 1
+    assert lake._password() == "b"
+
+
+def test_the_pooled_lakebase_host_is_refused():
+    lake = OpsStore(
+        OpsStoreConfig(kind="lakebase", host="ep-x-pooler.database.example", user="app"), token_provider=lambda: "t"
+    )
+    with pytest.raises(ConfigurationError, match="pooled host"):
+        lake._lakebase()
+    assert ops_store.pooled_host("ep-x-pooler.a.b") and not ops_store.pooled_host("ep-x.a.b")
+
+
+def test_grant_statements_cover_tables_added_later_and_refuse_quotes():
+    migrator = OpsMigrator(None, LOG, schema="lighthouse_ops")
+    sql = migrator.grant_statements("0a1b-2c")
+    assert sql[0] == 'GRANT USAGE ON SCHEMA lighthouse_ops TO "0a1b-2c"'
+    assert any(s.startswith("ALTER DEFAULT PRIVILEGES IN SCHEMA lighthouse_ops") and "TABLES" in s for s in sql)
+    assert not any("OWNER" in s or "CREATE" in s for s in sql)
+    for bad in ("", 'x" ; DROP', "a\x00b"):
+        with pytest.raises(ConfigurationError):
+            migrator.grant_statements(bad)

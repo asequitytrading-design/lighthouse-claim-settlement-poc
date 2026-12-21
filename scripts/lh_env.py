@@ -274,6 +274,7 @@ def bundle_variables(d: dict) -> dict:
         "session_store": d["lakebase"]["session_store"],
         "lakebase_instance": d["lakebase"]["project"],
         "lakebase_database": d["lakebase"]["database"],
+        "ops_store_host": d["lakebase"].get("host") or "",
         "small_serving_endpoint": d["models"]["small"],
         "medium_serving_endpoint": d["models"]["medium"],
         "judge_serving_endpoint": d["models"]["judge"],

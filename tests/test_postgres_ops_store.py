@@ -111,3 +111,36 @@ def test_job_rules_hold_in_the_database(store):
             assert c.execute(text(f"SELECT count(*) FROM {s}.job_event")).scalar() == 0
     finally:
         engine.dispose()
+
+
+def test_grant_lets_another_role_use_the_store_without_owning_it(store):
+    """Q3b: what `lighthouse platform ops grant` gives the app's service principal, on a real Postgres."""
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.ops_store import OpsMigrator
+
+    migrator = OpsMigrator(store, LOG)
+    migrator.upgrade("head", queue=False)
+    role = f"t_app_{uuid.uuid4().hex[:8]}"
+    engine = store.engine()
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(f'CREATE ROLE "{role}"'))
+        assert migrator.grant(role) == 5 and migrator.grant(role) == 5  # re-runnable
+        with engine.begin() as connection:
+
+            def can(privilege):
+                return connection.execute(
+                    text("SELECT has_table_privilege(:r, :t, :p)"),
+                    {"r": role, "t": f"{store.schema}.job", "p": privilege},
+                ).scalar()
+
+            assert can("INSERT") and can("UPDATE") and can("SELECT")
+            assert not connection.execute(
+                text("SELECT has_schema_privilege(:r, :s, 'CREATE')"), {"r": role, "s": store.schema}
+            ).scalar()
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text(f'DROP OWNED BY "{role}"'))
+            connection.execute(text(f'DROP ROLE IF EXISTS "{role}"'))
+        engine.dispose()

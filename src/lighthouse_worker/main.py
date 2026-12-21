@@ -132,7 +132,13 @@ def main(argv: list[str] | None = None) -> int:
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
-            loop.add_signal_handler(sig, stop.set)
+            try:
+                loop.add_signal_handler(sig, stop.set)
+            except (
+                RuntimeError,
+                ValueError,
+            ):  # not the main thread (scripts/worker.py on Databricks): the run stops it
+                break
         LOG.info(
             "worker started",
             extra={"mode": "service", "store": profile.ops_store.kind, "kinds": worker.service.kinds.names()},
