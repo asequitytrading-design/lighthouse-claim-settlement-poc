@@ -29,16 +29,21 @@ from pydantic import BaseModel, Field
 from ..access.errors import AccessError, NotSignedIn, PermissionDenied
 from ..access.model import AccessMode, Decision, Resource
 from ..access.providers import DevPersonaProvider, IdentityRejected
+from ..access.request_scope import request_scope
 from ..access.runtime import AccessRuntime
 from ..access.sharing import PromptAccess
 from ..access.signin import SessionContext
 from .errors import CATALOG, new_reference
 from .org_scope import locate
 from .permissions import RouteRule, rule_for
+from .request_timing import access_timer
 
 SESSION_COOKIE, CSRF_COOKIE, CSRF_HEADER = "lh_session", "lh_csrf", "x-lighthouse-csrf"
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 PUBLIC = ("/auth/", "/api/health")
+# The built UI's own files: no person, no data (PF1, ADR-046). Reviewed list; data routes are never on it. A request for
+# one skips resolving the session (the statements, and nothing there looks at who asks).
+STATIC_PREFIXES = ("/assets/",)
 LOOPBACK = {"127.0.0.1", "::1", "localhost", "testclient"}  # testclient: FastAPI's TestClient
 
 
@@ -65,6 +70,11 @@ def set_session_cookies(response, request: Request, token: str, max_age: int) ->
 def clear_session_cookies(response) -> None:
     response.delete_cookie(SESSION_COOKIE, path="/")
     response.delete_cookie(CSRF_COOKIE, path="/")
+
+
+def refusal_notice(exc: BaseException, logger: logging.Logger) -> JSONResponse:
+    """A refused request as its catalogued notice (ADR-023), with a log reference; for other API modules too."""
+    return _notice(exc, logger)
 
 
 def _notice(exc: BaseException, logger: logging.Logger) -> JSONResponse:
@@ -153,6 +163,12 @@ def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger)
     async def access_session(request: Request, call_next):
         request.state.access = None
         request.state.access_runtime = runtime
+        if request.method in ("GET", "HEAD") and request.url.path.startswith(STATIC_PREFIXES):
+            return await call_next(request)
+        with request_scope():  # what the access layer reads is reused until this request's handler has returned
+            return await _handle(request, call_next)
+
+    async def _handle(request: Request, call_next):
         new_token = None
         if runtime.signin is not None:
             token = request.cookies.get(SESSION_COOKIE)
@@ -167,7 +183,8 @@ def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger)
                 return None, found
 
             try:
-                new_token, ctx = await run_in_threadpool(resolve)
+                with access_timer():
+                    new_token, ctx = await run_in_threadpool(resolve)
             except Exception as exc:  # rejected identity, refused sign-in, store unavailable
                 # enforce: refuse with a notice; audit: carry on unsigned (audit mode never blocks)
                 if enforce and request.url.path.startswith("/api") and not request.url.path.startswith(PUBLIC):
@@ -202,7 +219,8 @@ def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger)
                     )
         if on:
             try:
-                await run_in_threadpool(guard, request)
+                with access_timer():
+                    await run_in_threadpool(guard, request)
             except AccessError as exc:
                 return _notice(exc, logger)
         ctx = current(request)

@@ -227,6 +227,9 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Calls without a prompt version | Calls of registered agents whose log line names no prompt version, divided by their calls (B3, AG3) | percent | `gateway_usage` rows with `agent_id` and empty `prompt_version` | under 5 % once agents send the header | Agent owner |
 | Alias changes without a new evaluation | Aliases moved to another model whose published prompts have no evaluation run after the change (AG4) | count | `gateway_model.changed_at` against `eval_run.finished_at` per model | 0 | Platform owner |
 | Stop delay | Time from an administrator's stop to the last answered call of the agent (AG7) | seconds | `gateway_agent_stopped` log time against the newest `gateway_usage` row of the agent with status 200 | under 30 s | Platform owner |
+| Statements per request | SQL statements the app runs for one request of a route (PF0, PD-1) | count per request | `Server-Timing` header (`sql;desc`) and the `request_timing` log line (`sql_statements`); `scripts/perf_probe.py` | local baseline in the Progress log of PF0 (17 on `/api/prompts`, 5 on `/api/evals/jobs`); after PF1 (ADR-046) 3 and 1, in its Progress log; PD-4 sets the targets | Platform owner |
+| Route latency | p50 and p95 of a route, cold and warm, as a person meets it (PF0, PD-4); time until the response starts, so an open stream does not count its lifetime | milliseconds | `scripts/perf_probe.py` (client side), and `ttfb_ms` of the `request_timing` line or `total` in `Server-Timing` (server side; `total_ms` is until the response ends and is not used for latency) | warm core routes p95 at most 1 s on the client's workspace (PD-4) | Platform owner |
+| SQL share of a request | `sql_ms` divided by `ttfb_ms` of a route (PF0) | percent | `request_timing` log line | reported; PF1 to PF3 lower it | Platform owner |
 | Gateway connection saves | Connections to the AI gateway saved in the app (X-41) | count per month | `gateway_connection_saved` log lines (`kpi_name` `gateway_connection_saves`) and the access audit | trend; no target | Platform owner |
 | Organization renames refused | Renames refused as taken, invalid or the default organization (UM1) | count per month | `org_rename_refused` log line (`reason`: OrgNameTaken, OrgNameInvalid, DefaultOrgLocked) and the access audit | explained, near 0 | Platform owner |
 | People added before first sign-in | People added as `invited` divided by people added (UM2) | percent | access audit `person.add` (`reason`: invited, roles_added, unchanged) | over 80 % after go-live | Platform owner |
@@ -295,6 +298,16 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Fair-use races | Times two workers ran more of one person's jobs than `per_person` allows | count | `tests/test_postgres_worker.py` (2 workers, `per_person` 1, 6 jobs) | 0 (fails 3 of 3 runs without the lock) | Lead |
 | Duplicate runs | Jobs run by two workers at the same time | count | `tests/test_postgres_worker.py` (2 workers, 20 jobs) | 0 (measured: 20 jobs, each run once, both workers took work) | Lead |
 | Idle stop | Whether the embedded worker stops polling after `worker.idle_stop` quiet seconds and restarts on the next enqueue | yes/no; polls per idle hour | `tests/test_worker.py`; `/metrics` `lighthouse_worker_polling` | yes; 0 polls while stopped, so Lakebase can scale to zero | Lead |
+
+### Background jobs: API and live updates (Q4, spec-async-jobs QD-5, QD-7)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Change-to-screen latency | Time from a job's change to its event on the person's stream | seconds | `tests/test_job_routes.py` (same process), `tests/test_postgres_jobs.py` (another process, NOTIFY) | locally < 1 s in both tests; target < 1 s with NOTIFY, at most the polling interval (2 s, backing off to 15 s while quiet) without | Lead |
+| Streams without NOTIFY | Streams closed while the process was not listening (they relied on polling) | % of `jobs_stream_closed` with `listening` false | log event `job stream closed` (`kpi_name` `jobs_stream_closed`, `listening`, `mode`) | baseline from the first Lakebase run (its pooler may drop NOTIFY); target 0 % on Amazon RDS | Lead |
+| Open streams | Streams opened per day, per organization | count per day | log event `job stream opened` (`kpi_name` `jobs_stream_opened`) | baseline from Q5 (the Activity tray opens one per signed-in tab); each closes after at most 5 minutes and the browser reopens it | Lead |
+| Streams ended by an access change | Live streams closed because the person may no longer see jobs (suspended, role removed, organization changed), checked on every cycle | count per day | log event `job stream access changed` (`kpi_name` `jobs_stream_access_changed`) | target: only after an access change; each one ends within one cycle (at most 15 s) | Lead |
+| Cross-organization reads | Job detail, cancel or impact answered with anything but `job_not_found` for another organization's job | count | `tests/test_job_routes.py` | target 0 | Lead |
 
 ### Module boundaries (Q12, ADR-049)
 

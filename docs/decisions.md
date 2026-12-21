@@ -1405,6 +1405,39 @@ platform's capabilities without first creating extra people and switching betwee
 superadmin action is in the audit with rule `override`.
 
 
+## ADR-046: One access context per request, read at once and kept for that request only (2026-12-21)
+
+**Status:** accepted (PF1, `docs/spec-performance.md`). Builds on ADR-028 (access control); decision PD-2 fixes the
+limit: access stays exactly as strict.
+
+**Context.** The PF0 baseline showed that every API call began with four to five statements for who is asking (the
+session, the person, their bindings, each organization) and a second read of the bindings for the route's permission
+check, and a prompt list read the same people and resources up to seventeen times. On the client's workspace each statement is a warehouse round
+trip, so an idle evaluation poll cost at least seven.
+
+**Decision.**
+- **One statement for the session** (`AccessStore.resolve_session`, the named query `session_context`): the session, its
+  person, their unrevoked bindings and the organizations those bindings name, joined. Validity, expiry, idle limit,
+  suspension, revocation and a binding's expiry are decided exactly as before, in `SignInService.resolve`. A person
+  with a platform role needs one more read, the list of every organization, now without counting them.
+- **Reuse inside one request, never longer** (`access/request_scope.py`): the store keeps what it read about the person,
+  bindings, organizations, the resource map and shares until the request's handler has returned. The access middleware
+  opens the scope around one request and closes it; a streaming response, which goes on after the handler, reads the
+  store again. Any write that can change what was read (the store's `_execute`: grants, revokes, suspensions, status and
+  organization changes, resource and share changes) empties it, before and after the write. A session's last-seen time,
+  a new session and audit rows do not (nothing read depends on them). There is **no time to live and no sharing between
+  requests**: a revoked session, a suspended person, a changed role or a suspended organization is seen by the very next request.
+- **The built UI's own files** (`/assets/`, GET and HEAD) skip session resolution; the list is anchored to that prefix
+  and data routes are never on it.
+
+**Not done, on purpose.** No cache of permissions between requests, no token-based or signed session that skips the
+store (both would delay revocation), and the touch of a session's last-seen time is PF3's.
+
+**Consequences.** An idle `/api/evals/jobs` poll asks the store once instead of five times locally (seven or more on
+the client's workspace); the Progress log of PF1 has the before and after for every PD-4 route. A new store write must
+go through `_execute` (the default) unless it provably changes nothing a request reads. Code that reads access state
+outside a request (the CLI, the worker) is unchanged: no scope, every read goes to the store.
+
 ## ADR-048: Background jobs on PgQueuer in an operational Postgres store (2026-12-21)
 
 > **Status:** accepted (Q0, #171). Measured locally and on the Free Edition workspace (Lakebase, with the Lead's OK,
@@ -1465,6 +1498,12 @@ so the timings carry that distance; the endpoint was switched on for the run and
   `heartbeat_timeout` 30 s (heartbeats go out at half of it whatever the job's length, as PgQueuer's `QueueManager.run` documents, not measured; a lost worker's job
   restarts after about 30 s, as measured at 6 s).
 - **Handlers are idempotent** and declare it in the registry (QD-4); a re-run must give the same result and the same records.
+- **Live updates (Q4):** each API process holds one `LISTEN` connection on the store while any job stream is open
+  (`jobs/feed.py`, `JobWakeups`); streams close after 5 minutes and the browser reopens them, so on Lakebase an open
+  Activity tab, like a polling worker, keeps the compute from scaling to zero.
+  NOTIFY is trusted only after one has arrived on the current listening connection: a pooler can accept `LISTEN`
+  and drop every notification, so until then streams poll with backoff (2 s, growing to 15 s) instead of waiting for
+  a wake-up; nothing is lost either way, since every cycle re-reads the person's changed jobs.
 - **Worker hosting** follows QD-8: embedded where only one app runs (Free Edition today), its own service where the platform allows;
   the enterprise choice is made by the open hosting test, not by Free Edition's limits.
 - **Connections:** the worker uses the direct host, reconnects with a fresh credential whenever a connection ends (token, suspend,

@@ -26,6 +26,7 @@ from ..config import Profile, workspace_host
 from ..exceptions import ConfigurationError, LighthouseError
 from ..platform.usage_recorder import FlushResult, UsageRecorder, tracked_run
 from ..sessions.store import Message, SessionStore, _now, history_for_agent
+from .request_timing import record_cache, sql_timer, timed_sql
 from .settings import AppSettings
 
 APP_ROLES = {"app"}
@@ -88,11 +89,12 @@ class AppServices:
         self._copilot_factory = copilot_factory
         self._copilot, self._copilot_stamp = None, None
         self._model_factory = model_factory
-        self._query_fn = query
+        self._query_fn = timed_sql(query) if query else None  # PF0: every statement is counted per request
         self._engine = None
         self._lock = threading.Lock()  # one tracked turn at a time (see module doc)
         self._doctor_factory = doctor_factory
         self._doctor_lock = threading.Lock()
+        self._jobs_lock = threading.RLock()  # job_service and job_feed are built once (job_feed builds job_service)
         self._doctor_last: dict | None = None
         self._cache: dict[str, CachedQuery] = {}
         self._refreshing: set[str] = set()
@@ -100,7 +102,7 @@ class AppServices:
         self._registry_service, self._evaluations, self._cases = registry_service, evaluations, cases
         self._traces = None  # RecentTraces, built on first use (A6)
         self._eval_jobs = eval_jobs
-        self._execute_fn = execute
+        self._execute_fn = timed_sql(execute) if execute else None
 
     # ------------------------------------------------------------ chat
     def copilot(self):
@@ -523,6 +525,36 @@ class AppServices:
         return self._evaluations
 
     @property
+    def job_service(self):
+        """Background jobs (Q2/Q4): the operational store with PgQueuer when configured, else in memory (QD-9)."""
+        service = getattr(self, "_job_service", None)
+        if service is not None:
+            return service
+        with self._jobs_lock:  # the first requests come together (list and stream): one service for all of them
+            if getattr(self, "_job_service", None) is None:
+                from ..jobs import build_job_service
+                from ..jobs.access import access_from_runtime
+
+                access = access_from_runtime(getattr(self, "access_runtime", None))
+                self._job_service = build_job_service(self.profile, access=access, logger=self.logger)
+            return self._job_service
+
+    @property
+    def job_feed(self):
+        """Live job updates (Q4, QD-7): one wake-up hub per process, NOTIFY on the operational store if there is one."""
+        feed = getattr(self, "_job_feed", None)
+        if feed is not None:
+            return feed
+        with self._jobs_lock:
+            if getattr(self, "_job_feed", None) is None:
+                from ..jobs.feed import JobFeed, JobWakeups
+                from ..platform.ops_store import OpsStore
+
+                ops = OpsStore.configured(self.profile.ops_store)
+                self._job_feed = JobFeed(self.job_service, JobWakeups(ops, self.logger))
+            return self._job_feed
+
+    @property
     def eval_jobs(self):
         if self._eval_jobs is None:
             from .jobs import EvalJobRunner
@@ -534,6 +566,7 @@ class AppServices:
         """A run finished: drop cached eval queries and registry listings so it shows at once."""
         for sql in [k for k in self._cache if "eval_run" in k or "eval_case_result" in k or "release_decision" in k]:
             self._cache.pop(sql, None)
+            record_cache(evicted=1)
         if self._registry_service is not None:
             self._registry_service.invalidate()
 
@@ -1292,7 +1325,9 @@ class AppServices:
     def _query(self, sql: str, ttl: float = 60.0) -> list[dict]:
         cached = self._cache.get(sql)
         if cached and cached.expires > time.monotonic():
+            record_cache(hits=1)
             return cached.rows
+        record_cache(misses=1)
         rows = self._query_fn(sql) if self._query_fn else self._warehouse(sql)
         self._cache[sql] = CachedQuery(time.monotonic() + ttl, rows)
         return rows
@@ -1303,6 +1338,7 @@ class AppServices:
         cached = self._cache.get(sql)
         if cached is None:
             return self._query(sql, ttl)
+        record_cache(hits=1)  # answered from the cache, fresh or stale
         if cached.expires <= time.monotonic() and sql not in self._refreshing:
             self._refreshing.add(sql)
 
@@ -1333,8 +1369,9 @@ class AppServices:
 
             if self._engine is None:
                 self._engine = warehouse_engine(self.profile, platform_names(self.profile), self.logger)
-            with self._engine.connect() as connection:
+            with sql_timer(), self._engine.connect() as connection:
                 connection.execute(text(sql.replace(":", "\\:")))
+        record_cache(evicted=len(self._cache))
         self._cache.clear()
 
     def platform_sql(self) -> tuple:
@@ -1349,7 +1386,7 @@ class AppServices:
 
         if self._engine is None:
             self._engine = warehouse_engine(self.profile, platform_names(self.profile), self.logger)
-        with self._engine.connect() as connection:
+        with sql_timer(), self._engine.connect() as connection:
             return [dict(r._mapping) for r in connection.execute(text(sql))]
 
     def _obs(self) -> str:
@@ -1520,9 +1557,10 @@ class AppServices:
         engine = self._engine
         if getattr(self.queries.dialect, "transactional_ddl", False):
             engine = engine.execution_options(isolation_level="READ COMMITTED")
-        with engine.begin() as connection:
+        with sql_timer(len(statements)), engine.begin() as connection:
             for sql in statements:
                 connection.execute(text(sql.replace(":", "\\:")))  # ':' in values is not a bind parameter
+        record_cache(evicted=len(self._cache))
         self._cache.clear()
 
     def agent_version_numbers(self, agent_id: str) -> list[int]:
