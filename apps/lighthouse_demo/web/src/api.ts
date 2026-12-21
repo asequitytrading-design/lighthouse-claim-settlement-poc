@@ -161,6 +161,8 @@ export type Person = {
   status: PersonStatus;
   last_sign_in_at: string | null;
   roles: PersonRole[];
+  /** Holds a platform role, so only superadmins edit, suspend, reactivate or remove them (UM-D6, X-58); never which role. */
+  managed_by_superadmins: boolean;
 };
 /** ``manage``: what the signed-in person may do with these people (UM-D6): everything, suspend only, or nothing. */
 export type PeoplePage = {

@@ -3,10 +3,15 @@
 domains."""
 
 import logging
+import re
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
+from lighthouse_poc.access.admin import holds_platform_role
 from lighthouse_poc.access.errors import AccessError
+from lighthouse_poc.access.model import Binding, Scope
 from lighthouse_poc.access.people import PersonInvalid, email_key, validate_email, validate_person_name
 from lighthouse_poc.access.providers import VerifiedIdentity
 from lighthouse_poc.access.signin import EmailNotVerified
@@ -226,6 +231,65 @@ def test_an_org_admin_never_edits_suspends_or_removes_a_superadmin_of_their_org(
     impact = admin.get(f"{AP}/{pid}/impact?action=suspend").json()
     assert any("platform role" in b for b in impact.get("blockers", impact.get("reasons", [])))
     assert root.post(f"{AP}/{pid}/status", {"status": "suspended"}).status_code == 200  # a superadmin may
+
+
+def test_people_rows_say_who_only_superadmins_manage_never_which_platform_role():
+    """X-58: the row says yes/no so the page offers an org admin no action the API refuses (UM-D6), and still never
+    shows the platform role itself."""
+    app, runtime, _ = _app()
+    root = Person(app, "platform-admin")
+    for email, role in (("second.root@example.com", "superadmin"), ("checker@example.com", "auditor")):
+        assert (
+            root.post("/api/access/platform/people", {"email": email, "display_name": "P", "role": role}).status_code
+            == 200
+        )
+    admin = Person(app, "ap-admin")
+    assert _add(admin, AP, "jane@example.com").status_code == 200
+    rows = {p["email"]: p for p in admin.get(f"{AP}?limit=100").json()["people"]}
+    assert rows["second.root@example.com"]["managed_by_superadmins"] is True
+    assert rows["checker@example.com"]["managed_by_superadmins"] is True
+    assert rows["jane@example.com"]["managed_by_superadmins"] is False
+    assert rows[next(e for e in rows if rows[e]["principal_id"] == _pid(admin))]["managed_by_superadmins"] is False
+    assert all(r["role"] not in ("superadmin", "auditor") for p in rows.values() for r in p["roles"])
+    # the same fact the API acts on: what the row says is refused, and what it does not say is allowed
+    platform_pid = rows["second.root@example.com"]["principal_id"]
+    assert admin.post(f"{AP}/{platform_pid}/status", {"status": "suspended"}).status_code == 403
+    assert any(  # KPI "Platform-person changes refused" counts these
+        e["reason"] == "platform_person" and e["target_id"] == platform_pid for e in runtime.store.events
+    )
+    assert (
+        admin.post(f"{AP}/{rows['jane@example.com']['principal_id']}/status", {"status": "suspended"}).status_code
+        == 200
+    )
+
+
+def test_a_platform_role_counts_only_while_in_force():
+    now = datetime(2026, 12, 21, tzinfo=UTC)
+    held = Binding("p1", "superadmin", Scope.platform())
+    assert holds_platform_role([held], now)
+    assert not holds_platform_role([Binding("p1", "org_admin", Scope.org("agenticplatform"))], now)
+    assert not holds_platform_role([Binding("p1", "superadmin", Scope.platform(), revoked_at=now)], now)
+    assert not holds_platform_role(
+        [Binding("p1", "auditor", Scope.platform(), expires_at=now - timedelta(seconds=1))], now
+    )
+    assert not holds_platform_role([], now)
+
+
+def test_people_page_offers_no_action_the_api_refuses_on_a_platform_person():
+    """X-58 (UI): on a row only superadmins manage, edit, suspend, reactivate and remove are shown disabled with the
+    reason to anyone without access.grant.any."""
+    page = (Path(__file__).parents[1] / "apps/lighthouse_demo/web/src/components/AccessPages.tsx").read_text(
+        encoding="utf-8"
+    )
+    assert re.search(
+        r'const superadminsOnly\s*=\s*p\.managed_by_superadmins && !can\("access\.grant\.any"\)\s*\?\s*SUPERADMINS_ONLY',
+        page,
+    )
+    assert 'SUPERADMINS_ONLY = "Only a superadmin manages this person."' in page
+    for label in ("Edit ${name}", "Reactivate ${name}", "Suspend ${name}", "Remove ${name}"):
+        button = page[page.index(f"label={{`{label}`}}") :]
+        button = button[: button.index("/>")]
+        assert "superadminsOnly" in button, f"{label}: blocked must include superadminsOnly"
 
 
 def test_nobody_edits_or_suspends_themselves():
