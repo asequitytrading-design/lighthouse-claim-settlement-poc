@@ -61,8 +61,8 @@ def test_schema_and_prefix_must_be_plain_identifiers(schema):
 
 
 def test_describe_never_shows_credentials():
-    store = OpsStore(OpsStoreConfig(kind="postgres", url="postgresql+psycopg://u:secret@db.local:5432/lh?x=1"))
-    assert store.describe() == "postgres:db.local:5432/lh/lighthouse_ops"
+    store = OpsStore(OpsStoreConfig(kind="postgres", url="postgresql+psycopg://u:pw@dbhost:5432/lh?x=1"))
+    assert store.describe() == "postgres:dbhost:5432/lh/lighthouse_ops"
     lake = OpsStore(OpsStoreConfig(kind="lakebase"), env={"PGHOST": "h", "PGUSER": "app"},
                     token_provider=lambda: "tok")
     assert "tok" not in lake.describe()
@@ -155,7 +155,13 @@ def test_a_failed_pgq_upgrade_raises_with_its_output(monkeypatch, tmp_path):
     assert seen["cmd"][1:] == ["upgrade"] and seen["env"]["PGQUEUER_SCHEMA"] == "lighthouse_ops"
 
 
-def test_cli_status_without_a_store(capsys):
-    from lighthouse_poc.cli import main
-    assert main(["platform", "ops", "status", "--profile", "local"]) == 0
-    assert "SKIPPED" in capsys.readouterr().out
+def test_cli_status_and_upgrade_without_a_store():
+    import io
+    from types import SimpleNamespace
+
+    from lighthouse_poc.cli import build_parser, cmd_platform_ops
+    out = io.StringIO()
+    ctx = SimpleNamespace(profile=SimpleNamespace(ops_store=OpsStoreConfig()), logger=LOG, out=out)
+    for argv in (["platform", "ops", "status"], ["platform", "ops", "upgrade"]):
+        assert cmd_platform_ops(ctx, build_parser().parse_args(argv)) == 0
+    assert out.getvalue().count("SKIPPED") == 2                  # never a failure without a store (QD-9)
