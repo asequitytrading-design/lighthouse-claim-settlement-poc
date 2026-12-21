@@ -643,6 +643,48 @@ def _platform_db_online(ctx: Context, args, names, migrator) -> int:
     return 0
 
 
+def cmd_platform_ops(ctx: Context, args) -> int:
+    """Operational store for background jobs (ADR-048): our Alembic chain, then PgQueuer's own upgrade."""
+    from .platform.ops_store import OK, SKIPPED, OpsMigrator, OpsStore, ops_status
+    config = ctx.profile.ops_store
+    action = args.ops_command
+    if action == "status":
+        status = ops_status(config, ctx.logger)
+        print(f"operational store: {status.status}: {status.detail}", file=ctx.out)
+        return 0 if status.status in (OK, SKIPPED) else 1
+    if action in ("history", "sql"):
+        migrator = OpsMigrator(None, ctx.logger, schema=config.schema)
+        if action == "history":
+            heads = set(migrator.heads())
+            for revision, down, message in migrator.revisions():
+                print(f"{revision:<12} <- {down or 'base':<12} {'(head) ' if revision in heads else ''}{message}",
+                      file=ctx.out)
+        else:
+            print(migrator.offline_sql(target=args.to), file=ctx.out)
+        return 0
+    store = OpsStore.configured(config)
+    if store is None:
+        print("operational store: SKIPPED: no store configured (ops_store.kind none); nothing to migrate",
+              file=ctx.out)
+        return 0
+    migrator = OpsMigrator(store, ctx.logger)
+    if action == "current":
+        current, heads = migrator.current(), migrator.heads()
+        print(f"{store.describe()}: {', '.join(current) or 'base (not migrated)'}"
+              f"{'' if current == heads else f'  (head: {chr(44).join(heads)})'}", file=ctx.out)
+        return 0
+    if action == "upgrade":
+        run_id = migrator.upgrade(args.to, queue=not args.skip_queue)
+        queue = ("; PgQueuer's tables upgraded" if args.to == "head" and not args.skip_queue
+                 else "; PgQueuer's tables not touched")
+    else:
+        run_id = migrator.downgrade(args.to)
+        queue = "; PgQueuer's tables kept"
+    print(f"{action} to {args.to}: done (migration run {run_id}); now at "
+          f"{', '.join(migrator.current()) or 'base'}{queue}", file=ctx.out)
+    return 0
+
+
 def cmd_platform_models(ctx: Context, args) -> int:
     from .platform.dialect import dialect_for
     from .platform.model_catalog import ModelCatalogSync, load_model_catalog
@@ -1119,6 +1161,25 @@ def build_parser() -> argparse.ArgumentParser:
     db_actions["upgrade"].add_argument("--to", default="head", help="Target revision (default: head)")
     db_actions["downgrade"].add_argument("--to", required=True, help="Target revision, e.g. -1")
     db_actions["restore-sql"].add_argument("run_id", help="Migration run ID printed by upgrade")
+    ops = platform_commands.add_parser(
+        "ops", help="Operational store for background jobs (Postgres: job tables and PgQueuer's queue)")
+    ops_commands = ops.add_subparsers(dest="ops_command", required=True, metavar="action")
+    ops_actions = {
+        "status": ops_commands.add_parser("status", help="OK, SKIPPED (no store), BEHIND or UNREACHABLE"),
+        "history": ops_commands.add_parser("history", help="Revisions of the store, oldest first (offline)"),
+        "sql": ops_commands.add_parser("sql", help="SQL an upgrade would run (offline review)"),
+        "current": ops_commands.add_parser("current", help="Applied revision of the store"),
+        "upgrade": ops_commands.add_parser("upgrade", help="Apply our revisions, then PgQueuer's upgrade"),
+        "downgrade": ops_commands.add_parser("downgrade", help="Revert our revisions (PgQueuer's tables stay)"),
+    }
+    ops_actions["sql"].add_argument("--to", default="head", help="Target revision (default: head)")
+    ops_actions["upgrade"].add_argument("--to", default="head", help="Target revision (default: head)")
+    ops_actions["upgrade"].add_argument("--skip-queue", action="store_true",
+                                        help="Do not run PgQueuer's upgrade (it runs only at head anyway)")
+    ops_actions["downgrade"].add_argument("--to", required=True, help="Target revision, e.g. base")
+    for sub in ops_actions.values():
+        _common(sub, suppress=True)
+        sub.set_defaults(handler=cmd_platform_ops)
     models = platform_commands.add_parser("models", help="Governed model catalog")
     models_commands = models.add_subparsers(dest="models_command", required=True, metavar="action")
     model_actions = [models_commands.add_parser("list", help="Models and rates from config/"),

@@ -90,3 +90,11 @@ platform:
   scorer_store: ${LIGHTHOUSE_SCORER_STORE:-none}
   scorer_root: ${LIGHTHOUSE_SCORER_ROOT:-}
   identity: databricks_apps               # Identity: databricks_apps | oidc_header (+ identity_header) | none
+
+# Operational store for background jobs (ADR-048, QD-9): none until the worker is wired (Q3); then lakebase, which
+# uses the Lakebase database resource bound to the app (PGHOST, PGDATABASE, PGUSER) and a short-lived token.
+ops_store:
+  kind: ${LIGHTHOUSE_OPS_STORE:-none}
+  lakebase_instance: ${LIGHTHOUSE_LAKEBASE_INSTANCE:-}
+  schema: lighthouse_ops
+  prefix: lh_

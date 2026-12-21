@@ -169,6 +169,23 @@ class PlatformConfig:
     database_url: str | None = None                # dialect postgres: SQLAlchemy URL of the platform database
 
 
+OPS_STORE_KINDS = {"none", "postgres", "lakebase"}
+
+
+@dataclass(frozen=True)
+class OpsStoreConfig:
+    """Operational store for background jobs (ADR-048, QD-2): Postgres with our `job` tables and PgQueuer's queue.
+
+    ``none`` reports SKIPPED and jobs run in-process (QD-9); ``postgres`` connects with ``url``; ``lakebase`` uses the
+    database resource bound to the app (PGHOST, PGDATABASE, PGUSER, PGPORT) with a short-lived OAuth token.
+    """
+    kind: str = "none"
+    url: str | None = None                         # kind postgres: SQLAlchemy or libpq URL (no secrets committed)
+    schema: str = "lighthouse_ops"                 # our tables and PgQueuer's, one schema
+    prefix: str = "lh_"                            # PgQueuer's table prefix
+    lakebase_instance: str | None = None           # kind lakebase: instance name for the database credential
+
+
 ACCESS_MODES = {"off", "audit", "enforce"}
 
 
@@ -219,6 +236,7 @@ class Profile:
     trace_storage: "TraceStorageConfig | None" = None
     experiment_per_use_case: bool = False         # evaluations log to <experiment>-<use case> (ADR-030, US2)
     access: AccessConfig = field(default_factory=AccessConfig)
+    ops_store: OpsStoreConfig = field(default_factory=OpsStoreConfig)
     catalog: Any = field(default=None, repr=False, compare=False)   # models saved in the app (platform/live.py, ADR-041)
     connection: Any = field(default=None, repr=False, compare=False)   # the Kong connection saved in the app (ADR-042)
 
@@ -395,11 +413,28 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
             judge_timeout_seconds=(int(evaluation["judge_timeout_seconds"])
                                    if evaluation.get("judge_timeout_seconds") else None)),
         platform=platform_config,
+        ops_store=_ops_store_config(data.get("ops_store"), source.name),
     )
     profile.model(profile.default_app_model)  # fail fast on a dangling default
     if profile.default_judge_model:
         profile.model(profile.default_judge_model)
     return profile
+
+
+def _ops_store_config(raw: Any, source_name: str) -> OpsStoreConfig:
+    if raw is None:
+        return OpsStoreConfig()
+    if not isinstance(raw, Mapping):
+        raise ConfigurationError(f"Profile {source_name}: ops_store must be a mapping")
+    kind = str(raw.get("kind") or "none").lower()
+    if kind not in OPS_STORE_KINDS:
+        raise ConfigurationError(f"Profile {source_name}: ops_store.kind must be one of {sorted(OPS_STORE_KINDS)}")
+    url = str(raw.get("url") or "") or None
+    if kind == "postgres" and not url:
+        raise ConfigurationError(f"Profile {source_name}: ops_store.kind postgres needs ops_store.url")
+    return OpsStoreConfig(kind=kind, url=url, schema=str(raw.get("schema") or "lighthouse_ops"),
+                          prefix=str(raw.get("prefix") or "lh_"),
+                          lakebase_instance=str(raw.get("lakebase_instance") or "") or None)
 
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

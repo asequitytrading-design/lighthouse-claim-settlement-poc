@@ -1,0 +1,309 @@
+"""Operational store for background jobs (ADR-048, spec-async-jobs QD-2, QD-9): Postgres only.
+
+One schema (default ``lighthouse_ops``) holds our product tables ``job`` and ``job_event`` and PgQueuer's queue tables
+(prefix ``lh_``). Two steps bring it to head, in this order, and both are idempotent so every deploy runs them:
+
+1. our own Alembic chain ``platform/alembic_ops`` (revisions ``ops_0001`` ...; Postgres only, so it is separate from
+   the platform chain, which stays one chain across dialects);
+2. ``pgq upgrade`` for PgQueuer's objects, never applied by hand.
+
+Where no store is configured (``ops_store.kind: none``) the capability check reports SKIPPED with the reason and jobs
+run in the app process (QD-9): the Free Edition rule, skip with a reason and never fail.
+
+Connections: ``postgres`` uses ``ops_store.url``; ``lakebase`` uses the database resource bound to the app (PGHOST,
+PGDATABASE, PGUSER, PGPORT) and a short-lived OAuth token as the password, with ``sslmode=require``. The token is never
+logged, printed or put in a URL; ``pgq`` gets it through ``PGPASSWORD``.
+"""
+from __future__ import annotations
+
+import io
+import logging
+import os
+import re
+import subprocess
+import sys
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+from ..config import OpsStoreConfig
+from ..exceptions import ConfigurationError, LighthouseError
+
+SCRIPT_LOCATION = Path(__file__).with_name("alembic_ops")
+VERSION_TABLE = "ops_alembic_version"
+_IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+
+OK, SKIPPED, BEHIND, UNREACHABLE = "OK", "SKIPPED", "BEHIND", "UNREACHABLE"
+
+
+class OpsStoreError(LighthouseError):
+    """The operational store could not be reached, migrated or checked."""
+
+
+def identifier(name: str, what: str) -> str:
+    """Schema and prefix go into DDL as identifiers: lower-case letters, digits and underscores only."""
+    if not _IDENTIFIER.match(name or ""):
+        raise ConfigurationError(f"ops_store.{what} must be lower-case letters, digits and underscores: {name!r}")
+    return name
+
+
+def plain_dsn(url: str) -> str:
+    """A SQLAlchemy URL (``postgresql+psycopg://``) as the libpq URL psycopg and ``pgq`` take."""
+    return re.sub(r"^postgres(ql)?\+psycopg://", "postgresql://", url)
+
+
+def sqlalchemy_url(url: str) -> str:
+    return re.sub(r"^postgres(ql)?(\+psycopg)?://", "postgresql+psycopg://", url)
+
+
+def _lakebase_token(instance: str | None) -> Callable[[], str]:
+    from ..sessions.postgres import _databricks_token     # same credential path as the session store
+    return _databricks_token(instance)
+
+
+@dataclass(frozen=True)
+class OpsStatus:
+    status: str                 # OK | SKIPPED | BEHIND | UNREACHABLE
+    detail: str
+    current: tuple[str, ...] = ()
+    head: tuple[str, ...] = ()
+    queue_ready: bool | None = None
+
+    @property
+    def usable(self) -> bool:
+        return self.status == OK
+
+
+class OpsStore:
+    """Where the operational store is and how to connect to it (no credentials kept beyond one connection)."""
+
+    def __init__(self, config: OpsStoreConfig, env: Mapping[str, str] | None = None,
+                 token_provider: Callable[[], str] | None = None):
+        if config.kind not in ("postgres", "lakebase"):
+            raise ConfigurationError(f"ops_store.kind {config.kind!r} has no store to connect to")
+        self.config = config
+        self.schema = identifier(config.schema, "schema")
+        self.prefix = identifier(config.prefix, "prefix")
+        self._env = os.environ if env is None else env
+        self._token_provider = token_provider
+
+    @classmethod
+    def configured(cls, config: OpsStoreConfig, **kwargs) -> "OpsStore | None":
+        return None if config.kind == "none" else cls(config, **kwargs)
+
+    # ------------------------------------------------------------------ connection details
+    def _lakebase(self) -> dict[str, Any]:
+        host = self._env.get("PGHOST")
+        if not host:
+            raise ConfigurationError("ops_store.kind lakebase: bind a Lakebase database resource to the app "
+                                     "(PGHOST missing)")
+        user = self._env.get("PGUSER") or self._env.get("DATABRICKS_CLIENT_ID")
+        if not user:
+            raise ConfigurationError("ops_store.kind lakebase: PGUSER (or the app's DATABRICKS_CLIENT_ID) missing")
+        return {"host": host, "port": int(self._env.get("PGPORT") or 5432),
+                "dbname": self._env.get("PGDATABASE") or "databricks_postgres", "user": user}
+
+    def _password(self) -> str:
+        provider = self._token_provider or _lakebase_token(self.config.lakebase_instance)
+        return provider()
+
+    def describe(self) -> str:
+        """Where the store is, without credentials (for logs and the CLI)."""
+        if self.config.kind == "postgres":
+            tail = plain_dsn(self.config.url or "").split("@")[-1].split("?")[0]
+            return f"postgres:{tail}/{self.schema}"
+        try:
+            target = self._lakebase()
+            return f"lakebase:{target['host']}/{target['dbname']}/{self.schema}"
+        except ConfigurationError:
+            return f"lakebase:(not bound)/{self.schema}"
+
+    def engine(self):
+        """SQLAlchemy engine; on Lakebase every new connection gets a fresh token."""
+        from sqlalchemy import create_engine
+        if self.config.kind == "postgres":
+            return create_engine(sqlalchemy_url(self.config.url or ""), pool_pre_ping=True)
+        target = self._lakebase()
+
+        def connect():
+            import psycopg
+            return psycopg.connect(**target, password=self._password(), sslmode="require")
+        return create_engine("postgresql+psycopg://", creator=connect, pool_pre_ping=True)
+
+    def pgq_env(self) -> dict[str, str]:
+        """Environment for the ``pgq`` command: DSN without the password; on Lakebase the token in PGPASSWORD."""
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PGQUEUER_")}
+        if self.config.kind == "postgres":
+            env["PGQUEUER_DSN"] = plain_dsn(self.config.url or "")
+        else:
+            target = self._lakebase()
+            env["PGQUEUER_DSN"] = (f"host={target['host']} port={target['port']} dbname={target['dbname']} "
+                                   f"user={target['user']} sslmode=require")
+            env["PGPASSWORD"] = self._password()
+        env["PGQUEUER_SCHEMA"], env["PGQUEUER_PREFIX"] = self.schema, self.prefix
+        return env
+
+
+class OpsMigrator:
+    """Our Alembic chain on the store, then PgQueuer's own upgrade. Postgres DDL: one transaction per revision."""
+
+    def __init__(self, store: OpsStore | None, logger: logging.Logger, schema: str = "lighthouse_ops",
+                 run: Callable[..., subprocess.CompletedProcess] = subprocess.run):
+        self._store, self._logger, self._run = store, logger, run
+        self.schema = store.schema if store else identifier(schema, "schema")
+
+    def _config(self, connection: Any = None, output: io.StringIO | None = None):
+        from alembic.config import Config
+        config = Config(output_buffer=output) if output is not None else Config()
+        config.set_main_option("script_location", str(SCRIPT_LOCATION))
+        config.attributes["ops_schema"] = self.schema
+        if connection is not None:
+            config.attributes["connection"] = connection
+        return config
+
+    def _require_store(self) -> OpsStore:
+        if self._store is None:
+            raise ConfigurationError("No operational store configured (ops_store.kind none)")
+        return self._store
+
+    # ------------------------------------------------------------------ inspection (offline)
+    def revisions(self) -> list[tuple[str, str | None, str]]:
+        from alembic.script import ScriptDirectory
+        script = ScriptDirectory.from_config(self._config())
+        items = [(r.revision, r.down_revision if isinstance(r.down_revision, str) else None,
+                  (r.doc or "").strip().splitlines()[0]) for r in script.walk_revisions()]
+        return list(reversed(items))
+
+    def heads(self) -> list[str]:
+        from alembic.script import ScriptDirectory
+        return list(ScriptDirectory.from_config(self._config()).get_heads())
+
+    def offline_sql(self, target: str = "head") -> str:
+        from alembic import command
+        buffer = io.StringIO()
+        buffer.write(f"CREATE SCHEMA IF NOT EXISTS {self.schema};\n")
+        command.upgrade(self._config(output=buffer), target, sql=True)
+        buffer.write(f"-- then: pgq upgrade (PGQUEUER_SCHEMA={self.schema}) applies PgQueuer's own tables\n")
+        return buffer.getvalue()
+
+    # ------------------------------------------------------------------ online
+    def current(self, engine=None) -> list[str]:
+        from alembic.runtime.migration import MigrationContext
+        from sqlalchemy import text
+        owned = engine is None
+        engine = engine or self._require_store().engine()
+        try:
+            with engine.connect() as connection:
+                exists = connection.execute(text(
+                    "SELECT 1 FROM information_schema.tables WHERE table_schema = :s AND table_name = :t"),
+                    {"s": self.schema, "t": VERSION_TABLE}).first()
+                if not exists:
+                    return []
+                context = MigrationContext.configure(connection, opts={
+                    "version_table": VERSION_TABLE, "version_table_schema": self.schema})
+                return list(context.get_current_heads())
+        finally:
+            if owned:
+                engine.dispose()
+
+    def upgrade(self, target: str = "head", *, queue: bool = True) -> str:
+        """Our revisions to ``target``; at head also ``pgq upgrade`` (skip with ``queue=False``)."""
+        run_id = self._apply("upgrade", target)
+        if queue and target == "head":
+            self.queue_upgrade()
+        return run_id
+
+    def downgrade(self, target: str) -> str:
+        """Our revisions only; PgQueuer's tables stay (they hold no product data and the next upgrade reuses them)."""
+        return self._apply("downgrade", target)
+
+    def _apply(self, direction: str, target: str) -> str:
+        from alembic import command
+        from sqlalchemy import text
+        run_id = str(uuid.uuid4())
+        engine = self._require_store().engine()
+        before: list[str] = []
+        try:
+            with engine.connect() as connection:
+                connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {self.schema}"))
+                connection.commit()
+            before = self.current(engine)
+            with engine.connect() as connection:
+                getattr(command, direction)(self._config(connection=connection), target)
+                connection.commit()
+            after = self.current(engine)
+        except Exception as exc:
+            self._logger.error("ops_migration_failed", extra={
+                "direction": direction, "target": target, "migration_run_id": run_id,
+                "from_revision": ",".join(before) or "base", "error_type": type(exc).__name__,
+                "error_category": "migration"})
+            raise OpsStoreError(f"Operational store {direction} to {target} failed (run {run_id}): "
+                                f"{type(exc).__name__}; each revision is one transaction, fix the cause and "
+                                "run it again") from exc
+        finally:
+            engine.dispose()
+        self._logger.info("ops_migration_completed", extra={
+            "direction": direction, "target": target, "migration_run_id": run_id,
+            "from_revision": ",".join(before) or "base", "to_revision": ",".join(after) or "base",
+            "kpi_name": "ops_migrations_applied", "kpi_value": 1})
+        return run_id
+
+    # ------------------------------------------------------------------ PgQueuer's own schema
+    def _pgq(self, *args: str) -> subprocess.CompletedProcess:
+        exe = Path(sys.executable).with_name("pgq")
+        if not exe.exists():
+            raise OpsStoreError("PgQueuer is not installed: install the package with the extra 'jobs' "
+                                "(pip install -e '.[jobs]')")
+        try:
+            return self._run([str(exe), *args], env=self._require_store().pgq_env(), capture_output=True,
+                             text=True, timeout=300, check=False)
+        except subprocess.TimeoutExpired as exc:
+            raise OpsStoreError(f"pgq {args[0]} did not finish within 300 s") from exc
+
+    def queue_upgrade(self) -> None:
+        """``pgq upgrade``: diffs and converges PgQueuer's objects in our schema (idempotent)."""
+        result = self._pgq("upgrade")
+        if result.returncode != 0:
+            self._logger.error("ops_queue_upgrade_failed", extra={"error_category": "migration",
+                                                                  "exit_code": result.returncode})
+            raise OpsStoreError(f"pgq upgrade failed (exit {result.returncode}): {_tail(result.stderr)}")
+        self._logger.info("ops_queue_upgrade_completed", extra={"schema": self.schema})
+
+    def queue_ready(self) -> bool:
+        """``pgq verify --expect present``: PgQueuer's tables exist and match this version."""
+        return self._pgq("verify", "--expect", "present").returncode == 0
+
+
+def _tail(text: str | None, chars: int = 600) -> str:
+    return (text or "").strip()[-chars:] or "(no output)"
+
+
+def ops_status(config: OpsStoreConfig, logger: logging.Logger,
+               migrator_factory: Callable[[OpsStore], OpsMigrator] | None = None, **store_kwargs) -> OpsStatus:
+    """Capability check (QD-9): SKIPPED without a store, never an exception for a store that is not there."""
+    if config.kind == "none":
+        return OpsStatus(SKIPPED, "no operational store configured (ops_store.kind none): background work runs "
+                                  "in the app process")
+    try:
+        store = OpsStore(config, **store_kwargs)
+        migrator = (migrator_factory or (lambda s: OpsMigrator(s, logger)))(store)
+        head = tuple(migrator.heads())
+        current = tuple(migrator.current())
+    except ConfigurationError as exc:
+        return OpsStatus(SKIPPED, f"operational store not usable here: {exc}")
+    except Exception as exc:                       # report, never hide: the check says what is wrong
+        logger.warning("ops_store_unreachable", extra={"error_type": type(exc).__name__,
+                                                       "error_category": "dependency"})
+        return OpsStatus(UNREACHABLE, f"{store.describe()} not reachable ({type(exc).__name__})")
+    if current != head:
+        return OpsStatus(BEHIND, f"{store.describe()} at {', '.join(current) or 'base'}, head {', '.join(head)}: "
+                                 "run lighthouse platform ops upgrade", current, head)
+    try:
+        ready = migrator.queue_ready()
+    except OpsStoreError as exc:
+        return OpsStatus(BEHIND, f"{store.describe()} at head; queue tables not checked: {exc}", current, head)
+    if not ready:
+        return OpsStatus(BEHIND, f"{store.describe()} at head; PgQueuer's tables missing or old: run lighthouse "
+                                 "platform ops upgrade", current, head, False)
+    return OpsStatus(OK, f"{store.describe()} at head {', '.join(head)}; queue tables present", current, head, True)
