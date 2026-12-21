@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.27.0 · 2026-12-21 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.29.0 · 2026-12-21 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -284,3 +284,4 @@ data-classification and retention checks before anything is copied.
 | 1.25.0 | 2026-12-21 | `JobQueue` port listed (#18, Q1, ADR-048): the operational store on Postgres (Lakebase now, Amazon RDS for PostgreSQL later) with its own Postgres-only Alembic chain (`ops_0001`: `job`, `job_event`), PgQueuer's tables by `pgq upgrade`, profile section `ops_store` (`none` / `postgres` / `lakebase`); vendor code only the Lakebase token. Tested on local Postgres, not yet on Lakebase |
 | 1.26.0 | 2026-12-21 | Worker for port #18 (Q3): PgQueuer's run loop in `lighthouse_worker/engines.py` with one entrypoint per job kind, the in-memory engine, `OpsStore.connect_async` (direct host, fresh Lakebase token on each reconnect). No new vendor coupling; Databricks hosting of the worker still open (ADR-048). Tested on local Postgres, not on Lakebase |
 | 1.27.0 | 2026-12-21 | `JobQueue` port built (#18, Q2): `jobs/queue.py` with the PgQueuer adapter (its synchronous enqueue on our transaction's connection, the job ID in the entry's headers) and an in-memory one; `jobs/store.py` holds the job tables' SQL (Postgres) and an in-memory store. No new vendor coupling. Tested on local Postgres, not yet on Lakebase (1.26.0 stays reserved for Q3) |
+| 1.29.0 | 2026-12-21 | Port #18 used for platform operations (Q10): worker schedules claim their rounds in `schedule_run` (ops revision `ops_0002`, Postgres only, plain `CREATE TABLE IF NOT EXISTS`; in memory without an operational store) and replace the API's gateway-check and Kong usage threads; job kinds `platform.doctor`, `platform.gateway_check`, `release.record`. No new vendor code. Tested on local Postgres, not yet on Lakebase |

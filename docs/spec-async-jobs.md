@@ -231,6 +231,15 @@ started and in *Activity*:
 **Tests for each:** the route answers within one second with a job ID; the result matches what the synchronous path
 produced before (same scoring, same records); access and usage tags unchanged; the demo scripts follow.
 
+**Status Q10 (2026-12-21, #181): built in part, locally.** Worker schedules (`jobs/schedules.py`,
+`lighthouse_worker/scheduler.py`, ops revision `ops_0002` `schedule_run`) run the gateway check and the Kong usage
+collection instead of the API's daemon threads; the embedded worker runs them while it is awake. Job kinds
+`platform.doctor`, `platform.gateway_check` (results only for their permission) and `release.record`: an approval
+enqueues its evidence, recorded as the system with retries, and recorded in the app when it cannot be queued (QD-5).
+**Waiting for Q5/Q6:** the doctor and gateway-check routes stay synchronous until the Activity UI and the job pattern
+of Q5/Q6 can follow a job; their kinds are ready. Not in this pull request: the models sync and the usage flush (still
+a thread in `api/services.py`). Not run on Databricks.
+
 ### Q12: module boundaries and context
 
 **Status (2026-12-21, #174): built** (ADR-049). The contract that applies today is *core never imports the API*;

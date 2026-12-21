@@ -299,6 +299,16 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Duplicate runs | Jobs run by two workers at the same time | count | `tests/test_postgres_worker.py` (2 workers, 20 jobs) | 0 (measured: 20 jobs, each run once, both workers took work) | Lead |
 | Idle stop | Whether the embedded worker stops polling after `worker.idle_stop` quiet seconds and restarts on the next enqueue | yes/no; polls per idle hour | `tests/test_worker.py`; `/metrics` `lighthouse_worker_polling` | yes; 0 polls while stopped, so Lakebase can scale to zero | Lead |
 
+### Platform operations as jobs and schedules (Q10, spec-async-jobs)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Schedule rounds | Rounds of each worker schedule (`gateway.check`, `usage.collect`), by how they ended (`ok` or the error's type) | count per hour | worker metrics `lighthouse_worker_schedule_runs_total{schedule,status}`; `schedule_run.last_status` (ops_0002) | baseline local: rounds at the profile's interval while the worker is awake; target: no error status twice in a row | Lead |
+| Schedule round failures | Rounds that raised | count per day | log event `schedule round failed` (`error_type`) | target 0; one is investigated from the worker log | Lead |
+| Rounds run twice at once | Rounds of one schedule started while the last still ran | count | `tests/test_schedules.py`, `tests/test_postgres_worker.py` (claim refuses while running) | target 0 | Lead |
+| Approval evidence recorded in the app | Approvals whose evidence job could not be queued, so the app recorded it itself | count per day | log event `release_evidence_not_queued` (`error_type`) | target 0 with an operational store; every approval has its `release_decision` row either way | Lead |
+| Approval evidence jobs failed | `release.record` jobs that ended failed after their retries | count per day | `job` rows (kind `release.record`, status `failed`); Activity from Q5 | target 0 | Lead |
+
 ### Module boundaries (Q12, ADR-049)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
