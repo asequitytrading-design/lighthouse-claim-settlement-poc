@@ -1,7 +1,7 @@
 // X-69: a session that ends while a page is open sends the person to the sign-in page. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { onSessionEnd, reportRefused, resetSessionForTests, safeNext, sessionChecked, signInUrl } from "./session.ts";
+import { afterCheck, onSessionEnd, reportRefused, resetSessionForTests, safeNext, sessionChecked, signInUrl } from "./session.ts";
 
 test("only a refusal for a missing sign-in reports the session's end", () => {
   resetSessionForTests();
@@ -51,4 +51,16 @@ test("the sign-in address carries the reason and the page the person was on", ()
   assert.equal(q.get("next"), "/#usecases/claim_intake_triage");
   // already on the sign-in page: back to the start, never to the sign-in page itself
   assert.equal(new URLSearchParams(signInUrl({ pathname: "/signin", search: "?error=x", hash: "" }).split("?")[1]).get("next"), "/");
+});
+
+test("after the check: sign in when the session is gone, reload for another person, otherwise stay", () => {
+  const ann = { signed_in: true, access_mode: "enforce", principal: { principal_id: "ann" } };
+  const bob = { signed_in: true, access_mode: "enforce", principal: { principal_id: "bob" } };
+  const gone = { signed_in: false, access_mode: "enforce" };
+  assert.equal(afterCheck(ann, gone, false), "sign_in");
+  assert.equal(afterCheck(ann, bob, false), "reload"); // another person signed in elsewhere: never show them ann's page
+  assert.equal(afterCheck(ann, ann, false), "stay"); // refused for another reason
+  assert.equal(afterCheck(ann, { signed_in: false, access_mode: "audit" }, false), "stay"); // audit sends nobody away
+  assert.equal(afterCheck(null, bob, false), "stay"); // nobody was signed in before: nothing to protect
+  assert.equal(afterCheck(ann, gone, true), "stay"); // already on the sign-in page: keep its way back
 });
