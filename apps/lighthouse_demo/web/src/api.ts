@@ -2,6 +2,7 @@
 import { PRODUCT } from "./brand";
 import type { components } from "./generated/openapi";
 import { scopedSignal } from "./lib/abortScope.ts";
+import { reportRefused } from "./lib/session.ts";
 
 /** A request body as the API's OpenAPI schema defines it (openapi.json → src/generated/openapi.ts, Q12). A request
  *  model that changes in the API changes this type, so a call that no longer matches fails the build. */
@@ -102,8 +103,10 @@ export async function apiError(response: Response): Promise<ApiError> {
   } catch {
     /* not JSON: proxy or HTML page */
   }
-  if (detail && typeof detail === "object" && "title" in detail && "message" in detail)
+  if (detail && typeof detail === "object" && "title" in detail && "message" in detail) {
+    reportRefused(response.status, (detail as Notice).code); // the session may have ended while the page was open (X-69)
     return new ApiError(response.status, detail as Notice, detail.message);
+  }
   const plain = typeof detail === "string" ? detail : JSON.stringify(detail);
   const looksLikeText = plain && plain.length < 400 && !/^\s*</.test(plain) && !/Internal Server Error/i.test(plain);
   return new ApiError(
