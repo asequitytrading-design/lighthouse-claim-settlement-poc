@@ -498,10 +498,17 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return found
 
     @app.get("/api/evals/runs/{run_id}/traces")
-    def eval_run_traces(run_id: str, request: Request):
-        """The run's traces from its ``eval.traces`` job (Q6); while it loads, its job ID for the page to follow."""
+    def eval_run_traces(run_id: str, request: Request, reload: bool = False):
+        """The run's traces from its ``eval.traces`` job (Q6); while it loads, its job ID for the page to follow.
+        ``reload``: the person's *Load again* (after a failed or partial load)."""
         found = eval_run(run_id, request)  # 404 for an unknown run or another organization's
-        return services.run_traces(requester_of(request), run_id, found["run"]["prompt_name"])
+        return services.run_traces(
+            requester_of(request),
+            run_id,
+            found["run"]["prompt_name"],
+            cases=len({c.get("case_id") for c in found.get("cases") or []}) or None,  # rows are per criterion
+            reload=reload,
+        )
 
     @app.get("/api/dashboard")
     def dashboard(
@@ -1106,6 +1113,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         )
         if not result.get("recorded"):
             raise HTTPException(409, result)
+        _reload_traces(request, body.run_id, name)
         if result.get("published"):
             services.prompt_published()
             result["release"] = services.releases.published(name, _actor(request))
@@ -1117,6 +1125,16 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         result = _registry_call(lambda: services.registry_service.publish(name, version, user=_user(request)))
         services.prompt_published()
         return {**result, "release": services.releases.published(name, _actor(request))}
+
+    def _reload_traces(request: Request, run_id: str, prompt_name: str) -> None:
+        """A decision adds the reviewer's assessment to the run's traces (ADR-016): their kept copy is loaded again,
+        so the results page shows it. Never fails the decision, which is already recorded."""
+        try:
+            services.load_run_traces(requester_of(request), run_id, prompt_name)
+        except Exception as exc:  # noqa: BLE001 - the page loads them on its next open after the copy ages out
+            services.logger.warning(
+                "eval_traces_reload_not_queued", extra={"run_id": run_id, "error_type": type(exc).__name__}
+            )
 
     def _actor(request: Request) -> str | None:
         """Who did it, for created_by / retired_by (ADR-040): the person's e-mail, not their sign-in ID."""

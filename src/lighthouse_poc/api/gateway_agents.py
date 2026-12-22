@@ -48,6 +48,12 @@ REASONS = {
     "refused": "The gateway did not accept the change. An administrator can find the cause in the log.",
     "registry_unavailable": "The Agent Registry could not be read, so the gateway was not compared.",
 }
+# Why a check job ended badly, by its notice code (Q6 review: a timeout is not a refusal)
+CHECK_FAILED = {
+    "job_timed_out": "The check took too long and was stopped. The next round runs it again.",
+    "job_interrupted": "The check was interrupted twice and was not run again. Choose Check now to run it.",
+}
+CHECK_FAILED_OTHER = "The check did not finish. An administrator can find the cause in the log."
 
 
 def behind(seen: dict, published: dict | None) -> str | None:
@@ -93,7 +99,9 @@ def install_gateway_agents(
         changes = sum(int(result.get(k) or 0) for k in ("added", "corrected", "removed"))
         return {
             "at": job.finished_at.isoformat(),
-            "error": None if job.status.value == "succeeded" else REASONS["refused"],
+            "error": None
+            if job.status.value == "succeeded"
+            else CHECK_FAILED.get(job.notice_code or "", CHECK_FAILED_OTHER),
             "changes": changes,
             "failed": int(result.get("failed") or 0),
         }

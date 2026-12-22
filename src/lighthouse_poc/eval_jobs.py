@@ -29,7 +29,7 @@ from typing import Any, Callable
 
 from pydantic import BaseModel, Field, field_validator
 
-from .jobs.context import JobContext, JobResult
+from .jobs.context import JobContext, JobResult, WorkerStopping
 from .jobs.errors import JobError
 from .jobs.kinds import REGISTRY, JobKind
 
@@ -38,6 +38,9 @@ EVAL_TRACES = "eval.traces"
 TRACES_KEEP_DAYS = 30
 MAX_TEXT = 20000
 CANCEL_POLL_S = 0.5
+PARENT_ENV = "LIGHTHOUSE_EXIT_WITH_PARENT"  # the child's worker: the child ends when that process is gone
+PARENT_POLL_S = 2.0
+PARTIAL_KEEP_MINUTES = 10  # a partial or empty trace load is read again after this (traces can arrive late)
 PROGRESS_EVERY_S = 1.0
 _PROGRESS = re.compile(r"(\d+)/(\d+)")
 
@@ -48,6 +51,14 @@ class EvalRunFailed(JobError):
 
     notice_code = "eval_no_verdict"
     retryable = False
+
+
+class EvalTracesUnavailable(JobError):
+    """The trace search failed (``eval_traces_unavailable``): retried once, then the results page says so and offers to
+    load them again; a failure is never kept as the run's traces (Q6 review)."""
+
+    notice_code = "eval_traces_unavailable"
+    retryable = True
 
 
 # ------------------------------------------------------------------ payloads
@@ -72,6 +83,7 @@ class EvalRun(BaseModel):
 class EvalTraces(BaseModel):
     run_id: str = Field(min_length=1)
     prompt_name: str = Field(min_length=1)
+    cases: int | None = Field(default=None, ge=0)  # the run's case count: fewer traces is a partial load
 
 
 def version_resource(prompt_name: str, version: str) -> str:
@@ -196,6 +208,33 @@ def _profile_name(profile: Any) -> str:
     return str(name)
 
 
+def exit_with_parent() -> None:
+    """In the evaluation's child process (the CLI calls it when ``PARENT_ENV`` is set): end when the worker that
+    started it is gone, so a killed worker never leaves a run going while its job is picked again (Q6 review)."""
+    parent = os.environ.get(PARENT_ENV, "")
+    if not parent.isdigit():
+        return
+
+    def watch() -> None:
+        while os.getppid() == int(parent):
+            time.sleep(PARENT_POLL_S)
+        os._exit(3)
+
+    threading.Thread(target=watch, name="exit-with-parent", daemon=True).start()
+
+
+def _stop(process: subprocess.Popen) -> None:
+    """Terminate the child; kill it if it does not stop within ten seconds."""
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(5)
+
+
 def run_evaluation(ctx: JobContext, request: EvalRun) -> JobResult:
     log = {"job_id": ctx.job.job_id, "prompt_name": request.prompt_name, "prompt_version": request.version}
     stages = StageReader(request.judges)
@@ -208,38 +247,45 @@ def run_evaluation(ctx: JobContext, request: EvalRun) -> JobResult:
         stderr=subprocess.PIPE,
         text=True,
         bufsize=1,
-        env={**os.environ, "PYTHONUNBUFFERED": "1", "MLFLOW_DISABLE_AGENT_HINT": "1", "PYTHONPATH": pythonpath()},
+        env={
+            **os.environ,
+            "PYTHONUNBUFFERED": "1",
+            "MLFLOW_DISABLE_AGENT_HINT": "1",
+            "PYTHONPATH": pythonpath(),
+            PARENT_ENV: str(os.getpid()),
+        },
     )
     stopped = threading.Event()
 
-    def watch() -> None:  # cancel or the kind's timeout: stop the child; kill it if it does not stop
+    def watch() -> None:  # cancel, the kind's timeout or a stopping worker: stop the child
         while process.poll() is None:
-            if ctx.cancelled:
+            if ctx.cancelled or ctx.stopping:
                 stopped.set()
-                process.terminate()
-                try:
-                    process.wait(10)
-                except subprocess.TimeoutExpired:
-                    process.kill()
+                _stop(process)
                 return
             time.sleep(CANCEL_POLL_S)
 
     reader = threading.Thread(target=lambda: stdout.extend(process.stdout or []), daemon=True)
     watcher = threading.Thread(target=watch, daemon=True)
-    reader.start()
-    watcher.start()
-    shown, last = (stages.stage, stages.fraction), time.monotonic()
-    for raw in process.stderr or []:
-        stages.read(raw)
-        now = (stages.stage, stages.fraction)
-        if now != shown and time.monotonic() - last >= PROGRESS_EVERY_S:
-            ctx.progress(stages.fraction, stages.stage)
-            shown, last = now, time.monotonic()
-    code = process.wait()
-    reader.join(5)
-    watcher.join(1)
+    try:  # whatever ends this handler (a failed progress write included), the child does not outlive it
+        reader.start()
+        watcher.start()
+        shown, last = (stages.stage, stages.fraction), time.monotonic()
+        for raw in process.stderr or []:
+            stages.read(raw)
+            now = (stages.stage, stages.fraction)
+            if now != shown and time.monotonic() - last >= PROGRESS_EVERY_S:
+                ctx.progress(stages.fraction, stages.stage)
+                shown, last = now, time.monotonic()
+        code = process.wait()
+    finally:
+        _stop(process)
+        reader.join(5)
+        watcher.join(1)
     if stopped.is_set() or ctx.cancelled:
         ctx.raise_if_cancelled()
+        if ctx.stopping:  # not the person's cancel: the job goes to the next worker
+            raise WorkerStopping(f"job {ctx.job.job_id} handed on: the worker is stopping")
     summary = run_summary("".join(stdout))
     latency_ms = round((time.monotonic() - started) * 1000)
     if summary is None:
@@ -260,7 +306,10 @@ def run_evaluation(ctx: JobContext, request: EvalRun) -> JobResult:
         extra={**log, "run_id": summary["run_id"], "verdict": summary["verdict"], "latency_ms": latency_ms},
     )
     try:  # the run's traces for the results page, loaded once in the background
-        ctx.follow_up(EVAL_TRACES, {"run_id": summary["run_id"], "prompt_name": request.prompt_name})
+        ctx.follow_up(
+            EVAL_TRACES,
+            {"run_id": summary["run_id"], "prompt_name": request.prompt_name, "cases": summary.get("cases")},
+        )
     except Exception:  # noqa: BLE001 - the run is recorded; the page starts the trace job itself when it is missing
         ctx.logger.warning("eval_traces_not_queued", extra={**log, "run_id": summary["run_id"]}, exc_info=True)
     return JobResult(result=result, ref=summary["run_id"])
@@ -328,20 +377,52 @@ SEARCH: Callable[[str], list] = search_run_traces
 
 
 def load_traces(ctx: JobContext, request: EvalTraces) -> dict:
+    """The run's traces. A failed search fails the job (retried once; the page says so and offers to load again), so
+    a passing error is never kept as the traces. A trace that cannot be read is counted, not fatal. ``complete`` says
+    whether every case has its trace: only a complete result is kept 30 days (``run_traces``)."""
     log = {"job_id": ctx.job.job_id, "run_id": request.run_id, "prompt_name": request.prompt_name}
     started = time.perf_counter()
     ctx.progress(0.1, "searching the run's traces")
     try:
         traces = SEARCH(request.run_id)
-    except Exception as exc:  # noqa: BLE001 - a workspace without trace access: SKIPPED with the reason, never a failure
+    except Exception as exc:
         ctx.logger.warning("eval_traces_unavailable", extra={**log, "error_type": type(exc).__name__})
-        return {"status": "skipped", "detail": f"traces unavailable ({type(exc).__name__})", "traces": []}
-    rows = sorted((trace_row(t) for t in traces), key=lambda r: str(r["case_id"]))
+        raise EvalTracesUnavailable(f"trace search failed for run {request.run_id}") from exc
+    rows: list[dict] = []
+    unreadable = 0
+    for trace in traces:
+        try:
+            rows.append(trace_row(trace))
+        except Exception as exc:  # noqa: BLE001 - one odd trace: counted and logged, the others are shown
+            unreadable += 1
+            ctx.logger.warning("eval_trace_unreadable", extra={**log, "error_type": type(exc).__name__})
+    rows.sort(key=lambda r: str(r["case_id"]))
+    expected = request.cases
+    complete = not unreadable and (len(rows) >= expected if expected is not None else bool(rows))
     ctx.logger.info(
         "eval_traces_loaded",
-        extra={**log, "traces": len(rows), "latency_ms": round((time.perf_counter() - started) * 1000)},
+        extra={
+            **log,
+            "traces": len(rows),
+            "expected": expected,
+            "unreadable": unreadable,
+            "complete": complete,
+            "latency_ms": round((time.perf_counter() - started) * 1000),
+        },
     )
-    return {"status": "ok", "traces": rows}
+    return {"status": "ok", "traces": rows, "expected": expected, "unreadable": unreadable, "complete": complete}
+
+
+def traces_view(result: dict) -> dict:
+    """What the job list, its detail and the live feed show of a traces result: counts, never the text (that is read
+    only through the results page's route, which checks the prompt's scope)."""
+    return {
+        "status": result.get("status"),
+        "traces": len(result.get("traces") or []),
+        "expected": result.get("expected"),
+        "unreadable": result.get("unreadable", 0),
+        "complete": bool(result.get("complete")),
+    }
 
 
 # ------------------------------------------------------------------ kinds
@@ -355,6 +436,7 @@ RUN_KIND = REGISTRY.register(
         result_kind="reference",
         dedupe=run_key,
         dedupe_while_open=True,  # the same evaluation again after it ended is a new run
+        dedupe_per_person=True,  # a colleague's identical request is their own job, which they can follow
         resource_type="prompt_version",
         resource_id=lambda r: version_resource(r.prompt_name, r.version),
         per_person=1,
@@ -372,12 +454,13 @@ TRACES_KIND = REGISTRY.register(
         handler=load_traces,
         result_kind="small",
         result_permission="eval.view",
+        result_view=traces_view,  # the text only through the results page's route (the prompt's scope)
         keep_result_days=TRACES_KEEP_DAYS,
         dedupe=lambda r: r.run_id,
         dedupe_while_open=True,  # loaded again once the kept result was cleared
         resource_type="eval_run",
         resource_id=lambda r: r.run_id,
         timeout_seconds=900,
-        retries=1,
+        retries=1,  # a passing search failure is tried once more before the page says so
     )
 )

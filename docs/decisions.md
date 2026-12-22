@@ -1563,7 +1563,11 @@ memory, lost on a restart. Reading a run's traces for the results page was a tra
   unchanged, its own usage tracker, a crash never takes the worker down. Cancel and the kind's timeout stop the child.
   Progress is the CLI's stage and case count. A BLOCKED verdict is a succeeded job (the verdict is evidence for a
   reviewer, never an approval); no verdict fails with the catalogued `eval_no_verdict`, its CLI error in the log only.
-  Fair use: one running per person, two per organization, two at once in all (child processes).
+  Fair use: one running per person, two per organization, two at once in all (child processes; the in-memory
+  engine keeps a kind's `concurrency_limit` as PgQueuer does). The dedupe key is per person, so a colleague's identical
+  request is their own job, which they can follow. The child never outlives its job: it is stopped when the handler
+  leaves for any reason, when the worker shuts down (the job is handed to the next worker, `WorkerStopping`), and it
+  ends by itself when its worker is killed (`exit_with_parent`).
 - **`eval.traces`** follows a run, as the person who started it (or started by the results page for runs from before
   Q6 or from the CLI). It searches the run's traces once and keeps them as its result: each case's request, response
   and assessments. This is the first text in the job store, so: the result is read only through the prompt's scope

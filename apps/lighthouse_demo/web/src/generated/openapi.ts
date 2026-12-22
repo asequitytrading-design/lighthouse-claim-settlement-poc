@@ -931,6 +931,7 @@ export interface paths {
         /**
          * Eval Run Traces
          * @description The run's traces from its ``eval.traces`` job (Q6); while it loads, its job ID for the page to follow.
+         *     ``reload``: the person's *Load again* (after a failed or partial load).
          */
         get: operations["eval_run_traces_api_evals_runs__run_id__traces_get"];
         put?: never;
@@ -4780,7 +4781,9 @@ export interface operations {
     };
     eval_run_traces_api_evals_runs__run_id__traces_get: {
         parameters: {
-            query?: never;
+            query?: {
+                reload?: boolean;
+            };
             header?: never;
             path: {
                 run_id: string;

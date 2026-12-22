@@ -518,7 +518,7 @@ def test_another_organization_sees_neither_configurations_nor_jobs(app):
 
 def test_another_organizations_run_is_not_found(app):
     app.state.services.eval_run = lambda run_id: {"run": {"run_id": run_id, "prompt_name": PROMPT}}
-    app.state.services.run_traces = lambda requester, run_id, prompt_name: {"traces": []}
+    app.state.services.run_traces = lambda requester, run_id, prompt_name, **kw: {"traces": []}
     owner = _owner(app)
     for path in ("/api/evals/runs/abc", "/api/evals/runs/abc/traces"):
         assert Person(app, "gb-admin").get(path).status_code == 404

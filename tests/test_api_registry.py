@@ -483,6 +483,106 @@ def test_eval_run_has_overview_criteria_and_traces_with_rationales(monkeypatch):
     assert client.get("/api/evals/runs/x'1/traces").status_code in (400, 404)  # never a trace search
 
 
+def _traces_jobs(client, run_id="ready"):
+    return client.services.job_service.for_resource("eval.traces", "eval_run", run_id, limit=10)
+
+
+def test_a_failed_trace_load_is_shown_with_its_notice_never_kept_or_started_again_unasked(monkeypatch):
+    """Q6 review: a passing trace-store error fails the job (after one retry); the page shows the notice and a
+    *Load again*, and asking again does not start a new job until the person does."""
+    from lighthouse_poc import eval_jobs
+
+    client, _, _, _ = _client()
+    calls = []
+
+    def down(run_id):
+        calls.append(run_id)
+        raise ConnectionError("socket reset by peer 10.0.0.7")
+
+    monkeypatch.setattr(eval_jobs, "SEARCH", down)
+    first = client.get("/api/evals/runs/ready/traces").json()
+    with Worker(client.services) as worker:
+        assert worker.wait(first["job_id"]).status.value == "failed"
+    assert len(calls) == 2  # tried once more before giving up
+    shown = client.get("/api/evals/runs/ready/traces").json()
+    assert shown["status"] == "skipped" and shown["can_reload"] and shown["notice"]["code"] == "eval_traces_unavailable"
+    assert "socket reset" not in json.dumps(shown)  # the notice, never the error text
+    assert (
+        client.get("/api/evals/runs/ready/traces").json()["job_id"] == first["job_id"]
+        and len(_traces_jobs(client)) == 1
+    )
+    monkeypatch.setattr(eval_jobs, "SEARCH", lambda run_id: [client.trace])
+    again = client.get("/api/evals/runs/ready/traces?reload=true").json()  # the person's Load again
+    assert again["status"] == "loading" and again["job_id"] != first["job_id"]
+    with Worker(client.services) as worker:
+        worker.wait(again["job_id"])
+    assert client.get("/api/evals/runs/ready/traces").json()["status"] == "ok"
+
+
+def test_a_partial_trace_load_is_read_again_after_a_short_while(monkeypatch):
+    """Q6 review: traces can arrive after the run; an empty or partial load is not kept for 30 days."""
+    from lighthouse_poc import eval_jobs
+
+    client, _, _, _ = _client()
+    monkeypatch.setattr(eval_jobs, "SEARCH", lambda run_id: [])
+    empty = client.get("/api/evals/runs/ready/traces").json()
+    with Worker(client.services) as worker:
+        worker.wait(empty["job_id"])
+    kept = client.get("/api/evals/runs/ready/traces").json()
+    assert kept["status"] == "ok" and kept["traces"] == [] and not kept["complete"]  # shown for now
+    monkeypatch.setattr(eval_jobs, "PARTIAL_KEEP_MINUTES", 0)  # ten minutes later
+    monkeypatch.setattr(eval_jobs, "SEARCH", lambda run_id: [client.trace])
+    later = client.get("/api/evals/runs/ready/traces").json()
+    assert later["status"] == "loading" and later["job_id"] != empty["job_id"]
+    with Worker(client.services) as worker:
+        worker.wait(later["job_id"])
+    done = client.get("/api/evals/runs/ready/traces").json()
+    assert done["complete"] and len(done["traces"]) == 1
+
+
+def test_trace_text_never_leaves_through_the_job_lists_or_details(monkeypatch):
+    """Q6 review: /api/jobs does not check the prompt's scope, so a traces job shows counts there; the text comes
+    only from the run's traces route."""
+    from lighthouse_poc import eval_jobs
+
+    client, _, _, _ = _client()
+    monkeypatch.setattr(eval_jobs, "SEARCH", lambda run_id: [client.trace])
+    job_id = client.get("/api/evals/runs/ready/traces").json()["job_id"]
+    with Worker(client.services) as worker:
+        worker.wait(job_id)
+    listed, detail = client.get("/api/jobs").json(), client.get(f"/api/jobs/{job_id}").json()
+    for body in (listed, detail):
+        assert "mentions a decision" not in json.dumps(body) and "case_id" not in json.dumps(body)
+    assert detail["result"] == {
+        "status": "ok",
+        "traces": 1,
+        "expected": detail["result"]["expected"],
+        "unreadable": 0,
+        "complete": True,
+    }
+    assert "mentions a decision" in json.dumps(client.get("/api/evals/runs/ready/traces").json())
+
+
+def test_a_review_decision_loads_the_runs_traces_again(monkeypatch):
+    """Q6 review: the decision adds the reviewer's assessment to the traces; the kept copy is replaced."""
+    from lighthouse_poc import eval_jobs
+
+    client, _, _, _ = _client()
+    monkeypatch.setattr(eval_jobs, "SEARCH", lambda run_id: [client.trace])
+    first = client.get("/api/evals/runs/ready/traces").json()["job_id"]
+    with Worker(client.services) as worker:
+        worker.wait(first)
+    body = {
+        "run_id": "ready",
+        "reviewer": "A. Examiner (claims lead)",
+        "rationale": "All gates pass on the golden set; judge rationale reviewed.",
+        "publish": False,
+    }
+    assert client.post(f"/api/prompts/{NAME}/versions/2/decision", json=body).json()["recorded"]
+    after = client.get("/api/evals/runs/ready/traces").json()
+    assert after["status"] == "loading" and after["job_id"] != first
+
+
 # ---------------------------------------------------------------- dashboard
 def test_dashboard_filters_cross_filter_and_drill_down():
     client, _, seen, _ = _client()

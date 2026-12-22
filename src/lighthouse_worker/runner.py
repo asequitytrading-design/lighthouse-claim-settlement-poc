@@ -30,7 +30,7 @@ from enum import Enum
 from typing import Any, Callable
 
 from lighthouse_poc.jobs import JobContext, JobKindRegistry, JobResult, JobService, Requester
-from lighthouse_poc.jobs.context import JobCancelRequested
+from lighthouse_poc.jobs.context import JobCancelRequested, WorkerStopping
 from lighthouse_poc.jobs.errors import NOTICE_TIMED_OUT, JobPayloadInvalid, UnknownJobKind
 from lighthouse_poc.usage import org_scope
 
@@ -82,9 +82,16 @@ class JobRunner:
     async def _call(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         return await asyncio.to_thread(fn, *args, **kwargs)
 
-    async def run(self, job_id: str, payload: bytes | None, *, engine_cancelled: Callable[[], bool] = lambda: False):
+    async def run(
+        self,
+        job_id: str,
+        payload: bytes | None,
+        *,
+        engine_cancelled: Callable[[], bool] = lambda: False,
+        stopping: Callable[[], bool] = lambda: False,
+    ):
         try:
-            return await self._run(job_id, payload, engine_cancelled)
+            return await self._run(job_id, payload, engine_cancelled, stopping)
         except asyncio.CancelledError:
             raise  # the worker is stopping: PgQueuer's heartbeat or the in-memory queue gives the job to the next one
         except Exception as exc:  # noqa: BLE001 - last guard: a job is never left running by a runner error
@@ -102,7 +109,13 @@ class JobRunner:
             self.metrics.finished(job.kind, job.status.value)
             return Verdict(Outcome.DONE, reason="runner_error")
 
-    async def _run(self, job_id: str, payload: bytes | None, engine_cancelled: Callable[[], bool]) -> Verdict:
+    async def _run(
+        self,
+        job_id: str,
+        payload: bytes | None,
+        engine_cancelled: Callable[[], bool],
+        stopping: Callable[[], bool] = lambda: False,
+    ) -> Verdict:
         log = {"job_id": job_id}
         job = await self._call(self.service.peek, job_id)
         if job is None or not job.status.open:
@@ -138,9 +151,9 @@ class JobRunner:
             await self._call(self.service.fail, job_id, "job_payload_invalid")
             self.metrics.finished(job.kind, "failed")
             return Verdict(Outcome.DONE, reason="payload")
-        return await self._execute(job, kind, request, engine_cancelled, log)
+        return await self._execute(job, kind, request, engine_cancelled, log, stopping)
 
-    async def _execute(self, job, kind, request, engine_cancelled, log) -> Verdict:
+    async def _execute(self, job, kind, request, engine_cancelled, log, stopping=lambda: False) -> Verdict:
         job_id, started = job.job_id, time.monotonic()
         asked = asyncio.Event()
 
@@ -162,6 +175,7 @@ class JobRunner:
             profile=self.profile,
             logger=self.logger,
             _follow_up=follow_up,
+            _stopping=stopping,
         )
         watcher = asyncio.create_task(self._watch_cancel(job_id, asked))
         limit = asyncio.timeout(kind.timeout_seconds)
@@ -177,6 +191,9 @@ class JobRunner:
             result, ref = _result(output)
         except JobCancelRequested:
             return await self._end(job, "cancelled", started, log)
+        except WorkerStopping:  # the handler stopped its work for the shutdown: the job goes to the next worker
+            self.logger.info("job handed on, worker stopping", extra=log)
+            raise asyncio.CancelledError() from None
         except Exception as exc:  # noqa: BLE001 - a handler may raise anything; it becomes a notice, never text
             if limit.expired():
                 asked.set()  # the thread cannot be stopped from outside: it sees ctx.cancelled at its next safe point

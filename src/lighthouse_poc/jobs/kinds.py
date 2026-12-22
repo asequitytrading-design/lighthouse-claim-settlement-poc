@@ -41,6 +41,9 @@ class JobKind:
     # By default a succeeded job answers the same request again (an import done once). True: the key holds only while
     # the job waits or runs, so asking again after it ended starts a new one (an evaluation, a check: Q6).
     dedupe_while_open: bool = False
+    # By default a key is shared by the organization (one import for everyone). True: per person, because a developer
+    # sees only their own jobs and could not follow a colleague's (an evaluation: Q6 review).
+    dedupe_per_person: bool = False
     resource_type: str | None = None  # what the job works on, for the Activity page and links
     resource_id: Callable[[BaseModel], str | None] | None = None
     handler: Callable[..., Any] | None = None  # (JobContext, payload) -> dict | JobResult | None; sync or async
@@ -55,6 +58,9 @@ class JobKind:
     # Days a finished job's result is kept (None: as long as the job). A result that holds text people wrote or a model
     # answered (an evaluation's traces, Q6) is cleared after this by the worker's ``jobs.clear_results`` schedule.
     keep_result_days: int | None = None
+    # What leaves the job service in place of the result (list, detail, cancel, live feed). A kind whose result holds
+    # text served elsewhere with its own access check (a run's traces, through the prompt's scope) shows a summary.
+    result_view: Callable[[dict[str, Any]], dict[str, Any]] | None = None
 
     def __post_init__(self):
         if not _KIND.match(self.name):

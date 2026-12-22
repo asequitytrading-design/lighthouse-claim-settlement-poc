@@ -5,7 +5,7 @@ import { useAccess } from "./Access";
 import { Advice } from "./Guidance";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, ChevronRight, FlaskConical, GitCompare, Loader2, X } from "lucide-react";
-import { api, errorText, fmt } from "../api";
+import { api, errorText, fmt, RunTraces } from "../api";
 import { ACTIVE_POLL_MS } from "../lib/poller";
 import { usePolling } from "../lib/usePolling";
 import Page, { Card } from "./Page";
@@ -485,15 +485,20 @@ lighthouse --profile databricks eval --prompt <new version>`}</pre>
 }
 
 function Results({ runId, perCase, criteria }: { runId: string; perCase: any[]; criteria: any[] }) {
-  const [traces, setTraces] = useState<{ status: string; detail?: string; traces: any[]; job_id?: string } | null>(null);
+  const [traces, setTraces] = useState<RunTraces | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   // Q6: the traces come from the run's eval.traces job; while it loads, asked again by PF2's rules (a few seconds,
   // backing off on failure), never longer than the page is shown
-  const read = () =>
+  const read = (reload = false) =>
     api
-      .evalTraces(runId)
+      .evalTraces(runId, reload)
       .then(setTraces)
       .catch((e) => setTraces({ status: "skipped", detail: errorText(e), traces: [] }));
+  // Q6 review: a failed or partial load is loaded again only when the person asks (never on every poll)
+  const loadAgain = () => {
+    setTraces(null);
+    read(true).then(() => update());
+  };
   const loading = traces == null || traces.status === "loading";
   const { now, update } = usePolling(read, () => (loading ? ACTIVE_POLL_MS : null));
   useEffect(() => {
@@ -514,10 +519,19 @@ function Results({ runId, perCase, criteria }: { runId: string; perCase: any[]; 
             <Loader2 size={12} className="animate-spin" /> Loading the run's traces (request, response, judge rationales) in the background.
             The first load can take up to a minute; it shows here when it is ready.
           </>
-        ) : traces.status === "ok" ? (
+        ) : traces.status === "ok" && traces.complete !== false ? (
           `${traces.traces.length} traces loaded from MLflow. Click a row for the request, response and every assessment with its rationale.`
         ) : (
-          `Traces: SKIPPED (${traces.detail}). Scores below come from Unity Catalog.`
+          <>
+            {traces.status === "ok"
+              ? `${traces.traces.length} of ${traces.expected ?? "the"} traces loaded; the rest may still be on their way.`
+              : `Traces: SKIPPED (${traces.detail}). Scores below come from Unity Catalog.`}
+            {traces.can_reload && (
+              <button onClick={loadAgain} className={btn.link}>
+                Load again
+              </button>
+            )}
+          </>
         )}
       </div>
       <table className="w-full text-sm">

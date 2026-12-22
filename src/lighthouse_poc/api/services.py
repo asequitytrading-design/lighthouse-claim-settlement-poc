@@ -571,22 +571,57 @@ class AppServices:
             for job in self.job_service.open_jobs(eval_jobs.EVAL_RUN)
         )
 
-    def run_traces(self, requester, run_id: str, prompt_name: str) -> dict:
+    def run_traces(
+        self, requester, run_id: str, prompt_name: str, *, cases: int | None = None, reload: bool = False
+    ) -> dict:
         """The run's traces from its newest ``eval.traces`` job (the route checked that the person sees the prompt).
-        Loading: the job's ID, so the page follows it; none yet (a run from before Q6 or from the CLI): start one."""
+
+        - one waits or runs: ``loading`` with its ID;
+        - it succeeded: its result, while fresh: 30 days when every case has its trace, ten minutes when the load was
+          partial or empty (traces arrive late), then loaded again;
+        - it failed or was cancelled: ``skipped`` with its catalogued notice; loaded again only when asked
+          (``reload``), never on every read (Q6 review);
+        - none yet (a run from before Q6 or from the CLI), its result cleared, or ``reload``: a new load starts."""
         from datetime import datetime, timedelta, timezone
 
         from .. import eval_jobs
         from ..jobs import JobStatus
+        from .errors import notice_for_code
 
-        fresh = datetime.now(timezone.utc) - timedelta(days=eval_jobs.TRACES_KEEP_DAYS)
-        for job in self.job_service.for_resource(eval_jobs.EVAL_TRACES, "eval_run", run_id, limit=5):
-            if job.status.open:
-                return {"status": "loading", "traces": [], "job_id": job.job_id}
-            if job.status is JobStatus.SUCCEEDED and job.result is not None and (job.finished_at or fresh) >= fresh:
-                return {**job.result, "job_id": job.job_id}
+        newest = next(iter(self.job_service.for_resource(eval_jobs.EVAL_TRACES, "eval_run", run_id, limit=1)), None)
+        if newest is not None and newest.status.open:
+            return {"status": "loading", "traces": [], "job_id": newest.job_id}
+        if newest is not None and not reload:
+            if newest.status is JobStatus.SUCCEEDED and newest.result is not None:
+                kept = newest.result
+                life = (
+                    timedelta(days=eval_jobs.TRACES_KEEP_DAYS)
+                    if kept.get("complete")
+                    else timedelta(minutes=eval_jobs.PARTIAL_KEEP_MINUTES)
+                )
+                if (newest.finished_at or datetime.min.replace(tzinfo=timezone.utc)) >= datetime.now(
+                    timezone.utc
+                ) - life:
+                    return {**kept, "job_id": newest.job_id, "can_reload": True}
+            elif newest.status is not JobStatus.SUCCEEDED:
+                notice = notice_for_code(newest.notice_code or "job_failed", newest.job_id)
+                return {
+                    "status": "skipped",
+                    "detail": (notice or {}).get("title", "The traces could not be loaded"),
+                    "notice": notice,
+                    "traces": [],
+                    "job_id": newest.job_id,
+                    "can_reload": True,
+                }
+        return self.load_run_traces(requester, run_id, prompt_name, cases=cases)
+
+    def load_run_traces(self, requester, run_id: str, prompt_name: str, *, cases: int | None = None) -> dict:
+        """Start loading a run's traces (one load at a time per run): first open, a stale result, a person's
+        *Load again*, or a review decision that added its feedback to the traces."""
+        from .. import eval_jobs
+
         started = self.job_service.enqueue(
-            requester, eval_jobs.EVAL_TRACES, {"run_id": run_id, "prompt_name": prompt_name}
+            requester, eval_jobs.EVAL_TRACES, {"run_id": run_id, "prompt_name": prompt_name, "cases": cases}
         )
         return {"status": "loading", "traces": [], "job_id": started.job.job_id}
 

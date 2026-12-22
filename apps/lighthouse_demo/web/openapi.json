@@ -4309,7 +4309,7 @@
   },
   "/api/evals/runs/{run_id}/traces": {
    "get": {
-    "description": "The run's traces from its ``eval.traces`` job (Q6); while it loads, its job ID for the page to follow.",
+    "description": "The run's traces from its ``eval.traces`` job (Q6); while it loads, its job ID for the page to follow.\n``reload``: the person's *Load again* (after a failed or partial load).",
     "operationId": "eval_run_traces_api_evals_runs__run_id__traces_get",
     "parameters": [
      {
@@ -4319,6 +4319,16 @@
       "schema": {
        "title": "Run Id",
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "reload",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Reload",
+       "type": "boolean"
       }
      }
     ],

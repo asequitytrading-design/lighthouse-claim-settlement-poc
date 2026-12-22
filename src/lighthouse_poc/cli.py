@@ -1604,6 +1604,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None, out: TextIO | None = None, context_factory: Callable | None = None) -> int:
     out = out or sys.stdout
+    if os.environ.get("LIGHTHOUSE_EXIT_WITH_PARENT"):  # an evaluation job's child: end with its worker (Q6)
+        from .eval_jobs import exit_with_parent
+
+        exit_with_parent()
     args = build_parser().parse_args(argv)
     try:
         ctx = (context_factory or bootstrap)(args, out)

@@ -699,6 +699,15 @@ RULES: tuple[ErrorRule, ...] = (
         types=("EvalRunFailed",),
     ),
     ErrorRule(
+        "eval_traces_unavailable",
+        503,
+        "The run's traces could not be loaded",
+        "The trace search did not answer, also when it was tried a second time. The run's scores and verdict are "
+        "complete; only the per-case requests, responses and judge rationales are missing from this page.",
+        f"Please choose Load again in a few minutes. If it keeps failing, please contact {ADMIN} with the reference.",
+        types=("EvalTracesUnavailable",),
+    ),
+    ErrorRule(
         "eval_config_not_found",
         404,
         "Configuration not found",

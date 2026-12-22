@@ -92,7 +92,8 @@ class JobService:
         self.access.require(requester, kind.permission)
         request = kind.validate(payload)
         raw = kind.dedupe_key(request)
-        key = f"{requester.org_id or '-'}:{raw}" if raw else None
+        owner = f"{requester.principal_id}:" if kind.dedupe_per_person else ""
+        key = f"{requester.org_id or '-'}:{owner}{raw}" if raw else None
         resource_type, resource_id = kind.resource(request)
         body = json.dumps(
             {"v": kind.payload_version, "payload": request.model_dump(mode="json")}, sort_keys=True
@@ -248,11 +249,19 @@ class JobService:
 
     def shown_to(self, requester: Requester, job: Job) -> Job:
         """The job as this person may read it: without its result when the kind names a ``result_permission`` the
-        person lacks and the job is not theirs (an auditor sees that the doctor ran, not what it found). Every read
-        that leaves the service goes through it: get, list, cancel and the live feed (Q4)."""
-        if job.result is None or job.kind not in self.kinds or job.principal_id == requester.principal_id:
+        person lacks and the job is not theirs (an auditor sees that the doctor ran, not what it found); a kind with a
+        ``result_view`` shows only that, to everyone; a kind unknown here shows no result. Every read that leaves the
+        service goes through it: get, list, cancel and the live feed (Q4)."""
+        if job.result is None:
             return job
-        needed = self.kinds.get(job.kind).result_permission
+        if job.kind not in self.kinds:  # nothing here says who may read it (Q6 review)
+            return replace(job, result=None)
+        kind = self.kinds.get(job.kind)
+        if kind.result_view is not None:
+            job = replace(job, result=kind.result_view(job.result))
+        if job.principal_id == requester.principal_id:
+            return job
+        needed = kind.result_permission
         if needed is None or self.access.allows(requester, needed, owner_id=job.principal_id, job_id=job.job_id):
             return job
         return replace(job, result=None)

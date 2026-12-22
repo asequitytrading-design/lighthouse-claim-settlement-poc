@@ -542,10 +542,13 @@ function Progress({ item }: { item: ActivityItem }) {
 /** What a result says to people: an evaluation's traces are counted, not shown (they open with the run's results). */
 function ResultView({ job }: { job: QueueJobDetail }) {
   if (job.kind === "eval.traces") {
-    const r = job.result as { status?: string; detail?: string; traces?: unknown[] };
+    // Q6 review: the job shows counts only; the text opens with the run's results (the prompt's own access check)
+    const r = job.result as { traces?: number; expected?: number | null; complete?: boolean };
     return (
       <p className="text-sm">
-        {r.status === "ok" ? `${r.traces?.length ?? 0} traces loaded for the run's results.` : `Traces skipped: ${r.detail}`}
+        {r.complete
+          ? `${r.traces ?? 0} traces loaded for the run's results.`
+          : `${r.traces ?? 0} of ${r.expected ?? "the"} traces loaded so far.`}
       </p>
     );
   }

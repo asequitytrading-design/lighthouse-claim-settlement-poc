@@ -85,6 +85,30 @@ def overrun(ctx, req: Work):
     return {"late": True}
 
 
+def limited(ctx, req: Work):
+    """Counts how many run at once (the kind allows one); waits ``req.wait`` seconds."""
+    limited.running += 1
+    limited.most = max(limited.most, limited.running)
+    try:
+        time.sleep(req.wait)
+    finally:
+        limited.running -= 1
+    return {"n": req.n}
+
+
+def hand_on(ctx, req: Work):
+    """Works until the worker stops, then stops its work and hands the job on (an evaluation's child, Q6)."""
+    from lighthouse_poc.jobs import WorkerStopping
+
+    hand_on.started.set()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if ctx.stopping:
+            raise WorkerStopping("stopping")
+        time.sleep(0.01)
+    return {"finished": True}
+
+
 async def async_progress(ctx, req: Work):
     await ctx.aprogress(0.5, "half")
     return {"async": req.n}
@@ -106,6 +130,8 @@ def kinds() -> JobKindRegistry:
             JobKind("test.wrongtype", Work, permission="eval.run", handler=wrong_type, retries=0),
             JobKind("test.overrun", Work, permission="eval.run", handler=overrun, retries=2, timeout_seconds=1),
             JobKind("test.aprogress", Work, permission="eval.run", handler=async_progress),
+            JobKind("test.limited", Work, permission="eval.run", handler=limited, concurrency_limit=1),
+            JobKind("test.handon", Work, permission="eval.run", handler=hand_on),
         )
     )
 
@@ -440,3 +466,27 @@ def test_a_result_arriving_after_the_job_was_closed_is_counted_as_what_the_row_s
     assert status(service, job.job_id).status is JobStatus.CANCELLED  # the late result never overwrites it
     assert metrics.finished_total[("test.slow", "cancelled")] == 1
     assert ("test.slow", "succeeded") not in metrics.finished_total
+
+
+def test_the_in_memory_engine_keeps_each_kinds_concurrency_limit():
+    """Q6 review: PgQueuer's entrypoints keep ``concurrency_limit``; the in-memory engine (``ops_store: none``) too.
+    A job of a full kind waits in its place; other kinds go on meanwhile."""
+    limited.running = limited.most = 0
+    service, engine, _ = setup()
+    jobs = [service.enqueue(ALICE, "test.limited", {"n": n, "wait": 0.1}).job for n in range(3)]
+    other = service.enqueue(ALICE, "test.count", {"n": 9}).job
+    drain(engine, lambda: all(not status(service, j.job_id).status.open for j in (*jobs, other)))
+    assert limited.most == 1 and all(status(service, j.job_id).status is JobStatus.SUCCEEDED for j in jobs)
+    assert status(service, other.job_id).status is JobStatus.SUCCEEDED
+
+
+def test_a_stopping_worker_hands_a_running_job_on_instead_of_ending_it():
+    """Q6 review: a handler that stops its child for the shutdown raises ``WorkerStopping``; the job stays running
+    (the next worker picks it again) and its queue entry is kept."""
+    hand_on.started = threading.Event()
+    service, engine, _ = setup()
+    queue = engine.queue
+    job = service.enqueue(ALICE, "test.handon", {}).job
+    drain(engine, hand_on.started.is_set)
+    assert status(service, job.job_id).status is JobStatus.RUNNING  # not failed, not cancelled
+    assert [e.job_id for e in queue.entries] == [job.job_id]

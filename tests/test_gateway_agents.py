@@ -490,6 +490,11 @@ def test_api_lists_states_and_shows_a_key_once():
     jobs.succeed(started.json()["job_id"], result={"agents": 1, "added": 1, "corrected": 1, "removed": 0, "failed": 0})
     last = client.get("/api/platform/gateway/agents").json()["last_check"]
     assert last["error"] is None and last["changes"] == 2 and last["failed"] == 0  # the page reads the newest check
+    timed_out = client.post("/api/platform/gateway/check").json()["job_id"]  # a new check once the last one ended
+    jobs.claim(timed_out)
+    jobs.fail(timed_out, "job_timed_out")
+    last = client.get("/api/platform/gateway/agents").json()["last_check"]
+    assert last["error"].startswith("The check took too long") and "refused" not in last["error"]  # not a refusal
     assert client.delete("/api/agents/marketplace/a/gateway-key").json() == {"agent_id": "a", "removed": True}
 
 
