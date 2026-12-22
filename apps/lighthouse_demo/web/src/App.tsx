@@ -1,8 +1,9 @@
 import { FrameA11y, SkipLink } from "./components/a11y";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
-import { api, Model } from "./api";
-import Sidebar, { ALL_ITEMS, Features, featureOn, permits, TopBar, View } from "./components/Sidebar";
+import { api } from "./api";
+import { useModels } from "./lib/useModels";
+import Sidebar, { ALL_ITEMS, featureOn, permits, TopBar, View } from "./components/Sidebar";
 import AgentWorkspace from "./components/AgentWorkspace";
 import AgentMarketplace from "./components/AgentMarketplace";
 import Playground from "./components/Playground";
@@ -76,8 +77,22 @@ export default function App() {
 
 const narrow = window.matchMedia("(max-width: 900px)");
 
+/** Runs `start` once the browser is idle after the shell showed (at most `wait` ms later); cancelled on unmount. */
+function afterShell(start: () => void, wait = 2000): () => void {
+  const w = window as Window & {
+    requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+  };
+  if (w.requestIdleCallback && w.cancelIdleCallback) {
+    const id = w.requestIdleCallback(start, { timeout: wait });
+    return () => w.cancelIdleCallback!(id);
+  }
+  const id = window.setTimeout(start, Math.min(300, wait)); // no idle callbacks (Safari): shortly after, within `wait`
+  return () => window.clearTimeout(id);
+}
+
 function Shell() {
-  const { can } = useAccess();
+  const { can, features } = useAccess();
   const [requestedView, setViewState] = useState<View>(viewFromHash);
   const [sub, setSub] = useState<string[]>(subFromHash);
   const go = (v: View, parts: string[] = []) => {
@@ -103,9 +118,9 @@ function Shell() {
     };
   }, []);
   const [theme, setTheme] = useState<"light" | "dark">(initialTheme);
-  const [models, setModels] = useState<Model[]>([]);
+  // PF4: the feature switches came with the start call (useAccess), so no page loads before they are known. The full
+  // status check (model connection, live settings, conversation store) follows once the shell shows, never before.
   const [health, setHealth] = useState<Record<string, any> | null>(null);
-  const features = health?.features as Features | undefined;
   // a page whose feature is switched off (config/features.yaml) is not reachable by link or history either
   // #agents without an agent (old bookmarks, history) is the Agent Registry; #agents/<agent> is the agent's chat
   const requested: View = requestedView === "agents" && !sub[0] ? "marketplace" : requestedView;
@@ -160,16 +175,18 @@ function Shell() {
     }
   }, [theme]);
 
-  useEffect(() => {
-    api
-      .models()
-      .then(setModels)
-      .catch(() => setModels([])); // Playground model list
-    api
-      .health()
-      .then(setHealth)
-      .catch(() => setHealth({ workspace_auth: "unreachable" }));
-  }, []);
+  useEffect(
+    () =>
+      afterShell(() =>
+        api
+          .healthDeep()
+          .then(setHealth)
+          .catch(() => setHealth({ workspace_auth: "unreachable" })),
+      ),
+    [],
+  );
+  // the model list is fetched once (useModels shares it) and only by the pages that show it
+  const models = useModels((view === "agents" && !!sub[0]) || view === "playground").data ?? [];
   const openAgent = (agent: string, session: string | null, replace = false) => {
     const parts = [agent, ...(session ? [session] : [])];
     if (replace) {
@@ -180,6 +197,7 @@ function Shell() {
 
   return (
     <JobsProvider
+      enabled={featureOn(features, "evals")}
       nav={{
         openRun: (id) => go("evals", id ? [id] : []),
         review: (name, version, run) => go("registry", [encodeURIComponent(name), version, run]),

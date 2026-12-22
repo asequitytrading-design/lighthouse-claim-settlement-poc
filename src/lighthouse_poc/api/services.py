@@ -1908,7 +1908,16 @@ class AppServices:
         return {"cleared": self.cache.clear() if self.cache is not None else 0}
 
     # ------------------------------------------------------------ health
+    def shell(self) -> dict:
+        """What the UI shell needs besides the person (``/api/bootstrap``, PF4): from memory only."""
+        return {"profile": self.profile.name, "features": self.settings.features.as_dict()}
+
+    def liveness(self) -> dict:
+        """``/api/health`` (PF4): the process answers. No configuration refresh, no credentials, no database."""
+        return {"status": "ok", **self.shell()}
+
     def health(self) -> dict:
+        """``/api/health/deep``: everything the status line, Home's platform signals and the runbooks check."""
         checks = {
             "profile": self.profile.name,
             "session_store": self.store.describe(),

@@ -153,10 +153,10 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Manual fixes during setup | Edits needed outside `config/workspace.yaml` to set up a workspace (doctor code-scan hits plus hand edits) | count | doctor report (`doctor_completed`, code scan section) | 0 | Engineer |
 | Doctor MISSING count | Findings with status MISSING in one doctor run | count | `doctor_completed` log line (`kpi_name=doctor_missing_count`) | 0 before the first deploy | Engineer |
 | Setup time to first answer | Minutes from unzip to the copilot answering on a fresh workspace | minutes | manual stopwatch in the setup log | < 60 | Product owner |
-| Features switched on vs shipped scope | Features reported `true` in `/api/health` that are not in the demo scope (registry, review, evals, datasets, usecases, playground, scorers, observability, lakebase, home) | count | `GET /api/health` `features` | 0 for the client demo | Engineer |
+| Features switched on vs shipped scope | Features reported `true` in `/api/health` that are not in the demo scope (registry, review, evals, datasets, usecases, playground, scorers, observability, lakebase, home) | count | `GET /api/health` (or `/api/bootstrap`) `features` | 0 for the client demo | Engineer |
 | Feature-off notices served | Requests answered with `feature_disabled` (a link or client calling a switched-off route) | count | HTTP 404 responses whose body code is `feature_disabled` (middleware in `api/app.py`) | 0 from the UI (links are hidden) | Engineer |
 | Direct model call success | Share of model calls through `databricks_serving` that end `ok` | percent | `model_invocation.status` | >= 99% | Engineer |
-| Lakebase connected | `/api/health.lakebase.connected` is true on the demo app | boolean | `GET /api/health`, Observability → Lakebase | true before every demo | Engineer |
+| Lakebase connected | `/api/health/deep.lakebase.connected` is true on the demo app | boolean | `GET /api/health/deep` (signed in), Observability → Lakebase | true before every demo | Engineer |
 | Config fields unresolved before deploy | MISSING findings of the doctor for fields in `docs/required-config.md` | count | doctor report | 0 | Engineer |
 | Role matrix agreement | Cells of the spec's role matrix that the shipped role catalog decides as specified | percent | `tests/test_access_core.py::test_role_matrix` (CI) | 100% | Product owner |
 | Access would-deny rate | Checks denied in `access.mode: audit` divided by all checks, before switching to `enforce` | percent | `access_decision` log lines (`access_outcome=would_deny`) | explained, then 0 for demo flows | Engineer |
@@ -343,3 +343,14 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Overlapping polls | Job or job-log polls started while the previous one is still open | count | `poller.test.ts` (slow response) | baseline possible (fixed timers, no in-flight guard); target 0 | SDE3 |
 | Progress interval | Time between job-list polls while an evaluation runs | s | `poller.test.ts` (active job); `ACTIVE_POLL_MS` | baseline 2 s; target 2-5 s (3 s) | SDE3 |
 | Failing-poll notice | Consecutive failed polls before the user sees a catalogued notice; wait between retries | count; s | `poller.test.ts` (failures) | baseline never (errors were swallowed); target notice after 3, wait doubles up to 60 s | SDE3 |
+
+### Lighter start (PF4, `docs/spec-performance.md`)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Calls before the shell | API calls the UI waits for before the shell (left panel and Home) can show | count | browser network log; `scripts/perf_probe.py --scenario start` | baseline 2 (`/auth/providers`, `/api/me`); target 1 (`/api/bootstrap`), reached locally 2026-12-22 | SDE3 |
+| Home shell time | From navigation to Home's heading visible, signed in, warm | ms | browser trace (Playwright, `#main h1`); `perf_probe.py` for the start call | local baseline p50 127 ms, after 129 ms (each call costs a few ms locally); target at most 2 s on the client's workspace (PD-4, PF9) | SDE3 |
+| Model list fetches | `/api/models` calls per page load | count | browser network log; `src/lib/shared.test.ts` | baseline 2 (shell and Home); target 1, and 0 on pages that show no models | SDE3 |
+| Home calls for switched-off features | Home calls to routes of a feature that is off | count | `src/lib/homeLoads.test.ts`; `feature_disabled` responses | baseline possible (loaders started before the feature map arrived); target 0 | SDE3 |
+| Home calls cancelled on leaving | Card calls still running when a person leaves Home that are aborted | count | browser network log (`net::ERR_ABORTED`); `src/lib/abortScope.test.ts` | baseline 0 (they ran on and were dropped); locally 11 of 11 aborted | SDE3 |
+| Liveness cost | Configuration reads, credential builds and database probes of one `GET /api/health` | count | `tests/test_ui_start.py`; `perf_probe.py` (`stmts`: only the session cookie's, or 0 without one) | baseline 1 configuration refresh per TTL, a credential build and a Lakebase probe per call; target 0 (moved to `/api/health/deep`) | SDE3 |

@@ -3222,6 +3222,23 @@
     "summary": "Marketplace Retire"
    }
   },
+  "/api/bootstrap": {
+   "get": {
+    "description": "The UI's first and only call before the shell shows (PF4): the person (as /api/me), the sign-in options (as\n/auth/providers) and the shell's facts. The session was resolved once by the middleware (PF1).",
+    "operationId": "bootstrap_api_bootstrap_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Bootstrap"
+   }
+  },
   "/api/cache": {
    "delete": {
     "operationId": "cache_clear_api_cache_delete",
@@ -4628,6 +4645,7 @@
   },
   "/api/health": {
    "get": {
+    "description": "Liveness (PF4): answers from memory; no configuration refresh, credential or database.",
     "operationId": "health_api_health_get",
     "responses": {
      "200": {
@@ -4640,6 +4658,23 @@
      }
     },
     "summary": "Health"
+   }
+  },
+  "/api/health/deep": {
+   "get": {
+    "description": "The full check: live settings read again, model connection, conversation store (Doctor, setup, the UI's\nstatus once the shell shows).",
+    "operationId": "health_deep_api_health_deep_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Health Deep"
    }
   },
   "/api/jobs": {

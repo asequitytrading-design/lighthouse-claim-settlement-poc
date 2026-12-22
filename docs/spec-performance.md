@@ -110,6 +110,11 @@ time; a suspension still ends sessions at once. **Done when:** a warm page stays
 
 ### PF4: lighter start
 
+**Status (2026-12-22, #188): built locally** (`GET /api/bootstrap`; `/api/health` as liveness and `/api/health/deep`
+for the full check; `src/lib/shared.ts` + `useModels`, `src/lib/homeLoads.ts`, `src/lib/abortScope.ts`). Locally the
+shell waits for one call instead of two, the model list is fetched once, leaving Home aborts its card calls; numbers
+are in the Progress log. Not run on the client's workspace: that is PF9.
+
 **Builds:** one bootstrap call returns what the shell needs before anything else (identity and permissions, features,
 sign-in providers); the model list is fetched once and shared; optional loaders start only after the features are
 known and never for a switched-off feature; Home renders its shell at once and its cards load on their own,

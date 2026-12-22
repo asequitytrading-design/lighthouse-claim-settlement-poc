@@ -93,11 +93,13 @@ def test_switched_off_routes_answer_with_a_catalogued_notice():
 
 
 def test_health_reports_features_and_lakebase_status_without_failing():
-    body = _client(load_features(DEMO_SCOPE)).get("/api/health").json()
+    body = _client(load_features(DEMO_SCOPE)).get("/api/health/deep").json()
     assert body["features"]["agents"] is False and body["features"]["registry"] is True
     assert body["lakebase"]["connected"] is False and body["lakebase"]["requested"] == "sqlite"
-    off = _client(load_features({"LIGHTHOUSE_FEATURES": "-lakebase"})).get("/api/health").json()
+    off = _client(load_features({"LIGHTHOUSE_FEATURES": "-lakebase"})).get("/api/health/deep").json()
     assert "lakebase" not in off
+    live = _client(load_features(DEMO_SCOPE)).get("/api/health").json()  # liveness keeps the feature map (PF4)
+    assert live["features"]["agents"] is False and "lakebase" not in live
 
 
 def test_warmup_skips_the_copilot_when_agents_are_off():

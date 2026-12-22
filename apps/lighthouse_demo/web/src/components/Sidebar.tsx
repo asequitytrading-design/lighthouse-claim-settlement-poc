@@ -55,8 +55,8 @@ export type View =
   | "organizations"
   | "environments";
 
-// Feature switches (config/features.yaml, ADR-027): the API reports them in /api/health and the
-// UI hides what is off. Unknown (health not loaded or unreachable) means everything is shown.
+// Feature switches (config/features.yaml, ADR-027): the API reports them in /api/bootstrap (useAccess().features,
+// PF4) and the UI hides what is off. Unknown (the start call failed) means everything is shown.
 export type Features = Record<string, boolean>;
 export const FEATURE_OF: Record<View, string> = {
   home: "home",
@@ -240,13 +240,12 @@ function AdminMenu({ items, view, onOpen, collapsed }: { items: Item[]; view: Vi
 }
 
 export default function Sidebar(p: Props) {
-  const features = p.health?.features as Features | undefined;
-  const { can } = useAccess();
+  const { can, features, profile } = useAccess();
   const allowed = (v: View) => featureOn(features, v) && permits(can, v);
   const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => allowed(i.id)) })).filter((g) => g.items.length > 0);
   const admin = ADMIN.filter((i) => allowed(i.id));
   const ok = p.health?.workspace_auth === "ok";
-  const local = String(p.health?.profile ?? "").startsWith("local"); // local stack: Kong + local Postgres
+  const local = String(profile ?? p.health?.profile ?? "").startsWith("local"); // local stack: Kong + local Postgres
   const dot = <span className={`h-2 w-2 rounded-full shrink-0 ${p.health == null ? "bg-muted" : ok ? "bg-ok" : "bg-bad"}`} />;
   const healthTitle = p.health ? JSON.stringify(p.health, null, 1) : "checking";
   const open = (id: View) => p.onView(id);

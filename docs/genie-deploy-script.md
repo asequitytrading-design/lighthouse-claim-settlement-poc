@@ -101,7 +101,7 @@ Expected: app `lighthouse-demo-dev` reaches `RUNNING`. Print the app URL.
 service principal receives its grants, demo data is imported, and the smoke checks print OK for the
 prompt registry, evaluations, observability, scorers and Lakebase.
 
-**Step 8: verify.** Open `<app url>/api/health`. Expected JSON: `features` shows registry, evals, datasets,
+**Step 8: verify.** Open `<app url>/api/health/deep` (signed in). Expected JSON: `features` shows registry, evals, datasets,
 usecases, review, playground, scorers, observability, lakebase, home as true; `lakebase` reports connected.
 Then open the app and check: Home, Prompt registry (a prompt with versions), Evaluations (a run with scores),
 Observability (including the Lakebase tab).
@@ -121,7 +121,7 @@ step you did not see succeed.
 
 - Pre-flight MISSING: send the printed request to the workspace admin.
 - `bundle validate` errors: usually a missing variable; re-run notebook 08 step 3 to rewrite the overrides file.
-- App starts but `/api/health` shows migrations behind: re-run notebook 08 first pass, then restart the app.
+- App starts but `/api/health/deep` shows migrations behind: re-run notebook 08 first pass, then restart the app.
 - Model call fails: the endpoint name is wrong or the app's service principal lacks CAN_QUERY; check the app resources.
 
 Not yet proven on the client workspace; this script has not been run end to end.

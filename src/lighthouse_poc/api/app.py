@@ -1,7 +1,8 @@
 """lighthouse-api: the demo's HTTP layer (FastAPI) over src/lighthouse_poc (docs/demo-thin-ui.md).
 
 Routes (all JSON under /api; chat streams Server-Sent Events):
-  GET  /api/health                      workspace auth, session store, copilot state
+  GET  /api/health                      liveness: answers from memory (PF4)
+  GET  /api/health/deep                 workspace auth, session store, copilot state, live settings (signed in)
   POST /api/warmup                      load the copilot and touch every backend (before a demo)
   GET  /api/models                      approved/candidate app models from the governed catalog
   POST /api/chat                        {message, model?, session_id?} -> SSE AgentEvents
@@ -278,7 +279,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         # background jobs and the schedules that were threads here (gateway check, ADR-039; Kong usage, B3) run in
         # the worker: embedded in this process, or a worker service (Q10)
         services.start_worker()
-    install_access(app, access, log)  # sessions, CSRF, /auth and /api/me (ADR-028)
+    install_access(app, access, log, shell=services.shell)  # sessions, CSRF, /auth, /api/me, /api/bootstrap (ADR-028)
     from .experiments import experiments_of_use_cases, install_experiments
 
     install_experiments(app, services, access)  # use cases = MLflow experiments (ADR-030, US2)
@@ -322,6 +323,13 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     @app.get("/api/health")
     def health():
+        """Liveness (PF4): answers from memory; no configuration refresh, credential or database."""
+        return services.liveness()
+
+    @app.get("/api/health/deep")
+    def health_deep():
+        """The full check: live settings read again, model connection, conversation store (Doctor, setup, the UI's
+        status once the shell shows)."""
         services.refresh_config()
         return services.health()
 

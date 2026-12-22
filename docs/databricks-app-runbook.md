@@ -179,7 +179,7 @@ databricks bundle run lighthouse_demo -t dev
 python scripts\demo_env.py status          # app state and URL
 ```
 
-Open the app URL. Checklist (also `GET /api/health`, which reports `features` and `lakebase`):
+Open the app URL. Checklist (also `GET /api/health/deep`, signed in, which reports `features` and `lakebase`; `/api/health` is liveness only):
 
 | # | Feature | Where | Expected |
 |---|---|---|---|
