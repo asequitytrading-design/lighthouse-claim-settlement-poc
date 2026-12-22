@@ -374,7 +374,8 @@ def restart(bench: Bench, folder: Path, base: str, jobs: int, ms: int, max_concu
         except subprocess.TimeoutExpired:
             api.kill()
     run = summarise(Run("restart", 1, jobs, ms), rows, t0)
-    run.notes = {"running_at_stop": running_at_stop, "picked_again": sum(1 for j in rows if j and j.attempts > 1)}
+    handed_back = sum(1 for i in ids if any(e.kind == "handed_back" for e in bench.service.events(bench.people[0], i)))
+    run.notes = {"running_at_stop": running_at_stop, "handed_back": handed_back}
     return [run]
 
 

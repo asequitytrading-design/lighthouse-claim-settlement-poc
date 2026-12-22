@@ -545,6 +545,21 @@ It reads only (GET), prints per route the first call (cold), the p50 and p95 of 
 and SQL time the app counted, and never prints the cookie. Run it again after a change, with the same number of runs,
 and compare. Use an org admin for the `people` scenario.
 
+**Background workers.** A worker service answers `GET /metrics` on `worker.health_port` (private network only, no
+sign-in). `lighthouse_worker_jobs_queued` is the number of jobs waiting for any worker, by kind: add a worker when it stays
+above the workers' `max_concurrent` for minutes. `lighthouse_worker_jobs_finished_total{status="handed_back"}` counts the
+running jobs a stopping worker (a deploy, a restart) returned to the queue; the next worker finishes them. To measure
+the workers themselves (one vs three, fairness between two people, a killed worker, an API restart), run from a machine
+that reaches the operational store, with a profile whose `ops_store` is that store:
+
+```
+python3 scripts/jobs_acceptance.py --profile <profile> --json workers.json
+```
+
+It queues *worker checks* (a wait of known length, no model or data work) as two people who may run the setup check,
+starts and stops its own worker processes, and reports jobs per minute, waits and jobs lost (target 0). Other workers on
+the same queue may take the checks too; the report names every worker that ran one.
+
 **2. What the SQL warehouse saw.** Ask the workspace administrator to export the app service principal's statements
 from `system.query.history` for the time of a probe run. It needs `USE SCHEMA` on `system.query` and `SELECT` on
 `system.query.history` for whoever runs it (a metastore admin can grant them). The export leaves out the statement text,

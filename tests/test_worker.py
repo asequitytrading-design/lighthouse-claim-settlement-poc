@@ -491,3 +491,90 @@ def test_a_stopping_worker_hands_a_running_job_on_instead_of_ending_it():
     handed = status(service, job.job_id)
     assert handed.status is JobStatus.QUEUED and handed.attempts == 0  # not failed, not cancelled, not "lost"
     assert [e.job_id for e in queue.entries] == [job.job_id]
+
+
+# ------------------------------------------------------------------ Q14
+def _probe_service():
+    from lighthouse_poc.platform.ops_jobs import PROBE
+
+    queue = InMemoryJobQueue()
+    registry = JobKindRegistry((PROBE,))
+    service = JobService(InMemoryJobStore(), queue, registry, logger=LOG)
+    metrics = WorkerMetrics()
+    runner = JobRunner(service, registry, logger=LOG, metrics=metrics, hold_delay=0.05, cancel_check=0.02)
+    return service, MemoryEngine(queue, runner, CONFIG, metrics, LOG), metrics
+
+
+def test_the_worker_check_waits_its_time_and_names_its_worker():
+    service, engine, metrics = _probe_service()
+    job = service.enqueue(ALICE, "platform.probe", {"ms": 50}).job
+    drain(engine, lambda: not status(service, job.job_id).status.open)
+    done = status(service, job.job_id)
+    assert done.status is JobStatus.SUCCEEDED and done.result["waited_ms"] == 50
+    assert set(done.result) == {"waited_ms", "worker"}  # the wait and the worker's name, nothing else
+    with pytest.raises(Exception):
+        service.enqueue(ALICE, "platform.probe", {"ms": 10_001})  # at most 10 s: it measures workers, not patience
+
+
+def test_a_cancelled_worker_check_ends_cancelled():
+    service, engine, _ = _probe_service()
+    job = service.enqueue(ALICE, "platform.probe", {"ms": 5000}).job
+
+    def cancel_once_running():
+        if status(service, job.job_id).status is JobStatus.RUNNING:
+            service.cancel(ALICE, job.job_id)
+        return not status(service, job.job_id).status.open
+
+    drain(engine, cancel_once_running)
+    assert status(service, job.job_id).status is JobStatus.CANCELLED
+
+
+def test_a_stopping_worker_hands_the_check_back_and_starts_nothing_new():
+    """Q14: the check watches ``ctx.stopping`` like a long job; a stop hands it back (queued, attempt not counted), and
+    a job offered while the worker stops is not started."""
+    service, engine, metrics = _probe_service()
+    running = service.enqueue(ALICE, "platform.probe", {"ms": 5000}).job
+    drain(engine, lambda: status(service, running.job_id).status is JobStatus.RUNNING)
+    back = status(service, running.job_id)
+    assert (back.status, back.attempts) == (JobStatus.QUEUED, 0)
+    assert metrics.finished_total[("platform.probe", "handed_back")] == 1
+    assert [e.job_id for e in engine.queue.entries] == [running.job_id]  # still in the queue for the next worker
+
+    async def offered_while_stopping():
+        return await engine.runner.run(running.job_id, None, stopping=lambda: True)
+
+    verdict = asyncio.run(offered_while_stopping())
+    assert verdict.outcome is Outcome.HOLD and verdict.reason == "worker_stopping"
+    assert status(service, running.job_id).status is JobStatus.QUEUED  # never claimed
+
+
+def test_metrics_carry_the_queued_gauge_and_answer_without_it_when_the_store_is_away():
+    metrics = WorkerMetrics()
+
+    def away():
+        raise OSError("store unreachable")
+
+    async def go(queued):
+        server = await serve_health(0, metrics, lambda: {"mode": "service"}, host="127.0.0.1", queued=queued)
+        port = server.sockets[0].getsockname()[1]
+        text = await asyncio.to_thread(_get, f"http://127.0.0.1:{port}/metrics")
+        server.close()
+        await server.wait_closed()
+        return text
+
+    text = asyncio.run(go(lambda: {"platform.probe": 3, "eval.run": 1}))
+    assert "# TYPE lighthouse_worker_jobs_queued gauge" in text
+    assert 'lighthouse_worker_jobs_queued{kind="platform.probe"} 3' in text
+    assert 'lighthouse_worker_jobs_queued{kind="eval.run"} 1' in text
+    text = asyncio.run(go(away))
+    assert "lighthouse_worker_polling" in text and "lighthouse_worker_jobs_queued" not in text
+
+
+def test_the_queued_gauge_counts_waiting_jobs_by_kind():
+    from lighthouse_worker.main import queued_by_kind
+
+    service, _, _ = setup()
+    for n in range(3):
+        service.enqueue(Requester(f"p{n}", "org-a"), "test.count", {"n": n})
+    service.enqueue(ALICE, "test.slow", {"n": 9})
+    assert queued_by_kind(service) == {"test.count": 3, "test.slow": 1}  # kinds with none are left out
