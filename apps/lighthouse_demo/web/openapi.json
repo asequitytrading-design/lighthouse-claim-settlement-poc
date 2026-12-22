@@ -2210,6 +2210,53 @@
     "summary": "Import People"
    }
   },
+  "/api/access/orgs/{org_id}/people/import/{job_id}": {
+   "get": {
+    "description": "The admin's own people-import job (Q9): its status and, once it ended, every row's outcome as recorded in\nthe audit (ADR-052), with the result CSV; anyone else's job, or one for another organization, is not found.",
+    "operationId": "people_import_result_api_access_orgs__org_id__people_import__job_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "org_id",
+      "required": true,
+      "schema": {
+       "title": "Org Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "People Import Result"
+   }
+  },
   "/api/access/orgs/{org_id}/people/{principal_id}": {
    "delete": {
     "operationId": "remove_person_api_access_orgs__org_id__people__principal_id__delete",
@@ -3717,8 +3764,47 @@
     "summary": "Create"
    }
   },
+  "/api/datasets/jobs/{job_id}": {
+   "get": {
+    "description": "One of the person's own dataset jobs (Q9): status and, once ended, the preview or the saved summary.",
+    "operationId": "dataset_job_api_datasets_jobs__job_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Dataset Job"
+   }
+  },
   "/api/datasets/preview": {
    "post": {
+    "description": "A large upload (``jobs.inline``) is checked in a ``dataset.preview`` job (Q9): ``202``.",
     "operationId": "preview_api_datasets_preview_post",
     "requestBody": {
      "content": {
@@ -3895,6 +3981,7 @@
   },
   "/api/datasets/{name}/records": {
    "post": {
+    "description": "A large upload (``jobs.inline``) is added by a ``dataset.add`` job (Q9): ``202``.",
     "operationId": "add_api_datasets__name__records_post",
     "parameters": [
      {
@@ -6577,6 +6664,64 @@
     "summary": "Session"
    }
   },
+  "/api/sessions/{session_id}/turns/{turn_id}": {
+   "get": {
+    "description": "The events of a turn of the person's own conversation from ``after`` on, as they come (Q11): the page\nfollows a reply it left or that another tab started.",
+    "operationId": "follow_turn_api_sessions__session_id__turns__turn_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "turn_id",
+      "required": true,
+      "schema": {
+       "title": "Turn Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "After",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Follow Turn"
+   }
+  },
   "/api/traces/recent": {
    "get": {
     "operationId": "recent_traces_api_traces_recent_get",
@@ -7091,6 +7236,7 @@
   },
   "/api/usecases/{name}/golden/adopt": {
    "post": {
+    "description": "Q9: a ``golden.adopt`` job (``202``) where the worker reaches the platform tables; else as before.",
     "operationId": "adopt_api_usecases__name__golden_adopt_post",
     "parameters": [
      {
@@ -7284,9 +7430,56 @@
     "summary": "Save"
    }
   },
+  "/api/usecases/{name}/scorers/jobs/{job_id}": {
+   "get": {
+    "description": "One of the person's own trials or checks (Q8): status, progress and, once it ended, the results.",
+    "operationId": "scorer_job_api_usecases__name__scorers_jobs__job_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Scorer Job"
+   }
+  },
   "/api/usecases/{name}/scorers/trial": {
    "post": {
-    "description": "Whether it accepts the correct answers of the use case's own records. Nothing is stored.",
+    "description": "A ``scorer.trial`` job (Q8): whether the scorer accepts the correct answers of the use case's own records.\nThe file is checked here, so a broken one is refused at once; nothing is stored.",
     "operationId": "trial_api_usecases__name__scorers_trial_post",
     "parameters": [
      {
@@ -7435,6 +7628,7 @@
   },
   "/api/usecases/{name}/scorers/{scorer}/versions/{version}/check": {
    "post": {
+    "description": "A ``scorer.check`` job (Q8): the version on its examples, the outcome written on the version. A version that\nis not a draft any more, or does not exist, is refused at once; clicked twice, the open check is returned.",
     "operationId": "check_api_usecases__name__scorers__scorer__versions__version__check_post",
     "parameters": [
      {
@@ -7692,8 +7886,56 @@
     "summary": "Studio"
    }
   },
+  "/api/usecases/{name}/studio/jobs/{job_id}": {
+   "get": {
+    "description": "One of the person's own drafts (Q8): status, progress and, once it ended, the draft. Kept KEEP_DAYS days.",
+    "operationId": "studio_job_api_usecases__name__studio_jobs__job_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Studio Job"
+   }
+  },
   "/api/usecases/{name}/studio/records": {
    "post": {
+    "description": "A ``studio.records_draft`` job (Q8). The sample is read and checked here, so a wrong one is refused at once.",
     "operationId": "draft_records_api_usecases__name__studio_records_post",
     "parameters": [
      {
@@ -7741,6 +7983,7 @@
   },
   "/api/usecases/{name}/studio/scorers": {
    "post": {
+    "description": "A ``studio.scorer_draft`` job (Q8): ``202`` with its ID; the draft is read with ``.../studio/jobs/{id}``.",
     "operationId": "draft_api_usecases__name__studio_scorers_post",
     "parameters": [
      {

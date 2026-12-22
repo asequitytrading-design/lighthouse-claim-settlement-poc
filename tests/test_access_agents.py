@@ -6,6 +6,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
+from job_harness import chat_worker
 
 from lighthouse_poc.access import Scope
 from lighthouse_poc.access.cli import cli_access
@@ -44,6 +45,7 @@ def _agents_app(mode="enforce"):
     )
     services._copilot_factory = lambda: Copilot()
     services.copilot_factory = lambda: Copilot()
+    chat_worker(services)  # chat turns are jobs (Q11)
     return app, runtime, services
 
 

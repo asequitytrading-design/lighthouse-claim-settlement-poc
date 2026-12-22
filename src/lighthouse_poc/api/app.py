@@ -176,7 +176,12 @@ def _sse(events, logger: logging.Logger | None = None) -> Any:
     try:
         for event in events:
             if event.get("type") == "error":
-                notice = chat_error_event(CATALOG, category=event.get("category"), text=str(event.get("message", "")))
+                notice = chat_error_event(
+                    CATALOG,
+                    category=event.get("category"),
+                    text=str(event.get("message", "")),
+                    type_names=event.get("error_types") or (),  # an error raised in the worker (Q11)
+                )
                 if logger:
                     logger.warning(
                         "chat_error_event",
@@ -295,7 +300,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     install_configurations(app, services, access)  # evaluation configurations (US5)
     from .access_admin import install_access_admin
 
-    install_access_admin(app, access)  # organizations, members, group mappings, audit (AC6)
+    install_access_admin(app, access, services)  # organizations, members, group mappings, audit (AC6)
     from .job_routes import install_job_routes
 
     install_job_routes(app, services)  # background jobs: list, detail, cancel, live updates (Q4)
@@ -405,7 +410,31 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             "model": found.model,
             "agent_id": found.agent_id,
             "messages": [m.__dict__ for m in found.messages],
+            "turn": _open_turn(found.session_id),  # a reply still being made in the background (Q11)
         }
+
+    def _open_turn(session_id: str) -> dict | None:
+        turn = services.store.open_turn(session_id)
+        if turn is None:
+            return None
+        job = services._job_state(turn.turn_id)
+        if job is not None and not job.status.open:  # ended in a worker that could not write it down
+            return None
+        return {"turn_id": turn.turn_id, "status": turn.status, "events": len(turn.events)}
+
+    @app.get("/api/sessions/{session_id}/turns/{turn_id}")
+    def follow_turn(session_id: str, turn_id: str, request: Request, after: int = Query(default=0, ge=0)):
+        """The events of a turn of the person's own conversation from ``after`` on, as they come (Q11): the page
+        follows a reply it left or that another tab started."""
+        _own_session(request, session_id)
+        turn = services.store.turn(turn_id)
+        if turn is None or turn.session_id != session_id:
+            raise HTTPException(status_code=404, detail="turn not found")
+        return StreamingResponse(
+            _sse(services.follow_turn(turn_id, after), log),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @app.delete("/api/sessions/{session_id}")
     def delete_session(session_id: str, request: Request):

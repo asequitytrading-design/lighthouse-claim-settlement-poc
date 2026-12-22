@@ -26,7 +26,7 @@ from datetime import datetime
 from typing import Iterable
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..access.admin import holds_platform_role
@@ -40,11 +40,15 @@ from ..access.onboarding import (
     PeopleFileInvalid,
     UploadLimiter,
     result_csv,
+    rows_of_import,
     summarize,
     template_csv,
 )
 from ..access.people import PeopleManagedByOrgAdmin
 from ..access.runtime import AccessRuntime
+from .. import dataset_jobs
+from ..jobs.errors import JobNotFound
+from .job_routes import job_started, requester_of
 from ..impact import Impact, count, named
 
 _NEXT = {
@@ -123,7 +127,14 @@ def person_dict(person: Principal, bindings: Iterable[Binding], scope: Scope, no
     }
 
 
-def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadLimiter | None = None) -> None:
+def _as_job(services, rows: int, size: int) -> bool:
+    """Q9: a people file above ``jobs.inline`` is applied in the background where the worker reaches the platform."""
+    return dataset_jobs.reaches_platform(services.profile) and not services.profile.jobs.inline(rows, size)
+
+
+def install_people_routes(
+    app: FastAPI, runtime: AccessRuntime, limiter: UploadLimiter | None = None, services=None
+) -> None:
     limiter = limiter or UploadLimiter()
 
     def ready(request: Request):
@@ -212,12 +223,46 @@ def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadL
             )
             raise
         plan = OnboardingPlan(runtime.admin)
+        if not check and services is not None and _as_job(services, len(rows), declared):
+            # Q9: a large file is applied by a ``people.import`` job, after the same check of who may manage people
+            runtime.admin.people_manager(actor, org)
+            rows_out = [
+                {"number": r.number, "email": r.email, "display_name": r.display_name, "roles": list(r.roles)}
+                for r in rows
+            ]
+            started = services.job_service.enqueue(
+                requester_of(request),
+                dataset_jobs.PEOPLE_IMPORT,
+                dataset_jobs.PeopleJob(org_id=org.org_id, rows=rows_out),
+            )
+            return JSONResponse(job_started(services, started), status_code=202)
         results = plan.check(actor, org, rows) if check else plan.apply(actor, org, rows)
         return {
             "checked": bool(check),
             "summary": summarize(results).as_dict(),
             "rows": [r.as_dict() for r in results],
             "csv": result_csv(results),
+        }
+
+    @app.get("/api/access/orgs/{org_id}/people/import/{job_id}")
+    def people_import_result(org_id: str, job_id: str, request: Request):
+        """The admin's own people-import job (Q9): its status and, once it ended, every row's outcome as recorded in
+        the audit (ADR-052), with the result CSV; anyone else's job, or one for another organization, is not found."""
+        ready(request)
+        if services is None:
+            raise JobNotFound(f"job {job_id} not found")
+        found = services.own_job(requester_of(request), (dataset_jobs.PEOPLE_IMPORT,), job_id)
+        if found.get("resource_id") != org_id:
+            raise JobNotFound(f"job {job_id} not found")
+        if found["status"] != "succeeded":
+            return {**found, "rows": [], "csv": ""}
+        rows = rows_of_import(runtime.store, job_id, org_id)
+        return {
+            **found,
+            "checked": False,
+            "summary": (found.get("result") or {}).get("summary"),
+            "rows": [r.as_dict() for r in rows],
+            "csv": result_csv(rows),
         }
 
     @app.post("/api/access/orgs/{org_id}/people/{principal_id}")

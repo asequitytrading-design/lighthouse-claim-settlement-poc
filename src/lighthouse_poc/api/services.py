@@ -12,25 +12,22 @@ each tags its calls with a tracker kept to its own thread, so many run at once w
 
 from __future__ import annotations
 
-import itertools
 import logging
 import re
 import threading
 import time
-from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Callable, Iterator
 
 from ..config import Profile, workspace_host
 from ..platform.usage_recorder import FlushResult, UsageRecorder, tracked_run
-from ..sessions.store import Message, SessionStore, _now, history_for_agent
+from ..sessions.store import Message, SessionStore, _now
 from .query_cache import ACCESS, CacheCounters, domains_of, reason_of
 from .request_timing import record_cache, sql_timer, timed_sql
 from .settings import AppSettings
 
 APP_ROLES = {"app"}
 LISTED_STATUSES = {"approved", "candidate"}
-STUDIO_USE_CASE = "use_case_studio"  # one use case, two prompts (ADR-033)
 STUDIO_SCORER_PROMPT = "studio_scorer_draft"  # also its evaluation spec
 STUDIO_DATASET_PROMPT = "studio_dataset_draft"
 PLAYGROUND_CASES = 200  # saved records offered as test cases
@@ -184,30 +181,107 @@ class AppServices:
             session = self.store.create(
                 message[:60], model, agent_id=agent_id, principal_id=principal_id, org_id=org_id
             )
-        history = history_for_agent(session)
+        before = len(session.messages)
         self.store.append(session.session_id, Message("user", message, _now()))
         yield {"type": "session", "session_id": session.session_id, "title": session.title}
-        answer, meta = None, {"tools": [], "model": model}
-        with (
-            self._lock,
-            tracked_run(
-                self.profile, self.logger, "app", recorder=self._recorder(), use_case_id=self.settings.use_case
-            ),
-        ):
-            for event in self.copilot().run(message, history=history, model_key=model):
-                data = event.as_dict()
-                if event.type == "tool_result":
-                    meta["tools"].append({k: data.get(k) for k in ("name", "status", "summary", "latency_ms")})
-                elif event.type == "answer":
-                    answer = data.get("text")
-                    meta["citations"] = data.get("citations", [])
-                elif event.type == "usage":
-                    meta["usage"] = {k: v for k, v in data.items() if k != "type"}
-                elif event.type == "guardrail":
-                    meta.setdefault("guardrails", []).append(data.get("note"))
-                yield data
-        if answer:
-            self.store.append(session.session_id, Message("assistant", answer, _now(), meta))
+        started = self.start_turn(session, agent_id, message, model, before, (principal_id, org_id))
+        yield {"type": "turn", "job_id": started}
+        yield from self.follow_turn(started)
+
+    def start_turn(self, session, agent_id: str, message: str, model: str | None, before: int, owner) -> str:
+        """Queue the turn as a ``chat.turn`` job (Q11) and mark it waiting in the conversation; its job ID. A refusal
+        (fair use) raises, and the event stream reports its catalogued notice."""
+        from .. import chat_jobs
+        from ..jobs import Requester
+
+        self.ensure_chat_runtime()
+        request = chat_jobs.ChatTurn(
+            session_id=session.session_id,
+            agent_id=agent_id,
+            message=message,
+            model=model,
+            before=before,
+            use_case=self.settings.use_case,
+        )
+        enqueued = self.job_service.enqueue(Requester(*owner), self.turn_kind(), request)  # a refusal: its notice
+        self.store.start_turn(session.session_id, enqueued.job.job_id, "queued", fresh=False)
+        self.wake_worker()
+        return enqueued.job.job_id
+
+    def follow_turn(self, turn_id: str, after: int = 0, *, pause: float = 0.15, limit: float = 900.0) -> Iterator[dict]:
+        """The turn's events from the conversation store as they come (Q11), until it ended. The person may leave at
+        any moment: the turn goes on in the worker, and the conversation shows it when they come back."""
+        deadline = time.monotonic() + limit
+        while time.monotonic() < deadline:
+            turn = self.store.turn(turn_id, after)
+            for event in turn.events if turn else []:
+                after = event["seq"]
+                yield event
+            if turn is not None and not turn.open:
+                return
+            if turn is None or turn.status == "queued":
+                job = self._job_state(turn_id)  # ended before the worker wrote anything
+                if job is not None and job.status.value == "cancelled":  # Stop while it waited
+                    if turn is not None:
+                        self.store.set_turn_status(turn_id, "stopped")
+                    yield {"type": "stopped", "message": "Stopped: no answer was saved."}
+                    return
+                if job is not None and not job.status.open:  # refused in the worker
+                    yield {"type": "error", "category": "turn_failed", "message": "The reply could not be made."}
+                    return
+            time.sleep(pause)
+        yield {"type": "error", "category": "turn_slow", "message": "Still running: open the conversation later."}
+
+    def _job_state(self, job_id: str):
+        with self.job_service.store.transaction() as tx:
+            return tx.get(job_id)
+
+    def prepare_chat_turns(self) -> None:
+        """This process's own turn kind (conversations in a local SQLite file: only this process can run them), and
+        the turns it left unfinished when it last stopped: they cannot go on, so they end and their jobs with them."""
+        from .. import chat_jobs
+        from ..jobs.model import JobStatus
+
+        self.ensure_chat_runtime()  # this process's worker runs turns with this app's store and agent from the start
+        if self._local_turns():
+            chat_jobs.local_kind(self._instance)
+        ended = self.store.end_open_turns("failed") if self._local_turns() else []
+        for job_id in ended:
+            with self.job_service.store.transaction() as tx:
+                job = tx.get(job_id, lock=True)
+                if job is not None and job.status.open:
+                    tx.update(
+                        job_id,
+                        status=JobStatus.FAILED,
+                        dedupe_key=None,
+                        notice_code="job_interrupted",
+                        finished_at=self.job_service.clock(),
+                    )
+                    tx.add_event(job_id, "failed")
+        if ended:
+            self.logger.warning("chat_turns_ended_at_start", extra={"count": len(ended)})
+
+    def turn_kind(self) -> str:
+        from .. import chat_jobs
+
+        return chat_jobs.local_kind(self._instance).name if self._local_turns() else chat_jobs.CHAT_TURN
+
+    def _local_turns(self) -> bool:
+        return self.settings.session_store not in ("postgres", "lakebase")
+
+    @property
+    def _instance(self) -> str:
+        if getattr(self, "_instance_id", None) is None:
+            import uuid
+
+            self._instance_id = uuid.uuid4().hex[:12]
+        return self._instance_id
+
+    def ensure_chat_runtime(self) -> None:
+        """The app's embedded worker runs turns with this app's conversation store and agent (Q11)."""
+        from .. import chat_jobs
+
+        chat_jobs.use_runtime(lambda: (self.store, self.copilot))
 
     # ------------------------------------------------------------ playground
     # ------------------------------------------------------------ playground (Q7: playground.run jobs)
@@ -619,6 +693,8 @@ class AppServices:
         if getattr(self, "_worker", None) is None:
             from ..jobs import start_embedded
 
+            self.prepare_chat_turns()  # before the worker reads its kinds
+
             self._worker = start_embedded(self.profile, self.job_service, self.logger)
         return self._worker
 
@@ -651,10 +727,21 @@ class AppServices:
     def _job_changed(self, job) -> None:
         """An evaluation finished in this process (the embedded worker): drop cached eval queries and registry
         listings so the run shows at once. A worker service elsewhere: the caches' own expiry (60 s) applies."""
+        from ..dataset_jobs import DATASET_ADD, DATASET_CREATE, GOLDEN_ADOPT
         from ..eval_jobs import EVAL_RUN
 
         if job.kind == EVAL_RUN and not job.status.open:
             self._eval_job_done(job)
+        if job.kind in (DATASET_CREATE, DATASET_ADD, GOLDEN_ADOPT) and not job.status.open:
+            self.dataset_job_done(job.result)
+
+    def dataset_job_done(self, result: dict | None) -> None:
+        """A worker wrote a dataset (Q9): drop the cached dataset reads and its kept records, so the app shows it at
+        once. Called when such a job ends in this process and when its person reads it (a worker service elsewhere)."""
+        self._invalidate(frozenset({"datasets"}), "job_done")
+        forget = getattr(getattr(self, "_datasets_service", None), "forget", None)
+        if forget is not None:
+            forget((result or {}).get("name"))
 
     def _eval_job_done(self, job) -> None:
         """A run finished: drop cached eval queries and registry listings so it shows at once."""
@@ -722,45 +809,21 @@ class AppServices:
 
     @property
     def datasets_service(self):
+        """The dataset store, built like the worker's (``dataset_service.build_dataset_store``, Q9)."""
         if getattr(self, "_datasets_service", None) is None:
-            from ..platform.saved_datasets import MlflowCopy, build_saved_datasets, keeps_datasets
-            from .datasets import DatasetService
+            from ..dataset_service import build_dataset_store
+            from ..platform.saved_datasets import keeps_datasets
 
-            if keeps_datasets(self.profile):  # our own tables; MLflow only gets a copy (US6)
-                self._datasets_service = build_saved_datasets(
-                    self.profile,
-                    self.logger,
-                    *self.platform_sql(),
-                    copy=MlflowCopy(lambda use_case: self.experiments.experiment_id_of(use_case), self.logger),
-                    org_of=self._org_of_use_case,
-                )
-                return self._datasets_service
-            parts = (self.profile.prompt_name or "workspace.lighthouse.x").split(".")
-            if len(parts) < 3:  # datasets are named next to the UC prompts
-                from ..exceptions import DatasetStoreUnavailable
-
-                raise DatasetStoreUnavailable(
-                    f"Evaluation datasets need a Unity Catalog prompt name (catalog.schema.name); profile "
-                    f"'{self.profile.name}' uses '{self.profile.prompt_name}'. Datasets on an open-source "
-                    "MLflow registry are not supported yet (docs/portability.md, DatasetStore)."
-                )
-            catalog, schema = parts[:2]
-            from ..platform.dataset_versions import SqlSnapshotStore
-
-            query = lambda sql: self._query(sql, 5)
-            dialect = self.queries.dialect
-            self._datasets_service = DatasetService(
-                catalog,
-                schema,
+            query, execute = self.platform_sql()  # own tables: uncached reads; MLflow datasets: a 5 s cache
+            self._datasets_service = build_dataset_store(
+                self.profile,
                 self.logger,
-                query,
+                query if keeps_datasets(self.profile) else (lambda sql: self._query(sql, 5)),
+                execute,
+                lambda use_case: self.experiments.experiment_id_of(use_case),
+                self._org_of_use_case,
                 self._experiment_id,
-                execute=self._execute,
-                change_table=f"{self._mkt()}.eval_dataset_change",
-                dialect=dialect,
-                snapshots=SqlSnapshotStore(
-                    f"{self._mkt()}.eval_dataset_snapshot", query, self._execute, self.logger, dialect
-                ),
+                lambda: self.queries,
             )
         return self._datasets_service
 
@@ -950,11 +1013,19 @@ class AppServices:
         ]
         return {"datasets": seeds + uc_sets, "use_cases": shapes, "notice": notice}
 
-    def adopt_golden(self, use_case_name: str, user: str | None = None) -> dict:
+    def golden_source(self, use_case_name: str) -> dict:
+        """What adopting the golden set writes: the reviewed seed file's records, where they come from, the inputs."""
         use_case = self._use_case(use_case_name)
-        seed = self.dataset(use_case_name)
+        return {
+            "records": self.dataset(use_case_name)["records"],
+            "source": use_case["dataset"]["source"],
+            "input_variables": use_case["dataset"]["input_variables"],
+        }
+
+    def adopt_golden(self, use_case_name: str, user: str | None = None) -> dict:
+        found = self.golden_source(use_case_name)
         return self.datasets_service.adopt_golden(
-            use_case_name, seed["records"], use_case["dataset"]["source"], use_case["dataset"]["input_variables"], user
+            use_case_name, found["records"], found["source"], found["input_variables"], user
         )
 
     def default_dataset(self, use_case_name: str) -> str | None:
@@ -1107,30 +1178,38 @@ class AppServices:
             raise StudioNotPublished(f"{name}@{PUBLISHED_ALIAS} is not set")
         return self.registry_service.published_template(name)[1]
 
-    def draft_scorer(self, use_case: str, org_id: str, request: str, kind: str, current: str, prompt=None):
-        """A ScorerDraft for one use case. Nothing is saved. Calls are charged to the organization and
-        recorded under the studio's own use case."""
-        from ..agents.use_case_studio.scorer_drafter import DraftRequest, ScorerDrafter, current_text
+    def start_scorer_draft(self, requester, use_case: str, org_id: str, request: str, kind: str, current: str):
+        """A ``studio.scorer_draft`` job (Q8), prepared here at once: the studio prompt is published and its agent not
+        stopped, or the request is refused before anything waits. Nothing is saved; calls are charged to the
+        organization and recorded under the studio's own use case."""
+        from .. import studio_jobs
+        from ..agents.use_case_studio.scorer_drafter import current_text
         from ..guidance import use_case_context
 
-        prompt = prompt or self.studio_prompt()
+        prompt = self.studio_prompt()
+        self.refuse_stopped(prompt.name.rsplit(".", 1)[-1])
         shape = next((s for s in self.use_case_shapes() if s["name"] == use_case), {})
         built_in = [g.name for g in self.eval_configs.base(use_case)[0].hard_gates]
         existing = [r["name"] for r in self.scorer_review.repository.list(org_id, use_case)]
-        wanted = DraftRequest(
-            request,
-            kind,
-            use_case_context(
+        wanted = studio_jobs.ScorerDraftRequest(
+            use_case=use_case,
+            org_id=org_id,
+            prompt=studio_jobs.PromptRef.of(prompt),
+            model=self.profile.default_app_model,
+            request=request,
+            kind=kind,
+            described=use_case_context(
                 shape.get("label") or use_case.replace("_", " "),
                 shape.get("field_meanings") or {},
                 self._records_or_none(use_case),
             ),
-            tuple(shape.get("output_fields") or ()),
-            tuple([*built_in, *existing]),
-            current_text(current) if current.strip() else "",
+            output_fields=list(shape.get("output_fields") or ()),
+            existing=[*built_in, *existing],
+            current=current_text(current) if current.strip() else "",
+            changing=bool(current.strip()),
+            decision_field=shape.get("decision_field"),
         )
-        with self._studio_call(prompt):
-            return ScorerDrafter(self._model(self.profile.default_app_model), self.logger).draft(prompt, wanted)
+        return self.job_service.enqueue(requester, studio_jobs.SCORER_DRAFT, wanted)
 
     def example_records(self, use_case: str) -> list[dict]:
         """Records that show what kind of value each field holds, for the upload template; also those of a seed
@@ -1184,28 +1263,27 @@ class AppServices:
         if agent is not None and (agent.status == "paused" or self.gateway_agents.is_stopped(agent.agent_id)):
             raise AgentStopped(f"agent {agent.agent_id} is stopped or paused")
 
-    @contextmanager
-    def _studio_call(self, prompt):
-        from ..usage import case_scope
-
-        self.refuse_stopped(prompt.name.rsplit(".", 1)[-1])
-        with (
-            self._lock,
-            tracked_run(self.profile, self.logger, "studio", recorder=self._recorder(), use_case_id=STUDIO_USE_CASE),
-            case_scope(prompt_name=prompt.name, prompt_version=prompt.label),
-        ):
-            yield
-
-    def draft_records(
-        self, use_case: str, sample: list[dict], drafted: list[dict], scenario: str, count: int, wish: str, prompt=None
-    ) -> dict:
-        """Golden records for one scenario, reviewed like an upload (US8). ``sample``: the upload and the records
-        of the dataset they go into; ``drafted``: proposals not saved yet. Nothing is saved."""
-        from ..agents.use_case_studio.dataset_drafter import DatasetDrafter, SampleReader
-        from ..dataset_import import review
+    def start_records_draft(
+        self,
+        requester,
+        use_case: str,
+        org_id: str,
+        sample: list[dict],
+        drafted: list[dict],
+        scenario: str,
+        count: int,
+        wish: str,
+    ):
+        """A ``studio.records_draft`` job (US8, Q8): golden records for one scenario, reviewed like an upload when the
+        job ends. ``sample``: the upload and the records of the dataset they go into; ``drafted``: proposals not saved
+        yet. Prepared here: the published prompt, and a sample with a record the model may see (identifiers are
+        refused at once, ``SampleReader.request``). Nothing is saved."""
+        from .. import studio_jobs
+        from ..agents.use_case_studio.dataset_drafter import SampleReader
         from ..guidance import use_case_context
 
-        prompt = prompt or self.studio_prompt(STUDIO_DATASET_PROMPT)
+        prompt = self.studio_prompt(STUDIO_DATASET_PROMPT)
+        self.refuse_stopped(prompt.name.rsplit(".", 1)[-1])
         shape = next(s for s in self.use_case_shapes() if s["name"] == use_case)
         variables, fields = shape["input_variables"], shape["output_fields"]
         fixed = {}  # what the gates demand of every output
@@ -1214,31 +1292,53 @@ class AppServices:
                 fixed[gate.options["field"]] = "Not determined"
             elif gate.type == "field_equals":
                 fixed[gate.options["field"]] = gate.options["value"]
-        reader = SampleReader(sample, variables)
         described = use_case_context(
             shape.get("label") or use_case.replace("_", " "), shape.get("field_meanings") or {}, []
         )
-        wanted = reader.request(scenario, count, described, fields, fixed, drafted, wish)
-        with self._studio_call(prompt):
-            found = DatasetDrafter(self._model(self.profile.default_app_model), self.logger).draft(
-                prompt, wanted, reader.others(drafted)
-            )
-        used = {str((r.get("tags") or {}).get("case_id")) for r in [*sample, *drafted]}
-        free = (i for i in (f"STUDIO-{n:03d}" for n in itertools.count(1)) if i not in used)
-        records = [reader.record(d, scenario, next(free)) for d in found.records]
-        checked = review(records, variables, fields, [*sample, *drafted], shape.get("decision_field"))
-        for row, draft in zip(checked, found.records):
-            row["warnings"] += reader.unseen(draft)
-            row["reason"] = draft["reason"]
-        return {
-            "status": found.status,
-            "scenario": scenario,
-            "explanation": found.explanation,
-            "records": checked,
-            "asked": count,
-            "errors": list(found.errors),
-            "attempts": found.attempts,
-        }
+        SampleReader(sample, variables).request(scenario, count, described, fields, fixed, drafted, wish)  # refuses now
+        wanted = studio_jobs.RecordsDraftRequest(
+            use_case=use_case,
+            org_id=org_id,
+            prompt=studio_jobs.PromptRef.of(prompt),
+            model=self.profile.default_app_model,
+            sample=sample,
+            drafted=drafted,
+            scenario=scenario,
+            count=count,
+            wish=wish,
+            variables=list(variables),
+            output_fields=list(fields),
+            fixed=fixed,
+            described=described,
+            decision_field=shape.get("decision_field"),
+        )
+        return self.job_service.enqueue(requester, studio_jobs.RECORDS_DRAFT, wanted)
+
+    def own_job(self, requester, kinds: tuple[str, ...], job_id: str) -> dict:
+        """One of the person's own jobs of ``kinds`` with its whole result and, when it ended badly, its notice (Q8, Q9).
+        Anyone else's job, also with ``job.view.all``, or one of another kind is not found."""
+        from ..jobs.errors import JobNotFound
+        from .errors import notice_for_code
+
+        fields = (*_RUN_FIELDS, "kind", "progress", "message", "result", "resource_type", "resource_id")
+        for kind in kinds:
+            try:
+                job = self.job_service.own(requester, kind, job_id)
+            except JobNotFound:
+                continue
+            notice = notice_for_code(job.notice_code, job.job_id) if job.notice_code else None
+            return {**{k: v for k, v in job.as_dict().items() if k in fields}, "notice": notice}
+        raise JobNotFound(f"job {job_id} not found")
+
+    def studio_job(self, requester, kinds: tuple[str, ...], job_id: str, use_case: str) -> dict:
+        """One of the person's own Studio or scorer jobs on ``use_case`` (Q8); one on another use case (whose access
+        the route did not check) is not found."""
+        from ..jobs.errors import JobNotFound
+
+        found = self.own_job(requester, kinds, job_id)
+        if found.get("resource_id") != use_case:
+            raise JobNotFound(f"job {job_id} not found")
+        return found
 
     def use_cases(self) -> list[dict]:
         """Evaluation specs (config/evals/*.yaml) as use cases: how each is scored and its golden

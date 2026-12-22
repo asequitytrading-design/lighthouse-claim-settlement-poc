@@ -4,6 +4,7 @@ in a background thread on the app's own job service, so a test starts jobs throu
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import threading
 import time
@@ -60,7 +61,9 @@ class Worker:
         self._thread.join(10)
 
     def job(self, job_id: str) -> Job:
-        return self.services.job_service.get(EVERYONE, job_id)
+        """The job as stored, whoever started it (with access control on, nobody is signed in here)."""
+        with self.services.job_service.store.transaction() as tx:
+            return tx.get(job_id)
 
     def wait(self, job_id: str, *, until=lambda job: not job.status.open, seconds: float = 20) -> Job:
         end = time.monotonic() + seconds
@@ -98,3 +101,104 @@ def playground(client, path: str, body: dict) -> dict:
             return client.get(f"/api/playground/history/{started.json()['job_id']}").json()["result"]
     finally:
         playground_jobs.chat_model = real
+
+
+def studio(person, services, path: str, body: dict):
+    """Run a Studio or scorer request as the app does since Q8: start the job (``202``), let a worker run it with the
+    app's own model clients and scorer review (each test's fakes), and read it back from the person's own reader
+    (``.../studio/jobs/{id}`` or ``.../scorers/jobs/{id}``). Returns that reader's response: ``.json()["result"]`` is
+    what the old synchronous route answered; a refusal before the job started is returned as it came."""
+    from lighthouse_poc import studio_jobs
+
+    saved = (studio_jobs.chat_model, studio_jobs.scorer_review, studio_jobs.checker)
+    studio_jobs.chat_model = lambda profile, key, logger: services._model(key)
+    studio_jobs.scorer_review = lambda profile, logger: services.scorer_review
+    studio_jobs.checker = lambda profile, logger: services.scorer_review._checker
+    try:
+        with Worker(services) as worker:
+            started = person.post(path, body)
+            if started.status_code != 202:
+                return started
+            job_id = started.json()["job_id"]
+            worker.wait(job_id)
+            area = "studio" if "/studio/" in path else "scorers"
+            use_case = path.split("/api/usecases/", 1)[1].split("/", 1)[0]
+            return person.get(f"/api/usecases/{use_case}/{area}/jobs/{job_id}")
+    finally:
+        studio_jobs.chat_model, studio_jobs.scorer_review, studio_jobs.checker = saved
+
+
+class _Answer:
+    """What the old synchronous route answered, rebuilt from a finished job: its result (``200``), or the job's
+    catalogued notice when it failed (``409``, as the route refused)."""
+
+    def __init__(self, read):
+        found = read.json()
+        self.text = read.text
+        if found.get("status") == "succeeded":
+            self.status_code, self._body = 200, found["result"]
+        else:
+            self.status_code, self._body = 409, {"detail": found.get("notice")}
+
+    def json(self):
+        return self._body
+
+
+class Following:
+    """A ``Person`` whose posts to the Studio and scorer job routes (Q8) wait for the job and answer like the route
+    did before; every other call goes to the person as it is."""
+
+    JOBS = ("/studio/scorers", "/studio/records", "/scorers/trial", "/check")
+
+    def __init__(self, person, app):
+        self.person, self.services = person, app.state.services
+
+    def post(self, path, body):
+        if not path.endswith(self.JOBS):
+            return self.person.post(path, body)
+        read = studio(self.person, self.services, path, body)
+        return _Answer(read) if read.status_code == 200 and "job_id" in read.json() else read
+
+    def __getattr__(self, name):
+        return getattr(self.person, name)
+
+
+@contextlib.contextmanager
+def dataset_worker(services, runtime=None):
+    """A worker for Q9's dataset and import jobs that writes with the app's own (test) stores: the dataset store the
+    test prepared and the app's access runtime, instead of building them from the profile as a worker does."""
+    from lighthouse_poc import dataset_jobs
+
+    saved = (dataset_jobs.dataset_store, dataset_jobs.access_admin)
+    dataset_jobs.dataset_store = lambda profile, logger, experiment_id, org_id: services.datasets_service
+    dataset_jobs.access_admin = lambda profile, logger: runtime or services.access_runtime
+    try:
+        with Worker(services) as worker:
+            yield worker
+    finally:
+        dataset_jobs.dataset_store, dataset_jobs.access_admin = saved
+
+
+def finished(get, worker, response, reader: str = "/api/datasets/jobs/{id}"):
+    """The answer of a request that may have become a job (Q9): a ``202`` is waited for and read back like the old
+    synchronous answer (``_Answer``); anything else is returned as it came."""
+    if response.status_code != 202:
+        return response
+    job_id = response.json()["job_id"]
+    worker.wait(job_id)
+    return _Answer(get(reader.format(id=job_id)))
+
+
+_CHAT_WORKERS: list[Worker] = []
+
+
+def chat_worker(services) -> Worker:
+    """A test worker for an app whose chat turns run as jobs (Q11), stopped after the test (``conftest``)."""
+    worker = Worker(services).__enter__()
+    _CHAT_WORKERS.append(worker)
+    return worker
+
+
+def stop_chat_workers() -> None:
+    while _CHAT_WORKERS:
+        _CHAT_WORKERS.pop().__exit__(None, None, None)

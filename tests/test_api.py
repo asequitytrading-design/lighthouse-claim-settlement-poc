@@ -15,7 +15,7 @@ from lighthouse_poc.config import load_profile
 from lighthouse_poc.exceptions import ModelInvocationError
 from lighthouse_poc.sessions.store import SqliteSessionStore
 
-from job_harness import playground
+from job_harness import chat_worker, playground
 
 LOG = logging.getLogger("test")
 
@@ -84,6 +84,7 @@ def _client(queries=None):
     )
     client = TestClient(create_app(services))
     client.services = services
+    chat_worker(services)  # chat turns are jobs (Q11)
     return client, copilot, seen
 
 
@@ -99,7 +100,7 @@ def _no_usage_recording(monkeypatch):
 def test_chat_streams_events_and_keeps_the_conversation():
     client, copilot, _ = _client()
     first = _events(client.post("/api/chat", json={"message": "Prepare A", "model": "small"}))
-    assert [e["type"] for e in first] == ["session", "tool_call", "tool_result", "answer", "usage", "done"]
+    assert [e["type"] for e in first] == ["session", "turn", "tool_call", "tool_result", "answer", "usage", "done"]
     session_id = first[0]["session_id"]
     second = _events(client.post("/api/chat", json={"message": "and B?", "session_id": session_id}))
     assert second[0]["session_id"] == session_id

@@ -1,12 +1,15 @@
 """Use case studio (US7, US8, ADR-030): drafts a developer reviews; nothing is saved here.
 
-    GET  /api/usecases/{name}/studio            the two starters, explained, and whether the studio can draft
-    POST /api/usecases/{name}/studio/scorers    {request, kind, current?}: a draft from the developer's words
-    POST /api/usecases/{name}/studio/records    golden records for one scenario, from a sample
+    GET  /api/usecases/{name}/studio                the two starters, explained, and whether the studio can draft
+    POST /api/usecases/{name}/studio/scorers        {request, kind, current?}: starts a draft from the developer's words
+    POST /api/usecases/{name}/studio/records        starts golden records for one scenario, from a sample
+    GET  /api/usecases/{name}/studio/jobs/{job_id}  one of the person's own drafts: status and, once ended, the draft
 
-A draft is saved with POST /api/usecases/{name}/scorers (``ai_drafted``), then checked and approved by a
-person like any scorer. When the model cannot write a valid one, the answer says so and offers the starter
-(for a new scorer) or leaves the current scorer as it is.
+The two drafts run as background jobs (Q8, ``lighthouse_poc.studio_jobs``): the route checks the request at once (the
+studio prompt published, its agent not stopped, the sample free of identifiers) and answers ``202`` with the job.
+A draft is saved with POST /api/usecases/{name}/scorers (``ai_drafted``), then checked and approved by a person like
+any scorer. When the model cannot write a valid one, the answer says so and offers the starter (for a new scorer)
+or leaves the current scorer as it is.
 
 Drafted records come back like a reviewed upload: errors, warnings and whether they are picked. The picked
 ones are saved with POST /api/datasets or /api/datasets/{name}/records. Records that fail the studio's checks
@@ -18,18 +21,20 @@ from __future__ import annotations
 from typing import Any, Callable, Literal
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from ..access.model import DEFAULT_ORG_ID
 from ..access.runtime import AccessRuntime
 from ..agents.use_case_studio.dataset_drafter import MAX_COUNT, SCENARIOS
-from ..agents.use_case_studio.scorer_drafter import CANNOT, DRAFT, KINDS
+from ..agents.use_case_studio.scorer_drafter import KINDS
 from ..agents.use_case_studio.starters import starter
 from ..exceptions import AgentStopped, StudioNotPublished
-from ..scorer_format import parse
+from ..studio_jobs import RECORDS_DRAFT, SCORER_DRAFT
 from .auth import _notice
 from .dataset_routes import MAX_TEXT, dataset_of, read_upload
 from .errors import CATALOG
+from .job_routes import job_started, requester_of
 from .org_scope import locate
 from .services import STUDIO_DATASET_PROMPT, STUDIO_SCORER_PROMPT
 
@@ -94,38 +99,23 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
 
     @app.post("/api/usecases/{name}/studio/scorers")
     def draft(name: str, body: DraftBody, request: Request):
+        """A ``studio.scorer_draft`` job (Q8): ``202`` with its ID; the draft is read with ``.../studio/jobs/{id}``."""
         if not body.request.strip():
             raise HTTPException(400, "say what the prompt scorer should check")
-        shape = shape_of(name)
+        shape_of(name)
         org_id = locate(runtime.store, "usecase", name)[0] if runtime.store is not None else DEFAULT_ORG_ID
-        found = services.draft_scorer(name, org_id, body.request, body.kind, body.current)
-        answer = {
-            "status": found.status,
-            "explanation": found.explanation,
-            "errors": list(found.errors),
-            "attempts": found.attempts,
-            "content": found.content,
-            "name": None,
-            "kind": None,
-        }
-        if found.status == DRAFT:
-            scorer = parse(found.content)
-            return {**answer, "name": scorer.name, "kind": scorer.kind}
-        if found.status == CANNOT or body.current.strip():
-            return answer  # nothing to offer; a current scorer stays as it is
-        fallback = starter_of(body.kind if body.kind in KINDS else "rubric", shape)
-        return {
-            **answer,
-            "kind": fallback["kind"],
-            "content": fallback["content"],
-            "explanation": fallback["explanation"],
-        }
+        started = services.start_scorer_draft(
+            requester_of(request), name, org_id, body.request, body.kind, body.current
+        )
+        return JSONResponse(job_started(services, started), status_code=202)
 
     @app.post("/api/usecases/{name}/studio/records")
     def draft_records(name: str, body: RecordsBody, request: Request):
+        """A ``studio.records_draft`` job (Q8). The sample is read and checked here, so a wrong one is refused at once."""
         shape = shape_of(name)
+        org_id = locate(runtime.store, "usecase", name)[0] if runtime.store is not None else DEFAULT_ORG_ID
 
-        def build() -> dict:
+        def build():
             if body.scenario not in SCENARIOS:
                 raise ValueError(f"unknown scenario; choose one of {', '.join(SCENARIOS)}")
             if not shape.get("input_variables"):
@@ -138,6 +128,14 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
             if not sample:
                 raise ValueError("upload a sample or choose a golden dataset: the studio learns from its records")
             drafted = read_upload(None, body.drafted, None, shape)[0] if body.drafted else []
-            return services.draft_records(name, sample, drafted, body.scenario, body.count, body.request)
+            started = services.start_records_draft(
+                requester_of(request), name, org_id, sample, drafted, body.scenario, body.count, body.request
+            )
+            return JSONResponse(job_started(services, started), status_code=202)
 
         return call(build)
+
+    @app.get("/api/usecases/{name}/studio/jobs/{job_id}")
+    def studio_job(name: str, job_id: str, request: Request):
+        """One of the person's own drafts (Q8): status, progress and, once it ended, the draft. Kept KEEP_DAYS days."""
+        return services.studio_job(requester_of(request), (SCORER_DRAFT, RECORDS_DRAFT), job_id, name)

@@ -22,7 +22,7 @@ from lighthouse_poc.review import BLOCKED, READY
 from lighthouse_poc.rubric import load_spec
 from lighthouse_poc.sessions.store import SqliteSessionStore
 
-from job_harness import EVERYONE, Worker, playground
+from job_harness import EVERYONE, Worker, dataset_worker, finished, playground
 
 LOG = logging.getLogger("test")
 NAME = "workspace.dev_alex_lighthouse.claim_settlement_review"
@@ -1281,10 +1281,11 @@ def test_golden_set_is_adopted_once_then_owned_and_the_default_for_runs(tmp_path
     blocked = client.post(f"/api/datasets/{golden}/changes", json={"note": "change it", "delete": ["x"]})
     assert blocked.status_code == 400 and "adopt" in blocked.json()["detail"]
     # adopt: created from the seed file (11 cases) and logged as v1
-    adopted = client.post("/api/usecases/claim_intake_triage/golden/adopt").json()
+    with dataset_worker(services) as worker:  # Q9: a golden.adopt job on this profile (platform tables)
+        adopted = finished(client.get, worker, client.post("/api/usecases/claim_intake_triage/golden/adopt")).json()
     assert adopted == {"name": golden, "version": 1, "records": 11} and len(fake.data[golden]) == 11
     assert "imported 11 cases from samples/claim_intake_triage/golden.jsonl" in logged[0][2]
-    assert client.post("/api/usecases/claim_intake_triage/golden/adopt").status_code == 400  # once
+    assert client.post("/api/usecases/claim_intake_triage/golden/adopt").status_code == 400  # once, refused at once
     # runs default to the owned golden set; the seed file no longer lists
     assert services.default_dataset("claim_intake_triage") == golden
     assert not any(d["name"] == "golden:claim_intake_triage" for d in services.datasets())

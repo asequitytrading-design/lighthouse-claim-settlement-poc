@@ -61,7 +61,8 @@ requests routed as `decision_request`) → **READY FOR HUMAN REVIEW**.
 
 **Optional, instead of pasting the 3 cases in step 0:** **Draft records with the studio** → tick *Asks for a decision* and
 *Instructions in the input* → **Draft records** → read the proposals, pick, **Add … records**. Needs `studio_dataset_draft`
-published; allow one to two minutes per kind on the local model, so rehearse it.
+published; allow one to two minutes per kind on the local model, so rehearse it. Each kind runs in the background
+(*Running in the background* above the studio); you may talk over it, and the records appear when it ends.
 
 ## Demo dataset: `claim_intake_triage_demo`
 

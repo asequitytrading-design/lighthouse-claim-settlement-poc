@@ -231,9 +231,11 @@ export function useJob(id: string | null): { job: QueueJobDetail | null; error: 
   return { job, error, reload: () => setTick((t) => t + 1) };
 }
 
-/** Shown by a page after it started a job: what runs, how far it is, and that the person may leave. */
-export function RunningInBackground({ job, onOpen }: { job: QueueJobDetail | null; onOpen: () => void }) {
+/** Shown by a page after it started a job: what runs, how far it is, and that the person may leave. Without `onOpen`
+ *  the link opens the job in Activity through the address (the app follows `#activity/<id>`). */
+export function RunningInBackground({ job, onOpen }: { job: QueueJobDetail | null; onOpen?: () => void }) {
   if (!job || !isOpen(job.status)) return null;
+  const open = onOpen ?? (() => (window.location.hash = `#activity/${job.job_id}`));
   const waiting = job.status === "queued";
   return (
     <div role="status" className="rounded-xl border border-accent/30 bg-accent/5 px-4 py-3 flex items-start gap-3 text-sm mb-4">
@@ -247,7 +249,7 @@ export function RunningInBackground({ job, onOpen }: { job: QueueJobDetail | nul
           {waiting && job.ahead > 0 ? `${job.ahead} ${job.ahead === 1 ? "job waits" : "jobs wait"} before it. ` : ""}
           {job.message ? `${job.message}. ` : ""}You can leave this page: a notice appears when it ends.
         </div>
-        <button onClick={onOpen} className={btn.link}>
+        <button onClick={open} className={btn.link}>
           Open in Activity
         </button>
       </div>

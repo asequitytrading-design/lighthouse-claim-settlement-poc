@@ -32,8 +32,24 @@ def _check_store(store):
     assert [m.role for m in loaded.messages] == ["user", "assistant"]
     assert loaded.messages[1].meta == {"tools": [{"name": "x"}]}
     assert any(s.session_id == session.session_id for s in store.list())
+    _check_turns(store, session.session_id)
     store.delete(session.session_id)
     assert store.get(session.session_id) is None
+    assert store.turn("turn-1") is None  # a conversation's turns go with it
+
+
+def _check_turns(store, session_id):
+    """Q11: a turn queued by the API, started by the worker, its events read from a point on, then ended."""
+    store.start_turn(session_id, "turn-1", "queued", fresh=False)
+    store.start_turn(session_id, "turn-1", "running")  # the worker
+    store.start_turn(session_id, "turn-1", "queued", fresh=False)  # the API, late: never resets the worker's turn
+    assert store.turn("turn-1").status == "running" and store.open_turn(session_id).turn_id == "turn-1"
+    assert [store.add_turn_event("turn-1", {"type": t}) for t in ("tool_call", "answer")] == [1, 2]
+    assert store.turn("turn-1", after=1).events == [{"type": "answer", "seq": 2}]
+    store.set_turn_status("turn-1", "done")
+    assert store.open_turn(session_id) is None and not store.turn("turn-1").open
+    store.start_turn(session_id, "turn-1", "running")  # handed on to another worker: starts again, events cleared
+    assert store.turn("turn-1").events == []
 
 
 def test_sqlite_store_round_trip():

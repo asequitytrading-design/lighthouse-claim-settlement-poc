@@ -6,7 +6,9 @@ from types import SimpleNamespace
 
 import mlflow
 import pytest
-from test_access_enforcement import Person, _app
+from job_harness import Following
+from test_access_enforcement import Person as _Person
+from test_access_enforcement import _app
 from test_scorer_store import Rows
 from test_use_cases import FOUND, _index
 
@@ -27,6 +29,10 @@ from lighthouse_poc.scorer_format import SCHEMA_FILE, STARTERS, ScorerFormatErro
 LOG = logging.getLogger("test_scorer_review")
 ORG, CASE = "agenticplatform", "intake_triage"
 RUBRIC, JUDGE = STARTERS["rubric"], STARTERS["judge"]
+
+
+def Person(app, persona, *args, **kwargs):  # noqa: N802 - Q8: Studio and scorer posts wait for their job
+    return Following(_Person(app, persona, *args, **kwargs), app)
 
 
 # -------------------------------------------------------------------- format

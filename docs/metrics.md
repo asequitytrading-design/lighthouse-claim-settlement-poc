@@ -346,6 +346,33 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Playground runs reopened | Runs opened again from *History* or a finish notice | count per day | `GET /api/playground/history/{id}` in `request_timing` | baseline from the first team rehearsal | Lead |
 | Playground results cleared | `playground.run` results dropped after 30 days | count per day | log event `job results cleared` (`kpi_name` `job_results_cleared`) | target: every result older than 30 days, within an hour | Lead |
 
+### Studio and scorer checks on the queue (Q8, spec-async-jobs)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Studio start response | Time for `POST .../studio/scorers`, `.../studio/records`, `.../scorers/trial` and `.../versions/{v}/check` to answer | ms | `request_timing` (PF0) | before: the whole draft (tens of seconds on a local model); target under 1 s (QD-1) | Lead |
+| Studio drafts at once | Studio and scorer jobs running at the same time in one process | count | `/metrics` `lighthouse_worker_jobs_running` | before: 1 (drafts took the process-wide lock); target `worker.max_concurrent` per worker | Lead |
+| Studio job failures | `studio.*` and `scorer.*` jobs that ended `failed`, by notice code | count per day | job store (`notice_code`) | baseline from the first team rehearsal; a rise names the model or judge route | Lead |
+| Studio results cleared | Studio and scorer results dropped after 7 days | count per day | log event `job results cleared` (`kpi_name` `job_results_cleared`) | target: every result older than 7 days, within an hour | Lead |
+
+### Datasets and imports on the queue (Q9, spec-async-jobs)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Upload start response | Time for `POST /api/datasets`, `.../records`, `/api/datasets/preview`, `.../golden/adopt` and a people file to answer | ms | `request_timing` (PF0) | before: the whole write (seconds for hundreds of records); target under 1 s above `jobs.inline` (QD-1) | Lead |
+| Uploads in the background | Requests above `jobs.inline` that became `dataset.*`, `golden.adopt` or `people.import` jobs, by kind | count per day | job store (`kind`) | baseline from the first team rehearsal; tune `jobs.inline` if most small uploads still wait | Lead |
+| Import job failures | `dataset.*`, `golden.adopt`, `people.import` and `seed.import` jobs that ended `failed`, by notice code | count per day | job store (`notice_code`) | target 0 outside a store outage; each one names its cause in the notice | Lead |
+| People rows audited | `person.import.row` events per people-import job against its row count | ratio | access audit (`request_id` = job ID) | target 1.0: every row's outcome readable by the admin (ADR-052) | Lead |
+
+### Chat turns on the queue (Q11, spec-async-jobs)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Turns at once | `chat.turn` jobs running at the same time in one process | count | `/metrics` `lighthouse_worker_jobs_running` | before: 1 (the process-wide lock); target `worker.max_concurrent` per worker | Lead |
+| First event delay | Time from `POST /api/chat` to the turn's first agent event on the page | ms | `request_timing` (PF0) and the turn's first `chat_turn_event` | target under 1 s more than before (queue plus the 0.15 s read) | Lead |
+| Turns finished unseen | Turns that ended while nobody followed them, then shown on return | count per day | job store (`chat.turn`, succeeded) against streams closed early | baseline from the first team rehearsal; each one is a reply that was kept instead of lost | Lead |
+| Stopped turns | `chat.turn` jobs ended `cancelled` | count per day | job store (`notice_code` `job_cancelled`) | baseline from the first rehearsal | Lead |
+
 ### Platform operations as jobs and schedules (Q10, spec-async-jobs)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |

@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.31.0 · 2026-12-22 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.33.0 · 2026-12-22 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -106,8 +106,8 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `sessions/store.py`, `sessions/cache.py`, `sessions/factory.py` | P | – | 11 | – |
 | `sessions/postgres.py` | A | Lakebase OAuth token refresh | 11, 12 | plain Postgres path already works locally |
 | `api/registry.py`, `api/evaluations.py`, `eval_jobs.py`, `api/usage_dashboard.py` | P | MLflow + named platform queries (`eval_jobs.py`: MLflow trace search in the worker, Q6) | 4, 6, 7 | no dialect SQL left (window queries via `dialect.latest_per`, time windows via `dialect.since`) |
-| `api/datasets.py` | A | MLflow managed-evals API (records); `information_schema` via the dialect | 5 | versions and compare through the DatasetStore port (done) |
-| `platform/saved_datasets.py`, `dataset_import.py`, `api/dataset_routes.py` | P | open-source MLflow dataset API for the copy only | 5 | named query `dataset_saves` in the SQL subset |
+| `dataset_service.py` (re-exported as `api/datasets.py`) | A | MLflow managed-evals API (records); `information_schema` via the dialect; built by `build_dataset_store` for the API and the worker (Q9) | 5 | versions and compare through the DatasetStore port (done) |
+| `platform/saved_datasets.py`, `dataset_import.py`, `dataset_jobs.py`, `api/dataset_routes.py` | P | open-source MLflow dataset API for the copy only | 5 | named query `dataset_saves` in the SQL subset |
 | `api/services.py`, `api/app.py`, `api/settings.py` | P | – (SQL through `PlatformQueries`, user through the Identity port) | 4, 12 | done in R13 steps 3 and 5 |
 | `apps/lighthouse_demo/web` (UI) | P | links to the MLflow UI host | – | – |
 | `cli.py` | A | profile defaults, platform commands | 4, 13 | developer commands portable; `platform ...` commands per vendor |
@@ -287,3 +287,5 @@ data-classification and retention checks before anything is copied.
 | 1.28.0 | 2026-12-21 | Live job updates on port #18 (Q4, QD-7): every job change sends `pg_notify('<schema>_jobs', job_id)` in its own transaction (`jobs/store.py`, the job ID only); the API listens on one connection per process (`jobs/feed.py`, `OpsStore.connect_async`) and falls back to polling when NOTIFY is absent (no Postgres, or a pooler in transaction mode that drops it). Plain Postgres, no vendor construct; Amazon RDS for PostgreSQL behaves the same. Tested on local Postgres, not yet on Lakebase (whether its pooler passes NOTIFY is open: the polling fallback covers it) |
 | 1.29.0 | 2026-12-21 | Port #18 used for platform operations (Q10): worker schedules claim their rounds in `schedule_run` (ops revision `ops_0002`, Postgres only, plain `CREATE TABLE IF NOT EXISTS`; in memory without an operational store) and replace the API's gateway-check and Kong usage threads; job kinds `platform.doctor`, `platform.gateway_check`, `release.record`. No new vendor code. Tested on local Postgres, not yet on Lakebase |
 | 1.31.0 | 2026-12-22 | Port #18 carries evaluations (Q6): `eval.run` runs `lighthouse eval` in a child process in the worker (before: `api/jobs.py` in the API process), `eval.traces` searches a run's MLflow traces in the worker and keeps them as its result for 30 days (`jobs.clear_results` schedule); ops revision `ops_0003` (index `job_resource`, Postgres only, plain `CREATE INDEX IF NOT EXISTS`). No new vendor service. |
+| 1.32.0 | 2026-12-22 | Port #5 (DatasetStore) is also reached from the worker (Q9): the dataset service moved to core (`dataset_service.py`, `api/datasets.py` re-exports it) with one builder, `build_dataset_store`, for the API and the worker; `dataset_jobs.py` writes uploads, golden adoptions, people imports and seed packs in background jobs. Named access query `audit_of_request` (SQL subset). No new vendor service. |
+| 1.33.0 | 2026-12-22 | The conversation store (Postgres or Lakebase, `sessions/postgres.py`; SQLite locally) gains `chat_turn` and `chat_turn_event` (Q11): a chat turn runs as a `chat.turn` job and writes its events there; plain `CREATE TABLE IF NOT EXISTS` in the store's own schema script, same SQL on both. No new vendor service. |

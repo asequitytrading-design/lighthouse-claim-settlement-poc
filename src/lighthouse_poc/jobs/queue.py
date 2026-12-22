@@ -77,6 +77,11 @@ class PgQueuerJobQueue(JobQueue):
 
         self.schema = identifier(schema, "schema")
         self.prefix = identifier(prefix, "prefix")
+        # loaded here, before any worker thread starts: two threads importing PgQueuer at once (the first request's
+        # enqueue and the embedded worker) failed with a partly initialised module (Q11 live run)
+        import pgqueuer.adapters.drivers.psycopg  # noqa: F401
+        import pgqueuer.adapters.persistence.queries  # noqa: F401
+        import pgqueuer.domain.settings  # noqa: F401
 
     def enqueue(self, tx: JobTx, entrypoint: str, payload: bytes, *, job_id: str, priority: int = 0) -> int:
         from pgqueuer.adapters.drivers.psycopg import SyncPsycopgDriver

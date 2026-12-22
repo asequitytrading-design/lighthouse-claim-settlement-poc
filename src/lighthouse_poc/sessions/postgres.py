@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
 from ..exceptions import ConfigurationError
-from .store import DEFAULT_AGENT, Message, Session, _now, owner_filter
+from .store import DEFAULT_AGENT, Message, Session, Turn, _now, owner_filter
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS chat_session (
@@ -34,6 +34,13 @@ CREATE INDEX IF NOT EXISTS chat_session_agent ON chat_session(agent_id, updated_
 ALTER TABLE chat_session ADD COLUMN IF NOT EXISTS principal_id TEXT;
 ALTER TABLE chat_session ADD COLUMN IF NOT EXISTS org_id TEXT;
 CREATE INDEX IF NOT EXISTS chat_session_owner ON chat_session(principal_id, updated_at);
+CREATE TABLE IF NOT EXISTS chat_turn (
+    turn_id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES chat_session ON DELETE CASCADE,
+    status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS chat_turn_session ON chat_turn(session_id, created_at);
+CREATE TABLE IF NOT EXISTS chat_turn_event (
+    turn_id TEXT NOT NULL REFERENCES chat_turn ON DELETE CASCADE, seq INTEGER NOT NULL, event JSONB NOT NULL,
+    PRIMARY KEY (turn_id, seq));
 """
 
 CACHE_SCHEMA = """
@@ -242,7 +249,66 @@ class PostgresSessionStore:
 
     def delete(self, session_id: str) -> None:
         with self._connector.connect() as c:
-            c.execute("DELETE FROM chat_session WHERE session_id = %s", (session_id,))
+            c.execute("DELETE FROM chat_session WHERE session_id = %s", (session_id,))  # turns go with it (cascade)
+
+    # ------------------------------------------------------------ turns (Q11)
+    def start_turn(self, session_id: str, turn_id: str, status: str = "queued", fresh: bool = True) -> None:
+        now = _now()
+        conflict = "DO UPDATE SET status = EXCLUDED.status, updated_at = EXCLUDED.updated_at" if fresh else "DO NOTHING"
+        with self._connector.connect() as c:
+            if fresh:
+                c.execute("DELETE FROM chat_turn_event WHERE turn_id = %s", (turn_id,))
+            c.execute(
+                "INSERT INTO chat_turn (turn_id, session_id, status, created_at, updated_at) "
+                f"VALUES (%s, %s, %s, %s, %s) ON CONFLICT (turn_id) {conflict}",
+                (turn_id, session_id, status, now, now),
+            )
+
+    def add_turn_event(self, turn_id: str, event: dict) -> int:
+        with self._connector.connect() as c:  # one writer per turn (its job): the next number is safe to take
+            seq = c.execute(
+                "INSERT INTO chat_turn_event (turn_id, seq, event) SELECT %s, COALESCE(MAX(seq), 0) + 1, %s "
+                "FROM chat_turn_event WHERE turn_id = %s RETURNING seq",
+                (turn_id, json.dumps(event, default=str), turn_id),
+            ).fetchone()[0]
+            c.execute("UPDATE chat_turn SET updated_at = %s WHERE turn_id = %s", (_now(), turn_id))
+        return int(seq)
+
+    def set_turn_status(self, turn_id: str, status: str) -> None:
+        with self._connector.connect() as c:
+            c.execute("UPDATE chat_turn SET status = %s, updated_at = %s WHERE turn_id = %s", (status, _now(), turn_id))
+
+    def turn(self, turn_id: str, after: int = 0) -> Turn | None:
+        with self._connector.connect() as c:
+            row = c.execute(
+                "SELECT turn_id, session_id, status, created_at, updated_at FROM chat_turn WHERE turn_id = %s",
+                (turn_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            events = c.execute(
+                "SELECT seq, event FROM chat_turn_event WHERE turn_id = %s AND seq > %s ORDER BY seq", (turn_id, after)
+            ).fetchall()
+        return Turn(*row, events=[{**(e if isinstance(e, dict) else json.loads(e)), "seq": s} for s, e in events])
+
+    def end_open_turns(self, status: str) -> list[str]:
+        """Every turn not yet ended gets ``status``; their IDs. Shared by every process, so the app does not call it
+        at start (another process may be running them)."""
+        with self._connector.connect() as c:
+            rows = c.execute(
+                "UPDATE chat_turn SET status = %s, updated_at = %s WHERE status IN ('queued', 'running') RETURNING turn_id",
+                (status, _now()),
+            ).fetchall()
+        return [r[0] for r in rows]
+
+    def open_turn(self, session_id: str) -> Turn | None:
+        with self._connector.connect() as c:
+            row = c.execute(
+                "SELECT turn_id FROM chat_turn WHERE session_id = %s AND status IN ('queued', 'running') "
+                "ORDER BY created_at DESC LIMIT 1",
+                (session_id,),
+            ).fetchone()
+        return self.turn(row[0]) if row else None
 
 
 class PgSemanticCache:

@@ -53,7 +53,8 @@ class FairUse:
     kinds: dict[str, dict[str, int]] = field(default_factory=dict)  # kind -> {"per_person": n, "per_org": m}
 
     def limits(self, kind: JobKind) -> tuple[int, int]:
-        own = self.kinds.get(kind.name, {})
+        # a process's own variant of a kind (``chat.turn.local.p<id>``, Q11) takes the limits set for the kind
+        own = self.kinds.get(kind.name) or self.kinds.get(kind.name.split(".local.")[0], {})
         return (
             int(own.get("per_person") or kind.per_person or self.per_person),
             int(own.get("per_org") or kind.per_org or self.per_org),

@@ -276,7 +276,7 @@ export const access = {
   removePerson: (org: string, id: string) =>
     json<{ removed: string }>(`/api/access/orgs/${enc(org)}/people/${enc(id)}`, { method: "DELETE" }),
   /** The file goes up as multipart; ``check`` only previews. The server keeps nothing of it (UM3). */
-  importPeople: async (org: string, file: File, check: boolean): Promise<ImportResult> => {
+  importPeople: async (org: string, file: File, check: boolean, onStarted?: (id: string) => void): Promise<ImportResult> => {
     const body = new FormData();
     body.append("file", file);
     let response: Response;
@@ -290,7 +290,13 @@ export const access = {
       throw new ApiError(0, clientNotice(0), String(e?.message ?? e));
     }
     if (!response.ok) throw await apiError(response);
-    return response.json();
+    const answer = await response.json();
+    if (!isStarted(answer)) return answer;
+    // Q9: a large file is applied in the background; its rows come back from the audit once it ended
+    onStarted?.(answer.job_id);
+    return ended<ImportResult & { status: JobStatus; notice: Notice | null }>(
+      `/api/access/orgs/${enc(org)}/people/import/${enc(answer.job_id)}`,
+    );
   },
   /** UM4 (superadmins): what moving a person changes; without ``to`` also who may own what they own next. */
   moveImpact: (id: string, to = "") => json<MoveImpact>(`/api/access/people/${enc(id)}/move/impact${to ? `?to_org_id=${enc(to)}` : ""}`),
@@ -353,6 +359,52 @@ export type QueueJobDetail = QueueJob & {
 /** What a route that started a job answers (202). */
 /** A route that started a job answers 202 with this (QD-1); `new` is false when the same request already had one. */
 export type JobStarted = { job_id: string; status: JobStatus; label: string; new?: boolean };
+/** One of the person's own Studio or scorer jobs (Q8): how it stands and, once it ended, its whole result. */
+export type OwnJob<T> = {
+  job_id: string;
+  kind: string;
+  status: JobStatus;
+  progress: number | null;
+  message: string | null;
+  notice: Notice | null;
+  result: T | null;
+};
+
+/** Waits for a job the person started: reads it with a growing pause (0.4 s to 2 s) until it ended. Resolves with
+ *  its result; a job that failed or was cancelled throws its catalogued notice, like a route that refused. */
+async function settle<T>(started: Promise<JobStarted>, path: (id: string) => string, onStarted?: (id: string) => void): Promise<T> {
+  const { job_id } = await started;
+  onStarted?.(job_id);
+  const found = await ended<OwnJob<T>>(path(job_id), (f) => f.result != null);
+  return found.result as T;
+}
+
+/** Reads a job's reader with a growing pause until it ended; returns what the reader gave once it succeeded. */
+async function ended<F extends { status: JobStatus; notice: Notice | null }>(
+  path: string,
+  complete: (found: F) => boolean = () => true,
+): Promise<F> {
+  let pause = 400;
+  for (;;) {
+    const found = await json<F>(path);
+    if (found.status === "succeeded" && complete(found)) return found;
+    if (found.status !== "queued" && found.status !== "running") {
+      throw new ApiError(409, found.notice, found.notice ? found.notice.message : `The job ended ${found.status}`);
+    }
+    await new Promise((done) => setTimeout(done, pause));
+    pause = Math.min(pause * 1.5, 2000);
+  }
+}
+
+const isStarted = (answer: unknown): answer is JobStarted =>
+  !!answer && typeof (answer as any).job_id === "string" && typeof (answer as any).label === "string";
+
+/** A request that answers at once when small and with a job when large (Q9, ``jobs.inline``): either way the answer. */
+async function orJob<T>(answer: Promise<T | JobStarted>, onStarted?: (id: string) => void): Promise<T> {
+  const found = await answer;
+  if (!isStarted(found)) return found as T;
+  return settle<T>(Promise.resolve(found), (id) => `/api/datasets/jobs/${enc(id)}`, onStarted);
+}
 /** One of the person's own Playground runs as listed (Q7): no text, the models and how each did. */
 export type PlaygroundRunRow = {
   job_id: string;
@@ -394,9 +446,14 @@ export const api = {
   sessions: (agent?: string) =>
     json<{ sessions: SessionSummary[] }>(`/api/sessions${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`).then((r) => r.sessions),
   session: (id: string) =>
-    json<{ session_id: string; title: string; agent_id: string; messages: { role: string; content: string; meta: any }[] }>(
-      `/api/sessions/${id}`,
-    ),
+    json<{
+      session_id: string;
+      title: string;
+      agent_id: string;
+      messages: { role: string; content: string; meta: any }[];
+      /** A reply still being made in the background (Q11). */
+      turn: { turn_id: string; status: string; events: number } | null;
+    }>(`/api/sessions/${id}`),
   deleteSession: (id: string) => json(`/api/sessions/${id}`, { method: "DELETE" }),
   // Q7: a Playground run is a background job (202 with its ID); its result opens from the person's history
   playground: (models: string[], prompt: string, system?: string) =>
@@ -581,26 +638,33 @@ export const api = {
   datasetTemplate: (useCase: string, format: "csv" | "json" | "jsonl") =>
     json<{ filename: string; content: string }>(`/api/usecases/${enc(useCase)}/dataset-template?format=${format}`),
   /** A sample (or edited records) as records with what is wrong or worth a look; nothing is stored. */
-  previewDataset: (body: {
-    use_case: string;
-    text?: string;
-    records?: DatasetRecord[];
-    roles?: Record<string, string>;
-    dataset?: string;
-  }) => json<SampleReview>("/api/datasets/preview", { method: "POST", body: JSON.stringify(body) }),
+  previewDataset: (
+    body: {
+      use_case: string;
+      text?: string;
+      records?: DatasetRecord[];
+      roles?: Record<string, string>;
+      dataset?: string;
+    },
+    onStarted?: (id: string) => void,
+  ) =>
+    orJob<SampleReview>(
+      json<SampleReview | JobStarted>("/api/datasets/preview", { method: "POST", body: JSON.stringify(body) }),
+      onStarted,
+    ),
   datasetRecords: (name: string) =>
     json<{
       label: string;
       version: string;
       records: { case_id: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> }[];
     }>(`/api/datasets/${enc(name)}`),
-  createDataset: (body: { use_case: string; name: string; records: DatasetRecord[]; note?: string }) =>
-    json<{ name: string; records: number }>("/api/datasets", { method: "POST", body: JSON.stringify(body) }),
-  addRecords: (name: string, records: DatasetRecord[], note?: string, base_version?: string) =>
-    json<{ name: string; added: number; version?: number }>(`/api/datasets/${enc(name)}/records`, {
-      method: "POST",
-      body: JSON.stringify({ records, note, base_version }),
-    }),
+  createDataset: (body: { use_case: string; name: string; records: DatasetRecord[]; note?: string }, onStarted?: (id: string) => void) =>
+    orJob<{ name: string; records: number }>(json("/api/datasets", { method: "POST", body: JSON.stringify(body) }), onStarted),
+  addRecords: (name: string, records: DatasetRecord[], note?: string, base_version?: string, onStarted?: (id: string) => void) =>
+    orJob<{ name: string; added: number; version?: number }>(
+      json(`/api/datasets/${enc(name)}/records`, { method: "POST", body: JSON.stringify({ records, note, base_version }) }),
+      onStarted,
+    ),
   datasetVersions: (name: string) => json<{ versions: DatasetVersion[] }>(`/api/datasets/${enc(name)}/versions`).then((r) => r.versions),
   datasetDiff: (name: string, from: string, to: string) => json<any>(`/api/datasets/${enc(name)}/diff?from=${enc(from)}&to=${enc(to)}`),
   datasetChange: (name: string, body: { note: string; add: any[]; update: any[]; delete: string[]; base_version?: string }) =>
@@ -608,8 +672,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  adoptGolden: (useCase: string) =>
-    json<{ name: string; version: number; records: number }>(`/api/usecases/${enc(useCase)}/golden/adopt`, { method: "POST" }),
+  adoptGolden: (useCase: string, onStarted?: (id: string) => void) =>
+    orJob<{ name: string; version: number; records: number }>(
+      json(`/api/usecases/${enc(useCase)}/golden/adopt`, { method: "POST" }),
+      onStarted,
+    ),
   cliContext: () => json<Record<string, string | null>>("/api/cli/context"),
   publishedPrompts: () => json<{ prompts: PublishedPrompt[] }>("/api/playground/prompts").then((r) => r.prompts),
   playgroundPrompts: () => json<{ prompts: PublishedPrompt[]; development: DevPrompt[] }>("/api/playground/prompts"),
@@ -640,27 +707,40 @@ export const api = {
       body: JSON.stringify({ content, change_note, ai_drafted }),
     }),
   studio: (useCase: string) => json<StudioInfo>(`/api/usecases/${enc(useCase)}/studio`),
-  studioScorer: (useCase: string, body: { request: string; kind: string; current: string }) =>
-    json<{ status: "draft" | "cannot" | "invalid"; explanation: string; errors: string[]; content: string | null }>(
-      `/api/usecases/${enc(useCase)}/studio/scorers`,
-      { method: "POST", body: JSON.stringify(body) },
+  /** Q8: the drafts run as background jobs; each call starts one, tells `onStarted` its ID (for the banner) and resolves
+   *  with the draft when the job ends, or throws its catalogued notice. */
+  studioScorer: (useCase: string, body: { request: string; kind: string; current: string }, onStarted?: (id: string) => void) =>
+    settle<{ status: "draft" | "cannot" | "invalid"; explanation: string; errors: string[]; content: string | null }>(
+      json<JobStarted>(`/api/usecases/${enc(useCase)}/studio/scorers`, { method: "POST", body: JSON.stringify(body) }),
+      (id) => `/api/usecases/${enc(useCase)}/studio/jobs/${enc(id)}`,
+      onStarted,
     ),
   studioRecords: (
     useCase: string,
     body: { scenario: string; count: number; records: DatasetRecord[]; dataset?: string; drafted: DatasetRecord[]; request: string },
+    onStarted?: (id: string) => void,
   ) =>
-    json<{ status: "draft" | "cannot" | "invalid"; explanation: string; errors: string[]; asked: number; records: ReviewedRecord[] }>(
-      `/api/usecases/${enc(useCase)}/studio/records`,
-      { method: "POST", body: JSON.stringify(body) },
+    settle<{ status: "draft" | "cannot" | "invalid"; explanation: string; errors: string[]; asked: number; records: ReviewedRecord[] }>(
+      json<JobStarted>(`/api/usecases/${enc(useCase)}/studio/records`, { method: "POST", body: JSON.stringify(body) }),
+      (id) => `/api/usecases/${enc(useCase)}/studio/jobs/${enc(id)}`,
+      onStarted,
     ),
   scorerVersions: (useCase: string, name: string) =>
     json<{ kind: string; versions: ScorerVersion[] }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}`),
   scorerContent: (useCase: string, name: string, v: number) =>
     json<{ content: string }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}`),
-  checkScorer: (useCase: string, name: string, v: number) =>
-    json<{ results: ScorerCheckResult[] }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}/check`, { method: "POST" }),
-  tryScorer: (useCase: string, content: string) =>
-    json<ScorerTrial>(`/api/usecases/${enc(useCase)}/scorers/trial`, { method: "POST", body: JSON.stringify({ content }) }),
+  checkScorer: (useCase: string, name: string, v: number, onStarted?: (id: string) => void) =>
+    settle<{ results: ScorerCheckResult[] }>(
+      json<JobStarted>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}/check`, { method: "POST" }),
+      (id) => `/api/usecases/${enc(useCase)}/scorers/jobs/${enc(id)}`,
+      onStarted,
+    ),
+  tryScorer: (useCase: string, content: string, onStarted?: (id: string) => void) =>
+    settle<ScorerTrial>(
+      json<JobStarted>(`/api/usecases/${enc(useCase)}/scorers/trial`, { method: "POST", body: JSON.stringify({ content }) }),
+      (id) => `/api/usecases/${enc(useCase)}/scorers/jobs/${enc(id)}`,
+      onStarted,
+    ),
   decideScorer: (useCase: string, name: string, v: number, decision: string, note: string) =>
     json<{ version: ScorerVersion; mlflow: { status: string; detail: string; name?: string } | null }>(
       `/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}/decision`,
@@ -1471,6 +1551,16 @@ export async function streamChat(
     body: JSON.stringify(body),
     signal,
   });
+  await readEvents(response, onEvent);
+}
+
+/** A reply of the person's own conversation from its first event on, as it comes (Q11): one left or still running. */
+export async function followTurn(sessionId: string, turnId: string, onEvent: (e: AgentEvent) => void, signal?: AbortSignal) {
+  const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}?after=0`, { signal });
+  await readEvents(response, onEvent);
+}
+
+async function readEvents(response: Response, onEvent: (e: AgentEvent) => void) {
   if (!response.ok || !response.body) throw await apiError(response);
   const reader = response.body.getReader();
   const decoder = new TextDecoder();

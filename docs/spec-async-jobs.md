@@ -261,13 +261,50 @@ started and in *Activity*:
   background*), shows the answer when it ends and lists *History* (paged, *Open*); a finish notice opens the run.
 - **Q8 Studio and scorers:** studio record and scorer drafting, scorer trial, scorer version check, the first test of
   a new use case.
+  **Status (2026-12-22, #198): built.** `lighthouse_poc/studio_jobs.py`, four kinds: `studio.scorer_draft` and
+  `studio.records_draft` (permission `studio.use`), `scorer.trial` and `scorer.check` (`eval.run`), all on the use
+  case (`resource_type` `usecase`). The routes check the request at once (use case and access; studio prompt published
+  and its agent not stopped; the sample free of identifiers; the scorer file valid; a check only of a draft version)
+  and answer `202`; the job does the model and judge calls, with its own per-thread usage tracker (Q7), so drafts no
+  longer take the process-wide lock. The resolved studio prompt travels in the payload, so the worker needs no
+  registry. Never retried; a check of one version clicked twice returns the open job (per person). Cancel: a draft
+  looks for it before each model call (its repairs) and once more after the last, so a cancelled draft keeps nothing;
+  a call already sent is waited for. Results kept 7 days,
+  read in full only by the person who asked (`GET .../studio/jobs/{id}`, `.../scorers/jobs/{id}`; anyone else and
+  another use case: 404); job lists and the feed show counts only (`counts_view`). The screens wait for the job and
+  show *Running in the background* while it runs; the drafts are not reopened from Activity (the screen that asked
+  shows them; Activity shows how the job ended). **The first test of a new use case** (step 5 of *Create use case*)
+  runs evaluation configurations, which are `eval.run` jobs since Q6: nothing more to move.
 - **Q9 Datasets and imports:** large uploads and previews, golden adopt, people files above a size threshold, seed
   import (CLI keeps a synchronous flag).
+  **Status (Q9, built):** above `jobs.inline` (200 records or rows, 256 KB; profile) an upload check
+  (`dataset.preview`), a new dataset or added records (`dataset.create`, `dataset.add`) and an applied people file
+  (`people.import`) answer `202`; smaller ones answer at once as before, and a people-file check never becomes a job.
+  Adopting a golden set is always a `golden.adopt` job. Jobs run only where the worker reaches the platform tables;
+  on a profile without them everything stays inline. The API checks the use case, dataset, name and who may manage
+  people at once; the worker writes through the same dataset store (`build_dataset_store`, now in core) and access
+  admin. Writes are never retried; the same upload clicked twice returns the open job (per person). Results: a
+  check's reviewed records 1 day for the person who asked, written summaries 30 days; lists show counts. A people
+  import keeps counts; its rows go to the access audit under the job's ID and are read back by the importing admin
+  only (`GET /api/access/orgs/{org}/people/import/{job}`; ADR-052). `GET /api/datasets/jobs/{id}` reads the
+  person's own dataset jobs and drops the app's cached dataset reads when one wrote. `lighthouse platform seed
+  import --background` queues `seed.import` (refused with `ops_store: none`); the default stays in place.
 - **Q10 Platform operations:** doctor run, gateway check and sync, models sync, agent key and stop/resume sync,
   release-decision recording; usage collection, gateway checks and usage flush become worker schedules
   (`@pgq.schedule`), so no API process runs daemon threads.
 - **Q11 Chat:** a turn is a job; the page streams it while open; if the person leaves, the turn finishes and the
   conversation shows it when they return.
+  **Status (Q11, built):** every turn is a `chat.turn` job (ADR-053). `POST /api/chat` stores the question, queues
+  the turn and streams its events (a new `turn` event names the job) from the conversation store, where the worker
+  writes them (`chat_turn`, `chat_turn_event`). Reopening a conversation shows a reply still running
+  (`GET /api/sessions/{id}` → `turn`) and follows it (`GET /api/sessions/{id}/turns/{turn}`, the person's own only).
+  Stop cancels the job (`POST /api/jobs/{id}/cancel`): no answer saved, the turn ends `stopped`. Turns use the
+  per-thread usage tracker, so they run side by side; the process-wide lock now guards only settings and the
+  warm-up. Errors in the worker reach the page as their catalogued notice. A separate worker service takes turns
+  only with the conversation store in Postgres or Lakebase; with SQLite the app's own kind `chat.turn.local.p<id>`
+  keeps turns in the process that holds the file, and turns it left end at its next start. Replies raise no finish
+  notice (the conversation shows them). Not shown yet: a stopped reply's "Stopped" note after the conversation is
+  reopened (the question stays, without an answer).
 
 **Tests for each:** the route answers within one second with a job ID; the result matches what the synchronous path
 produced before (same scoring, same records); access and usage tags unchanged; the demo scripts follow.
