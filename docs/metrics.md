@@ -344,6 +344,14 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Progress interval | Time between job-list polls while an evaluation runs | s | `poller.test.ts` (active job); `ACTIVE_POLL_MS` | baseline 2 s; target 2-5 s (3 s) | SDE3 |
 | Failing-poll notice | Consecutive failed polls before the user sees a catalogued notice; wait between retries | count; s | `poller.test.ts` (failures) | baseline never (errors were swallowed); target notice after 3, wait doubles up to 60 s | SDE3 |
 
+### People page (PF5, `docs/spec-performance.md`)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| People page statements | Statements one `GET /api/access/orgs/{org}/people` runs, by who asks | count | `Server-Timing` / `request_timing`; `perf_probe.py --scenario people`; `tests/test_postgres_people_page.py` | local baseline 6 (org admin), 7 (developer), 10 (superadmin), growing with inactive admins; target fixed whatever the number of admins: 5, 5, 6 (reached locally 2026-12-22), 6 with search text | SDE3 |
+| Active-admin check | Statements of one `has_active_org_admin` | count | `tests/test_postgres_people_page.py` | baseline 1 + one per admin binding read before an active admin, and run twice per People request for a superadmin; target 1, once per request | SDE3 |
+| People page latency | p95 of the People route, warm | ms | `perf_probe.py --scenario people` | target at most 2 s on the client's workspace (PD-4, PF9) | SDE3 |
+
 ### Lighter start (PF4, `docs/spec-performance.md`)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
