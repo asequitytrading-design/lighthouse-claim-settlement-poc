@@ -512,7 +512,9 @@ def test_the_worker_check_waits_its_time_and_names_its_worker():
     done = status(service, job.job_id)
     assert done.status is JobStatus.SUCCEEDED and done.result["waited_ms"] == 50
     assert set(done.result) == {"waited_ms", "worker"}  # the wait and the worker's name, nothing else
-    with pytest.raises(Exception):
+    from lighthouse_poc.jobs import JobPayloadInvalid
+
+    with pytest.raises(JobPayloadInvalid):
         service.enqueue(ALICE, "platform.probe", {"ms": 10_001})  # at most 10 s: it measures workers, not patience
 
 
