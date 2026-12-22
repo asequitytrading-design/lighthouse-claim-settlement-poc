@@ -6,7 +6,7 @@ env:
   - name: LIGHTHOUSE_PROFILE
     value: "databricks-serving"
   - name: LIGHTHOUSE_FEATURES
-    value: ""
+    value: "default"
   - name: LIGHTHOUSE_EXPERIMENT
     value: "/Workspace/Shared/poc_app_demo/lighthouse-claim-settlement-poc-dev"
   - name: SERVING_SMALL_ENDPOINT

@@ -64,7 +64,7 @@ CONFIG = {
     "endpoint_medium": "databricks-claude-haiku-4-5",
     "endpoint_judge": "databricks-claude-haiku-4-5",
     # --- features ---
-    "features": "",
+    "features": "default",
 }
 PROFILE = "databricks-serving"
 AFTER_DEPLOY = True

@@ -486,3 +486,10 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | Effective conversation store | The store the app runs with: `requested`, `in_use`, `fallback`, `reason` | label | `GET /api/health/deep` → `conversation_store`; Doctor *conversation store* | baseline: SQLite on Databricks without a sign (no `PGHOST` from an autoscaling project); target: Lakebase, no fallback | Lead |
 | Store fallbacks | App starts that fell back to SQLite | count | `session_store_fallback` log (error category `session_store`) | target 0 | Lead |
 | Conversations kept over a restart | Conversations still there after a controlled app restart | yes/no | runbook A7 check | measured 2026-12-22 against Lakebase from a laptop (written, read back by two later processes); target yes on the client's workspace | Lead |
+
+### Deploy settings (X-70)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Deploys refused for an empty app setting | `bundle run` failing with "Must specify environment variable source" | count | deploy output | baseline: every deploy with the default features (2026-12-22); target 0 (`lh_env.py render` refuses an empty setting first) | Lead |
+| Bundle upload size | Files the bundle uploads with the app's code | MB | `databricks bundle deploy` output | baseline: incl. 12 MB of hand-over zips; target: app code only (`handover/` excluded) | Lead |
