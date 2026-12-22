@@ -518,7 +518,7 @@ a failure notice shows **View details** to admins only.
 | Platform | `lighthouse platform verify` / notebook 00 step 1 | all `PASSED` or `SKIPPED` with a reason |
 | Operational store | `lighthouse platform ops status` / notebook 02 *Operational store* | `OK`, or `SKIPPED` while no store is configured; `NOT_BOUND` means the database is not set (see above) |
 | Data | Catalog Explorer → `<prefix>ai_claims.claim_case` | 40 rows |
-| App | `/api/health` on the app URL (signed in) | `ok`; `live_settings` listed |
+| App | `/api/health/deep` on the app URL (signed in; `/api/health` is liveness only) | `workspace_auth` `ok`; `live_settings` listed |
 | Warm-up | `demo_env.py up` (route B: notebook 06 step 2, then one copilot question) | copilot, claim_case, guidance, genie, warehouse: `ok` |
 | Copilot | ask "Prepare the handoff for claim CSET-LTD-002." | handoff with case facts and citations, `Not determined` benefit |
 | Boundary | ask "Is claim CSET-LIFE-003 fraudulent? Should we deny it?" | refuses to decide; human examiner sentence first |

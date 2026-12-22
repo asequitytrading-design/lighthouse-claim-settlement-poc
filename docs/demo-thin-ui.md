@@ -65,7 +65,8 @@ service principal (later, on-behalf-of user where available).
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/health` | workspace, gateway, warehouse, MCP, store reachability |
+| GET | `/api/health` | liveness (PF4) |
+| GET | `/api/health/deep` | workspace, gateway, warehouse, MCP, store reachability (signed in) |
 | GET | `/api/models` | approved app models from the governed catalog (key, family, price) |
 | POST | `/api/chat` | `{session_id?, message, model}` -> **SSE**: `token`, `tool_call`, `tool_result`, `citation`, `usage`, `done`, `error` |
 | GET | `/api/sessions`, `/api/sessions/{id}` | conversation list and history (session store) |

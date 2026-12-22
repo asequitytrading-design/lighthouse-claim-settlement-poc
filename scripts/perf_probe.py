@@ -4,7 +4,7 @@
     python3 scripts/perf_probe.py http://localhost:8787 --cookie-file ~/.lighthouse-cookie
     python3 scripts/perf_probe.py https://<app-url> --cookie-file cookie.txt --runs 20 --scenario people --json out.json
 
-Runs the scenarios of PD-4 (bootstrap, home, people, organizations, prompts, idle) ``--runs`` times each and prints, per
+Runs the scenarios of PD-4 (bootstrap, start, home, people, organizations, prompts, idle) ``--runs`` times each and prints, per
 route: the first call (cold: the server's caches have not seen it), p50 and p95 of the others (warm), the
 statements and SQL time the server counted for one request (its ``Server-Timing`` header, PF0) and the query-cache
 hits and misses. Use it before and after a change, on the same app, with the same number of runs.
@@ -34,6 +34,8 @@ from typing import Callable
 
 SCENARIOS: dict[str, list[str]] = {
     "bootstrap": ["/auth/providers", "/api/me", "/api/access/roles"],
+    # PF4: the shell's one call, liveness, the full check
+    "start": ["/api/bootstrap", "/api/health", "/api/health/deep"],
     "home": ["/api/review/queue", "/api/prompts", "/api/usecases", "/api/models"],
     "people": ["/api/access/orgs/{org}/people?limit=10&offset=0"],
     "organizations": ["/api/access/orgs?limit=10&offset=0"],

@@ -79,12 +79,12 @@ databricks apps get lighthouse-demo-dev --profile <profile>
 databricks apps logs lighthouse-demo-dev --profile <profile>
 ```
 The app must reach `RUNNING`. Open the app URL: the Lighthouse page must load (not a blank page and not 404).
-Open `<app url>/api/health`: expect JSON with `"profile":"databricks-serving"` and `"workspace_auth":"ok"`.
+Open `<app url>/api/health/deep` (signed in): expect JSON with `"profile":"databricks-serving"` and `"workspace_auth":"ok"`.
 Grant the app's service principal what the platform needs if the health or prompts page reports missing
 access: `PYTHONPATH=src python -m lighthouse_poc.cli --profile databricks-serving platform app grants --help` shows the
 options (the notebook's last cells do this when `AFTER_DEPLOY` is true).
 
 **Step 8. Report.** Reply with: the output of `lh_env.py check`, the files `render` wrote, whether `dist/assets`
 existed or was built, the `bundle deploy` result, the notebook 08 results table, the app status, and the
-`/api/health` JSON. If anything failed, give the full error text, the step number, and what you already tried.
+`/api/health/deep` JSON. If anything failed, give the full error text, the step number, and what you already tried.
 Do not summarise errors: paste them, so they can be fixed in the repository.
