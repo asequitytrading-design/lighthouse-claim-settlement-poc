@@ -28,7 +28,12 @@ description: Build the current backlog item on its feature branch as its row and
 
 ## When the code is complete
 
-Say what was built, list the checklist outcomes, and name what was not tested. Next step: `ready-for-review`.
+1. **Run it for real** on the local stack, as a person would: the main flow, the same request again after it ended,
+   cancel, one failure path, and the screen at 1440 px. Tests alone miss what this run finds.
+2. Say what was built, list the checklist outcomes, and name what was not tested. Docs claim only what is true
+   where they run.
+
+Next step: `ready-for-review`.
 
 ## Never
 
