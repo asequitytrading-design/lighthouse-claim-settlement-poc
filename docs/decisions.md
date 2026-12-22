@@ -1591,6 +1591,36 @@ Activity like every job; the results page never waits on a trace search. The job
 the MLflow run for the 30 days (the operational database's access and backups, ADR-048). A run's traces are a copy:
 MLflow stays the record, and a cleared result is loaded again on the next open.
 
+## ADR-051: Background-job limits set by superadmins in the app (2026-12-22)
+
+**Status:** accepted (item X-68).
+
+**Context.** Since Q7 every job kind's fair use (running at once per person and per organization, waiting per person)
+and a worker's size (`worker.max_concurrent`) are profile settings: changing one needs a deployment and a restart. The
+Lead asked that superadmins change them in the app, for every kind, not only the Playground.
+
+**Decision.**
+- **Table `job_limit`** (Alembic 0037, `ai_marketplace`): one row per kind and the row `*` for every kind; an empty
+  value or no row is the deployment's (profile `jobs`, `jobs.kinds`, `worker.max_concurrent`). Nothing is copied at
+  upgrade, so an environment behaves as before until someone saves a limit.
+- **One place reads it:** `FairUse` (the job service) asks `LiveJobLimits` (`platform/job_limits.py`, 15 s time to live
+  on Postgres, 10 min without waiting on a SQL warehouse). For one value of one kind the first that is set counts:
+  saved for the kind, the profile's for the kind, the kind's own default in code, saved for every kind, the profile's
+  for every kind. Tables that do not answer leave the deployment's values: a limit never stops the platform.
+- **Applies without a restart:** in the API at once (it reads again after a save), in every worker within the time to
+  live. A worker's size applies when it next starts: a running worker cannot resize its pool, and the page says so.
+- **Who:** the new permission `jobs.limits.manage`, held by superadmins only (`["*"]`), checked in Platform Team like
+  the gateway's connection, because the limits hold for every organization; organization admins do not hold it. Every
+  save is in the access audit (`job_limit`, saved or reset).
+- **Bounds:** 1 to 100 per person, 1 to 1000 per organization and waiting, 1 to 256 per worker: a typo can neither stop
+  a kind for everybody (0) nor open it to thousands of runs at once.
+- **Page:** *Admin → Job limits* (feature `activity`): the value in force for each kind, marked *set here* when it was
+  saved in the app, and an edit dialog with the deployment's value as the hint.
+
+**Consequences.** Superadmins tune throughput and fairness while the platform runs; the profile stays the baseline and
+the fallback. A worker service on another host follows the table within the time to live. Not tested on a workspace
+(SQL warehouse) yet.
+
 ## ADR-052: Datasets and imports as background jobs; no personal data in the job store (2026-12-22)
 
 **Context.** Q9 moves the slow dataset and import work out of the request: large uploads and their checks, adopting a
