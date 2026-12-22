@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "npm run -s api:types && tsc -b && vite build",
+    "build": "npm run -s api:types && tsc -b && vite build && node scripts/compress.mjs && node scripts/bundle-budget.mjs",
     "preview": "vite preview",
     "lint": "eslint .",
     "a11y": "node scripts/a11y.mjs",

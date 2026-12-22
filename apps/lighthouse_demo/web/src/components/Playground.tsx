@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, ExternalLink, Loader2, Play, RefreshCw, ShieldAlert, XCircle } from "lucide-react";
 import { api, DevPrompt, fmt, Model, PlaygroundRunItem, PlaygroundRunRow, PublishedPrompt } from "../api";
-import { isOpen, STATUS_LABEL, STATUS_TONE } from "../lib/activity";
+import { isOpen, RUN_ROUTE, STATUS_LABEL, STATUS_TONE } from "../lib/activity";
 import { RunningInBackground, useActivity, useJob } from "./Activity";
 import Markdown from "./Markdown";
 import Page, { Card } from "./Page";
@@ -28,7 +28,6 @@ type Choice = {
 //  - In development: registered versions not published yet (pending review / approved), for authors
 // A run is a background job (Q7): the page follows it, the person may leave, and History reopens earlier runs
 // (#playground/run/<job id>, also where a finish notice leads).
-export const RUN_ROUTE = "run";
 
 /** What the result card shows: the run with its first model's answer (the page asks one model at a time). */
 function resultOf(item: PlaygroundRunItem) {

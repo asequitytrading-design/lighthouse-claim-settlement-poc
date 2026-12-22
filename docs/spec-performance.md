@@ -141,6 +141,15 @@ of admins.
 
 ### PF6: smaller first load
 
+**Status (2026-12-22, #197): done locally.** Every page but Home loads its code when first opened (`lazyPage()` in
+`components/LazyPage.tsx`, a loading state, one retry and a "could not be loaded" notice with a reload); the
+administrators' Home charts load only for them (`HomeCharts.tsx`), so the chart library is out of everybody's first
+load. The built UI is served by `api/app.py` (there is no `serve.py`): `/assets` sends the brotli or gzip copy written by
+`npm run build` (`api/static_assets.py`), cached for a year as `immutable`; `index.html` stays `no-cache`. The build fails
+above the budget in `bundle-budget.json` (half of the 2026-12-20 bundle). Locally a cold first load transfers 78 KB of
+JavaScript for a developer and 175 KB for an org admin, from 1,285 KB; numbers are in the Progress log. `npm run a11y`: no findings on 25 pages. Not run on
+the client's workspace: that is PF9.
+
 **Builds:** heavier pages (studio, evaluations, observability, access admin, prompt registry) load when first opened,
 with a loading state; `serve.py` sends compressed assets with long-lived cache headers for hashed files and
 revalidation for `index.html`; a CI check fails when the initial JavaScript exceeds a budget agreed in the item
