@@ -161,6 +161,12 @@ def run_doctor(ctx, _: NoInput) -> dict:
         ctx.logger.warning("doctor_unavailable", extra={"error_type": type(exc).__name__, "job_id": ctx.job.job_id})
         return doctor_unavailable(DOCTOR_NO_SIGN_IN)
     result = runner.run()
+    config, _ = runner.load_config()
+    if config is not None:  # PF7: where this app keeps conversations, from its own settings
+        from .doctor.checks import app_checks
+
+        for check in app_checks():
+            result.findings += runner.run_check(check, config, result.found)
     return doctor_view(
         result.findings, result.found, result.user, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     )

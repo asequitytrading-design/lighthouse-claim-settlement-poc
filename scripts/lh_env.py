@@ -327,6 +327,7 @@ def app_env(d: dict) -> list[tuple[str, str]]:
         ("LIGHTHOUSE_GATEWAY_USAGE_SOURCE", p["gateway_usage_source"]),
         ("LIGHTHOUSE_SESSION_STORE", lb["session_store"]),
         ("LIGHTHOUSE_LAKEBASE_INSTANCE", lb["project"]),
+        ("LIGHTHOUSE_LAKEBASE_DATABASE", lb["database"]),
         ("LIGHTHOUSE_SQLITE_PATH", "/tmp/lighthouse/sessions.db"),
         ("MLFLOW_DISABLE_AGENT_HINT", "1"),
     ]
@@ -444,6 +445,7 @@ def render_dotenv(d: dict) -> str:
         ("LIGHTHOUSE_APP_NAME", w["app_name"]),
         ("LIGHTHOUSE_SESSION_STORE", lb["session_store"]),
         ("LIGHTHOUSE_LAKEBASE_INSTANCE", lb["project"]),
+        ("LIGHTHOUSE_LAKEBASE_DATABASE", lb["database"]),
         ("LIGHTHOUSE_SQLITE_PATH", "/tmp/lighthouse/sessions.db"),
         ("DATABRICKS_WAREHOUSE_ID", w["warehouse_id"]),
         ("MLFLOW_TRACING_SQL_WAREHOUSE_ID", w["warehouse_id"]),

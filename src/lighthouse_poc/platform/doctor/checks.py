@@ -127,6 +127,57 @@ class LakebaseCheck(_Check):
         ]
 
 
+class ConversationStoreCheck(_Check):
+    """Where this app keeps conversations (PF7): Lakebase found, or why not. Reads the app's own settings
+    (``LIGHTHOUSE_SESSION_STORE`` and the Lakebase host settings); finding the host may ask the workspace for the
+    project's endpoint, as the app does at start. Never connects or reads a conversation. Only the app's own Doctor
+    run adds it (``app_checks``): in a notebook or a terminal the app's settings are not there to read."""
+
+    item, attr = "conversation store", "lakebase_project"
+    denied_ask = "Allow the app to read the Lakebase project's endpoints"
+
+    def __init__(self, env=None, resolve=None):
+        import os
+
+        self._env = os.environ if env is None else env
+        self._resolve = resolve
+
+    def run(self, config, probe, found):
+        from ...exceptions import ConfigurationError
+        from ...sessions.postgres import lakebase_target
+
+        wanted = (self._env.get("LIGHTHOUSE_SESSION_STORE") or "sqlite").lower()
+        if wanted == "sqlite":
+            return [
+                finding(
+                    config,
+                    self.attr,
+                    self.item,
+                    UNKNOWN,
+                    "sqlite",
+                    "conversations are kept on the app's own disk and are lost when the app restarts",
+                    ask="Set lakebase.session_store: lakebase in config/environments/<env>.yaml and deploy again",
+                )
+            ]
+        if wanted != "lakebase":
+            return [finding(config, self.attr, self.item, OK, wanted, f"{wanted} (set by LIGHTHOUSE_SESSION_STORE)")]
+        try:
+            target = lakebase_target(self._env, self._resolve)
+        except ConfigurationError as exc:
+            return [
+                finding(
+                    config,
+                    self.attr,
+                    self.item,
+                    MISSING,
+                    "lakebase",
+                    f"Lakebase not found, so the app keeps conversations in SQLite: {exc}",
+                    ask="Name the Lakebase project (lakebase.project) and let the app read its endpoints",
+                )
+            ]
+        return [finding(config, self.attr, self.item, OK, "lakebase", f"Lakebase, host from {target.host_from}")]
+
+
 class ExperimentCheck(_Check):
     item, attr = "mlflow experiment", "experiment"
     denied_ask = "Grant CAN MANAGE on the workspace folder that should hold the experiment"
@@ -381,6 +432,11 @@ class PlaceholderCheck(_Check):
 
     def failed(self, config, error):  # never touches the workspace
         return finding(config, "host", self.item, UNKNOWN, "", f"could not check ({type(error).__name__})")
+
+
+def app_checks() -> list[Check]:
+    """Checks that only mean something inside the running app (its own settings)."""
+    return [ConversationStoreCheck()]
 
 
 def default_checks() -> list[Check]:
