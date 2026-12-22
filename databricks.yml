@@ -38,6 +38,7 @@ sync:
     - tests/**
     - .github/**
     - scripts/meeting_summary_format_judge.py   # local-only experiment (never on Databricks)
+    - handover/**                               # client hand-over zips and the Copilot kit: not app code
     - scripts/meeting_summariser_iterate.py      # local-only experiment (never on Databricks)
 
 # Per-workspace values come from config/workspace.yaml: `lighthouse platform workspace bundle-vars`
@@ -51,9 +52,10 @@ variables:
     default: databricks-serving
   features:
     description: >-
-      Feature switches on top of config/features.yaml, e.g. "+agents,-playground". Empty keeps the
-      shipped defaults (prompt registry, evaluations, observability, Lakebase, scorers).
-    default: ""
+      Feature switches on top of config/features.yaml, e.g. "+agents,-playground". "default" keeps the
+      shipped defaults (prompt registry, evaluations, observability, Lakebase, scorers); never empty, because
+      Databricks Apps refuse an environment variable with an empty value (X-70).
+    default: default
   small_serving_endpoint:
     description: Serving endpoint for logical model small (profile databricks-serving). Check Serving > endpoints.
     default: databricks-claude-haiku-4-5
@@ -87,14 +89,14 @@ variables:
   lakebase_database:
     description: Postgres database inside the Lakebase instance.
     default: databricks_postgres
+  lakebase_branch:
+    description: Branch of an autoscaling Lakebase project; the app finds its endpoint's host from project and branch (PF7).
+    default: production
   ops_store:
-    description: Operational store for background jobs (ADR-048) - lakebase when ops_store_host is set, else none.
-    default: none
-  ops_store_host:
     description: >-
-      Lakebase endpoint's DIRECT host for the background-job worker (resources/optional/worker.yml; the -pooler host
-      drops LISTEN/NOTIFY, ADR-048). Workspace-specific: config/environments/<env>.local.yaml (lakebase.host).
-    default: ""
+      Operational store for background jobs (ADR-048): lakebase (the Lakebase project above; its direct host is found
+      from the project, PF7) or none (jobs in the app's memory). Never empty (X-70).
+    default: none
   catalog:
     description: Unity Catalog catalog for the schema that holds prompts (Free Edition usually `workspace`).
     default: workspace

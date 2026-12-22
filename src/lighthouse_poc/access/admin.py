@@ -298,13 +298,9 @@ class AccessAdmin:
         )
 
     def has_active_org_admin(self, org_id: str) -> bool:
-        now = self.store.clock()
-        for binding in self.store.bindings_in_scope(Scope.org(org_id)):
-            if binding.role == ORG_ADMIN_ROLE and binding.effective(now):
-                person = self.store.get_principal(binding.principal_id)
-                if person is not None and person.active:
-                    return True
-        return False
+        """An active person holds an effective org admin binding here: one statement in the store, once per request
+        (PF5; it used to read the admin bindings, then each admin)."""
+        return self.store.has_active_org_admin(org_id, ORG_ADMIN_ROLE)
 
     def people_manager(self, actor: Principal | None, org: Organization, suspending: bool = False) -> str:
         """Who manages the people of an org (UM-D6): its org admins; a holder of ``access.override`` (the superadmin,

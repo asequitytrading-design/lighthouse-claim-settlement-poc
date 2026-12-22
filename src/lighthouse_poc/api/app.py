@@ -1,7 +1,8 @@
 """lighthouse-api: the demo's HTTP layer (FastAPI) over src/lighthouse_poc (docs/demo-thin-ui.md).
 
 Routes (all JSON under /api; chat streams Server-Sent Events):
-  GET  /api/health                      workspace auth, session store, copilot state
+  GET  /api/health                      liveness: answers from memory (PF4)
+  GET  /api/health/deep                 workspace auth, session store, copilot state, live settings (signed in)
   POST /api/warmup                      load the copilot and touch every backend (before a demo)
   GET  /api/models                      approved/candidate app models from the governed catalog
   POST /api/chat                        {message, model?, session_id?} -> SSE AgentEvents
@@ -12,6 +13,7 @@ Routes (all JSON under /api; chat streams Server-Sent Events):
   GET  /api/cache | DELETE /api/cache   semantic cache (guidance answers only) stats / clear
   GET  /api/evals/runs | /api/evals/runs/{run_id}   evaluation runs and per-case scores (UC + MLflow)
   GET  /api/evals/runs/{run_id}/traces  per case request, response and assessments (MLflow traces)
+  POST /api/evals/runs/{run_id}/traces/reload  load the run's traces again (Load again)
   GET  /api/dashboard?page=&days=&start=&end=&model_key=&use_case_id=&activity=&purpose=&status=
                                         the Lakeview dashboard's pages with its filters (repeatable)
   GET  /api/prompts                     Prompt Registry: prompts with published/approved/pending versions
@@ -29,7 +31,7 @@ Routes (all JSON under /api; chat streams Server-Sent Events):
   POST /api/usecases/{name}/golden/adopt   the golden set becomes an owned, versioned UC dataset (v1)
   GET  /api/evals/options?prompt_name=  models, judge, spec and golden set for the Run evaluation dialog
   GET  /api/evals/check?prompt_name=&version=&dataset=   does the dataset fit the prompt version (errors, warnings)
-  POST /api/evals/jobs | GET /api/evals/jobs[/{id}] | POST /api/evals/jobs/{id}/cancel
+  POST /api/evals/jobs (202: an eval.run job; follow it in /api/jobs, Q6)
                                         run `lighthouse eval` for a version in a child process
   GET  /api/datasets[/{name}] | POST /api/datasets[/preview] | POST /api/datasets/{name}/records
   POST /api/datasets/{name}/changes     add / update / delete records with a note -> a new dataset version
@@ -55,8 +57,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
-from fastapi.responses import FileResponse, StreamingResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ..exceptions import (
@@ -70,6 +71,7 @@ from ..access.model import DEFAULT_ORG_ID, EDIT, FULL, OUTSIDE
 from ..impact import Impact, count, named
 from .org_scope import claim, locate, prompt_access, resource_names, scope_of, short, usage_org
 from .errors import CATALOG, chat_error_event, feature_disabled_error, install_error_handlers, new_reference
+from .job_routes import job_started, requester_of
 from .services import AppServices
 from .settings import AppSettings
 
@@ -174,7 +176,12 @@ def _sse(events, logger: logging.Logger | None = None) -> Any:
     try:
         for event in events:
             if event.get("type") == "error":
-                notice = chat_error_event(CATALOG, category=event.get("category"), text=str(event.get("message", "")))
+                notice = chat_error_event(
+                    CATALOG,
+                    category=event.get("category"),
+                    text=str(event.get("message", "")),
+                    type_names=event.get("error_types") or (),  # an error raised in the worker (Q11)
+                )
                 if logger:
                     logger.warning(
                         "chat_error_event",
@@ -267,14 +274,18 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     from .auth import install_access
 
     access = getattr(services, "access_runtime", None) or AccessRuntime.build(
-        services.profile, getattr(services, "platform_sql", None), log, getattr(services, "host", None)
+        services.profile,
+        getattr(services, "access_sql", None) or getattr(services, "platform_sql", None),
+        log,
+        getattr(services, "host", None),
     )
     services.access_runtime = access
     if started_for_real:
         _warn_if_schema_behind(services.profile, log)
-        services.gateway_agents.run_every(services.profile.gateway.admin.check_seconds)  # ADR-039
-        services.collect_usage()  # Kong's call log (B3)
-    install_access(app, access, log)  # sessions, CSRF, /auth and /api/me (ADR-028)
+        # background jobs and the schedules that were threads here (gateway check, ADR-039; Kong usage, B3) run in
+        # the worker: embedded in this process, or a worker service (Q10)
+        services.start_worker()
+    install_access(app, access, log, shell=services.shell)  # sessions, CSRF, /auth, /api/me, /api/bootstrap (ADR-028)
     from .experiments import experiments_of_use_cases, install_experiments
 
     install_experiments(app, services, access)  # use cases = MLflow experiments (ADR-030, US2)
@@ -289,7 +300,13 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     install_configurations(app, services, access)  # evaluation configurations (US5)
     from .access_admin import install_access_admin
 
-    install_access_admin(app, access)  # organizations, members, group mappings, audit (AC6)
+    install_access_admin(app, access, services)  # organizations, members, group mappings, audit (AC6)
+    from .job_routes import install_job_routes
+
+    install_job_routes(app, services)  # background jobs: list, detail, cancel, live updates (Q4)
+    from .job_limits import install_job_limits
+
+    install_job_limits(app, services, log)  # job limits set by superadmins (X-68, ADR-051)
     features = settings.features
 
     @app.middleware("http")
@@ -302,8 +319,26 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             return JSONResponse(feature_disabled_error(off, new_reference()).body(), status_code=404)
         return await call_next(request)
 
+    if started_for_real:
+
+        @app.middleware("http")
+        async def wake_worker(request, call_next):
+            """While people use the app, the embedded worker runs its schedules (Q10; it stops after its idle period)."""
+            if request.url.path.startswith("/api/"):
+                services.wake_worker()
+            return await call_next(request)
+
+        app.router.add_event_handler("shutdown", services.stop_worker)  # running jobs finish or are picked again
+
     @app.get("/api/health")
     def health():
+        """Liveness (PF4): answers from memory; no configuration refresh, credential or database."""
+        return services.liveness()
+
+    @app.get("/api/health/deep")
+    def health_deep():
+        """The full check: live settings read again, model connection, conversation store (Doctor, setup, the UI's
+        status once the shell shows)."""
         services.refresh_config()
         return services.health()
 
@@ -378,7 +413,31 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             "model": found.model,
             "agent_id": found.agent_id,
             "messages": [m.__dict__ for m in found.messages],
+            "turn": _open_turn(found.session_id),  # a reply still being made in the background (Q11)
         }
+
+    def _open_turn(session_id: str) -> dict | None:
+        turn = services.store.open_turn(session_id)
+        if turn is None:
+            return None
+        job = services._job_state(turn.turn_id)
+        if job is not None and not job.status.open:  # ended in a worker that could not write it down
+            return None
+        return {"turn_id": turn.turn_id, "status": turn.status, "events": len(turn.events)}
+
+    @app.get("/api/sessions/{session_id}/turns/{turn_id}")
+    def follow_turn(session_id: str, turn_id: str, request: Request, after: int = Query(default=0, ge=0)):
+        """The events of a turn of the person's own conversation from ``after`` on, as they come (Q11): the page
+        follows a reply it left or that another tab started."""
+        _own_session(request, session_id)
+        turn = services.store.turn(turn_id)
+        if turn is None or turn.session_id != session_id:
+            raise HTTPException(status_code=404, detail="turn not found")
+        return StreamingResponse(
+            _sse(services.follow_turn(turn_id, after), log),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @app.delete("/api/sessions/{session_id}")
     def delete_session(session_id: str, request: Request):
@@ -387,11 +446,24 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return {"deleted": session_id}
 
     @app.post("/api/playground")
-    def playground(request: PlaygroundRequest):
-        unknown = [m for m in request.models if m not in services.offered_models]
+    def playground(body: PlaygroundRequest, request: Request):
+        """Starts a ``playground.run`` job (Q7): ``202`` with its ID; the Playground follows it and opens the result
+        from its history."""
+        unknown = [m for m in body.models if m not in services.offered_models]
         if unknown:
             raise HTTPException(400, f"unknown models: {unknown}")
-        return {"results": services.playground(request.models, request.prompt, request.system)}
+        started = services.start_playground(requester_of(request), body.models, body.prompt, body.system)
+        return JSONResponse(job_started(services, started), 202)
+
+    @app.get("/api/playground/history")
+    def playground_history(request: Request, limit: int = 10, offset: int = 0):
+        """The signed-in person's own runs, newest first, without text (Q7)."""
+        return services.playground_history(requester_of(request), limit, offset)
+
+    @app.get("/api/playground/history/{job_id}")
+    def playground_history_item(job_id: str, request: Request):
+        """One of the person's own runs with what the models answered; anyone else's is not found (Q7)."""
+        return services.playground_item(requester_of(request), job_id)
 
     @app.get("/api/usage/summary")
     def usage_summary(request: Request, hours: int = 24, use_case: str | None = None, org_id: str | None = None):
@@ -470,14 +542,24 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             raise HTTPException(404, "run not found")
         return found
 
+    def _case_count(found: dict) -> int | None:
+        """How many cases the run scored (its rows are per criterion): a trace load is complete with one each."""
+        return len({c.get("case_id") for c in found.get("cases") or []}) or None
+
     @app.get("/api/evals/runs/{run_id}/traces")
     def eval_run_traces(run_id: str, request: Request):
-        try:
-            if scope_of(request):
-                eval_run(run_id, request)  # 404 for another organization's run
-            return services.evaluations.run_traces(run_id)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from exc
+        """The run's traces from its ``eval.traces`` job (Q6); while it loads, its job ID for the page to follow.
+        The first open starts the load from this GET (ADR-050: a read with a side effect, one per run at a time)."""
+        found = eval_run(run_id, request)  # 404 for an unknown run or another organization's
+        return services.run_traces(requester_of(request), run_id, found["run"]["prompt_name"], cases=_case_count(found))
+
+    @app.post("/api/evals/runs/{run_id}/traces/reload")
+    def eval_run_traces_reload(run_id: str, request: Request):
+        """The person's *Load again* after a failed or partial load: a state change, so a POST with the CSRF header."""
+        found = eval_run(run_id, request)
+        return services.run_traces(
+            requester_of(request), run_id, found["run"]["prompt_name"], cases=_case_count(found), reload=True
+        )
 
     @app.get("/api/dashboard")
     def dashboard(
@@ -786,13 +868,21 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     # Doctor page: access you have and lack, differences from config/workspace.yaml, what to ask for.
     # Read-only on the workspace; the checks run as the account this app is signed in with.
+    # Q5: a run is a background job (``platform.doctor``); the page follows it and reads the result here afterwards.
     @app.get("/api/platform/doctor")
-    def platform_doctor():
-        return services.doctor_state()
+    def platform_doctor(request: Request):
+        from .job_routes import requester_of
+
+        return services.doctor_state(requester_of(request))
 
     @app.post("/api/platform/doctor/run")
-    def platform_doctor_run():
-        return services.run_doctor()
+    def platform_doctor_run(request: Request):
+        from fastapi.responses import JSONResponse
+
+        from .job_routes import requester_of
+
+        status, body = services.run_doctor(requester_of(request))
+        return JSONResponse(body, status_code=status)
 
     @app.get("/api/review/queue")
     def review_queue(request: Request):
@@ -896,12 +986,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         }
 
     def _jobs_running(prompt: str, number: str | None = None) -> bool:
-        from .jobs import QUEUED, RUNNING
-
-        return any(
-            j.prompt_name == prompt and (number is None or str(j.version) == number) and j.status in (QUEUED, RUNNING)
-            for j in list(services.eval_jobs.jobs.values())
-        )
+        return services.evaluation_running(prompt, number)
 
     def _refused(fn):
         try:
@@ -1079,6 +1164,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         )
         if not result.get("recorded"):
             raise HTTPException(409, result)
+        _reload_traces(request, body.run_id, name)
         if result.get("published"):
             services.prompt_published()
             result["release"] = services.releases.published(name, _actor(request))
@@ -1090,6 +1176,17 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         result = _registry_call(lambda: services.registry_service.publish(name, version, user=_user(request)))
         services.prompt_published()
         return {**result, "release": services.releases.published(name, _actor(request))}
+
+    def _reload_traces(request: Request, run_id: str, prompt_name: str) -> None:
+        """A decision adds the reviewer's assessment to the run's traces (ADR-016): their kept copy is loaded again,
+        so the results page shows it. Never fails the decision, which is already recorded."""
+        try:
+            found = services.eval_run(run_id) or {}
+            services.load_run_traces(requester_of(request), run_id, prompt_name, cases=_case_count(found))
+        except Exception as exc:  # noqa: BLE001 - the page loads them on its next open after the copy ages out
+            services.logger.warning(
+                "eval_traces_reload_not_queued", extra={"run_id": run_id, "error_type": type(exc).__name__}
+            )
 
     def _actor(request: Request) -> str | None:
         """Who did it, for created_by / retired_by (ADR-040): the person's e-mail, not their sign-in ID."""
@@ -1198,49 +1295,25 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             raise HTTPException(
                 400, "The golden dataset does not fit this prompt version: " + "; ".join(check["errors"])
             )
-        who = _user(request)
-        try:
-            job = services.eval_jobs.submit(
-                body.prompt_name,
-                body.version,
-                body.model,
-                body.judges,
-                body.limit,
-                who() if who else None,
-                body.dataset,
-            )
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from exc
-        return job.as_dict(with_log=True)
+        if not str(body.version or "").isdigit():
+            raise HTTPException(400, "only registered versions can be evaluated from the app; register the draft first")
+        started = services.start_evaluation(
+            requester_of(request),
+            {
+                "prompt_name": body.prompt_name,
+                "version": str(body.version),
+                "model": body.model,
+                "judges": body.judges,
+                "limit": body.limit,
+                "dataset": body.dataset,
+            },
+        )
+        return JSONResponse(job_started(services, started), 202)
 
     @app.get("/api/evals/check")
     def eval_check(request: Request, prompt_name: str, version: str | None = None, dataset: str | None = None):
         _own_prompt(prompt_name, request)
         return _registry_call(lambda: services.eval_check(prompt_name, version, dataset))
-
-    @app.get("/api/evals/jobs")
-    def eval_jobs(request: Request, limit: int = 20):
-        scope = scope_of(request)
-        jobs = services.eval_jobs.list(None if scope else limit)
-        return {"jobs": scope.keep("prompt", jobs, "prompt_name")[:limit] if scope else jobs}
-
-    def _own_job(job_id: str, request: Request):
-        """The job, when its prompt belongs to the active organization (others do not exist for it)."""
-        job, scope = services.eval_jobs.jobs.get(job_id), scope_of(request)
-        return None if job is None or (scope and not scope.sees_prompt(job.prompt_name)) else job
-
-    @app.get("/api/evals/jobs/{job_id}")
-    def eval_job(job_id: str, request: Request):
-        job = _own_job(job_id, request)
-        if job is None:
-            raise HTTPException(404, "job not found (jobs are kept in memory until the app restarts)")
-        return job.as_dict(with_log=True)
-
-    @app.post("/api/evals/jobs/{job_id}/cancel")
-    def eval_job_cancel(job_id: str, request: Request):
-        if _own_job(job_id, request) is None:
-            raise HTTPException(404, "job not found")
-        return services.eval_jobs.cancel(job_id).as_dict(with_log=True)
 
     from .dataset_routes import install_datasets
 
@@ -1509,11 +1582,18 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         _own_prompt(body.prompt_name, request)
         if body.model not in services.offered_models:
             raise HTTPException(400, f"unknown model: {body.model}")
-        return _registry_call(
-            lambda: services.playground_prompt(
-                body.model, body.prompt_name, body.case_id, body.input, body.variables, body.version
+        started = _registry_call(
+            lambda: services.start_playground_prompt(
+                requester_of(request),
+                body.model,
+                body.prompt_name,
+                body.case_id,
+                body.input,
+                body.variables,
+                body.version,
             )
         )
+        return JSONResponse(job_started(services, started), 202)
 
     @app.get("/api/errors/{reference}")  # before the UI's catch-all route
     def error_details(reference: str, request: Request):
@@ -1522,7 +1602,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     dist = settings.web_dist
     if dist.is_dir() and (dist / "index.html").exists():
         if (dist / "assets").is_dir():
-            app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+            from .static_assets import CompressedAssets
+
+            # hashed files: compressed copies when the browser accepts them, cached for a year (PF6)
+            app.mount("/assets", CompressedAssets(directory=dist / "assets"), name="assets")
 
         @app.get("/{path:path}", include_in_schema=False)
         def spa(path: str):
@@ -1537,7 +1620,11 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         log.info("web_ui_not_built", extra={"web_dist": str(dist)})
     from .error_details import ErrorDetailsStore, install_request_log_capture
 
-    install_request_log_capture(app, ErrorDetailsStore())  # last: wraps every middleware (AC7)
+    install_request_log_capture(app, ErrorDetailsStore())  # wraps every middleware but the timing one (AC7)
+    if settings.request_timing:
+        from .request_timing import RequestTimingMiddleware
+
+        app.add_middleware(RequestTimingMiddleware)  # last: outermost, so it times every other middleware (PF0)
 
     return app
 

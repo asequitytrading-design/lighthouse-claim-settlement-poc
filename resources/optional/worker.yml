@@ -4,8 +4,8 @@
 # workspace. To enable: run `lighthouse platform ops upgrade` and `lighthouse platform ops grant --principal <id>` for the app's
 # service principal and for the identity that deploys this job (it runs as that identity)
 # (docs/databricks-app-runbook.md, "Background jobs"), add `- resources/optional/worker.yml` under `include:` in
-# databricks.yml, set ops_store_host (the Lakebase endpoint's DIRECT host, never the -pooler one) in the
-# environment's variable overrides, and deploy. The app then sets LIGHTHOUSE_WORKER_MODE=service and only enqueues.
+# databricks.yml, set lakebase.ops_store: lakebase in config/environments/<env>.local.yaml, and deploy. The worker
+# finds the Lakebase endpoint's DIRECT host from the project and branch (PF7), never the -pooler one. The app then sets LIGHTHOUSE_WORKER_MODE=service and only enqueues.
 #
 # Self-test where it runs: start the same task once with `probe` in place of `run` (wake-up and throughput,
 # python scripts/worker.py probe --help).
@@ -44,7 +44,7 @@ resources:
               - --env
               - LIGHTHOUSE_LAKEBASE_INSTANCE=${var.lakebase_instance}
               - --env
-              - LIGHTHOUSE_OPS_PGHOST=${var.ops_store_host}
+              - LIGHTHOUSE_LAKEBASE_BRANCH=${var.lakebase_branch}
               - --env
               - LIGHTHOUSE_OPS_PGDATABASE=${var.lakebase_database}
               - --env

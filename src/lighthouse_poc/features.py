@@ -2,7 +2,7 @@
 
 Defaults come from ``config/features.yaml``; the environment variable ``LIGHTHOUSE_FEATURES``
 overrides them with a comma list of ``+feature`` / ``-feature`` (a bare name means ``+``) or ``all``.
-A feature that is off is hidden in the UI (the UI reads the map from ``/api/health``) and its API
+A feature that is off is hidden in the UI (the UI reads the map from ``/api/bootstrap``, PF4) and its API
 routes answer with a catalogued "turned off" notice. Nothing is deleted: switching it back on
 restores everything.
 """
@@ -42,6 +42,10 @@ API_PREFIXES: Mapping[str, tuple[str, ...]] = {
     "doctor": ("/api/platform/doctor",),
     "cli_guide": ("/api/cli",),
     "access": ("/api/access",),
+    "activity": (
+        "/api/jobs",
+        "/api/platform/job-limits",  # the Job limits page (X-68)
+    ),  # background jobs and their live updates (Q4), the Activity page (Q5); evaluations follow it (Q6)
     "roadmap": (),
 }
 KNOWN_FEATURES = tuple(API_PREFIXES)
@@ -98,7 +102,7 @@ def load_features(env: Mapping[str, str] | None = None, path: Path | None = None
     env = os.environ if env is None else env
     state = _defaults(path or FEATURES_FILE)
     for token in (t.strip() for t in (env.get(FEATURES_ENV_VAR) or "").split(",")):
-        if not token:
+        if not token or token.lower() == "default":  # "default": no change (a deploy cannot send an empty value)
             continue
         if token.lower() == "all":
             state = {name: True for name in KNOWN_FEATURES}

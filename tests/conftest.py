@@ -43,3 +43,12 @@ def _no_real_gateway(monkeypatch):
         return real(self)
 
     monkeypatch.setattr(KongGatewayAdmin, "_http", guarded)
+
+
+@pytest.fixture(autouse=True)
+def _stop_chat_workers():
+    """Chat turns are jobs (Q11): a test that started a worker for them has it stopped afterwards."""
+    yield
+    from job_harness import stop_chat_workers
+
+    stop_chat_workers()

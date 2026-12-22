@@ -273,9 +273,9 @@ def test_experiment_permission_gives_the_app_can_edit():
 
 def test_eval_job_child_can_import_the_package():
     import os
-    from lighthouse_poc.api.jobs import _pythonpath
+    from lighthouse_poc.eval_jobs import pythonpath
 
-    first = _pythonpath().split(os.pathsep)[0]
+    first = pythonpath().split(os.pathsep)[0]
     assert os.path.isfile(os.path.join(first, "lighthouse_poc", "cli.py"))
 
 

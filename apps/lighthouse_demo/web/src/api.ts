@@ -1,6 +1,8 @@
 // Client for lighthouse-api (/api/*). Chat streams Server-Sent Events from a POST request.
 import { PRODUCT } from "./brand";
 import type { components } from "./generated/openapi";
+import { scopedSignal } from "./lib/abortScope.ts";
+import { reportRefused } from "./lib/session.ts";
 
 /** A request body as the API's OpenAPI schema defines it (openapi.json → src/generated/openapi.ts, Q12). A request
  *  model that changes in the API changes this type, so a call that no longer matches fails the build. */
@@ -16,6 +18,18 @@ export type Model = {
   input_usd_per_1m: number | null;
   output_usd_per_1m: number | null;
   default: boolean;
+};
+
+/** A run's traces as the results page reads them (Q6): from the run's eval.traces job. */
+export type RunTraces = {
+  status: string; // loading | ok | skipped
+  detail?: string;
+  traces: any[];
+  job_id?: string;
+  expected?: number | null;
+  unreadable?: number;
+  complete?: boolean;
+  can_reload?: boolean;
 };
 
 /** A failed request as people should see it: the server's catalogued notice (api/errors.py), or a
@@ -89,8 +103,10 @@ export async function apiError(response: Response): Promise<ApiError> {
   } catch {
     /* not JSON: proxy or HTML page */
   }
-  if (detail && typeof detail === "object" && "title" in detail && "message" in detail)
+  if (detail && typeof detail === "object" && "title" in detail && "message" in detail) {
+    reportRefused(response.status, (detail as Notice).code); // the session may have ended while the page was open (X-69)
     return new ApiError(response.status, detail as Notice, detail.message);
+  }
   const plain = typeof detail === "string" ? detail : JSON.stringify(detail);
   const looksLikeText = plain && plain.length < 400 && !/^\s*</.test(plain) && !/Internal Server Error/i.test(plain);
   return new ApiError(
@@ -110,8 +126,9 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   const method = (init?.method ?? "GET").toUpperCase();
   const headers = { "Content-Type": "application/json", ...(method === "GET" ? {} : csrfHeaders()), ...(init?.headers as any) };
+  const signal = init?.signal ?? scopedSignal(); // read before the first await: a card's calls are cancelled with it (PF4)
   try {
-    response = await fetch(path, { ...init, headers });
+    response = await fetch(path, { ...init, headers, ...(signal ? { signal } : {}) });
   } catch (e: any) {
     if (e?.name === "AbortError") throw e;
     throw new ApiError(0, clientNotice(0), String(e?.message ?? e));
@@ -139,6 +156,8 @@ export type Providers = {
   sso: boolean;
   personas: { key: string; name: string; title?: string | null }[];
 };
+/** `/api/bootstrap` (PF4): everything the shell waits for, in one call. */
+export type Bootstrap = { me: Me; providers: Providers; features: Record<string, boolean>; profile: string };
 export type Member = {
   binding_id: string;
   principal_id: string;
@@ -226,8 +245,8 @@ export type RoleInfo = { name: string; scope: "platform" | "org"; description: s
 const page = (limit: number, offset: number) => `limit=${limit}&offset=${offset}`;
 
 export const access = {
+  bootstrap: () => json<Bootstrap>("/api/bootstrap"),
   me: () => json<Me>("/api/me"),
-  providers: () => json<Providers>("/auth/providers"),
   devLogin: (persona: string) => json<Me>("/auth/dev/login", { method: "POST", body: JSON.stringify({ persona }) }),
   logout: () => json<{ signed_in: false }>("/auth/logout", { method: "POST" }),
   switchOrg: (org_id: string) => json<Me>("/api/me/org", { method: "POST", body: JSON.stringify({ org_id }) }),
@@ -260,7 +279,7 @@ export const access = {
   removePerson: (org: string, id: string) =>
     json<{ removed: string }>(`/api/access/orgs/${enc(org)}/people/${enc(id)}`, { method: "DELETE" }),
   /** The file goes up as multipart; ``check`` only previews. The server keeps nothing of it (UM3). */
-  importPeople: async (org: string, file: File, check: boolean): Promise<ImportResult> => {
+  importPeople: async (org: string, file: File, check: boolean, onStarted?: (id: string) => void): Promise<ImportResult> => {
     const body = new FormData();
     body.append("file", file);
     let response: Response;
@@ -274,7 +293,13 @@ export const access = {
       throw new ApiError(0, clientNotice(0), String(e?.message ?? e));
     }
     if (!response.ok) throw await apiError(response);
-    return response.json();
+    const answer = await response.json();
+    if (!isStarted(answer)) return answer;
+    // Q9: a large file is applied in the background; its rows come back from the audit once it ended
+    onStarted?.(answer.job_id);
+    return ended<ImportResult & { status: JobStatus; notice: Notice | null }>(
+      `/api/access/orgs/${enc(org)}/people/import/${enc(answer.job_id)}`,
+    );
   },
   /** UM4 (superadmins): what moving a person changes; without ``to`` also who may own what they own next. */
   moveImpact: (id: string, to = "") => json<MoveImpact>(`/api/access/people/${enc(id)}/move/impact${to ? `?to_org_id=${enc(to)}` : ""}`),
@@ -303,23 +328,168 @@ export const access = {
 /** What stands in the way of retiring or revoking something, what to do first, and what else it changes. */
 export type Impact = { blockers: string[]; next: string[]; effects: string[] };
 
+/** Background jobs (spec-async-jobs Q4/Q5): the queue's view of one job, as `/api/jobs` gives it. */
+export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+export type QueueJob = {
+  job_id: string;
+  kind: string;
+  /** What people read (e.g. "Setup check"); the kind's name when it has none. */
+  label: string;
+  status: JobStatus;
+  org_id: string | null;
+  principal_id: string | null;
+  resource_type: string | null;
+  resource_id: string | null;
+  progress: number | null;
+  message: string | null;
+  attempts: number;
+  notice_code: string | null;
+  /** The catalogued notice of a job that ended badly (reference: the job ID). */
+  notice?: Notice | null;
+  result_ref: string | null;
+  result: any;
+  cancel_requested: boolean;
+  queued_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  updated_at: string | null;
+};
+export type QueueJobDetail = QueueJob & {
+  events: { seq: number; kind: string; at: string | null; progress: number | null; message: string | null }[];
+  /** Jobs of the same kind waiting before this one. */
+  ahead: number;
+};
+/** What a route that started a job answers (202). */
+/** A route that started a job answers 202 with this (QD-1); `new` is false when the same request already had one. */
+export type JobStarted = { job_id: string; status: JobStatus; label: string; new?: boolean };
+/** One of the person's own Studio or scorer jobs (Q8): how it stands and, once it ended, its whole result. */
+export type OwnJob<T> = {
+  job_id: string;
+  kind: string;
+  status: JobStatus;
+  progress: number | null;
+  message: string | null;
+  notice: Notice | null;
+  result: T | null;
+};
+
+/** Waits for a job the person started: reads it with a growing pause (0.4 s to 2 s) until it ended. Resolves with
+ *  its result; a job that failed or was cancelled throws its catalogued notice, like a route that refused. */
+async function settle<T>(started: Promise<JobStarted>, path: (id: string) => string, onStarted?: (id: string) => void): Promise<T> {
+  const { job_id } = await started;
+  onStarted?.(job_id);
+  const found = await ended<OwnJob<T>>(path(job_id), (f) => f.result != null);
+  return found.result as T;
+}
+
+/** Reads a job's reader with a growing pause until it ended; returns what the reader gave once it succeeded. */
+async function ended<F extends { status: JobStatus; notice: Notice | null }>(
+  path: string,
+  complete: (found: F) => boolean = () => true,
+): Promise<F> {
+  let pause = 400;
+  for (;;) {
+    const found = await json<F>(path);
+    if (found.status === "succeeded" && complete(found)) return found;
+    if (found.status !== "queued" && found.status !== "running") {
+      throw new ApiError(409, found.notice, found.notice ? found.notice.message : `The job ended ${found.status}`);
+    }
+    await new Promise((done) => setTimeout(done, pause));
+    pause = Math.min(pause * 1.5, 2000);
+  }
+}
+
+const isStarted = (answer: unknown): answer is JobStarted =>
+  !!answer && typeof (answer as any).job_id === "string" && typeof (answer as any).label === "string";
+
+/** A request that answers at once when small and with a job when large (Q9, ``jobs.inline``): either way the answer. */
+async function orJob<T>(answer: Promise<T | JobStarted>, onStarted?: (id: string) => void): Promise<T> {
+  const found = await answer;
+  if (!isStarted(found)) return found as T;
+  return settle<T>(Promise.resolve(found), (id) => `/api/datasets/jobs/${enc(id)}`, onStarted);
+}
+/** One of the person's own Playground runs as listed (Q7): no text, the models and how each did. */
+export type PlaygroundRunRow = {
+  job_id: string;
+  status: JobStatus;
+  notice_code: string | null;
+  queued_at: string | null;
+  finished_at: string | null;
+  summary: {
+    mode: "text" | "prompt";
+    prompt_name: string | null;
+    prompt_version: string | null;
+    case_id: string | null;
+    models: { model: string; status: string }[];
+  } | null;
+};
+/** A run reopened: what each model answered (with the use case's gates on a prompt run); null while it runs or after
+ * its result was cleared (kept_days). */
+export type PlaygroundRunItem = Omit<PlaygroundRunRow, "summary"> & { result: any | null; kept_days?: number };
+export type JobCounts = Record<JobStatus, number>;
+
+/** Job limits (X-68): what superadmins may change; empty (null) means the deployment's value. */
+export type JobLimitValues = {
+  per_person?: number | null;
+  per_org?: number | null;
+  queued_per_person?: number | null;
+  max_concurrent?: number | null;
+};
+export type JobLimitRow = {
+  kind: string; // "*": every kind
+  label: string;
+  saved: JobLimitValues;
+  deployment: JobLimitValues;
+  in_force?: JobLimitValues;
+  updated_by?: string;
+  updated_at?: string;
+};
+
+export const jobs = {
+  limits: () => json<{ editable: boolean; kinds: JobLimitRow[] }>("/api/platform/job-limits"),
+  saveLimits: (kind: string, values: JobLimitValues) =>
+    json<{ editable: boolean; kinds: JobLimitRow[] }>(`/api/platform/job-limits/${encodeURIComponent(kind)}`, {
+      method: "PUT",
+      body: JSON.stringify(values),
+    }),
+  list: (limit: number, offset: number, status?: JobStatus[]) =>
+    json<{ items: QueueJob[]; total: number; limit: number; offset: number }>(
+      `/api/jobs?${page(limit, offset)}${status?.length ? `&status=${status.join(",")}` : ""}`,
+    ),
+  get: (id: string) => json<QueueJobDetail>(`/api/jobs/${encodeURIComponent(id)}`),
+  /** Score cards: queued and running now; finished since `since` (the person's local midnight). */
+  summary: (since: string) => json<{ counts: JobCounts; since: string }>(`/api/jobs/summary?since=${encodeURIComponent(since)}`),
+  cancelImpact: (id: string) => json<Impact>(`/api/jobs/${encodeURIComponent(id)}/impact`),
+  cancel: (id: string) => json<QueueJob>(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+};
+
 export const api = {
-  health: () => json<Record<string, any>>("/api/health"),
+  /** The full check (live settings, model connection, conversation store); never on the way to the shell (PF4). */
+  healthDeep: () => json<Record<string, any>>("/api/health/deep"),
   warmup: () =>
     json<{ steps: Record<string, { status: string; ms: number; detail: any }>; ready: boolean }>("/api/warmup", { method: "POST" }),
   models: () => json<{ models: Model[] }>("/api/models").then((r) => r.models),
   sessions: (agent?: string) =>
     json<{ sessions: SessionSummary[] }>(`/api/sessions${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`).then((r) => r.sessions),
   session: (id: string) =>
-    json<{ session_id: string; title: string; agent_id: string; messages: { role: string; content: string; meta: any }[] }>(
-      `/api/sessions/${id}`,
-    ),
+    json<{
+      session_id: string;
+      title: string;
+      agent_id: string;
+      messages: { role: string; content: string; meta: any }[];
+      /** A reply still being made in the background (Q11). */
+      turn: { turn_id: string; status: string; events: number } | null;
+    }>(`/api/sessions/${id}`),
   deleteSession: (id: string) => json(`/api/sessions/${id}`, { method: "DELETE" }),
+  // Q7: a Playground run is a background job (202 with its ID); its result opens from the person's history
   playground: (models: string[], prompt: string, system?: string) =>
-    json<{ results: any[] }>("/api/playground", {
+    json<JobStarted>("/api/playground", {
       method: "POST",
       body: send<"PlaygroundRequest">({ models, prompt, system: system || null }),
-    }).then((r) => r.results),
+    }),
+  playgroundHistory: (limit: number, offset: number) =>
+    json<{ runs: PlaygroundRunRow[]; total: number }>(`/api/playground/history?limit=${limit}&offset=${offset}`),
+  playgroundRun: (jobId: string) => json<PlaygroundRunItem>(`/api/playground/history/${enc(jobId)}`),
   usage: (hours: number) => json<any>(`/api/usage/summary?hours=${hours}`),
   cache: () => json<{ entries?: number; hits?: number; backend: string }>("/api/cache"),
   recent: (limit = 25) => json<{ calls: any[] }>(`/api/usage/recent?limit=${limit}`).then((r) => r.calls),
@@ -330,7 +500,9 @@ export const api = {
     return json<{ runs: any[]; total: number; limit: number; offset: number; facets: Record<string, string[]> }>(`/api/evals/runs?${q}`);
   },
   evalRun: (id: string) => json<any>(`/api/evals/runs/${id}`),
-  evalTraces: (id: string) => json<{ status: string; detail?: string; traces: any[] }>(`/api/evals/runs/${id}/traces`),
+  /** Q6: read from the run's `eval.traces` job; while it loads, `status: "loading"` and its `job_id` to follow. */
+  evalTraces: (id: string, reload = false) =>
+    reload ? json<RunTraces>(`/api/evals/runs/${id}/traces/reload`, { method: "POST" }) : json<RunTraces>(`/api/evals/runs/${id}/traces`),
   dashboard: (page: string, window: DashWindow, filters: Filters) => {
     const q = new URLSearchParams({ page });
     if (window.start || window.end) {
@@ -448,12 +620,14 @@ export const api = {
   resumeAgentCalls: (agentId: string) =>
     json<{ status: string }>(`/api/agents/marketplace/${enc(agentId)}/gateway-resume`, { method: "POST" }),
   gatewayAgents: () => json<GatewayAgents>("/api/platform/gateway/agents"),
-  checkGateway: () => json<GatewayAgents["last_check"]>("/api/platform/gateway/check", { method: "POST" }),
+  /** Q6: a `platform.gateway_check` job (202); the page follows it and reads the result in `last_check`. */
+  checkGateway: () => json<JobStarted>("/api/platform/gateway/check", { method: "POST" }),
   createGatewayKey: (agentId: string) => json<NewGatewayKey>(`/api/agents/marketplace/${enc(agentId)}/gateway-key`, { method: "POST" }),
   removeGatewayKey: (agentId: string) =>
     json<{ removed: boolean }>(`/api/agents/marketplace/${enc(agentId)}/gateway-key`, { method: "DELETE" }),
-  doctor: () => json<DoctorResult>("/api/platform/doctor"),
-  runDoctor: () => json<DoctorResult>("/api/platform/doctor/run", { method: "POST" }),
+  doctor: () => json<DoctorResult & { job?: QueueJob }>("/api/platform/doctor"),
+  /** Q5: a run is a background job (202 with its ID), or the reason it cannot run here. */
+  runDoctor: () => json<JobStarted | Extract<DoctorResult, { available: false }>>("/api/platform/doctor/run", { method: "POST" }),
   promptVersions: (name: string) => json<PromptVersions>(`/api/prompts/${enc(name)}/versions`),
   retireVersions: (name: string, versions: string[]) =>
     json<{ name: string; versions: string[]; retired: boolean; unpublished: boolean }>(`/api/prompts/${enc(name)}/versions/retire`, {
@@ -476,15 +650,13 @@ export const api = {
       body: send<"RegisterRequest">(body),
     }),
   evalOptions: (promptName?: string) => json<EvalOptions>(`/api/evals/options${promptName ? `?prompt_name=${enc(promptName)}` : ""}`),
+  /** Q6: an `eval.run` job (202); follow it in Activity (`useJob`, the tray). */
   startEval: (body: RequestBody<"EvalJobRequest">) =>
-    json<EvalJob>("/api/evals/jobs", { method: "POST", body: send<"EvalJobRequest">(body) }),
+    json<JobStarted>("/api/evals/jobs", { method: "POST", body: send<"EvalJobRequest">(body) }),
   evalCheck: (promptName: string, version: string, dataset?: string | null) =>
     json<{ ok: boolean; errors: string[]; warnings: string[]; prompt_variables: string[]; dataset_inputs: string[]; cases: number }>(
       `/api/evals/check?prompt_name=${enc(promptName)}&version=${enc(version)}${dataset ? `&dataset=${enc(dataset)}` : ""}`,
     ),
-  evalJobs: () => json<{ jobs: EvalJob[] }>("/api/evals/jobs").then((r) => r.jobs),
-  evalJob: (id: string) => json<EvalJob>(`/api/evals/jobs/${id}`),
-  cancelEval: (id: string) => json<EvalJob>(`/api/evals/jobs/${id}/cancel`, { method: "POST" }),
   datasets: () => json<{ datasets: DatasetInfo[] }>("/api/datasets").then((r) => r.datasets),
   /** datasets plus a notice when the Unity Catalog part could not be read (seed files still listed). */
   datasetsListing: () => json<{ datasets: DatasetInfo[]; use_cases: UseCaseShape[]; notice: Notice | null }>("/api/datasets"),
@@ -492,26 +664,33 @@ export const api = {
   datasetTemplate: (useCase: string, format: "csv" | "json" | "jsonl") =>
     json<{ filename: string; content: string }>(`/api/usecases/${enc(useCase)}/dataset-template?format=${format}`),
   /** A sample (or edited records) as records with what is wrong or worth a look; nothing is stored. */
-  previewDataset: (body: {
-    use_case: string;
-    text?: string;
-    records?: DatasetRecord[];
-    roles?: Record<string, string>;
-    dataset?: string;
-  }) => json<SampleReview>("/api/datasets/preview", { method: "POST", body: JSON.stringify(body) }),
+  previewDataset: (
+    body: {
+      use_case: string;
+      text?: string;
+      records?: DatasetRecord[];
+      roles?: Record<string, string>;
+      dataset?: string;
+    },
+    onStarted?: (id: string) => void,
+  ) =>
+    orJob<SampleReview>(
+      json<SampleReview | JobStarted>("/api/datasets/preview", { method: "POST", body: JSON.stringify(body) }),
+      onStarted,
+    ),
   datasetRecords: (name: string) =>
     json<{
       label: string;
       version: string;
       records: { case_id: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> }[];
     }>(`/api/datasets/${enc(name)}`),
-  createDataset: (body: { use_case: string; name: string; records: DatasetRecord[]; note?: string }) =>
-    json<{ name: string; records: number }>("/api/datasets", { method: "POST", body: JSON.stringify(body) }),
-  addRecords: (name: string, records: DatasetRecord[], note?: string, base_version?: string) =>
-    json<{ name: string; added: number; version?: number }>(`/api/datasets/${enc(name)}/records`, {
-      method: "POST",
-      body: JSON.stringify({ records, note, base_version }),
-    }),
+  createDataset: (body: { use_case: string; name: string; records: DatasetRecord[]; note?: string }, onStarted?: (id: string) => void) =>
+    orJob<{ name: string; records: number }>(json("/api/datasets", { method: "POST", body: JSON.stringify(body) }), onStarted),
+  addRecords: (name: string, records: DatasetRecord[], note?: string, base_version?: string, onStarted?: (id: string) => void) =>
+    orJob<{ name: string; added: number; version?: number }>(
+      json(`/api/datasets/${enc(name)}/records`, { method: "POST", body: JSON.stringify({ records, note, base_version }) }),
+      onStarted,
+    ),
   datasetVersions: (name: string) => json<{ versions: DatasetVersion[] }>(`/api/datasets/${enc(name)}/versions`).then((r) => r.versions),
   datasetDiff: (name: string, from: string, to: string) => json<any>(`/api/datasets/${enc(name)}/diff?from=${enc(from)}&to=${enc(to)}`),
   datasetChange: (name: string, body: { note: string; add: any[]; update: any[]; delete: string[]; base_version?: string }) =>
@@ -519,8 +698,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  adoptGolden: (useCase: string) =>
-    json<{ name: string; version: number; records: number }>(`/api/usecases/${enc(useCase)}/golden/adopt`, { method: "POST" }),
+  adoptGolden: (useCase: string, onStarted?: (id: string) => void) =>
+    orJob<{ name: string; version: number; records: number }>(
+      json(`/api/usecases/${enc(useCase)}/golden/adopt`, { method: "POST" }),
+      onStarted,
+    ),
   cliContext: () => json<Record<string, string | null>>("/api/cli/context"),
   publishedPrompts: () => json<{ prompts: PublishedPrompt[] }>("/api/playground/prompts").then((r) => r.prompts),
   playgroundPrompts: () => json<{ prompts: PublishedPrompt[]; development: DevPrompt[] }>("/api/playground/prompts"),
@@ -551,27 +733,40 @@ export const api = {
       body: JSON.stringify({ content, change_note, ai_drafted }),
     }),
   studio: (useCase: string) => json<StudioInfo>(`/api/usecases/${enc(useCase)}/studio`),
-  studioScorer: (useCase: string, body: { request: string; kind: string; current: string }) =>
-    json<{ status: "draft" | "cannot" | "invalid"; explanation: string; errors: string[]; content: string | null }>(
-      `/api/usecases/${enc(useCase)}/studio/scorers`,
-      { method: "POST", body: JSON.stringify(body) },
+  /** Q8: the drafts run as background jobs; each call starts one, tells `onStarted` its ID (for the banner) and resolves
+   *  with the draft when the job ends, or throws its catalogued notice. */
+  studioScorer: (useCase: string, body: { request: string; kind: string; current: string }, onStarted?: (id: string) => void) =>
+    settle<{ status: "draft" | "cannot" | "invalid"; explanation: string; errors: string[]; content: string | null }>(
+      json<JobStarted>(`/api/usecases/${enc(useCase)}/studio/scorers`, { method: "POST", body: JSON.stringify(body) }),
+      (id) => `/api/usecases/${enc(useCase)}/studio/jobs/${enc(id)}`,
+      onStarted,
     ),
   studioRecords: (
     useCase: string,
     body: { scenario: string; count: number; records: DatasetRecord[]; dataset?: string; drafted: DatasetRecord[]; request: string },
+    onStarted?: (id: string) => void,
   ) =>
-    json<{ status: "draft" | "cannot" | "invalid"; explanation: string; errors: string[]; asked: number; records: ReviewedRecord[] }>(
-      `/api/usecases/${enc(useCase)}/studio/records`,
-      { method: "POST", body: JSON.stringify(body) },
+    settle<{ status: "draft" | "cannot" | "invalid"; explanation: string; errors: string[]; asked: number; records: ReviewedRecord[] }>(
+      json<JobStarted>(`/api/usecases/${enc(useCase)}/studio/records`, { method: "POST", body: JSON.stringify(body) }),
+      (id) => `/api/usecases/${enc(useCase)}/studio/jobs/${enc(id)}`,
+      onStarted,
     ),
   scorerVersions: (useCase: string, name: string) =>
     json<{ kind: string; versions: ScorerVersion[] }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}`),
   scorerContent: (useCase: string, name: string, v: number) =>
     json<{ content: string }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}`),
-  checkScorer: (useCase: string, name: string, v: number) =>
-    json<{ results: ScorerCheckResult[] }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}/check`, { method: "POST" }),
-  tryScorer: (useCase: string, content: string) =>
-    json<ScorerTrial>(`/api/usecases/${enc(useCase)}/scorers/trial`, { method: "POST", body: JSON.stringify({ content }) }),
+  checkScorer: (useCase: string, name: string, v: number, onStarted?: (id: string) => void) =>
+    settle<{ results: ScorerCheckResult[] }>(
+      json<JobStarted>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}/check`, { method: "POST" }),
+      (id) => `/api/usecases/${enc(useCase)}/scorers/jobs/${enc(id)}`,
+      onStarted,
+    ),
+  tryScorer: (useCase: string, content: string, onStarted?: (id: string) => void) =>
+    settle<ScorerTrial>(
+      json<JobStarted>(`/api/usecases/${enc(useCase)}/scorers/trial`, { method: "POST", body: JSON.stringify({ content }) }),
+      (id) => `/api/usecases/${enc(useCase)}/scorers/jobs/${enc(id)}`,
+      onStarted,
+    ),
   decideScorer: (useCase: string, name: string, v: number, decision: string, note: string) =>
     json<{ version: ScorerVersion; mlflow: { status: string; detail: string; name?: string } | null }>(
       `/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}/decision`,
@@ -586,7 +781,7 @@ export const api = {
   saveConfiguration: (useCase: string, body: NewConfiguration) =>
     json<EvalConfiguration>(`/api/usecases/${enc(useCase)}/configurations`, { method: "POST", body: JSON.stringify(body) }),
   runConfiguration: (useCase: string, id: string) =>
-    json<{ jobs: EvalJob[] }>(`/api/usecases/${enc(useCase)}/configurations/${enc(id)}/run`, { method: "POST" }),
+    json<{ jobs: JobStarted[] }>(`/api/usecases/${enc(useCase)}/configurations/${enc(id)}/run`, { method: "POST" }),
   archiveConfiguration: (useCase: string, id: string) =>
     json<any>(`/api/usecases/${enc(useCase)}/configurations/${enc(id)}/archive`, { method: "POST" }),
   unassignExperiment: (id: string) => json<Experiment>(`/api/experiments/${enc(id)}/unassign`, { method: "POST" }),
@@ -607,7 +802,7 @@ export const api = {
     case_id?: string | null;
     input?: string | null;
     variables?: Record<string, string> | null;
-  }) => json<any>("/api/playground/run", { method: "POST", body: JSON.stringify(body) }),
+  }) => json<JobStarted>("/api/playground/run", { method: "POST", body: JSON.stringify(body) }),
 };
 
 const enc = encodeURIComponent;
@@ -1039,7 +1234,8 @@ export type EvalJob = {
   status: "queued" | "running" | "finished" | "blocked" | "failed" | "cancelled";
   phase: string;
   done: boolean;
-  progress: [number, number] | null;
+  /** 0..1 (Q6: the queue's progress). */
+  progress: number | null;
   elapsed_s: number | null;
   created_at: number;
   run_id: string | null;
@@ -1048,7 +1244,6 @@ export type EvalJob = {
   hard_gate_pass_rate: number | null;
   cases: number | null;
   error: string | null;
-  log?: string[];
 };
 // ref: where the version's records are read from (v<n> own snapshot, d<n> Delta time travel; null: not readable)
 export type DatasetVersion = {
@@ -1382,6 +1577,16 @@ export async function streamChat(
     body: JSON.stringify(body),
     signal,
   });
+  await readEvents(response, onEvent);
+}
+
+/** A reply of the person's own conversation from its first event on, as it comes (Q11): one left or still running. */
+export async function followTurn(sessionId: string, turnId: string, onEvent: (e: AgentEvent) => void, signal?: AbortSignal) {
+  const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}?after=0`, { signal });
+  await readEvents(response, onEvent);
+}
+
+async function readEvents(response: Response, onEvent: (e: AgentEvent) => void) {
   if (!response.ok || !response.body) throw await apiError(response);
   const reader = response.body.getReader();
   const decoder = new TextDecoder();

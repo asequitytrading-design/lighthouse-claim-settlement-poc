@@ -1405,6 +1405,39 @@ platform's capabilities without first creating extra people and switching betwee
 superadmin action is in the audit with rule `override`.
 
 
+## ADR-046: One access context per request, read at once and kept for that request only (2026-12-21)
+
+**Status:** accepted (PF1, `docs/spec-performance.md`). Builds on ADR-028 (access control); decision PD-2 fixes the
+limit: access stays exactly as strict.
+
+**Context.** The PF0 baseline showed that every API call began with four to five statements for who is asking (the
+session, the person, their bindings, each organization) and a second read of the bindings for the route's permission
+check, and a prompt list read the same people and resources up to seventeen times. On the client's workspace each statement is a warehouse round
+trip, so an idle evaluation poll cost at least seven.
+
+**Decision.**
+- **One statement for the session** (`AccessStore.resolve_session`, the named query `session_context`): the session, its
+  person, their unrevoked bindings and the organizations those bindings name, joined. Validity, expiry, idle limit,
+  suspension, revocation and a binding's expiry are decided exactly as before, in `SignInService.resolve`. A person
+  with a platform role needs one more read, the list of every organization, now without counting them.
+- **Reuse inside one request, never longer** (`access/request_scope.py`): the store keeps what it read about the person,
+  bindings, organizations, the resource map and shares until the request's handler has returned. The access middleware
+  opens the scope around one request and closes it; a streaming response, which goes on after the handler, reads the
+  store again. Any write that can change what was read (the store's `_execute`: grants, revokes, suspensions, status and
+  organization changes, resource and share changes) empties it, before and after the write. A session's last-seen time,
+  a new session and audit rows do not (nothing read depends on them). There is **no time to live and no sharing between
+  requests**: a revoked session, a suspended person, a changed role or a suspended organization is seen by the very next request.
+- **The built UI's own files** (`/assets/`, GET and HEAD) skip session resolution; the list is anchored to that prefix
+  and data routes are never on it.
+
+**Not done, on purpose.** No cache of permissions between requests, no token-based or signed session that skips the
+store (both would delay revocation), and the touch of a session's last-seen time is PF3's.
+
+**Consequences.** An idle `/api/evals/jobs` poll asks the store once instead of five times locally (seven or more on
+the client's workspace); the Progress log of PF1 has the before and after for every PD-4 route. A new store write must
+go through `_execute` (the default) unless it provably changes nothing a request reads. Code that reads access state
+outside a request (the CLI, the worker) is unchanged: no scope, every read goes to the store.
+
 ## ADR-048: Background jobs on PgQueuer in an operational Postgres store (2026-12-21)
 
 > **Status:** accepted (Q0, #171). Measured locally and on the Free Edition workspace (Lakebase, with the Lead's OK,
@@ -1470,6 +1503,12 @@ so the timings carry that distance; the endpoint was switched on for the run and
   `heartbeat_timeout` 30 s (heartbeats go out at half of it whatever the job's length, as PgQueuer's `QueueManager.run` documents, not measured; a lost worker's job
   restarts after about 30 s, as measured at 6 s).
 - **Handlers are idempotent** and declare it in the registry (QD-4); a re-run must give the same result and the same records.
+- **Live updates (Q4):** each API process holds one `LISTEN` connection on the store while any job stream is open
+  (`jobs/feed.py`, `JobWakeups`); streams close after 5 minutes and the browser reopens them, so on Lakebase an open
+  Activity tab, like a polling worker, keeps the compute from scaling to zero.
+  NOTIFY is trusted only after one has arrived on the current listening connection: a pooler can accept `LISTEN`
+  and drop every notification, so until then streams poll with backoff (2 s, growing to 15 s) instead of waiting for
+  a wake-up; nothing is lost either way, since every cycle re-reads the person's changed jobs.
 - **Worker hosting** follows QD-8: embedded where only one app runs (Free Edition today), its own service where the platform allows;
   the enterprise choice is made by the open hosting test, not by Free Edition's limits.
 - **Connections:** the worker uses the direct host, reconnects with a fresh credential whenever a connection ends (token, suspend,
@@ -1514,3 +1553,137 @@ before anything moves, and every assistant (Claude Code, Copilot) has to see the
 
 **Consequences.** A pull request that crosses a boundary fails before review. Changing a route means committing the
 new schema and types with it. The worker module adds its context files and contracts when it is created (Q3).
+
+## ADR-050: Evaluations as background jobs; a run's traces kept in the job store for 30 days (2026-12-22)
+
+**Status:** accepted (Lead, item Q6; spec `docs/spec-async-jobs.md` Q6, QD-1, QD-5, QD-6).
+
+**Context.** Evaluations ran in the API process (`api/jobs.py`, ADR-008's path from the app): one at a time, kept in
+memory, lost on a restart. Reading a run's traces for the results page was a trace search inside the request (up to
+120 s on Unity Catalog trace storage), cached in the API's memory and warmed by daemon threads. The job store
+(ADR-048) so far held no prompt or response text.
+
+**Decision.**
+- **`eval.run`** (`eval_jobs.py`, core) runs `lighthouse eval --json` in a child process in the worker: the CLI's path
+  unchanged, its own usage tracker, a crash never takes the worker down. Cancel and the kind's timeout stop the child.
+  Progress is the CLI's stage and case count. A BLOCKED verdict is a succeeded job (the verdict is evidence for a
+  reviewer, never an approval); no verdict fails with the catalogued `eval_no_verdict`, its CLI error in the log only.
+  Fair use: one running per person, two per organization, two at once in all (child processes; the in-memory
+  engine keeps a kind's `concurrency_limit` as PgQueuer does). The dedupe key is per person, so a colleague's identical
+  request is their own job, which they can follow. The child never outlives its job: it is stopped when the handler
+  leaves for any reason, when the worker shuts down (the job is handed to the next worker, `WorkerStopping`), and it
+  ends by itself when its worker is killed (`exit_with_parent`).
+- **`eval.traces`** follows a run, as the person who started it (or started by the results page for runs from before
+  Q6 or from the CLI). It searches the run's traces once and keeps them as its result: each case's request, response
+  and assessments. This is the first text in the job store, so: the result is read only through the prompt's scope
+  (the route checks the run's organization and prompt share, ADR-043); the job list, detail and live feed show counts
+  only (`JobKind.result_view`), also to the person who started it, and `result_permission` is `eval.view`; it is
+  cleared after 30 days (`JobKind.keep_result_days`, the worker's hourly `jobs.clear_results` schedule); it is never
+  logged and never in observability tables. The text is synthetic case data and model output, the same the MLflow run
+  already holds. Only a complete load (a trace for every case) is kept 30 days; a partial or empty one is read again
+  after ten minutes (traces arrive late); a failed search fails the job (retried once) and the page shows its notice
+  with *Load again*, never starting loads on its own; a review decision loads the copy again, so the reviewer's
+  assessment shows (with the run's case count, so a half-loaded copy is not kept 30 days).
+- The first open starts the load from `GET /api/evals/runs/{id}/traces`: a read with a side effect, accepted
+  because it starts at most one load per run at a time (`dedupe_while_open`), reads only what the run already holds
+  and needs `eval.view`. *Load again* is a person's deliberate state change, so it is
+  `POST /api/evals/runs/{id}/traces/reload` and carries the CSRF header like every other.
+- `POST /api/evals/jobs` and configuration runs answer `202`; the old list, detail and cancel routes went (Activity
+  reads `/api/jobs`). The registry refuses to retire a version while an `eval.run` job for it waits or runs.
+
+**Consequences.** Evaluations survive an API restart with a worker service, wait their turn fairly, and show in
+Activity like every job; the results page never waits on a trace search. The job store now needs the same care as
+the MLflow run for the 30 days (the operational database's access and backups, ADR-048). A run's traces are a copy:
+MLflow stays the record, and a cleared result is loaded again on the next open.
+
+## ADR-051: Background-job limits set by superadmins in the app (2026-12-22)
+
+**Status:** accepted (item X-68).
+
+**Context.** Since Q7 every job kind's fair use (running at once per person and per organization, waiting per person)
+and a worker's size (`worker.max_concurrent`) are profile settings: changing one needs a deployment and a restart. The
+Lead asked that superadmins change them in the app, for every kind, not only the Playground.
+
+**Decision.**
+- **Table `job_limit`** (Alembic 0037, `ai_marketplace`): one row per kind and the row `*` for every kind; an empty
+  value or no row is the deployment's (profile `jobs`, `jobs.kinds`, `worker.max_concurrent`). Nothing is copied at
+  upgrade, so an environment behaves as before until someone saves a limit.
+- **One place reads it:** `FairUse` (the job service) asks `LiveJobLimits` (`platform/job_limits.py`, 15 s time to live
+  on Postgres, 10 min on a SQL warehouse). **Readers never wait** for the table: the job service reads the limits
+  while it holds a job's lock, so the table is read again in the background and readers get the last value; a save
+  reads it at once, and a worker reads it once when it starts. For one value of one kind the first that is set counts:
+  saved for the kind, the profile's for the kind, the kind's own default in code, saved for every kind, the profile's
+  for every kind. Tables that do not answer leave the deployment's values: a limit never stops the platform.
+- **Applies without a restart:** in the API at once (it reads again after a save), in every worker within the time to
+  live. A worker's size applies when it next starts: a running worker cannot resize its pool, and the page says so.
+- **Who:** the new permission `jobs.limits.manage`, held by superadmins only (`["*"]`), checked in Platform Team like
+  the gateway's connection, because the limits hold for every organization; organization admins do not hold it. Every
+  save is in the access audit (`job_limit`, saved or reset).
+- **Bounds:** 1 to 100 per person, 1 to 1000 per organization and waiting, 1 to 256 per worker: a typo can neither stop
+  a kind for everybody (0) nor open it to thousands of runs at once.
+- **Page:** *Admin → Job limits* (feature `activity`): the value in force for each kind, marked *set here* when it was
+  saved in the app, and an edit dialog with the deployment's value as the hint.
+
+**Consequences.** Superadmins tune throughput and fairness while the platform runs; the profile stays the baseline and
+the fallback. A worker service on another host follows the table within the time to live. Not tested on a workspace
+(SQL warehouse) yet.
+
+## ADR-052: Datasets and imports as background jobs; no personal data in the job store (2026-12-22)
+
+**Context.** Q9 moves the slow dataset and import work out of the request: large uploads and their checks, adopting a
+golden set, large people files and seed packs. A job's result is kept in the job store (ADR-050) and shown in
+Activity. A people import's answer holds every row's e-mail address and outcome; an upload check holds record text.
+
+**Decision.**
+- Small requests answer inside them as before; above `jobs.inline` (200 records or rows, 256 KB, profile settings) an
+  upload, its check and a people file become a job (`202`). Adopting a golden set is always a job. A job runs only
+  where the worker reaches the API's platform tables; on a profile without them everything stays inline.
+- The API checks everything it can at once (the use case, the dataset, the name, who may manage people) and puts what
+  the job needs in its payload. A payload travels only in the queue entry (ops_0001), never in the job table.
+- **No e-mail address in the job store.** A people-import job keeps counts only. Each row's outcome goes to the access
+  audit (`person.import.row`) under the job's ID as `request_id`: the person by principal ID, a refused row by its
+  number and reason, never an address. The administrator who imported reads the rows and the result CSV from the
+  audit (`GET /api/access/orgs/{org}/people/import/{job}`), with the e-mails read from the platform's principals.
+- An upload check's reviewed records (synthetic case data) are kept one day for the person who asked; lists and the
+  live feed show counts. Dataset writes keep their summary (name, version, counts) 30 days.
+- Writes are never retried; the same upload, adoption or file clicked twice returns the open job, per person (QD-4).
+- `lighthouse platform seed import` runs in place by default (notebook 00 unchanged); `--background` queues a
+  `seed.import` job, refused where jobs are kept in memory.
+
+**Consequences.** Large uploads and files no longer hold a request open, and people's addresses stay where they
+already were (principals, audit). The people import's result is as complete as the audit; a row the audit failed to
+record (logged as `access_audit_write_failed`) is missing from the result, never invented.
+
+## ADR-053: Chat turns as background jobs; a turn's progress kept with its conversation (2026-12-22)
+
+**Context.** Q11: a chat turn ran inside the request that streamed it, under one process-wide lock, and was lost when
+the person left. As a job it must be streamed while the page is open and shown again when the person comes back, so
+its progress has to live somewhere both the worker and the API read.
+
+**Decision.**
+- Every turn is a `chat.turn` job (`lighthouse_poc/chat_jobs.py`). The API checks the agent and the conversation,
+  stores the question and queues the turn; the worker runs the agent and the API streams the turn's events.
+- **A turn's progress lives in the conversation store**, with the conversation (tables `chat_turn`, `chat_turn_event`;
+  deleted with it), never in the job store: the job keeps counts (answered, tool calls). The final answer is the
+  assistant's message, as before.
+- Usage is tracked per thread (Q7), so turns run side by side without the process-wide lock. Fair use as the
+  Playground's: 3 replies running at once per person, 50 per organization (profile `jobs.kinds.chat.turn`, which also
+  covers a process's own kind).
+- **Stop** cancels the job: the call already sent is waited for, nothing more runs, no answer is saved and the turn
+  ends `stopped`. Turns are never retried; a worker that stops hands the turn on and it starts again.
+- **Where a turn runs follows where its conversation is.** With the conversation store in Postgres or Lakebase (shared)
+  a turn is `chat.turn` and any worker on the queue may take it (a separate worker service reads
+  `LIGHTHOUSE_SESSION_STORE`). With SQLite (a file of one process) the app registers its own kind
+  `chat.turn.local.p<id>` before its worker starts: a worker takes only kinds it registered, so no other process on the
+  same queue takes a turn it cannot see (the live run found the running local app taking another process's turns).
+  Such turns cannot outlive their process: at its next start the app ends the ones it left (`failed`,
+  `job_interrupted`).
+- The agent is built inside the turn, so an agent that cannot run here ends the turn with its own notice.
+- A reply raises no finish notice: the conversation shows it; Activity lists it.
+- An error raised in the worker reaches the page as its catalogued notice: the worker stores the error's class names,
+  never its text.
+
+**Consequences.** A reply survives the person leaving and shows when they return; several people's turns run at once.
+The conversation store holds a turn's events (tool summaries, the answer) next to its messages. A separate worker
+service needs the conversation store in Postgres or Lakebase (PF7).
+

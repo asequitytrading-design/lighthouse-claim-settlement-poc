@@ -35,6 +35,7 @@ from lighthouse_poc.jobs.errors import (
     JobAccessChanged,
     JobCancelled,
     JobFailed,
+    JobIncomplete,
     JobInterrupted,
     JobKindConflict,
     JobTimedOut,
@@ -60,13 +61,23 @@ EVAL = JobKind(
     resource_id=lambda r: r.use_case,
 )
 FIXED = JobKind("platform.sync", EvalRequest, permission="eval.run", cancellable=False)
+MINE = JobKind("platform.mine", EvalRequest, permission="eval.run", dedupe=lambda r: r.use_case, dedupe_per_person=True)
+TEXT = JobKind(
+    "platform.text",
+    EvalRequest,
+    permission="eval.run",
+    result_view=lambda result: {"rows": len(result.get("rows") or [])},
+)
+RERUN = JobKind(
+    "platform.check", EvalRequest, permission="eval.run", dedupe=lambda r: r.use_case, dedupe_while_open=True
+)
 
 
 def service(**kw) -> JobService:
     return JobService(
         kw.pop("store", InMemoryJobStore()),
         kw.pop("queue", InMemoryJobQueue()),
-        JobKindRegistry((EVAL, FIXED)),
+        JobKindRegistry((EVAL, FIXED, RERUN, MINE, TEXT)),
         logger=logging.getLogger("test.jobs"),
         **kw,
     )
@@ -161,6 +172,19 @@ def test_a_succeeded_job_still_answers_but_a_failed_or_cancelled_one_lets_the_re
     assert retry.created and retry.job.job_id != failed.job_id
     jobs.cancel(ALICE, retry.job.job_id)
     assert jobs.enqueue(ALICE, "evaluation.run", req(dataset="d2")).created
+
+
+def test_a_kind_deduped_only_while_open_starts_again_after_it_succeeded():
+    """Q6: an evaluation or a check asked again after it ended is new work; twice while it waits or runs is one job."""
+    jobs = service()
+    first = jobs.enqueue(ALICE, "platform.check", req()).job
+    assert jobs.enqueue(ALICE, "platform.check", req()).job.job_id == first.job_id
+    jobs.start(first.job_id)
+    assert jobs.enqueue(ALICE, "platform.check", req()).job.job_id == first.job_id
+    done = jobs.succeed(first.job_id, result={"ok": True})
+    assert done.dedupe_key is None and done.result == {"ok": True}
+    again = jobs.enqueue(ALICE, "platform.check", req())
+    assert again.created and again.job.job_id != first.job_id
 
 
 def test_kinds_without_a_dedupe_rule_start_a_job_each_time():
@@ -352,6 +376,7 @@ def test_audit_mode_records_but_never_blocks():
         (JobCancelled("t-409c"), "job_cancelled", 409),
         (JobTimedOut("t-504"), "job_timed_out", 504),
         (JobInterrupted("t-500i"), "job_interrupted", 500),
+        (JobIncomplete("t-500p"), "job_incomplete", 500),
     ],
 )
 def test_every_job_failure_has_a_notice(exc, code, status):
@@ -391,3 +416,41 @@ def test_a_finished_job_is_never_overwritten_and_an_unknown_one_is_not_found():
     for call in (lambda: jobs.progress("nope", 0.1), lambda: jobs.succeed("nope"), lambda: jobs.fail("nope")):
         with pytest.raises(JobNotFound):
             call()
+
+
+def test_a_kind_deduped_per_person_gives_a_colleague_their_own_job():
+    """Q6 review: a developer sees only their own jobs, so a colleague's identical evaluation must be one they can
+    follow; the same person asking twice is still one job."""
+    jobs, _ = access_service()
+    alices = jobs.enqueue(ALICE, "platform.mine", req()).job
+    assert jobs.enqueue(ALICE, "platform.mine", req()).job.job_id == alices.job_id
+    bobs = jobs.enqueue(BOB, "platform.mine", req())
+    assert bobs.created and bobs.job.job_id != alices.job_id
+    assert jobs.get(BOB, bobs.job.job_id).job_id == bobs.job.job_id  # he can open and follow it
+    # the default stays per organization (an import done once for everyone)
+    shared = jobs.enqueue(ALICE, "evaluation.run", req(dataset="s")).job
+    assert jobs.enqueue(BOB, "evaluation.run", req(dataset="s")).job.job_id == shared.job_id
+
+
+def test_a_result_view_replaces_the_result_everywhere_it_leaves_the_service():
+    """Q6 review: a traces result holds text that is served only with the prompt's own check; lists, details and the
+    live feed carry a summary, also for the person who started the job."""
+    jobs = service()
+    job = jobs.enqueue(ALICE, "platform.text", req()).job
+    jobs.start(job.job_id)
+    jobs.succeed(job.job_id, result={"rows": ["the request text", "the response text"]})
+    assert jobs.get(ALICE, job.job_id).result == {"rows": 2}
+    assert jobs.list(ALICE).items[0].result == {"rows": 2}
+    assert jobs.peek(job.job_id).result == {"rows": ["the request text", "the response text"]}  # kept for its route
+
+
+def test_a_job_of_a_kind_unknown_here_shows_no_result():
+    """Q6 review: nothing in this process says who may read it (a kind registered only in the worker)."""
+    store = InMemoryJobStore()
+    full = service(store=store)
+    job = full.enqueue(ALICE, "platform.text", req()).job
+    full.start(job.job_id)
+    full.succeed(job.job_id, result={"rows": ["text"]})
+    partial = JobService(store, InMemoryJobQueue(), JobKindRegistry((EVAL,)), logger=logging.getLogger("t"))
+    assert full.get(ALICE, job.job_id).result == {"rows": 1}
+    assert partial.get(ALICE, job.job_id).result is None

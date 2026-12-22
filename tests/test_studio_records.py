@@ -5,7 +5,9 @@ import logging
 from types import SimpleNamespace
 
 import pytest
-from test_access_enforcement import Person, _app
+from job_harness import Following
+from test_access_enforcement import Person as _Person
+from test_access_enforcement import _app
 from test_use_case_studio import Model
 from test_use_cases import _index
 
@@ -26,6 +28,11 @@ from lighthouse_poc.gateway import ServedModelRecorder, capped
 from lighthouse_poc.prompt_eval import build_runner
 from lighthouse_poc.prompts import PromptResolver
 from lighthouse_poc.rubric import Criterion, evaluate_criterion, load_spec
+
+
+def Person(app, persona, *args, **kwargs):  # noqa: N802 - Q8: Studio and scorer posts wait for their job
+    return Following(_Person(app, persona, *args, **kwargs), app)
+
 
 LOG = logging.getLogger("test_studio_records")
 PROMPT = PromptResolver(None, "studio_dataset_draft", PROJECT_ROOT).resolve("file:prompts/studio_dataset_draft_v2.txt")

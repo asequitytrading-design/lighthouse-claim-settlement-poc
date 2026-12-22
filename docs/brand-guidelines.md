@@ -69,6 +69,7 @@ Colours come only from the tokens in `web/src/index.css`; a component never hold
 | Review the evidence and decide | `ClipboardCheck` | no |
 | Run evaluation | `FlaskConical` | no |
 | Open to publish | `Rocket` | no |
+| Cancel a background job (Activity, Q5) | `CircleStop` | always |
 | Change in Prompt Scorer Studio | `Sparkles` | no |
 
 - A table whose rows have actions names that column **Actions**, visibly (X-48).

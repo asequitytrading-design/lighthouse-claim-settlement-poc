@@ -42,6 +42,20 @@ class JsonFormatter(logging.Formatter):
         "access_rule",
         "access_mode",
         "access_outcome",
+        # request timing (PF0): the route template, counts and milliseconds; never a path with IDs, a cookie or SQL text
+        "request_id",
+        "route",
+        "method",
+        "status",
+        "ttfb_ms",
+        "total_ms",
+        "access_ms",
+        "sql_statements",
+        "sql_ms",
+        "cache_hits",
+        "cache_misses",
+        "cache_evicted",
+        "cache_evict_reasons",
     )
 
     def format(self, record):

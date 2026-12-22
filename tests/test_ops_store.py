@@ -103,7 +103,7 @@ def test_lakebase_outside_the_app_takes_host_database_and_user_from_the_profile(
 
 def test_the_head_revision_by_name_also_upgrades_the_queue():
     migrator = OpsMigrator(None, LOG)
-    assert migrator.reaches_head("head") and migrator.reaches_head("ops_0001") and not migrator.reaches_head("base")
+    assert migrator.reaches_head("head") and migrator.reaches_head("ops_0003") and not migrator.reaches_head("ops_0002")
 
 
 @pytest.mark.parametrize("schema", ["Lighthouse_ops", "ops;drop", "", "1ops"])
@@ -148,7 +148,7 @@ def test_offline_sql_creates_the_schema_tables_and_the_dedupe_index():
     sql = OpsMigrator(None, LOG, schema="lighthouse_ops").offline_sql()
     assert "CREATE SCHEMA IF NOT EXISTS lighthouse_ops" in sql
     assert "lighthouse_ops.ops_alembic_version" in sql
-    for table in ("lighthouse_ops.job (", "lighthouse_ops.job_event ("):
+    for table in ("lighthouse_ops.job (", "lighthouse_ops.job_event (", "lighthouse_ops.schedule_run ("):
         assert "CREATE TABLE IF NOT EXISTS " + table in sql
     assert "UNIQUE INDEX IF NOT EXISTS job_dedupe ON lighthouse_ops.job (kind, dedupe_key)" in sql
     assert "pgq upgrade" in sql
@@ -276,3 +276,32 @@ def test_grant_statements_cover_tables_added_later_and_refuse_quotes():
     for bad in ("", 'x" ; DROP', "a\x00b"):
         with pytest.raises(ConfigurationError):
             migrator.grant_statements(bad)
+
+
+def test_lakebase_host_is_found_from_the_project_without_pghost():
+    """Q3b with PF7: an autoscaling project gives the app no PGHOST; the job store finds the direct host by name."""
+    from lighthouse_poc.config import OpsStoreConfig
+    from lighthouse_poc.platform.ops_store import OpsStore
+
+    asked = []
+
+    def resolve(project, branch):
+        asked.append((project, branch))
+        return "ep-direct.example"
+
+    env = {
+        "LIGHTHOUSE_LAKEBASE_INSTANCE": "proj",
+        "LIGHTHOUSE_LAKEBASE_BRANCH": "main",
+        "DATABRICKS_CLIENT_ID": "sp",
+        "LIGHTHOUSE_LAKEBASE_DATABASE": "app_db",
+    }
+    store = OpsStore(OpsStoreConfig(kind="lakebase"), env=env, resolve=resolve)
+    target = store._lakebase()
+    assert asked == [("proj", "main")]
+    assert (target["host"], target["dbname"], target["user"]) == ("ep-direct.example", "app_db", "sp")
+    # a bound database resource or a named host still wins, without asking the workspace
+    assert (
+        OpsStore(OpsStoreConfig(kind="lakebase"), env={**env, "PGHOST": "bound"}, resolve=resolve)._lakebase()["host"]
+        == "bound"
+    )
+    assert len(asked) == 1

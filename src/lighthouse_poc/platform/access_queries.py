@@ -42,6 +42,13 @@ BINDING_COLUMNS = (
 )
 MAPPING_COLUMNS = "mapping_id, issuer, idp_group, org_id, role, created_by, created_at"
 SESSION_COLUMNS = "session_hash, principal_id, active_org_id, provider, issued_at, last_seen_at, expires_at, revoked_at"
+
+
+def _prefixed(prefix: str, columns: str) -> str:
+    """``a, b`` -> ``x.a AS x_a, x.b AS x_b``: one row that carries the columns of several tables."""
+    return ", ".join(f"{prefix}.{c.strip()} AS {prefix}_{c.strip()}" for c in columns.split(","))
+
+
 AUDIT_COLUMNS = (
     "event_id, occurred_at, actor_principal_id, action, org_id, target_type, target_id, outcome, reason, request_id"
 )
@@ -271,6 +278,18 @@ class AccessQueries:
             f"WHERE principal_id = {self._lit(principal_id)} AND revoked_at IS NULL"
         )
 
+    def active_org_admin(self, org_id: str, role: str, at: datetime) -> str:
+        """One row when the organization has an active admin (PF5): an unrevoked, unexpired ``role`` binding here held by
+        a person whose status is active (NULL and the empty string are active, as ``_status`` reads them). One statement
+        whatever the number of admins; the same rules as ``Binding.effective`` and ``Principal.active``."""
+        return (
+            f"SELECT b.binding_id FROM {self.mkt}.role_binding b "
+            f"JOIN {self.mkt}.principal p ON p.principal_id = b.principal_id "
+            f"WHERE b.scope_type = 'org' AND b.scope_id = {self._lit(org_id)} AND b.role = {self._lit(role)} "
+            f"AND b.revoked_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > {self._lit(at)}) "
+            f"AND COALESCE(p.status, '') IN ('', 'active') {self._page(1, 0)}"
+        )
+
     def bindings_in_scope(self, scope_type: str, scope_id: str | None) -> str:
         scope = "scope_id IS NULL" if scope_id is None else f"scope_id = {self._lit(scope_id)}"
         return (
@@ -411,14 +430,35 @@ class AccessQueries:
     def session(self, session_hash: str) -> str:
         return f"SELECT {SESSION_COLUMNS} FROM {self.mkt}.auth_session WHERE session_hash = {self._lit(session_hash)}"
 
+    def session_context(self, session_hash: str) -> str:
+        """The session, its person, their unrevoked bindings and the organizations those bindings name, in one
+        statement (PF1, ADR-046): one row per binding (one row with empty ``b_`` and ``o_`` columns without any).
+        Columns carry the prefix of their table: ``s_`` session, ``p_`` person, ``b_`` binding, ``o_`` organization."""
+        return (
+            f"SELECT {_prefixed('s', SESSION_COLUMNS)}, {_prefixed('p', PRINCIPAL_COLUMNS)}, "
+            f"{_prefixed('b', BINDING_COLUMNS)}, {_prefixed('o', ORG_COLUMNS)} "
+            f"FROM {self.mkt}.auth_session s "
+            f"JOIN {self.mkt}.principal p ON p.principal_id = s.principal_id "
+            f"LEFT JOIN {self.mkt}.role_binding b ON b.principal_id = p.principal_id AND b.revoked_at IS NULL "
+            f"LEFT JOIN {self.mkt}.organization o ON b.scope_type = 'org' AND o.org_id = b.scope_id "
+            f"WHERE s.session_hash = {self._lit(session_hash)}"
+        )
+
     def insert_session(self, row: Mapping[str, Any]) -> str:
         return self._insert("auth_session", row)
 
-    def touch_session(self, session_hash: str, at: datetime, active_org_id: str | None = None) -> str:
+    def touch_session(
+        self,
+        session_hash: str,
+        at: datetime,
+        active_org_id: str | None = None,
+        only_if_older_than: datetime | None = None,
+    ) -> str:
         org = f", active_org_id = {self._lit(active_org_id)}" if active_org_id is not None else ""
+        older = f" AND last_seen_at < {self._lit(only_if_older_than)}" if only_if_older_than is not None else ""
         return (
             f"UPDATE {self.mkt}.auth_session SET last_seen_at = {self._lit(at)}{org} "
-            f"WHERE session_hash = {self._lit(session_hash)} AND revoked_at IS NULL"
+            f"WHERE session_hash = {self._lit(session_hash)} AND revoked_at IS NULL{older}"
         )
 
     def revoke_session(self, session_hash: str, at: datetime) -> str:
@@ -442,6 +482,13 @@ class AccessQueries:
         return (
             f"SELECT {AUDIT_COLUMNS} FROM {self.mkt}.access_audit{where} "
             f"ORDER BY occurred_at DESC, event_id {self._page(limit, offset)}"
+        )
+
+    def audit_of_request(self, request_id: str, action: str) -> str:
+        """The events one request or job wrote with ``action`` (Q9: a people import's rows, by its job ID)."""
+        return (
+            f"SELECT {AUDIT_COLUMNS} FROM {self.mkt}.access_audit "
+            f"WHERE request_id = {self._lit(request_id)} AND action = {self._lit(action)} ORDER BY occurred_at, event_id"
         )
 
     def audit_count(self, org_ids: Iterable[str] | None = None) -> str:

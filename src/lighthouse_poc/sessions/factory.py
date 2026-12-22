@@ -24,9 +24,13 @@ def make_store(mode: str, sqlite_path: str, logger: logging.Logger) -> tuple[Any
                 exc_info=True,
                 extra={"store": mode, "error_type": type(exc).__name__, "error_category": "session_store"},
             )
+            from ..exceptions import ConfigurationError
+
+            # our own configuration messages name what is missing; anything else only by its type (no host, no token)
+            reason = str(exc) if isinstance(exc, ConfigurationError) else type(exc).__name__
             return (
                 SqliteSessionStore(sqlite_path),
                 MemorySemanticCache(),
-                f"sqlite (fallback: {mode} unavailable, {type(exc).__name__})",
+                f"sqlite (fallback: {mode} unavailable, {reason})",
             )
     return SqliteSessionStore(sqlite_path), MemorySemanticCache(), "sqlite"

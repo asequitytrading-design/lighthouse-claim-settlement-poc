@@ -72,7 +72,7 @@ class MemoryAccessStore:
             raise OrgNotFound(f"organization {org_id!r} does not exist")
         return org
 
-    def list_orgs(self, limit: int = 10, offset: int = 0, org_ids: Sequence[str] | None = None):
+    def list_orgs(self, limit: int = 10, offset: int = 0, org_ids: Sequence[str] | None = None, count: bool = True):
         orgs = sorted(
             (o for o in self.orgs.values() if org_ids is None or o.org_id in org_ids), key=lambda o: (o.name, o.org_id)
         )
@@ -229,6 +229,10 @@ class MemoryAccessStore:
         found = self._people(lambda p: of_org(p) and (not status or p.status == status) and self._matches(p, q))
         return [(p, self.bindings_for(p.principal_id)) for p in found[offset : offset + limit]], len(found)
 
+    def people_page(self, org_id, limit=10, offset=0, q=None, status=None):
+        rows, total = self.people(org_id, limit, offset, q, status)
+        return rows, total, self.people_by_status(org_id)
+
     def people_by_status(self, org_id) -> dict[str, int]:
         counts: dict[str, int] = {}
         for p in self._people(self._of_org(org_id)):
@@ -253,6 +257,13 @@ class MemoryAccessStore:
 
     def bindings_in_scope(self, scope: Scope):
         return [b for b in self.bindings.values() if b.scope == scope and b.revoked_at is None]
+
+    def has_active_org_admin(self, org_id: str, role: str) -> bool:
+        now = self.clock()
+        return any(
+            b.role == role and b.effective(now) and (p := self.principals.get(b.principal_id)) is not None and p.active
+            for b in self.bindings_in_scope(Scope.org(org_id))
+        )
 
     def get_binding(self, binding_id: str) -> Binding | None:
         return self.bindings.get(binding_id)
@@ -382,12 +393,29 @@ class MemoryAccessStore:
         self.sessions[session_hash] = record
         return record
 
+    def resolve_session(self, session_hash: str):
+        """The same answer as the SQL store's one statement, put together from the maps here (PF1)."""
+        from .model import ScopeType
+        from .store import ResolvedSession
+
+        session = self.get_session(session_hash)
+        principal = self.get_principal(session.principal_id) if session else None
+        if session is None or principal is None:
+            return None
+        bindings = tuple(self.bindings_for(principal.principal_id))
+        orgs = {
+            b.scope.id: org
+            for b in bindings
+            if b.scope.type is ScopeType.ORG and b.scope.id and (org := self.get_org(b.scope.id)) is not None
+        }
+        return ResolvedSession(session, principal, bindings, orgs)
+
     def get_session(self, session_hash: str) -> SessionRecord | None:
         return self.sessions.get(session_hash)
 
-    def touch_session(self, session_hash: str, active_org_id: str | None = None) -> None:
+    def touch_session(self, session_hash: str, active_org_id: str | None = None, only_if_older_than=None) -> None:
         s = self.sessions.get(session_hash)
-        if s and s.revoked_at is None:
+        if s and s.revoked_at is None and (only_if_older_than is None or s.last_seen_at < only_if_older_than):
             self.sessions[session_hash] = replace(
                 s,
                 last_seen_at=self.clock(),
@@ -433,3 +461,6 @@ class MemoryAccessStore:
     def audit(self, limit: int = 10, offset: int = 0, org_ids=None):
         rows = [e for e in reversed(self.events) if org_ids is None or e["org_id"] in set(org_ids)]
         return rows[offset : offset + limit], len(rows)
+
+    def audit_of_request(self, request_id: str, action: str) -> list[dict]:
+        return [e for e in self.events if e["request_id"] == request_id and e["action"] == action]

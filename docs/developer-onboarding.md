@@ -24,7 +24,7 @@ expose it.
 | Python **3.12** (3.10+ works; CI uses 3.12) | `brew install python@3.12` | WSL: `sudo apt install python3.12 python3.12-venv`; PowerShell: python.org installer (tick "Add to PATH") |
 | Docker Desktop, **4 GB+ memory** (Settings → Resources) | docker.com | docker.com, with the **WSL2 backend** and WSL integration for your distro on |
 | Ollama (local models) | ollama.com (macOS app) | ollama.com **Windows** installer (runs on Windows, used from Docker and WSL) |
-| Node.js **20+** (Track B, web UI) | `brew install node` | WSL: nvm or NodeSource; PowerShell: nodejs.org LTS |
+| Node.js **22.6+** (Track B, web UI; `npm test` runs TypeScript directly) | `brew install node` | WSL: nvm or NodeSource; PowerShell: nodejs.org LTS |
 | openssl (generate local secrets) | preinstalled | WSL: preinstalled; PowerShell: see step A2 |
 | Databricks CLI (Track C only) | `brew install databricks/tap/databricks` | WSL: `curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh \| sh`; PowerShell: `winget install Databricks.DatabricksCLI` |
 

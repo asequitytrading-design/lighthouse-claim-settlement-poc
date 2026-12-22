@@ -16,6 +16,8 @@ class WorkerMetrics:
         self.running: dict[str, int] = defaultdict(int)
         self.duration_sum: dict[str, float] = defaultdict(float)
         self.duration_count: dict[str, int] = defaultdict(int)
+        self.schedule_total: dict[tuple[str, str], int] = defaultdict(int)
+        self.schedule_seconds: dict[str, float] = defaultdict(float)
         self.last_activity = time.monotonic()
         self.polling = False
 
@@ -46,6 +48,12 @@ class WorkerMetrics:
             self.running[kind] = max(0, self.running[kind] - 1)
         self.touch()
 
+    def scheduled(self, name: str, status: str, seconds: float) -> None:
+        """A schedule round ended (Q10). Not activity: the embedded worker's idle stop ignores schedules."""
+        with self._lock:
+            self.schedule_total[(name, status)] += 1
+            self.schedule_seconds[name] += seconds
+
     @property
     def busy(self) -> int:
         with self._lock:
@@ -54,7 +62,9 @@ class WorkerMetrics:
     def idle_for(self) -> float:
         return time.monotonic() - self.last_activity
 
-    def prometheus(self) -> str:
+    def prometheus(self, queued: dict[str, int] | None = None) -> str:
+        """``queued``: jobs waiting in the shared queue by kind (all workers', read from the store; Q14), the number to
+        scale workers on."""
         lines = [
             "# HELP lighthouse_worker_jobs_started_total Jobs started by this worker.",
             "# TYPE lighthouse_worker_jobs_started_total counter",
@@ -90,9 +100,23 @@ class WorkerMetrics:
             for kind in sorted(self.duration_count):
                 lines.append(f'lighthouse_worker_job_seconds_sum{{kind="{kind}"}} {self.duration_sum[kind]:.3f}')
                 lines.append(f'lighthouse_worker_job_seconds_count{{kind="{kind}"}} {self.duration_count[kind]}')
+            lines += [
+                "# HELP lighthouse_worker_schedule_runs_total Schedule rounds this worker ran, by how they ended.",
+                "# TYPE lighthouse_worker_schedule_runs_total counter",
+            ]
+            lines += [
+                f'lighthouse_worker_schedule_runs_total{{schedule="{n}",status="{s}"}} {v}'
+                for (n, s), v in sorted(self.schedule_total.items())
+            ]
         lines += [
             "# HELP lighthouse_worker_polling Whether the worker's run loop is polling the queue (0: idle stop).",
             "# TYPE lighthouse_worker_polling gauge",
             f"lighthouse_worker_polling {1 if self.polling else 0}",
         ]
+        if queued is not None:
+            lines += [
+                "# HELP lighthouse_worker_jobs_queued Jobs waiting in the queue, for every worker (scale on this).",
+                "# TYPE lighthouse_worker_jobs_queued gauge",
+            ]
+            lines += [f'lighthouse_worker_jobs_queued{{kind="{k}"}} {v}' for k, v in sorted(queued.items())]
         return "\n".join(lines) + "\n"

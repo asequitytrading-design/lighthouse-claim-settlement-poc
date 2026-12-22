@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CirclePause, CirclePlay, KeyRound, ListChecks, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { api, fmt, GatewayAgent, GatewayAgents, NewGatewayKey } from "../api";
 import { useAccess } from "./Access";
+import { useActivity, useJob } from "./Activity";
 import { PRODUCT } from "../brand";
 import { announce } from "./a11y";
 import { ConfirmDialog } from "./Confirm";
@@ -314,24 +315,37 @@ function Section({ children }: { children: React.ReactNode }) {
 export function GatewayAgentsCard({ onOpen }: { onOpen?: (agentId: string) => void }) {
   const { data, error, load } = useGatewayAgents();
   const { can } = useAccess();
-  const [busy, setBusy] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [failed, setFailed] = useState<unknown>(null);
+  // Q6: "Check now" starts a platform.gateway_check job; the card follows it and reads the result when it ends
+  const [checkId, setCheckId] = useState<string | null>(null);
+  const { started } = useActivity();
+  const { job: checkJob } = useJob(checkId);
+  const checking = starting || (checkId != null && (checkJob == null || checkJob.status === "queued" || checkJob.status === "running"));
+  useEffect(() => {
+    if (!checkJob || checkJob.status === "queued" || checkJob.status === "running") return;
+    setCheckId(null);
+    if (checkJob.notice) setFailed(checkJob.notice);
+    else announce("The gateway was checked");
+    load();
+  }, [checkJob?.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const agents = data?.agents ?? [];
   const { visible, control } = usePagination(agents);
   if (data && !data.enabled) return null;
   const check = async () => {
-    setBusy(true);
+    setStarting(true);
     setFailed(null);
     try {
-      await api.checkGateway();
-      announce("The gateway was checked");
+      const job = await api.checkGateway();
+      started(job);
+      setCheckId(job.job_id);
     } catch (e) {
       setFailed(e);
     } finally {
-      setBusy(false);
-      await load();
+      setStarting(false);
     }
   };
+  const busy = checking;
   const last = data?.last_check;
   return (
     <Card className="overflow-hidden mb-4">

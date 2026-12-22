@@ -20,6 +20,16 @@ Each line: done, or "does not apply" with the reason.
 - [ ] Input validated (length, characters, uniqueness compared after normalisation); the CSRF header stays enforced.
 - [ ] Logs structured; never e-mails, tokens, session IDs, prompt or response text.
 
+## Background jobs
+- [ ] Work of about a second or more is a job kind; the route answers `202` with the job ID in under a second.
+- [ ] Dedupe chosen on purpose: once for everyone, or only while the job waits or runs; per organization or per person (a developer sees only their own jobs).
+- [ ] Limits (`concurrency_limit`, fair use, timeout) hold on every engine; retries only for errors safe to repeat.
+- [ ] A failed attempt is never kept as a result; nothing that polls or reads starts the work again on its own.
+- [ ] A result with text people wrote or a model answered: never in job lists, details or the live stream, read only through a route with the resource's own access check, cleared after its retention, never in logs.
+- [ ] Child processes and threads end on every way out of the handler, when the worker stops and when it is killed.
+- [ ] The kind is registered in every process that lists or runs it; a follow-up job raises no finish notice of its own.
+- [ ] Tested through the worker and once for real on the local stack.
+
 ## UI
 - [ ] Text buttons use `btn` variants; actions on one thing are `IconButton` / `OpenButton` / `MlflowLink` in a column headed **Actions**.
 - [ ] Retire, archive, delete, remove, revoke, suspend: `ConfirmDialog` reading `GET .../impact` (or a reasoned entry in `tests/test_brand_rules.py`).
@@ -34,6 +44,7 @@ Each line: done, or "does not apply" with the reason.
 - [ ] Entry in `docs/decision-log.md` for a major decision (number from the backlog).
 - [ ] `docs/deployment-runbook.md` updated for a new setup or upgrade step.
 - [ ] Backlog row edited only for this item; *Progress* entry at the top with date, item, tested / not tested, steps after pulling.
+- [ ] Docs claim only what is true where they run.
 
 ## Safety
 - [ ] No credentials, client data, e-mail addresses or workspace identifiers anywhere in the change.

@@ -627,6 +627,23 @@ RULES: tuple[ErrorRule, ...] = (
         types=("JobAccessChanged",),
     ),
     ErrorRule(
+        "job_feed_access_changed",
+        403,
+        "Your access to activity changed",
+        "Live updates of background jobs stopped because your account may no longer see them here: it was "
+        "suspended, a role was removed or you moved to another organization. Jobs keep running as before.",
+        f"If you still need to follow these jobs, please ask {ORG_ADMIN} to restore the access, then reload the page.",
+    ),
+    ErrorRule(
+        "job_request_invalid",
+        422,
+        "The job list could not be read",
+        "The request for background jobs asked for something the list does not offer: an unknown status, a page "
+        "size other than 10, 25, 50 or 100, or a negative offset. Nothing was changed.",
+        "Please reload the page; if a saved link brought you here, open the Activity page from the menu instead.",
+        types=("JobRequestInvalid",),
+    ),
+    ErrorRule(
         "job_failed",
         500,
         "The job did not finish",
@@ -642,6 +659,26 @@ RULES: tuple[ErrorRule, ...] = (
         "Someone cancelled this job before it finished. Nothing it would have saved was saved.",
         "Please start it again if the work is still needed.",
         types=("JobCancelled",),
+    ),
+    ErrorRule(
+        "turn_failed",
+        409,
+        "The reply could not be made",
+        "The agent's reply was queued but ended before it started: the conversation was deleted, or it is no longer "
+        "yours, or the worker could not reach the conversations. Your question is kept in the conversation.",
+        f"Please ask again. If it happens again, please contact {ADMIN} with the reference.",
+        retryable=True,
+        types=("ConversationGone", "ConversationStoreUnreachable"),
+        categories=("turn_failed",),
+    ),
+    ErrorRule(
+        "turn_slow",
+        202,
+        "The reply is still being made",
+        "The agent is still working on this reply in the background. It goes on if you leave this page.",
+        "Please open the conversation again later: the reply shows there when it is ready.",
+        retryable=True,
+        categories=("turn_slow",),
     ),
     ErrorRule(
         "job_timed_out",
@@ -662,6 +699,33 @@ RULES: tuple[ErrorRule, ...] = (
         "not saved yet was saved.",
         f"Please contact {ADMIN} with the reference before starting it again.",
         types=("JobInterrupted",),
+    ),
+    ErrorRule(
+        "job_incomplete",
+        500,
+        "The job finished only in part",
+        "The background job saved part of what it records and could not save the rest. What was saved is kept; it "
+        "was not run again, so nothing is saved twice.",
+        f"Please contact {ADMIN} with the reference: they can see which part is missing in the log and record it.",
+        types=("JobIncomplete",),
+    ),
+    ErrorRule(
+        "eval_no_verdict",
+        500,
+        "The evaluation ended without a verdict",
+        "The evaluation stopped before it produced a verdict, so this run has no scores to review. Anything it had "
+        "already recorded in MLflow stays there; it was not run again, so nothing is recorded twice.",
+        f"Please start it again. If it fails again, please contact {ADMIN} with the reference.",
+        types=("EvalRunFailed",),
+    ),
+    ErrorRule(
+        "eval_traces_unavailable",
+        503,
+        "The run's traces could not be loaded",
+        "The trace search did not answer, also when it was tried a second time. The run's scores and verdict are "
+        "complete; only the per-case requests, responses and judge rationales are missing from this page.",
+        f"Please choose Load again in a few minutes. If it keeps failing, please contact {ADMIN} with the reference.",
+        types=("EvalTracesUnavailable",),
     ),
     ErrorRule(
         "eval_config_not_found",
@@ -816,10 +880,18 @@ class ErrorCatalog:
         self._rules = tuple(rules)
         self._fallback = fallback
 
-    def rule_for(self, exc: BaseException | None = None, *, text: str = "", category: str | None = None) -> ErrorRule:
+    def rule_for(
+        self,
+        exc: BaseException | None = None,
+        *,
+        text: str = "",
+        category: str | None = None,
+        type_names: Iterable[str] = (),
+    ) -> ErrorRule:
+        """``type_names``: the class names of an error raised elsewhere (a worker, Q11), matched like ``exc``'s."""
         chain = list(_chain(exc)) if exc is not None else []
         haystack = " | ".join([text, *(f"{type(e).__name__}: {e}" for e in chain)])
-        type_names = {cls.__name__ for e in chain for cls in type(e).__mro__}
+        type_names = {cls.__name__ for e in chain for cls in type(e).__mro__} | set(type_names)
         categories = {c for c in [category, *(getattr(e, "category", None) for e in chain)] if c}
         for rule in self._rules:
             if rule.matches(haystack, type_names, categories):
@@ -833,8 +905,9 @@ class ErrorCatalog:
         text: str = "",
         category: str | None = None,
         reference: str | None = None,
+        type_names: Iterable[str] = (),
     ) -> UserFacingError:
-        rule = self.rule_for(exc, text=text, category=category)
+        rule = self.rule_for(exc, text=text, category=category, type_names=type_names)
         # an access refusal may say more to whoever may know it (PersonInOtherOrg names the org to superadmins)
         message = (
             getattr(exc, "notice_message", None) if type(exc).__module__.startswith("lighthouse_poc.access") else None
@@ -855,6 +928,17 @@ def new_reference() -> str:
 
 
 CATALOG = ErrorCatalog()
+
+
+def notice_for_code(code: str, reference: str = "") -> dict | None:
+    """The catalogued notice of a code kept on a record (a job's ``notice_code``, Q5), as the UI's ``Notice``; None for
+    a code the catalogue does not know. ``reference`` is what the log lines carry for it (the job ID)."""
+    rule = next((r for r in RULES if r.code == code), None)
+    if rule is None:
+        return None
+    return asdict(
+        UserFacingError(rule.code, rule.status, rule.title, rule.message, rule.action, rule.retryable, reference)
+    )
 
 
 def feature_disabled_error(feature: str, reference: str = "") -> UserFacingError:
@@ -946,8 +1030,13 @@ def install_error_handlers(
 
 
 def chat_error_event(
-    catalog: ErrorCatalog, *, exc: BaseException | None = None, category: str | None = None, text: str = ""
+    catalog: ErrorCatalog,
+    *,
+    exc: BaseException | None = None,
+    category: str | None = None,
+    text: str = "",
+    type_names: Iterable[str] = (),
 ) -> dict:
     """An SSE ``error`` event with the catalogued notice (raw text is not forwarded)."""
-    err = catalog.classify(exc, text=text, category=category)
+    err = catalog.classify(exc, text=text, category=category, type_names=type_names)
     return {"type": "error", "category": category or err.code, **{k: v for k, v in asdict(err).items()}}

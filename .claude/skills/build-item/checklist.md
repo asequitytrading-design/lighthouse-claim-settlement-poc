@@ -21,6 +21,18 @@ Each line: done, or "does not apply" with the reason.
 - [ ] Input validated (length, characters, uniqueness compared after normalisation); CSRF header on state changes is already enforced: do not bypass it.
 - [ ] Logs: structured; never e-mails, tokens, session IDs, prompt or response text.
 
+## Background jobs
+From QD-1 and the lessons of the Q6 review (`docs/spec-async-jobs.md`).
+
+- [ ] Work of about a second or more is a job kind; the route answers `202` with the job ID in under a second.
+- [ ] Dedupe chosen on purpose: once for everyone, or only while the job waits or runs (`dedupe_while_open`), per organization or per person (`dedupe_per_person`: a developer sees only their own jobs).
+- [ ] Limits: `concurrency_limit`, fair use and timeout set, and they hold on every engine (PgQueuer and in-memory); retries only for errors that are safe to repeat (`retryable`).
+- [ ] A failed attempt is never kept as a result; a passing failure fails the job with a catalogued notice; nothing that polls or reads starts the work again on its own (the person asks, e.g. *Load again*).
+- [ ] A result with text people wrote or a model answered: never in job lists, details or the live stream (`result_view`), read only through a route with the resource's own access check, `keep_result_days`, never in logs.
+- [ ] Child processes and threads end on every way out of the handler (`finally`), when the worker stops (`ctx.stopping`, `WorkerStopping`) and when the worker is killed.
+- [ ] The kind is registered in every process that lists or runs it (API and worker); a follow-up job raises no finish notice of its own.
+- [ ] Tested through the worker (`tests/job_harness.py`) and once for real on the local stack.
+
 ## UI
 - [ ] Text buttons use `btn` variants; actions on one thing are `IconButton` / `OpenButton` / `MlflowLink` in a column headed **Actions**.
 - [ ] Retire, archive, delete, remove, revoke, suspend: `ConfirmDialog` reading `GET .../impact` (or a reasoned entry in `tests/test_brand_rules.py`).
@@ -38,6 +50,7 @@ Each line: done, or "does not apply" with the reason.
 - [ ] New required config: `docs/required-config.md`; new feature flag: `docs/feature-flags.md`; new local setup step: `scripts/setup_local.py` and its readiness check.
 - [ ] Agent rules, skills, check scripts or the pull request template changed: the same change in `handover/copilot/` (Copilot kit), or label `no-kit-change`.
 - [ ] Board row edited only for this item; Progress log entry as a new file (`python3 scripts/ledger.py log ...`).
+- [ ] Docs and demo scripts claim only what is true where they run.
 
 ## Safety
 - [ ] No secrets, client data, people's names, e-mails, workspace hosts or IDs anywhere in the change.

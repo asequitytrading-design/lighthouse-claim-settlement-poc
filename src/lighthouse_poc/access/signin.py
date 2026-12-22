@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+import threading
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Sequence
@@ -28,7 +29,7 @@ from .model import DEFAULT_ORG_ID, Binding, Principal, Scope, ScopeType
 from .people import INVITED, email_key
 from .policy import EffectivePermissions
 from .providers import VerifiedIdentity
-from .store import AccessStore, Organization, SessionRecord
+from .store import AccessStore, Organization, ResolvedSession, SessionRecord
 
 TOUCH_EVERY = timedelta(seconds=60)
 
@@ -84,6 +85,8 @@ class SignInService:
         self.lifetime = timedelta(hours=session_hours)
         self.idle = timedelta(minutes=idle_minutes)
         self.bootstrap = {b.strip().lower() for b in bootstrap if b.strip()}
+        self._touched: dict[str, object] = {}  # session -> when this process last wrote its last-seen time (PF3)
+        self._touch_lock = threading.Lock()
 
     # ---------------------------------------------------------------- sign in
     def sign_in(self, identity: VerifiedIdentity, request_id: str | None = None) -> tuple[str, SessionContext]:
@@ -225,15 +228,22 @@ class SignInService:
         self.store.set_home_org(principal.principal_id, home)
         return home
 
-    def _memberships(self, principal: Principal) -> tuple[list[Organization], list[str]]:
+    def _memberships(
+        self, principal: Principal, resolved: "ResolvedSession | None" = None
+    ) -> tuple[list[Organization], list[str]]:
+        """Organizations and platform roles of a person. With ``resolved`` (the joined session lookup) their bindings and
+        the organizations those name are already read: only a person with a platform role needs another read, the
+        list of every organization (without counting them)."""
         now = self.store.clock()
-        held: list[Binding] = [b for b in self.store.bindings_for(principal.principal_id) if b.effective(now)]
+        bindings = resolved.bindings if resolved else self.store.bindings_for(principal.principal_id)
+        held: list[Binding] = [b for b in bindings if b.effective(now)]
         platform_roles = sorted({b.role for b in held if b.scope.type is ScopeType.PLATFORM})
         if platform_roles:  # platform roles reach every organization
-            orgs, _ = self.store.list_orgs(limit=500)
+            orgs, _ = self.store.list_orgs(limit=500, count=False)
         else:
             ids = sorted({b.scope.id for b in held if b.scope.type is ScopeType.ORG and b.scope.id})
-            orgs = [o for o in (self.store.get_org(i) for i in ids) if o is not None]
+            read = resolved.orgs.get if resolved else self.store.get_org
+            orgs = [o for o in (read(i) for i in ids) if o is not None]
         return [o for o in orgs if o.active or platform_roles], platform_roles
 
     @staticmethod
@@ -247,20 +257,43 @@ class SignInService:
         """The session behind a cookie, or None (no cookie, unknown, expired, idle, revoked, disabled)."""
         if not token:
             return None
-        session = self.store.get_session(hash_token(token))
+        resolved = self.store.resolve_session(hash_token(token))  # session, person, bindings, organizations: one read
         now = self.store.clock()
-        if session is None or not session.valid(now, self.idle):
+        if resolved is None or not resolved.session.valid(now, self.idle):
             return None
-        principal = self.store.get_principal(session.principal_id)
-        if principal is None or not principal.active:
+        session, principal = resolved.session, resolved.principal
+        if not principal.active:
             return None
-        orgs, platform_roles = self._memberships(principal)
+        orgs, platform_roles = self._memberships(principal, resolved)
         active = next((o for o in orgs if o.org_id == session.active_org_id), None)
         if active is None and orgs:
             active = self._default_org(orgs, platform_roles)
-        if now - session.last_seen_at >= TOUCH_EVERY:
-            self.store.touch_session(session.session_hash)
+        if now - session.last_seen_at >= TOUCH_EVERY and self._claim_touch(session.session_hash):
+            try:
+                self.store.touch_session(session.session_hash, only_if_older_than=now - TOUCH_EVERY)
+            except Exception:
+                self._release_touch(session.session_hash)  # the write failed: the next request tries again
+                raise
         return SessionContext(principal, session, active, tuple(orgs), tuple(platform_roles))
+
+    def _claim_touch(self, session_hash: str) -> bool:
+        """True for the one request of this process that writes the session's last-seen time in this interval (PF3):
+        requests that arrive together with a stale value do not each write it. The write itself is also conditional
+        (``only_if_older_than``), so another process cannot repeat it either. Idle expiry is unchanged: the stored time
+        is at most one interval behind a person who is using the app."""
+        now = self.store.clock()  # the store's clock, as the idle limit is measured: one clock for both
+        with self._touch_lock:
+            last = self._touched.get(session_hash)
+            if last is not None and timedelta(0) <= now - last < TOUCH_EVERY:  # a clock set back lets the write through
+                return False
+            self._touched[session_hash] = now
+            if len(self._touched) > 5000:  # forget sessions not seen for a while: the dict stays small
+                self._touched = {h: t for h, t in self._touched.items() if timedelta(0) <= now - t < TOUCH_EVERY}
+        return True
+
+    def _release_touch(self, session_hash: str) -> None:
+        with self._touch_lock:
+            self._touched.pop(session_hash, None)
 
     def switch_org(self, ctx: SessionContext, org_id: str) -> SessionContext:
         org = next((o for o in ctx.orgs if o.org_id == org_id), None)

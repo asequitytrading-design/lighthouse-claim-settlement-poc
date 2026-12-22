@@ -188,11 +188,47 @@ def test_clean_writes_placeholders_and_keeps_ignored_outputs(no_local_files, mon
     assert "my_catalog" not in text and "<catalog>" in text and "example.cloud" not in text
 
 
-def test_the_operational_store_follows_the_lakebase_host():
-    """Q3b: an environment that names the Lakebase direct host gets the store on Lakebase; without one it stays off."""
+def test_the_operational_store_is_chosen_per_environment_and_never_empty():
+    """Q3b with PF7/X-70: lakebase.ops_store picks the job store; no host is passed (found from the project)."""
     d = lh_env.load_env("dev", with_local=False)
-    d["lakebase"]["host"] = ""
+    d["lakebase"].pop("ops_store", None)
     assert lh_env.bundle_variables(d)["ops_store"] == "none"
-    d["lakebase"]["host"] = "direct.example"
-    variables = lh_env.bundle_variables(d)
-    assert (variables["ops_store"], variables["ops_store_host"]) == ("lakebase", "direct.example")
+    assert dict(lh_env.app_env(d))["LIGHTHOUSE_OPS_STORE"] == "none"
+    d["lakebase"]["ops_store"] = "lakebase"
+    assert lh_env.bundle_variables(d)["ops_store"] == "lakebase"
+    assert "ops_store_host" not in lh_env.bundle_variables(d)
+    assert "LIGHTHOUSE_OPS_PGHOST" not in dict(lh_env.app_env(d))
+
+
+def test_no_app_setting_is_ever_empty(monkeypatch):
+    """X-70: Databricks Apps refuse an empty environment value at `bundle run`; features default to "default"."""
+    monkeypatch.delenv("DATABRICKS_HOST", raising=False)
+    dev = lh_env.load_env("dev", with_local=False)
+    dev["features"] = ""
+    pairs = dict(lh_env.app_env(dev))
+    assert pairs["LIGHTHOUSE_FEATURES"] == "default"
+    assert lh_env.bundle_variables(dev)["features"] == "default"
+    assert all(str(v) != "" for v in pairs.values())
+    bundle = yaml.safe_load((ROOT / "databricks.yml").read_text())
+    assert bundle["variables"]["features"]["default"] == "default"
+
+
+def test_an_empty_app_setting_is_refused_before_the_deploy(monkeypatch):
+    monkeypatch.delenv("DATABRICKS_HOST", raising=False)
+    dev = lh_env.load_env("dev", with_local=False)
+    dev["workspace"]["platform_prefix"] = ""
+    with pytest.raises(lh_env.EnvError, match="LIGHTHOUSE_PLATFORM_PREFIX"):
+        lh_env.render_app_yaml(dev)
+
+
+def test_handover_material_is_never_uploaded_with_the_app():
+    """X-70: client zips and the Copilot kit under handover/ are not app code."""
+    bundle = yaml.safe_load((ROOT / "databricks.yml").read_text())
+    assert "handover/**" in bundle["sync"]["exclude"]
+
+
+def test_the_setup_notebook_never_writes_an_empty_features_value():
+    """X-70 self-review: notebook 08 writes the bundle's variable file; an empty features value fails the deploy."""
+    text = (ROOT / "notebooks" / "08_client_setup_standalone.py").read_text()
+    assert '"features": "default",' in text
+    assert '"features": "",' not in text

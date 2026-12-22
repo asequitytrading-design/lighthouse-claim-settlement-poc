@@ -99,6 +99,7 @@ class OpsStore:
         config: OpsStoreConfig,
         env: Mapping[str, str] | None = None,
         token_provider: Callable[[], str] | None = None,
+        resolve: Callable[[str, str], str] | None = None,
     ):
         if config.kind not in ("postgres", "lakebase"):
             raise ConfigurationError(f"ops_store.kind {config.kind!r} has no store to connect to")
@@ -107,6 +108,7 @@ class OpsStore:
         self.prefix = identifier(config.prefix, "prefix")
         self._env = os.environ if env is None else env
         self._token_provider = token_provider
+        self._resolve = resolve  # tests: (project, branch) -> host in place of the workspace API
         self._token: tuple[str, float] | None = None
         self._token_lock = threading.Lock()
 
@@ -117,9 +119,19 @@ class OpsStore:
     # ------------------------------------------------------------------ connection details
     def _lakebase(self) -> dict[str, Any]:
         """Profile values first (ops_store.host/database/user: a laptop, notebook or job), then the database resource
-        the app is bound to (PGHOST, PGDATABASE, PGUSER, PGPORT)."""
+        the app is bound to (PGHOST, PGDATABASE, PGUSER, PGPORT), then the Lakebase project's endpoint found by name
+        (``LIGHTHOUSE_LAKEBASE_INSTANCE``/``_BRANCH``, PF7: an autoscaling project gives the app no PGHOST); that
+        lookup returns the direct host, which the worker needs for NOTIFY."""
         config, env = self.config, self._env
         host = config.host or env.get("PGHOST")
+        if not host and (config.lakebase_instance or env.get("LIGHTHOUSE_LAKEBASE_INSTANCE")):
+            from ..sessions.postgres import lakebase_target
+
+            found = {
+                **env,
+                "LIGHTHOUSE_LAKEBASE_INSTANCE": config.lakebase_instance or env["LIGHTHOUSE_LAKEBASE_INSTANCE"],
+            }
+            host = lakebase_target(found, self._resolve).host
         if host and pooled_host(host):
             raise ConfigurationError(
                 "ops_store.kind lakebase: the pooled host drops LISTEN/NOTIFY, which the worker needs; set "
@@ -128,7 +140,7 @@ class OpsStore:
         if not host:
             raise ConfigurationError(
                 "ops_store.kind lakebase: no host. In the app, bind a Lakebase database resource "
-                "(PGHOST); elsewhere set ops_store.host (LIGHTHOUSE_OPS_PGHOST) and "
+                "(PGHOST) or name the project (LIGHTHOUSE_LAKEBASE_INSTANCE); elsewhere set ops_store.host (LIGHTHOUSE_OPS_PGHOST) and "
                 "ops_store.user (LIGHTHOUSE_OPS_PGUSER)"
             )
         user = config.user or env.get("PGUSER") or env.get("DATABRICKS_CLIENT_ID")
@@ -139,7 +151,10 @@ class OpsStore:
         return {
             "host": host,
             "port": int(env.get("PGPORT") or 5432),
-            "dbname": config.database or env.get("PGDATABASE") or "databricks_postgres",
+            "dbname": config.database
+            or env.get("PGDATABASE")
+            or env.get("LIGHTHOUSE_LAKEBASE_DATABASE")
+            or "databricks_postgres",
             "user": user,
         }
 

@@ -6,7 +6,7 @@ env:
   - name: LIGHTHOUSE_PROFILE
     value: "databricks-serving"
   - name: LIGHTHOUSE_FEATURES
-    value: ""
+    value: "default"
   - name: LIGHTHOUSE_EXPERIMENT
     value: "/Workspace/Shared/poc_app_demo/lighthouse-claim-settlement-poc-dev"
   - name: SERVING_SMALL_ENDPOINT
@@ -33,10 +33,12 @@ env:
     value: "lakebase"
   - name: LIGHTHOUSE_LAKEBASE_INSTANCE
     value: "<lakebase-project>"
+  - name: LIGHTHOUSE_LAKEBASE_DATABASE
+    value: "lakehouse_poc_db"
+  - name: LIGHTHOUSE_LAKEBASE_BRANCH
+    value: "production"
   - name: LIGHTHOUSE_OPS_STORE
     value: "none"
-  - name: LIGHTHOUSE_OPS_PGHOST
-    value: ""
   - name: LIGHTHOUSE_SQLITE_PATH
     value: "/tmp/lighthouse/sessions.db"
   - name: MLFLOW_DISABLE_AGENT_HINT

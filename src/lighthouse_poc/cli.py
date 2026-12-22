@@ -975,25 +975,11 @@ def cmd_platform_releases(ctx: Context, args) -> int:
 def cmd_platform_gateway(ctx: Context, args) -> int:
     """Compare the AI gateway with the Agent Registry and repair the gateway (ADR-039). The app does the same on a
     timer; keys are created in the app, where they are shown once."""
-    from .platform.agent_registry import AgentRegistry
-    from .platform.gateway_agents import gateway_agents_for
-    from .platform.queries import queries_for
-    from .platform.runtime import platform_names, platform_sql
+    from .platform.gateway_agents import gateway_agents_from_profile
 
     if ctx.profile.platform is None:
         raise ConfigurationError(f"Profile '{ctx.profile.name}' has no platform tables")
-    names = platform_names(ctx.profile)
-    queries = queries_for(ctx.profile)
-    query, execute = platform_sql(ctx.profile, ctx.logger)
-    gateway = gateway_agents_for(
-        ctx.profile,
-        lambda: AgentRegistry(query, queries, ctx.logger).entries(),
-        query,
-        lambda statements: [execute(sql) for sql in statements],
-        names.table,
-        lambda: queries.dialect,
-        ctx.logger,
-    )
+    gateway = gateway_agents_from_profile(ctx.profile, ctx.logger)
     if not gateway.enabled:
         print("SKIPPED: this profile does not manage its gateway (gateway.admin.kind: none)", file=ctx.out)
         return 0
@@ -1259,6 +1245,8 @@ def cmd_platform_seed(ctx: Context, args) -> int:
                 print(f"{status:<5} {step:<40} {detail}", file=ctx.out)
             print(f"Seed pack written to {directory} ({json.dumps(pack.manifest['counts'])})", file=ctx.out)
             return 0
+        if getattr(args, "background", False):
+            return _queue_seed_import(ctx, args, names, directory)
         pack = SeedPack.read(directory)
         report = SeedImporter(
             names,
@@ -1277,6 +1265,40 @@ def cmd_platform_seed(ctx: Context, args) -> int:
         return 0 if report.passed else 1
     finally:
         engine.dispose()
+
+
+def _queue_seed_import(ctx: Context, args, names, directory: Path) -> int:
+    """``seed import --background`` (Q9): queue a ``seed.import`` job for the worker service instead of running in
+    place. Only where jobs are kept in the operational store (a job queued in this process's memory would never run).
+    The CLI is the operator's tool, run with the platform's own credentials, so the job is queued as a system job."""
+    from . import dataset_jobs
+    from .jobs import OpenJobAccess, Requester, build_job_service
+
+    if ctx.profile.ops_store.kind == "none":
+        print(
+            "This profile keeps jobs in memory, so no worker would pick the import up: run it without --background.",
+            file=sys.stderr,
+        )
+        return 2
+    pack_dir = directory.resolve()
+    if not (pack_dir / "manifest.json").exists():
+        print(f"No seed pack in {pack_dir} (manifest.json is missing).", file=sys.stderr)
+        return 2
+    service = build_job_service(ctx.profile, access=OpenJobAccess(), logger=ctx.logger)
+    started = service.enqueue(
+        Requester(principal_id=os.environ.get("LIGHTHOUSE_PRINCIPAL_ID") or None, org_id=None),
+        dataset_jobs.SEED_IMPORT,
+        dataset_jobs.SeedJob(
+            directory=str(pack_dir),
+            app_name=args.app_name,
+            prompt_schema=_prompt_schema(args, names),
+            experiment=args.experiment,
+            include_usage=args.include_usage,
+        ),
+    )
+    state = "queued" if started.created else "already queued"
+    print(f"Seed import {state} as job {started.job.job_id}; follow it on the Activity page.", file=ctx.out)
+    return 0
 
 
 # ---------------------------------------------------------------- parser and entry point
@@ -1604,6 +1626,11 @@ def build_parser() -> argparse.ArgumentParser:
         )
         sub.set_defaults(handler=cmd_platform_seed)
     seed_actions[1].add_argument("--experiment", help="MLflow experiment for datasets and runs (default: profile)")
+    seed_actions[1].add_argument(
+        "--background",
+        action="store_true",
+        help="Queue a seed.import job for the worker service instead of running here (needs ops_store)",
+    )
     for sub in (
         *db_actions.values(),
         *model_actions,
@@ -1630,6 +1657,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None, out: TextIO | None = None, context_factory: Callable | None = None) -> int:
     out = out or sys.stdout
+    if os.environ.get("LIGHTHOUSE_EXIT_WITH_PARENT"):  # an evaluation job's child: end with its worker (Q6)
+        from .eval_jobs import exit_with_parent
+
+        exit_with_parent()
     args = build_parser().parse_args(argv)
     try:
         ctx = (context_factory or bootstrap)(args, out)

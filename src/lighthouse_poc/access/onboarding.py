@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import logging
 import time
 from collections import deque
@@ -26,6 +27,7 @@ from .store import Organization
 LOG = logging.getLogger("lighthouse_poc.access.onboarding")
 
 MAX_BYTES, MAX_ROWS = 256 * 1024, 500
+ROW_EVENT = "person.import.row"  # one audit event per row of a people-import job (Q9, ADR-052)
 COLUMNS = ("email", "display_name", "roles")
 UPLOADS_PER_HOUR = 10
 FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
@@ -137,6 +139,29 @@ def safe_cell(value: str) -> str:
     return "'" + value if value.startswith(FORMULA_START) else value
 
 
+def rows_of_import(store, request_id: str, org_id: str) -> list[RowResult]:
+    """A people-import job's rows as recorded in the audit (Q9): the person's e-mail and name from the platform's
+    principals (never kept with the job), a row that was not added by its number and reason only."""
+    rows = []
+    for event in store.audit_of_request(request_id, ROW_EVENT):
+        if event.get("org_id") != org_id:
+            continue
+        found = json.loads(event.get("reason") or "{}")
+        person = store.get_principal(event["target_id"]) if event.get("target_type") == "principal" else None
+        rows.append(
+            RowResult(
+                int(found.get("row") or 0),
+                (person.email or "") if person else "",
+                (person.display_name or "") if person else "",
+                found.get("roles") or "",
+                FAULT if found.get("applied") == "not added" else (found.get("applied") or ""),
+                found.get("fault"),
+                found.get("applied"),
+            )
+        )
+    return sorted(rows, key=lambda r: r.number)
+
+
 def result_csv(results: Sequence[RowResult]) -> str:
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\r\n")
@@ -242,26 +267,50 @@ class OnboardingPlan:
             results.append(result)
         return results
 
-    def apply(self, actor: Principal, org: Organization, rows: Sequence[FileRow]) -> list[RowResult]:
-        """Adds every row without a fault, each checked again; a row that fails now is reported, the others go on."""
+    def apply(
+        self, actor: Principal, org: Organization, rows: Sequence[FileRow], request_id: str | None = None
+    ) -> list[RowResult]:
+        """Adds every row without a fault, each checked again; a row that fails now is reported, the others go on.
+        ``request_id`` (a people-import job, Q9): each row's outcome is also written to the audit under it, the person
+        by principal ID and never an e-mail (ADR-052), so the import's result can be read later (``rows_of_import``)."""
         by_number = {row.number: row for row in rows}
         results = self.check(actor, org, rows)
+        people: dict[int, str] = {}
         for result in results:
             if result.outcome == FAULT:
                 result.applied = "not added"
                 continue
+            row = by_number[result.number]
             if result.outcome == UNCHANGED:
                 result.applied = "unchanged"
+                found = self.admin.store.find_by_email(row.email) if request_id else []
+                if found:
+                    people[result.number] = found[0].principal_id
                 continue
-            row = by_number[result.number]
             try:
                 change = self.admin.add_person(actor, org.org_id, row.email, row.display_name, row.roles)
             except (AccessError, PermissionDenied) as exc:
                 result.outcome, result.fault, result.applied = FAULT, _fault_of(exc), "not added"
                 continue
+            people[result.number] = change.principal.principal_id
             result.applied = {"invited": "added", "added_existing": "added", "roles_added": "roles added"}.get(
                 change.outcome, "unchanged"
             )
+        if request_id:
+            for result in results:
+                person = people.get(result.number)
+                self.admin.store.record_event(
+                    ROW_EVENT,
+                    actor.principal_id,
+                    org.org_id,
+                    "principal" if person else "row",
+                    person or str(result.number),
+                    "deny" if result.applied == "not added" else "allow",
+                    json.dumps(
+                        {"row": result.number, "applied": result.applied, "roles": result.roles, "fault": result.fault}
+                    ),
+                    request_id,
+                )
         summary = summarize(results)
         self.admin.store.record_event(
             "person.import",
@@ -273,6 +322,7 @@ class OnboardingPlan:
             f"rows={summary.rows} added={sum(r.applied == 'added' for r in results)} "
             f"updated={sum(r.applied == 'roles added' for r in results)} "
             f"unchanged={sum(r.applied == 'unchanged' for r in results)} faults={summary.faults}",
+            request_id,
         )
         LOG.info(
             "people_imported",

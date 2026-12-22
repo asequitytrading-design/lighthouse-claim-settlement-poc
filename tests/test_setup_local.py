@@ -72,3 +72,20 @@ def test_schema_gap_only_looks_at_postgres():
     log = logging.getLogger("test")
     assert schema_gap(SimpleNamespace(platform=None), log) is None
     assert schema_gap(SimpleNamespace(platform=SimpleNamespace(dialect="databricks")), log) is None
+
+
+@pytest.mark.parametrize(
+    ("output", "expected"),
+    [("v24.21.0\n", (24, 21)), ("v22.6.0", (22, 6)), ("v20.11.1", (20, 11)), ("", None), ("node: bad", None)],
+)
+def test_node_version_is_read_from_node_dash_dash_version(setup, output, expected):
+    assert setup.node_version(output) == expected
+
+
+def test_node_older_than_the_ui_tests_need_stops_setup(setup, monkeypatch):
+    """PF2: `npm test` runs TypeScript with --experimental-strip-types, which Node 22.6 brought."""
+    monkeypatch.setattr(setup.shutil, "which", lambda tool: f"/usr/bin/{tool}")
+    monkeypatch.setattr(setup, "node_version", lambda: (20, 11))
+    with pytest.raises(setup.SetupFailed, match=r"Node 22\.6 or newer.*this is 20\.11"):
+        setup.stage_one(SimpleNamespace(check=True))
+    assert setup.NODE_MIN == (22, 6)

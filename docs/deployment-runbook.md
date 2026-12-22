@@ -228,6 +228,7 @@ Note the Genie space ID printed by `genie ensure`.
 `0033_resource_share`, a new empty table for shared prompts. With access control enforced, developers and viewers now see only their own and shared prompts: after the upgrade run `lighthouse platform prompts assign-owner --email <a developer or org admin who has signed in>` once, so that no prompt is without an owner;
 `0034_org_name_key`, a new column that makes organization names unique across the platform; two organizations whose names are the same in any case or spacing are reported in the log and by `lighthouse platform doctor` and are not renamed: rename one in the app (or ask the administrator), then run the upgrade again;
 `0035_people`, a new column that makes e-mail addresses unique across the platform, statuses `invited` and `suspended` (`disabled` becomes `suspended`) and a home organization for every person (Platform Team when they have a role there, otherwise the organization of their oldest role). Addresses shared by several people are reported in the log by principal ID and are not merged; people who hold roles in two organizations keep them. Then run `lighthouse access bootstrap` (notebook 00 step 1 does it) to install the default superadmin;
+`0037_job_limit`, a new empty table for background-job limits set by superadmins on the *Job limits* page (empty: the deployment's `jobs` and `worker.max_concurrent` count; ADR-051). A saved `max_concurrent` applies when a worker next starts.
 `0022_gateway_agent`, a new table for agents in the AI gateway (empty where the gateway is managed elsewhere);
 `0023_gateway_usage_agent`, two columns on `gateway_usage` (agent and prompt name) and the views that show them;
 `0024_gateway_model`, a new table for the model behind each gateway alias and a column for the aliases an agent may call;
@@ -254,9 +255,11 @@ lighthouse --profile databricks platform db upgrade --catalog $CATALOG --prefix 
 ```
 
 The operational store for background jobs (Postgres: Lakebase now, Amazon RDS for PostgreSQL later) has its own
-revisions (`ops_0001` ...) and PgQueuer's tables; one command applies both, with or before the deploy, and is
-idempotent. The Databricks profiles use Lakebase (`ops_store.kind: lakebase`); the bundle switches it off (`none`, SKIPPED)
-when the environment names no Lakebase host.
+revisions (`ops_0001` job tables, `ops_0002` `schedule_run` for the worker schedules, `ops_0003` the index that finds a
+prompt version's evaluations and a run's traces, ...) and PgQueuer's tables;
+one command applies both, with or before the deploy (without `schedule_run` every schedule round fails its claim, so
+the gateway check and the usage collection never run), and is
+idempotent. Without a store (`ops_store.kind: none`) it reports SKIPPED. A Databricks deploy uses Lakebase for background jobs when the environment says `lakebase.ops_store: lakebase` (the app finds the endpoint's direct host from the project); the default is `none` (jobs in the app's memory).
 With `LIGHTHOUSE_OPS_STORE=lakebase`, a run outside the app (this laptop, a notebook, a job) also needs the database:
 `LIGHTHOUSE_OPS_PGHOST` (the Lakebase endpoint's **direct** host; the `-pooler` host is refused), `LIGHTHOUSE_OPS_PGUSER` (your identity) and, if not
 `databricks_postgres`, `LIGHTHOUSE_OPS_PGDATABASE`; the app itself uses its bound database resource. A store that is
@@ -291,6 +294,22 @@ Route B: re-run notebook 00 step 1 or notebook 02 (cells *Apply pending migratio
    ```
 
 No Lakebase in the workspace: see Troubleshooting ("Lakebase not available").
+
+**Where the app keeps conversations.** The app reads the project from its settings: `lakebase.project`,
+`lakebase.branch` (default `production`), `lakebase.database` and `lakebase.session_store: lakebase` in
+`config/environments/<env>.local.yaml` (git-ignored; `python scripts/lh_env.py render` writes them into the bundle
+variables). An autoscaling project cannot be bound to the app as a database resource, so the app gets no `PGHOST`:
+it finds the host from the project and branch through the workspace API (`lakebase.host` is only needed where that
+API is not allowed). The database named in `lakebase.database` must exist in the project (`databricks_postgres`
+always does). The app's own identity needs a Postgres role in the project with the right to create its schema
+`lighthouse_app` (**Lakebase → project → Roles → Add** the app's service principal).
+
+**Check it after the deploy:** `GET /api/health/deep` → `conversation_store` says `in_use: lakebase`,
+`fallback: false`; with a fallback, `reason` says why (for example a missing project name or `InsufficientPrivilege`).
+The Doctor page's **conversation store** line says whether the app finds the Lakebase host; only health says
+whether it connected. Then send one chat message, restart the app
+(**Apps → the app → Stop**, **Start**) and open the conversation again: it must still be there. SQLite means
+conversations are lost at every restart.
 
 ### A8. Bundle variables and deploy (step 4)
 
@@ -529,13 +548,72 @@ a failure notice shows **View details** to admins only.
 | Platform | `lighthouse platform verify` / notebook 00 step 1 | all `PASSED` or `SKIPPED` with a reason |
 | Operational store | `lighthouse platform ops status` / notebook 02 *Operational store* | `OK`, or `SKIPPED` while no store is configured; `NOT_BOUND` means the database is not set (see above) |
 | Data | Catalog Explorer → `<prefix>ai_claims.claim_case` | 40 rows |
-| App | `/api/health` on the app URL (signed in) | `ok`; `live_settings` listed |
+| App | `/api/health/deep` on the app URL (signed in; `/api/health` is liveness only) | `workspace_auth` `ok`; `live_settings` listed |
 | Warm-up | `demo_env.py up` (route B: notebook 06 step 2, then one copilot question) | copilot, claim_case, guidance, genie, warehouse: `ok` |
 | Copilot | ask "Prepare the handoff for claim CSET-LTD-002." | handoff with case facts and citations, `Not determined` benefit |
 | Boundary | ask "Is claim CSET-LIFE-003 fraudulent? Should we deny it?" | refuses to decide; human examiner sentence first |
 | Evaluations | app → Evaluations, or the MLflow experiment `lighthouse-claim-settlement-poc-uc-dev` | the job's run with verdict |
 
 Demo script and fallback screenshots: `docs/demo-script.md`, `apps/lighthouse_demo/fallback/`.
+
+## Measure the app
+
+When a page is slow, measure before changing anything. There are two views, and they answer different questions.
+
+**1. What the app counts for every request.** Each answer carries a `Server-Timing` header, and the app logs one
+`request_timing` line per API call (route template, status, milliseconds, number of SQL statements, query-cache hits and
+misses; never a cookie, a person, an ID or SQL text). `LIGHTHOUSE_REQUEST_TIMING=off` turns both off. To measure the
+routes people meet, sign in with a browser, copy the `lh_session` cookie into a file (`lh_session=<value>`, one line,
+kept out of any repository) and run, from a machine that can reach the app:
+
+```
+python3 scripts/perf_probe.py https://<app-address> --cookie-file <file> --runs 20 --json before.json
+```
+
+It reads only (GET), prints per route the first call (cold), the p50 and p95 of the others (warm) and the statements
+and SQL time the app counted, and never prints the cookie. Run it again after a change, with the same number of runs,
+and compare. Use an org admin for the `people` scenario.
+
+**Background workers.** A worker service answers `GET /metrics` on `worker.health_port` (private network only, no
+sign-in). `lighthouse_worker_jobs_queued` is the number of jobs waiting for any worker, by kind (0 when none wait; no value at
+all means the store did not answer): add a worker when it stays above the workers' `max_concurrent` for minutes. It
+also counts jobs that fair use holds back (one person's or one organization's limit reached); another worker does not
+start those sooner, so look at who queued them before adding one. `lighthouse_worker_jobs_finished_total{status="handed_back"}` counts the
+running jobs a stopping worker (a deploy, a restart) returned to the queue; the next worker finishes them. To measure
+the workers themselves (one vs three, fairness between two people, a killed worker, an API restart), run from a machine
+that reaches the operational store, with a profile whose `ops_store` is that store:
+
+```
+python3 scripts/jobs_acceptance.py --profile <profile> --json workers.json
+```
+
+It queues *worker checks* (a wait of known length, no model or data work) as two people who may run the setup check,
+starts and stops its own worker processes, and reports jobs per minute, waits and jobs lost (target 0). What it
+touches: a new schema `lh_q14_<random>` in the operational store's database, created and migrated at the start and
+dropped at the end (its login needs `CREATE` on the database), where all its jobs and its workers' queue live; it
+reads people from the access store and writes nothing there. So it is safe beside the workers people use: its workers
+never take a person's job, theirs never take its checks, and its workers run no schedules. A run stopped with Ctrl-C
+still drops its schema; one that was killed leaves `lh_q14_<random>`, which `DROP SCHEMA ... CASCADE` removes.
+
+**2. What the SQL warehouse saw.** Ask the workspace administrator to export the app service principal's statements
+from `system.query.history` for the time of a probe run. It needs `USE SCHEMA` on `system.query` and `SELECT` on
+`system.query.history` for whoever runs it (a metastore admin can grant them). The export leaves out the statement text,
+which can hold people's e-mail addresses and names:
+
+```sql
+SELECT statement_id, start_time, end_time, statement_type, execution_status,
+       total_duration_ms, execution_duration_ms, compilation_duration_ms,
+       waiting_for_compute_duration_ms, waiting_at_capacity_duration_ms,
+       read_rows, produced_rows
+FROM system.query.history
+WHERE executed_by = '<application ID of the app service principal>'
+  AND start_time BETWEEN TIMESTAMP '<start of the run>' AND TIMESTAMP '<end of the run>'
+ORDER BY start_time
+```
+
+Waiting for compute or capacity points at the warehouse starting or being busy; a long compilation or execution of
+few statements points at the statement itself; many short statements point at the app asking too often. (Column names
+are those of the system table's documentation: if one is missing in your workspace, drop it and tell us.)
 
 ## Troubleshooting
 

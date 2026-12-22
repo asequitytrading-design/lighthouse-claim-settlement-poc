@@ -153,10 +153,10 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Manual fixes during setup | Edits needed outside `config/workspace.yaml` to set up a workspace (doctor code-scan hits plus hand edits) | count | doctor report (`doctor_completed`, code scan section) | 0 | Engineer |
 | Doctor MISSING count | Findings with status MISSING in one doctor run | count | `doctor_completed` log line (`kpi_name=doctor_missing_count`) | 0 before the first deploy | Engineer |
 | Setup time to first answer | Minutes from unzip to the copilot answering on a fresh workspace | minutes | manual stopwatch in the setup log | < 60 | Product owner |
-| Features switched on vs shipped scope | Features reported `true` in `/api/health` that are not in the demo scope (registry, review, evals, datasets, usecases, playground, scorers, observability, lakebase, home) | count | `GET /api/health` `features` | 0 for the client demo | Engineer |
+| Features switched on vs shipped scope | Features reported `true` in `/api/health` that are not in the demo scope (registry, review, evals, datasets, usecases, playground, scorers, observability, lakebase, home) | count | `GET /api/health` (or `/api/bootstrap`) `features` | 0 for the client demo | Engineer |
 | Feature-off notices served | Requests answered with `feature_disabled` (a link or client calling a switched-off route) | count | HTTP 404 responses whose body code is `feature_disabled` (middleware in `api/app.py`) | 0 from the UI (links are hidden) | Engineer |
 | Direct model call success | Share of model calls through `databricks_serving` that end `ok` | percent | `model_invocation.status` | >= 99% | Engineer |
-| Lakebase connected | `/api/health.lakebase.connected` is true on the demo app | boolean | `GET /api/health`, Observability → Lakebase | true before every demo | Engineer |
+| Lakebase connected | `/api/health/deep.lakebase.connected` is true on the demo app | boolean | `GET /api/health/deep` (signed in), Observability → Lakebase | true before every demo | Engineer |
 | Config fields unresolved before deploy | MISSING findings of the doctor for fields in `docs/required-config.md` | count | doctor report | 0 | Engineer |
 | Role matrix agreement | Cells of the spec's role matrix that the shipped role catalog decides as specified | percent | `tests/test_access_core.py::test_role_matrix` (CI) | 100% | Product owner |
 | Access would-deny rate | Checks denied in `access.mode: audit` divided by all checks, before switching to `enforce` | percent | `access_decision` log lines (`access_outcome=would_deny`) | explained, then 0 for demo flows | Engineer |
@@ -227,6 +227,12 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | Calls without a prompt version | Calls of registered agents whose log line names no prompt version, divided by their calls (B3, AG3) | percent | `gateway_usage` rows with `agent_id` and empty `prompt_version` | under 5 % once agents send the header | Agent owner |
 | Alias changes without a new evaluation | Aliases moved to another model whose published prompts have no evaluation run after the change (AG4) | count | `gateway_model.changed_at` against `eval_run.finished_at` per model | 0 | Platform owner |
 | Stop delay | Time from an administrator's stop to the last answered call of the agent (AG7) | seconds | `gateway_agent_stopped` log time against the newest `gateway_usage` row of the agent with status 200 | under 30 s | Platform owner |
+| Statements per request | SQL statements the app runs for one request of a route (PF0, PD-1) | count per request | `Server-Timing` header (`sql;desc`) and the `request_timing` log line (`sql_statements`); `scripts/perf_probe.py` | local baseline in the Progress log of PF0 (17 on `/api/prompts`, 5 on `/api/evals/jobs`); after PF1 (ADR-046) 3 and 1, in its Progress log; PD-4 sets the targets | Platform owner |
+| Route latency | p50 and p95 of a route, cold and warm, as a person meets it (PF0, PD-4); time until the response starts, so an open stream does not count its lifetime | milliseconds | `scripts/perf_probe.py` (client side), and `ttfb_ms` of the `request_timing` line or `total` in `Server-Timing` (server side; `total_ms` is until the response ends and is not used for latency) | warm core routes p95 at most 1 s on the client's workspace (PD-4) | Platform owner |
+| SQL share of a request | `sql_ms` divided by `ttfb_ms` of a route (PF0) | percent | `request_timing` log line | reported; PF1 to PF3 lower it | Platform owner |
+| Query cache hit rate | Cached warehouse reads answered from the cache divided by all of them (PF3) | percent | `query_cache` in `GET /api/cache` (`hits`, `misses`) and `cache_hits`, `cache_misses` of the `request_timing` line | warm pages stay warm through signed-in use (a hit rate that does not fall with the number of requests); PF9 sets the number | Platform owner |
+| Query cache evictions by reason | Cached reads dropped, by why (`write:<domain>`, `write:unknown`, `expired`, `job_done:<domain>`) (PF3) | count | `query_cache.evictions` in `GET /api/cache`; `cache_evict_reasons` of the `request_timing` line | none for `write:access`; `write:unknown` close to 0 (a table to list in `api/query_cache.py`) | Platform owner |
+| Session writes | `UPDATE`s of a session's last-seen time (PF3) | count per session per minute | Postgres `pg_stat_user_tables` for `auth_session`, or the access statements of `request_timing` | at most 1 per session per minute, however many requests | Platform owner |
 | Gateway connection saves | Connections to the AI gateway saved in the app (X-41) | count per month | `gateway_connection_saved` log lines (`kpi_name` `gateway_connection_saves`) and the access audit | trend; no target | Platform owner |
 | Organization renames refused | Renames refused as taken, invalid or the default organization (UM1) | count per month | `org_rename_refused` log line (`reason`: OrgNameTaken, OrgNameInvalid, DefaultOrgLocked) and the access audit | explained, near 0 | Platform owner |
 | People added before first sign-in | People added as `invited` divided by people added (UM2) | percent | access audit `person.add` (`reason`: invited, roles_added, unchanged) | over 80 % after go-live | Platform owner |
@@ -296,6 +302,108 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Duplicate runs | Jobs run by two workers at the same time | count | `tests/test_postgres_worker.py` (2 workers, 20 jobs) | 0 (measured: 20 jobs, each run once, both workers took work) | Lead |
 | Idle stop | Whether the embedded worker stops polling after `worker.idle_stop` quiet seconds and restarts on the next enqueue | yes/no; polls per idle hour | `tests/test_worker.py`; `/metrics` `lighthouse_worker_polling` | yes; 0 polls while stopped, so Lakebase can scale to zero | Lead |
 
+### Background jobs: API and live updates (Q4, spec-async-jobs QD-5, QD-7)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Change-to-screen latency | Time from a job's change to its event on the person's stream | seconds | `tests/test_job_routes.py` (same process), `tests/test_postgres_jobs.py` (another process, NOTIFY) | locally < 1 s in both tests; target < 1 s with NOTIFY, at most the polling interval (2 s, backing off to 15 s while quiet) without | Lead |
+| Streams without NOTIFY | Streams closed while the process was not listening (they relied on polling) | % of `jobs_stream_closed` with `listening` false | log event `job stream closed` (`kpi_name` `jobs_stream_closed`, `listening`, `mode`) | baseline from the first Lakebase run (its pooler may drop NOTIFY); target 0 % on Amazon RDS | Lead |
+| Open streams | Streams opened per day, per organization | count per day | log event `job stream opened` (`kpi_name` `jobs_stream_opened`) | baseline from Q5 (the Activity tray opens one per signed-in tab); each closes after at most 5 minutes and the browser reopens it | Lead |
+| Streams ended by an access change | Live streams closed because the person may no longer see jobs (suspended, role removed, organization changed), checked on every cycle | count per day | log event `job stream access changed` (`kpi_name` `jobs_stream_access_changed`) | target: only after an access change; each one ends within one cycle (at most 15 s) | Lead |
+| Cross-organization reads | Job detail, cancel or impact answered with anything but `job_not_found` for another organization's job | count | `tests/test_job_routes.py` | target 0 | Lead |
+
+### Activity in the UI (Q5, spec-async-jobs)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Notice delay | From a job's end to the person's finish notice (toast and screen-reader message) | s | browser: the job's `finished_at` against the toast; locally a job finished by another process was announced within the 3 s wait of the check | target under 2 s with the stream (spec); at most the polling interval (3 s) without it | Lead |
+| Polls while live | `/api/jobs` calls while the stream is live | count per signed-in tab | browser network log; `src/lib/activity.test.ts` (live) | target 0 after the one list at start (locally: one list and one stream for a page load) | Lead |
+| Evaluation list readers | Pollers of `/api/evals/jobs` per tab | count | `tests/test_activity_ui.py` | 0 since Q6 (the route is gone; evaluations come with the job feed); before: baseline 1 (the evaluation-only provider); target 1 (the Activity provider), 0 once Q6 moves evaluations onto the queue | Lead |
+| Doctor run response | Time for `POST /api/platform/doctor/run` to answer | ms | `tests/test_api_doctor.py` (`202`); browser | baseline: the whole doctor run (seconds to a minute on a workspace); target under 1 s (QD-1) | Lead |
+| Finished jobs without a notice | Jobs started in a tab that ended without a toast or announcement there | count | `src/lib/activity.test.ts` (quick jobs, crossing states) | target 0 | Lead |
+
+### Evaluations on the queue (Q6, spec-async-jobs)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Evaluation start response | Time for `POST /api/evals/jobs` to answer | ms | `request_timing` (PF0); `tests/test_api_registry.py` (`202`) | before: a job in the API's own memory; target under 1 s (QD-1) with the job written to the store | Lead |
+| Evaluations surviving a restart | `eval.run` jobs that finish after the API restarted while they waited or ran (a worker service) | % | `job` rows (`ops_store` postgres/lakebase) | before: 0 % (the queue was in the API's memory); target 100 % with a worker service; an embedded worker resumes waiting ones | Lead |
+| Evaluation wait | Time an `eval.run` job waits before it starts (fair use: one per person, two per organization) | s, p50/p95 | `job.started_at - job.queued_at` | baseline from the first team rehearsal; target p95 under 5 minutes | Lead |
+| Evaluations without a verdict | `eval.run` jobs that failed with `eval_no_verdict` | % of finished | `job.notice_code`; log event `eval_job_no_verdict` (`exit_code`, `cli_error`) | target under 5 %; each one read in the worker log | Lead |
+| Trace page waits | Results pages that waited on a trace search in the request | count | the route (`/api/evals/runs/{id}/traces` never searches; `tests/test_api_registry.py`) | before: every first open (up to 120 s); target 0 | Lead |
+| Trace loads failed | `eval.traces` jobs that failed after their retry (`eval_traces_unavailable`) | count per day | `job.notice_code`; log event `eval_traces_unavailable` (`error_type`) | target 0 on a workspace with trace access; each one shown on the results page with *Load again* | Lead |
+| Partial trace loads | `eval.traces` results with fewer traces than the run's cases (or unreadable ones) | % of loads | log event `eval_traces_loaded` (`complete`, `expected`, `unreadable`); every load counts the run's cases, also a review decision's reload | target under 5 %; read again after ten minutes | Lead |
+| Trace results cleared | `eval.traces` results dropped after 30 days | count per day | log event `job results cleared` (`kpi_name` `job_results_cleared`) | target: every result older than 30 days, within an hour | Lead |
+
+### Playground on the queue (Q7, spec-async-jobs)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Playground start response | Time for `POST /api/playground` and `/api/playground/run` to answer | ms | `request_timing` (PF0); live check 2026-12-22: 30 ms | before: the whole model call (seconds); target under 1 s (QD-1) | Lead |
+| Playground runs at once | Most `playground.run` jobs running at the same time in one process | count | `tests/test_playground_jobs.py` (6 runs, `max_concurrent` 8: at least 4 at once); `/metrics` `lighthouse_worker_jobs_running` | before: 1 (one lock for every Playground call and chat turn); target `worker.max_concurrent` per worker | Lead |
+| Playground attribution | Playground calls tagged with another run's tracker (or a chat turn's) | count | `tests/test_playground_jobs.py` (one tracker per run, none process-wide) | 0 | Lead |
+| Playground wait | Time a `playground.run` job waits before it starts | s, p50/p95 | `job.started_at - job.queued_at` | target p95 under 2 s while fair use allows; a rising wait means raising `jobs.kinds.playground.run` or `worker.max_concurrent` | Lead |
+| Playground runs reopened | Runs opened again from *History* or a finish notice | count per day | `GET /api/playground/history/{id}` in `request_timing` | baseline from the first team rehearsal | Lead |
+| Playground results cleared | `playground.run` results dropped after 30 days | count per day | log event `job results cleared` (`kpi_name` `job_results_cleared`) | target: every result older than 30 days, within an hour | Lead |
+
+### Studio and scorer checks on the queue (Q8, spec-async-jobs)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Studio start response | Time for `POST .../studio/scorers`, `.../studio/records`, `.../scorers/trial` and `.../versions/{v}/check` to answer | ms | `request_timing` (PF0) | before: the whole draft (tens of seconds on a local model); target under 1 s (QD-1) | Lead |
+| Studio drafts at once | Studio and scorer jobs running at the same time in one process | count | `/metrics` `lighthouse_worker_jobs_running` | before: 1 (drafts took the process-wide lock); target `worker.max_concurrent` per worker | Lead |
+| Studio job failures | `studio.*` and `scorer.*` jobs that ended `failed`, by notice code | count per day | job store (`notice_code`) | baseline from the first team rehearsal; a rise names the model or judge route | Lead |
+| Studio results cleared | Studio and scorer results dropped after 7 days | count per day | log event `job results cleared` (`kpi_name` `job_results_cleared`) | target: every result older than 7 days, within an hour | Lead |
+
+### Datasets and imports on the queue (Q9, spec-async-jobs)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Upload start response | Time for `POST /api/datasets`, `.../records`, `/api/datasets/preview`, `.../golden/adopt` and a people file to answer | ms | `request_timing` (PF0) | before: the whole write (seconds for hundreds of records); target under 1 s above `jobs.inline` (QD-1) | Lead |
+| Uploads in the background | Requests above `jobs.inline` that became `dataset.*`, `golden.adopt` or `people.import` jobs, by kind | count per day | job store (`kind`) | baseline from the first team rehearsal; tune `jobs.inline` if most small uploads still wait | Lead |
+| Import job failures | `dataset.*`, `golden.adopt`, `people.import` and `seed.import` jobs that ended `failed`, by notice code | count per day | job store (`notice_code`) | target 0 outside a store outage; each one names its cause in the notice | Lead |
+| People rows audited | `person.import.row` events per people-import job against its row count | ratio | access audit (`request_id` = job ID) | target 1.0: every row's outcome readable by the admin (ADR-052) | Lead |
+
+### Chat turns on the queue (Q11, spec-async-jobs)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Turns at once | `chat.turn` jobs running at the same time in one process | count | `/metrics` `lighthouse_worker_jobs_running` | before: 1 (the process-wide lock); target `worker.max_concurrent` per worker | Lead |
+| First event delay | Time from `POST /api/chat` to the turn's first agent event on the page | ms | `request_timing` (PF0) and the turn's first `chat_turn_event` | target under 1 s more than before (queue plus the 0.15 s read) | Lead |
+| Turns finished unseen | Turns that ended while nobody followed them, then shown on return | count per day | job store (`chat.turn`, succeeded) against streams closed early | baseline from the first team rehearsal; each one is a reply that was kept instead of lost | Lead |
+| Stopped turns | `chat.turn` jobs ended `cancelled` | count per day | job store (`notice_code` `job_cancelled`) | baseline from the first rehearsal | Lead |
+
+### Acceptance of the background jobs (Q14, spec-async-jobs)
+
+Measured on the local stack (local Postgres as the job queue, workers as separate processes), 2026-12-22, with
+`python3 scripts/jobs_acceptance.py` (worker checks of 2 s, `platform.probe`) and a browser run as a developer. The
+client's workspace is measured with PF9 (same script, profile with the Lakebase ops store).
+
+| KPI | Definition | Unit | Collection point | Baseline / target; measured | Owner |
+|---|---|---|---|---|---|
+| Blocking requests | Requests that keep the browser waiting over 1 s, outside reads of large pages | count per run | browser network log (Playwright `requestfinished` timing); PF0 `request_timing` | target 0 actions; measured 0 of 106 calls were actions over 1 s; one read over 1 s (`GET /api/review/queue`, 1.4 s, cold; X-66) | Lead |
+| Start answer | Time from a start (Playground run, evaluation, Studio draft) to its `202` with the job | ms | browser run | target under 1 s; measured 35, 80, 180 | Lead |
+| Jobs lost | Jobs without an end state after an API restart or a worker kill | count | `job` (the script's `lost`) | target 0; measured 0 of 30 (worker killed with 4 running, picked again within 12 s at a 10 s heartbeat) and 0 of 20 (API restarted with 8 running, all 8 handed back and finished); before the Q14 fix a restart lost all 20 | Lead |
+| Worker throughput | Jobs finished per minute, 50 jobs of 2 s, 8 at once per worker | jobs/min | `scripts/jobs_acceptance.py --scenario scaling` | rises with workers; measured 199 (1 worker), 470 (3 workers) | Lead |
+| Queue wait | Time from queued to started, p50 / p95, same run | s | same | measured 6.2 / 10.4 (1 worker), 1.9 / 2.0 (3 workers) | Lead |
+| Fairness | Median wait of a second person who queues 10 jobs after a first person's 40, one worker | s | `--scenario fairness` | measured 10.2 without a per-person limit (queue order), 3.4 with `per_person: 4` (the first person's 9.7) | Lead |
+| Jobs handed back | Running jobs a stopping worker returns to the queue (deploy, restart) | count | `/metrics` `lighthouse_worker_jobs_finished_total{status="handed_back"}`; job event `handed_back` | every one finished by the next worker; none counted as a lost attempt | Lead |
+| Jobs waiting | Jobs queued for any worker, by kind (0 when none; jobs held back by fair use included): the number to add workers on | gauge | `/metrics` `lighthouse_worker_jobs_queued` (read from the store on its own thread, every worker's queue; no sample means the store did not answer) | alert or scale when it stays above the workers' `max_concurrent` for minutes | Lead |
+| Cancelled jobs restarted | Jobs a person cancelled that a stopping worker handed on and the next one started again | count | job events (`cancelled` after `cancel_requested`, never `handed_back`); `tests/test_worker.py` | 0 (before the Q14 review: possible when the stop came before the next cancel check) | Lead |
+| Finish notices | Jobs a person started that ended with one visible notice and a line in Activity | count | browser run | measured 3 of 3 (Playground run, evaluation, Studio draft) while the person used other pages | Lead |
+
+### Platform operations as jobs and schedules (Q10, spec-async-jobs)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Schedule rounds | Rounds of each worker schedule (`gateway.check`, `usage.collect`), by how they ended (`ok` or the error's type) | count per hour | worker metrics `lighthouse_worker_schedule_runs_total{schedule,status}`; `schedule_run.last_status` (ops_0002) | baseline local: rounds at the profile's interval while the worker is awake; target: no error status twice in a row | Lead |
+| Schedule round failures | Rounds that raised | count per day | log event `schedule round failed` (`error_type`) | target 0; one is investigated from the worker log | Lead |
+| Rounds run twice at once | Rounds of one schedule started while the last still ran | count | `tests/test_schedules.py`, `tests/test_postgres_worker.py` (claim refuses while running) | target 0 | Lead |
+| Approval evidence recorded in the app | Approvals whose evidence job could not be queued, so the app recorded it itself | count per day | log event `release_evidence_not_queued` (`error_type`) | target 0 with an operational store; every approval has its `release_decision` row either way | Lead |
+| API loop threads | Daemon threads in the API process that run on a timer (gateway check, Kong usage collection) | count | code (`api/services.py`, `api/app.py`); `tests/test_schedules.py` | baseline 2 before Q10; target 0 (both are worker schedules) | Lead |
+| Age of a schedule's last round | Time since each schedule last started and since it last ended `ok` | s | `schedule_run.last_started`, `last_finished`, `last_status` (`lighthouse platform ops status`, the Doctor later) | target under twice the schedule's interval while a worker is awake | Lead |
+| Approval evidence jobs failed | `release.record` jobs that ended failed after their retries, or `job_incomplete` when a part was not written | count per day | `job` rows (kind `release.record`, status `failed`, `notice_code`); log `release_decision_recording_incomplete`; Activity from Q5 | target 0 | Lead |
+
 ### Background jobs: worker on Databricks (Q3b, ADR-048)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
@@ -315,3 +423,83 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Typed request bodies | Client calls whose request body is typed from the schema (`send<"Model">`) | count of 45 request models | `apps/lighthouse_demo/web/src/api.ts` | baseline 8; target all 45 as the client is touched | Lead |
 | Typed responses | Routes whose response has a model in the schema | count of 149 operations | `openapi.json` | baseline 0; target: new and changed routes declare one | Lead |
 
+
+### Polling under control (PF2, `docs/spec-performance.md`)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Idle API calls | API calls from one idle visible tab outside Evaluations, per 5 minutes | count | browser network log / access log; `src/lib/poller.test.ts` (idle) | baseline 15 `/api/evals/jobs` calls (20 s timer on every page); target 0 | SDE3 |
+| Hidden-tab calls | Job and job-log polls from a hidden tab, per 5 minutes | count | `poller.test.ts` (hidden tab); browser network log | baseline 15 idle, 150 with a running job; target 0 | SDE3 |
+| Overlapping polls | Job or job-log polls started while the previous one is still open | count | `poller.test.ts` (slow response) | baseline possible (fixed timers, no in-flight guard); target 0 | SDE3 |
+| Progress interval | Time between job-list polls while an evaluation runs | s | `poller.test.ts` (active job); `ACTIVE_POLL_MS` | baseline 2 s; target 2-5 s (3 s) | SDE3 |
+| Failing-poll notice | Consecutive failed polls before the user sees a catalogued notice; wait between retries | count; s | `poller.test.ts` (failures) | baseline never (errors were swallowed); target notice after 3, wait doubles up to 60 s | SDE3 |
+
+### Smaller first load (PF6, `docs/spec-performance.md`)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Initial JavaScript | JavaScript `index.html` loads before anything else (entry and modulepreload), raw and gzip | bytes | `npm run build` (`scripts/bundle-budget.mjs`, budget in `bundle-budget.json`); CI `test` | baseline 1,284,811 raw / 359,469 gzip (one bundle, 2026-12-20); budget half of that (642,405 / 179,734); 2026-12-22: 300,223 / about 90,800 | SDE3 |
+| First-load JavaScript transferred | JavaScript bytes on the wire, cold cache, until Home is idle | bytes | browser (Playwright `request.sizes()`, network log) | baseline 1,284,811 (sent uncompressed); target less than half; local 2026-12-22: 78,610 for a developer, 175,230 for an org admin (Home's charts) | SDE3 |
+| Compressed asset share | `/assets` responses sent with `Content-Encoding` br or gzip, of those the browser accepted it for | percent | response headers (`tests/test_first_load.py`); access log | baseline 0; target 100 for JS, CSS and SVG | SDE3 |
+| Page code load failures | Pages whose code did not arrive after its retry (the "This page could not be loaded" notice) | count | browser console / notice code `page_load_failed` | 0 outside a redeploy | SDE3 |
+
+### Review queue asked once (X-66, PF4 follow-up)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Review queue calls per page | `GET /api/review/queue` calls when Home or Review & publish opens (left panel's count included) | count | browser network log (Playwright, `request` events); `src/lib/shared.test.ts` | baseline 2 for a person who decides (panel and page), 1 for a viewer; target 1; reached locally 2026-12-22 for a reviewer, a developer and an org admin (viewer 1, unchanged) | SDE3 |
+| Waiting count after a decision | Whether the left panel's count is current after a decision, publish or Refresh, without a page change | yes/no | `reviewQueueChanged()` (`src/lib/reviewQueue.ts`); `tests/test_review_queue_once.py` | baseline no (updated on the next page change); target yes | SDE3 |
+
+### People page (PF5, `docs/spec-performance.md`)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| People page statements | Statements one `GET /api/access/orgs/{org}/people` runs, by who asks | count | `Server-Timing` / `request_timing`; `perf_probe.py --scenario people`; `tests/test_postgres_people_page.py` | local baseline 6 (org admin), 7 (developer), 10 (superadmin), growing with inactive admins; target fixed whatever the number of admins: 5, 5, 6 (reached locally 2026-12-22), 6 with search text | SDE3 |
+| Active-admin check | Statements of one `has_active_org_admin` | count | `tests/test_postgres_people_page.py` | baseline 1 + one per admin binding read before an active admin, and run twice per People request for a superadmin; target 1, once per request | SDE3 |
+| People page latency | p95 of the People route, warm | ms | `perf_probe.py --scenario people` | target at most 2 s on the client's workspace (PD-4, PF9) | SDE3 |
+
+### Lighter start (PF4, `docs/spec-performance.md`)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Calls before the shell | API calls the UI waits for before the shell (left panel and Home) can show | count | browser network log; `scripts/perf_probe.py --scenario start` | baseline 2 (`/auth/providers`, `/api/me`); target 1 (`/api/bootstrap`), reached locally 2026-12-22 | SDE3 |
+| Home shell time | From navigation to Home's heading visible, signed in, warm | ms | browser trace (Playwright, `#main h1`); `perf_probe.py` for the start call | local baseline p50 127 ms, after 129 ms (each call costs a few ms locally); target at most 2 s on the client's workspace (PD-4, PF9) | SDE3 |
+| Model list fetches | `/api/models` calls per page load | count | browser network log; `src/lib/shared.test.ts` | baseline 2 (shell and Home); target 1, and 0 on pages that show no models | SDE3 |
+| Home calls for switched-off features | Home calls to routes of a feature that is off | count | `src/lib/homeLoads.test.ts`; `feature_disabled` responses | baseline possible (loaders started before the feature map arrived); target 0 | SDE3 |
+| Home calls cancelled on leaving | Card calls still running when a person leaves Home that are aborted | count | browser network log (`net::ERR_ABORTED`); `src/lib/abortScope.test.ts` | baseline 0 (they ran on and were dropped); locally 11 of 11 aborted | SDE3 |
+| Liveness cost | Configuration reads, credential builds and database probes of one `GET /api/health` | count | `tests/test_ui_start.py`; `perf_probe.py` (`stmts`: only the session cookie's, or 0 without one) | baseline 1 configuration refresh per TTL, a credential build and a Lakebase probe per call; target 0 (moved to `/api/health/deep`) | SDE3 |
+
+### Session end while a page is open (X-69)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Pages left open after the session ended | Page changes a person can still make inside the app after their session ended (expired, or signed out in another tab), access control enforced | count | browser run (enforce mode); `src/lib/session.test.ts` | baseline unlimited (every page showed a "Please sign in" notice until a reload); target 0: the first refused call opens the sign-in page; measured 0 locally, 2026-12-22 | Lead |
+| Session checks per refusal burst | `/api/me` calls after a page's calls are refused together | count | `src/lib/session.test.ts` | target 1 per burst (ten refused calls check once) | Lead |
+| Other tabs after a sign-out | Open tabs of the app that still show it after the person signs out in one tab | count | browser run, two tabs | baseline every other tab until its next call; target 0 within 3 s; measured 0 locally | Lead |
+| Another person's page | Tabs still showing a page loaded for the previous person after another person signs in in the same browser | count | browser run, two tabs; `src/lib/session.test.ts` (`afterCheck`) | target 0: the tab reloads as the new person; measured 0 locally | Lead |
+| Return after signing in again | The person lands on the page they were on when the session ended | yes/no | browser run | target yes (only paths on this app, as the server's `safe_next`); measured yes, twice | Lead |
+
+### Job limits set in the app (X-68, ADR-051)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Time for a saved limit to apply | From **Save limits** to the API and every worker using the new value | seconds | `job_limits_saved` log; `LiveJobLimits` time to live | baseline: a deployment and a restart; target: at once in the API, ≤ 15 s in workers on Postgres (≤ 10 min on a SQL warehouse); measured at once in the API locally, 2026-12-22 | Lead |
+| Limit saves | Saves and resets on the *Job limits* page | count per week | `kpi_name=job_limit_saves`; access audit `jobs.limits.manage` | informational | Lead |
+| Limits refused | Saves refused because a value is outside its bounds or a kind is unknown (nothing changed) | count | API 422/404 on `/api/platform/job-limits/{kind}` | informational; target 0 values saved outside the bounds | Lead |
+| Worker size from the app | Workers that started with `max_concurrent` saved in the app | count | `kpi_name=worker_max_concurrent` at worker start | informational | Lead |
+
+
+### Lakebase conversation store (PF7, `docs/spec-performance.md`)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Effective conversation store | The store the app runs with: `requested`, `in_use`, `fallback`, `reason` | label | `GET /api/health/deep` → `conversation_store`; Doctor *conversation store* | baseline: SQLite on Databricks without a sign (no `PGHOST` from an autoscaling project); target: Lakebase, no fallback | Lead |
+| Store fallbacks | App starts that fell back to SQLite | count | `session_store_fallback` log (error category `session_store`) | target 0 | Lead |
+| Conversations kept over a restart | Conversations still there after a controlled app restart | yes/no | runbook A7 check | measured 2026-12-22 against Lakebase from a laptop (written, read back by two later processes); target yes on the client's workspace | Lead |
+
+### Deploy settings (X-70)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Deploys refused for an empty app setting | `bundle run` failing with "Must specify environment variable source" | count | deploy output | baseline: every deploy with the default features (2026-12-22); target 0 (`lh_env.py render` refuses an empty setting first) | Lead |
+| Bundle upload size | Files the bundle uploads with the app's code | MB | `databricks bundle deploy` output | baseline: incl. 12 MB of hand-over zips; target: app code only (`handover/` excluded) | Lead |

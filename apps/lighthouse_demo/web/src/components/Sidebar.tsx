@@ -2,10 +2,12 @@ import { Mark, PRODUCT } from "../brand";
 import { useAccess, UserMenu } from "./Access";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import {
+  Activity as ActivityIcon,
   BarChart3,
   BookMarked,
   Bot,
   Building2,
+  Gauge,
   ChevronRight,
   ClipboardCheck,
   Cpu,
@@ -26,8 +28,9 @@ import {
   SquareTerminal,
   Wand2,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { api, forMe } from "../api";
+import { ReactNode, useEffect, useRef, useState } from "react";
+import { forMe } from "../api";
+import { useReviewQueue } from "../lib/reviewQueue";
 
 // Left panel (docs/spec-workspace-v2.md, Track A): Workspace / Build / Operate, a footer with the
 // Admin overlay menu (Access & roles, Organizations; admins only, X-14). The logo, the sidebar toggle and
@@ -36,6 +39,7 @@ import { api, forMe } from "../api";
 // registered agent (ADR-026), and each agent's conversations are listed next to its chat.
 export type View =
   | "home"
+  | "activity"
   | "doctor"
   | "agents"
   | "agentsold"
@@ -53,13 +57,15 @@ export type View =
   | "cli"
   | "access"
   | "organizations"
+  | "joblimits"
   | "environments";
 
-// Feature switches (config/features.yaml, ADR-027): the API reports them in /api/health and the
-// UI hides what is off. Unknown (health not loaded or unreachable) means everything is shown.
+// Feature switches (config/features.yaml, ADR-027): the API reports them in /api/bootstrap (useAccess().features,
+// PF4) and the UI hides what is off. Unknown (the start call failed) means everything is shown.
 export type Features = Record<string, boolean>;
 export const FEATURE_OF: Record<View, string> = {
   home: "home",
+  activity: "activity",
   agents: "agents",
   agentsold: "agents_old",
   marketplace: "agent_marketplace",
@@ -77,6 +83,7 @@ export const FEATURE_OF: Record<View, string> = {
   doctor: "doctor",
   access: "access",
   organizations: "access",
+  joblimits: "activity",
   environments: "roadmap",
 };
 export const featureOn = (features: Features | null | undefined, view: View): boolean => !features || features[FEATURE_OF[view]] !== false;
@@ -86,7 +93,9 @@ export const PERMISSION_OF: Partial<Record<View, string | string[]>> = {
   playground: "playground.run",
   access: ["org.member.manage", "org.settings.manage", "access.audit.view"],
   organizations: ["org.manage", "org.create"],
+  joblimits: "jobs.limits.manage",
   doctor: "doctor.run",
+  activity: "job.view",
 };
 export const permits = (can: (p: string) => boolean, view: View): boolean => {
   const need = PERMISSION_OF[view];
@@ -101,6 +110,7 @@ export const GROUPS: { label: string; items: Item[] }[] = [
       { id: "home", label: "Home", icon: Home },
       { id: "marketplace", label: "Agent Registry", icon: Store }, // every agent with its prompt; create, edit, delete
       { id: "usecases", label: "Use cases", icon: Layers },
+      { id: "activity", label: "Activity", icon: ActivityIcon }, // background jobs (Q5)
     ],
   },
   {
@@ -128,6 +138,7 @@ export const GROUPS: { label: string; items: Item[] }[] = [
 const ADMIN: Item[] = [
   { id: "access", label: "Access & roles", icon: ShieldCheck },
   { id: "organizations", label: "Organizations", icon: Building2 },
+  { id: "joblimits", label: "Job limits", icon: Gauge }, // superadmins (X-68)
 ];
 // Reachable by URL only, not listed in the panel (X-14): the Doctor (setup checks, also notebook 07 and
 // `lighthouse platform doctor`), the Environments preview, and the earlier Agents page ("Agent Registry
@@ -151,30 +162,13 @@ type Props = {
   runningEvals: number;
 };
 
-// Versions the signed-in person may approve or publish (AC13); reloaded when the page changes.
+// Versions the signed-in person may approve or publish (AC13); reloaded when the page changes and after a decision.
+// The queue is the one the page shows (X-66): on Home and on Review & publish both read one load.
 function useToDecide(view: View): number {
   const { me, can } = useAccess();
   const decides = !!me?.signed_in && (can("prompt.version.approve") || can("prompt.version.publish"));
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    if (!decides) {
-      setN(0);
-      return;
-    }
-    let live = true;
-    api
-      .reviewQueue()
-      .then((q) => {
-        if (live) setN(forMe(q.pending).length + forMe(q.approved).length);
-      })
-      .catch(() => {
-        if (live) setN(0);
-      });
-    return () => {
-      live = false;
-    };
-  }, [decides, view, me?.active_org?.org_id]);
-  return n;
+  const { data } = useReviewQueue(view, me?.active_org?.org_id, decides);
+  return decides && data ? forMe(data.pending).length + forMe(data.approved).length : 0;
 }
 
 // Admin as an overlay menu (X-14): one entry in the panel footer; the menu opens beside the panel and
@@ -240,13 +234,12 @@ function AdminMenu({ items, view, onOpen, collapsed }: { items: Item[]; view: Vi
 }
 
 export default function Sidebar(p: Props) {
-  const features = p.health?.features as Features | undefined;
-  const { can } = useAccess();
+  const { can, features, profile } = useAccess();
   const allowed = (v: View) => featureOn(features, v) && permits(can, v);
   const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => allowed(i.id)) })).filter((g) => g.items.length > 0);
   const admin = ADMIN.filter((i) => allowed(i.id));
   const ok = p.health?.workspace_auth === "ok";
-  const local = String(p.health?.profile ?? "").startsWith("local"); // local stack: Kong + local Postgres
+  const local = String(profile ?? p.health?.profile ?? "").startsWith("local"); // local stack: Kong + local Postgres
   const dot = <span className={`h-2 w-2 rounded-full shrink-0 ${p.health == null ? "bg-muted" : ok ? "bg-ok" : "bg-bad"}`} />;
   const healthTitle = p.health ? JSON.stringify(p.health, null, 1) : "checking";
   const open = (id: View) => p.onView(id);
@@ -373,7 +366,7 @@ export default function Sidebar(p: Props) {
 
 /** Fixed top header (X-13): sidebar toggle, the product's mark and name on the left, the signed-in
  *  person and organization (account menu) on the right. Pages scroll below it. */
-export function TopBar({ collapsed, onCollapse }: { collapsed: boolean; onCollapse: () => void }) {
+export function TopBar({ collapsed, onCollapse, tray }: { collapsed: boolean; onCollapse: () => void; tray?: ReactNode }) {
   return (
     <header className="h-14 shrink-0 border-b border-line bg-panel flex items-center gap-2 px-3 z-40">
       <button
@@ -389,7 +382,8 @@ export function TopBar({ collapsed, onCollapse }: { collapsed: boolean; onCollap
         <div className="font-semibold leading-tight text-accent">{PRODUCT}</div>
         <div className="text-xs text-muted leading-tight">Agentic Platform</div>
       </div>
-      <div className="ml-auto">
+      <div className="ml-auto flex items-center gap-1">
+        {tray /* the Activity tray (Q5): running count, the last finished jobs, Open Activity */}
         <UserMenu collapsed={false} placement="header" />
       </div>
     </header>

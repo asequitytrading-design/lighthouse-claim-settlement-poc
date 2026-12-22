@@ -65,6 +65,7 @@ class SetupFailed(RuntimeError):
 
 
 EXTRAS = "dev,platform,app,jobs"  # jobs: PgQueuer for the operational store (ADR-048)
+NODE_MIN = (22, 6)  # the UI unit tests run TypeScript with --experimental-strip-types (PF2); package.json "engines"
 
 
 def say(mark: str, text: str) -> None:
@@ -104,6 +105,20 @@ def wait_for(what: str, probe, seconds: int = 180) -> None:
     )
 
 
+def node_version(output: str | None = None) -> tuple[int, int] | None:
+    """(major, minor) of the Node on PATH, from ``node --version`` (``v24.2.0``); None when it cannot be read."""
+    if output is None:
+        try:
+            output = subprocess.run(["node", "--version"], capture_output=True, text=True, timeout=20).stdout
+        except (OSError, subprocess.SubprocessError):
+            return None
+    parts = output.strip().lstrip("v").split(".")
+    try:
+        return int(parts[0]), int(parts[1])
+    except (IndexError, ValueError):
+        return None
+
+
 def venv_python() -> Path:
     return VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
@@ -117,7 +132,14 @@ def stage_one(args) -> int:
     missing = [tool for tool in ("docker", "node", "npm") if shutil.which(tool) is None]
     if missing:
         raise SetupFailed(f"not installed or not on PATH: {', '.join(missing)} (docs/developer-onboarding.md, step 0)")
-    say("ok", f"python {sys.version.split()[0]}, docker, node, npm found")
+    node = node_version()
+    if node is None or node < NODE_MIN:
+        found = "unreadable" if node is None else ".".join(map(str, node))
+        raise SetupFailed(
+            f"Node {'.'.join(map(str, NODE_MIN))} or newer needed for the UI checks and tests (`npm test`); this is "
+            f"{found} (docs/developer-onboarding.md, step 0)"
+        )
+    say("ok", f"python {sys.version.split()[0]}, docker, node {'.'.join(map(str, node))}, npm found")
     if not args.check:
         uv = shutil.which("uv")
         if not venv_python().exists():
@@ -496,7 +518,7 @@ def readiness(env: dict) -> int:
     check(
         http_ok("http://127.0.0.1:8790/health"),
         "worker service answers on :8790",
-        "worker service not running (optional until job kinds exist, Q6-Q11)",
+        "worker service not running (optional: jobs and schedules run in the app, worker.mode embedded)",
         required=False,
     )
     try:

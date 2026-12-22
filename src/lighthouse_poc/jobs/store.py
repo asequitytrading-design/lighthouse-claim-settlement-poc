@@ -18,6 +18,7 @@ from typing import Any, Callable, Iterator, Sequence
 
 from .errors import DuplicateJob
 from .model import Job, JobEvent, JobStatus, JobViewer
+from .schedules import SLACK, STUCK, ScheduleStore
 
 UPDATABLE = {
     "status",
@@ -33,6 +34,11 @@ UPDATABLE = {
     "started_at",
     "finished_at",
 }
+
+
+def jobs_channel(schema: str) -> str:
+    """The NOTIFY channel on which every change of a job is announced (its ID only; the live feed, QD-7)."""
+    return f"{schema}_jobs"
 
 
 def utcnow() -> datetime:
@@ -81,10 +87,32 @@ class JobTx(ABC):
     def events(self, job_id: str) -> list[JobEvent]: ...
 
     @abstractmethod
+    def changed(self, viewer: JobViewer, since: datetime, limit: int) -> list[Job]:
+        """The viewer's jobs changed after ``since``, oldest change first (the live feed, Q4)."""
+
+    @abstractmethod
     def page(
         self, viewer: JobViewer, *, kind: str | None, statuses: Sequence[JobStatus], limit: int, offset: int
     ) -> tuple[list[Job], int]:
         """The viewer's jobs, newest first, filtered before paging; and how many there are in all."""
+
+    @abstractmethod
+    def for_resource(self, kind: str, resource_type: str, resource_id: str, limit: int) -> list[Job]:
+        """Jobs of ``kind`` on one resource (a prompt, an evaluation run), newest first, whoever started them: for
+        callers that checked access to the resource themselves (Q6)."""
+
+    @abstractmethod
+    def open_of_kind(self, kind: str) -> list[Job]:
+        """Every queued or running job of ``kind``, whoever started it (Q6: is a prompt version being evaluated)."""
+
+    @abstractmethod
+    def clear_results(self, kind: str, before: datetime) -> int:
+        """Drop the result of finished ``kind`` jobs that ended before ``before`` (``keep_result_days``); how many."""
+
+    @abstractmethod
+    def summary(self, viewer: JobViewer, since: datetime) -> dict[str, int]:
+        """The viewer's jobs by status for the Activity page's score cards (Q5): every queued and running job, and
+        the finished ones (succeeded, failed, cancelled) that ended at or after ``since``. Every status is a key."""
 
 
 class JobStore(ABC):
@@ -160,6 +188,10 @@ class _MemoryTx(JobTx):
     def events(self, job_id: str) -> list[JobEvent]:
         return list(self.o.events.get(job_id, []))
 
+    def changed(self, viewer, since, limit):
+        rows = [j for j in self.o.jobs.values() if _visible(j, viewer) and j.updated_at and j.updated_at > since]
+        return sorted(rows, key=lambda j: j.updated_at)[:limit]
+
     def page(self, viewer, *, kind, statuses, limit, offset):
         rows = [self.o.jobs[jid] for jid in reversed(self.o.order)]
         rows = [
@@ -168,6 +200,36 @@ class _MemoryTx(JobTx):
             if _visible(j, viewer) and (kind is None or j.kind == kind) and (not statuses or j.status in statuses)
         ]
         return rows[offset : offset + limit], len(rows)
+
+    def for_resource(self, kind, resource_type, resource_id, limit):
+        rows = [
+            self.o.jobs[jid]
+            for jid in reversed(self.o.order)
+            if (j := self.o.jobs[jid]).kind == kind
+            and j.resource_type == resource_type
+            and j.resource_id == resource_id
+        ]
+        return rows[:limit]
+
+    def open_of_kind(self, kind):
+        return [j for j in self.o.jobs.values() if j.kind == kind and j.status.open]
+
+    def clear_results(self, kind, before):
+        old = [
+            j
+            for j in self.o.jobs.values()
+            if j.kind == kind and j.result is not None and j.finished_at is not None and j.finished_at < before
+        ]
+        for j in old:  # not a change people follow: updated_at stays, so the live feed does not send it again
+            self.o.jobs[j.job_id] = replace(j, result=None)
+        return len(old)
+
+    def summary(self, viewer, since):
+        counts = {s.value: 0 for s in JobStatus}
+        for j in self.o.jobs.values():
+            if _visible(j, viewer) and (j.status.open or (j.finished_at is not None and j.finished_at >= since)):
+                counts[j.status.value] += 1
+        return counts
 
 
 class InMemoryJobStore(JobStore):
@@ -209,6 +271,7 @@ class _PostgresTx(JobTx):
         self.connection = connection
         self.t = f"{schema}.job"
         self.e = f"{schema}.job_event"
+        self.channel = jobs_channel(schema)
 
     def _rows(self, sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:
         from psycopg.rows import dict_row
@@ -292,6 +355,7 @@ class _PostgresTx(JobTx):
         )
 
     def add_event(self, job_id, kind, *, progress=None, message=None) -> JobEvent:
+        self._rows("SELECT pg_notify(%s, %s)", (self.channel, job_id))  # delivered on commit; only the job ID
         row = self._rows(
             f"INSERT INTO {self.e} (job_id, seq, kind, progress, message) "
             f"SELECT %s, coalesce(max(seq), 0) + 1, %s, %s, %s FROM {self.e} WHERE job_id = %s RETURNING *",
@@ -304,6 +368,24 @@ class _PostgresTx(JobTx):
             JobEvent(r["job_id"], r["seq"], r["kind"], r["at"], r["progress"], r["message"])
             for r in self._rows(f"SELECT * FROM {self.e} WHERE job_id = %s ORDER BY seq", (job_id,))
         ]
+
+    def changed(self, viewer, since, limit):
+        where, params = self._scope(viewer)
+        rows = self._rows(
+            f"SELECT * FROM {self.t} WHERE {' AND '.join(where)} AND updated_at > %s ORDER BY updated_at, job_id LIMIT %s",
+            (*params, since, limit),
+        )
+        return [_job(r) for r in rows]
+
+    def _scope(self, viewer) -> tuple[list[str], list[Any]]:
+        where, params = ["TRUE"], []
+        if viewer.org_id is not None:
+            where.append("org_id = %s")
+            params.append(viewer.org_id)
+        if not viewer.sees_org:
+            where.append("principal_id IS NOT DISTINCT FROM %s")
+            params.append(viewer.principal_id)
+        return where, params
 
     def page(self, viewer, *, kind, statuses, limit, offset):
         where, params = ["TRUE"], []
@@ -332,6 +414,39 @@ class _PostgresTx(JobTx):
             )
         return [], 0
 
+    def for_resource(self, kind, resource_type, resource_id, limit):
+        rows = self._rows(
+            f"SELECT * FROM {self.t} WHERE resource_type = %s AND resource_id = %s AND kind = %s "
+            "ORDER BY queued_at DESC, job_id DESC LIMIT %s",
+            (resource_type, resource_id, kind, limit),
+        )
+        return [_job(r) for r in rows]
+
+    def open_of_kind(self, kind):
+        rows = self._rows(
+            f"SELECT * FROM {self.t} WHERE kind = %s AND status IN ('queued', 'running') ORDER BY queued_at", (kind,)
+        )
+        return [_job(r) for r in rows]
+
+    def clear_results(self, kind, before):
+        rows = self._rows(
+            f"UPDATE {self.t} SET result = NULL WHERE kind = %s AND result IS NOT NULL "
+            "AND finished_at < %s RETURNING job_id",
+            (kind, before),
+        )
+        return len(rows)
+
+    def summary(self, viewer, since):
+        where, params = self._scope(viewer)
+        rows = self._rows(
+            f"SELECT status, count(*) AS n FROM {self.t} WHERE {' AND '.join(where)} "
+            "AND (status IN ('queued', 'running') OR finished_at >= %s) GROUP BY status",
+            (*params, since),
+        )
+        counts = {s.value: 0 for s in JobStatus}
+        counts.update({r["status"]: int(r["n"]) for r in rows})
+        return counts
+
 
 class PostgresJobStore(JobStore):
     """The operational store's job tables (ADR-048). ``connect`` returns a psycopg connection in autocommit
@@ -351,3 +466,41 @@ class PostgresJobStore(JobStore):
                 yield _PostgresTx(connection, self.schema)
         finally:
             connection.close()
+
+
+class PostgresScheduleStore(ScheduleStore):
+    """``schedule_run`` (ops revision ops_0002): one ``UPDATE`` claims a round, so one worker of many runs it."""
+
+    def __init__(self, connect: Callable[[], Any], schema: str):
+        from ..platform.ops_store import identifier
+
+        self._connect = connect
+        self.t = f"{identifier(schema, 'schema')}.schedule_run"
+
+    def _rows(self, sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:
+        from psycopg.rows import dict_row
+
+        connection = self._connect()
+        try:
+            with connection.cursor(row_factory=dict_row) as cur:
+                cur.execute(sql, params)
+                return list(cur.fetchall()) if cur.description else []
+        finally:
+            connection.close()
+
+    def claim(self, name: str, every: float) -> bool:
+        rows = self._rows(
+            f"INSERT INTO {self.t} AS s (name, last_started, runs) VALUES (%s, now(), 1) "
+            "ON CONFLICT (name) DO UPDATE SET last_started = now(), runs = s.runs + 1 "
+            "WHERE s.last_started IS NULL OR (s.last_started <= now() - make_interval(secs => %s) "
+            "AND (s.last_finished >= s.last_started OR s.last_started <= now() - make_interval(secs => %s))) "
+            "RETURNING name",
+            (name, every * SLACK, every * STUCK),
+        )
+        return bool(rows)
+
+    def finish(self, name: str, status: str) -> None:
+        self._rows(f"UPDATE {self.t} SET last_finished = now(), last_status = %s WHERE name = %s", (status[:100], name))
+
+    def last(self) -> list[dict[str, Any]]:
+        return self._rows(f"SELECT name, last_started, last_finished, last_status, runs FROM {self.t} ORDER BY name")

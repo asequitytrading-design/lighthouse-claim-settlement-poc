@@ -5,7 +5,8 @@
 // notebook 00 step 0a run the same checks before any app exists.
 import { useEffect, useMemo, useState } from "react";
 import { Check, Copy, Loader2, Stethoscope } from "lucide-react";
-import { api, DoctorFinding, DoctorResult, DoctorStatus } from "../api";
+import { api, DoctorFinding, DoctorResult, DoctorStatus, QueueJob } from "../api";
+import { RunningInBackground, useActivity, useJob } from "./Activity";
 import Page, { Card } from "./Page";
 import { Badge, btn, CodeBlock, Empty, ErrorNotice, Tabs, usePagination } from "./ui";
 
@@ -33,21 +34,43 @@ const GROUPS: { id: Group; label: string; hint: string }[] = [
 ];
 const where = (f: DoctorFinding) => (f.file ? (f.line ? `${f.file}:${f.line}` : f.file) : "");
 
-export default function DoctorPage() {
-  const [result, setResult] = useState<DoctorResult | null>(null);
+export default function DoctorPage({ onOpenJob }: { onOpenJob: (id: string) => void }) {
+  const [result, setResult] = useState<(DoctorResult & { job?: QueueJob }) | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [running, setRunning] = useState(false);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const { started } = useActivity();
+  // Q5: a run is a background job (platform.doctor); the page follows it and reads the result when it ends
+  const { job } = useJob(jobId);
+  const load = () =>
+    api
+      .doctor()
+      .then((r) => {
+        setResult(r);
+        if (r.job && (r.job.status === "queued" || r.job.status === "running")) setJobId(r.job.job_id); // a run still going
+      })
+      .catch(setError);
   useEffect(() => {
-    api.doctor().then(setResult).catch(setError);
+    load();
   }, []);
+  const ended = job != null && job.status !== "queued" && job.status !== "running";
+  useEffect(() => {
+    if (ended) load();
+  }, [ended, job?.job_id]);
+  const running = starting || (job != null && !ended);
   const run = () => {
-    setRunning(true);
+    setStarting(true);
     setError(null);
     api
       .runDoctor()
-      .then(setResult)
+      .then((r) => {
+        if ("job_id" in r) {
+          started(r);
+          setJobId(r.job_id);
+        } else setResult(r);
+      })
       .catch(setError)
-      .finally(() => setRunning(false));
+      .finally(() => setStarting(false));
   };
   return (
     <Page
@@ -62,11 +85,13 @@ export default function DoctorPage() {
       }
     >
       <ErrorNotice error={error} className="mb-4" onRetry={run} />
+      <RunningInBackground job={job} onOpen={() => jobId && onOpenJob(jobId)} />
+      {ended && job?.notice && <ErrorNotice error={job.notice} className="mb-4" onRetry={run} />}
       {result == null && error == null && <Card className="p-4 text-sm text-muted">Loading…</Card>}
       {result?.available === false && <Card className="p-4 text-sm">{result.reason}</Card>}
-      {result?.available === true && !result.ran && (
+      {result?.available === true && !result.ran && !running && (
         <Card className="p-4 text-sm text-muted">
-          The doctor has not run in this session. Run it to list what this account can and cannot do on the workspace, which values in{" "}
+          The doctor has not run yet. Run it to list what this account can and cannot do on the workspace, which values in{" "}
           <code>config/workspace.yaml</code> differ, and the requests to send the administrator. It only reads: nothing is created or
           changed.
         </Card>

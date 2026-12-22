@@ -25,12 +25,23 @@ description: Build the current board item on its feature branch exactly as its s
   revision must still pass).
 - Commit in small steps with messages `<item>: <what>`; push to the branch (the draft pull request updates).
 - Run the affected tests as you go. Before saying a step is done, run them; never claim a result you did not see.
+- A new revision (platform or operational store): run `python3 scripts/setup_local.py` so the local databases are
+  at head, and say so in the Progress log's *After pulling*.
+- After a scripted edit of several files, check that each change landed (`git diff --stat`, a `grep`): a script
+  that stops halfway leaves the rest undone without a sign.
 - When the spec is unclear or a rule conflicts with it, stop and ask the developer (and suggest asking the Lead);
   do not guess on access, data or anything a client sees.
 
 ## When the code is complete
 
-Say what was built against the spec, list the checklist with its outcomes, and name what was not tested.
+1. **Run it for real** on the local stack, as a person would: the main flow, the same request again after it
+   ended, cancel, one failure path, and the screen at 1440 px. Tests alone missed bugs that this run found (Q6: a
+   finished job answered every later identical request; a follow-up job raised a second finish notice). Stop an app
+   you started; restart one that was running.
+2. Say what was built against the spec, list the checklist with its outcomes, and name what was not tested.
+   Docs and demo scripts claim only what is true where they run (not "survives a restart" where no worker service
+   runs).
+
 Next step: `/ready-for-review`.
 
 ## Never

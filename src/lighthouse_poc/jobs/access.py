@@ -66,3 +66,17 @@ class AuthorizerJobAccess:
     def allows(self, requester, permission, *, owner_id=None, job_id=None) -> bool:
         principal, resource = self._check(requester, permission, owner_id, job_id)
         return self.authorizer.check(principal, permission, resource).allowed
+
+
+def access_from_runtime(runtime) -> "JobAccess":
+    """The job access check for a process that already built its access runtime (the API): off → everyone may;
+    audit or enforce → the runtime's authorizer, with people and organizations read fresh from its store."""
+    store = getattr(runtime, "store", None)
+    if runtime is None or store is None or getattr(runtime.mode, "value", runtime.mode) == "off":
+        return OpenJobAccess()
+
+    def org_active(org_id: str) -> bool:
+        org = store.get_org(org_id)
+        return bool(org and org.active)
+
+    return AuthorizerJobAccess(runtime.authorizer, store.get_principal, org_active)

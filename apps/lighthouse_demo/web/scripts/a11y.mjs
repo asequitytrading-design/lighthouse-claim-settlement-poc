@@ -12,6 +12,7 @@ const url = process.env.A11Y_URL ?? "http://127.0.0.1:8787",
 const axe = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const PAGES = [
   "home",
+  "activity",
   "marketplace",
   "usecases",
   "usecases/~new",
@@ -123,6 +124,29 @@ else {
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
   if (!(await focused()).includes("Run evaluation")) note("keyboard", "the focus does not return", await focused());
+}
+// Activity tray (Q5): opens from the header by keyboard, closes on Escape and gives the focus back
+await page.goto(`${url}/#home`);
+await page.waitForTimeout(1500);
+const tray = page.getByRole("button", { name: /^Activity/ }).first();
+if (!(await tray.count())) note("keyboard", "no Activity tray in the header");
+else {
+  await tray.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(400);
+  if (!(await page.getByRole("dialog", { name: "Activity" }).count())) note("keyboard", "the Activity tray does not open");
+  else {
+    for (const dark of [false, true]) {
+      await theme(dark);
+      await page.waitForTimeout(150);
+      await scan(dark ? "activity tray (dark)" : "activity tray");
+    }
+    await theme(false);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(200);
+    const back = await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+    if (!back.startsWith("Activity")) note("keyboard", "the focus does not return to the tray", back);
+  }
 }
 // People (UM2): the Add person dialog by keyboard, with its labels, role checkboxes and hint; nothing is saved
 await page.goto(`${url}/#access`);
