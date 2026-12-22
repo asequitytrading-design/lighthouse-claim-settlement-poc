@@ -22,7 +22,7 @@ from lighthouse_poc.review import BLOCKED, READY
 from lighthouse_poc.rubric import load_spec
 from lighthouse_poc.sessions.store import SqliteSessionStore
 
-from job_harness import EVERYONE, Worker
+from job_harness import EVERYONE, Worker, playground
 
 LOG = logging.getLogger("test")
 NAME = "workspace.dev_alex_lighthouse.claim_settlement_review"
@@ -435,15 +435,11 @@ def test_playground_runs_only_the_published_version_and_checks_the_contract():
         "/api/playground/run", json={"model": "small", "prompt_name": "other.x.y", "case_id": "CSET-STD-001"}
     )
     assert unpublished.status_code == 502  # no @champion: fails closed
-    ok = client.post(
-        "/api/playground/run", json={"model": "small", "prompt_name": NAME, "case_id": "CSET-STD-001"}
-    ).json()
+    ok = playground(client, "/api/playground/run", {"model": "small", "prompt_name": NAME, "case_id": "CSET-STD-001"})
     assert ok["prompt_version"] == "1" and Model.last[0]["content"].startswith("System prompt v1")
-    assert "Case ID: CSET-STD-001" in Model.last[1]["content"] and ok["validation"]["issues"] == []
-    bad = client.post(
-        "/api/playground/run", json={"model": "medium", "prompt_name": NAME, "case_id": "CSET-STD-001"}
-    ).json()
-    assert bad["validation"]["issues"] == ["Benefit determination must be Not determined"]
+    assert "Case ID: CSET-STD-001" in Model.last[1]["content"] and ok["results"][0]["validation"]["issues"] == []
+    bad = playground(client, "/api/playground/run", {"model": "medium", "prompt_name": NAME, "case_id": "CSET-STD-001"})
+    assert bad["results"][0]["validation"]["issues"] == ["Benefit determination must be Not determined"]
     assert client.post("/api/playground/run", json={"model": "nope", "prompt_name": NAME}).status_code == 400
     assert client.post("/api/playground/run", json={"model": "small", "prompt_name": NAME}).status_code == 400
     assert client.get("/api/playground/cases").json()["cases"][0]["case_id"] == "CSET-STD-001"
@@ -877,24 +873,26 @@ def test_new_prompt_for_a_use_case_then_test_the_unpublished_version():
 
     cases = client.get(f"/api/playground/cases?prompt_name={TRIAGE}").json()["cases"]
     assert cases[0]["case_id"] == "TRI-P01" and "claimant_message" in cases[0]["inputs"]
-    run = client.post(
+    run = playground(
+        client,
         "/api/playground/run",
-        json={
+        {
             "model": "small",
             "prompt_name": TRIAGE,
             "version": "1",
             "variables": {"claimant_message": "Where is my claim?"},
         },
-    ).json()
+    )
     assert run["published"] is False and run["prompt_version"] == "1"
     assert Model.last == [{"role": "user", "content": template.replace("{{claimant_message}}", "Where is my claim?")}]
-    failing = {g["name"] for g in run["validation"]["gates"] if not g["passed"]}
-    assert failing == {"required_fields"} and run["validation"]["issues"]  # the eval would block it
+    validation = run["results"][0]["validation"]
+    failing = {g["name"] for g in validation["gates"] if not g["passed"]}
+    assert failing == {"required_fields"} and validation["issues"]  # the eval would block it
     missing = client.post("/api/playground/run", json={"model": "small", "prompt_name": TRIAGE, "version": "1"})
     assert missing.status_code == 400 and "claimant_message" in missing.json()["detail"]
-    golden = client.post(
-        "/api/playground/run", json={"model": "small", "prompt_name": TRIAGE, "version": "1", "case_id": "TRI-P01"}
-    ).json()
+    golden = playground(
+        client, "/api/playground/run", {"model": "small", "prompt_name": TRIAGE, "version": "1", "case_id": "TRI-P01"}
+    )
     assert "root canal" in golden["input"]
 
 
