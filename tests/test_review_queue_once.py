@@ -39,6 +39,7 @@ def test_the_queue_is_shared_per_page_and_organization():
     assert "sharedPer(()=>api.reviewQueue())" in hook
     assert 'queue.get(`${view}|${org??""}`)' in hook
     assert "useSyncExternalStore(queue.subscribe,queue.version)" in hook
+    assert "constrelease=queue.hold();" in hook and "release();" in hook  # dropped once nothing shows it
 
 
 def test_a_decision_publish_or_refresh_makes_everybody_ask_again():

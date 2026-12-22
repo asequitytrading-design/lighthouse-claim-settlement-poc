@@ -126,3 +126,27 @@ test("the shared queue load runs outside a card's cancellable scope", async () =
   assert.equal(seen, undefined);
   assert.equal(await load.get("home|org-1"), 1);
 });
+
+test("a result nobody holds is dropped: a viewer's Home opened again loads again", async () => {
+  const { calls, load } = counted((n) => n);
+  let home = load.hold(); // a viewer's panel shows no count: only Home holds the queue
+  assert.equal(await load.get("home|org-1"), 1);
+  home(); // Home closes (another page opens and asks for nothing)
+  home = load.hold(); // Home opens again
+  assert.equal(await load.get("home|org-1"), 2, "not the queue of the earlier visit");
+  home();
+  home(); // letting go twice counts once
+  assert.equal(calls.n, 2);
+});
+
+test("while one part still holds it, another part opened later shares the same load", async () => {
+  const { calls, load } = counted((n) => n);
+  const panel = load.hold();
+  assert.equal(await load.get("review|org-1"), 1); // the panel asks as the page changes
+  const page = load.hold(); // the page's code arrives later
+  assert.equal(await load.get("review|org-1"), 1);
+  panel();
+  assert.equal(await load.get("review|org-1"), 1, "the page still holds it");
+  page();
+  assert.equal(calls.n, 1);
+});

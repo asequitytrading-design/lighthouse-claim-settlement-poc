@@ -41,15 +41,19 @@ export type SharedPer<T> = {
   subscribe: (listener: () => void) => () => void;
   /** Counts the `changed()` calls: a value that tells a hook to ask again. */
   version: () => number;
+  /** A part that shows the load holds it while open; when the last one lets go, the result is dropped. */
+  hold: () => () => void;
 };
 
 // X-66: one load per key, shared by the parts of a page that show it (the left panel's count and Home both read the
 // review queue). Only the newest key is kept, so a part asking with a new key (another page) starts a fresh load,
-// as each page change did before; a failure is forgotten; `changed()` makes everybody ask again.
+// as each page change did before. A result nobody holds is dropped, so a page opened again (Home, for a person whose
+// panel shows no count) loads again too. A failure is forgotten; `changed()` makes everybody ask again.
 export function sharedPer<T>(fetcher: () => Promise<T>): SharedPer<T> {
   let key: string | null = null;
   let pending: Promise<T> | null = null;
   let version = 0;
+  let holders = 0;
   const listeners = new Set<() => void>();
   return {
     get: (k) => {
@@ -78,5 +82,18 @@ export function sharedPer<T>(fetcher: () => Promise<T>): SharedPer<T> {
       };
     },
     version: () => version,
+    hold: () => {
+      holders += 1;
+      let held = true;
+      return () => {
+        if (!held) return;
+        held = false;
+        holders -= 1;
+        if (holders === 0) {
+          key = null;
+          pending = null;
+        }
+      };
+    },
   };
 }
