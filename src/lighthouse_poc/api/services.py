@@ -242,6 +242,7 @@ class AppServices:
         from .. import chat_jobs
         from ..jobs.model import JobStatus
 
+        self.ensure_chat_runtime()  # this process's worker runs turns with this app's store and agent from the start
         if self._local_turns():
             chat_jobs.local_kind(self._instance)
         ended = self.store.end_open_turns("failed") if self._local_turns() else []

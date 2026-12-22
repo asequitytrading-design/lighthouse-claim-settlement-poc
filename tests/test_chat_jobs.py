@@ -212,3 +212,22 @@ def test_stop_while_the_reply_waits_ends_it_stopped_not_failed():
     events = _events(client.get(f"/api/sessions/{session_id}/turns/{turn_id}"))
     assert [e["type"] for e in events] == ["stopped"]
     assert client.services.store.turn(turn_id).status == "stopped"
+
+
+def test_replies_run_side_by_side_for_a_whole_team_and_profile_limits_reach_a_process_own_kind():
+    """Self-review (Q11): replies had the default 8 per organization; a profile limit for ``chat.turn`` did not reach
+    ``chat.turn.local.p<id>``."""
+    from lighthouse_poc.jobs.service import FairUse
+
+    kind = chat_jobs.local_kind("abc123")
+    assert FairUse().limits(chat_jobs.TURN_KIND) == (chat_jobs.PER_PERSON, chat_jobs.PER_ORG)
+    assert chat_jobs.PER_ORG >= 50
+    assert FairUse(kinds={"chat.turn": {"per_person": 1, "per_org": 4}}).limits(kind) == (1, 4)
+
+
+def test_the_worker_uses_the_apps_own_store_before_its_first_chat():
+    client, _, _ = _client()
+    chat_jobs.use_runtime(None)
+    client.services.prepare_chat_turns()
+    store, _agent = chat_jobs.runtime(client.services.profile, client.services.logger)
+    assert store is client.services.store

@@ -1629,7 +1629,9 @@ its progress has to live somewhere both the worker and the API read.
 - **A turn's progress lives in the conversation store**, with the conversation (tables `chat_turn`, `chat_turn_event`;
   deleted with it), never in the job store: the job keeps counts (answered, tool calls). The final answer is the
   assistant's message, as before.
-- Usage is tracked per thread (Q7), so turns run side by side without the process-wide lock.
+- Usage is tracked per thread (Q7), so turns run side by side without the process-wide lock. Fair use as the
+  Playground's: 3 replies running at once per person, 50 per organization (profile `jobs.kinds.chat.turn`, which also
+  covers a process's own kind).
 - **Stop** cancels the job: the call already sent is waited for, nothing more runs, no answer is saved and the turn
   ends `stopped`. Turns are never retried; a worker that stops hands the turn on and it starts again.
 - **Where a turn runs follows where its conversation is.** With the conversation store in Postgres or Lakebase (shared)

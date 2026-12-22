@@ -89,6 +89,10 @@ def runtime(profile: Any, logger: logging.Logger) -> tuple[Any, Callable[[], Any
     return store, lambda: _once(profile, "chat_agent", lambda: build_copilot(profile, logger))
 
 
+PER_PERSON = 3  # replies running at once per person (a few tabs), unless the profile says otherwise (jobs.kinds)
+PER_ORG = 50  # per organization: every member can ask at once, as in the Playground (Q7)
+
+
 # ------------------------------------------------------------------ the turn
 def run_turn(ctx: JobContext, request: ChatTurn) -> dict[str, Any]:
     from .platform.usage_recorder import tracked_run
@@ -174,6 +178,8 @@ TURN_KIND = REGISTRY.register(
         resource_id=lambda r: r.agent_id,
         retries=0,
         timeout_seconds=900,
+        per_person=PER_PERSON,
+        per_org=PER_ORG,
     )
 )
 
