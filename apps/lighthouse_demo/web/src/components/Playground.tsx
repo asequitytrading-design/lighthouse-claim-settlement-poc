@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, ExternalLink, Loader2, Play, RefreshCw, ShieldAlert, XCircle } from "lucide-react";
-import { api, DevPrompt, fmt, Model, PublishedPrompt } from "../api";
+import { api, DevPrompt, fmt, Model, PlaygroundRunItem, PlaygroundRunRow, PublishedPrompt } from "../api";
+import { isOpen, STATUS_LABEL, STATUS_TONE } from "../lib/activity";
+import { RunningInBackground, useActivity, useJob } from "./Activity";
 import Markdown from "./Markdown";
 import Page, { Card } from "./Page";
-import { ErrorNotice, Badge, btn, JsonView, Tabs } from "./ui";
+import { ErrorNotice, Badge, btn, Empty, JsonView, OpenButton, Pagination, Tabs, usePageState } from "./ui";
 
 type Mode = "case" | "text";
 type Source = "published" | "development";
@@ -24,16 +26,29 @@ type Choice = {
 //  - General (no prompt): the user's text straight to the model
 //  - Published: each prompt at its published version (@champion), what users get
 //  - In development: registered versions not published yet (pending review / approved), for authors
+// A run is a background job (Q7): the page follows it, the person may leave, and History reopens earlier runs
+// (#playground/run/<job id>, also where a finish notice leads).
+export const RUN_ROUTE = "run";
+
+/** What the result card shows: the run with its first model's answer (the page asks one model at a time). */
+function resultOf(item: PlaygroundRunItem) {
+  const run = item.result;
+  if (!run) return null;
+  return { ...run, ...(run.results?.[0] ?? {}), general: run.mode === "text" };
+}
+
 export default function Playground({
   models,
   route,
   onRoute,
   onOpenRegistry,
+  onOpenJob,
 }: {
   models: Model[];
   route: string[];
   onRoute: (parts: string[]) => void;
   onOpenRegistry: (name?: string, version?: string) => void;
+  onOpenJob: (id: string) => void;
 }) {
   const [published, setPublished] = useState<PublishedPrompt[] | null>(null);
   const [development, setDevelopment] = useState<DevPrompt[]>([]);
@@ -49,6 +64,30 @@ export default function Playground({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [view, setView] = useState<"output" | "raw" | "input">("output");
+  const opened = route[0] === RUN_ROUTE ? (route[1] ?? null) : null;
+  const [jobId, setJobId] = useState<string | null>(opened);
+  const { job } = useJob(jobId);
+  const [ended, setEnded] = useState<PlaygroundRunItem | null>(null);
+  useEffect(() => {
+    if (opened) setJobId(opened);
+  }, [opened]);
+  // the run ended (or was opened from History): read what the models answered
+  useEffect(() => {
+    if (!jobId || !job || job.job_id !== jobId || isOpen(job.status)) return;
+    let live = true;
+    api
+      .playgroundRun(jobId)
+      .then((item) => {
+        if (!live) return;
+        setEnded(item);
+        setResult(resultOf(item));
+        setView("output");
+      })
+      .catch((e) => live && setError(e));
+    return () => {
+      live = false;
+    };
+  }, [jobId, job?.status]); // eslint-disable-line react-hooks/exhaustive-deps -- read once per status change
 
   function loadPrompts() {
     setPublished(null);
@@ -153,24 +192,22 @@ export default function Playground({
     setBusy(true);
     setError(null);
     setResult(null);
+    setEnded(null);
     try {
-      if (general) {
-        // no system prompt: the user's text straight to the model (tracked, through the gateway)
-        const [r] = await api.playground([model], text);
-        setResult({ ...r, general: true, input: text });
-      } else if (choice) {
-        setResult(
-          await api.runPrompt({
-            model,
-            prompt_name: choice.name,
-            version: choice.version,
-            case_id: !hasVars && mode === "case" ? caseId : null,
-            input: !hasVars && mode === "text" ? text : null,
-            variables: hasVars ? vars : null,
-          }),
-        );
-      }
-      setView("output");
+      // the run starts in the background (202) and the page follows it; no system prompt in General
+      const started = general
+        ? await api.playground([model], text)
+        : choice
+          ? await api.runPrompt({
+              model,
+              prompt_name: choice.name,
+              version: choice.version,
+              case_id: !hasVars && mode === "case" ? caseId : null,
+              input: !hasVars && mode === "text" ? text : null,
+              variables: hasVars ? vars : null,
+            })
+          : null;
+      if (started) setJobId(started.job_id);
     } catch (e) {
       setError(e);
     } finally {
@@ -179,8 +216,10 @@ export default function Playground({
   }
 
   const issues: string[] = result?.validation?.issues ?? [];
+  const running = !!job && job.job_id === jobId && isOpen(job.status);
   const canRun =
     !busy &&
+    !running &&
     !!model &&
     (general
       ? !!text.trim()
@@ -365,10 +404,24 @@ export default function Playground({
           )}
         </div>
         <button onClick={run} disabled={!canRun} className={`mt-4 ${btn.primary}`}>
-          {busy ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />} Run
+          {busy || running ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />} Run
         </button>
         <ErrorNotice error={error} className="mt-3" compact />
       </Card>
+
+      <div className="mt-6">
+        <RunningInBackground job={job && job.job_id === jobId ? job : null} onOpen={() => jobId && onOpenJob(jobId)} />
+      </div>
+      {ended && !ended.result && (
+        <Card className="p-4 text-sm">
+          {ended.status === "succeeded"
+            ? `This run's answers were cleared: runs are kept for ${ended.kept_days ?? 30} days.`
+            : `This run ${STATUS_LABEL[ended.status].toLowerCase()}.`}{" "}
+          <button onClick={() => onOpenJob(ended.job_id)} className={btn.link}>
+            Open in Activity
+          </button>
+        </Card>
+      )}
 
       {result && (
         <Card className="mt-6 p-4">
@@ -457,7 +510,102 @@ export default function Playground({
           </div>
         </Card>
       )}
+      <History
+        current={jobId}
+        version={`${jobId}|${job?.status ?? ""}`}
+        onOpen={(id) => {
+          setResult(null);
+          setEnded(null);
+          setJobId(id);
+          onRoute([RUN_ROUTE, id]);
+        }}
+      />
     </Page>
+  );
+}
+
+const th = "text-left font-medium px-3 py-2 whitespace-nowrap";
+
+/** The person's own earlier runs, newest first, paged on the server; their answers open above. */
+function History({ current, version, onOpen }: { current: string | null; version: string; onOpen: (id: string) => void }) {
+  const paging = usePageState([]);
+  const activity = useActivity();
+  const [page, setPage] = useState<{ runs: PlaygroundRunRow[]; total: number } | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const load = () => {
+    let live = true;
+    api
+      .playgroundHistory(paging.size, paging.offset)
+      .then((p) => {
+        if (!live) return;
+        setPage(p);
+        setError(null);
+      })
+      .catch((e) => live && setError(e));
+    return () => {
+      live = false;
+    };
+  };
+  useEffect(load, [paging.size, paging.offset, version, activity.version]);
+  return (
+    <Card className="mt-6 overflow-hidden">
+      <div className="px-4 py-3 border-b border-line font-medium text-sm">History</div>
+      <ErrorNotice error={error} className="m-3" compact onRetry={load} />
+      {page && page.runs.length === 0 ? (
+        <div className="p-4">
+          <Empty>No runs yet. Runs you start are kept here for 30 days.</Empty>
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-sunken/60 text-muted">
+              <tr>
+                <th className={th}>Started</th>
+                <th className={th}>Prompt</th>
+                <th className={th}>Model</th>
+                <th className={th}>Status</th>
+                <th className={th}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(page?.runs ?? []).map((r) => {
+                const s = r.summary;
+                const what = s?.prompt_name ? `${s.prompt_name.split(".").pop()} v${s.prompt_version}` : "General";
+                const failedModels = (s?.models ?? []).filter((m) => m.status !== "ok").length;
+                return (
+                  <tr key={r.job_id} className={`border-t border-line ${r.job_id === current ? "bg-selected" : ""}`}>
+                    <td className="px-3 py-2 whitespace-nowrap">{fmt.when(r.queued_at)}</td>
+                    <td className="px-3 py-2">
+                      {what}
+                      {s?.case_id ? <span className="text-muted"> · {s.case_id}</span> : null}
+                    </td>
+                    <td className="px-3 py-2">{(s?.models ?? []).map((m) => m.model).join(", ") || "–"}</td>
+                    <td className="px-3 py-2">
+                      <Badge tone={failedModels ? "bad" : STATUS_TONE[r.status]}>
+                        {failedModels ? "Model error" : STATUS_LABEL[r.status]}
+                      </Badge>
+                    </td>
+                    <td className="px-3 py-2">
+                      <OpenButton name={`run of ${what}`} onClick={() => onOpen(r.job_id)} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {page && page.total > 0 && (
+        <Pagination
+          className="px-3 py-2 border-t border-line"
+          total={page.total}
+          page={paging.page}
+          size={paging.size}
+          onPage={paging.setPage}
+          onSize={paging.setSize}
+        />
+      )}
+    </Card>
   );
 }
 

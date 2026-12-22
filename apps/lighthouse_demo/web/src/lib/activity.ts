@@ -7,6 +7,7 @@ import type { EvalJob, JobStatus, QueueJob } from "../api";
 
 export type Source = "queue";
 export const EVAL_RUN = "eval.run";
+export const PLAYGROUND_RUN = "playground.run";
 /** Follow-up work the person did not start by hand (a run's traces): listed in Activity, never a finish notice of its
  *  own; the evaluation's notice already says the run is done. */
 export const FOLLOW_UP_KINDS: ReadonlySet<string> = new Set(["eval.traces"]);

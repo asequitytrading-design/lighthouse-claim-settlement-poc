@@ -5402,6 +5402,7 @@
   },
   "/api/playground": {
    "post": {
+    "description": "Starts a ``playground.run`` job (Q7): ``202`` with its ID; the Playground follows it and opens the result\nfrom its history.",
     "operationId": "playground_api_playground_post",
     "requestBody": {
      "content": {
@@ -5478,6 +5479,93 @@
      }
     },
     "summary": "Playground Cases"
+   }
+  },
+  "/api/playground/history": {
+   "get": {
+    "description": "The signed-in person's own runs, newest first, without text (Q7).",
+    "operationId": "playground_history_api_playground_history_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 10,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Playground History"
+   }
+  },
+  "/api/playground/history/{job_id}": {
+   "get": {
+    "description": "One of the person's own runs with what the models answered; anyone else's is not found (Q7).",
+    "operationId": "playground_history_item_api_playground_history__job_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Playground History Item"
    }
   },
   "/api/playground/prompts": {
