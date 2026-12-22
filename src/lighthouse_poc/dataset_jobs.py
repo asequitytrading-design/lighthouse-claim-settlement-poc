@@ -147,9 +147,8 @@ def access_admin(profile: Any, logger: logging.Logger):
     from .access.runtime import AccessRuntime
     from .platform.ops_jobs import _once
 
-    return _once(
-        profile, "access_runtime", lambda: AccessRuntime.build(profile, lambda: platform_sql(profile, logger), logger)
-    )
+    sql = platform_sql(profile, logger)  # built first: ``_once`` holds one lock, so it is never called inside a build
+    return _once(profile, "access_runtime", lambda: AccessRuntime.build(profile, lambda: sql, logger))
 
 
 def _go(ctx: JobContext) -> None:

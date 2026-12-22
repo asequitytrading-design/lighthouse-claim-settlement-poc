@@ -128,6 +128,9 @@ class Datasets:
     def golden_status(self, use_case):
         return {"adopted": False}
 
+    def exists(self, name, use_case):
+        return any(s[1] == use_case and f"{s[1]}_{s[2]}" == name for s in self.saved)
+
     def create(self, use_case, suffix, records, variables, user=None, note=None):
         self.saved.append(("create", use_case, suffix, len(records)))
         return {"name": f"{use_case}_{suffix}", "version": 1, "records": len(records), "use_case": use_case}
@@ -156,6 +159,8 @@ def test_a_large_upload_is_saved_by_a_job_and_claimed_at_once(small_line):
     assert runtime.store.resource_org("dataset", "intake_triage_march") is not None
     assert "case 0" not in json.dumps(developer.get("/api/jobs").json())
     assert Person(app, "ap-reviewer").get(f"/api/datasets/jobs/{started.json()['job_id']}").status_code == 404
+    taken = developer.post("/api/datasets", body)  # the same name after the job ended: refused at once, no job
+    assert taken.status_code == 400 and "already exists" in taken.json()["detail"]
 
 
 def test_a_small_upload_answers_inline(small_line):
@@ -226,3 +231,32 @@ def test_seed_import_in_the_background_queues_one_job(monkeypatch):
     assert kind == dataset_jobs.SEED_IMPORT and payload.directory.endswith("seed/demo")
     assert payload.prompt_schema == "dev_lighthouse" and requester.org_id is None
     assert "job-1" in ctx.out.getvalue()
+
+
+def test_the_worker_builds_its_access_runtime_without_a_deadlock(monkeypatch):
+    """``_once`` holds one lock: the SQL functions are built before the access runtime, never inside its build."""
+    import threading
+    from types import SimpleNamespace
+
+    from lighthouse_poc.access import runtime as access_runtime
+    from lighthouse_poc.platform import ops_jobs
+
+    monkeypatch.setattr(ops_jobs, "_built", {})
+    monkeypatch.setattr(
+        dataset_jobs,
+        "platform_sql",
+        lambda profile, logger: ops_jobs._once(profile, "platform_sql", lambda: ("q", "e")),
+    )
+    built = []
+    monkeypatch.setattr(
+        access_runtime.AccessRuntime,
+        "build",
+        classmethod(lambda cls, profile, sql, logger: built.append(sql()) or "runtime"),
+    )
+    done = []
+    worker = threading.Thread(
+        target=lambda: done.append(dataset_jobs.access_admin(SimpleNamespace(), None)), daemon=True
+    )
+    worker.start()
+    worker.join(5)
+    assert done == ["runtime"] and built == [("q", "e")]

@@ -234,6 +234,12 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
             picked = _parsed(body.records)
             check_unique(picked)
             if as_job(len(picked), size_of(body.records)):  # Q9: saved by a ``dataset.create`` job
+                store = services.datasets_service
+                if store.exists(dataset_name(store, body.use_case, body.name), body.use_case):  # refused at once
+                    raise ValueError(
+                        f"A golden dataset named {body.name!r} already exists for {body.use_case}; choose another name "
+                        "or add records to the existing one"
+                    )
                 wanted = dataset_jobs.SaveJob(
                     mode="create",
                     use_case=body.use_case,

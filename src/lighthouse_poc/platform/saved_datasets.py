@@ -205,6 +205,10 @@ class SavedDatasets:
         }
 
     # ----------------------------------------------------------------------- save
+    def exists(self, name: str, use_case: str) -> bool:
+        """A complete save of ``name`` is kept (the check ``create`` makes, asked before a job is queued, Q9)."""
+        return bool(self._complete(self._saves(name)))
+
     def create(
         self,
         use_case: str,
