@@ -103,14 +103,31 @@ class ReleaseEvidence(BaseModel):
     record: dict = Field(description="the approval record (approval.ApprovalRecord as a dict), already written")
 
 
+# Said when the doctor cannot sign in to the workspace: the SDK's own text is never shown (it can hold a token).
+DOCTOR_NO_SIGN_IN = (
+    "The app could not sign in to the workspace to run the checks. "
+    "Run `lighthouse platform doctor` from a terminal, or ask the administrator."
+)
+
+
 def run_doctor(ctx, _: NoInput) -> dict:
+    """The read-only setup doctor as the account the app runs as (Q5: the Doctor page's run is this job). A doctor
+    that cannot be built is a result that says why (as the page showed it before), not a failed job."""
     from datetime import datetime, timezone
 
-    from .doctor.view import doctor_view
-    from .doctor.wiring import build_doctor_runner
+    from ..exceptions import ConfigurationError
+    from .doctor import wiring
+    from .doctor.view import doctor_unavailable, doctor_view
 
     ctx.progress(0.1, "checking the workspace")
-    result = build_doctor_runner(ctx.profile, ctx.logger).run()
+    try:
+        runner = wiring.build_doctor_runner(ctx.profile, ctx.logger)
+    except ConfigurationError as exc:  # our own message: names what is not configured
+        return doctor_unavailable(str(exc))
+    except Exception as exc:  # noqa: BLE001 - sign-in problems: the reason is generic, the type is logged
+        ctx.logger.warning("doctor_unavailable", extra={"error_type": type(exc).__name__, "job_id": ctx.job.job_id})
+        return doctor_unavailable(DOCTOR_NO_SIGN_IN)
+    result = runner.run()
     return doctor_view(
         result.findings, result.found, result.user, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     )
@@ -151,6 +168,7 @@ DOCTOR = REGISTRY.register(
     JobKind(
         "platform.doctor",
         NoInput,
+        label="Setup check",
         permission="doctor.run",
         result_permission="doctor.run",  # the findings and what the app runs as: not for every job.view.all
         handler=run_doctor,
@@ -162,6 +180,7 @@ GATEWAY_CHECK_JOB = REGISTRY.register(
     JobKind(
         "platform.gateway_check",
         NoInput,
+        label="AI gateway check",
         permission="org.settings.manage",
         result_permission="org.settings.manage",
         handler=run_gateway_check,
@@ -174,6 +193,7 @@ RELEASE_RECORD = REGISTRY.register(
     JobKind(
         "release.record",
         ReleaseEvidence,
+        label="Approval evidence",
         permission="prompt.version.approve",
         handler=record_release,
         result_kind="small",

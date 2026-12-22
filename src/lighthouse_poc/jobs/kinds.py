@@ -26,6 +26,9 @@ class JobKind:
     name: str  # "<area>.<action>", e.g. "evaluation.run"; the queue entrypoint
     payload: type[BaseModel]
     permission: str  # from config/access/roles.yaml, e.g. "eval.run"
+    # What people read in Activity, the tray and notices (Q5): a short noun phrase, sentence case, use-case neutral,
+    # e.g. "Setup check". Empty: the UI falls back to the kind's name.
+    label: str = ""
     payload_version: int = 1
     concurrency_limit: int = 0  # running at once across all workers (0: no limit; PgQueuer's)
     per_person: int | None = None  # running at once per person (None: the profile's default)

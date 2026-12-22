@@ -812,13 +812,21 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     # Doctor page: access you have and lack, differences from config/workspace.yaml, what to ask for.
     # Read-only on the workspace; the checks run as the account this app is signed in with.
+    # Q5: a run is a background job (``platform.doctor``); the page follows it and reads the result here afterwards.
     @app.get("/api/platform/doctor")
-    def platform_doctor():
-        return services.doctor_state()
+    def platform_doctor(request: Request):
+        from .job_routes import requester_of
+
+        return services.doctor_state(requester_of(request))
 
     @app.post("/api/platform/doctor/run")
-    def platform_doctor_run():
-        return services.run_doctor()
+    def platform_doctor_run(request: Request):
+        from fastapi.responses import JSONResponse
+
+        from .job_routes import requester_of
+
+        status, body = services.run_doctor(requester_of(request))
+        return JSONResponse(body, status_code=status)
 
     @app.get("/api/review/queue")
     def review_queue(request: Request):

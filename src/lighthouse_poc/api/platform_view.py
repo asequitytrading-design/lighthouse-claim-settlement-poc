@@ -17,7 +17,7 @@ from ..config import Profile
 from ..exceptions import LighthouseError
 from ..platform.app_config import AppConfig
 from ..prompts import resolve_prompt  # noqa: F401  in core since Q12; the API's routes keep this name
-from ..platform.doctor.view import doctor_group, doctor_view  # noqa: F401 (the Doctor page and notebook 07 share them)
+from ..platform.doctor.view import doctor_group, doctor_unavailable, doctor_view  # noqa: F401 (the Doctor page and notebook 07 share them)
 
 TOOL_BACKENDS = {  # what serves each tool, per ToolProvider (agents/tools/providers.py)
     "databricks_managed_mcp": {
@@ -312,7 +312,3 @@ def prompt_view(name: str, alias: str, versions: Callable[[str], list[dict]]) ->
             commit_message=shown["commit_message"],
         )
     return body
-
-
-def doctor_unavailable(reason: str) -> dict:
-    return {"available": False, "reason": reason}

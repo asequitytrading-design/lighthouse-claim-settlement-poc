@@ -88,6 +88,45 @@ def test_lists_filter_before_paging_and_refuse_odd_pages():
     assert dev.get("/api/jobs?status=paused").status_code == 422
 
 
+def test_the_summary_gives_activitys_score_cards_scoped_like_the_list():
+    """Q5: queued and running now, finished since the page's local midnight; another organization's never counted."""
+    app, services = setup()
+    dev, admin, other = Person(app, "ap-developer"), Person(app, "ap-admin"), Person(app, "gb-developer")
+    running, done, failed, _waiting = (job_of(services, dev, n=n) for n in range(4))
+    job_of(services, other)
+    for job in (running, done, failed):
+        services.job_service.start(job.job_id)
+    services.job_service.succeed(done.job_id)
+    services.job_service.fail(failed.job_id)
+    since = "2000-01-01T00:00:00+01:00"
+    body = dev.get(f"/api/jobs/summary?since={since.replace('+', '%2B')}").json()
+    assert body["counts"] == {"queued": 1, "running": 1, "succeeded": 1, "failed": 1, "cancelled": 0}
+    assert body["since"] == "2000-01-01T00:00:00+01:00"
+    assert admin.get("/api/jobs/summary?since=2000-01-01T00:00:00Z").json()["counts"]["queued"] == 1  # the org's
+    assert other.get("/api/jobs/summary?since=2000-01-01T00:00:00Z").json()["counts"] == {
+        "queued": 1,
+        "running": 0,
+        "succeeded": 0,
+        "failed": 0,
+        "cancelled": 0,
+    }
+    future = dev.get("/api/jobs/summary?since=2999-01-01T00:00:00Z").json()["counts"]
+    assert future["succeeded"] == future["failed"] == 0 and future["running"] == 1
+    refused = dev.get("/api/jobs/summary?since=yesterday")
+    assert refused.status_code == 422 and refused.json()["detail"]["code"] == "job_request_invalid"
+
+
+def test_every_job_the_api_gives_carries_the_label_people_read():
+    app, services = setup()
+    dev = Person(app, "ap-developer")
+    job = job_of(services, dev)
+    assert dev.get("/api/jobs").json()["items"][0]["label"] == "test.run"  # no label: the kind's name
+    assert dev.get(f"/api/jobs/{job.job_id}").json()["label"] == "test.run"
+    from lighthouse_poc.platform import ops_jobs
+
+    assert ops_jobs.DOCTOR.label == "Setup check" and services.job_service.label("nothing.known") == "nothing.known"
+
+
 def test_cancel_asks_first_and_does_what_the_impact_said():
     app, services = setup()
     dev, admin = Person(app, "ap-developer"), Person(app, "ap-admin")

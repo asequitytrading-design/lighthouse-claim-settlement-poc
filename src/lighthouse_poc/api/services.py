@@ -19,11 +19,10 @@ import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import Any, Callable, Iterator
 
 from ..config import Profile, workspace_host
-from ..exceptions import ConfigurationError, LighthouseError
+from ..exceptions import LighthouseError
 from ..platform.usage_recorder import FlushResult, UsageRecorder, tracked_run
 from ..sessions.store import Message, SessionStore, _now, history_for_agent
 from .query_cache import ACCESS, CacheCounters, domains_of, reason_of
@@ -75,7 +74,6 @@ class AppServices:
         cases: list[dict] | None = None,
         eval_jobs: Any = None,
         execute: Callable[[str], None] | None = None,
-        doctor_factory: Callable[[], Any] | None = None,
     ):
         self.profile, self.settings, self.store, self.logger = profile, settings, store, logger
         self.cache = cache
@@ -94,10 +92,7 @@ class AppServices:
         self._query_fn = timed_sql(query) if query else None  # PF0: every statement is counted per request
         self._engine = None
         self._lock = threading.Lock()  # one tracked turn at a time (see module doc)
-        self._doctor_factory = doctor_factory
-        self._doctor_lock = threading.Lock()
         self._jobs_lock = threading.RLock()  # job_service and job_feed are built once (job_feed builds job_service)
-        self._doctor_last: dict | None = None
         self._cache: dict[str, CachedQuery] = {}
         self._cache_counters = CacheCounters()  # PF3: hits, misses and evictions with the reason
         self._refreshing: set[str] = set()
@@ -1797,36 +1792,31 @@ class AppServices:
         self.logger.info("app_config_applied", extra={"config": wanted.as_dict(), "previous": old.as_dict()})
 
     # ------------------------------------------------------------ setup doctor (Doctor page)
-    def doctor_state(self) -> dict:
-        """The last doctor result of this process, or "not run yet". Nothing is checked here."""
+    def doctor_state(self, requester) -> dict:
+        """The newest doctor run this person may see (Q5: runs are ``platform.doctor`` jobs), or "not run yet".
+        Nothing is checked here. ``job`` is the newest run, also while it is queued or running, so the page can follow
+        it; its findings come from the newest run that finished with a result this person may read."""
         unavailable = self._doctor_unavailable()
         if unavailable:
             return unavailable
-        return self._doctor_last or {"available": True, "ran": False}
+        from ..jobs import JobStatus
 
-    def run_doctor(self) -> dict:
-        """Run the read-only setup doctor as the account this app is signed in with and keep the result."""
-        from .platform_view import doctor_unavailable, doctor_view
+        page = self.job_service.list(requester, kind="platform.doctor", limit=10)
+        if not page.items:
+            return {"available": True, "ran": False}
+        newest = page.items[0]
+        done = next((j for j in page.items if j.status is JobStatus.SUCCEEDED and j.result is not None), None)
+        body = dict(done.result) if done else {"available": True, "ran": False}
+        return {**body, "job": {**newest.as_dict(), "label": self.job_service.label(newest.kind)}}
 
+    def run_doctor(self, requester) -> tuple[int, dict]:
+        """Start the read-only setup doctor as a job (``platform.doctor``, Q5): ``202`` with the job, which the page
+        follows; ``200`` with the reason where the doctor cannot run here."""
         unavailable = self._doctor_unavailable()
         if unavailable:
-            return unavailable
-        with self._doctor_lock:
-            try:
-                runner = self._doctor_factory() if self._doctor_factory else self._default_doctor()
-            except ConfigurationError as exc:  # our own message: names what is not configured
-                return doctor_unavailable(str(exc))
-            except Exception as exc:  # sign-in problems: never echo the SDK's text
-                self.logger.warning("doctor_unavailable", extra={"error_type": type(exc).__name__})
-                return doctor_unavailable(
-                    "The app could not sign in to the workspace to run the checks. "
-                    "Run `lighthouse platform doctor` from a terminal, or ask the administrator."
-                )
-            result = runner.run()
-            self._doctor_last = doctor_view(
-                result.findings, result.found, result.user, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-            )
-            return self._doctor_last
+            return 200, unavailable
+        job = self.enqueue_operation(requester, "platform.doctor").job
+        return 202, {"job_id": job.job_id, "status": job.status.value, "label": self.job_service.label(job.kind)}
 
     def _doctor_unavailable(self) -> dict | None:
         if self.profile.platform is None or self.profile.environment != "databricks":
@@ -1838,11 +1828,6 @@ class AppServices:
                 "`lighthouse platform doctor` from a terminal."
             )
         return None
-
-    def _default_doctor(self):
-        from ..platform.doctor.wiring import build_doctor_runner
-
-        return build_doctor_runner(self.profile, self.logger)
 
     # ------------------------------------------------------------ warm-up (before a demo)
     def warmup(self) -> dict:

@@ -160,6 +160,28 @@ def test_lists_page_on_the_server_and_scope_by_person_and_organization(ops):
     assert jobs.list(Requester(*A), statuses=[JobStatus.CANCELLED]).total == 1
 
 
+def test_the_summary_counts_open_jobs_and_those_finished_since_scoped_like_the_list(ops):
+    """Activity's score cards (Q5) on Postgres: the same counts as in memory, never another organization's."""
+    from datetime import timedelta
+
+    from lighthouse_poc.jobs import Requester
+    from lighthouse_poc.jobs.store import utcnow
+
+    jobs = service(ops)
+    made = [jobs.enqueue(Requester(*A), "platform.sync", {"use_case": "u", "dataset": str(n)}).job for n in range(4)]
+    jobs.enqueue(Requester("carol", "org-b"), "platform.sync", {"use_case": "u", "dataset": "x"})
+    jobs.start(made[0].job_id)
+    jobs.start(made[1].job_id)
+    jobs.succeed(made[1].job_id)
+    jobs.start(made[2].job_id)
+    jobs.fail(made[2].job_id)
+    counts = jobs.summary(Requester(*A), utcnow() - timedelta(hours=1))
+    assert counts == {"queued": 1, "running": 1, "succeeded": 1, "failed": 1, "cancelled": 0}
+    later = jobs.summary(Requester(*A), utcnow() + timedelta(hours=1))  # finished before ``since``: not counted
+    assert later == {"queued": 1, "running": 1, "succeeded": 0, "failed": 0, "cancelled": 0}
+    assert jobs.summary(Requester("carol", "org-b"), utcnow() - timedelta(hours=1))["queued"] == 1
+
+
 def test_admission_counts_running_jobs_and_ahead_counts_the_queue(ops):
     from lighthouse_poc.jobs import FairUse, Requester
 

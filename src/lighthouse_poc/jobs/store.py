@@ -96,6 +96,11 @@ class JobTx(ABC):
     ) -> tuple[list[Job], int]:
         """The viewer's jobs, newest first, filtered before paging; and how many there are in all."""
 
+    @abstractmethod
+    def summary(self, viewer: JobViewer, since: datetime) -> dict[str, int]:
+        """The viewer's jobs by status for the Activity page's score cards (Q5): every queued and running job, and
+        the finished ones (succeeded, failed, cancelled) that ended at or after ``since``. Every status is a key."""
+
 
 class JobStore(ABC):
     @abstractmethod
@@ -182,6 +187,13 @@ class _MemoryTx(JobTx):
             if _visible(j, viewer) and (kind is None or j.kind == kind) and (not statuses or j.status in statuses)
         ]
         return rows[offset : offset + limit], len(rows)
+
+    def summary(self, viewer, since):
+        counts = {s.value: 0 for s in JobStatus}
+        for j in self.o.jobs.values():
+            if _visible(j, viewer) and (j.status.open or (j.finished_at is not None and j.finished_at >= since)):
+                counts[j.status.value] += 1
+        return counts
 
 
 class InMemoryJobStore(JobStore):
@@ -365,6 +377,17 @@ class _PostgresTx(JobTx):
                 self._rows(f"SELECT count(*) AS n FROM {self.t} WHERE {' AND '.join(where)}", params)[0]["n"]
             )
         return [], 0
+
+    def summary(self, viewer, since):
+        where, params = self._scope(viewer)
+        rows = self._rows(
+            f"SELECT status, count(*) AS n FROM {self.t} WHERE {' AND '.join(where)} "
+            "AND (status IN ('queued', 'running') OR finished_at >= %s) GROUP BY status",
+            (*params, since),
+        )
+        counts = {s.value: 0 for s in JobStatus}
+        counts.update({r["status"]: int(r["n"]) for r in rows})
+        return counts
 
 
 class PostgresJobStore(JobStore):
