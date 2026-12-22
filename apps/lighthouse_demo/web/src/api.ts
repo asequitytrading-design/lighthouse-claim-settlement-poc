@@ -339,7 +339,8 @@ export type QueueJobDetail = QueueJob & {
   ahead: number;
 };
 /** What a route that started a job answers (202). */
-export type JobStarted = { job_id: string; status: JobStatus; label: string };
+/** A route that started a job answers 202 with this (QD-1); `new` is false when the same request already had one. */
+export type JobStarted = { job_id: string; status: JobStatus; label: string; new?: boolean };
 export type JobCounts = Record<JobStatus, number>;
 
 export const jobs = {
@@ -382,7 +383,8 @@ export const api = {
     return json<{ runs: any[]; total: number; limit: number; offset: number; facets: Record<string, string[]> }>(`/api/evals/runs?${q}`);
   },
   evalRun: (id: string) => json<any>(`/api/evals/runs/${id}`),
-  evalTraces: (id: string) => json<{ status: string; detail?: string; traces: any[] }>(`/api/evals/runs/${id}/traces`),
+  /** Q6: read from the run's `eval.traces` job; while it loads, `status: "loading"` and its `job_id` to follow. */
+  evalTraces: (id: string) => json<{ status: string; detail?: string; traces: any[]; job_id?: string }>(`/api/evals/runs/${id}/traces`),
   dashboard: (page: string, window: DashWindow, filters: Filters) => {
     const q = new URLSearchParams({ page });
     if (window.start || window.end) {
@@ -500,7 +502,8 @@ export const api = {
   resumeAgentCalls: (agentId: string) =>
     json<{ status: string }>(`/api/agents/marketplace/${enc(agentId)}/gateway-resume`, { method: "POST" }),
   gatewayAgents: () => json<GatewayAgents>("/api/platform/gateway/agents"),
-  checkGateway: () => json<GatewayAgents["last_check"]>("/api/platform/gateway/check", { method: "POST" }),
+  /** Q6: a `platform.gateway_check` job (202); the page follows it and reads the result in `last_check`. */
+  checkGateway: () => json<JobStarted>("/api/platform/gateway/check", { method: "POST" }),
   createGatewayKey: (agentId: string) => json<NewGatewayKey>(`/api/agents/marketplace/${enc(agentId)}/gateway-key`, { method: "POST" }),
   removeGatewayKey: (agentId: string) =>
     json<{ removed: boolean }>(`/api/agents/marketplace/${enc(agentId)}/gateway-key`, { method: "DELETE" }),
@@ -529,15 +532,13 @@ export const api = {
       body: send<"RegisterRequest">(body),
     }),
   evalOptions: (promptName?: string) => json<EvalOptions>(`/api/evals/options${promptName ? `?prompt_name=${enc(promptName)}` : ""}`),
+  /** Q6: an `eval.run` job (202); follow it in Activity (`useJob`, the tray). */
   startEval: (body: RequestBody<"EvalJobRequest">) =>
-    json<EvalJob>("/api/evals/jobs", { method: "POST", body: send<"EvalJobRequest">(body) }),
+    json<JobStarted>("/api/evals/jobs", { method: "POST", body: send<"EvalJobRequest">(body) }),
   evalCheck: (promptName: string, version: string, dataset?: string | null) =>
     json<{ ok: boolean; errors: string[]; warnings: string[]; prompt_variables: string[]; dataset_inputs: string[]; cases: number }>(
       `/api/evals/check?prompt_name=${enc(promptName)}&version=${enc(version)}${dataset ? `&dataset=${enc(dataset)}` : ""}`,
     ),
-  evalJobs: () => json<{ jobs: EvalJob[] }>("/api/evals/jobs").then((r) => r.jobs),
-  evalJob: (id: string) => json<EvalJob>(`/api/evals/jobs/${id}`),
-  cancelEval: (id: string) => json<EvalJob>(`/api/evals/jobs/${id}/cancel`, { method: "POST" }),
   datasets: () => json<{ datasets: DatasetInfo[] }>("/api/datasets").then((r) => r.datasets),
   /** datasets plus a notice when the Unity Catalog part could not be read (seed files still listed). */
   datasetsListing: () => json<{ datasets: DatasetInfo[]; use_cases: UseCaseShape[]; notice: Notice | null }>("/api/datasets"),
@@ -639,7 +640,7 @@ export const api = {
   saveConfiguration: (useCase: string, body: NewConfiguration) =>
     json<EvalConfiguration>(`/api/usecases/${enc(useCase)}/configurations`, { method: "POST", body: JSON.stringify(body) }),
   runConfiguration: (useCase: string, id: string) =>
-    json<{ jobs: EvalJob[] }>(`/api/usecases/${enc(useCase)}/configurations/${enc(id)}/run`, { method: "POST" }),
+    json<{ jobs: JobStarted[] }>(`/api/usecases/${enc(useCase)}/configurations/${enc(id)}/run`, { method: "POST" }),
   archiveConfiguration: (useCase: string, id: string) =>
     json<any>(`/api/usecases/${enc(useCase)}/configurations/${enc(id)}/archive`, { method: "POST" }),
   unassignExperiment: (id: string) => json<Experiment>(`/api/experiments/${enc(id)}/unassign`, { method: "POST" }),
@@ -1092,7 +1093,8 @@ export type EvalJob = {
   status: "queued" | "running" | "finished" | "blocked" | "failed" | "cancelled";
   phase: string;
   done: boolean;
-  progress: [number, number] | null;
+  /** 0..1 (Q6: the queue's progress). */
+  progress: number | null;
   elapsed_s: number | null;
   created_at: number;
   run_id: string | null;
@@ -1101,7 +1103,6 @@ export type EvalJob = {
   hard_gate_pass_rate: number | null;
   cases: number | null;
   error: string | null;
-  log?: string[];
 };
 // ref: where the version's records are read from (v<n> own snapshot, d<n> Delta time travel; null: not readable)
 export type DatasetVersion = {

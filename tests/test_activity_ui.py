@@ -44,13 +44,19 @@ def test_cancelling_a_job_asks_first_with_the_servers_impact():
     assert activity.count("check={()=>jobsApi.cancelImpact(") == activity.count("<ConfirmDialog")
 
 
-def test_the_evaluation_list_is_read_by_one_provider_only():
-    """Q5 replaces the evaluation-only provider's polling: `ActivityProvider` reads `/api/evals/jobs` (PF2's rules) and
-    `JobsProvider` takes the list from it, so the list is never asked for twice."""
-    assert "api.evalJobs()" in _src("components/Activity.tsx")
-    eval_jobs = _src("components/EvalJobs.tsx")
-    assert "api.evalJobs()" not in eval_jobs and "useActivity()" in eval_jobs
-    assert "jobsPollDelay" not in eval_jobs
+def test_evaluations_are_followed_as_queue_jobs_never_by_their_own_poller():
+    """Q6: an evaluation is an ``eval.run`` job. Nothing reads the old evaluation list any more; the evaluation screens
+    take ``evalJobs`` from the Activity provider (the live feed), and the start, the configuration run and the gateway
+    check hand their job to ``started`` so its end is announced."""
+    web = "".join(_src(str(p.relative_to(SRC))) for p in SRC.rglob("*.ts*") if "generated" not in p.parts)
+    assert "/api/evals/jobs/" not in web and "evalJobs()" not in web and "cancelEval" not in web
+    activity = _src("components/Activity.tsx")
+    assert "evalJobs:all.filter((i)=>i.queue?.kind===EVAL_RUN)" in activity and "usePolling" not in activity
+    assert "started(job)" in _src("components/EvalJobs.tsx") and "jobsApi.cancel(id)" in _src("components/EvalJobs.tsx")
+    assert "r.jobs.forEach(started)" in _src("components/Configurations.tsx")
+    assert "started(job)" in _src("components/GatewayAccess.tsx") and "useJob(checkId)" in _src(
+        "components/GatewayAccess.tsx"
+    )
 
 
 def test_the_doctor_page_follows_its_run_as_a_job():

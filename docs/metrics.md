@@ -318,9 +318,20 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 |---|---|---|---|---|---|
 | Notice delay | From a job's end to the person's finish notice (toast and screen-reader message) | s | browser: the job's `finished_at` against the toast; locally a job finished by another process was announced within the 3 s wait of the check | target under 2 s with the stream (spec); at most the polling interval (3 s) without it | Lead |
 | Polls while live | `/api/jobs` calls while the stream is live | count per signed-in tab | browser network log; `src/lib/activity.test.ts` (live) | target 0 after the one list at start (locally: one list and one stream for a page load) | Lead |
-| Evaluation list readers | Pollers of `/api/evals/jobs` per tab | count | `tests/test_activity_ui.py` | baseline 1 (the evaluation-only provider); target 1 (the Activity provider), 0 once Q6 moves evaluations onto the queue | Lead |
+| Evaluation list readers | Pollers of `/api/evals/jobs` per tab | count | `tests/test_activity_ui.py` | 0 since Q6 (the route is gone; evaluations come with the job feed); before: baseline 1 (the evaluation-only provider); target 1 (the Activity provider), 0 once Q6 moves evaluations onto the queue | Lead |
 | Doctor run response | Time for `POST /api/platform/doctor/run` to answer | ms | `tests/test_api_doctor.py` (`202`); browser | baseline: the whole doctor run (seconds to a minute on a workspace); target under 1 s (QD-1) | Lead |
 | Finished jobs without a notice | Jobs started in a tab that ended without a toast or announcement there | count | `src/lib/activity.test.ts` (quick jobs, crossing states) | target 0 | Lead |
+
+### Evaluations on the queue (Q6, spec-async-jobs)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Evaluation start response | Time for `POST /api/evals/jobs` to answer | ms | `request_timing` (PF0); `tests/test_api_registry.py` (`202`) | before: a job in the API's own memory; target under 1 s (QD-1) with the job written to the store | Lead |
+| Evaluations surviving a restart | `eval.run` jobs that finish after the API restarted while they waited or ran (a worker service) | % | `job` rows (`ops_store` postgres/lakebase) | before: 0 % (the queue was in the API's memory); target 100 % with a worker service; an embedded worker resumes waiting ones | Lead |
+| Evaluation wait | Time an `eval.run` job waits before it starts (fair use: one per person, two per organization) | s, p50/p95 | `job.started_at - job.queued_at` | baseline from the first team rehearsal; target p95 under 5 minutes | Lead |
+| Evaluations without a verdict | `eval.run` jobs that failed with `eval_no_verdict` | % of finished | `job.notice_code`; log event `eval_job_no_verdict` (`exit_code`, `cli_error`) | target under 5 %; each one read in the worker log | Lead |
+| Trace page waits | Results pages that waited on a trace search in the request | count | the route (`/api/evals/runs/{id}/traces` never searches; `tests/test_api_registry.py`) | before: every first open (up to 120 s); target 0 | Lead |
+| Trace results cleared | `eval.traces` results dropped after 30 days | count per day | log event `job results cleared` (`kpi_name` `job_results_cleared`) | target: every result older than 30 days, within an hour | Lead |
 
 ### Platform operations as jobs and schedules (Q10, spec-async-jobs)
 

@@ -227,6 +227,16 @@ started and in *Activity*:
 - **Q6 Evaluations:** `api/jobs.py` goes; evaluation and configuration runs become kind `eval.run` (child process
   kept for isolation, cancel kills it; concurrency per QD-6); trace recording becomes a follow-up job. Runs survive a
   restart of the API.
+  **Status (2026-12-22, #192): built locally.** `eval_jobs.py` (core): `eval.run` (the CLI in a child process in the
+  worker; its stages and case count as progress, never text; cancel and the timeout stop the child; a BLOCKED verdict
+  succeeds as a job, no verdict fails with the catalogued `eval_no_verdict`; one running per person, two per
+  organization, two at once in all) and `eval.traces` (started by `eval.run` as the same person, or by the results page
+  for older runs: the run's traces kept as its result, read only through the prompt's scope, cleared after 30 days by
+  the worker's `jobs.clear_results` schedule; decided with the Lead, ADR-050). `POST /api/evals/jobs` and configuration runs
+  answer `202`; the old list, detail and cancel routes went (Activity's `/api/jobs`). The registry's "an evaluation is
+  queued or running" check reads open `eval.run` jobs (resource `<prompt>@<version>`, ops revision `ops_0003`). The
+  UI follows evaluations through the Activity provider (`evalView`); the results page asks for traces again only while
+  their job loads them. The gateway check's *Check now* is a `platform.gateway_check` job too. Not run on Databricks.
 - **Q7 Playground:** kind `playground.run`; results stored with the person's access (retention 30 days, not in
   observability tables), listed in the Playground's history and reopenable.
 - **Q8 Studio and scorers:** studio record and scorer drafting, scorer trial, scorer version check, the first test of
@@ -248,7 +258,7 @@ collection instead of the API's daemon threads; the embedded worker runs them wh
 `platform.doctor`, `platform.gateway_check` (results only for their permission) and `release.record`: an approval
 enqueues its evidence, recorded as the system with retries, and recorded in the app when it cannot be queued (QD-5).
 **Moves later, on these items:**
-- **Q5/Q6:** the doctor route (`POST /api/platform/doctor/run`; done in Q5, #190), a gateway-check route and the models sync answer `202`
+- **Q5/Q6:** the doctor route (`POST /api/platform/doctor/run`; done in Q5, #190), a gateway-check route (done in Q6, #192) and the models sync (CLI only, no route: nothing to move) answer `202`
   with a job ID once the Activity UI and the `useJob` pattern can follow a job; the doctor and gateway-check kinds are
   ready, the models sync gets its kind then. Each new route goes into `api/permissions.py` `ROUTES` with the
   one-second test.

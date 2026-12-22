@@ -22,7 +22,7 @@ import { AccessProvider, SignInGate, useAccess } from "./components/Access";
 import { AccessPage, OrganizationsPage } from "./components/AccessPages";
 import { EvalFinishedToast, JobsProvider, Nav, useJobs } from "./components/EvalJobs";
 import { ActivityPage, ActivityProvider, ActivityTray } from "./components/Activity";
-import type { ActivityItem } from "./lib/activity";
+import { ActivityItem, EVAL_RUN, evalView } from "./lib/activity";
 
 function initialTheme(): "light" | "dark" {
   try {
@@ -202,17 +202,18 @@ function Shell() {
     review: (name, version, run) => go("registry", [encodeURIComponent(name), version, run]),
     configurations: (useCase) => go("usecases", [encodeURIComponent(useCase), "configurations"]),
   };
-  // Q5: a queue job opens on its Activity page; an evaluation (until Q6) on Evaluations, at its run when it has one
+  // A job opens on its Activity page; a finished evaluation (Q6: eval.run) at its run's results
   const openItem = (item: ActivityItem) =>
-    item.source === "queue" ? go("activity", [item.id]) : go("evals", item.evaluation?.run_id ? [item.evaluation.run_id] : []);
+    item.queue?.kind === EVAL_RUN && item.queue.result_ref ? go("evals", [item.queue.result_ref]) : go("activity", [item.id]);
   const activityOn = featureOn(features, "activity") && permits(can, "activity");
 
   return (
     <ActivityProvider
       queue={activityOn}
-      evals={featureOn(features, "evals")}
       onOpen={openItem}
-      renderToast={(item, close) => (item.evaluation ? <EvalFinishedToast job={item.evaluation} nav={evalNav} onClose={close} /> : null)}
+      renderToast={(item, close) =>
+        item.queue?.kind === EVAL_RUN ? <EvalFinishedToast job={evalView(item.queue)} nav={evalNav} onClose={close} /> : null
+      }
     >
       <JobsProvider nav={evalNav}>
         <div className="flex flex-col h-full">

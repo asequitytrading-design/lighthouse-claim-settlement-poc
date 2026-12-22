@@ -254,7 +254,8 @@ lighthouse --profile databricks platform db upgrade --catalog $CATALOG --prefix 
 ```
 
 The operational store for background jobs (Postgres: Lakebase now, Amazon RDS for PostgreSQL later) has its own
-revisions (`ops_0001` job tables, `ops_0002` `schedule_run` for the worker schedules, ...) and PgQueuer's tables;
+revisions (`ops_0001` job tables, `ops_0002` `schedule_run` for the worker schedules, `ops_0003` the index that finds a
+prompt version's evaluations and a run's traces, ...) and PgQueuer's tables;
 one command applies both, with or before the deploy (without `schedule_run` every schedule round fails its claim, so
 the gateway check and the usage collection never run), and is
 idempotent. Without a store (`ops_store.kind: none`, the default until the worker is wired) it reports SKIPPED.

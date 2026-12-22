@@ -1,8 +1,8 @@
-// Q5: the Activity UI's state. Run with `npm test` (Node's own test runner; no browser, fake timers and streams).
+// Q5/Q6: the Activity UI's state. Run with `npm test` (Node's own test runner; no browser, fake timers and streams).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { EvalJob, QueueJob } from "../api";
-import { finishSentence, fromEvaluation, fromQueue, isOpen, JobBook, localMidnight } from "./activity.ts";
+import type { QueueJob } from "../api";
+import { evalView, finishSentence, fromQueue, isOpen, JobBook, localMidnight } from "./activity.ts";
 import { createJobFeed, STREAM_RETRY_MS, type StreamLike } from "./jobFeed.ts";
 import { ACTIVE_POLL_MS, WATCH_POLL_MS, type Clock, type Visibility } from "./poller.ts";
 
@@ -93,28 +93,19 @@ function queueJob(id: string, status: QueueJob["status"], extra: Partial<QueueJo
   };
 }
 
-function evalJob(id: string, status: EvalJob["status"], extra: Partial<EvalJob> = {}): EvalJob {
-  return {
-    job_id: id,
-    prompt_name: "lh.claims.intake",
-    version: "3",
-    model: null,
-    judges: true,
-    limit: null,
-    status,
-    phase: "scoring",
-    done: !["queued", "running"].includes(status),
-    progress: [3, 12],
-    elapsed_s: 30,
-    created_at: 1_766_390_400,
-    run_id: null,
-    verdict: null,
-    combined_score: null,
-    hard_gate_pass_rate: null,
-    cases: null,
-    error: null,
-    ...extra,
-  };
+/** An eval.run job (Q6): its resource is the prompt version; the result comes when it finished. */
+function evalRun(id: string, status: QueueJob["status"], result: Record<string, unknown> | null = null): QueueJob {
+  return queueJob(id, status, {
+    kind: "eval.run",
+    label: "Evaluation",
+    resource_type: "prompt_version",
+    resource_id: "lh.claims.intake@3",
+    progress: isOpen(status) ? 0.25 : null,
+    message: isOpen(status) ? "scoring cases (3/12)" : null,
+    started_at: "2026-12-22T08:00:00Z",
+    result,
+    result_ref: (result?.run_id as string) ?? null,
+  });
 }
 
 function feed(opts: { list?: () => QueueJob[]; fail?: () => boolean; active?: () => number; watching?: () => number } = {}) {
@@ -173,28 +164,33 @@ test("an older state arriving after the end does not reopen the job", () => {
   assert.equal(book.open().length, 0);
 });
 
-test("the evaluation list is complete: an evaluation no longer listed is dropped, queue jobs stay", () => {
-  const book = new JobBook();
-  book.apply([fromQueue(queueJob("q", "running"))]);
-  book.apply([fromEvaluation(evalJob("e1", "running")), fromEvaluation(evalJob("e2", "running"))], "evaluation");
-  book.apply([fromEvaluation(evalJob("e2", "running"))], "evaluation");
-  assert.deepEqual(
-    book
-      .all()
-      .map((i) => i.key)
-      .sort(),
-    ["evaluation:e2", "queue:q"],
-  );
-});
-
-test("evaluations read as jobs: statuses, progress and what they work on", () => {
-  const running = fromEvaluation(evalJob("e", "running"));
-  assert.equal(running.status, "running");
-  assert.equal(running.progress, 0.25);
+test("an evaluation is a queue job: what it works on, its progress, and its verdict once it finished", () => {
+  const running = fromQueue(evalRun("e", "running"));
   assert.equal(running.subject, "intake v3");
-  assert.equal(fromEvaluation(evalJob("e", "finished")).status, "succeeded");
-  assert.equal(fromEvaluation(evalJob("e", "blocked")).status, "failed");
-  assert.equal(fromEvaluation(evalJob("e", "finished")).finishedAt, 1_766_390_430_000);
+  assert.equal(running.progress, 0.25);
+  const view = evalView(evalRun("e", "running"), Date.parse("2026-12-22T08:00:30Z"));
+  assert.equal(view.prompt_name, "lh.claims.intake");
+  assert.equal(view.version, "3");
+  assert.equal(view.status, "running");
+  assert.equal(view.phase, "scoring cases (3/12)");
+  assert.equal(view.elapsed_s, 30);
+  assert.equal(view.done, false);
+  const ready = evalView(
+    evalRun("e", "succeeded", { run_id: "r1", verdict: "READY FOR HUMAN REVIEW", model: "small", combined_score: 0.9 }),
+  );
+  assert.equal(ready.status, "finished");
+  assert.equal(ready.run_id, "r1");
+  assert.equal(ready.model, "small");
+  assert.equal(ready.combined_score, 0.9);
+  // BLOCKED is a verdict (evidence for a reviewer): the job succeeded, the evaluation screens say "blocked"
+  assert.equal(evalView(evalRun("e", "succeeded", { run_id: "r2", verdict: "BLOCKED" })).status, "blocked");
+  const failed = evalView({
+    ...evalRun("e", "failed"),
+    notice: { code: "eval_no_verdict", title: "The evaluation ended without a verdict" } as QueueJob["notice"],
+  });
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.error, "The evaluation ended without a verdict");
+  assert.equal(failed.run_id, null);
 });
 
 test("open jobs first, then the newest finished; the tray shows at most five", () => {
@@ -210,7 +206,7 @@ test("open jobs first, then the newest finished; the tray shows at most five", (
 
 test("the finish sentence names the work and how it ended in words", () => {
   assert.equal(finishSentence(fromQueue(queueJob("a", "succeeded"))), "Setup check finished.");
-  assert.equal(finishSentence(fromEvaluation(evalJob("e", "blocked"))), "Evaluation: intake v3 did not finish.");
+  assert.equal(finishSentence(fromQueue(evalRun("e", "failed"))), "Evaluation: intake v3 did not finish.");
 });
 
 test("today starts at the person's local midnight, with the offset", () => {

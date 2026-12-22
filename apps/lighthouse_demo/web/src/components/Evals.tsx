@@ -6,6 +6,8 @@ import { Advice } from "./Guidance";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, ChevronRight, FlaskConical, GitCompare, Loader2, X } from "lucide-react";
 import { api, errorText, fmt } from "../api";
+import { ACTIVE_POLL_MS } from "../lib/poller";
+import { usePolling } from "../lib/usePolling";
 import Page, { Card } from "./Page";
 import {
   Badge,
@@ -483,15 +485,22 @@ lighthouse --profile databricks eval --prompt <new version>`}</pre>
 }
 
 function Results({ runId, perCase, criteria }: { runId: string; perCase: any[]; criteria: any[] }) {
-  const [traces, setTraces] = useState<{ status: string; detail?: string; traces: any[] } | null>(null);
+  const [traces, setTraces] = useState<{ status: string; detail?: string; traces: any[]; job_id?: string } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  useEffect(() => {
-    setTraces(null);
+  // Q6: the traces come from the run's eval.traces job; while it loads, asked again by PF2's rules (a few seconds,
+  // backing off on failure), never longer than the page is shown
+  const read = () =>
     api
       .evalTraces(runId)
       .then(setTraces)
       .catch((e) => setTraces({ status: "skipped", detail: errorText(e), traces: [] }));
-  }, [runId]);
+  const loading = traces == null || traces.status === "loading";
+  const { now, update } = usePolling(read, () => (loading ? ACTIVE_POLL_MS : null));
+  useEffect(() => {
+    setTraces(null);
+    now();
+  }, [runId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => update(), [loading, update]);
   const byCase = useMemo(() => Object.fromEntries((traces?.traces ?? []).map((t) => [t.case_id, t])), [traces]);
   const cols = criteria.map((c) => `${c.kind}_${c.criterion}`);
   const rows = perCase.length ? perCase : (traces?.traces ?? []).map((t) => ({ case_id: t.case_id, scores: {}, failed: [] }));
@@ -500,10 +509,10 @@ function Results({ runId, perCase, criteria }: { runId: string; perCase: any[]; 
   return (
     <Card className="overflow-x-auto">
       <div className="px-4 py-2 text-xs text-muted border-b border-line flex items-center gap-2">
-        {traces == null ? (
+        {loading ? (
           <>
-            <Loader2 size={12} className="animate-spin" /> Loading traces from MLflow (request, response, judge rationales). The first load
-            can take up to a minute; then it is cached.
+            <Loader2 size={12} className="animate-spin" /> Loading the run's traces (request, response, judge rationales) in the background.
+            The first load can take up to a minute; it shows here when it is ready.
           </>
         ) : traces.status === "ok" ? (
           `${traces.traces.length} traces loaded from MLflow. Click a row for the request, response and every assessment with its rationale.`
