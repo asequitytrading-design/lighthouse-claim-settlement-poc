@@ -10,6 +10,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, u
 import { access, ErrorDetail, Me, Providers } from "../api";
 import type { Features } from "./Sidebar";
 import { btn, ErrorNotice, Modal } from "./ui";
+import { afterCheck, announceSessionChange, listenToOtherTabs, onSessionEnd, safeNext, sessionChecked, signInUrl } from "../lib/session";
 
 type AccessState = {
   me: Me | null;
@@ -61,6 +62,7 @@ export function AccessProvider({ children }: { children: ReactNode }) {
       .bootstrap()
       .then((b) => {
         setMe(b.me);
+        if (b.me?.signed_in) announceSessionChange(); // a tab showing someone else reloads (X-69)
         setProviders(b.providers);
         setShell({ features: b.features, profile: b.profile });
       })
@@ -84,6 +86,32 @@ export function AccessProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     }
   }, []);
+  // X-69: the session ended while a page was open (it expired, or another tab signed out). Ask once; if it is really
+  // gone and access control is enforced, open the sign-in page with a way back. Audit mode never sends anyone away.
+  const meRef = useRef<Me | null>(null);
+  meRef.current = me;
+  useEffect(() => {
+    const stopTabs = listenToOtherTabs();
+    const stop = onSessionEnd(() => {
+      access
+        .me()
+        .then((now) => {
+          const next = afterCheck(meRef.current, now, window.location.pathname === "/signin");
+          if (next === "sign_in") window.location.assign(signInUrl(window.location));
+          else if (next === "reload")
+            window.location.reload(); // another person now: never show them this page's data
+          else {
+            setMe(now); // the same person (refused for another reason), or audit mode, which sends nobody away
+            sessionChecked();
+          }
+        })
+        .catch(() => sessionChecked()); // the app cannot be reached: its own notice says so; check again next time
+    });
+    return () => {
+      stop();
+      stopTabs();
+    };
+  }, []);
   const restricted = !!me?.signed_in && me.access_mode !== "off";
   const can = (p: string) => !restricted || !!me?.permissions?.all.includes(p);
   const canOwn = (p: string) => can(p) || !!me?.permissions?.own.includes(p);
@@ -93,6 +121,7 @@ export function AccessProvider({ children }: { children: ReactNode }) {
   };
   const signOut = async () => {
     await access.logout().catch(() => undefined);
+    announceSessionChange(); // the app's other tabs follow (X-69)
     window.location.assign("/");
   };
   return (
@@ -141,17 +170,19 @@ const SIGN_IN_ERRORS: Record<string, string> = {
   identity_rejected: "Your sign-in could not be confirmed. Please try again.",
   sign_in_refused:
     "You signed in, but no organization has given your account a role yet. Please ask an administrator of your organization to add you.",
-  not_signed_in: "Your sign-in has expired. Please sign in again.",
+  not_signed_in:
+    "Your sign-in has ended (it expired, or you signed out in another window). Please sign in again to go back to where you were.",
 };
 
 function SignInPage({ providers }: { providers: Providers | null }) {
   const params = new URLSearchParams(window.location.search);
   const code = params.get("error");
   const reference = params.get("reference");
+  const next = safeNext(params.get("next")); // the page the person was on when the session ended (X-69)
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   usePageTitle("Sign in");
-  const done = () => window.location.assign("/");
+  const done = () => window.location.assign(next);
   const persona = async (key: string) => {
     setBusy(key);
     setError(null);
@@ -178,7 +209,7 @@ function SignInPage({ providers }: { providers: Providers | null }) {
         )}
         <ErrorNotice error={error} compact />
         {providers?.sso && (
-          <a href="/auth/login?next=/" className={`${btn.primary} w-full`}>
+          <a href={`/auth/login?next=${encodeURIComponent(next)}`} className={`${btn.primary} w-full`}>
             <LogIn size={14} /> Sign in with single sign-on
           </a>
         )}
