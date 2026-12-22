@@ -88,6 +88,7 @@ def test_the_doctor_says_where_conversations_are_kept():
     assert _finding({"LIGHTHOUSE_SESSION_STORE": "lakebase", "PGHOST": "h"}).status == OK
     ok = _finding({"LIGHTHOUSE_SESSION_STORE": "lakebase", "LIGHTHOUSE_LAKEBASE_INSTANCE": "p"}, lambda p, b: "h")
     assert ok.status == OK and "project p" in ok.found_in_workspace
+    assert "conversation_store" in ok.found_in_workspace  # found is not connected: health says that (self-review)
     missing = _finding({"LIGHTHOUSE_SESSION_STORE": "lakebase"})
     assert missing.status == MISSING and "SQLite" in missing.found_in_workspace and missing.ask
     sqlite = _finding({})

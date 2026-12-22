@@ -294,7 +294,8 @@ always does). The app's own identity needs a Postgres role in the project with t
 
 **Check it after the deploy:** `GET /api/health/deep` → `conversation_store` says `in_use: lakebase`,
 `fallback: false`; with a fallback, `reason` says why (for example a missing project name or `InsufficientPrivilege`).
-The Doctor page lists **conversation store** with the same answer. Then send one chat message, restart the app
+The Doctor page's **conversation store** line says whether the app finds the Lakebase host; only health says
+whether it connected. Then send one chat message, restart the app
 (**Apps → the app → Stop**, **Start**) and open the conversation again: it must still be there. SQLite means
 conversations are lost at every restart.
 

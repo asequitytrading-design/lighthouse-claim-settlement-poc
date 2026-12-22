@@ -175,7 +175,19 @@ class ConversationStoreCheck(_Check):
                     ask="Name the Lakebase project (lakebase.project) and let the app read its endpoints",
                 )
             ]
-        return [finding(config, self.attr, self.item, OK, "lakebase", f"Lakebase, host from {target.host_from}")]
+        # finding the host is not connecting: a refused sign-in or a missing database still ends in the fallback,
+        # which only the running app knows (self-review); the finding points there instead of claiming more
+        return [
+            finding(
+                config,
+                self.attr,
+                self.item,
+                OK,
+                "lakebase",
+                f"Lakebase host found from {target.host_from}; whether the app connected: "
+                "/api/health/deep, conversation_store (in_use, fallback, reason)",
+            )
+        ]
 
 
 class ExperimentCheck(_Check):
