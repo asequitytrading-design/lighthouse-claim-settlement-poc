@@ -119,7 +119,8 @@ job store (Postgres, in-memory), `JobService`, `AuthorizerJobAccess`; profile se
 reviewer); notices `job_not_found`, `job_limit_reached`, `job_not_cancellable`, `job_payload_invalid`,
 `job_access_changed`, `job_failed`, `job_cancelled`. Settled while building:
 - **Dedupe:** keys are per organization; a queued, running or succeeded job answers the same request again, a failed
-  or cancelled one gives its key up (asking again starts a new job).
+  or cancelled one gives its key up (asking again starts a new job). A kind with `dedupe_while_open` (Q6: evaluations,
+  their traces, the gateway check) gives its key up when it succeeds too.
 - **Fair use:** the running limits are applied by `admission()` when the worker picks a job (Q3); at enqueue only the
   waiting limit per person refuses.
 - **Cancelling:** a queued job is cancelled in our row and the worker drops its queue entry when it picks it (Q3).

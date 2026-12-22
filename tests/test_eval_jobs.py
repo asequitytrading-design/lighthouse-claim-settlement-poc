@@ -22,6 +22,7 @@ def test_one_evaluation_per_person_two_per_organization_and_traces_kept_thirty_d
     run, traces = REGISTRY.get("eval.run"), REGISTRY.get("eval.traces")
     assert (run.per_person, run.per_org, run.concurrency_limit, run.permission) == (1, 2, 2, "eval.run")
     assert run.label == "Evaluation" and run.result_kind == "reference" and run.cancellable
+    assert run.dedupe_while_open and traces.dedupe_while_open  # asked again after it ended: a new run, a fresh load
     assert (
         traces.keep_result_days == 30 and traces.result_permission == "eval.view" and traces.permission == "eval.view"
     )

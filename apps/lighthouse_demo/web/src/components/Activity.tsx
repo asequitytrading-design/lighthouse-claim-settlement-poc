@@ -13,6 +13,7 @@ import {
   evalView,
   finishSentence,
   fromQueue,
+  notifies,
   isOpen,
   JobBook,
   localMidnight,
@@ -74,7 +75,7 @@ export function ActivityProvider({
   const [watching, setWatching] = useState(0);
 
   const apply = useCallback((updates: ActivityItem[]) => {
-    const ended = book.current.apply(updates);
+    const ended = book.current.apply(updates).filter(notifies);
     setVersion((v) => v + 1);
     if (ended.length) {
       setToasts((t) => [...ended.map((item) => ({ item, at: Date.now() })), ...t].slice(0, 3));

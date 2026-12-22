@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { QueueJob } from "../api";
-import { evalView, finishSentence, fromQueue, isOpen, JobBook, localMidnight } from "./activity.ts";
+import { evalView, finishSentence, fromQueue, isOpen, JobBook, localMidnight, notifies } from "./activity.ts";
 import { createJobFeed, STREAM_RETRY_MS, type StreamLike } from "./jobFeed.ts";
 import { ACTIVE_POLL_MS, WATCH_POLL_MS, type Clock, type Visibility } from "./poller.ts";
 
@@ -333,4 +333,10 @@ test("a frame that is not JSON is skipped", async () => {
   (t.streams[0] as any).listeners.get("job")[0]({ data: "{not json" });
   assert.equal(t.got.filter((g) => g.length).length, 0);
   t.f.stop();
+});
+
+test("a run's follow-up traces job is listed but raises no finish notice of its own", () => {
+  assert.equal(notifies(fromQueue(evalRun("e", "succeeded"))), true);
+  assert.equal(notifies(fromQueue(queueJob("t", "succeeded", { kind: "eval.traces" }))), false);
+  assert.equal(notifies(fromQueue(queueJob("d", "succeeded"))), true);
 });

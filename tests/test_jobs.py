@@ -61,13 +61,16 @@ EVAL = JobKind(
     resource_id=lambda r: r.use_case,
 )
 FIXED = JobKind("platform.sync", EvalRequest, permission="eval.run", cancellable=False)
+RERUN = JobKind(
+    "platform.check", EvalRequest, permission="eval.run", dedupe=lambda r: r.use_case, dedupe_while_open=True
+)
 
 
 def service(**kw) -> JobService:
     return JobService(
         kw.pop("store", InMemoryJobStore()),
         kw.pop("queue", InMemoryJobQueue()),
-        JobKindRegistry((EVAL, FIXED)),
+        JobKindRegistry((EVAL, FIXED, RERUN)),
         logger=logging.getLogger("test.jobs"),
         **kw,
     )
@@ -162,6 +165,19 @@ def test_a_succeeded_job_still_answers_but_a_failed_or_cancelled_one_lets_the_re
     assert retry.created and retry.job.job_id != failed.job_id
     jobs.cancel(ALICE, retry.job.job_id)
     assert jobs.enqueue(ALICE, "evaluation.run", req(dataset="d2")).created
+
+
+def test_a_kind_deduped_only_while_open_starts_again_after_it_succeeded():
+    """Q6: an evaluation or a check asked again after it ended is new work; twice while it waits or runs is one job."""
+    jobs = service()
+    first = jobs.enqueue(ALICE, "platform.check", req()).job
+    assert jobs.enqueue(ALICE, "platform.check", req()).job.job_id == first.job_id
+    jobs.start(first.job_id)
+    assert jobs.enqueue(ALICE, "platform.check", req()).job.job_id == first.job_id
+    done = jobs.succeed(first.job_id, result={"ok": True})
+    assert done.dedupe_key is None and done.result == {"ok": True}
+    again = jobs.enqueue(ALICE, "platform.check", req())
+    assert again.created and again.job.job_id != first.job_id
 
 
 def test_kinds_without_a_dedupe_rule_start_a_job_each_time():

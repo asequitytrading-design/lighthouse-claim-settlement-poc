@@ -38,6 +38,9 @@ class JobKind:
     cancellable: bool = True  # may be cancelled while it runs (a queued job always may)
     result_kind: str = "none"
     dedupe: Callable[[BaseModel], str | None] | None = None  # request -> key; None: every request is a new job
+    # By default a succeeded job answers the same request again (an import done once). True: the key holds only while
+    # the job waits or runs, so asking again after it ended starts a new one (an evaluation, a check: Q6).
+    dedupe_while_open: bool = False
     resource_type: str | None = None  # what the job works on, for the Activity page and links
     resource_id: Callable[[BaseModel], str | None] | None = None
     handler: Callable[..., Any] | None = None  # (JobContext, payload) -> dict | JobResult | None; sync or async

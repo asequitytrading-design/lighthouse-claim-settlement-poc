@@ -221,6 +221,7 @@ GATEWAY_CHECK_JOB = REGISTRY.register(
         timeout_seconds=300,
         concurrency_limit=1,
         dedupe=lambda _: "check",  # "Check now" twice while one waits or runs: the same check (Q6)
+        dedupe_while_open=True,
         resource_type="gateway",
         resource_id=lambda _: "agents",  # the AI Gateway page reads its newest check (Q6)
     )

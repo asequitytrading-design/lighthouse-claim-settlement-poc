@@ -466,6 +466,7 @@ class JobService:
                 "finished_at": self.clock(),
             },
             progress=1.0,
+            release_key=True,
         )
 
     def fail(self, job_id: str, notice_code: str = NOTICE_FAILED, *, cancelled: bool = False) -> Job:
@@ -491,6 +492,7 @@ class JobService:
         *,
         progress: float | None = None,
         message: str | None = None,
+        release_key: bool = False,
     ) -> Job:
         """Apply ``changes`` only while the job is in one of the ``allowed`` states (the row is locked meanwhile);
         otherwise leave it as it is (a stale worker never overwrites a cancellation or a first result)."""
@@ -504,6 +506,8 @@ class JobService:
                     extra={"job_id": job_id, "job_kind": job.kind, "status": job.status.value, "event": event},
                 )
                 return job
+            if release_key and job.kind in self.kinds and self.kinds.get(job.kind).dedupe_while_open:
+                changes = {**changes, "dedupe_key": None}
             job = tx.update(job_id, **changes)
             tx.add_event(job_id, event, progress=progress, message=message)
         self._changed(job)
