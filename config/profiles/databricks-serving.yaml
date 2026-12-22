@@ -37,7 +37,7 @@ platform:
 # drops LISTEN/NOTIFY and is refused). The bundle sets LIGHTHOUSE_OPS_STORE (none when the environment names no host),
 # LIGHTHOUSE_OPS_PGHOST and LIGHTHOUSE_LAKEBASE_INSTANCE; the user is the app's service principal (DATABRICKS_CLIENT_ID).
 ops_store:
-  kind: ${LIGHTHOUSE_OPS_STORE:-lakebase}
+  kind: ${LIGHTHOUSE_OPS_STORE:-none}    # the deploy sets lakebase or none per environment (lakebase.ops_store)
   lakebase_instance: ${LIGHTHOUSE_LAKEBASE_INSTANCE:-}
   host: ${LIGHTHOUSE_OPS_PGHOST:-}          # the direct host; else the database resource bound to the app (PGHOST)
   database: ${LIGHTHOUSE_OPS_PGDATABASE:-}
