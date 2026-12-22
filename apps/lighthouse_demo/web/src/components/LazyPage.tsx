@@ -1,5 +1,5 @@
 // Pages that load their code when first opened (PF6): the first load carries the shell and Home only. While a page's
-// code arrives, a loading state shows; if it cannot arrive (lib/lazyRetry.ts tries once more), PageBoundary offers a
+// code arrives, a loading state shows; if it cannot arrive (lib/lazyRetry.ts asks once more), PageBoundary offers a
 // reload of the app.
 import { ComponentType, lazy, LazyExoticComponent } from "react";
 import { Loader2 } from "lucide-react";

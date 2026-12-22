@@ -1,6 +1,7 @@
-// Loading a page's code on first open (PF6). A chunk can fail to arrive: a network blip (one retry fixes it) or a
-// redeploy that replaced the hashed files the open page still names (only a reload of the app fixes that). The
-// failure is a `PageLoadFailed`, so the page boundary can offer the reload instead of drawing the page again.
+// Loading a page's code on first open (PF6). A chunk can fail to arrive: a network blip, or a redeploy that replaced
+// the hashed files the open page still names. It is tried once more (browsers that fetch a failed module again recover
+// from a blip; Chrome keeps the failure, checked 2026-12-22), and then reported as a `PageLoadFailed`, so the page
+// boundary offers a reload of the app, which recovers in every case, instead of drawing the page again.
 
 export class PageLoadFailed extends Error {
   readonly cause: unknown; // the last import error (ES2020 has no Error options)
