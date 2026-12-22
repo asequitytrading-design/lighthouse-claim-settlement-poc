@@ -247,6 +247,18 @@ started and in *Activity*:
   load is recorded in ADR-050, and a review decision's reload passes the run's case count.
 - **Q7 Playground:** kind `playground.run`; results stored with the person's access (retention 30 days, not in
   observability tables), listed in the Playground's history and reopenable.
+  **Status (2026-12-22, #195): built.** `lighthouse_poc/playground_jobs.py`: the API prepares a run at once (model
+  offered, prompt seen and resolved, variables filled: a wrong request is still refused with `400`), the job makes the
+  model calls; `POST /api/playground` and `/api/playground/run` answer `202`. Every request is a new run (no dedupe),
+  never retried (a retry pays twice); one model's failure is that model's answer. Many at once: each job tags its calls
+  with a usage tracker kept to its own thread (`tracked_run(..., per_thread=True)`, `usage.activate`), so runs need no
+  lock and never take each other's attribution; chat turns keep the process-wide tracker and the lock until Q11.
+  Limits are configuration: `worker.max_concurrent` per worker, more workers to scale out, `jobs.kinds.playground.run`
+  per person and per organization (defaults 3 and 50 in the kind); an in-app page for superadmins is its own item.
+  `GET /api/playground/history` lists the person's own runs (no text: `summary_view`); `/history/{id}` reopens one with
+  the answers, only for the person who ran it (anyone else: 404, also with `job.view.all`); a prompt run's hard gates
+  are applied when it is opened (the gates in force then). The Playground follows the job (*Running in the
+  background*), shows the answer when it ends and lists *History* (paged, *Open*); a finish notice opens the run.
 - **Q8 Studio and scorers:** studio record and scorer drafting, scorer trial, scorer version check, the first test of
   a new use case.
 - **Q9 Datasets and imports:** large uploads and previews, golden adopt, people files above a size threshold, seed

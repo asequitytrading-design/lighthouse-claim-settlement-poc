@@ -335,6 +335,17 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Partial trace loads | `eval.traces` results with fewer traces than the run's cases (or unreadable ones) | % of loads | log event `eval_traces_loaded` (`complete`, `expected`, `unreadable`); every load counts the run's cases, also a review decision's reload | target under 5 %; read again after ten minutes | Lead |
 | Trace results cleared | `eval.traces` results dropped after 30 days | count per day | log event `job results cleared` (`kpi_name` `job_results_cleared`) | target: every result older than 30 days, within an hour | Lead |
 
+### Playground on the queue (Q7, spec-async-jobs)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Playground start response | Time for `POST /api/playground` and `/api/playground/run` to answer | ms | `request_timing` (PF0); live check 2026-12-22: 30 ms | before: the whole model call (seconds); target under 1 s (QD-1) | Lead |
+| Playground runs at once | Most `playground.run` jobs running at the same time in one process | count | `tests/test_playground_jobs.py` (6 runs, `max_concurrent` 8: at least 4 at once); `/metrics` `lighthouse_worker_jobs_running` | before: 1 (one lock for every Playground call and chat turn); target `worker.max_concurrent` per worker | Lead |
+| Playground attribution | Playground calls tagged with another run's tracker (or a chat turn's) | count | `tests/test_playground_jobs.py` (one tracker per run, none process-wide) | 0 | Lead |
+| Playground wait | Time a `playground.run` job waits before it starts | s, p50/p95 | `job.started_at - job.queued_at` | target p95 under 2 s while fair use allows; a rising wait means raising `jobs.kinds.playground.run` or `worker.max_concurrent` | Lead |
+| Playground runs reopened | Runs opened again from *History* or a finish notice | count per day | `GET /api/playground/history/{id}` in `request_timing` | baseline from the first team rehearsal | Lead |
+| Playground results cleared | `playground.run` results dropped after 30 days | count per day | log event `job results cleared` (`kpi_name` `job_results_cleared`) | target: every result older than 30 days, within an hour | Lead |
+
 ### Platform operations as jobs and schedules (Q10, spec-async-jobs)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
