@@ -719,45 +719,21 @@ class AppServices:
 
     @property
     def datasets_service(self):
+        """The dataset store, built like the worker's (``dataset_service.build_dataset_store``, Q9)."""
         if getattr(self, "_datasets_service", None) is None:
-            from ..platform.saved_datasets import MlflowCopy, build_saved_datasets, keeps_datasets
-            from .datasets import DatasetService
+            from ..dataset_service import build_dataset_store
+            from ..platform.saved_datasets import keeps_datasets
 
-            if keeps_datasets(self.profile):  # our own tables; MLflow only gets a copy (US6)
-                self._datasets_service = build_saved_datasets(
-                    self.profile,
-                    self.logger,
-                    *self.platform_sql(),
-                    copy=MlflowCopy(lambda use_case: self.experiments.experiment_id_of(use_case), self.logger),
-                    org_of=self._org_of_use_case,
-                )
-                return self._datasets_service
-            parts = (self.profile.prompt_name or "workspace.lighthouse.x").split(".")
-            if len(parts) < 3:  # datasets are named next to the UC prompts
-                from ..exceptions import DatasetStoreUnavailable
-
-                raise DatasetStoreUnavailable(
-                    f"Evaluation datasets need a Unity Catalog prompt name (catalog.schema.name); profile "
-                    f"'{self.profile.name}' uses '{self.profile.prompt_name}'. Datasets on an open-source "
-                    "MLflow registry are not supported yet (docs/portability.md, DatasetStore)."
-                )
-            catalog, schema = parts[:2]
-            from ..platform.dataset_versions import SqlSnapshotStore
-
-            query = lambda sql: self._query(sql, 5)
-            dialect = self.queries.dialect
-            self._datasets_service = DatasetService(
-                catalog,
-                schema,
+            query, execute = self.platform_sql()  # own tables: uncached reads; MLflow datasets: a 5 s cache
+            self._datasets_service = build_dataset_store(
+                self.profile,
                 self.logger,
-                query,
+                query if keeps_datasets(self.profile) else (lambda sql: self._query(sql, 5)),
+                execute,
+                lambda use_case: self.experiments.experiment_id_of(use_case),
+                self._org_of_use_case,
                 self._experiment_id,
-                execute=self._execute,
-                change_table=f"{self._mkt()}.eval_dataset_change",
-                dialect=dialect,
-                snapshots=SqlSnapshotStore(
-                    f"{self._mkt()}.eval_dataset_snapshot", query, self._execute, self.logger, dialect
-                ),
+                self.queries,
             )
         return self._datasets_service
 
