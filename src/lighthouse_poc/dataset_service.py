@@ -192,6 +192,13 @@ class DatasetService:
             for r in rows
         }
 
+    def forget(self, name: str | None = None) -> None:
+        """Drop the kept records of ``name`` (every dataset when None): a worker wrote them (Q9)."""
+        if name is None:
+            self._records.clear()
+        else:
+            self._records.pop(name, None)
+
     def golden_name(self, use_case: str) -> str:
         return f"{self.catalog}.{self.schema}.{_ident(use_case)}_golden"
 
@@ -578,7 +585,7 @@ def build_dataset_store(
     catalog, schema = parts[:2]
     names = platform_names(profile)
     mkt = f"{names.catalog}.{names.marketplace}"
-    dialect = (queries or queries_for(profile)).dialect
+    dialect = (queries() if queries else queries_for(profile)).dialect  # read only here: it needs the platform
     return DatasetService(
         catalog,
         schema,

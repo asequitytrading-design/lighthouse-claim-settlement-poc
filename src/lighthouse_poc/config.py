@@ -203,6 +203,13 @@ class JobsConfig:
     per_org: int = 8
     queued_per_person: int = 20
     kinds: tuple[tuple[str, dict], ...] = ()
+    # Q9: an upload, preview or people file up to these sizes is answered at once; above either, it becomes a job
+    inline_records: int = 200
+    inline_bytes: int = 256 * 1024
+
+    def inline(self, records: int, size: int = 0) -> bool:
+        """Small enough to answer inside the request (Q9)."""
+        return records <= self.inline_records and size <= self.inline_bytes
 
 
 WORKER_MODES = {"embedded", "service", "off"}
@@ -548,11 +555,16 @@ def _jobs_config(raw: Any, source_name: str) -> JobsConfig:
             raise ConfigurationError(f"Profile {source_name}: jobs.kinds.{kind} takes per_person and per_org")
         per_kind.append((str(kind), {k: positive(v, f"jobs.kinds.{kind}.{k}", 1) for k, v in limits.items()}))
     defaults = JobsConfig()
+    inline = raw.get("inline") or {}
+    if not isinstance(inline, Mapping) or set(inline) - {"records", "bytes"}:
+        raise ConfigurationError(f"Profile {source_name}: jobs.inline takes records and bytes")
     return JobsConfig(
         per_person=positive(raw.get("per_person"), "jobs.per_person", defaults.per_person),
         per_org=positive(raw.get("per_org"), "jobs.per_org", defaults.per_org),
         queued_per_person=positive(raw.get("queued_per_person"), "jobs.queued_per_person", defaults.queued_per_person),
         kinds=tuple(per_kind),
+        inline_records=positive(inline.get("records"), "jobs.inline.records", defaults.inline_records),
+        inline_bytes=positive(inline.get("bytes"), "jobs.inline.bytes", defaults.inline_bytes),
     )
 
 

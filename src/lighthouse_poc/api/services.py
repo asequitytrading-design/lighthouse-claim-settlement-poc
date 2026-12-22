@@ -648,10 +648,21 @@ class AppServices:
     def _job_changed(self, job) -> None:
         """An evaluation finished in this process (the embedded worker): drop cached eval queries and registry
         listings so the run shows at once. A worker service elsewhere: the caches' own expiry (60 s) applies."""
+        from ..dataset_jobs import DATASET_ADD, DATASET_CREATE, GOLDEN_ADOPT
         from ..eval_jobs import EVAL_RUN
 
         if job.kind == EVAL_RUN and not job.status.open:
             self._eval_job_done(job)
+        if job.kind in (DATASET_CREATE, DATASET_ADD, GOLDEN_ADOPT) and not job.status.open:
+            self.dataset_job_done(job.result)
+
+    def dataset_job_done(self, result: dict | None) -> None:
+        """A worker wrote a dataset (Q9): drop the cached dataset reads and its kept records, so the app shows it at
+        once. Called when such a job ends in this process and when its person reads it (a worker service elsewhere)."""
+        self._invalidate(frozenset({"datasets"}), "job_done")
+        forget = getattr(getattr(self, "_datasets_service", None), "forget", None)
+        if forget is not None:
+            forget((result or {}).get("name"))
 
     def _eval_job_done(self, job) -> None:
         """A run finished: drop cached eval queries and registry listings so it shows at once."""
@@ -733,7 +744,7 @@ class AppServices:
                 lambda use_case: self.experiments.experiment_id_of(use_case),
                 self._org_of_use_case,
                 self._experiment_id,
-                self.queries,
+                lambda: self.queries,
             )
         return self._datasets_service
 
@@ -923,11 +934,19 @@ class AppServices:
         ]
         return {"datasets": seeds + uc_sets, "use_cases": shapes, "notice": notice}
 
-    def adopt_golden(self, use_case_name: str, user: str | None = None) -> dict:
+    def golden_source(self, use_case_name: str) -> dict:
+        """What adopting the golden set writes: the reviewed seed file's records, where they come from, the inputs."""
         use_case = self._use_case(use_case_name)
-        seed = self.dataset(use_case_name)
+        return {
+            "records": self.dataset(use_case_name)["records"],
+            "source": use_case["dataset"]["source"],
+            "input_variables": use_case["dataset"]["input_variables"],
+        }
+
+    def adopt_golden(self, use_case_name: str, user: str | None = None) -> dict:
+        found = self.golden_source(use_case_name)
         return self.datasets_service.adopt_golden(
-            use_case_name, seed["records"], use_case["dataset"]["source"], use_case["dataset"]["input_variables"], user
+            use_case_name, found["records"], found["source"], found["input_variables"], user
         )
 
     def default_dataset(self, use_case_name: str) -> str | None:
@@ -1216,23 +1235,31 @@ class AppServices:
         )
         return self.job_service.enqueue(requester, studio_jobs.RECORDS_DRAFT, wanted)
 
-    def studio_job(self, requester, kinds: tuple[str, ...], job_id: str, use_case: str) -> dict:
-        """One of the person's own Studio or scorer jobs on ``use_case`` with its whole result (Q8). Anyone else's job,
-        one of another kind, or one on another use case (whose access the route did not check) is not found."""
+    def own_job(self, requester, kinds: tuple[str, ...], job_id: str) -> dict:
+        """One of the person's own jobs of ``kinds`` with its whole result and, when it ended badly, its notice (Q8, Q9).
+        Anyone else's job, also with ``job.view.all``, or one of another kind is not found."""
         from ..jobs.errors import JobNotFound
+        from .errors import notice_for_code
 
-        fields = (*_RUN_FIELDS, "kind", "progress", "message", "result")
+        fields = (*_RUN_FIELDS, "kind", "progress", "message", "result", "resource_type", "resource_id")
         for kind in kinds:
             try:
                 job = self.job_service.own(requester, kind, job_id)
             except JobNotFound:
                 continue
-            if job.resource_id == use_case:
-                from .errors import notice_for_code
-
-                notice = notice_for_code(job.notice_code, job.job_id) if job.notice_code else None
-                return {**{k: v for k, v in job.as_dict().items() if k in fields}, "notice": notice}
+            notice = notice_for_code(job.notice_code, job.job_id) if job.notice_code else None
+            return {**{k: v for k, v in job.as_dict().items() if k in fields}, "notice": notice}
         raise JobNotFound(f"job {job_id} not found")
+
+    def studio_job(self, requester, kinds: tuple[str, ...], job_id: str, use_case: str) -> dict:
+        """One of the person's own Studio or scorer jobs on ``use_case`` (Q8); one on another use case (whose access
+        the route did not check) is not found."""
+        from ..jobs.errors import JobNotFound
+
+        found = self.own_job(requester, kinds, job_id)
+        if found.get("resource_id") != use_case:
+            raise JobNotFound(f"job {job_id} not found")
+        return found
 
     def use_cases(self) -> list[dict]:
         """Evaluation specs (config/evals/*.yaml) as use cases: how each is scored and its golden

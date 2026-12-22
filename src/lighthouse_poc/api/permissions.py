@@ -64,6 +64,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/access/orgs/{org_id}/people"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/people"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/people/import"): SIGNED_IN,  # UM3: AccessAdmin checks every row
+    ("GET", "/api/access/orgs/{org_id}/people/import/{job_id}"): SIGNED_IN,  # Q9: the admin's own import job
     ("GET", "/api/access/people/template.csv"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/people/{principal_id}"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/people/{principal_id}/status"): SIGNED_IN,
@@ -176,6 +177,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/datasets"): _r("dataset.view"),
     ("POST", "/api/datasets"): _r("dataset.create"),
     ("POST", "/api/datasets/preview"): _r("dataset.create"),  # use case and dataset of the body: checked in the route
+    ("GET", "/api/datasets/jobs/{job_id}"): SIGNED_IN,  # Q9: the person's own dataset jobs only
     ("GET", "/api/datasets/{name}"): _r("dataset.view", "dataset"),
     ("POST", "/api/datasets/{name}/records"): _r("dataset.record.edit", "dataset"),
     ("POST", "/api/datasets/{name}/changes"): _r("dataset.record.edit", "dataset"),

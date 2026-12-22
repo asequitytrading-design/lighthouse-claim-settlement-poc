@@ -20,13 +20,16 @@ import json
 from typing import Any, Callable, Literal
 
 from fastapi import FastAPI, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from ..dataset_import import build_records, check_unique, parse_records, read_sample, review, suggest_roles
 from ..dataset_template import template_file
 from ..guidance import sample_advice
+from .. import dataset_jobs
 from ..platform.saved_datasets import DatasetChanged
 from .auth import _notice
+from .job_routes import job_started, requester_of
 from .org_scope import claim, scope_of
 
 MAX_TEXT = 2_000_000
@@ -93,6 +96,12 @@ def dataset_of(services, use_case: str, dataset: str, request: Request) -> list[
 
 def _parsed(records: str | list[dict]) -> list[dict]:
     return parse_records(records if isinstance(records, str) else json.dumps(records))
+
+
+def dataset_name(store, use_case: str, suffix: str) -> str:
+    """The name a new dataset will have in this store (both stores name it after its use case)."""
+    full = getattr(store, "full_name", None)
+    return full(use_case, suffix) if full else f"{use_case}_{suffix}"
 
 
 def _base(version: str | None) -> str | None:
@@ -164,14 +173,37 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
         )
         return made
 
+    def as_job(records: int, size: int = 0) -> bool:
+        """Q9: above ``jobs.inline`` a request becomes a job, where the worker reaches the same tables."""
+        return dataset_jobs.reaches_platform(services.profile) and not services.profile.jobs.inline(records, size)
+
+    def queued(kind: str, payload, request: Request) -> JSONResponse:
+        started = services.job_service.enqueue(requester_of(request), kind, payload)
+        return JSONResponse(job_started(services, started), status_code=202)
+
+    def size_of(records: str | list[dict]) -> int:
+        return len(records.encode() if isinstance(records, str) else json.dumps(records).encode())
+
     @app.post("/api/datasets/preview")
     def preview(body: PreviewRequest, request: Request):
-        def build() -> dict:
+        """A large upload (``jobs.inline``) is checked in a ``dataset.preview`` job (Q9): ``202``."""
+
+        def build():
             shape = use_case(body.use_case, request)
             existing = []
             if body.dataset:
                 use_case_of(body.dataset)  # a golden set that is not adopted cannot be added to
                 existing = dataset_of(services, shape["name"], body.dataset, request)
+            if as_job(len(body.records or []), len((body.text or "").encode())):
+                wanted = dataset_jobs.PreviewJob(
+                    use_case=shape["name"],
+                    shape={k: shape.get(k) for k in ("input_variables", "output_fields", "decision_field")},
+                    text=body.text,
+                    records=body.records,
+                    roles=body.roles,
+                    existing=existing,
+                )
+                return queued(dataset_jobs.DATASET_PREVIEW, wanted, request)
             found, columns, roles = read_upload(body.text, body.records, body.roles, shape)
             decision = shape.get("decision_field")
             return {
@@ -196,26 +228,56 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
                 raise ValueError("this name would read as a golden dataset of another use case; choose another one")
             picked = _parsed(body.records)
             check_unique(picked)
+            if as_job(len(picked), size_of(body.records)):  # Q9: saved by a ``dataset.create`` job
+                wanted = dataset_jobs.SaveJob(
+                    mode="create",
+                    use_case=body.use_case,
+                    name=body.name,
+                    records=picked,
+                    variables=shape["input_variables"],
+                    user=who(request),
+                    note=body.note,
+                    experiment_id=services.experiments.experiment_id_of(body.use_case),
+                    org_id=services._org_of_use_case(body.use_case),
+                )
+                return queued(dataset_jobs.DATASET_CREATE, wanted, request)
             return services.datasets_service.create(
                 body.use_case, body.name, picked, shape["input_variables"], who(request), note=body.note
             )
 
         created = call(save)
+        if isinstance(created, JSONResponse):  # the name is the person's from the moment they asked (Q9)
+            claim(request, "dataset", dataset_name(services.datasets_service, body.use_case, body.name))
+            return created
         claim(request, "dataset", created["name"])
         return created
 
     @app.post("/api/datasets/{name}/records")
     def add(name: str, body: RecordsRequest, request: Request):
-        return call(
-            lambda: services.datasets_service.add(
-                name,
-                _parsed(body.records),
-                use_case_of(name)["input_variables"],
-                who(request),
-                body.note,
-                _base(body.base_version),
+        """A large upload (``jobs.inline``) is added by a ``dataset.add`` job (Q9): ``202``."""
+
+        def save():
+            found = use_case_of(name)
+            picked = _parsed(body.records)
+            if as_job(len(picked), size_of(body.records)):
+                wanted = dataset_jobs.SaveJob(
+                    mode="add",
+                    use_case=found["name"],
+                    name=name,
+                    records=picked,
+                    variables=found["input_variables"],
+                    user=who(request),
+                    note=body.note,
+                    base_version=_base(body.base_version),
+                    experiment_id=services.experiments.experiment_id_of(found["name"]),
+                    org_id=services._org_of_use_case(found["name"]),
+                )
+                return queued(dataset_jobs.DATASET_ADD, wanted, request)
+            return services.datasets_service.add(
+                name, picked, found["input_variables"], who(request), body.note, _base(body.base_version)
             )
-        )
+
+        return call(save)
 
     @app.post("/api/datasets/{name}/changes")
     def change(name: str, body: DatasetChangeRequest, request: Request):
@@ -242,6 +304,35 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
 
     @app.post("/api/usecases/{name}/golden/adopt")
     def adopt(name: str, request: Request):
-        adopted = call(lambda: services.adopt_golden(name, who(request)))
-        claim(request, "dataset", adopted["name"])
-        return adopted
+        """Q9: a ``golden.adopt`` job (``202``) where the worker reaches the platform tables; else as before."""
+        if not dataset_jobs.reaches_platform(services.profile):
+            adopted = call(lambda: services.adopt_golden(name, who(request)))
+            claim(request, "dataset", adopted["name"])
+            return adopted
+
+        def start():
+            if services.datasets_service.golden_status(name)["adopted"]:  # refused at once, as before (once only)
+                raise ValueError(f"the golden set of {name} is already adopted; add records to it instead")
+            found = services.golden_source(name)
+            wanted = dataset_jobs.AdoptJob(
+                use_case=name,
+                records=found["records"],
+                source=found["source"],
+                variables=found["input_variables"],
+                user=who(request),
+                experiment_id=services.experiments.experiment_id_of(name),
+                org_id=services._org_of_use_case(name),
+            )
+            return queued(dataset_jobs.GOLDEN_ADOPT, wanted, request)
+
+        started = call(start)
+        claim(request, "dataset", services.datasets_service.golden_name(name))
+        return started
+
+    @app.get("/api/datasets/jobs/{job_id}")
+    def dataset_job(job_id: str, request: Request):
+        """One of the person's own dataset jobs (Q9): status and, once ended, the preview or the saved summary."""
+        found = services.own_job(requester_of(request), dataset_jobs.DATASET_KINDS, job_id)
+        if found["status"] == "succeeded" and found["kind"] != dataset_jobs.DATASET_PREVIEW:
+            services.dataset_job_done(found.get("result"))  # written by a worker, maybe in another process
+        return found
