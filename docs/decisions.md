@@ -1617,3 +1617,28 @@ Activity. A people import's answer holds every row's e-mail address and outcome;
 already were (principals, audit). The people import's result is as complete as the audit; a row the audit failed to
 record (logged as `access_audit_write_failed`) is missing from the result, never invented.
 
+## ADR-053: Chat turns as background jobs; a turn's progress kept with its conversation (2026-12-22)
+
+**Context.** Q11: a chat turn ran inside the request that streamed it, under one process-wide lock, and was lost when
+the person left. As a job it must be streamed while the page is open and shown again when the person comes back, so
+its progress has to live somewhere both the worker and the API read.
+
+**Decision.**
+- Every turn is a `chat.turn` job (`lighthouse_poc/chat_jobs.py`). The API checks the agent and the conversation,
+  stores the question and queues the turn; the worker runs the agent and the API streams the turn's events.
+- **A turn's progress lives in the conversation store**, with the conversation (tables `chat_turn`, `chat_turn_event`;
+  deleted with it), never in the job store: the job keeps counts (answered, tool calls). The final answer is the
+  assistant's message, as before.
+- Usage is tracked per thread (Q7), so turns run side by side without the process-wide lock.
+- **Stop** cancels the job: the call already sent is waited for, nothing more runs, no answer is saved and the turn
+  ends `stopped`. Turns are never retried; a worker that stops hands the turn on and it starts again.
+- The app's embedded worker uses the app's conversation store and agent. A separate worker service reads
+  `LIGHTHOUSE_SESSION_STORE` and takes turns only where it is Postgres or Lakebase; with SQLite it refuses them with a
+  catalogued notice.
+- An error raised in the worker reaches the page as its catalogued notice: the worker stores the error's class names,
+  never its text.
+
+**Consequences.** A reply survives the person leaving and shows when they return; several people's turns run at once.
+The conversation store holds a turn's events (tool summaries, the answer) next to its messages. A separate worker
+service needs the conversation store in Postgres or Lakebase (PF7).
+

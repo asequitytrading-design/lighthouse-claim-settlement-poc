@@ -294,6 +294,14 @@ started and in *Activity*:
   (`@pgq.schedule`), so no API process runs daemon threads.
 - **Q11 Chat:** a turn is a job; the page streams it while open; if the person leaves, the turn finishes and the
   conversation shows it when they return.
+  **Status (Q11, built):** every turn is a `chat.turn` job (ADR-053). `POST /api/chat` stores the question, queues
+  the turn and streams its events (a new `turn` event names the job) from the conversation store, where the worker
+  writes them (`chat_turn`, `chat_turn_event`). Reopening a conversation shows a reply still running
+  (`GET /api/sessions/{id}` → `turn`) and follows it (`GET /api/sessions/{id}/turns/{turn}`, the person's own only).
+  Stop cancels the job (`POST /api/jobs/{id}/cancel`): no answer saved, the turn ends `stopped`. Turns use the
+  per-thread usage tracker, so they run side by side; the process-wide lock now guards only settings and the
+  warm-up. Errors in the worker reach the page as their catalogued notice. A separate worker service takes turns
+  only with the conversation store in Postgres or Lakebase.
 
 **Tests for each:** the route answers within one second with a job ID; the result matches what the synchronous path
 produced before (same scoring, same records); access and usage tags unchanged; the demo scripts follow.
