@@ -105,6 +105,8 @@ class SessionStore(Protocol):
     def turn(self, turn_id: str, after: int = 0) -> Turn | None: ...
     def open_turn(self, session_id: str) -> Turn | None: ...
 
+    def end_open_turns(self, status: str) -> list[str]: ...
+
 
 class SqliteSessionStore:
     def __init__(self, path: str | Path):
@@ -288,6 +290,19 @@ class SqliteSessionStore:
                 "SELECT seq, event FROM chat_turn_event WHERE turn_id = ? AND seq > ? ORDER BY seq", (turn_id, after)
             ).fetchall()
         return Turn(*row, events=[{**json.loads(e), "seq": s} for s, e in events])
+
+    def end_open_turns(self, status: str) -> list[str]:
+        """Every turn not yet ended gets ``status`` (the process that ran them stopped); their IDs."""
+        with self._lock:
+            ids = [
+                r[0] for r in self._conn.execute("SELECT turn_id FROM chat_turn WHERE status IN ('queued', 'running')")
+            ]
+            self._conn.execute(
+                "UPDATE chat_turn SET status = ?, updated_at = ? WHERE status IN ('queued', 'running')",
+                (status, _now()),
+            )
+            self._conn.commit()
+        return ids
 
     def open_turn(self, session_id: str) -> Turn | None:
         with self._lock:

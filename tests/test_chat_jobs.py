@@ -61,7 +61,7 @@ def test_a_turn_is_a_job_and_the_stream_names_it():
     events = _events(client.post("/api/chat", json={"message": "Prepare A"}))
     assert [e["type"] for e in events][:2] == ["session", "turn"] and events[-1]["type"] == "done"
     job = client.services._job_state(events[1]["job_id"])
-    assert job.kind == chat_jobs.CHAT_TURN and job.result == {"answered": True, "tools": 1}  # counts, never text
+    assert chat_jobs.is_turn(job.kind) and job.result == {"answered": True, "tools": 1}  # counts, never text
     assert "answer to" not in json.dumps(client.get("/api/jobs").json())
 
 
@@ -147,3 +147,68 @@ def test_another_person_cannot_follow_the_turn():
     other = Person(app, "ap-admin")
     assert other.get(f"/api/sessions/{session_id}/turns/{turn_id}").status_code == 404
     assert developer.get(f"/api/sessions/{session_id}/turns/{turn_id}").status_code == 200
+
+
+def test_an_agent_that_cannot_be_built_ends_the_turn_with_its_own_notice():
+    """Live run (Q11): the local stack's agent needs a workspace host. The page showed a generic notice and the
+    conversation kept the reply 'waiting' for good; now the turn ends failed with the cause's catalogued notice."""
+    from lighthouse_poc.exceptions import ConfigurationError
+
+    client, _, _ = _client()
+
+    def broken():
+        raise ConfigurationError("The workspace host is not known: set DATABRICKS_HOST")
+
+    client.services._copilot_factory = broken
+    client.services._copilot = None
+    events = _events(client.post("/api/chat", json={"message": "Prepare A"}))
+    error = events[-1]
+    assert error["type"] == "error" and error["code"] not in ("turn_failed", "unexpected")
+    assert "DATABRICKS_HOST" not in json.dumps(events)
+    session_id, turn_id = events[0]["session_id"], events[1]["job_id"]
+    assert client.services.store.turn(turn_id).status == "failed"
+    assert client.get(f"/api/sessions/{session_id}").json()["turn"] is None
+
+
+def test_a_turn_with_conversations_in_a_local_file_runs_only_in_its_own_process():
+    """Live run (Q11): another process on the same job queue (the running app) took the turn in 2 ms and could not
+    find the conversation in its own SQLite file. Such turns now have this process's own kind; shared stores keep
+    ``chat.turn`` for any worker."""
+    from dataclasses import replace
+
+    first, _, _ = _client()
+    second, _, _ = _client()
+    one, two = first.services.turn_kind(), second.services.turn_kind()
+    assert one.startswith("chat.turn.local.") and two.startswith("chat.turn.local.") and one != two
+    shared = first.services
+    shared.settings = replace(shared.settings, session_store="lakebase")
+    assert shared.turn_kind() == chat_jobs.CHAT_TURN
+
+
+def test_turns_left_unfinished_when_the_app_stopped_end_at_its_next_start():
+    agent = _Slow()
+    client = _with(agent)
+    worker = client.services  # the test worker would take the turn: stop it first, as if the process had stopped
+    from job_harness import stop_chat_workers
+
+    stop_chat_workers()
+    session_id, turn_id = _turn(client)
+    assert client.services.store.turn(turn_id).status == "queued"
+    worker.prepare_chat_turns()  # what a start does
+    assert client.services.store.turn(turn_id).status == "failed"
+    job = client.services._job_state(turn_id)
+    assert job.status.value == "failed" and job.notice_code == "job_interrupted"
+    assert client.get(f"/api/sessions/{session_id}").json()["turn"] is None
+
+
+def test_stop_while_the_reply_waits_ends_it_stopped_not_failed():
+    """Screen check (Q11): Stop pressed before the worker took the reply showed a generic error."""
+    from job_harness import stop_chat_workers
+
+    client, _, _ = _client()
+    stop_chat_workers()  # nobody takes the turn: it waits
+    session_id, turn_id = _turn(client)
+    assert client.post(f"/api/jobs/{turn_id}/cancel").status_code == 200
+    events = _events(client.get(f"/api/sessions/{session_id}/turns/{turn_id}"))
+    assert [e["type"] for e in events] == ["stopped"]
+    assert client.services.store.turn(turn_id).status == "stopped"

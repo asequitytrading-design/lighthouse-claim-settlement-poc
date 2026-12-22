@@ -59,6 +59,7 @@ export default function ChatView({
   const currentSession = useRef<string | null>(sessionId);
   const abort = useRef<AbortController | null>(null);
   const turnJob = useRef<string | null>(null); // the reply running in the background (Q11): what Stop cancels
+  const stopWanted = useRef(false); // Stop pressed before the reply's job was known: cancelled when it is
   const bottom = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -67,6 +68,7 @@ export default function ChatView({
   const streamed = useRef<string | null>(null); // a conversation this view started: already on screen
   useEffect(() => {
     if (!sessionId || sessionId === streamed.current) return;
+    abort.current?.abort(); // another conversation: stop listening to the last one's reply (it goes on in the background)
     api
       .session(sessionId)
       .then((s) => {
@@ -106,25 +108,29 @@ export default function ChatView({
     } finally {
       update((t) => ({ ...t, pending: false, thinking: null }));
       turnJob.current = null;
+      stopWanted.current = false;
       setBusy(false);
     }
   }
 
-  async function stop() {
+  // Stop cancels the reply's job and keeps listening: the reply ends with its `stopped` event (Q11)
+  function stop() {
     const job = turnJob.current;
-    abort.current?.abort(); // the page stops listening; the reply itself goes on unless it is cancelled
-    if (job) {
-      try {
-        await jobs.cancel(job);
-        update((t) => ({ ...t, stopped: true, pending: false, thinking: null }));
-      } catch (err) {
-        update((t) => ({ ...t, error: err }));
-      }
+    if (!job) {
+      stopWanted.current = true;
+      return;
     }
+    cancelTurn(job);
+  }
+
+  function cancelTurn(job: string) {
+    update((t) => ({ ...t, thinking: "Stopping" }));
+    jobs.cancel(job).catch((err) => update((t) => ({ ...t, error: err })));
   }
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth" });
   }, [turns]);
+  useEffect(() => () => abort.current?.abort(), []); // leaving the page: the reply goes on in the background (Q11)
 
   const update = (fn: (t: Turn) => Turn) => setTurns((all) => [...all.slice(0, -1), fn(all[all.length - 1])]);
 
@@ -137,6 +143,10 @@ export default function ChatView({
         break;
       case "turn":
         turnJob.current = e.job_id;
+        if (stopWanted.current) {
+          stopWanted.current = false;
+          cancelTurn(e.job_id);
+        }
         break;
       case "stopped":
         update((t) => ({ ...t, stopped: true, pending: false, thinking: null }));
@@ -201,6 +211,7 @@ export default function ChatView({
     } finally {
       update((t) => ({ ...t, pending: false, thinking: null }));
       turnJob.current = null;
+      stopWanted.current = false;
       setBusy(false);
     }
   }

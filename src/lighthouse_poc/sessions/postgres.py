@@ -291,6 +291,16 @@ class PostgresSessionStore:
             ).fetchall()
         return Turn(*row, events=[{**(e if isinstance(e, dict) else json.loads(e)), "seq": s} for s, e in events])
 
+    def end_open_turns(self, status: str) -> list[str]:
+        """Every turn not yet ended gets ``status``; their IDs. Shared by every process, so the app does not call it
+        at start (another process may be running them)."""
+        with self._connector.connect() as c:
+            rows = c.execute(
+                "UPDATE chat_turn SET status = %s, updated_at = %s WHERE status IN ('queued', 'running') RETURNING turn_id",
+                (status, _now()),
+            ).fetchall()
+        return [r[0] for r in rows]
+
     def open_turn(self, session_id: str) -> Turn | None:
         with self._connector.connect() as c:
             row = c.execute(

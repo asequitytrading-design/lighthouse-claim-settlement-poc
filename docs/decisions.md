@@ -1632,9 +1632,15 @@ its progress has to live somewhere both the worker and the API read.
 - Usage is tracked per thread (Q7), so turns run side by side without the process-wide lock.
 - **Stop** cancels the job: the call already sent is waited for, nothing more runs, no answer is saved and the turn
   ends `stopped`. Turns are never retried; a worker that stops hands the turn on and it starts again.
-- The app's embedded worker uses the app's conversation store and agent. A separate worker service reads
-  `LIGHTHOUSE_SESSION_STORE` and takes turns only where it is Postgres or Lakebase; with SQLite it refuses them with a
-  catalogued notice.
+- **Where a turn runs follows where its conversation is.** With the conversation store in Postgres or Lakebase (shared)
+  a turn is `chat.turn` and any worker on the queue may take it (a separate worker service reads
+  `LIGHTHOUSE_SESSION_STORE`). With SQLite (a file of one process) the app registers its own kind
+  `chat.turn.local.p<id>` before its worker starts: a worker takes only kinds it registered, so no other process on the
+  same queue takes a turn it cannot see (the live run found the running local app taking another process's turns).
+  Such turns cannot outlive their process: at its next start the app ends the ones it left (`failed`,
+  `job_interrupted`).
+- The agent is built inside the turn, so an agent that cannot run here ends the turn with its own notice.
+- A reply raises no finish notice: the conversation shows it; Activity lists it.
 - An error raised in the worker reaches the page as its catalogued notice: the worker stores the error's class names,
   never its text.
 

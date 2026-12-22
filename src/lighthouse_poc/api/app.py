@@ -418,6 +418,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         turn = services.store.open_turn(session_id)
         if turn is None:
             return None
+        job = services._job_state(turn.turn_id)
+        if job is not None and not job.status.open:  # ended in a worker that could not write it down
+            return None
         return {"turn_id": turn.turn_id, "status": turn.status, "events": len(turn.events)}
 
     @app.get("/api/sessions/{session_id}/turns/{turn_id}")

@@ -340,3 +340,10 @@ test("a run's follow-up traces job is listed but raises no finish notice of its 
   assert.equal(notifies(fromQueue(queueJob("t", "succeeded", { kind: "eval.traces" }))), false);
   assert.equal(notifies(fromQueue(queueJob("d", "succeeded"))), true);
 });
+
+test("an agent's chat reply is listed but raises no finish notice: the conversation shows it (Q11)", () => {
+  for (const kind of ["chat.turn", "chat.turn.local.p0a1b2c3d4e5"]) {
+    assert.equal(notifies({ queue: { kind } } as any), false);
+  }
+  assert.equal(notifies({ queue: { kind: "playground.run" } } as any), true);
+});

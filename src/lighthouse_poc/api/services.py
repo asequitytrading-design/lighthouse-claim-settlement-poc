@@ -203,7 +203,7 @@ class AppServices:
             before=before,
             use_case=self.settings.use_case,
         )
-        enqueued = self.job_service.enqueue(Requester(*owner), chat_jobs.CHAT_TURN, request)  # a refusal: its notice
+        enqueued = self.job_service.enqueue(Requester(*owner), self.turn_kind(), request)  # a refusal: its notice
         self.store.start_turn(session.session_id, enqueued.job.job_id, "queued", fresh=False)
         self.wake_worker()
         return enqueued.job.job_id
@@ -220,8 +220,13 @@ class AppServices:
             if turn is not None and not turn.open:
                 return
             if turn is None or turn.status == "queued":
-                job = self._job_state(turn_id)  # ended before the worker wrote anything (refused in the worker)
-                if job is not None and not job.status.open:
+                job = self._job_state(turn_id)  # ended before the worker wrote anything
+                if job is not None and job.status.value == "cancelled":  # Stop while it waited
+                    if turn is not None:
+                        self.store.set_turn_status(turn_id, "stopped")
+                    yield {"type": "stopped", "message": "Stopped: no answer was saved."}
+                    return
+                if job is not None and not job.status.open:  # refused in the worker
                     yield {"type": "error", "category": "turn_failed", "message": "The reply could not be made."}
                     return
             time.sleep(pause)
@@ -231,11 +236,51 @@ class AppServices:
         with self.job_service.store.transaction() as tx:
             return tx.get(job_id)
 
+    def prepare_chat_turns(self) -> None:
+        """This process's own turn kind (conversations in a local SQLite file: only this process can run them), and
+        the turns it left unfinished when it last stopped: they cannot go on, so they end and their jobs with them."""
+        from .. import chat_jobs
+        from ..jobs.model import JobStatus
+
+        if self._local_turns():
+            chat_jobs.local_kind(self._instance)
+        ended = self.store.end_open_turns("failed") if self._local_turns() else []
+        for job_id in ended:
+            with self.job_service.store.transaction() as tx:
+                job = tx.get(job_id, lock=True)
+                if job is not None and job.status.open:
+                    tx.update(
+                        job_id,
+                        status=JobStatus.FAILED,
+                        dedupe_key=None,
+                        notice_code="job_interrupted",
+                        finished_at=self.job_service.clock(),
+                    )
+                    tx.add_event(job_id, "failed")
+        if ended:
+            self.logger.warning("chat_turns_ended_at_start", extra={"count": len(ended)})
+
+    def turn_kind(self) -> str:
+        from .. import chat_jobs
+
+        return chat_jobs.local_kind(self._instance).name if self._local_turns() else chat_jobs.CHAT_TURN
+
+    def _local_turns(self) -> bool:
+        return self.settings.session_store not in ("postgres", "lakebase")
+
+    @property
+    def _instance(self) -> str:
+        if getattr(self, "_instance_id", None) is None:
+            import uuid
+
+            self._instance_id = uuid.uuid4().hex[:12]
+        return self._instance_id
+
     def ensure_chat_runtime(self) -> None:
         """The app's embedded worker runs turns with this app's conversation store and agent (Q11)."""
         from .. import chat_jobs
 
-        chat_jobs.use_runtime(lambda: (self.store, self.copilot()))
+        chat_jobs.use_runtime(lambda: (self.store, self.copilot))
 
     # ------------------------------------------------------------ playground
     # ------------------------------------------------------------ playground (Q7: playground.run jobs)
@@ -646,6 +691,8 @@ class AppServices:
         """The embedded worker (``worker.mode: embedded``), started once; None in other modes (Q10, QD-8)."""
         if getattr(self, "_worker", None) is None:
             from ..jobs import start_embedded
+
+            self.prepare_chat_turns()  # before the worker reads its kinds
 
             self._worker = start_embedded(self.profile, self.job_service, self.logger)
         return self._worker

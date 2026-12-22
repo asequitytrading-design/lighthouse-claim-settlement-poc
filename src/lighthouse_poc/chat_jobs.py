@@ -56,14 +56,15 @@ _runtime: Callable[[], tuple[Any, Any]] | None = None
 
 
 def use_runtime(provider: Callable[[], tuple[Any, Any]] | None) -> None:
-    """The app's embedded worker runs turns with the app's own (conversation store, agent); the API sets this at
-    start. ``None``: build them from the profile, as a worker service does."""
+    """The app's embedded worker runs turns with the app's own (conversation store, agent builder); the API sets this
+    at start. ``None``: build them from the profile, as a worker service does. The agent is built inside the turn, so
+    an agent that cannot be built ends the turn with its own notice."""
     global _runtime
     _runtime = provider
 
 
-def runtime(profile: Any, logger: logging.Logger) -> tuple[Any, Any]:
-    """(conversation store, agent) for a turn."""
+def runtime(profile: Any, logger: logging.Logger) -> tuple[Any, Callable[[], Any]]:
+    """(conversation store, agent builder) for a turn."""
     if _runtime is not None:
         return _runtime()
     from .platform.ops_jobs import _once
@@ -75,15 +76,17 @@ def runtime(profile: Any, logger: logging.Logger) -> tuple[Any, Any]:
         )
 
     def build():
-        from .agents.claims_copilot.agent import build_copilot
         from .sessions.factory import make_store
 
         store, _cache, effective = make_store(mode, os.environ.get("LIGHTHOUSE_SQLITE_PATH", ""), logger)
         if effective != mode:
             raise ConversationStoreUnreachable(f"the conversation store is {effective}")
-        return store, build_copilot(profile, logger)
+        return store
 
-    return _once(profile, "chat_runtime", build)
+    store = _once(profile, "chat_store", build)
+    from .agents.claims_copilot.agent import build_copilot
+
+    return store, lambda: _once(profile, "chat_agent", lambda: build_copilot(profile, logger))
 
 
 # ------------------------------------------------------------------ the turn
@@ -91,10 +94,12 @@ def run_turn(ctx: JobContext, request: ChatTurn) -> dict[str, Any]:
     from .platform.usage_recorder import tracked_run
     from .sessions.store import Message, Session, _now, history_for_agent
 
-    store, agent = runtime(ctx.profile, ctx.logger)
+    store, agent_of = runtime(ctx.profile, ctx.logger)
     turn_id = ctx.job.job_id
     session = store.get(request.session_id)
     if session is None or not session.visible_to(ctx.job.principal_id, ctx.job.org_id):
+        if session is not None:  # no longer theirs: the turn ends, its conversation stays as it is
+            store.set_turn_status(turn_id, "failed")
         raise ConversationGone(f"conversation {request.session_id} is gone")
     store.start_turn(session.session_id, turn_id, "running")
     earlier = Session(**{**session.__dict__, "messages": session.messages[: request.before]})
@@ -108,6 +113,7 @@ def run_turn(ctx: JobContext, request: ChatTurn) -> dict[str, Any]:
             per_thread=True,  # recorded when the turn ends, in the worker: nobody waits for it
             use_case_id=request.use_case,
         ):
+            agent = agent_of()  # inside: an agent that cannot be built here ends the turn with its notice
             for event in agent.run(request.message, history=history_for_agent(earlier), model_key=request.model):
                 data = event.as_dict()
                 if event.type == "tool_result":
@@ -170,3 +176,17 @@ TURN_KIND = REGISTRY.register(
         timeout_seconds=900,
     )
 )
+
+
+def local_kind(instance: str) -> JobKind:
+    """The turn kind of one app process whose conversations are in its own SQLite file (Q11 live run): another
+    process sharing the job queue (a second app, a worker service) has its own file and could not run the turn, and
+    a worker takes only the kinds it registered. Registered before the process's worker starts."""
+    from dataclasses import replace
+
+    name = f"{CHAT_TURN}.local.p{instance}"  # each part starts with a letter
+    return REGISTRY.get(name) if name in REGISTRY else REGISTRY.register(replace(TURN_KIND, name=name))
+
+
+def is_turn(kind: str) -> bool:
+    return kind == CHAT_TURN or kind.startswith(f"{CHAT_TURN}.local.")

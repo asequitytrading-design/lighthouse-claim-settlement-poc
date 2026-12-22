@@ -301,7 +301,10 @@ started and in *Activity*:
   Stop cancels the job (`POST /api/jobs/{id}/cancel`): no answer saved, the turn ends `stopped`. Turns use the
   per-thread usage tracker, so they run side by side; the process-wide lock now guards only settings and the
   warm-up. Errors in the worker reach the page as their catalogued notice. A separate worker service takes turns
-  only with the conversation store in Postgres or Lakebase.
+  only with the conversation store in Postgres or Lakebase; with SQLite the app's own kind `chat.turn.local.p<id>`
+  keeps turns in the process that holds the file, and turns it left end at its next start. Replies raise no finish
+  notice (the conversation shows them). Not shown yet: a stopped reply's "Stopped" note after the conversation is
+  reopened (the question stays, without an answer).
 
 **Tests for each:** the route answers within one second with a job ID; the result matches what the synchronous path
 produced before (same scoring, same records); access and usage tags unchanged; the demo scripts follow.
