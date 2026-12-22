@@ -4,10 +4,10 @@ The Prompt Registry (api/registry.py) and evaluation runs (api/evaluations.py) a
 services injected here; the usage dashboard aggregates in api/usage_dashboard.py.
 
 Usage attribution: every chat turn runs inside tracked_run (activity `app`, use case from
-settings), every playground call inside tracked_run (activity `playground`), so the dashboard
-shows the demo's calls per model like any other application. The usage tracker is process-wide
-(ADR-015), so chat turns and playground calls are serialised with one lock: correct attribution
-for a single-user demo. A multi-user deployment passes a tracker per request instead.
+settings), so the dashboard shows the calls per model like any other application. Chat turns
+still use the process-wide tracker (ADR-015) and are serialised with one lock until they move to
+the worker (Q11). Playground runs are ``playground.run`` jobs (Q7, ``lighthouse_poc.playground_jobs``):
+each tags its calls with a tracker kept to its own thread, so many run at once without the lock.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from dataclasses import dataclass
 from typing import Any, Callable, Iterator
 
 from ..config import Profile, workspace_host
-from ..exceptions import LighthouseError
 from ..platform.usage_recorder import FlushResult, UsageRecorder, tracked_run
 from ..sessions.store import Message, SessionStore, _now, history_for_agent
 from .query_cache import ACCESS, CacheCounters, domains_of, reason_of
@@ -35,6 +34,16 @@ STUDIO_USE_CASE = "use_case_studio"  # one use case, two prompts (ADR-033)
 STUDIO_SCORER_PROMPT = "studio_scorer_draft"  # also its evaluation spec
 STUDIO_DATASET_PROMPT = "studio_dataset_draft"
 PLAYGROUND_CASES = 200  # saved records offered as test cases
+
+
+_RUN_FIELDS = (
+    "job_id",
+    "status",
+    "notice_code",
+    "queued_at",
+    "started_at",
+    "finished_at",
+)  # a Playground run, as listed
 
 
 class BackgroundRecorder(UsageRecorder):
@@ -201,65 +210,40 @@ class AppServices:
             self.store.append(session.session_id, Message("assistant", answer, _now(), meta))
 
     # ------------------------------------------------------------ playground
-    def playground(self, models: list[str], prompt: str, system: str | None = None) -> list[dict]:
-        from ..agents.claims_copilot.agent import price_function
+    # ------------------------------------------------------------ playground (Q7: playground.run jobs)
+    def start_playground(self, requester, models: list[str], prompt: str, system: str | None = None):
+        """A ``playground.run`` job: the person's text to each model, as it is (no prompt of the platform)."""
+        from .. import playground_jobs
 
-        price = price_function(self.profile)
         messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
-        results = []
-        with (
-            self._lock,
-            tracked_run(
-                self.profile, self.logger, "playground", recorder=self._recorder(), use_case_id=self.settings.use_case
-            ),
-        ):
-            for key in models:
-                started = time.perf_counter()
-                try:
-                    completion = self._model(key).complete_messages(messages)
-                    results.append(
-                        {
-                            "model": key,
-                            "status": "ok",
-                            "text": completion.text,
-                            "latency_ms": round((time.perf_counter() - started) * 1000),
-                            "input_tokens": completion.prompt_tokens,
-                            "output_tokens": completion.completion_tokens,
-                            "served_model": completion.served_model,
-                            "cost_usd": price(key, completion.prompt_tokens or 0, completion.completion_tokens or 0),
-                        }
-                    )
-                except LighthouseError as exc:
-                    results.append(
-                        {
-                            "model": key,
-                            "status": "error",
-                            "error": getattr(exc, "category", type(exc).__name__),
-                            "latency_ms": round((time.perf_counter() - started) * 1000),
-                        }
-                    )
-        return results
+        run = playground_jobs.PlaygroundRun(
+            mode="text",
+            calls=[playground_jobs.PlaygroundCall(model=key, messages=messages) for key in models],
+            input=prompt,
+            use_case=self.settings.use_case,
+        )
+        return self.job_service.enqueue(requester, playground_jobs.PLAYGROUND_RUN, run)
 
-    def playground_prompt(
+    def start_playground_prompt(
         self,
+        requester,
         model: str,
         prompt_name: str,
         case_id: str | None = None,
         user_input: str | None = None,
         variables: dict | None = None,
         version: str | None = None,
-    ) -> dict:
-        """Run one prompt version on one model, exactly as its evaluation would send it.
+    ):
+        """A ``playground.run`` job for one prompt version on one model, exactly as its evaluation would send it.
 
-        ``version`` None means the published version (@champion, fails closed when unset); a
-        number is a registered version in development. The template is always resolved here,
-        never taken from the client. The output is checked with the use case's own hard gates
-        (the same gates the evaluation applies)."""
-        from ..agent import case_user_message, extract_json_object
-        from ..agents.claims_copilot.agent import price_function
+        Prepared here, at once (a wrong request is refused before anything waits): ``version`` None means the
+        published version (@champion, fails closed when unset), a number a registered version in development; the
+        template is always resolved here, never taken from the client. The use case's hard gates are applied when
+        the result is opened (``playground_item``)."""
+        from .. import playground_jobs
+        from ..agent import case_user_message
         from ..prompt_eval import chat_messages
         from ..prompts import PromptResolver
-        from ..usage import case_scope
 
         if version:
             prompt = PromptResolver(self.registry_service.registry, prompt_name).resolve(str(version))
@@ -295,64 +279,69 @@ class AppServices:
                 inputs = inputs or {"input": user_input}
             messages = chat_messages(prompt, inputs)
             user_input = messages[-1]["content"]
-        price = price_function(self.profile)
-        result = {
-            "model": model,
-            "prompt_name": prompt_name,
-            "prompt_version": label,
-            "published": not version,
-            "case_id": case_id,
-            "input": user_input,
-            "messages": [{"role": m["role"], "chars": len(str(m.get("content", "")))} for m in messages],
-        }
-        started = time.perf_counter()
-        with (
-            self._lock,
-            tracked_run(
-                self.profile, self.logger, "playground", recorder=self._recorder(), use_case_id=self.settings.use_case
-            ),
-            case_scope(case_id=case_id, prompt_name=prompt_name, prompt_version=label),
-        ):
-            try:
-                completion = self._model(model).complete_messages(messages)
-            except LighthouseError as exc:
-                return {
-                    **result,
-                    "status": "error",
-                    "error": getattr(exc, "category", type(exc).__name__),
-                    "latency_ms": round((time.perf_counter() - started) * 1000),
+        run = playground_jobs.PlaygroundRun(
+            mode="prompt",
+            calls=[playground_jobs.PlaygroundCall(model=model, messages=messages)],
+            input=user_input,
+            prompt_name=prompt_name,
+            prompt_version=label,
+            published=not version,
+            case_id=case_id,
+            use_case=self.settings.use_case,
+        )
+        return self.job_service.enqueue(requester, playground_jobs.PLAYGROUND_RUN, run)
+
+    def playground_history(self, requester, limit: int, offset: int) -> dict:
+        """The person's own Playground runs, newest first, without text (their summaries)."""
+        from .. import playground_jobs
+
+        page = self.job_service.list(
+            requester, kind=playground_jobs.PLAYGROUND_RUN, limit=limit, offset=offset, mine=True
+        )
+        return {
+            "runs": [
+                {
+                    **{k: v for k, v in job.as_dict().items() if k in _RUN_FIELDS},
+                    "summary": job.result,  # the kind's summary_view: models and statuses, no text
                 }
-        result.update(
-            {
-                "status": "ok",
-                "text": completion.text,
-                "latency_ms": round((time.perf_counter() - started) * 1000),
-                "input_tokens": completion.prompt_tokens,
-                "output_tokens": completion.completion_tokens,
-                "served_model": completion.served_model,
-                "cost_usd": price(model, completion.prompt_tokens or 0, completion.completion_tokens or 0),
-            }
-        )
-        try:
-            output = extract_json_object(completion.text)
-        except ValueError:
-            result["validation"] = {"json": False, "issues": ["Output is not a JSON object"]}
-        else:
-            result["output"] = output
-            result["validation"] = self._gate_check(spec, case, output)
-        self.logger.info(
-            "playground_prompt_run",
-            extra={
-                "prompt_name": prompt_name,
-                "prompt_version": label,
-                "model_key": model,
-                "case_id": case_id,
-                "latency_ms": result["latency_ms"],
-                "kpi_name": "output_schema_valid",
-                "kpi_value": int(not result["validation"].get("issues")),
-            },
-        )
-        return result
+                for job in page.items
+            ],
+            "total": page.total,
+            "limit": page.limit,
+            "offset": page.offset,
+        }
+
+    def playground_item(self, requester, job_id: str) -> dict:
+        """One of the person's own runs with what each model answered, and for a prompt run the use case's hard gates
+        on each answer (the gates in force now)."""
+        from .. import playground_jobs
+
+        job = self.job_service.own(requester, playground_jobs.PLAYGROUND_RUN, job_id)
+        item: dict[str, Any] = {k: v for k, v in job.as_dict().items() if k in _RUN_FIELDS}
+        result = job.result
+        if result is None:  # waiting, running, failed, or cleared after KEEP_DAYS
+            return {**item, "result": None, "kept_days": playground_jobs.KEEP_DAYS}
+        if result.get("mode") == "prompt" and result.get("prompt_name"):
+            spec = self._spec_for(result["prompt_name"])
+            try:
+                case = self._case(result["prompt_name"], result["case_id"]) if result.get("case_id") else None
+            except ValueError:  # the case left the golden set since: the gates run without it
+                case = None
+            answers = []
+            for answer in result.get("results") or []:
+                if answer.get("status") == "ok":
+                    output = answer.get("output")
+                    answer = {
+                        **answer,
+                        "validation": (
+                            {"json": False, "issues": ["Output is not a JSON object"]}
+                            if output is None
+                            else self._gate_check(spec, case, output)
+                        ),
+                    }
+                answers.append(answer)
+            result = {**result, "results": answers}
+        return {**item, "result": result}
 
     def _spec_for(self, prompt_name: str):
         """The rules of the prompt's use case: its evaluation spec, or for a use case made in the app its

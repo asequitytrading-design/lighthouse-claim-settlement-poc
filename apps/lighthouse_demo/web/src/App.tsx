@@ -11,7 +11,7 @@ import ComingSoon, { ROADMAP_VIEWS, RoadmapView } from "./components/ComingSoon"
 import { AccessProvider, SignInGate, useAccess } from "./components/Access";
 import { EvalFinishedToast, JobsProvider, Nav, useJobs } from "./components/EvalJobs";
 import { ActivityPage, ActivityProvider, ActivityTray } from "./components/Activity";
-import { ActivityItem, EVAL_RUN, evalView } from "./lib/activity";
+import { ActivityItem, EVAL_RUN, evalView, PLAYGROUND_RUN, RUN_ROUTE } from "./lib/activity";
 
 // PF6: the first load carries the shell and Home; every other page loads its code when first opened.
 const AgentWorkspace = lazyPage(() => import("./components/AgentWorkspace"));
@@ -234,9 +234,14 @@ function Shell() {
     review: (name, version, run) => go("registry", [encodeURIComponent(name), version, run]),
     configurations: (useCase) => go("usecases", [encodeURIComponent(useCase), "configurations"]),
   };
-  // A job opens on its Activity page; a finished evaluation (Q6: eval.run) at its run's results
+  // A job opens on its Activity page; a finished evaluation (Q6: eval.run) at its run's results, a Playground run
+  // (Q7: playground.run) in the Playground with its answers
   const openItem = (item: ActivityItem) =>
-    item.queue?.kind === EVAL_RUN && item.queue.result_ref ? go("evals", [item.queue.result_ref]) : go("activity", [item.id]);
+    item.queue?.kind === EVAL_RUN && item.queue.result_ref
+      ? go("evals", [item.queue.result_ref])
+      : item.queue?.kind === PLAYGROUND_RUN && featureOn(features, "playground")
+        ? go("playground", [RUN_ROUTE, item.queue.job_id])
+        : go("activity", [item.id]);
   const activityOn = featureOn(features, "activity") && permits(can, "activity");
 
   return (
@@ -288,6 +293,7 @@ function Shell() {
                       onOpenRegistry={(name, version) =>
                         go("registry", name ? [encodeURIComponent(name), ...(version ? [version] : [])] : [])
                       }
+                      onOpenJob={(id) => go("activity", [id])}
                     />
                   )}
                   {view === "registry" && (

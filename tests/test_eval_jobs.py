@@ -229,5 +229,5 @@ def test_old_traces_are_cleared_hourly_where_jobs_are_kept(monkeypatch):
     profile = SimpleNamespace(ops_store=SimpleNamespace(kind="postgres"))
     assert ops_jobs.clear_results_every(profile) == 3600.0
     assert ops_jobs.clear_results_every(SimpleNamespace(ops_store=SimpleNamespace(kind="none"))) == 0.0
-    assert ops_jobs.clear_results(profile, LOG) == {"eval.traces": 1}
+    assert ops_jobs.clear_results(profile, LOG)["eval.traces"] == 1  # other kinds keep results too (Q7)
     assert jobs.peek(old.job_id).result is None and jobs.peek(new.job_id).result["traces"] == ["b"]

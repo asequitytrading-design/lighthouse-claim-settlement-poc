@@ -8,7 +8,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 (`python3 scripts/ledger.py archive`, `python3 scripts/ledger.py find <item>`). Phase 2-3 items of
 `docs/spec-workspace-v2.md` (B4-B9, B7a, D1, E1) were dropped with S1, S2, B1, B2, B10 on 2026-12-20 (X-60).
 
-**Next free:** ADR-051, revision 0037, ops revision ops_0004, coupling map 1.32.0 (claim them in the item's *Notes*).
+**Next free:** ADR-052, revision 0038, ops revision ops_0004, coupling map 1.32.0 (claim them in the item's *Notes*).
 
 | Item | What | Owner | Status | Branch | Updated | Notes | Priority | Area |
 |---|---|---|---|---|---|---|---|---|
@@ -18,6 +18,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | PF6 | Smaller first load: lazy pages, compression and cache headers, initial-JavaScript budget in CI | SDE3 | in review #197 | `feat/pf6-smaller-first-load` | 2026-12-22 | After PF4 | P0 | web |
 | X-66 | Home asks for the review queue once: Home and the left panel's waiting count share one `/api/review/queue` call per load (PF4 follow-up, #188) | SDE3 | open | – | 2026-12-22 | After PF6 (same UI files); reuse `src/lib/shared.ts`; no revision | P1 | web |
 | X-67 | Team rules and skills learn from the Q6 and PF5 reviews: the `dev` ruleset (checks `test` and `pr-ready`, code owner's approval), check summary from the final head, the review-fix loop, already-merged and behind-`dev` checks, a background-jobs checklist, running the change for real before review; Copilot kit in step | Lead | done #194 | `docs/x-67-skills-lessons` | 2026-12-22 | Docs and skills only; ruleset already changed on GitHub (2026-12-22) | P0 | docs |
+| X-68 | Job limits set by superadmins in the app: a *Job limits* page (Settings) to change, per job kind, running at once per person and per organization, waiting per person, and a worker's `max_concurrent`; saved in a platform table (audited, no restart; the profile's values stay the defaults), read through the one place jobs read limits (Q7); every kind, not only the Playground | Lead | open | – | 2026-12-22 | After Q7; revision 0037, ADR-051, new permission `jobs.limits.manage` (superadmin); asked by the Lead in Q7 | P0 | core, api, web |
 | PF7 | Lakebase conversation store: effective store reported, `PGHOST` mapping fixed, survives a restart | Lead | open | – | 2026-12-20 | Coupling map 1.23.0; needs the Lead's OK on Databricks | P0 | core |
 | PF8 | Access store on Lakebase (sessions, principals, bindings, audit), only if PF9's interim numbers miss the targets | TL | open | – | 2026-12-20 | ADR-047, revision 0036, coupling map 1.24.0; gated (PD-5) | P0 | core |
 | PF9 | Before/after benchmark on the client's workspace (probe, app service principal's query history) | Lead | open | – | 2026-12-20 | After PF0 in a hand-over zip; again after PF1-PF6; decides PF8 | P0 | docs |
@@ -29,7 +30,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | Q4 | Jobs API: list, detail, cancel with impact, live updates by SSE with polling fallback | Lead | done #178 | `feat/q4-jobs-api` | 2026-12-21 | Coupling map 1.28.0; after Q2 | P0 | api |
 | Q5 | Activity in the UI: header tray, Activity page, job detail, finish notices, `useJob`; replaces the evaluation-only provider | Lead | done #190 | `feat/q5-activity-ui` | 2026-12-22 | After Q4, PF2, PF4 | P0 | web |
 | Q6 | Evaluations on the queue (replaces `api/jobs.py`), traces as a follow-up job, survive restarts | Lead | done #192 | `feat/q6-evals-queue` | 2026-12-22 | ADR-050; ops revision ops_0003; coupling map 1.31.0; after Q3, Q5 | P0 | api, worker |
-| Q7 | Playground runs on the queue; results kept and reopenable | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 | api, worker, web |
+| Q7 | Playground runs on the queue; results kept and reopenable | Lead | done #195 | `feat/q7-playground-queue` | 2026-12-22 | After Q3, Q5 | P0 | api, worker, web |
 | Q8 | Studio drafting, scorer trial and check, first test on the queue | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 | api, worker |
 | Q9 | Datasets and imports on the queue (upload, preview, golden adopt, people file, seed import) | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 | api, worker |
 | Q10 | Platform operations as jobs and worker schedules (doctor, syncs, release decisions; usage collection and checks off the API threads) | Lead | done #181 | `feat/q10-platform-ops-jobs` | 2026-12-21 | Ops revision ops_0002; coupling map 1.29.0; after Q3; doctor and gateway-check routes as jobs wait for Q5/Q6 | P0 | worker |

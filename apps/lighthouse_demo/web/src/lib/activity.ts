@@ -7,6 +7,9 @@ import type { EvalJob, JobStatus, QueueJob } from "../api";
 
 export type Source = "queue";
 export const EVAL_RUN = "eval.run";
+export const PLAYGROUND_RUN = "playground.run";
+/** The Playground's address of one run (#playground/run/<job id>, Q7); here so the shell needs no Playground code (PF6). */
+export const RUN_ROUTE = "run";
 /** Follow-up work the person did not start by hand (a run's traces): listed in Activity, never a finish notice of its
  *  own; the evaluation's notice already says the run is done. */
 export const FOLLOW_UP_KINDS: ReadonlySet<string> = new Set(["eval.traces"]);

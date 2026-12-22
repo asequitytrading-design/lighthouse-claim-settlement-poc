@@ -162,13 +162,19 @@ class UsageRecorder(PlatformWriter):
 
 @contextmanager
 def tracked_run(
-    profile: Profile, logger: logging.Logger, activity: str, recorder: UsageRecorder | None = None, **context: Any
+    profile: Profile,
+    logger: logging.Logger,
+    activity: str,
+    recorder: UsageRecorder | None = None,
+    per_thread: bool = False,
+    **context: Any,
 ) -> Iterator[UsageTracker]:
-    """Tag every gateway call in the block with the run's context and record it."""
+    """Tag every gateway call in the block with the run's context and record it; ``per_thread``: this thread's
+    calls only, so runs in other threads at the same time keep their own (Q7)."""
     tracker = UsageTracker(
         context_from_profile(profile, activity=activity, **context), recording=should_record(profile)
     )
-    with activate(tracker):
+    with activate(tracker, per_thread=per_thread):
         try:
             yield tracker
         finally:

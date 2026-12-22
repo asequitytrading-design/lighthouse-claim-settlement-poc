@@ -414,11 +414,24 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         return {"deleted": session_id}
 
     @app.post("/api/playground")
-    def playground(request: PlaygroundRequest):
-        unknown = [m for m in request.models if m not in services.offered_models]
+    def playground(body: PlaygroundRequest, request: Request):
+        """Starts a ``playground.run`` job (Q7): ``202`` with its ID; the Playground follows it and opens the result
+        from its history."""
+        unknown = [m for m in body.models if m not in services.offered_models]
         if unknown:
             raise HTTPException(400, f"unknown models: {unknown}")
-        return {"results": services.playground(request.models, request.prompt, request.system)}
+        started = services.start_playground(requester_of(request), body.models, body.prompt, body.system)
+        return JSONResponse(job_started(services, started), 202)
+
+    @app.get("/api/playground/history")
+    def playground_history(request: Request, limit: int = 10, offset: int = 0):
+        """The signed-in person's own runs, newest first, without text (Q7)."""
+        return services.playground_history(requester_of(request), limit, offset)
+
+    @app.get("/api/playground/history/{job_id}")
+    def playground_history_item(job_id: str, request: Request):
+        """One of the person's own runs with what the models answered; anyone else's is not found (Q7)."""
+        return services.playground_item(requester_of(request), job_id)
 
     @app.get("/api/usage/summary")
     def usage_summary(request: Request, hours: int = 24, use_case: str | None = None, org_id: str | None = None):
@@ -1537,11 +1550,18 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         _own_prompt(body.prompt_name, request)
         if body.model not in services.offered_models:
             raise HTTPException(400, f"unknown model: {body.model}")
-        return _registry_call(
-            lambda: services.playground_prompt(
-                body.model, body.prompt_name, body.case_id, body.input, body.variables, body.version
+        started = _registry_call(
+            lambda: services.start_playground_prompt(
+                requester_of(request),
+                body.model,
+                body.prompt_name,
+                body.case_id,
+                body.input,
+                body.variables,
+                body.version,
             )
         )
+        return JSONResponse(job_started(services, started), 202)
 
     @app.get("/api/errors/{reference}")  # before the UI's catch-all route
     def error_details(reference: str, request: Request):

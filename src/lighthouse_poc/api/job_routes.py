@@ -79,6 +79,7 @@ def _since(raw: str) -> datetime:
 def install_job_routes(app: FastAPI, services) -> None:
     import lighthouse_poc.platform.ops_jobs  # noqa: F401 - registers the platform kinds, so their labels are known
     import lighthouse_poc.eval_jobs  # noqa: F401 - and the evaluation kinds: labels, result views and permissions (Q6)
+    import lighthouse_poc.playground_jobs  # noqa: F401 - and the Playground's (Q7)
 
     def shown(job) -> dict[str, Any]:
         """A job as the API gives it, with the label people read and, when it ended badly, its catalogued notice (Q5:

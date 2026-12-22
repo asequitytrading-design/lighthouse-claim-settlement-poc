@@ -5,6 +5,8 @@ from types import SimpleNamespace
 import pytest
 from test_access_enforcement import Person, _app
 from test_api_registry import Model, Store, _client
+
+from job_harness import playground
 from test_use_cases import _index
 
 from lighthouse_poc.platform.dialect import PostgresDialect
@@ -105,11 +107,11 @@ def test_playground_uses_the_saved_records_and_the_use_cases_gates():
     client.post("/api/prompts", json=_body())
     cases = client.get(f"/api/playground/cases?prompt_name={FULL}").json()["cases"]
     assert [(c["case_id"], c["inputs"]) for c in cases] == [("DL-1", record["inputs"])]
-    run = client.post(
-        "/api/playground/run", json={"model": "small", "prompt_name": FULL, "version": "1", "case_id": "DL-1"}
-    ).json()
+    run = playground(
+        client, "/api/playground/run", {"model": "small", "prompt_name": FULL, "version": "1", "case_id": "DL-1"}
+    )
     assert "Crown on tooth 12" in Model.last[0]["content"]
-    assert [g["name"] for g in run["validation"]["gates"]] == [
+    assert [g["name"] for g in run["results"][0]["validation"]["gates"]] == [
         "json_object",
         "required_fields",
         "non_decision_boundary",

@@ -353,6 +353,24 @@ export type QueueJobDetail = QueueJob & {
 /** What a route that started a job answers (202). */
 /** A route that started a job answers 202 with this (QD-1); `new` is false when the same request already had one. */
 export type JobStarted = { job_id: string; status: JobStatus; label: string; new?: boolean };
+/** One of the person's own Playground runs as listed (Q7): no text, the models and how each did. */
+export type PlaygroundRunRow = {
+  job_id: string;
+  status: JobStatus;
+  notice_code: string | null;
+  queued_at: string | null;
+  finished_at: string | null;
+  summary: {
+    mode: "text" | "prompt";
+    prompt_name: string | null;
+    prompt_version: string | null;
+    case_id: string | null;
+    models: { model: string; status: string }[];
+  } | null;
+};
+/** A run reopened: what each model answered (with the use case's gates on a prompt run); null while it runs or after
+ * its result was cleared (kept_days). */
+export type PlaygroundRunItem = Omit<PlaygroundRunRow, "summary"> & { result: any | null; kept_days?: number };
 export type JobCounts = Record<JobStatus, number>;
 
 export const jobs = {
@@ -380,11 +398,15 @@ export const api = {
       `/api/sessions/${id}`,
     ),
   deleteSession: (id: string) => json(`/api/sessions/${id}`, { method: "DELETE" }),
+  // Q7: a Playground run is a background job (202 with its ID); its result opens from the person's history
   playground: (models: string[], prompt: string, system?: string) =>
-    json<{ results: any[] }>("/api/playground", {
+    json<JobStarted>("/api/playground", {
       method: "POST",
       body: send<"PlaygroundRequest">({ models, prompt, system: system || null }),
-    }).then((r) => r.results),
+    }),
+  playgroundHistory: (limit: number, offset: number) =>
+    json<{ runs: PlaygroundRunRow[]; total: number }>(`/api/playground/history?limit=${limit}&offset=${offset}`),
+  playgroundRun: (jobId: string) => json<PlaygroundRunItem>(`/api/playground/history/${enc(jobId)}`),
   usage: (hours: number) => json<any>(`/api/usage/summary?hours=${hours}`),
   cache: () => json<{ entries?: number; hits?: number; backend: string }>("/api/cache"),
   recent: (limit = 25) => json<{ calls: any[] }>(`/api/usage/recent?limit=${limit}`).then((r) => r.calls),
@@ -674,7 +696,7 @@ export const api = {
     case_id?: string | null;
     input?: string | null;
     variables?: Record<string, string> | null;
-  }) => json<any>("/api/playground/run", { method: "POST", body: JSON.stringify(body) }),
+  }) => json<JobStarted>("/api/playground/run", { method: "POST", body: JSON.stringify(body) }),
 };
 
 const enc = encodeURIComponent;
