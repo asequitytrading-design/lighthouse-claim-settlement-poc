@@ -6,8 +6,7 @@ Create Date: 2026-12-22
 
 One row per job kind, plus the row ``*`` for every kind. An empty value, or no row, means the deployment's profile
 (section ``jobs`` and ``worker.max_concurrent``) as before; nothing is copied, so an environment behaves exactly as it
-did until someone saves a limit. Revision 0036 is reserved on the Work board for PF8 and not merged; this revision
-follows 0035 and the one merged second renumbers.
+did until someone saves a limit. It follows 0035: number 0036 is kept for a later change.
 """
 from lighthouse_poc.platform.migrations import run_sql
 

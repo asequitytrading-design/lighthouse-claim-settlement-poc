@@ -107,7 +107,7 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | 0033_resource_share | New table `resource_share`: who a prompt is shared with; empty until somebody shares one (ADR-043) |
 # MAGIC | 0034_org_name_key | New column `organization.name_key`, filled from the names: organization names become unique across the platform (a duplicate is reported in the log, never renamed; an administrator renames one and re-runs) |
 # MAGIC | 0035_people | New column `principal.email_key` (e-mail addresses unique across the platform; a shared address is logged, never merged); `disabled` becomes `suspended`; every person gets a home organization (Platform Team when they have a role there, else their oldest role's); people can be added before their first sign-in (ADR-044) |
-# MAGIC | 0037_job_limit | New table `job_limit`: background-job limits set by superadmins on the *Job limits* page; empty until one is saved, so the deployment's limits count (ADR-051). 0036 is reserved for PF8 and not part of this release |
+# MAGIC | 0037_job_limit | New table `job_limit`: background-job limits set by superadmins on the *Job limits* page; empty until one is saved, so the deployment's limits count (ADR-051). |
 # MAGIC
 # MAGIC The operational store for background jobs (Postgres only: Lakebase in the POC phase, ADR-048) has its own chain in
 # MAGIC `src/lighthouse_poc/platform/alembic_ops/versions`, applied by the cell *Operational store* below:

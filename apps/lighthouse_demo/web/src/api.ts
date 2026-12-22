@@ -428,7 +428,30 @@ export type PlaygroundRunRow = {
 export type PlaygroundRunItem = Omit<PlaygroundRunRow, "summary"> & { result: any | null; kept_days?: number };
 export type JobCounts = Record<JobStatus, number>;
 
+/** Job limits (X-68): what superadmins may change; empty (null) means the deployment's value. */
+export type JobLimitValues = {
+  per_person?: number | null;
+  per_org?: number | null;
+  queued_per_person?: number | null;
+  max_concurrent?: number | null;
+};
+export type JobLimitRow = {
+  kind: string; // "*": every kind
+  label: string;
+  saved: JobLimitValues;
+  deployment: JobLimitValues;
+  in_force?: JobLimitValues;
+  updated_by?: string;
+  updated_at?: string;
+};
+
 export const jobs = {
+  limits: () => json<{ editable: boolean; kinds: JobLimitRow[] }>("/api/platform/job-limits"),
+  saveLimits: (kind: string, values: JobLimitValues) =>
+    json<{ editable: boolean; kinds: JobLimitRow[] }>(`/api/platform/job-limits/${encodeURIComponent(kind)}`, {
+      method: "PUT",
+      body: JSON.stringify(values),
+    }),
   list: (limit: number, offset: number, status?: JobStatus[]) =>
     json<{ items: QueueJob[]; total: number; limit: number; offset: number }>(
       `/api/jobs?${page(limit, offset)}${status?.length ? `&status=${status.join(",")}` : ""}`,
