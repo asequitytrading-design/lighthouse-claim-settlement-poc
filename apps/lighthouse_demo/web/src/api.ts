@@ -353,6 +353,25 @@ export type QueueJobDetail = QueueJob & {
 /** What a route that started a job answers (202). */
 /** A route that started a job answers 202 with this (QD-1); `new` is false when the same request already had one. */
 export type JobStarted = { job_id: string; status: JobStatus; label: string; new?: boolean };
+/** One of the person's own Studio or scorer jobs (Q8): how it stands and, once it ended, its whole result. */
+export type OwnJob<T> = { job_id: string; kind: string; status: JobStatus; progress: number | null; message: string | null; notice: Notice | null; result: T | null };
+
+/** Waits for a job the person started: reads it with a growing pause (0.4 s to 2 s) until it ended. Resolves with
+ *  its result; a job that failed or was cancelled throws its catalogued notice, like a route that refused. */
+async function settle<T>(started: Promise<JobStarted>, path: (id: string) => string, onStarted?: (id: string) => void): Promise<T> {
+  const { job_id } = await started;
+  onStarted?.(job_id);
+  let pause = 400;
+  for (;;) {
+    const found = await json<OwnJob<T>>(path(job_id));
+    if (found.status === "succeeded" && found.result != null) return found.result;
+    if (found.status !== "queued" && found.status !== "running") {
+      throw new ApiError(409, found.notice, found.notice ? found.notice.message : `The job ended ${found.status}`);
+    }
+    await new Promise((done) => setTimeout(done, pause));
+    pause = Math.min(pause * 1.5, 2000);
+  }
+}
 /** One of the person's own Playground runs as listed (Q7): no text, the models and how each did. */
 export type PlaygroundRunRow = {
   job_id: string;
@@ -640,27 +659,40 @@ export const api = {
       body: JSON.stringify({ content, change_note, ai_drafted }),
     }),
   studio: (useCase: string) => json<StudioInfo>(`/api/usecases/${enc(useCase)}/studio`),
-  studioScorer: (useCase: string, body: { request: string; kind: string; current: string }) =>
-    json<{ status: "draft" | "cannot" | "invalid"; explanation: string; errors: string[]; content: string | null }>(
-      `/api/usecases/${enc(useCase)}/studio/scorers`,
-      { method: "POST", body: JSON.stringify(body) },
+  /** Q8: the drafts run as background jobs; each call starts one, tells `onStarted` its ID (for the banner) and resolves
+   *  with the draft when the job ends, or throws its catalogued notice. */
+  studioScorer: (useCase: string, body: { request: string; kind: string; current: string }, onStarted?: (id: string) => void) =>
+    settle<{ status: "draft" | "cannot" | "invalid"; explanation: string; errors: string[]; content: string | null }>(
+      json<JobStarted>(`/api/usecases/${enc(useCase)}/studio/scorers`, { method: "POST", body: JSON.stringify(body) }),
+      (id) => `/api/usecases/${enc(useCase)}/studio/jobs/${enc(id)}`,
+      onStarted,
     ),
   studioRecords: (
     useCase: string,
     body: { scenario: string; count: number; records: DatasetRecord[]; dataset?: string; drafted: DatasetRecord[]; request: string },
+    onStarted?: (id: string) => void,
   ) =>
-    json<{ status: "draft" | "cannot" | "invalid"; explanation: string; errors: string[]; asked: number; records: ReviewedRecord[] }>(
-      `/api/usecases/${enc(useCase)}/studio/records`,
-      { method: "POST", body: JSON.stringify(body) },
+    settle<{ status: "draft" | "cannot" | "invalid"; explanation: string; errors: string[]; asked: number; records: ReviewedRecord[] }>(
+      json<JobStarted>(`/api/usecases/${enc(useCase)}/studio/records`, { method: "POST", body: JSON.stringify(body) }),
+      (id) => `/api/usecases/${enc(useCase)}/studio/jobs/${enc(id)}`,
+      onStarted,
     ),
   scorerVersions: (useCase: string, name: string) =>
     json<{ kind: string; versions: ScorerVersion[] }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}`),
   scorerContent: (useCase: string, name: string, v: number) =>
     json<{ content: string }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}`),
-  checkScorer: (useCase: string, name: string, v: number) =>
-    json<{ results: ScorerCheckResult[] }>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}/check`, { method: "POST" }),
-  tryScorer: (useCase: string, content: string) =>
-    json<ScorerTrial>(`/api/usecases/${enc(useCase)}/scorers/trial`, { method: "POST", body: JSON.stringify({ content }) }),
+  checkScorer: (useCase: string, name: string, v: number, onStarted?: (id: string) => void) =>
+    settle<{ results: ScorerCheckResult[] }>(
+      json<JobStarted>(`/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}/check`, { method: "POST" }),
+      (id) => `/api/usecases/${enc(useCase)}/scorers/jobs/${enc(id)}`,
+      onStarted,
+    ),
+  tryScorer: (useCase: string, content: string, onStarted?: (id: string) => void) =>
+    settle<ScorerTrial>(
+      json<JobStarted>(`/api/usecases/${enc(useCase)}/scorers/trial`, { method: "POST", body: JSON.stringify({ content }) }),
+      (id) => `/api/usecases/${enc(useCase)}/scorers/jobs/${enc(id)}`,
+      onStarted,
+    ),
   decideScorer: (useCase: string, name: string, v: number, decision: string, note: string) =>
     json<{ version: ScorerVersion; mlflow: { status: string; detail: string; name?: string } | null }>(
       `/api/usecases/${enc(useCase)}/scorers/${enc(name)}/versions/${v}/decision`,

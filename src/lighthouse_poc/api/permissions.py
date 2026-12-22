@@ -193,6 +193,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/usecases/{name}/scorers"): _r("usecase.view", "usecase"),
     ("POST", "/api/usecases/{name}/scorers"): _r("scorer.create", "usecase"),
     ("POST", "/api/usecases/{name}/scorers/trial"): _r("eval.run", "usecase"),
+    ("GET", "/api/usecases/{name}/scorers/jobs/{job_id}"): _r("eval.run", "usecase"),  # own trials, checks (Q8)
     ("GET", "/api/usecases/{name}/scorers/{scorer}"): _r("usecase.view", "usecase"),
     ("GET", "/api/usecases/{name}/scorers/{scorer}/versions/{version}"): _r("usecase.view", "usecase"),
     ("POST", "/api/usecases/{name}/scorers/{scorer}/versions/{version}/check"): _r("eval.run", "usecase"),
@@ -204,6 +205,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     # the endpoint lets only its author or someone with usecase.edit archive it
     ("GET", "/api/usecases/{name}/studio"): _r("studio.use", "usecase"),
     ("POST", "/api/usecases/{name}/studio/scorers"): _r("studio.use", "usecase"),
+    ("GET", "/api/usecases/{name}/studio/jobs/{job_id}"): _r("studio.use", "usecase"),  # own drafts (Q8)
     ("POST", "/api/usecases/{name}/studio/records"): _r(
         "studio.use", "usecase"
     ),  # a dataset of the body: checked in the route

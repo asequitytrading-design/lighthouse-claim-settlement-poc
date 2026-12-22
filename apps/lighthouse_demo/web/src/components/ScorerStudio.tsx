@@ -4,6 +4,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, Loader2, Pencil, Send, Sparkles, Trash2, X } from "lucide-react";
 import { api, ScorerFields, ScorerTrial, StudioInfo } from "../api";
+import { RunningInBackground, useJob } from "./Activity";
 import { TrialResult } from "./Guidance";
 import { Badge, btn, ErrorNotice, IconButton } from "./ui";
 
@@ -241,6 +242,8 @@ export function ScorerStudio({
   const [kind, setKind] = useState<"either" | "rubric" | "judge">("either");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<"" | "draft" | "save" | "part">("");
+  const [jobId, setJobId] = useState<string | null>(null); // the draft running in the background (Q8)
+  const { job } = useJob(busy === "draft" ? jobId : null);
   const [error, setError] = useState<unknown>(null);
   const end = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
@@ -304,7 +307,7 @@ export function ScorerStudio({
       setRequest("");
       setFile(null);
       try {
-        const found = await api.studioScorer(useCase, { request: said, kind: draft ? "either" : kind, current: draft?.content ?? "" });
+        const found = await api.studioScorer(useCase, { request: said, kind: draft ? "either" : kind, current: draft?.content ?? "" }, setJobId);
         if (!alive.current) return;
         let made: Draft | null = null;
         if (found.content) {
@@ -359,6 +362,7 @@ export function ScorerStudio({
       <button onClick={onCancel} className={btn.back}>
         <ArrowLeft size={15} /> {name ? `Back to ${name}` : "All prompt scorers"}
       </button>
+      <RunningInBackground job={job && job.job_id === jobId ? job : null} />
       <div className="grid lg:grid-cols-2 gap-4 items-start">
         <section className="rounded-xl border border-line flex flex-col min-h-[26rem] max-h-[56vh]" aria-label="Studio chat">
           <div className="px-3 py-2 border-b border-line flex items-center gap-2 text-sm font-medium">

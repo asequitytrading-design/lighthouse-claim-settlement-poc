@@ -17,6 +17,7 @@ import {
   UseCaseSettings as Settings,
 } from "../api";
 import { useAccess } from "./Access";
+import { RunningInBackground, useJob } from "./Activity";
 import { ConfirmDialog } from "./Confirm";
 import { TrialResult } from "./Guidance";
 import { Card } from "./Page";
@@ -326,6 +327,8 @@ function ScorerDetail({
   const [busy, setBusy] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [mirror, setMirror] = useState<string | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null); // the check or trial running in the background (Q8)
+  const { job } = useJob(busy === "check" ? jobId : null);
   const load = () =>
     api
       .scorerVersions(useCase, name)
@@ -374,8 +377,8 @@ function ScorerDetail({
     run("check", async () => {
       setResults(null);
       setTrial(null);
-      setResults((await api.checkScorer(useCase, name, number!)).results);
-      setTrial(await api.tryScorer(useCase, content!));
+      setResults((await api.checkScorer(useCase, name, number!, setJobId)).results);
+      setTrial(await api.tryScorer(useCase, content!, setJobId));
     });
   const [retiring, setRetiring] = useState(false);
   const decide = (decision: string) =>
@@ -396,6 +399,7 @@ function ScorerDetail({
       <button onClick={onBack} className={btn.back}>
         <ArrowLeft size={15} /> All prompt scorers
       </button>
+      <RunningInBackground job={job && job.job_id === jobId ? job : null} />
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-sm font-medium">{name}</span>
         {versions && (
