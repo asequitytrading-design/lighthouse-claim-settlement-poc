@@ -127,6 +127,18 @@ def test_every_job_the_api_gives_carries_the_label_people_read():
     assert ops_jobs.DOCTOR.label == "Setup check" and services.job_service.label("nothing.known") == "nothing.known"
 
 
+def test_a_job_that_ended_badly_carries_its_catalogued_notice_with_the_job_as_reference():
+    app, services = setup()
+    dev = Person(app, "ap-developer")
+    job = job_of(services, dev)
+    assert dev.get(f"/api/jobs/{job.job_id}").json()["notice"] is None
+    services.job_service.start(job.job_id)
+    services.job_service.fail(job.job_id)
+    notice = dev.get(f"/api/jobs/{job.job_id}").json()["notice"]
+    assert notice["code"] == "job_failed" and notice["reference"] == job.job_id and notice["retryable"] is True
+    assert notice["title"] and notice["action"] and "Traceback" not in json.dumps(notice)
+
+
 def test_cancel_asks_first_and_does_what_the_impact_said():
     app, services = setup()
     dev, admin = Person(app, "ap-developer"), Person(app, "ap-admin")

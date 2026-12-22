@@ -33,6 +33,7 @@ from ..jobs.errors import (
     JobRequestInvalid,
 )
 from .auth import refusal_notice
+from .errors import notice_for_code
 from ..jobs.service import PAGE_SIZES
 
 
@@ -67,8 +68,10 @@ def install_job_routes(app: FastAPI, services) -> None:
     import lighthouse_poc.platform.ops_jobs  # noqa: F401 - registers the platform kinds, so their labels are known
 
     def shown(job) -> dict[str, Any]:
-        """A job as the API gives it, with the label people read (Q5)."""
-        return {**job.as_dict(), "label": services.job_service.label(job.kind)}
+        """A job as the API gives it, with the label people read and, when it ended badly, its catalogued notice (Q5:
+        the job page shows it with ``ErrorNotice``; the reference is the job ID, which its log lines carry)."""
+        notice = notice_for_code(job.notice_code, job.job_id) if job.notice_code else None
+        return {**job.as_dict(), "label": services.job_service.label(job.kind), "notice": notice}
 
     for refused in (
         JobNotFound,
