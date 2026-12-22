@@ -30,6 +30,7 @@ def _r(permission: str, resource: str | None = None) -> RouteRule:
 ROUTES: dict[tuple[str, str], RouteRule] = {
     # background jobs (Q4): JobService scopes them (own; the org's with job.view.all) and checks job.cancel per job
     ("GET", "/api/jobs"): _r("job.view"),
+    ("GET", "/api/jobs/summary"): _r("job.view"),  # Activity's score cards (Q5); scoped in JobService
     ("GET", "/api/jobs/stream"): _r("job.view"),
     ("GET", "/api/jobs/{job_id}"): _r("job.view"),
     ("GET", "/api/jobs/{job_id}/impact"): _r("job.view"),

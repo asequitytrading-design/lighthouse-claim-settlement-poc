@@ -307,6 +307,53 @@ export const access = {
 /** What stands in the way of retiring or revoking something, what to do first, and what else it changes. */
 export type Impact = { blockers: string[]; next: string[]; effects: string[] };
 
+/** Background jobs (spec-async-jobs Q4/Q5): the queue's view of one job, as `/api/jobs` gives it. */
+export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+export type QueueJob = {
+  job_id: string;
+  kind: string;
+  /** What people read (e.g. "Setup check"); the kind's name when it has none. */
+  label: string;
+  status: JobStatus;
+  org_id: string | null;
+  principal_id: string | null;
+  resource_type: string | null;
+  resource_id: string | null;
+  progress: number | null;
+  message: string | null;
+  attempts: number;
+  notice_code: string | null;
+  /** The catalogued notice of a job that ended badly (reference: the job ID). */
+  notice?: Notice | null;
+  result_ref: string | null;
+  result: any;
+  cancel_requested: boolean;
+  queued_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  updated_at: string | null;
+};
+export type QueueJobDetail = QueueJob & {
+  events: { seq: number; kind: string; at: string | null; progress: number | null; message: string | null }[];
+  /** Jobs of the same kind waiting before this one. */
+  ahead: number;
+};
+/** What a route that started a job answers (202). */
+export type JobStarted = { job_id: string; status: JobStatus; label: string };
+export type JobCounts = Record<JobStatus, number>;
+
+export const jobs = {
+  list: (limit: number, offset: number, status?: JobStatus[]) =>
+    json<{ items: QueueJob[]; total: number; limit: number; offset: number }>(
+      `/api/jobs?${page(limit, offset)}${status?.length ? `&status=${status.join(",")}` : ""}`,
+    ),
+  get: (id: string) => json<QueueJobDetail>(`/api/jobs/${encodeURIComponent(id)}`),
+  /** Score cards: queued and running now; finished since `since` (the person's local midnight). */
+  summary: (since: string) => json<{ counts: JobCounts; since: string }>(`/api/jobs/summary?since=${encodeURIComponent(since)}`),
+  cancelImpact: (id: string) => json<Impact>(`/api/jobs/${encodeURIComponent(id)}/impact`),
+  cancel: (id: string) => json<QueueJob>(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+};
+
 export const api = {
   /** The full check (live settings, model connection, conversation store); never on the way to the shell (PF4). */
   healthDeep: () => json<Record<string, any>>("/api/health/deep"),
@@ -457,8 +504,9 @@ export const api = {
   createGatewayKey: (agentId: string) => json<NewGatewayKey>(`/api/agents/marketplace/${enc(agentId)}/gateway-key`, { method: "POST" }),
   removeGatewayKey: (agentId: string) =>
     json<{ removed: boolean }>(`/api/agents/marketplace/${enc(agentId)}/gateway-key`, { method: "DELETE" }),
-  doctor: () => json<DoctorResult>("/api/platform/doctor"),
-  runDoctor: () => json<DoctorResult>("/api/platform/doctor/run", { method: "POST" }),
+  doctor: () => json<DoctorResult & { job?: QueueJob }>("/api/platform/doctor"),
+  /** Q5: a run is a background job (202 with its ID), or the reason it cannot run here. */
+  runDoctor: () => json<JobStarted | Extract<DoctorResult, { available: false }>>("/api/platform/doctor/run", { method: "POST" }),
   promptVersions: (name: string) => json<PromptVersions>(`/api/prompts/${enc(name)}/versions`),
   retireVersions: (name: string, versions: string[]) =>
     json<{ name: string; versions: string[]; retired: boolean; unpublished: boolean }>(`/api/prompts/${enc(name)}/versions/retire`, {

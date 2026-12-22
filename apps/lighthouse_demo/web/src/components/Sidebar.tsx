@@ -2,6 +2,7 @@ import { Mark, PRODUCT } from "../brand";
 import { useAccess, UserMenu } from "./Access";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import {
+  Activity as ActivityIcon,
   BarChart3,
   BookMarked,
   Bot,
@@ -26,7 +27,7 @@ import {
   SquareTerminal,
   Wand2,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { api, forMe } from "../api";
 
 // Left panel (docs/spec-workspace-v2.md, Track A): Workspace / Build / Operate, a footer with the
@@ -36,6 +37,7 @@ import { api, forMe } from "../api";
 // registered agent (ADR-026), and each agent's conversations are listed next to its chat.
 export type View =
   | "home"
+  | "activity"
   | "doctor"
   | "agents"
   | "agentsold"
@@ -60,6 +62,7 @@ export type View =
 export type Features = Record<string, boolean>;
 export const FEATURE_OF: Record<View, string> = {
   home: "home",
+  activity: "activity",
   agents: "agents",
   agentsold: "agents_old",
   marketplace: "agent_marketplace",
@@ -87,6 +90,7 @@ export const PERMISSION_OF: Partial<Record<View, string | string[]>> = {
   access: ["org.member.manage", "org.settings.manage", "access.audit.view"],
   organizations: ["org.manage", "org.create"],
   doctor: "doctor.run",
+  activity: "job.view",
 };
 export const permits = (can: (p: string) => boolean, view: View): boolean => {
   const need = PERMISSION_OF[view];
@@ -101,6 +105,7 @@ export const GROUPS: { label: string; items: Item[] }[] = [
       { id: "home", label: "Home", icon: Home },
       { id: "marketplace", label: "Agent Registry", icon: Store }, // every agent with its prompt; create, edit, delete
       { id: "usecases", label: "Use cases", icon: Layers },
+      { id: "activity", label: "Activity", icon: ActivityIcon }, // background jobs (Q5)
     ],
   },
   {
@@ -372,7 +377,7 @@ export default function Sidebar(p: Props) {
 
 /** Fixed top header (X-13): sidebar toggle, the product's mark and name on the left, the signed-in
  *  person and organization (account menu) on the right. Pages scroll below it. */
-export function TopBar({ collapsed, onCollapse }: { collapsed: boolean; onCollapse: () => void }) {
+export function TopBar({ collapsed, onCollapse, tray }: { collapsed: boolean; onCollapse: () => void; tray?: ReactNode }) {
   return (
     <header className="h-14 shrink-0 border-b border-line bg-panel flex items-center gap-2 px-3 z-40">
       <button
@@ -388,7 +393,8 @@ export function TopBar({ collapsed, onCollapse }: { collapsed: boolean; onCollap
         <div className="font-semibold leading-tight text-accent">{PRODUCT}</div>
         <div className="text-xs text-muted leading-tight">Agentic Platform</div>
       </div>
-      <div className="ml-auto">
+      <div className="ml-auto flex items-center gap-1">
+        {tray /* the Activity tray (Q5): running count, the last finished jobs, Open Activity */}
         <UserMenu collapsed={false} placement="header" />
       </div>
     </header>

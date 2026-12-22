@@ -211,6 +211,8 @@ service on local Postgres (< 1 s); not yet on Lakebase, whose pooler may drop NO
 
 ### Q5: Activity in the UI
 
+**Status (2026-12-22, #190): built locally.** `components/Activity.tsx` (`ActivityProvider`, `ActivityTray`, `ActivityPage`, the job page, `useJob`, `RunningInBackground`), `lib/activity.ts` and `lib/jobFeed.ts` (the stream with PF2's polling as the fallback; unit tested), `GET /api/jobs/summary` for the score cards, job labels and a job's catalogued notice; evaluations are shown and announced from the same provider until Q6. The Doctor run is a `platform.doctor` job (`202`) the page follows with `useJob`; the gateway check and the models sync move with Q6. Not run on Databricks.
+
 **Builds:** a header tray (running count, the last finished jobs, *Open Activity*); the *Activity* page (score cards
 first: running, waiting, finished today, failed; paginated list with *Actions*: open, cancel); a job detail page
 (progress, events, result, `ErrorNotice` on failure); a toast and an `announce` when a job finishes, with a link to the
@@ -246,7 +248,7 @@ collection instead of the API's daemon threads; the embedded worker runs them wh
 `platform.doctor`, `platform.gateway_check` (results only for their permission) and `release.record`: an approval
 enqueues its evidence, recorded as the system with retries, and recorded in the app when it cannot be queued (QD-5).
 **Moves later, on these items:**
-- **Q5/Q6:** the doctor route (`POST /api/platform/doctor/run`), a gateway-check route and the models sync answer `202`
+- **Q5/Q6:** the doctor route (`POST /api/platform/doctor/run`; done in Q5, #190), a gateway-check route and the models sync answer `202`
   with a job ID once the Activity UI and the `useJob` pattern can follow a job; the doctor and gateway-check kinds are
   ready, the models sync gets its kind then. Each new route goes into `api/permissions.py` `ROUTES` with the
   one-second test.

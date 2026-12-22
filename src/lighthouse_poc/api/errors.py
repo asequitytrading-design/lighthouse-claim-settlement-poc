@@ -883,6 +883,17 @@ def new_reference() -> str:
 CATALOG = ErrorCatalog()
 
 
+def notice_for_code(code: str, reference: str = "") -> dict | None:
+    """The catalogued notice of a code kept on a record (a job's ``notice_code``, Q5), as the UI's ``Notice``; None for
+    a code the catalogue does not know. ``reference`` is what the log lines carry for it (the job ID)."""
+    rule = next((r for r in RULES if r.code == code), None)
+    if rule is None:
+        return None
+    return asdict(
+        UserFacingError(rule.code, rule.status, rule.title, rule.message, rule.action, rule.retryable, reference)
+    )
+
+
 def feature_disabled_error(feature: str, reference: str = "") -> UserFacingError:
     """The notice for an API route whose feature is switched off (ADR-027): not a failure of the system."""
     return UserFacingError(

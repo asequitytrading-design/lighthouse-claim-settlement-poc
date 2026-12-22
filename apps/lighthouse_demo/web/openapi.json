@@ -4801,6 +4801,50 @@
     "summary": "Jobs Stream"
    }
   },
+  "/api/jobs/summary": {
+   "get": {
+    "description": "Activity's score cards (Q5): queued and running now; succeeded, failed and cancelled since ``since``.",
+    "operationId": "jobs_summary_api_jobs_summary_get",
+    "parameters": [
+     {
+      "description": "ISO 8601 with offset: finished jobs count from here (local midnight)",
+      "in": "query",
+      "name": "since",
+      "required": true,
+      "schema": {
+       "description": "ISO 8601 with offset: finished jobs count from here (local midnight)",
+       "title": "Since",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Jobs Summary Api Jobs Summary Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Jobs Summary"
+   }
+  },
   "/api/jobs/{job_id}": {
    "get": {
     "operationId": "job_detail_api_jobs__job_id__get",

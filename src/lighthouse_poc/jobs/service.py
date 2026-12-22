@@ -213,6 +213,17 @@ class JobService:
             items, total = tx.page(viewer, kind=kind, statuses=tuple(statuses), limit=limit, offset=offset)
         return JobPage([self.shown_to(requester, job) for job in items], total, limit, offset)
 
+    def summary(self, requester: Requester, since: datetime) -> dict[str, int]:
+        """Counts by status for the Activity page (Q5), scoped like ``list``: open jobs, and those finished since
+        ``since`` (the person's local midnight, sent by the page)."""
+        viewer = self.viewer(requester)
+        with self.store.transaction() as tx:
+            return tx.summary(viewer, since)
+
+    def label(self, kind: str) -> str:
+        """The kind's label for people (Q5); its name when the kind is unknown here or has none."""
+        return (self.kinds.get(kind).label or kind) if kind in self.kinds else kind
+
     def shown_to(self, requester: Requester, job: Job) -> Job:
         """The job as this person may read it: without its result when the kind names a ``result_permission`` the
         person lacks and the job is not theirs (an auditor sees that the doctor ran, not what it found). Every read

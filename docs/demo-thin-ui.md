@@ -67,6 +67,8 @@ service principal (later, on-behalf-of user where available).
 |---|---|---|
 | GET | `/api/health` | liveness (PF4) |
 | GET | `/api/health/deep` | workspace, gateway, warehouse, MCP, store reachability (signed in) |
+| GET | `/api/jobs`, `/api/jobs/summary`, `/api/jobs/{id}` | background jobs for Activity: list (paged), score-card counts, detail with events and its notice (Q4, Q5); `/api/jobs/stream` live updates |
+| POST | `/api/platform/doctor/run` | starts the setup doctor as a background job: `202` with the job (Q5) |
 | GET | `/api/models` | approved app models from the governed catalog (key, family, price) |
 | POST | `/api/chat` | `{session_id?, message, model}` -> **SSE**: `token`, `tool_call`, `tool_result`, `citation`, `usage`, `done`, `error` |
 | GET | `/api/sessions`, `/api/sessions/{id}` | conversation list and history (session store) |

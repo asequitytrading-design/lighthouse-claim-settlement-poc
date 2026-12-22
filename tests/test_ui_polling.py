@@ -16,10 +16,14 @@ SRC = WEB / "src"
 
 
 def test_job_polling_has_no_bare_timers() -> None:
-    text = (SRC / "components" / "EvalJobs.tsx").read_text()
-    assert "setInterval" not in text, "poll with usePolling (src/lib/usePolling.ts), not setInterval"
-    assert text.count("usePolling(") == 2  # the job list and the open job log
-    assert "jobsPollDelay(" in text and "LOG_POLL_MS" in text
+    """The evaluation list is polled by the Activity provider since Q5 (one poller for the tray, Activity and the
+    Evaluations page); EvalJobs.tsx keeps the open job log's poller. Both by PF2's rules."""
+    eval_jobs = (SRC / "components" / "EvalJobs.tsx").read_text()
+    activity = (SRC / "components" / "Activity.tsx").read_text()
+    for text in (eval_jobs, activity):
+        assert "setInterval" not in text, "poll with usePolling (src/lib/usePolling.ts), not setInterval"
+    assert eval_jobs.count("usePolling(") == 1 and "LOG_POLL_MS" in eval_jobs  # the open job log
+    assert activity.count("usePolling(") == 1 and "jobsPollDelay(" in activity  # the evaluation list
 
 
 def test_no_interval_polling_anywhere_in_the_ui() -> None:

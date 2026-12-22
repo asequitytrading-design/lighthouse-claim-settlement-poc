@@ -312,6 +312,16 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Streams ended by an access change | Live streams closed because the person may no longer see jobs (suspended, role removed, organization changed), checked on every cycle | count per day | log event `job stream access changed` (`kpi_name` `jobs_stream_access_changed`) | target: only after an access change; each one ends within one cycle (at most 15 s) | Lead |
 | Cross-organization reads | Job detail, cancel or impact answered with anything but `job_not_found` for another organization's job | count | `tests/test_job_routes.py` | target 0 | Lead |
 
+### Activity in the UI (Q5, spec-async-jobs)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Notice delay | From a job's end to the person's finish notice (toast and screen-reader message) | s | browser: the job's `finished_at` against the toast; locally a job finished by another process was announced within the 3 s wait of the check | target under 2 s with the stream (spec); at most the polling interval (3 s) without it | Lead |
+| Polls while live | `/api/jobs` calls while the stream is live | count per signed-in tab | browser network log; `src/lib/activity.test.ts` (live) | target 0 after the one list at start (locally: one list and one stream for a page load) | Lead |
+| Evaluation list readers | Pollers of `/api/evals/jobs` per tab | count | `tests/test_activity_ui.py` | baseline 1 (the evaluation-only provider); target 1 (the Activity provider), 0 once Q6 moves evaluations onto the queue | Lead |
+| Doctor run response | Time for `POST /api/platform/doctor/run` to answer | ms | `tests/test_api_doctor.py` (`202`); browser | baseline: the whole doctor run (seconds to a minute on a workspace); target under 1 s (QD-1) | Lead |
+| Finished jobs without a notice | Jobs started in a tab that ended without a toast or announcement there | count | `src/lib/activity.test.ts` (quick jobs, crossing states) | target 0 | Lead |
+
 ### Platform operations as jobs and schedules (Q10, spec-async-jobs)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
