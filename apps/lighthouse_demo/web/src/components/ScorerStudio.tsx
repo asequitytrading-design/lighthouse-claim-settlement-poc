@@ -307,7 +307,11 @@ export function ScorerStudio({
       setRequest("");
       setFile(null);
       try {
-        const found = await api.studioScorer(useCase, { request: said, kind: draft ? "either" : kind, current: draft?.content ?? "" }, setJobId);
+        const found = await api.studioScorer(
+          useCase,
+          { request: said, kind: draft ? "either" : kind, current: draft?.content ?? "" },
+          setJobId,
+        );
         if (!alive.current) return;
         let made: Draft | null = null;
         if (found.content) {

@@ -354,7 +354,15 @@ export type QueueJobDetail = QueueJob & {
 /** A route that started a job answers 202 with this (QD-1); `new` is false when the same request already had one. */
 export type JobStarted = { job_id: string; status: JobStatus; label: string; new?: boolean };
 /** One of the person's own Studio or scorer jobs (Q8): how it stands and, once it ended, its whole result. */
-export type OwnJob<T> = { job_id: string; kind: string; status: JobStatus; progress: number | null; message: string | null; notice: Notice | null; result: T | null };
+export type OwnJob<T> = {
+  job_id: string;
+  kind: string;
+  status: JobStatus;
+  progress: number | null;
+  message: string | null;
+  notice: Notice | null;
+  result: T | null;
+};
 
 /** Waits for a job the person started: reads it with a growing pause (0.4 s to 2 s) until it ended. Resolves with
  *  its result; a job that failed or was cancelled throws its catalogued notice, like a route that refused. */
