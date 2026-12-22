@@ -81,7 +81,7 @@ def build_worker(
         profile, access=build_job_access(profile, logger), kinds=kinds, logger=logger
     )
     metrics = WorkerMetrics()
-    config = profile.worker
+    config = worker_config(profile, service)
     runner = JobRunner(
         service,
         kinds,
@@ -157,6 +157,14 @@ def use_mlflow(profile: Profile) -> None:
         mlflow.set_registry_uri(profile.registry_uri)
 
 
+def worker_config(profile: Profile, service) -> object:
+    """The profile's worker settings with the size saved in the app (X-68, ADR-051): read once, when the worker starts."""
+    size = service.fair_use.max_concurrent(profile.worker.max_concurrent)
+    if size != profile.worker.max_concurrent:
+        LOG.info("worker size from the app", extra={"kpi_name": "worker_max_concurrent", "kpi_value": size})
+    return replace(profile.worker, max_concurrent=size)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m lighthouse_worker", description="Run background jobs.")
     parser.add_argument("--profile", help="profile name (default: LIGHTHOUSE_PROFILE)")
@@ -168,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
         LOG.info("worker mode off in this profile: nothing to run")
         return 0
     worker = build_worker(profile)
-    worker.engine.config = replace(profile.worker, idle_stop=0.0)  # the service never stops for idleness
+    worker.engine.config = replace(worker.engine.config, idle_stop=0.0)  # the service never stops for idleness
 
     async def run() -> str:
         stop = asyncio.Event()
