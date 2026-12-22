@@ -29,7 +29,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | Q4 | Jobs API: list, detail, cancel with impact, live updates by SSE with polling fallback | Lead | done #178 | `feat/q4-jobs-api` | 2026-12-21 | Coupling map 1.28.0; after Q2 | P0 | api |
 | Q5 | Activity in the UI: header tray, Activity page, job detail, finish notices, `useJob`; replaces the evaluation-only provider | Lead | done #190 | `feat/q5-activity-ui` | 2026-12-22 | After Q4, PF2, PF4 | P0 | web |
 | Q6 | Evaluations on the queue (replaces `api/jobs.py`), traces as a follow-up job, survive restarts | Lead | done #192 | `feat/q6-evals-queue` | 2026-12-22 | ADR-050; ops revision ops_0003; coupling map 1.31.0; after Q3, Q5 | P0 | api, worker |
-| Q7 | Playground runs on the queue; results kept and reopenable | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 | api, worker, web |
+| Q7 | Playground runs on the queue; results kept and reopenable | Lead | in review #PR | `feat/q7-playground-queue` | 2026-12-22 | After Q3, Q5 | P0 | api, worker, web |
 | Q8 | Studio drafting, scorer trial and check, first test on the queue | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 | api, worker |
 | Q9 | Datasets and imports on the queue (upload, preview, golden adopt, people file, seed import) | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 | api, worker |
 | Q10 | Platform operations as jobs and worker schedules (doctor, syncs, release decisions; usage collection and checks off the API threads) | Lead | done #181 | `feat/q10-platform-ops-jobs` | 2026-12-21 | Ops revision ops_0002; coupling map 1.29.0; after Q3; doctor and gateway-check routes as jobs wait for Q5/Q6 | P0 | worker |
