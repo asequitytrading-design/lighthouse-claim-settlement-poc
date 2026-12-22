@@ -132,7 +132,9 @@ def _as_job(services, rows: int, size: int) -> bool:
     return dataset_jobs.reaches_platform(services.profile) and not services.profile.jobs.inline(rows, size)
 
 
-def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadLimiter | None = None) -> None:
+def install_people_routes(
+    app: FastAPI, runtime: AccessRuntime, limiter: UploadLimiter | None = None, services=None
+) -> None:
     limiter = limiter or UploadLimiter()
 
     def ready(request: Request):
@@ -221,7 +223,6 @@ def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadL
             )
             raise
         plan = OnboardingPlan(runtime.admin)
-        services = getattr(request.app.state, "services", None)
         if not check and services is not None and _as_job(services, len(rows), declared):
             # Q9: a large file is applied by a ``people.import`` job, after the same check of who may manage people
             runtime.admin.people_manager(actor, org)
@@ -248,7 +249,8 @@ def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadL
         """The admin's own people-import job (Q9): its status and, once it ended, every row's outcome as recorded in
         the audit (ADR-052), with the result CSV; anyone else's job, or one for another organization, is not found."""
         ready(request)
-        services = request.app.state.services
+        if services is None:
+            raise JobNotFound(f"job {job_id} not found")
         found = services.own_job(requester_of(request), (dataset_jobs.PEOPLE_IMPORT,), job_id)
         if found.get("resource_id") != org_id:
             raise JobNotFound(f"job {job_id} not found")

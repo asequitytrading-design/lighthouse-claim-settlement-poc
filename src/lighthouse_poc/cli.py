@@ -1239,6 +1239,8 @@ def cmd_platform_seed(ctx: Context, args) -> int:
                 print(f"{status:<5} {step:<40} {detail}", file=ctx.out)
             print(f"Seed pack written to {directory} ({json.dumps(pack.manifest['counts'])})", file=ctx.out)
             return 0
+        if getattr(args, "background", False):
+            return _queue_seed_import(ctx, args, names, directory)
         pack = SeedPack.read(directory)
         report = SeedImporter(
             names,
@@ -1257,6 +1259,40 @@ def cmd_platform_seed(ctx: Context, args) -> int:
         return 0 if report.passed else 1
     finally:
         engine.dispose()
+
+
+def _queue_seed_import(ctx: Context, args, names, directory: Path) -> int:
+    """``seed import --background`` (Q9): queue a ``seed.import`` job for the worker service instead of running in
+    place. Only where jobs are kept in the operational store (a job queued in this process's memory would never run).
+    The CLI is the operator's tool, run with the platform's own credentials, so the job is queued as a system job."""
+    from . import dataset_jobs
+    from .jobs import OpenJobAccess, Requester, build_job_service
+
+    if ctx.profile.ops_store.kind == "none":
+        print(
+            "This profile keeps jobs in memory, so no worker would pick the import up: run it without --background.",
+            file=sys.stderr,
+        )
+        return 2
+    pack_dir = directory.resolve()
+    if not (pack_dir / "manifest.json").exists():
+        print(f"No seed pack in {pack_dir} (manifest.json is missing).", file=sys.stderr)
+        return 2
+    service = build_job_service(ctx.profile, access=OpenJobAccess(), logger=ctx.logger)
+    started = service.enqueue(
+        Requester(principal_id=os.environ.get("LIGHTHOUSE_PRINCIPAL_ID") or None, org_id=None),
+        dataset_jobs.SEED_IMPORT,
+        dataset_jobs.SeedJob(
+            directory=str(pack_dir),
+            app_name=args.app_name,
+            prompt_schema=_prompt_schema(args, names),
+            experiment=args.experiment,
+            include_usage=args.include_usage,
+        ),
+    )
+    state = "queued" if started.created else "already queued"
+    print(f"Seed import {state} as job {started.job.job_id}; follow it on the Activity page.", file=ctx.out)
+    return 0
 
 
 # ---------------------------------------------------------------- parser and entry point
@@ -1578,6 +1614,11 @@ def build_parser() -> argparse.ArgumentParser:
         )
         sub.set_defaults(handler=cmd_platform_seed)
     seed_actions[1].add_argument("--experiment", help="MLflow experiment for datasets and runs (default: profile)")
+    seed_actions[1].add_argument(
+        "--background",
+        action="store_true",
+        help="Queue a seed.import job for the worker service instead of running here (needs ops_store)",
+    )
     for sub in (
         *db_actions.values(),
         *model_actions,

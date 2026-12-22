@@ -80,6 +80,7 @@ source_modules = [
     "lighthouse_poc.playground_jobs",
     "lighthouse_poc.studio_jobs",
     "lighthouse_poc.dataset_jobs",
+    "lighthouse_poc.dataset_service",
     "lighthouse_poc.evaluation",
     "lighthouse_poc.exceptions",
     "lighthouse_poc.experiment_assets",

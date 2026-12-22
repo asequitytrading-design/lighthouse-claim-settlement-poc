@@ -181,6 +181,11 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
         started = services.job_service.enqueue(requester_of(request), kind, payload)
         return JSONResponse(job_started(services, started), status_code=202)
 
+    def experiment_of(use_case_name: str) -> str | None:
+        """The use case's MLflow experiment, read here so the worker writes the copy where the app would."""
+        experiments = services.experiments
+        return experiments.experiment_id_of(use_case_name) if experiments is not None else None
+
     def size_of(records: str | list[dict]) -> int:
         return len(records.encode() if isinstance(records, str) else json.dumps(records).encode())
 
@@ -237,7 +242,7 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
                     variables=shape["input_variables"],
                     user=who(request),
                     note=body.note,
-                    experiment_id=services.experiments.experiment_id_of(body.use_case),
+                    experiment_id=experiment_of(body.use_case),
                     org_id=services._org_of_use_case(body.use_case),
                 )
                 return queued(dataset_jobs.DATASET_CREATE, wanted, request)
@@ -269,7 +274,7 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
                     user=who(request),
                     note=body.note,
                     base_version=_base(body.base_version),
-                    experiment_id=services.experiments.experiment_id_of(found["name"]),
+                    experiment_id=experiment_of(found["name"]),
                     org_id=services._org_of_use_case(found["name"]),
                 )
                 return queued(dataset_jobs.DATASET_ADD, wanted, request)
@@ -320,7 +325,7 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
                 source=found["source"],
                 variables=found["input_variables"],
                 user=who(request),
-                experiment_id=services.experiments.experiment_id_of(name),
+                experiment_id=experiment_of(name),
                 org_id=services._org_of_use_case(name),
             )
             return queued(dataset_jobs.GOLDEN_ADOPT, wanted, request)

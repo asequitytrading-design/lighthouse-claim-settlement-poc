@@ -744,6 +744,12 @@ def test_access_store_round_trip(pg):
     store.record_event("sign_in", alice.principal_id, org.org_id, "session", None, "allow")
     rows, count = store.audit(limit=10, org_ids=["group-benefits"])
     assert count == 1 and rows[0]["action"] == "sign_in" and "alice@" not in str(rows[0])
+    # Q9: a people-import job's rows are read back by its job ID, oldest first, only for that action
+    for row in (1, 2):
+        store.record_event("person.import.row", alice.principal_id, org.org_id, "row", str(row), "allow", "{}", "job-9")
+    store.record_event("person.import", alice.principal_id, org.org_id, "file", None, "allow", "counts", "job-9")
+    found = store.audit_of_request("job-9", "person.import.row")
+    assert [r["target_id"] for r in found] == ["1", "2"] and store.audit_of_request("job-x", "person.import.row") == []
 
 
 def test_access_admin_rules_on_stored_bindings(pg):
