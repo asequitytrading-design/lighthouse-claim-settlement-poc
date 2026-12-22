@@ -21,7 +21,9 @@ Each line: done, or "does not apply" with the reason.
 - [ ] Input validated (length, characters, uniqueness compared after normalisation); CSRF header on state changes is already enforced: do not bypass it.
 - [ ] Logs: structured; never e-mails, tokens, session IDs, prompt or response text.
 
-## Background jobs (QD-1; lessons of the Q6 review)
+## Background jobs
+From QD-1 and the lessons of the Q6 review (`docs/spec-async-jobs.md`).
+
 - [ ] Work of about a second or more is a job kind; the route answers `202` with the job ID in under a second.
 - [ ] Dedupe chosen on purpose: once for everyone, or only while the job waits or runs (`dedupe_while_open`), per organization or per person (`dedupe_per_person`: a developer sees only their own jobs).
 - [ ] Limits: `concurrency_limit`, fair use and timeout set, and they hold on every engine (PgQueuer and in-memory); retries only for errors that are safe to repeat (`retryable`).
