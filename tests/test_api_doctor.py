@@ -168,6 +168,9 @@ def test_state_after_a_run_returns_the_same_result(tmp_path, monkeypatch):
 
 
 def test_clean_workspace_is_ok(tmp_path, monkeypatch):
+    # a clean app keeps conversations in Lakebase (PF7: SQLite on a workspace is reported)
+    monkeypatch.setenv("LIGHTHOUSE_SESSION_STORE", "lakebase")
+    monkeypatch.setenv("LIGHTHOUSE_LAKEBASE_HOST", "lakebase.example.test")
     workspace = write_workspace(tmp_path)
     (tmp_path / "repo").mkdir(exist_ok=True)
 

@@ -19,6 +19,20 @@ def requested_mode(effective_mode: str) -> str:
     return effective_mode
 
 
+def store_report(effective_mode: str) -> dict:
+    """Which conversation store the app runs with, and why (PF7): the fallback is reported, never silent.
+    ``survives_restart`` is false for SQLite, whose file is on the app's own disk (lost when a Databricks App
+    restarts)."""
+    requested = requested_mode(effective_mode)
+    fallback = effective_mode != requested
+    in_use = "sqlite" if fallback else requested
+    report = {"requested": requested, "in_use": in_use, "fallback": fallback, "survives_restart": in_use != "sqlite"}
+    if fallback:
+        reason = effective_mode.split(f"{requested} unavailable, ", 1)[-1]
+        report["reason"] = reason[:-1] if reason.endswith(")") else reason
+    return report
+
+
 def lakebase_status(store: Any, effective_mode: str, logger: logging.Logger | None = None) -> dict:
     """effective_mode: ``settings.session_store`` after make_store (the mode it actually built)."""
     requested = requested_mode(effective_mode)

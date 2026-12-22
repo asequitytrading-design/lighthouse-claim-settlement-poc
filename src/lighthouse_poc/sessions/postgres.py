@@ -3,8 +3,12 @@
 Same SQL everywhere (pgvector for the cache). Connections:
   local     LIGHTHOUSE_PG_DSN, e.g. postgresql://lighthouse:...@localhost:5434/lighthouse_demo
   Lakebase  LIGHTHOUSE_SESSION_STORE=lakebase: host/database/user from the app's database resource
-            (PGHOST, PGDATABASE, PGUSER, PGPORT) or LIGHTHOUSE_LAKEBASE_INSTANCE; the password is a
-            short-lived OAuth token from Databricks (refreshed before it expires), sslmode=require.
+            (PGHOST, PGDATABASE, PGUSER, PGPORT). An autoscaling Lakebase project cannot be bound as an app
+            resource, so PGHOST is never set there (PF7): the host is then LIGHTHOUSE_LAKEBASE_HOST, or
+            found from the project (LIGHTHOUSE_LAKEBASE_INSTANCE, branch LIGHTHOUSE_LAKEBASE_BRANCH) through
+            the workspace API; the database is PGDATABASE, LIGHTHOUSE_LAKEBASE_DATABASE or databricks_postgres.
+            The password is a short-lived OAuth token from Databricks (refreshed before it expires),
+            sslmode=require.
 One connection per operation (the demo is low-traffic; tokens rotate without a pool to drain).
 """
 
@@ -79,14 +83,12 @@ class Connector:
         env = os.environ if env is None else env
         if mode == "postgres":
             return cls(dsn=env.get("LIGHTHOUSE_PG_DSN"))
-        host = env.get("PGHOST")
-        if not host:
-            raise ConfigurationError("Lakebase: bind a database resource to the app (PGHOST missing)")
+        target = lakebase_target(env)
         return cls(
             lakebase={
-                "host": host,
+                "host": target.host,
                 "port": int(env.get("PGPORT", "5432")),
-                "dbname": env.get("PGDATABASE", "databricks_postgres"),
+                "dbname": target.database,
                 "user": env.get("PGUSER") or env.get("DATABRICKS_CLIENT_ID"),
                 "instance": env.get("LIGHTHOUSE_LAKEBASE_INSTANCE"),
             },
@@ -123,6 +125,44 @@ class Connector:
         if self._dsn:
             return "postgres:" + self._dsn.split("@")[-1]  # no credentials
         return f"lakebase:{self._lakebase['host']}/{self._lakebase['dbname']}"
+
+
+class LakebaseTarget:
+    """Where the conversation store connects, and how that was decided (health and the Doctor say it, PF7)."""
+
+    def __init__(self, host: str, database: str, host_from: str):
+        self.host, self.database, self.host_from = host, database, host_from
+
+
+def _endpoint_host(project: str, branch: str) -> str:
+    """The read-write host of an autoscaling project's primary endpoint (the direct host, never the pooled one)."""
+    from databricks.sdk import WorkspaceClient
+
+    path = f"/api/2.0/postgres/projects/{project}/branches/{branch}/endpoints/primary"
+    status = WorkspaceClient().api_client.do("GET", path).get("status") or {}
+    host = (status.get("hosts") or {}).get("host")
+    if not host:
+        raise ConfigurationError(
+            f"Lakebase project {project!r}: its endpoint has no host (is the project's compute on?)"
+        )
+    return host
+
+
+def lakebase_target(env: dict | Any, resolve: Callable[[str, str], str] | None = None) -> LakebaseTarget:
+    """PGHOST (a bound database resource) > LIGHTHOUSE_LAKEBASE_HOST > the project's endpoint, found by name."""
+    database = env.get("PGDATABASE") or env.get("LIGHTHOUSE_LAKEBASE_DATABASE") or "databricks_postgres"
+    if env.get("PGHOST"):
+        return LakebaseTarget(env["PGHOST"], database, "PGHOST")
+    if env.get("LIGHTHOUSE_LAKEBASE_HOST"):
+        return LakebaseTarget(env["LIGHTHOUSE_LAKEBASE_HOST"], database, "LIGHTHOUSE_LAKEBASE_HOST")
+    project = env.get("LIGHTHOUSE_LAKEBASE_INSTANCE")
+    if not project:
+        raise ConfigurationError(
+            "Lakebase: no host. Bind a database resource to the app (PGHOST), set LIGHTHOUSE_LAKEBASE_HOST, "
+            "or name the project in LIGHTHOUSE_LAKEBASE_INSTANCE"
+        )
+    branch = env.get("LIGHTHOUSE_LAKEBASE_BRANCH") or "production"
+    return LakebaseTarget((resolve or _endpoint_host)(project, branch), database, f"project {project}")
 
 
 def _databricks_token(instance: str | None) -> Callable[[], str]:

@@ -283,6 +283,22 @@ Route B: re-run notebook 00 step 1 or notebook 02 (cells *Apply pending migratio
 
 No Lakebase in the workspace: see Troubleshooting ("Lakebase not available").
 
+**Where the app keeps conversations.** The app reads the project from its settings: `lakebase.project`,
+`lakebase.branch` (default `production`), `lakebase.database` and `lakebase.session_store: lakebase` in
+`config/environments/<env>.local.yaml` (git-ignored; `python scripts/lh_env.py render` writes them into the bundle
+variables). An autoscaling project cannot be bound to the app as a database resource, so the app gets no `PGHOST`:
+it finds the host from the project and branch through the workspace API (`lakebase.host` is only needed where that
+API is not allowed). The database named in `lakebase.database` must exist in the project (`databricks_postgres`
+always does). The app's own identity needs a Postgres role in the project with the right to create its schema
+`lighthouse_app` (**Lakebase → project → Roles → Add** the app's service principal).
+
+**Check it after the deploy:** `GET /api/health/deep` → `conversation_store` says `in_use: lakebase`,
+`fallback: false`; with a fallback, `reason` says why (for example a missing project name or `InsufficientPrivilege`).
+The Doctor page's **conversation store** line says whether the app finds the Lakebase host; only health says
+whether it connected. Then send one chat message, restart the app
+(**Apps → the app → Stop**, **Start**) and open the conversation again: it must still be there. SQLite means
+conversations are lost at every restart.
+
 ### A8. Bundle variables and deploy (step 4)
 
 Fill `config/workspace.yaml` first (host, app, Lakebase, experiment, secret scope and key, model

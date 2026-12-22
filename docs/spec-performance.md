@@ -159,6 +159,8 @@ transfers less than half of today's JavaScript.
 
 ### PF7: Lakebase conversation store
 
+**Status:** built (#207): host found from the project, store reported in health and the Doctor; proven against Lakebase from a laptop; the app restart on a workspace is checked at the client's deploy (runbook A7).
+
 **Builds:** health and the Doctor page report the effective conversation store (Lakebase, Postgres or the SQLite
 fallback, with the reason); the app's Lakebase resource and environment mapping fixed where `PGHOST` was missing;
 setup and `docs/deployment-runbook.md` say how to check it. **Tests:** the fallback is reported, never silent.

@@ -33,6 +33,10 @@ env:
     value: "lakebase"
   - name: LIGHTHOUSE_LAKEBASE_INSTANCE
     value: "<lakebase-project>"
+  - name: LIGHTHOUSE_LAKEBASE_DATABASE
+    value: "lakehouse_poc_db"
+  - name: LIGHTHOUSE_LAKEBASE_BRANCH
+    value: "production"
   - name: LIGHTHOUSE_SQLITE_PATH
     value: "/tmp/lighthouse/sessions.db"
   - name: MLFLOW_DISABLE_AGENT_HINT
