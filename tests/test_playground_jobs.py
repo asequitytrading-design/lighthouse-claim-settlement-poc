@@ -191,3 +191,29 @@ def test_the_kind_keeps_results_30_days_never_retries_and_never_dedupes():
     kind = playground_jobs.RUN_KIND
     assert kind.keep_result_days == 30 and kind.retries == 0 and kind.dedupe is None
     assert kind.result_view is playground_jobs.summary_view and kind.result_permission == "playground.run"
+
+
+def test_old_runs_are_cleared_by_the_hourly_schedule(monkeypatch):
+    from datetime import timedelta
+
+    from lighthouse_poc.jobs.store import utcnow
+    from lighthouse_poc.platform import ops_jobs
+
+    now = [utcnow() - timedelta(days=31)]
+    jobs = JobService(
+        InMemoryJobStore(),
+        InMemoryJobQueue(),
+        JobKindRegistry((playground_jobs.RUN_KIND,)),
+        logger=LOG,
+        clock=lambda: now[0],
+    )
+    old = jobs.enqueue(ANA, playground_jobs.PLAYGROUND_RUN, _run(text="old")).job
+    jobs.claim(old.job_id)
+    jobs.succeed(old.job_id, result={"mode": "text", "input": "old", "results": []})
+    now[0] = utcnow()
+    new = jobs.enqueue(ANA, playground_jobs.PLAYGROUND_RUN, _run(text="new")).job
+    jobs.claim(new.job_id)
+    jobs.succeed(new.job_id, result={"mode": "text", "input": "new", "results": []})
+    monkeypatch.setattr(ops_jobs, "_once", lambda profile, what, build: jobs)
+    assert ops_jobs.clear_results(SimpleNamespace(), LOG)[playground_jobs.PLAYGROUND_RUN] == 1
+    assert jobs.peek(old.job_id).result is None and jobs.peek(new.job_id).result["input"] == "new"
