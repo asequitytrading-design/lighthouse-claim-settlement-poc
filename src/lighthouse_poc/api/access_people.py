@@ -156,8 +156,8 @@ def install_people_routes(app: FastAPI, runtime: AccessRuntime, limiter: UploadL
         ctx = ready(request)
         org = runtime.admin.visible_org(ctx.principal, org_id)
         limit, offset = _page(limit, offset)
-        rows, total = runtime.store.people(org_id, limit, offset, (q or "").strip() or None, status)
-        counts = runtime.store.people_by_status(org_id)
+        # PF5: the page, its total and the counts by status in two statements (three with search text)
+        rows, total, counts = runtime.store.people_page(org_id, limit, offset, (q or "").strip() or None, status)
         return {
             "people": [person_dict(p, b, Scope.org(org_id), runtime.store.clock()) for p, b in rows],
             "total": total,

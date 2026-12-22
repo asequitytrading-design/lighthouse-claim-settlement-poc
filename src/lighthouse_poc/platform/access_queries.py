@@ -278,6 +278,18 @@ class AccessQueries:
             f"WHERE principal_id = {self._lit(principal_id)} AND revoked_at IS NULL"
         )
 
+    def active_org_admin(self, org_id: str, role: str, at: datetime) -> str:
+        """One row when the organization has an active admin (PF5): an unrevoked, unexpired ``role`` binding here held by
+        a person whose status is active (NULL is active, as ``_status`` reads it). One statement whatever the number of
+        admins; the same rules as ``Binding.effective`` and ``Principal.active``."""
+        return (
+            f"SELECT b.binding_id FROM {self.mkt}.role_binding b "
+            f"JOIN {self.mkt}.principal p ON p.principal_id = b.principal_id "
+            f"WHERE b.scope_type = 'org' AND b.scope_id = {self._lit(org_id)} AND b.role = {self._lit(role)} "
+            f"AND b.revoked_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > {self._lit(at)}) "
+            f"AND (p.status IS NULL OR p.status = 'active') {self._page(1, 0)}"
+        )
+
     def bindings_in_scope(self, scope_type: str, scope_id: str | None) -> str:
         scope = "scope_id IS NULL" if scope_id is None else f"scope_id = {self._lit(scope_id)}"
         return (
