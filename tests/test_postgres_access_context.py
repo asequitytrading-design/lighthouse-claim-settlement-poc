@@ -212,6 +212,10 @@ def test_an_idle_poll_me_and_the_prompt_list_ask_the_store_for_very_little(env):
     assert len(env.reads(lambda: developer.get("/api/evals/jobs"))) == 1
     assert len(env.reads(lambda: admin.get("/api/me"))) == 1
     assert len(env.reads(lambda: root.get("/api/me"))) == 2  # a platform role also lists every organization
+    # PF4: the shell's one start call costs what /api/me costs; the liveness check costs nothing
+    assert len(env.reads(lambda: admin.get("/api/bootstrap"))) == 1
+    assert len(env.reads(lambda: root.get("/api/bootstrap"))) == 2
+    assert env.reads(lambda: admin.get("/api/health")) == []
     prompts = env.reads(lambda: developer.get("/api/prompts"))
     assert len(prompts) <= 3  # the access context, the prompts' organizations and shares (from 17)
 

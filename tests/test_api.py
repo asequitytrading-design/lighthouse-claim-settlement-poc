@@ -158,7 +158,7 @@ def test_usage_and_evals_read_unity_catalog_views():
 
 def test_health_reports_store_and_copilot_state():
     client, _, _ = _client()
-    health = client.get("/api/health").json()
+    health = client.get("/api/health/deep").json()
     assert health["session_store"] == "sqlite::memory:" and "not loaded" in health["copilot"]
 
 
@@ -195,7 +195,7 @@ def test_live_settings_are_read_validated_and_applied():
         {"config_key": "genie", "config_value": "maybe"},
     ]  # invalid: ignored
     client, copilot, seen = _client({"app_config": rows})
-    health = client.get("/api/health").json()
+    health = client.get("/api/health/deep").json()
     assert health["live_settings"]["default_model"] == "alt-llama"
     assert health["live_settings"]["semantic_cache"] == "off" and health["semantic_cache"] == "off"
     assert health["live_settings"]["genie"] == "on"  # invalid row ignored

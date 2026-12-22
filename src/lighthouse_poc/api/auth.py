@@ -6,6 +6,8 @@
   GET  /auth/callback           finish single sign-on: verify, sign in, back to the page
   POST /auth/logout             end the session
   GET  /api/me                  who is signed in, orgs, active org, roles, permissions
+  GET  /api/bootstrap           what the UI shell needs first, in one call (PF4): /api/me, /auth/providers and the
+                                shell's own facts (features, profile) the app passes in
   POST /api/me/org              {org_id}: switch the active organization
 
 Every request passes the middleware: the ``lh_session`` cookie (opaque ID, HttpOnly, SameSite=Lax,
@@ -19,7 +21,7 @@ from __future__ import annotations
 
 import logging
 import secrets
-from typing import Any
+from typing import Any, Callable
 
 from fastapi import FastAPI, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
@@ -40,7 +42,8 @@ from .request_timing import access_timer
 
 SESSION_COOKIE, CSRF_COOKIE, CSRF_HEADER = "lh_session", "lh_csrf", "x-lighthouse-csrf"
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
-PUBLIC = ("/auth/", "/api/health")
+PUBLIC = ("/auth/",)
+PUBLIC_PATHS = frozenset({"/api/health"})  # exact: /api/health/deep needs a signed-in person (PF4)
 # The built UI's own files: no person, no data (PF1, ADR-046). Reviewed list; data routes are never on it. A request for
 # one skips resolving the session (the statements, and nothing there looks at who asks).
 STATIC_PREFIXES = ("/assets/",)
@@ -57,6 +60,10 @@ class OrgRequest(BaseModel):
 
 def _secure(request: Request) -> bool:
     return request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "") == "https"
+
+
+def _public(path: str) -> bool:
+    return path.startswith(PUBLIC) or path in PUBLIC_PATHS
 
 
 def set_session_cookies(response, request: Request, token: str, max_age: int) -> None:
@@ -117,7 +124,14 @@ def resource_for(runtime: AccessRuntime, ctx: SessionContext, rule: RouteRule, p
     return Resource.platform()
 
 
-def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger) -> None:
+def install_access(
+    app: FastAPI,
+    runtime: AccessRuntime,
+    logger: logging.Logger,
+    shell: Callable[[], dict[str, Any]] | None = None,
+) -> None:
+    """``shell``: what ``/api/bootstrap`` adds besides the person and the sign-in options (the app's features and
+    profile); it must not read a database or call a workspace, because the UI waits for it before anything else."""
     max_age = int((runtime.signin.lifetime.total_seconds()) if runtime.signin else 0)
     on = runtime.mode is not AccessMode.OFF
     enforce = runtime.mode is AccessMode.ENFORCE
@@ -187,7 +201,7 @@ def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger)
                     new_token, ctx = await run_in_threadpool(resolve)
             except Exception as exc:  # rejected identity, refused sign-in, store unavailable
                 # enforce: refuse with a notice; audit: carry on unsigned (audit mode never blocks)
-                if enforce and request.url.path.startswith("/api") and not request.url.path.startswith(PUBLIC):
+                if enforce and request.url.path.startswith("/api") and not _public(request.url.path):
                     return _notice(exc, logger)
                 logger.warning("access_session_unresolved", extra={"error_type": type(exc).__name__})
                 ctx = None
@@ -198,7 +212,7 @@ def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger)
                 and new_token is None
                 and request.method in UNSAFE
                 and request.url.path.startswith("/api")
-                and not request.url.path.startswith(PUBLIC)
+                and not _public(request.url.path)
             ):
                 sent = request.headers.get(CSRF_HEADER) or ""
                 expected = request.cookies.get(CSRF_COOKIE) or ""
@@ -232,8 +246,7 @@ def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger)
             set_session_cookies(response, request, new_token, max_age)
         return response
 
-    @app.get("/auth/providers")
-    def providers():
+    def providers_body() -> dict[str, Any]:
         provider = runtime.provider
         body = {
             "access_mode": runtime.mode.value,
@@ -249,6 +262,15 @@ def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger)
         elif provider is not None and provider.key == "oidc":
             body["sso"] = True
         return body
+
+    def me_body(request: Request) -> dict[str, Any]:
+        if runtime.signin is None:
+            return {"signed_in": False, "access_mode": runtime.mode.value}
+        return runtime.signin.me(current(request), runtime.mode.value)
+
+    @app.get("/auth/providers")
+    def providers():
+        return providers_body()
 
     @app.post("/auth/dev/login")
     def dev_login(body: DevLoginRequest, request: Request):
@@ -320,9 +342,13 @@ def install_access(app: FastAPI, runtime: AccessRuntime, logger: logging.Logger)
 
     @app.get("/api/me")
     def me(request: Request):
-        if runtime.signin is None:
-            return {"signed_in": False, "access_mode": runtime.mode.value}
-        return runtime.signin.me(current(request), runtime.mode.value)
+        return me_body(request)
+
+    @app.get("/api/bootstrap")
+    def bootstrap(request: Request):
+        """The UI's first and only call before the shell shows (PF4): the person (as /api/me), the sign-in options (as
+        /auth/providers) and the shell's facts. The session was resolved once by the middleware (PF1)."""
+        return {**(shell() if shell else {}), "me": me_body(request), "providers": providers_body()}
 
     @app.post("/api/me/org")
     def switch_org(body: OrgRequest, request: Request):

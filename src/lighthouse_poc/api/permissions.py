@@ -42,7 +42,9 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/auth/logout"): PUBLIC,
     ("GET", "/api/me"): PUBLIC,  # answers "not signed in" itself
     ("POST", "/api/me/org"): SIGNED_IN,  # membership checked by the sign-in service
-    ("GET", "/api/health"): PUBLIC,
+    ("GET", "/api/bootstrap"): PUBLIC,  # the shell's first call (PF4): answers "not signed in" itself, like /api/me
+    ("GET", "/api/health"): PUBLIC,  # liveness only (PF4)
+    ("GET", "/api/health/deep"): SIGNED_IN,  # configuration, connection and store state
     ("GET", "/{path:path}"): PUBLIC,  # the built UI (its API calls are checked)
     ("GET", "/assets"): PUBLIC,  # the built UI's scripts and styles (static mount)
     # admin error details (AC7): the endpoint checks error.details.view in the failed request's org
