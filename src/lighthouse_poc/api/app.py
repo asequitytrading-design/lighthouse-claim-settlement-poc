@@ -13,6 +13,7 @@ Routes (all JSON under /api; chat streams Server-Sent Events):
   GET  /api/cache | DELETE /api/cache   semantic cache (guidance answers only) stats / clear
   GET  /api/evals/runs | /api/evals/runs/{run_id}   evaluation runs and per-case scores (UC + MLflow)
   GET  /api/evals/runs/{run_id}/traces  per case request, response and assessments (MLflow traces)
+  POST /api/evals/runs/{run_id}/traces/reload  load the run's traces again (Load again)
   GET  /api/dashboard?page=&days=&start=&end=&model_key=&use_case_id=&activity=&purpose=&status=
                                         the Lakeview dashboard's pages with its filters (repeatable)
   GET  /api/prompts                     Prompt Registry: prompts with published/approved/pending versions
@@ -497,17 +498,23 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             raise HTTPException(404, "run not found")
         return found
 
+    def _case_count(found: dict) -> int | None:
+        """How many cases the run scored (its rows are per criterion): a trace load is complete with one each."""
+        return len({c.get("case_id") for c in found.get("cases") or []}) or None
+
     @app.get("/api/evals/runs/{run_id}/traces")
-    def eval_run_traces(run_id: str, request: Request, reload: bool = False):
+    def eval_run_traces(run_id: str, request: Request):
         """The run's traces from its ``eval.traces`` job (Q6); while it loads, its job ID for the page to follow.
-        ``reload``: the person's *Load again* (after a failed or partial load)."""
+        The first open starts the load from this GET (ADR-050: a read with a side effect, one per run at a time)."""
         found = eval_run(run_id, request)  # 404 for an unknown run or another organization's
+        return services.run_traces(requester_of(request), run_id, found["run"]["prompt_name"], cases=_case_count(found))
+
+    @app.post("/api/evals/runs/{run_id}/traces/reload")
+    def eval_run_traces_reload(run_id: str, request: Request):
+        """The person's *Load again* after a failed or partial load: a state change, so a POST with the CSRF header."""
+        found = eval_run(run_id, request)
         return services.run_traces(
-            requester_of(request),
-            run_id,
-            found["run"]["prompt_name"],
-            cases=len({c.get("case_id") for c in found.get("cases") or []}) or None,  # rows are per criterion
-            reload=reload,
+            requester_of(request), run_id, found["run"]["prompt_name"], cases=_case_count(found), reload=True
         )
 
     @app.get("/api/dashboard")
@@ -1130,7 +1137,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         """A decision adds the reviewer's assessment to the run's traces (ADR-016): their kept copy is loaded again,
         so the results page shows it. Never fails the decision, which is already recorded."""
         try:
-            services.load_run_traces(requester_of(request), run_id, prompt_name)
+            found = services.eval_run(run_id) or {}
+            services.load_run_traces(requester_of(request), run_id, prompt_name, cases=_case_count(found))
         except Exception as exc:  # noqa: BLE001 - the page loads them on its next open after the copy ages out
             services.logger.warning(
                 "eval_traces_reload_not_queued", extra={"run_id": run_id, "error_type": type(exc).__name__}

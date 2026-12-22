@@ -1578,7 +1578,11 @@ memory, lost on a restart. Reading a run's traces for the results page was a tra
   already holds. Only a complete load (a trace for every case) is kept 30 days; a partial or empty one is read again
   after ten minutes (traces arrive late); a failed search fails the job (retried once) and the page shows its notice
   with *Load again*, never starting loads on its own; a review decision loads the copy again, so the reviewer's
-  assessment shows.
+  assessment shows (with the run's case count, so a half-loaded copy is not kept 30 days).
+- The first open starts the load from `GET /api/evals/runs/{id}/traces`: a read with a side effect, accepted
+  because it starts at most one load per run at a time (`dedupe_while_open`), reads only what the run already holds
+  and needs `eval.view`. *Load again* is a person's deliberate state change, so it is
+  `POST /api/evals/runs/{id}/traces/reload` and carries the CSRF header like every other.
 - `POST /api/evals/jobs` and configuration runs answer `202`; the old list, detail and cancel routes went (Activity
   reads `/api/jobs`). The registry refuses to retire a version while an `eval.run` job for it waits or runs.
 

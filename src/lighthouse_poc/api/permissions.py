@@ -161,6 +161,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/evals/runs"): _r("eval.view"),
     ("GET", "/api/evals/runs/{run_id}"): _r("eval.view"),
     ("GET", "/api/evals/runs/{run_id}/traces"): _r("eval.view"),
+    ("POST", "/api/evals/runs/{run_id}/traces/reload"): _r("eval.view"),
     ("GET", "/api/evals/options"): _r("eval.view"),
     ("GET", "/api/evals/check"): _r("eval.run"),
     ("POST", "/api/evals/jobs"): _r("eval.run"),

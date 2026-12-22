@@ -4309,7 +4309,7 @@
   },
   "/api/evals/runs/{run_id}/traces": {
    "get": {
-    "description": "The run's traces from its ``eval.traces`` job (Q6); while it loads, its job ID for the page to follow.\n``reload``: the person's *Load again* (after a failed or partial load).",
+    "description": "The run's traces from its ``eval.traces`` job (Q6); while it loads, its job ID for the page to follow.\nThe first open starts the load from this GET (ADR-050: a read with a side effect, one per run at a time).",
     "operationId": "eval_run_traces_api_evals_runs__run_id__traces_get",
     "parameters": [
      {
@@ -4319,16 +4319,6 @@
       "schema": {
        "title": "Run Id",
        "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "reload",
-      "required": false,
-      "schema": {
-       "default": false,
-       "title": "Reload",
-       "type": "boolean"
       }
      }
     ],
@@ -4353,6 +4343,44 @@
      }
     },
     "summary": "Eval Run Traces"
+   }
+  },
+  "/api/evals/runs/{run_id}/traces/reload": {
+   "post": {
+    "description": "The person's *Load again* after a failed or partial load: a state change, so a POST with the CSRF header.",
+    "operationId": "eval_run_traces_reload_api_evals_runs__run_id__traces_reload_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "title": "Run Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Eval Run Traces Reload"
    }
   },
   "/api/experiments": {

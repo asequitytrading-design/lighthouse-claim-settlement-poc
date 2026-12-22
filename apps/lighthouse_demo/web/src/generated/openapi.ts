@@ -931,11 +931,31 @@ export interface paths {
         /**
          * Eval Run Traces
          * @description The run's traces from its ``eval.traces`` job (Q6); while it loads, its job ID for the page to follow.
-         *     ``reload``: the person's *Load again* (after a failed or partial load).
+         *     The first open starts the load from this GET (ADR-050: a read with a side effect, one per run at a time).
          */
         get: operations["eval_run_traces_api_evals_runs__run_id__traces_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/evals/runs/{run_id}/traces/reload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Eval Run Traces Reload
+         * @description The person's *Load again* after a failed or partial load: a state change, so a POST with the CSRF header.
+         */
+        post: operations["eval_run_traces_reload_api_evals_runs__run_id__traces_reload_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4781,9 +4801,38 @@ export interface operations {
     };
     eval_run_traces_api_evals_runs__run_id__traces_get: {
         parameters: {
-            query?: {
-                reload?: boolean;
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    eval_run_traces_reload_api_evals_runs__run_id__traces_reload_post: {
+        parameters: {
+            query?: never;
             header?: never;
             path: {
                 run_id: string;

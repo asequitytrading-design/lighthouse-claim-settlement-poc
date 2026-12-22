@@ -512,7 +512,8 @@ def test_a_failed_trace_load_is_shown_with_its_notice_never_kept_or_started_agai
         and len(_traces_jobs(client)) == 1
     )
     monkeypatch.setattr(eval_jobs, "SEARCH", lambda run_id: [client.trace])
-    again = client.get("/api/evals/runs/ready/traces?reload=true").json()  # the person's Load again
+    assert client.get("/api/evals/runs/ready/traces?reload=true").json()["job_id"] == first["job_id"]  # a GET never
+    again = client.post("/api/evals/runs/ready/traces/reload").json()  # the person's Load again: a POST (CSRF)
     assert again["status"] == "loading" and again["job_id"] != first["job_id"]
     with Worker(client.services) as worker:
         worker.wait(again["job_id"])
@@ -581,6 +582,10 @@ def test_a_review_decision_loads_the_runs_traces_again(monkeypatch):
     assert client.post(f"/api/prompts/{NAME}/versions/2/decision", json=body).json()["recorded"]
     after = client.get("/api/evals/runs/ready/traces").json()
     assert after["status"] == "loading" and after["job_id"] != first
+    with Worker(client.services) as worker:
+        worker.wait(after["job_id"])
+    reloaded = client.get("/api/evals/runs/ready/traces").json()
+    assert reloaded["expected"] == 1 and reloaded["complete"]  # the run's case count: complete only with every case
 
 
 # ---------------------------------------------------------------- dashboard

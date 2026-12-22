@@ -19,8 +19,6 @@ export type Model = {
   default: boolean;
 };
 
-/** A failed request as people should see it: the server's catalogued notice (api/errors.py), or a
- *  client-side one when the server could not be reached or answered without one. */
 /** A run's traces as the results page reads them (Q6): from the run's eval.traces job. */
 export type RunTraces = {
   status: string; // loading | ok | skipped
@@ -33,6 +31,8 @@ export type RunTraces = {
   can_reload?: boolean;
 };
 
+/** A failed request as people should see it: the server's catalogued notice (api/errors.py), or a
+ *  client-side one when the server could not be reached or answered without one. */
 export type Notice = {
   code: string;
   title: string;
@@ -396,7 +396,8 @@ export const api = {
   },
   evalRun: (id: string) => json<any>(`/api/evals/runs/${id}`),
   /** Q6: read from the run's `eval.traces` job; while it loads, `status: "loading"` and its `job_id` to follow. */
-  evalTraces: (id: string, reload = false) => json<RunTraces>(`/api/evals/runs/${id}/traces${reload ? "?reload=true" : ""}`),
+  evalTraces: (id: string, reload = false) =>
+    reload ? json<RunTraces>(`/api/evals/runs/${id}/traces/reload`, { method: "POST" }) : json<RunTraces>(`/api/evals/runs/${id}/traces`),
   dashboard: (page: string, window: DashWindow, filters: Filters) => {
     const q = new URLSearchParams({ page });
     if (window.start || window.end) {

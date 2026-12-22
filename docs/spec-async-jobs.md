@@ -243,7 +243,8 @@ started and in *Activity*:
   review decision loads the traces again; the evaluation's dedupe key is per person (`dedupe_per_person`); the
   in-memory engine keeps `concurrency_limit`; the child is stopped on every way out of its job, handed on when the
   worker stops (`WorkerStopping`) and ends by itself when its worker is killed; a kind unknown to the API shows no
-  result.
+  result. After the follow-up review: *Load again* is a POST (`/traces/reload`, CSRF), the first-open GET
+  load is recorded in ADR-050, and a review decision's reload passes the run's case count.
 - **Q7 Playground:** kind `playground.run`; results stored with the person's access (retention 30 days, not in
   observability tables), listed in the Playground's history and reopenable.
 - **Q8 Studio and scorers:** studio record and scorer drafting, scorer trial, scorer version check, the first test of

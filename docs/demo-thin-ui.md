@@ -70,7 +70,8 @@ service principal (later, on-behalf-of user where available).
 | GET | `/api/jobs`, `/api/jobs/summary`, `/api/jobs/{id}` | background jobs for Activity: list (paged), score-card counts, detail with events and its notice (Q4, Q5); `/api/jobs/stream` live updates |
 | POST | `/api/platform/doctor/run` | starts the setup doctor as a background job: `202` with the job (Q5) |
 | POST | `/api/evals/jobs`, `/api/usecases/{name}/configurations/{id}/run` | start evaluations as `eval.run` jobs: `202` with the job(s); follow them in `/api/jobs` (Q6) |
-| GET | `/api/evals/runs/{id}/traces[?reload=true]` | the run's traces from its `eval.traces` job; `status: loading` with the job's ID while it loads; a failed load answers `skipped` with its notice until `reload=true` (*Load again*) (Q6) |
+| GET | `/api/evals/runs/{id}/traces` | the run's traces from its `eval.traces` job; `status: loading` with the job's ID while it loads; a failed load answers `skipped` with its notice until *Load again* (Q6) |
+| POST | `/api/evals/runs/{id}/traces/reload` | *Load again*: starts a new `eval.traces` load for the run (Q6) |
 | POST | `/api/platform/gateway/check` | *Check now*: a `platform.gateway_check` job, `202` (Q6) |
 | GET | `/api/models` | approved app models from the governed catalog (key, family, price) |
 | POST | `/api/chat` | `{session_id?, message, model}` -> **SSE**: `token`, `tool_call`, `tool_result`, `citation`, `usage`, `done`, `error` |
