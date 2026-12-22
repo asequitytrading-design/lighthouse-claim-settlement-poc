@@ -217,3 +217,22 @@ def test_old_runs_are_cleared_by_the_hourly_schedule(monkeypatch):
     monkeypatch.setattr(ops_jobs, "_once", lambda profile, what, build: jobs)
     assert ops_jobs.clear_results(SimpleNamespace(), LOG)[playground_jobs.PLAYGROUND_RUN] == 1
     assert jobs.peek(old.job_id).result is None and jobs.peek(new.job_id).result["input"] == "new"
+
+
+def test_the_persons_own_history_needs_no_job_view(models):
+    class NoJobView:
+        def require(self, requester, permission, **_):
+            if permission.startswith("job.view"):
+                raise PermissionError(permission)
+
+        def allows(self, requester, permission, **_):
+            return not permission.startswith("job.view")
+
+    queue = InMemoryJobQueue()
+    service = JobService(
+        InMemoryJobStore(), queue, JobKindRegistry((playground_jobs.RUN_KIND,)), access=NoJobView(), logger=LOG
+    )
+    service.enqueue(ANA, playground_jobs.PLAYGROUND_RUN, _run())
+    assert service.list(ANA, kind=playground_jobs.PLAYGROUND_RUN, mine=True).total == 1
+    with pytest.raises(PermissionError):
+        service.list(ANA, kind=playground_jobs.PLAYGROUND_RUN)  # the Activity list still needs job.view

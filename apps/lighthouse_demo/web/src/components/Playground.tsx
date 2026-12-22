@@ -66,8 +66,9 @@ export default function Playground({
   const [view, setView] = useState<"output" | "raw" | "input">("output");
   const opened = route[0] === RUN_ROUTE ? (route[1] ?? null) : null;
   const [jobId, setJobId] = useState<string | null>(opened);
-  const { job } = useJob(jobId);
+  const { job, error: jobError } = useJob(jobId);
   const [ended, setEnded] = useState<PlaygroundRunItem | null>(null);
+  const [polling, setPolling] = useState(false);
   useEffect(() => {
     if (opened) setJobId(opened);
   }, [opened]);
@@ -88,6 +89,37 @@ export default function Playground({
       live = false;
     };
   }, [jobId, job?.status]); // eslint-disable-line react-hooks/exhaustive-deps -- read once per status change
+  // without the job feed (activity switched off, or /api/jobs refused) the run itself says when it ended
+  useEffect(() => {
+    if (!jobId || !jobError) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () =>
+      api
+        .playgroundRun(jobId)
+        .then((item) => {
+          if (!live) return;
+          if (isOpen(item.status)) {
+            setPolling(true);
+            timer = setTimeout(check, 1500);
+            return;
+          }
+          setPolling(false);
+          setEnded(item);
+          setResult(resultOf(item));
+          setView("output");
+        })
+        .catch((e) => {
+          if (!live) return;
+          setPolling(false);
+          setError(e);
+        });
+    check();
+    return () => {
+      live = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [jobId, jobError]);
 
   function loadPrompts() {
     setPublished(null);
@@ -216,7 +248,7 @@ export default function Playground({
   }
 
   const issues: string[] = result?.validation?.issues ?? [];
-  const running = !!job && job.job_id === jobId && isOpen(job.status);
+  const running = polling || (!!job && job.job_id === jobId && isOpen(job.status));
   const canRun =
     !busy &&
     !running &&

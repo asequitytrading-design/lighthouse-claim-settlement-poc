@@ -209,10 +209,9 @@ class JobService:
         mine: bool = False,
     ) -> JobPage:
         """One page of the jobs the person may see, newest first; ``mine``: only their own, also for someone who sees
-        the organization's (a page that lists the person's own runs, the Playground's history: Q7)."""
-        viewer = self.viewer(requester)
-        if mine:
-            viewer = replace(viewer, sees_org=False)
+        the organization's (a page that lists the person's own runs, the Playground's history: Q7). ``mine`` needs no
+        ``job.view``: the route that asks checked the permission of its own page."""
+        viewer = JobViewer(requester.principal_id, requester.org_id) if mine else self.viewer(requester)
         limit = limit if limit in PAGE_SIZES else PAGE_SIZES[0]
         offset = max(0, offset)
         with self.store.transaction() as tx:
