@@ -395,7 +395,7 @@ CONFIG = {{
     "endpoint_medium": {q(m["medium"])},
     "endpoint_judge": {q(m["judge"])},
     # --- features ---
-    "features": {q(d.get("features") or "")},
+    "features": {q(d.get("features") or NO_CHANGES)},
 }}
 PROFILE = {q(p["profile"])}
 AFTER_DEPLOY = {bool(p.get("after_deploy", True))}

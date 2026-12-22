@@ -213,3 +213,10 @@ def test_handover_material_is_never_uploaded_with_the_app():
     """X-70: client zips and the Copilot kit under handover/ are not app code."""
     bundle = yaml.safe_load((ROOT / "databricks.yml").read_text())
     assert "handover/**" in bundle["sync"]["exclude"]
+
+
+def test_the_setup_notebook_never_writes_an_empty_features_value():
+    """X-70 self-review: notebook 08 writes the bundle's variable file; an empty features value fails the deploy."""
+    text = (ROOT / "notebooks" / "08_client_setup_standalone.py").read_text()
+    assert '"features": "default",' in text
+    assert '"features": "",' not in text
