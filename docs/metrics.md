@@ -346,6 +346,15 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Playground runs reopened | Runs opened again from *History* or a finish notice | count per day | `GET /api/playground/history/{id}` in `request_timing` | baseline from the first team rehearsal | Lead |
 | Playground results cleared | `playground.run` results dropped after 30 days | count per day | log event `job results cleared` (`kpi_name` `job_results_cleared`) | target: every result older than 30 days, within an hour | Lead |
 
+### Studio and scorer checks on the queue (Q8, spec-async-jobs)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Studio start response | Time for `POST .../studio/scorers`, `.../studio/records`, `.../scorers/trial` and `.../versions/{v}/check` to answer | ms | `request_timing` (PF0) | before: the whole draft (tens of seconds on a local model); target under 1 s (QD-1) | Lead |
+| Studio drafts at once | Studio and scorer jobs running at the same time in one process | count | `/metrics` `lighthouse_worker_jobs_running` | before: 1 (drafts took the process-wide lock); target `worker.max_concurrent` per worker | Lead |
+| Studio job failures | `studio.*` and `scorer.*` jobs that ended `failed`, by notice code | count per day | job store (`notice_code`) | baseline from the first team rehearsal; a rise names the model or judge route | Lead |
+| Studio results cleared | Studio and scorer results dropped after 7 days | count per day | log event `job results cleared` (`kpi_name` `job_results_cleared`) | target: every result older than 7 days, within an hour | Lead |
+
 ### Platform operations as jobs and schedules (Q10, spec-async-jobs)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
 import { api, DatasetRecord, ReviewedRecord, StudioInfo } from "../api";
+import { RunningInBackground, useJob } from "./Activity";
 import { btn, ErrorNotice } from "./ui";
 
 export function RecordStudio({
@@ -27,6 +28,8 @@ export function RecordStudio({
   const [count, setCount] = useState(2);
   const [wish, setWish] = useState("");
   const [now, setNow] = useState<string | null>(null); // label of the scenario being written
+  const [jobId, setJobId] = useState<string | null>(null); // the scenario's draft running in the background (Q8)
+  const { job } = useJob(now ? jobId : null);
   const [said, setSaid] = useState<{ label: string; text: string; notes: string[] }[]>([]);
   const [error, setError] = useState<unknown>(null);
   const stop = useRef(false);
@@ -52,14 +55,11 @@ export function RecordStudio({
       for (const scenario of info!.scenarios.filter((s) => chosen.includes(s.name))) {
         if (stop.current) break;
         setNow(scenario.label);
-        const found = await api.studioRecords(useCase, {
-          scenario: scenario.name,
-          count,
-          dataset,
-          records: sample,
-          drafted: all.slice(-100),
-          request: wish.trim(),
-        });
+        const found = await api.studioRecords(
+          useCase,
+          { scenario: scenario.name, count, dataset, records: sample, drafted: all.slice(-100), request: wish.trim() },
+          setJobId,
+        );
         all.push(...found.records.map((r) => r.record));
         if (found.records.length) onDrafted(found.records);
         const missing =
@@ -85,6 +85,7 @@ export function RecordStudio({
         <span className="text-xs text-muted font-normal">They join the top of the list below for you to pick, edit or remove.</span>
       </div>
       {info && !info.can_draft && <ErrorNotice error={info.notice} compact />}
+      <RunningInBackground job={job && job.job_id === jobId ? job : null} />
       {info?.can_draft && (
         <>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">

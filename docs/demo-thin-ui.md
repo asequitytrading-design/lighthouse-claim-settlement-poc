@@ -74,6 +74,8 @@ service principal (later, on-behalf-of user where available).
 | POST | `/api/evals/runs/{id}/traces/reload` | *Load again*: starts a new `eval.traces` load for the run (Q6) |
 | POST | `/api/platform/gateway/check` | *Check now*: a `platform.gateway_check` job, `202` (Q6) |
 | POST | `/api/playground`, `/api/playground/run` | start a Playground run as a `playground.run` job: `202` with the job (Q7) |
+| POST | `/api/usecases/{name}/studio/scorers`, `.../studio/records`, `.../scorers/trial`, `.../scorers/{scorer}/versions/{v}/check` | Studio drafts, scorer trial and check: a job, `202` (Q8) |
+| GET | `/api/usecases/{name}/studio/jobs/{id}`, `/api/usecases/{name}/scorers/jobs/{id}` | the person's own draft, trial or check with its result; anyone else's is not found (Q8) |
 | GET | `/api/playground/history`, `/api/playground/history/{id}` | the person's own runs (paged, no text) and one run with its answers and gates; anyone else's is not found (Q7) |
 | GET | `/api/models` | approved app models from the governed catalog (key, family, price) |
 | POST | `/api/chat` | `{session_id?, message, model}` -> **SSE**: `token`, `tool_call`, `tool_result`, `citation`, `usage`, `done`, `error` |

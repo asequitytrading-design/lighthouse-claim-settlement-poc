@@ -78,6 +78,7 @@ source_modules = [
     "lighthouse_poc.eval_config",
     "lighthouse_poc.eval_jobs",
     "lighthouse_poc.playground_jobs",
+    "lighthouse_poc.studio_jobs",
     "lighthouse_poc.evaluation",
     "lighthouse_poc.exceptions",
     "lighthouse_poc.experiment_assets",

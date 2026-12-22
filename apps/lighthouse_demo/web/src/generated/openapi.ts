@@ -2185,6 +2185,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/usecases/{name}/scorers/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scorer Job
+         * @description One of the person's own trials or checks (Q8): status, progress and, once it ended, the results.
+         */
+        get: operations["scorer_job_api_usecases__name__scorers_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/usecases/{name}/scorers/trial": {
         parameters: {
             query?: never;
@@ -2196,7 +2216,8 @@ export interface paths {
         put?: never;
         /**
          * Trial
-         * @description Whether it accepts the correct answers of the use case's own records. Nothing is stored.
+         * @description A ``scorer.trial`` job (Q8): whether the scorer accepts the correct answers of the use case's own records.
+         *     The file is checked here, so a broken one is refused at once; nothing is stored.
          */
         post: operations["trial_api_usecases__name__scorers_trial_post"];
         delete?: never;
@@ -2248,7 +2269,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Check */
+        /**
+         * Check
+         * @description A ``scorer.check`` job (Q8): the version on its examples, the outcome written on the version. A version that
+         *     is not a draft any more, or does not exist, is refused at once; clicked twice, the open check is returned.
+         */
         post: operations["check_api_usecases__name__scorers__scorer__versions__version__check_post"];
         delete?: never;
         options?: never;
@@ -2324,6 +2349,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/usecases/{name}/studio/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Studio Job
+         * @description One of the person's own drafts (Q8): status, progress and, once it ended, the draft. Kept KEEP_DAYS days.
+         */
+        get: operations["studio_job_api_usecases__name__studio_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/usecases/{name}/studio/records": {
         parameters: {
             query?: never;
@@ -2333,7 +2378,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Draft Records */
+        /**
+         * Draft Records
+         * @description A ``studio.records_draft`` job (Q8). The sample is read and checked here, so a wrong one is refused at once.
+         */
         post: operations["draft_records_api_usecases__name__studio_records_post"];
         delete?: never;
         options?: never;
@@ -2350,7 +2398,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Draft */
+        /**
+         * Draft
+         * @description A ``studio.scorer_draft`` job (Q8): ``202`` with its ID; the draft is read with ``.../studio/jobs/{id}``.
+         */
         post: operations["draft_api_usecases__name__studio_scorers_post"];
         delete?: never;
         options?: never;
@@ -7244,6 +7295,38 @@ export interface operations {
             };
         };
     };
+    scorer_job_api_usecases__name__scorers_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     trial_api_usecases__name__scorers_trial_post: {
         parameters: {
             query?: never;
@@ -7488,6 +7571,38 @@ export interface operations {
             header?: never;
             path: {
                 name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    studio_job_api_usecases__name__studio_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                job_id: string;
             };
             cookie?: never;
         };

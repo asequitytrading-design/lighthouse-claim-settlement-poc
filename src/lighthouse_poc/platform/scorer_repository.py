@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from dataclasses import dataclass, fields
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime, timezone
 from typing import Any, Callable
 
@@ -55,6 +55,11 @@ class ScorerVersion:
     decision_note: str | None = None
     mlflow_scorer_name: str | None = None
     mlflow_scorer_version: int | None = None
+
+
+def version_dict(v: ScorerVersion) -> dict:
+    """A version as the API shows it: no storage key or internal ID (shared by the API and the ``scorer.check`` job)."""
+    return {k: value for k, value in asdict(v).items() if k not in ("storage_key", "scorer_id")}
 
 
 class ScorerRepository:

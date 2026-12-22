@@ -12,12 +12,10 @@ each tags its calls with a tracker kept to its own thread, so many run at once w
 
 from __future__ import annotations
 
-import itertools
 import logging
 import re
 import threading
 import time
-from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Callable, Iterator
 
@@ -30,7 +28,6 @@ from .settings import AppSettings
 
 APP_ROLES = {"app"}
 LISTED_STATUSES = {"approved", "candidate"}
-STUDIO_USE_CASE = "use_case_studio"  # one use case, two prompts (ADR-033)
 STUDIO_SCORER_PROMPT = "studio_scorer_draft"  # also its evaluation spec
 STUDIO_DATASET_PROMPT = "studio_dataset_draft"
 PLAYGROUND_CASES = 200  # saved records offered as test cases
@@ -1107,30 +1104,38 @@ class AppServices:
             raise StudioNotPublished(f"{name}@{PUBLISHED_ALIAS} is not set")
         return self.registry_service.published_template(name)[1]
 
-    def draft_scorer(self, use_case: str, org_id: str, request: str, kind: str, current: str, prompt=None):
-        """A ScorerDraft for one use case. Nothing is saved. Calls are charged to the organization and
-        recorded under the studio's own use case."""
-        from ..agents.use_case_studio.scorer_drafter import DraftRequest, ScorerDrafter, current_text
+    def start_scorer_draft(self, requester, use_case: str, org_id: str, request: str, kind: str, current: str):
+        """A ``studio.scorer_draft`` job (Q8), prepared here at once: the studio prompt is published and its agent not
+        stopped, or the request is refused before anything waits. Nothing is saved; calls are charged to the
+        organization and recorded under the studio's own use case."""
+        from .. import studio_jobs
+        from ..agents.use_case_studio.scorer_drafter import current_text
         from ..guidance import use_case_context
 
-        prompt = prompt or self.studio_prompt()
+        prompt = self.studio_prompt()
+        self.refuse_stopped(prompt.name.rsplit(".", 1)[-1])
         shape = next((s for s in self.use_case_shapes() if s["name"] == use_case), {})
         built_in = [g.name for g in self.eval_configs.base(use_case)[0].hard_gates]
         existing = [r["name"] for r in self.scorer_review.repository.list(org_id, use_case)]
-        wanted = DraftRequest(
-            request,
-            kind,
-            use_case_context(
+        wanted = studio_jobs.ScorerDraftRequest(
+            use_case=use_case,
+            org_id=org_id,
+            prompt=studio_jobs.PromptRef.of(prompt),
+            model=self.profile.default_app_model,
+            request=request,
+            kind=kind,
+            described=use_case_context(
                 shape.get("label") or use_case.replace("_", " "),
                 shape.get("field_meanings") or {},
                 self._records_or_none(use_case),
             ),
-            tuple(shape.get("output_fields") or ()),
-            tuple([*built_in, *existing]),
-            current_text(current) if current.strip() else "",
+            output_fields=list(shape.get("output_fields") or ()),
+            existing=[*built_in, *existing],
+            current=current_text(current) if current.strip() else "",
+            changing=bool(current.strip()),
+            decision_field=shape.get("decision_field"),
         )
-        with self._studio_call(prompt):
-            return ScorerDrafter(self._model(self.profile.default_app_model), self.logger).draft(prompt, wanted)
+        return self.job_service.enqueue(requester, studio_jobs.SCORER_DRAFT, wanted)
 
     def example_records(self, use_case: str) -> list[dict]:
         """Records that show what kind of value each field holds, for the upload template; also those of a seed
@@ -1184,28 +1189,27 @@ class AppServices:
         if agent is not None and (agent.status == "paused" or self.gateway_agents.is_stopped(agent.agent_id)):
             raise AgentStopped(f"agent {agent.agent_id} is stopped or paused")
 
-    @contextmanager
-    def _studio_call(self, prompt):
-        from ..usage import case_scope
-
-        self.refuse_stopped(prompt.name.rsplit(".", 1)[-1])
-        with (
-            self._lock,
-            tracked_run(self.profile, self.logger, "studio", recorder=self._recorder(), use_case_id=STUDIO_USE_CASE),
-            case_scope(prompt_name=prompt.name, prompt_version=prompt.label),
-        ):
-            yield
-
-    def draft_records(
-        self, use_case: str, sample: list[dict], drafted: list[dict], scenario: str, count: int, wish: str, prompt=None
-    ) -> dict:
-        """Golden records for one scenario, reviewed like an upload (US8). ``sample``: the upload and the records
-        of the dataset they go into; ``drafted``: proposals not saved yet. Nothing is saved."""
-        from ..agents.use_case_studio.dataset_drafter import DatasetDrafter, SampleReader
-        from ..dataset_import import review
+    def start_records_draft(
+        self,
+        requester,
+        use_case: str,
+        org_id: str,
+        sample: list[dict],
+        drafted: list[dict],
+        scenario: str,
+        count: int,
+        wish: str,
+    ):
+        """A ``studio.records_draft`` job (US8, Q8): golden records for one scenario, reviewed like an upload when the
+        job ends. ``sample``: the upload and the records of the dataset they go into; ``drafted``: proposals not saved
+        yet. Prepared here: the published prompt, and a sample with a record the model may see (identifiers are
+        refused at once, ``SampleReader.request``). Nothing is saved."""
+        from .. import studio_jobs
+        from ..agents.use_case_studio.dataset_drafter import SampleReader
         from ..guidance import use_case_context
 
-        prompt = prompt or self.studio_prompt(STUDIO_DATASET_PROMPT)
+        prompt = self.studio_prompt(STUDIO_DATASET_PROMPT)
+        self.refuse_stopped(prompt.name.rsplit(".", 1)[-1])
         shape = next(s for s in self.use_case_shapes() if s["name"] == use_case)
         variables, fields = shape["input_variables"], shape["output_fields"]
         fixed = {}  # what the gates demand of every output
@@ -1214,31 +1218,45 @@ class AppServices:
                 fixed[gate.options["field"]] = "Not determined"
             elif gate.type == "field_equals":
                 fixed[gate.options["field"]] = gate.options["value"]
-        reader = SampleReader(sample, variables)
         described = use_case_context(
             shape.get("label") or use_case.replace("_", " "), shape.get("field_meanings") or {}, []
         )
-        wanted = reader.request(scenario, count, described, fields, fixed, drafted, wish)
-        with self._studio_call(prompt):
-            found = DatasetDrafter(self._model(self.profile.default_app_model), self.logger).draft(
-                prompt, wanted, reader.others(drafted)
-            )
-        used = {str((r.get("tags") or {}).get("case_id")) for r in [*sample, *drafted]}
-        free = (i for i in (f"STUDIO-{n:03d}" for n in itertools.count(1)) if i not in used)
-        records = [reader.record(d, scenario, next(free)) for d in found.records]
-        checked = review(records, variables, fields, [*sample, *drafted], shape.get("decision_field"))
-        for row, draft in zip(checked, found.records):
-            row["warnings"] += reader.unseen(draft)
-            row["reason"] = draft["reason"]
-        return {
-            "status": found.status,
-            "scenario": scenario,
-            "explanation": found.explanation,
-            "records": checked,
-            "asked": count,
-            "errors": list(found.errors),
-            "attempts": found.attempts,
-        }
+        SampleReader(sample, variables).request(scenario, count, described, fields, fixed, drafted, wish)  # refuses now
+        wanted = studio_jobs.RecordsDraftRequest(
+            use_case=use_case,
+            org_id=org_id,
+            prompt=studio_jobs.PromptRef.of(prompt),
+            model=self.profile.default_app_model,
+            sample=sample,
+            drafted=drafted,
+            scenario=scenario,
+            count=count,
+            wish=wish,
+            variables=list(variables),
+            output_fields=list(fields),
+            fixed=fixed,
+            described=described,
+            decision_field=shape.get("decision_field"),
+        )
+        return self.job_service.enqueue(requester, studio_jobs.RECORDS_DRAFT, wanted)
+
+    def studio_job(self, requester, kinds: tuple[str, ...], job_id: str, use_case: str) -> dict:
+        """One of the person's own Studio or scorer jobs on ``use_case`` with its whole result (Q8). Anyone else's job,
+        one of another kind, or one on another use case (whose access the route did not check) is not found."""
+        from ..jobs.errors import JobNotFound
+
+        fields = (*_RUN_FIELDS, "kind", "progress", "message", "result")
+        for kind in kinds:
+            try:
+                job = self.job_service.own(requester, kind, job_id)
+            except JobNotFound:
+                continue
+            if job.resource_id == use_case:
+                from .errors import notice_for_code
+
+                notice = notice_for_code(job.notice_code, job.job_id) if job.notice_code else None
+                return {**{k: v for k, v in job.as_dict().items() if k in fields}, "notice": notice}
+        raise JobNotFound(f"job {job_id} not found")
 
     def use_cases(self) -> list[dict]:
         """Evaluation specs (config/evals/*.yaml) as use cases: how each is scored and its golden

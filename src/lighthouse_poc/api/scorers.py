@@ -18,7 +18,6 @@ existing scorer also needs ``scorer.edit`` on that scorer; approving applies sep
 
 from __future__ import annotations
 
-from dataclasses import asdict
 from typing import Annotated, Literal
 
 import yaml
@@ -32,12 +31,14 @@ from ..access.sod import org_policy
 from ..builtin_gates import BUILTIN_JUDGES, DECISION_FIELD, DESCRIPTIONS, GateSettings, builtin_gates
 from ..impact import Impact, named
 from ..lifecycle import load_lifecycle
-from ..platform.scorer_repository import ScorerNotFound, ScorerVersion
+from .. import studio_jobs
+from ..platform.scorer_repository import DRAFT, ScorerNotFound, version_dict
 from ..platform.scorer_review import APPROVED, REJECTED, RETIRED, ScorerAlreadyDecided, ScorerCheckNeeded
 from ..platform.use_cases import UseCaseNameTaken, UseCaseNotFound
 from ..scorer_format import STARTERS, ScorerFormatError, json_schema
 from .auth import _notice
 from .errors import CATALOG
+from .job_routes import job_started, requester_of
 from .org_scope import locate
 
 _FIELDS = Field(default_factory=list, max_length=50)
@@ -71,8 +72,7 @@ class UseCaseRequest(SettingsRequest):
     label: str = Field(default="", max_length=100)
 
 
-def _version(v: ScorerVersion) -> dict:
-    return {k: value for k, value in asdict(v).items() if k not in ("storage_key", "scorer_id")}
+_version = version_dict  # moved to core for the scorer.check job (Q8)
 
 
 def as_parts(content: str) -> dict:
@@ -196,11 +196,23 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
         return {"name": scorer.name, **_version(saved)}
 
     @app.post("/api/usecases/{name}/scorers/trial")
-    def trial(name: str, body: ContentRequest):
-        """Whether it accepts the correct answers of the use case's own records. Nothing is stored."""
+    def trial(name: str, body: ContentRequest, request: Request):
+        """A ``scorer.trial`` job (Q8): whether the scorer accepts the correct answers of the use case's own records.
+        The file is checked here, so a broken one is refused at once; nothing is stored."""
         org_id = org_of(name)
-        scorer = review().validate(body.content)
-        return asdict(review().trial(org_id, name, scorer, services.known_records(name)))
+        review().validate(body.content)
+        wanted = studio_jobs.TrialRequest(
+            use_case=name, org_id=org_id, content=body.content, records=services.known_records(name)
+        )
+        started = services.job_service.enqueue(requester_of(request), studio_jobs.SCORER_TRIAL, wanted)
+        return JSONResponse(job_started(services, started), status_code=202)
+
+    @app.get("/api/usecases/{name}/scorers/jobs/{job_id}")
+    def scorer_job(name: str, job_id: str, request: Request):
+        """One of the person's own trials or checks (Q8): status, progress and, once it ended, the results."""
+        org_of(name)
+        kinds = (studio_jobs.SCORER_TRIAL, studio_jobs.SCORER_CHECK)
+        return services.studio_job(requester_of(request), kinds, job_id, name)
 
     @app.get("/api/usecases/{name}/scorers/{scorer}")
     def versions(name: str, scorer: str, request: Request):
@@ -227,13 +239,15 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
         return {"content": review().repository.load(org_of(name), name, scorer, version)}
 
     @app.post("/api/usecases/{name}/scorers/{scorer}/versions/{version}/check")
-    def check(name: str, scorer: str, version: int):
+    def check(name: str, scorer: str, version: int, request: Request):
+        """A ``scorer.check`` job (Q8): the version on its examples, the outcome written on the version. A version that
+        is not a draft any more, or does not exist, is refused at once; clicked twice, the open check is returned."""
         org_id = org_of(name)
-        results = review().check(org_id, name, scorer, version)
-        return {
-            "results": [{**asdict(r), "correct": r.correct} for r in results],
-            "version": _version(review().version(org_id, name, scorer, version)),
-        }
+        if review().version(org_id, name, scorer, version).status != DRAFT:
+            raise ScorerAlreadyDecided(f"{scorer} v{version}")
+        wanted = studio_jobs.CheckRequest(use_case=name, org_id=org_id, name=scorer, version=version)
+        started = services.job_service.enqueue(requester_of(request), studio_jobs.SCORER_CHECK, wanted)
+        return JSONResponse(job_started(services, started), status_code=202)
 
     def retire_impact(org_id: str, name: str, scorer: str, version: int) -> Impact:
         """A configuration pins its scorer versions and cannot run without them (``EvalConfigOutdated``)."""

@@ -7284,9 +7284,56 @@
     "summary": "Save"
    }
   },
+  "/api/usecases/{name}/scorers/jobs/{job_id}": {
+   "get": {
+    "description": "One of the person's own trials or checks (Q8): status, progress and, once it ended, the results.",
+    "operationId": "scorer_job_api_usecases__name__scorers_jobs__job_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Scorer Job"
+   }
+  },
   "/api/usecases/{name}/scorers/trial": {
    "post": {
-    "description": "Whether it accepts the correct answers of the use case's own records. Nothing is stored.",
+    "description": "A ``scorer.trial`` job (Q8): whether the scorer accepts the correct answers of the use case's own records.\nThe file is checked here, so a broken one is refused at once; nothing is stored.",
     "operationId": "trial_api_usecases__name__scorers_trial_post",
     "parameters": [
      {
@@ -7435,6 +7482,7 @@
   },
   "/api/usecases/{name}/scorers/{scorer}/versions/{version}/check": {
    "post": {
+    "description": "A ``scorer.check`` job (Q8): the version on its examples, the outcome written on the version. A version that\nis not a draft any more, or does not exist, is refused at once; clicked twice, the open check is returned.",
     "operationId": "check_api_usecases__name__scorers__scorer__versions__version__check_post",
     "parameters": [
      {
@@ -7692,8 +7740,56 @@
     "summary": "Studio"
    }
   },
+  "/api/usecases/{name}/studio/jobs/{job_id}": {
+   "get": {
+    "description": "One of the person's own drafts (Q8): status, progress and, once it ended, the draft. Kept KEEP_DAYS days.",
+    "operationId": "studio_job_api_usecases__name__studio_jobs__job_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Studio Job"
+   }
+  },
   "/api/usecases/{name}/studio/records": {
    "post": {
+    "description": "A ``studio.records_draft`` job (Q8). The sample is read and checked here, so a wrong one is refused at once.",
     "operationId": "draft_records_api_usecases__name__studio_records_post",
     "parameters": [
      {
@@ -7741,6 +7837,7 @@
   },
   "/api/usecases/{name}/studio/scorers": {
    "post": {
+    "description": "A ``studio.scorer_draft`` job (Q8): ``202`` with its ID; the draft is read with ``.../studio/jobs/{id}``.",
     "operationId": "draft_api_usecases__name__studio_scorers_post",
     "parameters": [
      {

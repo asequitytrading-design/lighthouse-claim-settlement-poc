@@ -261,6 +261,20 @@ started and in *Activity*:
   background*), shows the answer when it ends and lists *History* (paged, *Open*); a finish notice opens the run.
 - **Q8 Studio and scorers:** studio record and scorer drafting, scorer trial, scorer version check, the first test of
   a new use case.
+  **Status (2026-12-22, #198): built.** `lighthouse_poc/studio_jobs.py`, four kinds: `studio.scorer_draft` and
+  `studio.records_draft` (permission `studio.use`), `scorer.trial` and `scorer.check` (`eval.run`), all on the use
+  case (`resource_type` `usecase`). The routes check the request at once (use case and access; studio prompt published
+  and its agent not stopped; the sample free of identifiers; the scorer file valid; a check only of a draft version)
+  and answer `202`; the job does the model and judge calls, with its own per-thread usage tracker (Q7), so drafts no
+  longer take the process-wide lock. The resolved studio prompt travels in the payload, so the worker needs no
+  registry. Never retried; a check of one version clicked twice returns the open job (per person). Cancel: a draft
+  looks for it before each model call (its repairs) and once more after the last, so a cancelled draft keeps nothing;
+  a call already sent is waited for. Results kept 7 days,
+  read in full only by the person who asked (`GET .../studio/jobs/{id}`, `.../scorers/jobs/{id}`; anyone else and
+  another use case: 404); job lists and the feed show counts only (`counts_view`). The screens wait for the job and
+  show *Running in the background* while it runs; the drafts are not reopened from Activity (the screen that asked
+  shows them; Activity shows how the job ended). **The first test of a new use case** (step 5 of *Create use case*)
+  runs evaluation configurations, which are `eval.run` jobs since Q6: nothing more to move.
 - **Q9 Datasets and imports:** large uploads and previews, golden adopt, people files above a size threshold, seed
   import (CLI keeps a synchronous flag).
 - **Q10 Platform operations:** doctor run, gateway check and sync, models sync, agent key and stop/resume sync,
