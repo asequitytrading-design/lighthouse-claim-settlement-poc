@@ -79,7 +79,8 @@ def test_bootstrap_with_access_control_off():
 
 # ------------------------------------------------------------------ the UI uses them
 def _src(path: str) -> str:
-    return (SRC / path).read_text()
+    """The source with whitespace removed, so the formatter's line breaks do not matter."""
+    return re.sub(r"\s+", "", (SRC / path).read_text())
 
 
 def test_the_ui_starts_with_one_bootstrap_call():
@@ -101,14 +102,14 @@ def test_the_model_list_is_fetched_in_one_place():
 
 def test_home_cards_are_planned_from_the_features_and_cancelled_on_leaving():
     home = _src("components/Home.tsx")
-    assert "homeLoads(" in home and "withSignal(" in home
+    assert "homeLoads(" in home and "startLoad(" in home
     assert "api.health" not in home
 
 
 def test_only_the_deep_check_is_read_for_status():
     for path in ("components/LakebaseTab.tsx", "App.tsx"):
         assert "api.health()" not in _src(path)
-    assert 'healthDeep: () => json<Record<string, any>>("/api/health/deep")' in _src("api.ts")
+    assert 'healthDeep:()=>json<Record<string,any>>("/api/health/deep")' in _src("api.ts")
 
 
 def test_the_ui_unit_tests_cover_the_start():

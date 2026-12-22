@@ -45,7 +45,8 @@ const JobsContext = createContext<Ctx | null>(null);
 export const useJobs = () => useContext(JobsContext)!;
 const short = (n: string) => n.split(".").pop() ?? n;
 
-export function JobsProvider({ children, nav }: { children: ReactNode; nav: Nav }) {
+/** `enabled` false (feature "evals" switched off): the job list is never asked for (PF4); its route answers "off". */
+export function JobsProvider({ children, nav, enabled = true }: { children: ReactNode; nav: Nav; enabled?: boolean }) {
   const [jobs, setJobs] = useState<EvalJob[]>([]);
   const [dialog, setDialog] = useState<DialogPreset | null>(null);
   const [toasts, setToasts] = useState<EvalJob[]>([]);
@@ -55,20 +56,24 @@ export function JobsProvider({ children, nav }: { children: ReactNode; nav: Nav 
 
   // PF2: read once at start; after that only while a job runs (every 3 s) or the Evaluations page is open
   // (every 20 s); never in a hidden tab, never two at once, with backoff and a notice when it keeps failing.
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
   const load = useCallback(
     () =>
-      api.evalJobs().then((list) => {
-        if (!first.current) {
-          // notify when a job we saw running is now done
-          const finished = list.filter((j) => j.done && seen.current[j.job_id] === false);
-          if (finished.length) setToasts((t) => [...finished, ...t].slice(0, 3));
-        }
-        first.current = false;
-        list.forEach((j) => {
-          seen.current[j.job_id] = j.done;
-        });
-        setJobs(list);
-      }),
+      !enabledRef.current
+        ? Promise.resolve()
+        : api.evalJobs().then((list) => {
+            if (!first.current) {
+              // notify when a job we saw running is now done
+              const finished = list.filter((j) => j.done && seen.current[j.job_id] === false);
+              if (finished.length) setToasts((t) => [...finished, ...t].slice(0, 3));
+            }
+            first.current = false;
+            list.forEach((j) => {
+              seen.current[j.job_id] = j.done;
+            });
+            setJobs(list);
+          }),
     [],
   );
   const active = jobs.filter((j) => !j.done);

@@ -1,6 +1,7 @@
 // Client for lighthouse-api (/api/*). Chat streams Server-Sent Events from a POST request.
 import { PRODUCT } from "./brand";
 import type { components } from "./generated/openapi";
+import { scopedSignal } from "./lib/abortScope.ts";
 
 /** A request body as the API's OpenAPI schema defines it (openapi.json → src/generated/openapi.ts, Q12). A request
  *  model that changes in the API changes this type, so a call that no longer matches fails the build. */
@@ -110,8 +111,9 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   const method = (init?.method ?? "GET").toUpperCase();
   const headers = { "Content-Type": "application/json", ...(method === "GET" ? {} : csrfHeaders()), ...(init?.headers as any) };
+  const signal = init?.signal ?? scopedSignal(); // read before the first await: a card's calls are cancelled with it (PF4)
   try {
-    response = await fetch(path, { ...init, headers });
+    response = await fetch(path, { ...init, headers, ...(signal ? { signal } : {}) });
   } catch (e: any) {
     if (e?.name === "AbortError") throw e;
     throw new ApiError(0, clientNotice(0), String(e?.message ?? e));
@@ -139,6 +141,8 @@ export type Providers = {
   sso: boolean;
   personas: { key: string; name: string; title?: string | null }[];
 };
+/** `/api/bootstrap` (PF4): everything the shell waits for, in one call. */
+export type Bootstrap = { me: Me; providers: Providers; features: Record<string, boolean>; profile: string };
 export type Member = {
   binding_id: string;
   principal_id: string;
@@ -226,8 +230,8 @@ export type RoleInfo = { name: string; scope: "platform" | "org"; description: s
 const page = (limit: number, offset: number) => `limit=${limit}&offset=${offset}`;
 
 export const access = {
+  bootstrap: () => json<Bootstrap>("/api/bootstrap"),
   me: () => json<Me>("/api/me"),
-  providers: () => json<Providers>("/auth/providers"),
   devLogin: (persona: string) => json<Me>("/auth/dev/login", { method: "POST", body: JSON.stringify({ persona }) }),
   logout: () => json<{ signed_in: false }>("/auth/logout", { method: "POST" }),
   switchOrg: (org_id: string) => json<Me>("/api/me/org", { method: "POST", body: JSON.stringify({ org_id }) }),
@@ -304,7 +308,8 @@ export const access = {
 export type Impact = { blockers: string[]; next: string[]; effects: string[] };
 
 export const api = {
-  health: () => json<Record<string, any>>("/api/health"),
+  /** The full check (live settings, model connection, conversation store); never on the way to the shell (PF4). */
+  healthDeep: () => json<Record<string, any>>("/api/health/deep"),
   warmup: () =>
     json<{ steps: Record<string, { status: string; ms: number; detail: any }>; ready: boolean }>("/api/warmup", { method: "POST" }),
   models: () => json<{ models: Model[] }>("/api/models").then((r) => r.models),
