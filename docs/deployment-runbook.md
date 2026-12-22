@@ -259,9 +259,9 @@ revisions (`ops_0001` job tables, `ops_0002` `schedule_run` for the worker sched
 prompt version's evaluations and a run's traces, ...) and PgQueuer's tables;
 one command applies both, with or before the deploy (without `schedule_run` every schedule round fails its claim, so
 the gateway check and the usage collection never run), and is
-idempotent. Without a store (`ops_store.kind: none`, the default until the worker is wired) it reports SKIPPED.
+idempotent. Without a store (`ops_store.kind: none`) it reports SKIPPED. A Databricks deploy uses Lakebase for background jobs when the environment says `lakebase.ops_store: lakebase` (the app finds the endpoint's direct host from the project); the default is `none` (jobs in the app's memory).
 With `LIGHTHOUSE_OPS_STORE=lakebase`, a run outside the app (this laptop, a notebook, a job) also needs the database:
-`LIGHTHOUSE_OPS_PGHOST` (the Lakebase endpoint's host), `LIGHTHOUSE_OPS_PGUSER` (your identity) and, if not
+`LIGHTHOUSE_OPS_PGHOST` (the Lakebase endpoint's **direct** host; the `-pooler` host is refused), `LIGHTHOUSE_OPS_PGUSER` (your identity) and, if not
 `databricks_postgres`, `LIGHTHOUSE_OPS_PGDATABASE`; the app itself uses its bound database resource. A store that is
 configured but cannot connect reports `NOT_BOUND` and the command exits 1:
 
@@ -269,6 +269,18 @@ configured but cannot connect reports `NOT_BOUND` and the command exits 1:
 lighthouse --profile databricks platform ops status
 lighthouse --profile databricks platform ops sql
 lighthouse --profile databricks platform ops upgrade
+lighthouse --profile databricks platform ops grant --principal <app service principal's application ID>
+```
+
+`ops grant` (run by the identity that ran `ops upgrade`) lets the app use the store's tables, also those a later
+upgrade adds; run it again for any other identity that runs the worker, such as the one running the hosting test below.
+
+**Worker hosting test** (once per workspace, from this laptop, with Lakebase running; it starts and stops nothing). It runs the
+worker's self-test as a one-time job beside Lakebase (serverless; `--cluster-id <id>` for a cluster) and writes
+`worker-hosting-report.txt`, with hosts, names and IDs masked, to send back to the platform team:
+
+```powershell
+python scripts/worker_hosting_test.py --host <Lakebase direct host> --lakebase-instance <instance or project> --compare-local
 ```
 
 Route B: re-run notebook 00 step 1 or notebook 02 (cells *Apply pending migrations* and *Operational store*).

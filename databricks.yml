@@ -92,6 +92,11 @@ variables:
   lakebase_branch:
     description: Branch of an autoscaling Lakebase project; the app finds its endpoint's host from project and branch (PF7).
     default: production
+  ops_store:
+    description: >-
+      Operational store for background jobs (ADR-048): lakebase (the Lakebase project above; its direct host is found
+      from the project, PF7) or none (jobs in the app's memory). Never empty (X-70).
+    default: none
   catalog:
     description: Unity Catalog catalog for the schema that holds prompts (Free Edition usually `workspace`).
     default: workspace

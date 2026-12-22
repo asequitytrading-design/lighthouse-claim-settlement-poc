@@ -815,6 +815,12 @@ def cmd_platform_ops(ctx: Context, args) -> int:
             file=ctx.out,
         )
         return 0
+    if action == "grant":
+        count = migrator.grant(args.principal)
+        print(
+            f"{store.describe()}: {count} grants given (schema, tables, sequences, and those added later)", file=ctx.out
+        )
+        return 0
     if action == "upgrade":
         run_id = migrator.upgrade(args.to, queue=not args.skip_queue)
         queue = (
@@ -1458,7 +1464,13 @@ def build_parser() -> argparse.ArgumentParser:
         "current": ops_commands.add_parser("current", help="Applied revision of the store"),
         "upgrade": ops_commands.add_parser("upgrade", help="Apply our revisions, then PgQueuer's upgrade"),
         "downgrade": ops_commands.add_parser("downgrade", help="Revert our revisions (PgQueuer's tables stay)"),
+        "grant": ops_commands.add_parser(
+            "grant", help="Let a principal run jobs here (the app's service principal; run as the schema's owner)"
+        ),
     }
+    ops_actions["grant"].add_argument(
+        "--principal", required=True, help="Postgres role of the principal (a service principal's application ID)"
+    )
     ops_actions["sql"].add_argument("--to", default="head", help="Target revision (default: head)")
     ops_actions["upgrade"].add_argument("--to", default="head", help="Target revision (default: head)")
     ops_actions["upgrade"].add_argument(

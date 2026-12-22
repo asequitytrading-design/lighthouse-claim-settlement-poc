@@ -21,6 +21,7 @@ lakebase:
   database: databricks_postgres
   host: ""
   session_store: lakebase          # lakebase | sqlite
+  ops_store: none                  # background jobs: lakebase (job queue on this project, host found from it) | none (app memory)
   bind_as_app_resource: false
 
 models:

@@ -23,10 +23,13 @@ import os
 import re
 import subprocess
 import sys
+import threading
+import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Iterator, Mapping
 
 from ..config import OpsStoreConfig
 from ..exceptions import ConfigurationError, LighthouseError
@@ -77,14 +80,26 @@ class OpsStatus:
         return self.status == OK
 
 
+# A Lakebase credential lives about an hour and is checked only when a connection opens (ADR-048): one is reused for
+# new connections for this long, so a job's few short connections do not each ask Databricks for a new one (Q3b).
+TOKEN_REUSE_SECONDS = 40 * 60
+
+
+def pooled_host(host: str) -> bool:
+    """Lakebase's pooled host (``<endpoint>-pooler.…``) runs a transaction pooler that drops LISTEN/NOTIFY (ADR-048)."""
+    return host.split(".", 1)[0].endswith("-pooler")
+
+
 class OpsStore:
-    """Where the operational store is and how to connect to it (no credentials kept beyond one connection)."""
+    """Where the operational store is and how to connect to it. On Lakebase the credential is kept in memory only, for
+    new connections within ``TOKEN_REUSE_SECONDS``; it is never logged or written anywhere."""
 
     def __init__(
         self,
         config: OpsStoreConfig,
         env: Mapping[str, str] | None = None,
         token_provider: Callable[[], str] | None = None,
+        resolve: Callable[[str, str], str] | None = None,
     ):
         if config.kind not in ("postgres", "lakebase"):
             raise ConfigurationError(f"ops_store.kind {config.kind!r} has no store to connect to")
@@ -93,6 +108,9 @@ class OpsStore:
         self.prefix = identifier(config.prefix, "prefix")
         self._env = os.environ if env is None else env
         self._token_provider = token_provider
+        self._resolve = resolve  # tests: (project, branch) -> host in place of the workspace API
+        self._token: tuple[str, float] | None = None
+        self._token_lock = threading.Lock()
 
     @classmethod
     def configured(cls, config: OpsStoreConfig, **kwargs) -> "OpsStore | None":
@@ -101,13 +119,28 @@ class OpsStore:
     # ------------------------------------------------------------------ connection details
     def _lakebase(self) -> dict[str, Any]:
         """Profile values first (ops_store.host/database/user: a laptop, notebook or job), then the database resource
-        the app is bound to (PGHOST, PGDATABASE, PGUSER, PGPORT)."""
+        the app is bound to (PGHOST, PGDATABASE, PGUSER, PGPORT), then the Lakebase project's endpoint found by name
+        (``LIGHTHOUSE_LAKEBASE_INSTANCE``/``_BRANCH``, PF7: an autoscaling project gives the app no PGHOST); that
+        lookup returns the direct host, which the worker needs for NOTIFY."""
         config, env = self.config, self._env
         host = config.host or env.get("PGHOST")
+        if not host and (config.lakebase_instance or env.get("LIGHTHOUSE_LAKEBASE_INSTANCE")):
+            from ..sessions.postgres import lakebase_target
+
+            found = {
+                **env,
+                "LIGHTHOUSE_LAKEBASE_INSTANCE": config.lakebase_instance or env["LIGHTHOUSE_LAKEBASE_INSTANCE"],
+            }
+            host = lakebase_target(found, self._resolve).host
+        if host and pooled_host(host):
+            raise ConfigurationError(
+                "ops_store.kind lakebase: the pooled host drops LISTEN/NOTIFY, which the worker needs; set "
+                "ops_store.host (LIGHTHOUSE_OPS_PGHOST) to the endpoint's direct host (ADR-048)"
+            )
         if not host:
             raise ConfigurationError(
                 "ops_store.kind lakebase: no host. In the app, bind a Lakebase database resource "
-                "(PGHOST); elsewhere set ops_store.host (LIGHTHOUSE_OPS_PGHOST) and "
+                "(PGHOST) or name the project (LIGHTHOUSE_LAKEBASE_INSTANCE); elsewhere set ops_store.host (LIGHTHOUSE_OPS_PGHOST) and "
                 "ops_store.user (LIGHTHOUSE_OPS_PGUSER)"
             )
         user = config.user or env.get("PGUSER") or env.get("DATABRICKS_CLIENT_ID")
@@ -118,13 +151,31 @@ class OpsStore:
         return {
             "host": host,
             "port": int(env.get("PGPORT") or 5432),
-            "dbname": config.database or env.get("PGDATABASE") or "databricks_postgres",
+            "dbname": config.database
+            or env.get("PGDATABASE")
+            or env.get("LIGHTHOUSE_LAKEBASE_DATABASE")
+            or "databricks_postgres",
             "user": user,
         }
 
+    @contextmanager
+    def _forget_token_on_failure(self) -> Iterator[None]:
+        """A refused connection may be an expired or revoked credential: the next attempt asks for a new one."""
+        try:
+            yield
+        except Exception:
+            with self._token_lock:
+                self._token = None
+            raise
+
     def _password(self) -> str:
-        provider = self._token_provider or _lakebase_token(self.config.lakebase_instance)
-        return provider()
+        with self._token_lock:
+            if self._token is not None and self._token[1] > time.monotonic():
+                return self._token[0]
+            provider = self._token_provider or _lakebase_token(self.config.lakebase_instance)
+            token = provider()
+            self._token = (token, time.monotonic() + TOKEN_REUSE_SECONDS)
+            return token
 
     def describe(self) -> str:
         """Where the store is, without credentials (for logs and the CLI)."""
@@ -138,7 +189,7 @@ class OpsStore:
             return f"lakebase:(not bound)/{self.schema}"
 
     def engine(self):
-        """SQLAlchemy engine; on Lakebase every new connection gets a fresh token."""
+        """SQLAlchemy engine; on Lakebase every new connection gets a current token."""
         from sqlalchemy import create_engine
 
         if self.config.kind == "postgres":
@@ -148,29 +199,34 @@ class OpsStore:
         def connect():
             import psycopg
 
-            return psycopg.connect(**target, password=self._password(), sslmode="require")
+            with self._forget_token_on_failure():
+                return psycopg.connect(**target, password=self._password(), sslmode="require")
 
         return create_engine("postgresql+psycopg://", creator=connect, pool_pre_ping=True)
 
     def connect(self):
         """A psycopg connection in autocommit (PgQueuer's driver requires it); a transaction is opened explicitly
-        with ``connection.transaction()``. The caller closes it. On Lakebase it carries a fresh token."""
+        with ``connection.transaction()``. The caller closes it. On Lakebase it carries a current token."""
         import psycopg
 
         if self.config.kind == "postgres":
             return psycopg.connect(plain_dsn(self.config.url or ""), autocommit=True)
-        return psycopg.connect(**self._lakebase(), password=self._password(), sslmode="require", autocommit=True)
+        target = self._lakebase()
+        with self._forget_token_on_failure():
+            return psycopg.connect(**target, password=self._password(), sslmode="require", autocommit=True)
 
     async def connect_async(self):
         """An async psycopg connection in autocommit for PgQueuer's worker; on Lakebase always the direct host and a
-        fresh token, so a reconnect after a suspend or an expired token works (ADR-048)."""
+        current token, so a reconnect after a suspend or an expired token works (ADR-048)."""
         import psycopg
 
         if self.config.kind == "postgres":
             return await psycopg.AsyncConnection.connect(plain_dsn(self.config.url or ""), autocommit=True)
-        return await psycopg.AsyncConnection.connect(
-            **self._lakebase(), password=self._password(), sslmode="require", autocommit=True
-        )
+        target = self._lakebase()
+        with self._forget_token_on_failure():
+            return await psycopg.AsyncConnection.connect(
+                **target, password=self._password(), sslmode="require", autocommit=True
+            )
 
     def pgq_env(self) -> dict[str, str]:
         """Environment for the ``pgq`` command: DSN without the password; on Lakebase the token in PGPASSWORD."""
@@ -277,6 +333,30 @@ class OpsMigrator:
 
     def reaches_head(self, target: str) -> bool:
         return target == "head" or target in self.heads()
+
+    def grant_statements(self, role: str) -> list[str]:
+        """What a role needs to run jobs here (the app's or the worker's identity; Q3b): use the schema, read and write
+        every table and sequence, also those a later revision or ``pgq upgrade`` adds. Not ownership: only the
+        identity that runs the migrations changes the structure."""
+        if not role or '"' in role or "\x00" in role:
+            raise ConfigurationError("ops grant: the role is a principal's name or ID, without quotes")
+        schema, who = self.schema, f'"{role}"'
+        return [
+            f"GRANT USAGE ON SCHEMA {schema} TO {who}",
+            f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schema} TO {who}",
+            f"GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA {schema} TO {who}",
+            f"ALTER DEFAULT PRIVILEGES IN SCHEMA {schema} GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {who}",
+            f"ALTER DEFAULT PRIVILEGES IN SCHEMA {schema} GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO {who}",
+        ]
+
+    def grant(self, role: str) -> int:
+        """Run ``grant_statements`` as the identity that owns the schema; re-runnable."""
+        statements = self.grant_statements(role)
+        with self._require_store().connect() as connection, connection.transaction():
+            for sql in statements:
+                connection.execute(sql)
+        self._logger.info("ops store grants given", extra={"statements": len(statements)})
+        return len(statements)
 
     def downgrade(self, target: str) -> str:
         """Our revisions only; PgQueuer's tables stay (they hold no product data and the next upgrade reuses them)."""

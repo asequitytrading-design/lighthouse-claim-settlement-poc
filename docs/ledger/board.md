@@ -8,7 +8,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 (`python3 scripts/ledger.py archive`, `python3 scripts/ledger.py find <item>`). Phase 2-3 items of
 `docs/spec-workspace-v2.md` (B4-B9, B7a, D1, E1) were dropped with S1, S2, B1, B2, B10 on 2026-12-20 (X-60).
 
-**Next free:** ADR-054, revision 0038, ops revision ops_0004, coupling map 1.37.0 (claim them in the item's *Notes*).
+**Next free:** ADR-054, revision 0038, ops revision ops_0004, coupling map 1.38.0 (claim them in the item's *Notes*).
 
 | Item | What | Owner | Status | Branch | Updated | Notes | Priority | Area |
 |---|---|---|---|---|---|---|---|---|
@@ -28,7 +28,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | Q1 | Operational store: own Alembic chain `alembic_ops` (ops-0001), `job`/`job_event`, PgQueuer schema via `pgq upgrade`, setup and runbook | Lead | done #173 | `feat/q1-operational-store` | 2026-12-21 | Coupling map 1.25.0; ops revision ops_0001; after Q0 | P0 | core |
 | Q2 | Core jobs module: kind registry, `JobQueue` port (PgQueuer + in-memory), `JobService`, dedupe, fair-use limits, permissions, notices | Lead | done #175 | `feat/q2-core-jobs-module` | 2026-12-21 | Coupling map 1.27.0; after Q1, Q12 | P0 | core |
 | Q3 | Worker service `lighthouse_worker`: entrypoints, access re-check, usage tags, cancel, heartbeat, health and metrics; embedded/service/Databricks modes | Lead | done #177 | `feat/q3-worker-service` | 2026-12-21 | Coupling map 1.26.0; after Q2 | P0 | worker |
-| Q3b | Worker on Databricks (follow-up of Q3, review of #177): bundle deployment of the worker, the hosting test on the enterprise workspace (ADR-048's open row), Databricks profiles switched to `ops_store.kind: lakebase`, and whether Lakebase's pooler passes NOTIFY (Q4) | Lead | blocked: needs the Lead's OK for Databricks | – | 2026-12-21 | After Q3 (#177); Databricks only with the Lead's OK | P1 | worker |
+| Q3b | Worker on Databricks (follow-up of Q3, review of #177): bundle deployment of the worker, the hosting test on the enterprise workspace (ADR-048's open row), Databricks profiles switched to `ops_store.kind: lakebase`, and whether Lakebase's pooler passes NOTIFY (Q4) | Lead | done #183 | `feat/q3b-worker-databricks` | 2026-12-23 | After Q3 (#177); Databricks only with the Lead's OK; coupling map 1.37.0; hosting test passed on a Free Edition workspace (2026-12-23) | P1 | worker |
 | Q4 | Jobs API: list, detail, cancel with impact, live updates by SSE with polling fallback | Lead | done #178 | `feat/q4-jobs-api` | 2026-12-21 | Coupling map 1.28.0; after Q2 | P0 | api |
 | Q5 | Activity in the UI: header tray, Activity page, job detail, finish notices, `useJob`; replaces the evaluation-only provider | Lead | done #190 | `feat/q5-activity-ui` | 2026-12-22 | After Q4, PF2, PF4 | P0 | web |
 | Q6 | Evaluations on the queue (replaces `api/jobs.py`), traces as a follow-up job, survive restarts | Lead | done #192 | `feat/q6-evals-queue` | 2026-12-22 | ADR-050; ops revision ops_0003; coupling map 1.31.0; after Q3, Q5 | P0 | api, worker |

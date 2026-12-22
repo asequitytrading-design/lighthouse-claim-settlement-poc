@@ -175,8 +175,32 @@ Settled while building:
 
 Still open:
 - **Wiring the API to the embedded worker:** this comes with Q6, the first job kind; until then no kind exists.
-- **Databricks:** the bundle deployment, the hosting test on the enterprise workspace (ADR-048's open row) and the
-  Databricks profiles' switch to `ops_store.kind: lakebase` wait for the Lead's OK. Nothing was run on Databricks.
+- **Databricks:** follow-up item Q3b, below.
+
+### Q3b: worker on Databricks
+
+**Status (2026-12-23, #183): done.** The hosting test (`scripts/worker_hosting_test.py`) ran the worker's self-test as a serverless job beside Lakebase on a Free Edition workspace (the Lead's, with the Lead's OK): 65 of 65 jobs, 10.2 jobs/s, NOTIFY delivered, wake-up p50 235 ms / p95 257 ms (from a laptop: 0.2 jobs/s). The client's enterprise workspace runs the same script with the next hand-over zip (PF9). Earlier status: built and measured on Lakebase from a laptop.
+- **Profiles:** `databricks` and `databricks-serving` take the job store from the deploy (`LIGHTHOUSE_OPS_STORE`,
+  `none` when unset) and `worker.mode: embedded` (`LIGHTHOUSE_WORKER_MODE`). The environment chooses it:
+  `lakebase.ops_store: lakebase` puts the job queue on the environment's Lakebase project, whose **direct** host the
+  app finds from the project and branch (as the conversation store since PF7); `none` (the default) keeps jobs in the
+  app's memory. Never empty (X-70).
+- **Connections:** the ops store refuses a `-pooler` host (measured: PgQueuer's listener check fails there, NOTIFY does
+  not pass) and reuses the Lakebase credential for 40 min, asking again after a refused connection.
+- **Grants:** `lighthouse platform ops grant --principal <id>`, run by the schema's owner after `ops upgrade`, gives the
+  app's service principal (and a job's identity) use of the schema and its tables, also those a later revision adds.
+- **Hosting:** the worker runs embedded in the app (Free Edition: one app; an always-on worker would keep Lakebase's
+  compute running). For an enterprise workspace, the optional continuous serverless job `resources/optional/worker.yml`
+  runs `scripts/worker.py run` (the worker in its own thread: the serverless runner already has an event loop).
+- **Self-test:** `python -m lighthouse_worker.probe` (or `scripts/worker.py probe`) enqueues no-op system jobs and
+  reports wake-up and throughput from the job rows.
+- **Measured (ADR-048):** the store migrated (42 s from the laptop) and granted on Lakebase. Our worker on the direct
+  host ran every job; jobs cut off when Free Edition disabled the endpoint under the connected worker ran again. From
+  the laptop it is bound by 8 short connections a job at 270 ms.
+- **Still open:** the probe as a serverless job beside Lakebase; Databricks refused new runs that day (daily compute
+  allowance). It is to be run on the client's enterprise workspace with `scripts/worker_hosting_test.py` (one-time job,
+  masked report to paste back; `docs/deployment-runbook.md`). A connection pool for the job store follows only if
+  the in-region numbers miss their target.
 
 **Builds:** `lighthouse_worker` (entry `pgq run lighthouse_worker.main:factory` and `python -m lighthouse_worker`):
 entrypoints from the registry with their limits and retry executors; per job: permission re-check (QD-5),

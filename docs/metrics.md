@@ -404,6 +404,16 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | Age of a schedule's last round | Time since each schedule last started and since it last ended `ok` | s | `schedule_run.last_started`, `last_finished`, `last_status` (`lighthouse platform ops status`, the Doctor later) | target under twice the schedule's interval while a worker is awake | Lead |
 | Approval evidence jobs failed | `release.record` jobs that ended failed after their retries, or `job_incomplete` when a part was not written | count per day | `job` rows (kind `release.record`, status `failed`, `notice_code`); log `release_decision_recording_incomplete`; Activity from Q5 | target 0 | Lead |
 
+### Background jobs: worker on Databricks (Q3b, ADR-048)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Worker probe wake-up | Time from a job's enqueue to its start on an idle worker (one clock: the job rows) | ms, p50/p95 | `python -m lighthouse_worker.probe` / `scripts/worker.py probe`; log `kpi_name` `worker_probe` | local Postgres 115/153 ms (NOTIFY); Lakebase from a laptop 9.9/10.1 s (8 connections a job at 270 ms); target in region under 1 s, not yet measured | Lead |
+| Worker probe throughput | Probe jobs (50 ms each) per second, first enqueue to last finish, one worker | jobs/s | same probe | local Postgres 51; Lakebase from a laptop 0.2; target in region at least 10 | Lead |
+| Store connections per job | Short connections the job store opens for one job (enqueue to success) | count | probe with a counting `OpsStore.connect` (Q3b) | 8; each costs several round trips on a remote store, so a pool is the next step if the in-region numbers miss their target | Lead |
+| Lakebase credential calls | Credentials asked of Databricks per worker | calls per 40 min | `OpsStore._password` (reused for `TOKEN_REUSE_SECONDS`) | 1 per 40 min per process (before Q3b: 1 per connection) | Lead |
+| Pooled host refused | Ops-store connections attempted on a `-pooler` host | count | `ConfigurationError` at connect | 0 (refused by design: the pooler drops NOTIFY, PgQueuer's listener check fails) | Lead |
+
 ### Module boundaries (Q12, ADR-049)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |

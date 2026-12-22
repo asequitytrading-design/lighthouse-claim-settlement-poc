@@ -279,6 +279,7 @@ def bundle_variables(d: dict) -> dict:
         "lakebase_instance": d["lakebase"]["project"],
         "lakebase_database": d["lakebase"]["database"],
         "lakebase_branch": d["lakebase"]["branch"],
+        "ops_store": d["lakebase"].get("ops_store") or "none",
         "small_serving_endpoint": d["models"]["small"],
         "medium_serving_endpoint": d["models"]["medium"],
         "judge_serving_endpoint": d["models"]["judge"],
@@ -334,6 +335,7 @@ def app_env(d: dict) -> list[tuple[str, str]]:
         ("LIGHTHOUSE_LAKEBASE_INSTANCE", lb["project"]),
         ("LIGHTHOUSE_LAKEBASE_DATABASE", lb["database"]),
         ("LIGHTHOUSE_LAKEBASE_BRANCH", lb["branch"]),
+        ("LIGHTHOUSE_OPS_STORE", lb.get("ops_store") or "none"),
         ("LIGHTHOUSE_SQLITE_PATH", "/tmp/lighthouse/sessions.db"),
         ("MLFLOW_DISABLE_AGENT_HINT", "1"),
     ]
@@ -466,6 +468,7 @@ def render_dotenv(d: dict) -> str:
         ("LIGHTHOUSE_LAKEBASE_INSTANCE", lb["project"]),
         ("LIGHTHOUSE_LAKEBASE_DATABASE", lb["database"]),
         ("LIGHTHOUSE_LAKEBASE_BRANCH", lb["branch"]),
+        ("LIGHTHOUSE_OPS_STORE", lb.get("ops_store") or "none"),
         ("LIGHTHOUSE_SQLITE_PATH", "/tmp/lighthouse/sessions.db"),
         ("DATABRICKS_WAREHOUSE_ID", w["warehouse_id"]),
         ("MLFLOW_TRACING_SQL_WAREHOUSE_ID", w["warehouse_id"]),

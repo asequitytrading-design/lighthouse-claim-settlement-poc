@@ -188,6 +188,18 @@ def test_clean_writes_placeholders_and_keeps_ignored_outputs(no_local_files, mon
     assert "my_catalog" not in text and "<catalog>" in text and "example.cloud" not in text
 
 
+def test_the_operational_store_is_chosen_per_environment_and_never_empty():
+    """Q3b with PF7/X-70: lakebase.ops_store picks the job store; no host is passed (found from the project)."""
+    d = lh_env.load_env("dev", with_local=False)
+    d["lakebase"].pop("ops_store", None)
+    assert lh_env.bundle_variables(d)["ops_store"] == "none"
+    assert dict(lh_env.app_env(d))["LIGHTHOUSE_OPS_STORE"] == "none"
+    d["lakebase"]["ops_store"] = "lakebase"
+    assert lh_env.bundle_variables(d)["ops_store"] == "lakebase"
+    assert "ops_store_host" not in lh_env.bundle_variables(d)
+    assert "LIGHTHOUSE_OPS_PGHOST" not in dict(lh_env.app_env(d))
+
+
 def test_no_app_setting_is_ever_empty(monkeypatch):
     """X-70: Databricks Apps refuse an empty environment value at `bundle run`; features default to "default"."""
     monkeypatch.delenv("DATABRICKS_HOST", raising=False)
