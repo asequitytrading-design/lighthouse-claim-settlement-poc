@@ -245,9 +245,50 @@ def test_a_worker_starts_with_the_size_saved_in_the_app():
 
     profile = load_profile("local", env={})
 
+    class Source:
+        refreshed = 0
+
+        def refresh(self):
+            Source.refreshed += 1
+
     class Service:
-        fair_use = FairUse(overrides=lambda: {ALL: {"max_concurrent": 24}})
+        fair_use = FairUse(overrides=lambda: {ALL: {"max_concurrent": 24}}, source=Source())
 
     assert worker_config(profile, Service()).max_concurrent == 24
+    assert Source.refreshed == 1  # read once at start: readers otherwise never wait for the table
     Service.fair_use = FairUse()
     assert worker_config(profile, Service()).max_concurrent == profile.worker.max_concurrent
+
+
+def test_readers_never_wait_for_the_table(monkeypatch):
+    """The job service reads the limits under a job's lock: a slow platform store must not hold a job up (self-review)."""
+    import threading
+    import time
+
+    from lighthouse_poc.platform import job_limits
+
+    release = threading.Event()
+
+    def slow(sql):
+        release.wait(5)
+        return [{"kind": ALL, "per_person": 7, "per_org": None, "queued_per_person": None, "max_concurrent": None}]
+
+    class Profile:
+        class platform:
+            dialect = "postgres"
+
+    monkeypatch.setattr("lighthouse_poc.platform.dialect.dialect_for", lambda p: PostgresDialect())
+    monkeypatch.setattr(
+        "lighthouse_poc.platform.runtime.platform_names",
+        lambda p: type("N", (), {"table": staticmethod(lambda n: n)})(),
+    )
+    live = job_limits.live_job_limits(Profile(), LOG, sql=(slow, None))
+    started = time.monotonic()
+    assert live.overrides() == {}  # the last value (none yet), at once
+    assert time.monotonic() - started < 1
+    release.set()
+    for _ in range(50):
+        if live.overrides():
+            break
+        time.sleep(0.05)
+    assert live.overrides() == {ALL: {"per_person": 7}}  # read in the background

@@ -158,7 +158,11 @@ def use_mlflow(profile: Profile) -> None:
 
 
 def worker_config(profile: Profile, service) -> object:
-    """The profile's worker settings with the size saved in the app (X-68, ADR-051): read once, when the worker starts."""
+    """The profile's worker settings with the size saved in the app (X-68, ADR-051): read once, when the worker starts
+    (the limits are read in the background otherwise, so the first read is asked for here)."""
+    source = getattr(service.fair_use, "source", None)
+    if source is not None:
+        source.refresh()  # a store that does not answer leaves the profile's size (logged by the reader)
     size = service.fair_use.max_concurrent(profile.worker.max_concurrent)
     if size != profile.worker.max_concurrent:
         LOG.info("worker size from the app", extra={"kpi_name": "worker_max_concurrent", "kpi_value": size})

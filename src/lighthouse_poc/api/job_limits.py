@@ -75,6 +75,9 @@ def install_job_limits(app: FastAPI, services, log: logging.Logger) -> None:
     @app.get("/api/platform/job-limits")
     def show(request: Request):
         require_for_all(request, MANAGE)
+        source = services.job_service.fair_use.source
+        if source is not None:
+            source.refresh()  # the page shows the table as it is (jobs read it in the background)
         return view()
 
     @app.put("/api/platform/job-limits/{kind}")

@@ -1604,7 +1604,9 @@ Lead asked that superadmins change them in the app, for every kind, not only the
   value or no row is the deployment's (profile `jobs`, `jobs.kinds`, `worker.max_concurrent`). Nothing is copied at
   upgrade, so an environment behaves as before until someone saves a limit.
 - **One place reads it:** `FairUse` (the job service) asks `LiveJobLimits` (`platform/job_limits.py`, 15 s time to live
-  on Postgres, 10 min without waiting on a SQL warehouse). For one value of one kind the first that is set counts:
+  on Postgres, 10 min on a SQL warehouse). **Readers never wait** for the table: the job service reads the limits
+  while it holds a job's lock, so the table is read again in the background and readers get the last value; a save
+  reads it at once, and a worker reads it once when it starts. For one value of one kind the first that is set counts:
   saved for the kind, the profile's for the kind, the kind's own default in code, saved for every kind, the profile's
   for every kind. Tables that do not answer leave the deployment's values: a limit never stops the platform.
 - **Applies without a restart:** in the API at once (it reads again after a save), in every worker within the time to

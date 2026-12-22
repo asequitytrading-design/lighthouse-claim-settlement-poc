@@ -132,7 +132,9 @@ def live_job_limits(profile: Any, logger: logging.Logger, sql: tuple | None = No
 
     query = (sql or platform_sql(profile, logger))[0]
     quick = profile.platform.dialect == "postgres"
-    # a SQL warehouse may have to start: readers keep the profile's values until it has answered (as live_profile)
+    # Never wait: the job service reads the limits while it holds a job's lock (claim, enqueue), so a slow or
+    # unreachable platform store must not hold up a job. Readers get the last value; the table is read again in the
+    # background. A save refreshes at once (``refresh``), and a worker reads it once when it starts (its size).
     return LiveJobLimits(
-        query, platform_names(profile).table, dialect_for(profile), logger, ttl=15.0 if quick else 600.0, wait=quick
+        query, platform_names(profile).table, dialect_for(profile), logger, ttl=15.0 if quick else 600.0, wait=False
     )
