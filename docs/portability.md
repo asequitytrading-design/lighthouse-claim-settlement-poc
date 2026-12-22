@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.35.0 · 2026-12-22 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.36.0 · 2026-12-23 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -291,3 +291,4 @@ data-classification and retention checks before anything is copied.
 | 1.33.0 | 2026-12-22 | The conversation store (Postgres or Lakebase, `sessions/postgres.py`; SQLite locally) gains `chat_turn` and `chat_turn_event` (Q11): a chat turn runs as a `chat.turn` job and writes its events there; plain `CREATE TABLE IF NOT EXISTS` in the store's own schema script, same SQL on both. No new vendor service. |
 | 1.34.0 | 2026-12-22 | Job limits set in the app (X-68, ADR-051, Alembic 0037, plain CREATE TABLE): table `job_limit` read with a time to live by the API and every worker (`platform/job_limits.py`, `LiveJobLimits`), written with the dialect's literals (DELETE, INSERT). Tested on Postgres, not yet on a workspace |
 | 1.35.0 | 2026-12-22 | PF7: the SessionStore finds an autoscaling Lakebase project's host through the `postgres` API (`GET .../projects/<p>/branches/<b>/endpoints/primary`, direct host) when no database resource is bound (`PGHOST` missing); app env `LIGHTHOUSE_LAKEBASE_DATABASE`, `LIGHTHOUSE_LAKEBASE_BRANCH`. Health and the Doctor report the store in use and any fallback. Tested against Lakebase on a Free Edition workspace from a laptop; not yet as a deployed app |
+| 1.36.0 | 2026-12-23 | X-70: Databricks Apps refuse an app environment variable with an empty value at `bundle run` (found on a deploy): the `features` app setting defaults to `default` (no change), and `lh_env.py render` refuses any other empty app setting before a deploy; `handover/` is left out of the bundle upload. No new vendor service |

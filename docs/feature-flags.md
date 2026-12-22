@@ -11,7 +11,7 @@ enable it in the UI and in the backend, what it needs, and how to test it. Decis
 | Layer | What the switch does | Where |
 |---|---|---|
 | Defaults | one line per feature | `config/features.yaml` |
-| Override | `LIGHTHOUSE_FEATURES`, a comma list of `+feature`, `-feature` or `all` | app env; bundle variable `features` |
+| Override | `LIGHTHOUSE_FEATURES`, a comma list of `+feature`, `-feature` or `all`; `default` changes nothing (a deployed app's setting is never empty: Databricks Apps refuse an empty value) | app env; bundle variable `features` (default `default`) |
 | Backend | routes of a switched-off feature answer `404` with the catalogued notice "This feature is turned off" (`feature_disabled`), and are logged with a reference | `lighthouse_poc/features.py` (`API_PREFIXES`), middleware in `api/app.py` |
 | UI | the left panel and links hide the pages; an address such as `#agents` opens Home, and Home asks nothing of a switched-off feature (`src/lib/homeLoads.ts`) | the UI reads the `features` map from `GET /api/bootstrap` before any page loads (`Sidebar.tsx` `FEATURE_OF`; PF4) |
 | Infrastructure | resources a feature needs (Genie space, Vector Search, usage-sync job) are not deployed until enabled | `databricks.yml`, `resources/lighthouse.yml`, `resources/optional/` |

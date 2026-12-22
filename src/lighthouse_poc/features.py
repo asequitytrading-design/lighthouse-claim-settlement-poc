@@ -102,7 +102,7 @@ def load_features(env: Mapping[str, str] | None = None, path: Path | None = None
     env = os.environ if env is None else env
     state = _defaults(path or FEATURES_FILE)
     for token in (t.strip() for t in (env.get(FEATURES_ENV_VAR) or "").split(",")):
-        if not token:
+        if not token or token.lower() == "default":  # "default": no change (a deploy cannot send an empty value)
             continue
         if token.lower() == "all":
             state = {name: True for name in KNOWN_FEATURES}

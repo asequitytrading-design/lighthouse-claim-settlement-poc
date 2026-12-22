@@ -197,3 +197,11 @@ def test_lakebase_status_reports_the_sqlite_fallback():
     assert requested_mode(effective) == "lakebase"
     status = lakebase_status(SqliteSessionStore(":memory:"), effective, LOG)
     assert status["fallback"] and not status["connected"] and "fell back" in status["detail"]
+
+
+def test_default_means_no_change():
+    """X-70: a deploy sends "default" (Databricks refuses an empty app setting); it changes nothing."""
+    from lighthouse_poc.features import load_features
+
+    assert load_features({"LIGHTHOUSE_FEATURES": "default"}).as_dict() == load_features({}).as_dict()
+    assert load_features({"LIGHTHOUSE_FEATURES": "Default, -playground"}).enabled("playground") is False
