@@ -153,6 +153,14 @@ def _status(value: str | None) -> str:
     return SUSPENDED if value == "disabled" else (value or ACTIVE)  # "disabled": written before revision 0035
 
 
+def _by_status(rows: list[dict]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for row in rows:
+        key = _status(row.get("status"))
+        counts[key] = counts.get(key, 0) + int(row["n"])
+    return counts
+
+
 def _principal(row: dict) -> Principal:
     status = _status(row.get("status"))
     return Principal(
@@ -237,6 +245,8 @@ class AccessStore:
         length of the page) for callers that only need the organizations."""
         rows = self._query(self.q.orgs(limit, offset, org_ids))
         found = [_org(r) for r in rows]
+        for org in found:  # the same request reads one of them again (PF5: People, visible_org); never longer (PD-2)
+            remember(("org", org.org_id), org)
         return (found, self._count(self.q.org_count(org_ids)) if count else len(found))
 
     def create_org(self, slug: str, name: str, created_by: str) -> Organization:
@@ -441,11 +451,23 @@ class AccessStore:
         return self._with_bindings(found), self._count(self.q.people_count(org_id, q, status))
 
     def people_by_status(self, org_id: str) -> dict[str, int]:
-        counts: dict[str, int] = {}
-        for row in self._query(self.q.people_by_status(org_id)):
-            key = _status(row.get("status"))
-            counts[key] = counts.get(key, 0) + int(row["n"])
-        return counts
+        return _by_status(self._query(self.q.people_by_status(org_id)))
+
+    def people_page(
+        self, org_id: str, limit: int = 10, offset: int = 0, q: str | None = None, status: str | None = None
+    ) -> tuple[list[tuple[Principal, list[Binding]]], int, dict[str, int]]:
+        """The People page (PF5): one page with bindings, the filtered total and the counts by status. The counts by
+        status are read anyway; without search text the total is taken from them (the same rows ``people_count``
+        counts: all of them, or those whose stored status equals ``status``), so the count runs only for a search."""
+        found = [_principal(r) for r in self._query(self.q.people(org_id, limit, offset, q, status))]
+        raw = self._query(self.q.people_by_status(org_id))
+        if q:
+            total = self._count(self.q.people_count(org_id, q, status))
+        elif status:
+            total = sum(int(r["n"]) for r in raw if r.get("status") == status)
+        else:
+            total = sum(int(r["n"]) for r in raw)
+        return self._with_bindings(found), total, _by_status(raw)
 
     def platform_people(
         self, limit: int = 10, offset: int = 0, q: str | None = None
@@ -474,6 +496,14 @@ class AccessStore:
 
     def bindings_in_scope(self, scope: Scope) -> list[Binding]:
         return [_binding(r) for r in self._query(self.q.bindings_in_scope(scope.type.value, scope.id))]
+
+    def has_active_org_admin(self, org_id: str, role: str) -> bool:
+        """An active person holds an effective ``role`` binding here (PF5): one statement, once per request (an access
+        write in the request reads it again, PF1)."""
+        return reused(
+            ("active_org_admin", org_id, role),
+            lambda: bool(self._query(self.q.active_org_admin(org_id, role, self.clock()))),
+        )
 
     def get_binding(self, binding_id: str) -> Binding | None:
         row = self._one(self.q.binding(binding_id))

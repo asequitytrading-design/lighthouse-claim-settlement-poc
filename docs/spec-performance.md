@@ -126,6 +126,12 @@ shell shows after one round of calls and the cards follow.
 
 ### PF5: People page
 
+**Status (2026-12-22, #191): built locally** (`AccessQueries.active_org_admin`: one joined existence read, once per
+request; `AccessStore.people_page`: the total from the counts by status unless a search needs its count; `list_orgs`
+keeps the organizations it read for the rest of the request). A People page takes 5 statements for an org admin or a
+developer and 6 for a superadmin, with 0 or 10 inactive admins (from 6, 7 and 10); numbers are in the Progress log.
+Not run on the client's workspace: that is PF9.
+
 **Builds:** the People endpoint reads the organization, the actor's bindings and the active-admin status once per
 request (from PF1's context where it applies); `has_active_org_admin` becomes one joined existence query (named
 query, every dialect); compatible counts in one statement where filtering and paging stay the same. **Tests:**
