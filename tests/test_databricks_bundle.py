@@ -249,7 +249,7 @@ def test_app_runs_the_serving_profile_with_feature_flags_and_a_known_experiment(
     assert APP_ENV["LIGHTHOUSE_PROFILE"] == "${var.profile}"
     assert {"LIGHTHOUSE_FEATURES", "LIGHTHOUSE_EXPERIMENT"} <= set(APP_ENV)
     assert BUNDLE["variables"]["profile"]["default"] == "databricks-serving"
-    assert BUNDLE["variables"]["features"]["default"] == ""
+    assert BUNDLE["variables"]["features"]["default"] == "default"  # never empty: Databricks refuses it (X-70)
 
 
 def test_app_has_no_gateway_or_genie_dependency_and_may_query_its_endpoints():
