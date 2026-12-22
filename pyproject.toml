@@ -76,6 +76,7 @@ source_modules = [
     "lighthouse_poc.dataset_records",
     "lighthouse_poc.dataset_template",
     "lighthouse_poc.eval_config",
+    "lighthouse_poc.eval_jobs",
     "lighthouse_poc.evaluation",
     "lighthouse_poc.exceptions",
     "lighthouse_poc.experiment_assets",

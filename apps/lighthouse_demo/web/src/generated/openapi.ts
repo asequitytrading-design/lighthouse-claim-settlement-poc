@@ -855,45 +855,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Eval Jobs */
-        get: operations["eval_jobs_api_evals_jobs_get"];
+        get?: never;
         put?: never;
         /** Eval Job Start */
         post: operations["eval_job_start_api_evals_jobs_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/evals/jobs/{job_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Eval Job */
-        get: operations["eval_job_api_evals_jobs__job_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/evals/jobs/{job_id}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Eval Job Cancel */
-        post: operations["eval_job_cancel_api_evals_jobs__job_id__cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -963,7 +928,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Eval Run Traces */
+        /**
+         * Eval Run Traces
+         * @description The run's traces from its ``eval.traces`` job (Q6); while it loads, its job ID for the page to follow.
+         */
         get: operations["eval_run_traces_api_evals_runs__run_id__traces_get"];
         put?: never;
         post?: never;
@@ -1315,7 +1283,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Gateway Check */
+        /**
+         * Gateway Check
+         * @description *Check now* (Q6, QD-1): a ``platform.gateway_check`` job; the page follows it and reads the result.
+         */
         post: operations["gateway_check_api_platform_gateway_check_post"];
         delete?: never;
         options?: never;
@@ -4676,37 +4647,6 @@ export interface operations {
             };
         };
     };
-    eval_jobs_api_evals_jobs_get: {
-        parameters: {
-            query?: {
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     eval_job_start_api_evals_jobs_post: {
         parameters: {
             query?: never;
@@ -4719,68 +4659,6 @@ export interface operations {
                 "application/json": components["schemas"]["EvalJobRequest"];
             };
         };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    eval_job_api_evals_jobs__job_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    eval_job_cancel_api_evals_jobs__job_id__cancel_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -5469,7 +5347,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

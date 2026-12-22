@@ -37,6 +37,18 @@ from .errors import notice_for_code
 from ..jobs.service import PAGE_SIZES
 
 
+def job_started(services: Any, started: Any) -> dict[str, Any]:
+    """The ``202`` body of a route that started a job (QD-1): its ID, status and label; ``new`` is false when the
+    same request was already waiting or running and its job is returned instead."""
+    job = started.job
+    return {
+        "job_id": job.job_id,
+        "status": job.status.value,
+        "label": services.job_service.label(job.kind),
+        "new": started.created,
+    }
+
+
 def requester_of(request: Request) -> Requester:
     """The signed-in person and their active organization; nobody (access off) asks as no one in no org."""
     ctx = getattr(request.state, "access", None)

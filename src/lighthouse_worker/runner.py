@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Callable
 
-from lighthouse_poc.jobs import JobContext, JobKindRegistry, JobResult, JobService
+from lighthouse_poc.jobs import JobContext, JobKindRegistry, JobResult, JobService, Requester
 from lighthouse_poc.jobs.context import JobCancelRequested
 from lighthouse_poc.jobs.errors import NOTICE_TIMED_OUT, JobPayloadInvalid, UnknownJobKind
 from lighthouse_poc.usage import org_scope
@@ -150,7 +150,19 @@ class JobRunner:
         def progress(fraction: float | None, message: str | None = None) -> None:
             self.service.progress(job_id, fraction, message)
 
-        ctx = JobContext(job, request, job.attempts, progress, cancelled, profile=self.profile, logger=self.logger)
+        def follow_up(kind_name: str, payload: dict[str, Any]) -> str:
+            return self.service.enqueue(Requester(job.principal_id, job.org_id), kind_name, payload).job.job_id
+
+        ctx = JobContext(
+            job,
+            request,
+            job.attempts,
+            progress,
+            cancelled,
+            profile=self.profile,
+            logger=self.logger,
+            _follow_up=follow_up,
+        )
         watcher = asyncio.create_task(self._watch_cancel(job_id, asked))
         limit = asyncio.timeout(kind.timeout_seconds)
         self.metrics.started(kind.name)

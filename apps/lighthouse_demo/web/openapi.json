@@ -4084,42 +4084,6 @@
    }
   },
   "/api/evals/jobs": {
-   "get": {
-    "operationId": "eval_jobs_api_evals_jobs_get",
-    "parameters": [
-     {
-      "in": "query",
-      "name": "limit",
-      "required": false,
-      "schema": {
-       "default": 20,
-       "title": "Limit",
-       "type": "integer"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {}
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Eval Jobs"
-   },
    "post": {
     "operationId": "eval_job_start_api_evals_jobs_post",
     "requestBody": {
@@ -4153,80 +4117,6 @@
      }
     },
     "summary": "Eval Job Start"
-   }
-  },
-  "/api/evals/jobs/{job_id}": {
-   "get": {
-    "operationId": "eval_job_api_evals_jobs__job_id__get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "job_id",
-      "required": true,
-      "schema": {
-       "title": "Job Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {}
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Eval Job"
-   }
-  },
-  "/api/evals/jobs/{job_id}/cancel": {
-   "post": {
-    "operationId": "eval_job_cancel_api_evals_jobs__job_id__cancel_post",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "job_id",
-      "required": true,
-      "schema": {
-       "title": "Job Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {}
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Eval Job Cancel"
    }
   },
   "/api/evals/options": {
@@ -4419,6 +4309,7 @@
   },
   "/api/evals/runs/{run_id}/traces": {
    "get": {
+    "description": "The run's traces from its ``eval.traces`` job (Q6); while it loads, its job ID for the page to follow.",
     "operationId": "eval_run_traces_api_evals_runs__run_id__traces_get",
     "parameters": [
      {
@@ -5107,9 +4998,10 @@
   },
   "/api/platform/gateway/check": {
    "post": {
+    "description": "*Check now* (Q6, QD-1): a ``platform.gateway_check`` job; the page follows it and reads the result.",
     "operationId": "gateway_check_api_platform_gateway_check_post",
     "responses": {
-     "200": {
+     "202": {
       "content": {
        "application/json": {
         "schema": {}

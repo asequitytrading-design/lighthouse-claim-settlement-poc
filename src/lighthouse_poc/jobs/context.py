@@ -40,6 +40,8 @@ class JobContext:
     _cancelled: Callable[[], bool]
     profile: Any = None  # the worker's profile (Q10): handlers that need settings or stores read them here
     logger: logging.Logger = field(default_factory=lambda: logging.getLogger("lighthouse_poc.worker"))
+    # Enqueue another job as the person who asked for this one, on the service running it (Q6: an evaluation's traces).
+    _follow_up: Callable[[str, dict[str, Any]], str] | None = None
 
     @property
     def requester(self) -> Requester:
@@ -57,6 +59,11 @@ class JobContext:
     @property
     def cancelled(self) -> bool:
         return self._cancelled()
+
+    def follow_up(self, kind: str, payload: dict[str, Any]) -> str | None:
+        """Start a job of ``kind`` as the person who asked for this one; its ID, or None where no queue is at hand.
+        A sync handler may call it; an async one runs it in a thread (it is one database transaction)."""
+        return self._follow_up(kind, payload) if self._follow_up else None
 
     def raise_if_cancelled(self) -> None:
         if self._cancelled():

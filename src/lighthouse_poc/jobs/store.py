@@ -97,6 +97,19 @@ class JobTx(ABC):
         """The viewer's jobs, newest first, filtered before paging; and how many there are in all."""
 
     @abstractmethod
+    def for_resource(self, kind: str, resource_type: str, resource_id: str, limit: int) -> list[Job]:
+        """Jobs of ``kind`` on one resource (a prompt, an evaluation run), newest first, whoever started them: for
+        callers that checked access to the resource themselves (Q6)."""
+
+    @abstractmethod
+    def open_of_kind(self, kind: str) -> list[Job]:
+        """Every queued or running job of ``kind``, whoever started it (Q6: is a prompt version being evaluated)."""
+
+    @abstractmethod
+    def clear_results(self, kind: str, before: datetime) -> int:
+        """Drop the result of finished ``kind`` jobs that ended before ``before`` (``keep_result_days``); how many."""
+
+    @abstractmethod
     def summary(self, viewer: JobViewer, since: datetime) -> dict[str, int]:
         """The viewer's jobs by status for the Activity page's score cards (Q5): every queued and running job, and
         the finished ones (succeeded, failed, cancelled) that ended at or after ``since``. Every status is a key."""
@@ -187,6 +200,29 @@ class _MemoryTx(JobTx):
             if _visible(j, viewer) and (kind is None or j.kind == kind) and (not statuses or j.status in statuses)
         ]
         return rows[offset : offset + limit], len(rows)
+
+    def for_resource(self, kind, resource_type, resource_id, limit):
+        rows = [
+            self.o.jobs[jid]
+            for jid in reversed(self.o.order)
+            if (j := self.o.jobs[jid]).kind == kind
+            and j.resource_type == resource_type
+            and j.resource_id == resource_id
+        ]
+        return rows[:limit]
+
+    def open_of_kind(self, kind):
+        return [j for j in self.o.jobs.values() if j.kind == kind and j.status.open]
+
+    def clear_results(self, kind, before):
+        old = [
+            j
+            for j in self.o.jobs.values()
+            if j.kind == kind and j.result is not None and j.finished_at is not None and j.finished_at < before
+        ]
+        for j in old:  # not a change people follow: updated_at stays, so the live feed does not send it again
+            self.o.jobs[j.job_id] = replace(j, result=None)
+        return len(old)
 
     def summary(self, viewer, since):
         counts = {s.value: 0 for s in JobStatus}
@@ -377,6 +413,28 @@ class _PostgresTx(JobTx):
                 self._rows(f"SELECT count(*) AS n FROM {self.t} WHERE {' AND '.join(where)}", params)[0]["n"]
             )
         return [], 0
+
+    def for_resource(self, kind, resource_type, resource_id, limit):
+        rows = self._rows(
+            f"SELECT * FROM {self.t} WHERE resource_type = %s AND resource_id = %s AND kind = %s "
+            "ORDER BY queued_at DESC, job_id DESC LIMIT %s",
+            (resource_type, resource_id, kind, limit),
+        )
+        return [_job(r) for r in rows]
+
+    def open_of_kind(self, kind):
+        rows = self._rows(
+            f"SELECT * FROM {self.t} WHERE kind = %s AND status IN ('queued', 'running') ORDER BY queued_at", (kind,)
+        )
+        return [_job(r) for r in rows]
+
+    def clear_results(self, kind, before):
+        rows = self._rows(
+            f"UPDATE {self.t} SET result = NULL WHERE kind = %s AND result IS NOT NULL "
+            "AND finished_at < %s RETURNING job_id",
+            (kind, before),
+        )
+        return len(rows)
 
     def summary(self, viewer, since):
         where, params = self._scope(viewer)

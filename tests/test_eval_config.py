@@ -14,7 +14,7 @@ from test_scorer_store import Rows
 from test_use_cases import Table
 
 from lighthouse_poc import cli
-from lighthouse_poc.api.jobs import EvalJob, EvalJobRunner
+from lighthouse_poc.eval_jobs import EvalRun, eval_command
 from lighthouse_poc.builtin_gates import GateSettings
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.eval_config import (
@@ -414,10 +414,8 @@ def app(world):
     registry.versions = lambda name: [{"version": "2"}, {"version": "1"}]
     registry.registry = Versions()
     runtime.store.assign_resource("prompt", "lh.claims.gb_letters", "group-benefits", None)
-    started = []
-    services._eval_jobs = EvalJobRunner("local", LOG)
-    services._eval_jobs._run = lambda job: started.append(job)
-    application.state.world, application.state.started = world, started
+    application.state.world = world
+    application.state.started = lambda: services.job_service.open_jobs("eval.run")  # no worker here: they wait
     return application
 
 
@@ -450,10 +448,9 @@ def test_developer_saves_and_runs_a_configuration(app):
     saved = dev.post(BASE, BODY).json()
     assert saved["can_archive"] is True and saved["scorers"][0]["version"] == 1
     jobs = dev.post(f"{BASE}/{saved['config_id']}/run", {}).json()["jobs"]
-    assert [(j["version"], j["model"], j["config_name"]) for j in jobs] == [
-        ("1", "small", "First test"),
-        ("2", "small", "First test"),
-    ]
+    assert [j["label"] for j in jobs] == ["Evaluation", "Evaluation"]  # Q6: eval.run jobs, one per version and model
+    waiting = {j.job_id: j.resource_id for j in app.state.started()}
+    assert [waiting[j["job_id"]] for j in jobs] == [f"{PROMPT}@1", f"{PROMPT}@2"]
     assert dev.post(f"{BASE}/{saved['config_id']}/archive", {}).status_code == 200
     assert dev.get(BASE).json()["configurations"] == []
     assert dev.post(f"{BASE}/{saved['config_id']}/run", {}).json()["detail"]["code"] == "eval_config_outdated"
@@ -466,7 +463,7 @@ def test_mistakes_come_back_as_points_to_correct(app):
     unpublished = dev.post(BASE, {**BODY, "prompts": ["@champion"]}).json()
     started = dev.post(f"{BASE}/{unpublished['config_id']}/run", {})
     assert started.status_code == 422 and "no published version" in started.json()["detail"]["errors"][0]
-    assert app.state.started == []
+    assert app.state.started() == []
 
 
 def test_the_newest_result_of_each_version_is_shown(app):
@@ -500,10 +497,10 @@ def test_a_prompt_shared_to_view_is_not_evaluated(app):
     assert viewer.post(f"{BASE}/{config_id}/run", {}).status_code == 403
     refused = viewer.post("/api/evals/jobs", {"prompt_name": PROMPT, "version": "1"})
     assert refused.status_code == 403 and refused.json()["detail"]["code"] == "prompt_view_only"
-    assert app.state.started == []
+    assert app.state.started() == []
     store.revoke_share(share.share_id, "someone")
     store.add_share("prompt", PROMPT, ORG, "person", me, "edit", False, "someone")
-    assert viewer.post(f"{BASE}/{config_id}/run", {}).status_code == 200
+    assert viewer.post(f"{BASE}/{config_id}/run", {}).status_code == 202
 
 
 def test_another_organization_sees_neither_configurations_nor_jobs(app):
@@ -513,15 +510,15 @@ def test_another_organization_sees_neither_configurations_nor_jobs(app):
     for path in (BASE, f"{BASE}/options"):
         assert other.get(path).status_code in (403, 404)
     assert other.post(f"{BASE}/{config_id}/run", {}).status_code in (403, 404)
-    assert other.get("/api/evals/jobs").json()["jobs"] == [] and other.get(f"/api/evals/jobs/{job}").status_code == 404
-    assert other.post(f"/api/evals/jobs/{job}/cancel", {}).status_code == 404
+    assert other.get("/api/jobs").json()["items"] == [] and other.get(f"/api/jobs/{job}").status_code == 404
+    assert other.post(f"/api/jobs/{job}/cancel", {}).status_code == 404
     assert other.post("/api/evals/jobs", {"prompt_name": PROMPT, "version": "1"}).status_code == 403
-    assert len(dev.get("/api/evals/jobs").json()["jobs"]) == 2 and dev.get(f"/api/evals/jobs/{job}").status_code == 200
+    assert dev.get("/api/jobs").json()["total"] == 2 and dev.get(f"/api/jobs/{job}").status_code == 200
 
 
 def test_another_organizations_run_is_not_found(app):
     app.state.services.eval_run = lambda run_id: {"run": {"run_id": run_id, "prompt_name": PROMPT}}
-    app.state.services._evaluations = SimpleNamespace(run_traces=lambda run_id: {"traces": []})
+    app.state.services.run_traces = lambda requester, run_id, prompt_name: {"traces": []}
     owner = _owner(app)
     for path in ("/api/evals/runs/abc", "/api/evals/runs/abc/traces"):
         assert Person(app, "gb-admin").get(path).status_code == 404
@@ -529,8 +526,8 @@ def test_another_organizations_run_is_not_found(app):
 
 
 def test_a_job_of_a_configuration_passes_only_the_configuration():
-    job = EvalJob("j", PROMPT, "2", "mock", True, None, None, "golden:x", config_id="0123456789ab")
-    argv = EvalJobRunner("local", LOG).default_command(job)
+    job = EvalRun(prompt_name=PROMPT, version="2", model="mock", dataset="golden:x", config_id="0123456789ab")
+    argv = eval_command("local", job)
     assert argv[argv.index("--config") + 1] == "0123456789ab" and "--dataset" not in argv and "--limit" not in argv
 
 

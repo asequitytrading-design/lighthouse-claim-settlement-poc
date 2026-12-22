@@ -690,6 +690,15 @@ RULES: tuple[ErrorRule, ...] = (
         types=("JobIncomplete",),
     ),
     ErrorRule(
+        "eval_no_verdict",
+        500,
+        "The evaluation ended without a verdict",
+        "The evaluation stopped before it produced a verdict, so this run has no scores to review. Anything it had "
+        "already recorded in MLflow stays there; it was not run again, so nothing is recorded twice.",
+        f"Please start it again. If it fails again, please contact {ADMIN} with the reference.",
+        types=("EvalRunFailed",),
+    ),
+    ErrorRule(
         "eval_config_not_found",
         404,
         "Configuration not found",

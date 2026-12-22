@@ -164,9 +164,6 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/evals/options"): _r("eval.view"),
     ("GET", "/api/evals/check"): _r("eval.run"),
     ("POST", "/api/evals/jobs"): _r("eval.run"),
-    ("GET", "/api/evals/jobs"): _r("eval.view"),
-    ("GET", "/api/evals/jobs/{job_id}"): _r("eval.view"),
-    ("POST", "/api/evals/jobs/{job_id}/cancel"): _r("eval.run"),
     # experiments: the endpoint checks usecase.experiment.assign in Platform Team, whatever org is active (US2)
     ("GET", "/api/experiments"): SIGNED_IN,
     ("POST", "/api/experiments/{experiment_id}/label"): SIGNED_IN,

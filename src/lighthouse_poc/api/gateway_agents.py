@@ -68,14 +68,34 @@ def install_gateway_agents(
     """``find``, ``authorize`` and ``actor`` are the Agent Registry's own (api/marketplace_admin.py)."""
 
     def last_check() -> dict | None:
+        """The newest check: this process's own (the schedule in the embedded worker) or the newest finished
+        ``platform.gateway_check`` job started with *Check now* (Q6), whichever ended later."""
         last = services.gateway_agents.last
-        if last.at is None:
-            return None
+        own = None
+        if last.at is not None:
+            own = {
+                "at": last.at.isoformat(),
+                "error": REASONS.get(last.error, REASONS["refused"]) if last.error else None,
+                "changes": last.result.changes if last.result else 0,
+                "failed": last.result.failed if last.result else 0,
+            }
+        job = next(
+            (
+                j
+                for j in services.job_service.for_resource("platform.gateway_check", "gateway", "agents", limit=5)
+                if j.finished_at is not None and j.status.value in ("succeeded", "failed")
+            ),
+            None,
+        )
+        if job is None or (last.at is not None and last.at >= job.finished_at):
+            return own
+        result = job.result or {}
+        changes = sum(int(result.get(k) or 0) for k in ("added", "corrected", "removed"))
         return {
-            "at": last.at.isoformat(),
-            "error": REASONS.get(last.error, REASONS["refused"]) if last.error else None,
-            "changes": last.result.changes if last.result else 0,
-            "failed": last.result.failed if last.result else 0,
+            "at": job.finished_at.isoformat(),
+            "error": None if job.status.value == "succeeded" else REASONS["refused"],
+            "changes": changes,
+            "failed": int(result.get("failed") or 0),
         }
 
     def usage() -> dict[str, dict] | None:
@@ -129,10 +149,12 @@ def install_gateway_agents(
             row["reason"] = REASONS.get(row["reason"], REASONS["refused"]) if row["status"] == "failed" else None
         return {**body, "agents": listed, "last_check": last_check()}
 
-    @app.post("/api/platform/gateway/check")
-    def gateway_check():
-        services.gateway_agents.check()
-        return last_check()
+    @app.post("/api/platform/gateway/check", status_code=202)
+    def gateway_check(request: Request):
+        """*Check now* (Q6, QD-1): a ``platform.gateway_check`` job; the page follows it and reads the result."""
+        from .job_routes import job_started, requester_of
+
+        return job_started(services, services.enqueue_operation(requester_of(request), "platform.gateway_check"))
 
     def editable(request: Request, agent_id: str):
         entry = find(request, agent_id)

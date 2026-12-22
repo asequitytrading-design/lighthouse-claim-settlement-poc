@@ -182,6 +182,32 @@ def test_the_summary_counts_open_jobs_and_those_finished_since_scoped_like_the_l
     assert jobs.summary(Requester("carol", "org-b"), utcnow() - timedelta(hours=1))["queued"] == 1
 
 
+def test_jobs_of_a_resource_open_ones_of_a_kind_and_old_results_cleared(ops):
+    """Q6 on Postgres (ops revision ops_0003's index): a run's newest traces job, whoever started it; every open
+    evaluation; a result cleared after its kind's keep_result_days, without counting as a change people follow."""
+    from datetime import timedelta
+
+    from lighthouse_poc.jobs import Requester
+    from lighthouse_poc.jobs.store import utcnow
+
+    jobs = service(ops)
+    first = jobs.enqueue(Requester(*A), "evaluation.run", {"use_case": "u", "dataset": "1"}).job
+    second = jobs.enqueue(Requester("carol", "org-b"), "evaluation.run", {"use_case": "u", "dataset": "2"}).job
+    jobs.enqueue(Requester(*A), "evaluation.run", {"use_case": "v", "dataset": "1"})
+    assert [j.job_id for j in jobs.for_resource("evaluation.run", "use_case", "u")] == [second.job_id, first.job_id]
+    assert jobs.for_resource("platform.sync", "use_case", "u") == []
+    jobs.start(first.job_id)
+    jobs.succeed(first.job_id, result={"traces": ["text"]})
+    assert {j.job_id for j in jobs.open_jobs("evaluation.run")} == {second.job_id} | {
+        j.job_id for j in jobs.for_resource("evaluation.run", "use_case", "v")
+    }
+    stamped = jobs.peek(first.job_id).updated_at
+    assert jobs.clear_results("evaluation.run", utcnow() - timedelta(days=1)) == 0  # not old enough
+    assert jobs.clear_results("evaluation.run", utcnow() + timedelta(seconds=1)) == 1
+    cleared = jobs.peek(first.job_id)
+    assert cleared.result is None and cleared.updated_at == stamped and cleared.status.value == "succeeded"
+
+
 def test_admission_counts_running_jobs_and_ahead_counts_the_queue(ops):
     from lighthouse_poc.jobs import FairUse, Requester
 

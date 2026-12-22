@@ -220,6 +220,28 @@ class JobService:
         with self.store.transaction() as tx:
             return tx.summary(viewer, since)
 
+    def for_resource(self, kind: str, resource_type: str, resource_id: str, limit: int = 20) -> list[Job]:
+        """Jobs of ``kind`` on one resource, newest first, whoever started them (Q6). Only for callers that checked
+        the person's access to the resource themselves (the prompt's scope, ADR-043): nothing here is scoped."""
+        with self.store.transaction() as tx:
+            return tx.for_resource(kind, resource_type, resource_id, limit)
+
+    def open_jobs(self, kind: str) -> list[Job]:
+        """Every queued or running job of ``kind``, whoever started it (Q6). Not scoped: for checks that refuse an
+        action while work on a resource is under way (retiring a prompt version), never for showing jobs."""
+        with self.store.transaction() as tx:
+            return tx.open_of_kind(kind)
+
+    def clear_results(self, kind: str, before: datetime) -> int:
+        """Drop the results of ``kind`` jobs that finished before ``before`` (the kind's ``keep_result_days``)."""
+        with self.store.transaction() as tx:
+            cleared = tx.clear_results(kind, before)
+        if cleared:
+            self.logger.info(
+                "job results cleared", extra={"kpi_name": "job_results_cleared", "job_kind": kind, "count": cleared}
+            )
+        return cleared
+
     def label(self, kind: str) -> str:
         """The kind's label for people (Q5); its name when the kind is unknown here or has none."""
         return (self.kinds.get(kind).label or kind) if kind in self.kinds else kind

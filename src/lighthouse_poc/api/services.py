@@ -72,7 +72,6 @@ class AppServices:
         registry_service: Any = None,
         evaluations: Any = None,
         cases: list[dict] | None = None,
-        eval_jobs: Any = None,
         execute: Callable[[str], None] | None = None,
     ):
         self.profile, self.settings, self.store, self.logger = profile, settings, store, logger
@@ -99,7 +98,6 @@ class AppServices:
         self.host = host or workspace_host(profile, required=False)
         self._registry_service, self._evaluations, self._cases = registry_service, evaluations, cases
         self._traces = None  # RecentTraces, built on first use (A6)
-        self._eval_jobs = eval_jobs
         self._execute_fn = timed_sql(execute) if execute else None
 
     # ------------------------------------------------------------ chat
@@ -535,7 +533,9 @@ class AppServices:
                 from ..jobs.access import access_from_runtime
 
                 access = access_from_runtime(getattr(self, "access_runtime", None))
-                self._job_service = build_job_service(self.profile, access=access, logger=self.logger)
+                service = build_job_service(self.profile, access=access, logger=self.logger)
+                service.on_change(self._job_changed)
+                self._job_service = service
             return self._job_service
 
     @property
@@ -553,13 +553,42 @@ class AppServices:
                 self._job_feed = JobFeed(self.job_service, JobWakeups(ops, self.logger))
             return self._job_feed
 
-    @property
-    def eval_jobs(self):
-        if self._eval_jobs is None:
-            from .jobs import EvalJobRunner
+    # ------------------------------------------------------------ evaluations as jobs (Q6)
+    def start_evaluation(self, requester, request: dict):
+        """An ``eval.run`` job (the route checked the prompt, model, dataset and spec first); the same request while
+        the first waits or runs returns the first job."""
+        from .. import eval_jobs
 
-            self._eval_jobs = EvalJobRunner(self.settings.profile, self.logger, on_done=self._eval_job_done)
-        return self._eval_jobs
+        return self.job_service.enqueue(requester, eval_jobs.EVAL_RUN, request)
+
+    def evaluation_running(self, prompt: str, number: str | None = None) -> bool:
+        """Is an evaluation of this prompt (or of this version) waiting or running, whoever started it."""
+        from .. import eval_jobs
+
+        prefix = eval_jobs.version_resource(prompt, number) if number is not None else f"{prompt}@"
+        return any(
+            (job.resource_id or "") == prefix if number is not None else (job.resource_id or "").startswith(prefix)
+            for job in self.job_service.open_jobs(eval_jobs.EVAL_RUN)
+        )
+
+    def run_traces(self, requester, run_id: str, prompt_name: str) -> dict:
+        """The run's traces from its newest ``eval.traces`` job (the route checked that the person sees the prompt).
+        Loading: the job's ID, so the page follows it; none yet (a run from before Q6 or from the CLI): start one."""
+        from datetime import datetime, timedelta, timezone
+
+        from .. import eval_jobs
+        from ..jobs import JobStatus
+
+        fresh = datetime.now(timezone.utc) - timedelta(days=eval_jobs.TRACES_KEEP_DAYS)
+        for job in self.job_service.for_resource(eval_jobs.EVAL_TRACES, "eval_run", run_id, limit=5):
+            if job.status.open:
+                return {"status": "loading", "traces": [], "job_id": job.job_id}
+            if job.status is JobStatus.SUCCEEDED and job.result is not None and (job.finished_at or fresh) >= fresh:
+                return {**job.result, "job_id": job.job_id}
+        started = self.job_service.enqueue(
+            requester, eval_jobs.EVAL_TRACES, {"run_id": run_id, "prompt_name": prompt_name}
+        )
+        return {"status": "loading", "traces": [], "job_id": started.job.job_id}
 
     def start_worker(self):
         """The embedded worker (``worker.mode: embedded``), started once; None in other modes (Q10, QD-8)."""
@@ -594,6 +623,14 @@ class AppServices:
         worker = getattr(self, "_worker", None)
         if worker is not None:
             worker.stop()
+
+    def _job_changed(self, job) -> None:
+        """An evaluation finished in this process (the embedded worker): drop cached eval queries and registry
+        listings so the run shows at once. A worker service elsewhere: the caches' own expiry (60 s) applies."""
+        from ..eval_jobs import EVAL_RUN
+
+        if job.kind == EVAL_RUN and not job.status.open:
+            self._eval_job_done(job)
 
     def _eval_job_done(self, job) -> None:
         """A run finished: drop cached eval queries and registry listings so it shows at once."""
@@ -1871,10 +1908,8 @@ class AppServices:
             ],
         )
 
-        def evals():
-            runs = self.eval_runs(10)
-            self.evaluations.prefetch([r["run_id"] for r in runs[:3]])  # trace search is slow
-            return f"{len(runs)} runs; traces of the latest 3 loading"
+        def evals():  # a run's traces load as an eval.traces job when it finishes (Q6): nothing to warm here
+            return f"{len(self.eval_runs(10))} runs"
 
         step("evaluations", evals)
         step("dashboard", lambda: f"{self.dashboard(days=7)['rows_in_window']} calls in 7 days")

@@ -49,6 +49,9 @@ class JobKind:
     # its organization). A kind whose result says more than its status (the doctor's findings, what the app runs as)
     # names the permission to start it, so an auditor sees that it ran and how it ended, not what it found.
     result_permission: str | None = None
+    # Days a finished job's result is kept (None: as long as the job). A result that holds text people wrote or a model
+    # answered (an evaluation's traces, Q6) is cleared after this by the worker's ``jobs.clear_results`` schedule.
+    keep_result_days: int | None = None
 
     def __post_init__(self):
         if not _KIND.match(self.name):
@@ -57,6 +60,8 @@ class JobKind:
             raise ValueError(f"job kind {self.name}: result_kind must be one of {sorted(RESULT_KINDS)}")
         if self.payload_version < 1 or self.retries < 0 or self.timeout_seconds <= 0 or self.concurrency_limit < 0:
             raise ValueError(f"job kind {self.name}: version, retries, timeout and limits must be positive")
+        if self.keep_result_days is not None and self.keep_result_days < 1:
+            raise ValueError(f"job kind {self.name}: keep_result_days is at least 1")
         for limit in (self.per_person, self.per_org):
             if limit is not None and limit < 1:
                 raise ValueError(f"job kind {self.name}: per_person and per_org are at least 1")
