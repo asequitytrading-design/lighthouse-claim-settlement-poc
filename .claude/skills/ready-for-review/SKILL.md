@@ -18,28 +18,49 @@ description: Make the current item's pull request ready for a teammate's review 
    If the item changed `CLAUDE.md`, `.claude/skills/`, `scripts/check_before_pr.py`, `scripts/pr_ready_check.py`
    or the pull request template, make the same change in the client's Copilot kit (`handover/copilot/`) now, or
    add the label `no-kit-change` when it does not apply to the client (`docs/rules/team-workflow.md`, *Copilot kit*).
-4. **The checks.** `python3 scripts/check_before_pr.py`. Fix every ❌ and run it again until it prints
-   *Ready for review.* Never skip a failing test, mark it skipped or weaken it to get green; if a failure is not
-   caused by this change, show it to the developer and stop.
-5. **Board and log** (in this branch):
+4. **Run it for real.** Start the app on the local stack and use the change as a person would: the main flow
+   twice (the same request again after it ended), cancel, and one failure path; look at the screen at 1440 px. Note
+   what you did for the description. Stop the app you started, or restart the one that was running. (On Q6 this
+   found two bugs every test had passed.)
+5. **The checks.** `python3 scripts/check_before_pr.py` on the **last code commit**. Fix every ❌ and run it again
+   until it prints *Ready for review.* Never skip a failing test, mark it skipped or weaken it to get green. A
+   failure that is not this change's (it passes on `dev`): run that test alone and the script once more; if it is
+   green now, say in the description that it was the unrelated test and was green on re-run. If it stays red, show
+   it to the developer and stop: never paste a summary with a ❌ (`pr-ready` fails on it and the merge is blocked).
+6. **Board and log** (in this branch):
    - The item's row: *Status* `done #<pr>`, *Updated* today, *Notes* keep the reserved numbers.
    - Progress log: `python3 scripts/ledger.py log --role <role> --item <item> --title "<short title>"` writes a
      new file in `docs/ledger/log/`; fill in what was built, what was tested and what was not, and **After pulling:** steps (e.g. `python3 scripts/setup_local.py`
      applies revision 00NN; restart the app).
    - The spec's status marker for the item.
    Commit `Board: <item> done #<pr>` and push.
-6. **Description.** Rewrite the pull request body from `.github/pull_request_template.md`:
+7. **Description.** Rewrite the pull request body from `.github/pull_request_template.md`:
    - *What changed*: short, by area (data, API, UI, docs).
    - *How it was tested*: paste the summary block printed by `check_before_pr.py` (from `Checked with` to
-     `Not run:`), plus anything checked by hand (browser at 1440 px, keyboard) and what was not tested.
+     `Not run:`) of the last code commit (only board and log commits may follow it), plus the run for real
+     (step 4) and what was not tested.
    - The rules checklist outcome from `/build-item` (done / does not apply).
    - Tick the template's checklist truthfully.
    `gh pr edit <n> --body-file <file>`.
-7. **Ready.** `gh pr ready <n>`. Wait for CI (`gh pr checks <n> --watch`); both `test` and `pr-ready` must pass.
-8. **Ask for a review.** Tell the developer to ask a teammate to run `/review-pr <n>`. Merging is the Lead's,
-   after the teammate's review has no open findings: never merge it yourself, never use `--admin`.
+8. **Ready.** `gh pr ready <n>`. Wait for CI (`gh pr checks <n> --watch`); both `test` and `pr-ready` must pass on
+   the last commit.
+9. **Ask for a review.** Tell the developer to ask a teammate to run `/review-pr <n>`. Merging is the Lead's,
+   after the teammate's review has no open findings: never merge it yourself, never use `--admin`. The `dev`
+   ruleset needs `test`, `pr-ready` and the code owner's approval anyway (X-67).
+
+## After a review asks for changes
+
+1. Set the row back to `in review #<pr>` (commit `Board: <item> back in review #<pr> (review findings)`).
+2. Fix every must-fix, and each should-fix or say in the description why not; each fix gets a test. A fix that
+   changes a decision (an ADR, the spec) updates that text too.
+3. `git merge origin/dev` if `dev` moved, then steps 4 to 6 again: run it for real, the checks on the last code
+   commit, row `done #<pr>`, a line in the Progress log entry.
+4. Add a *Review fixes* section to the description (finding → fix → test), replace the summary, and comment on the
+   pull request asking the reviewer to run `/review-pr <n>` again.
 
 ## Never
 
-- Mark ready with a red check, a missing summary, or a board row that is not `done #<pr>`.
+- Mark ready with a red check, a missing summary, a summary with a ❌ or from an older commit, or a board row that is
+  not `done #<pr>`.
+- Merge your own pull request, or ask GitHub to bypass the ruleset.
 - Force-push, reset or rewrite history on a shared branch.

@@ -16,7 +16,8 @@ Follow `AGENTS.md`. The backlog table in `docs/backlog.md` on the default branch
    `git pull --prune`. Install what changed: `python -m pip install -e '.[dev,platform,app]'` when
    `pyproject.toml` changed, `npm ci` in `apps/lighthouse_demo/web` when its lock file changed.
 3. **Already running?** `gh pr list --author @me`: if one of the developer's pull requests is open, suggest
-   finishing it first (`ready-for-review`) instead of starting another.
+   finishing it first (`ready-for-review`) instead of starting another. While it waits for review, prefer an item
+   that does not build on what it adds; one that would use its new parts waits for its merge.
 4. **Candidates.** From the backlog, list the developer's rows with status `open` or `claimed`. Read *Notes* for
    prerequisites ("after UM2"): met only when that row is `done #<pr>`. Show item, what, ready or waiting (on what,
    whose).

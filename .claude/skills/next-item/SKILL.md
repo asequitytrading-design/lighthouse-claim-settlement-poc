@@ -12,10 +12,14 @@ Follow `docs/rules/team-workflow.md` (imported by `CLAUDE.md`). The Work board (
 1. **Role.** Find the role as in `.claude/skills/role.md`.
 2. **Up to date.** Stop if the working tree has uncommitted changes (show them; ask the developer to commit or
    stash). Then: `git switch dev && git pull --prune`, then `python3 scripts/setup_local.py`. If setup reports
-   *Not ready*, show its failed lines and stop.
+   *Not ready*, show its failed lines and stop. One exception: the operational store reported at a revision `dev`
+   does not have yet, applied from the developer's own open branch, is expected; never downgrade it, and do not
+   rebuild the UI under an app that is running from that branch.
 3. **Is something already running?** List open pull requests: `gh pr list --base dev`. If one is the
    developer's own and not merged, say so and suggest finishing it first (`/ready-for-review`) instead of
-   starting another. One item at a time per person unless the Lead said otherwise.
+   starting another. One item at a time per person unless the Lead said otherwise. While it waits for review,
+   prefer an item that does not build on what it adds (another area, docs); an item that would use its new parts
+   waits for its merge instead of copying them.
 4. **Candidates.** `python3 scripts/ledger.py status --role <role>` lists the rows whose *Owner* is the role and
    that are not closed; read the newest log entries it names and `docs/ledger/state.md`. For each row, read *Notes*
    for prerequisites ("after UM2", "needs the Lead's OK"): a prerequisite is met only when its row is `done #<pr>`

@@ -34,10 +34,14 @@ Postgres is the platform's relational database, with **pgvector** (embeddings, s
 - **Before review:** run `python3 scripts/check_before_pr.py` on the branch (conflict check, ruff and `ruff format --check`, full `pytest`
   including the Postgres platform tests, UI checks including `npm run format:check` when the UI changed) and paste its summary (all ✅) into the
   pull request's *How it was tested*. The check `pr-ready` fails a ready pull request without it or without the
-  `done #<pr>` row.
+  `done #<pr>` row. Paste the summary of the last code commit, never one with a ❌: a failing test that is not this
+  change's is run again on its own and with the script; if it stays red, say so instead of marking ready. Before
+  review, also run the change for real (the flow a person uses, twice, and its failure path).
 - **Review and merge:** a teammate reviews with the `review-pr` skill (findings: must fix / should fix / notes);
   the author fixes; when nothing must be fixed and CI is green, a maintainer squash-merges. Authors do not merge
-  their own pull requests. Rollback is a revert pull request, never a reset or force-push.
+  their own pull requests. Protect the default branch so that GitHub enforces this: required checks `test` and
+  `pr-ready`, and a code owner's approval (`.github/CODEOWNERS`). Rollback is a revert pull request, never a reset
+  or force-push.
 - **Shared numbers** (Alembic revision, decision number) are written in the item's *Notes* when claimed; whoever
   merges second renumbers. Never edit a merged revision.
 - **Develop and test locally.** Shared cloud workspaces are changed (deploys, migrations, jobs, app starts) only
