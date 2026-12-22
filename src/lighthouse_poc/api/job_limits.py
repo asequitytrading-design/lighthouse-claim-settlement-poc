@@ -45,7 +45,7 @@ def install_job_limits(app: FastAPI, services, log: logging.Logger) -> None:
         out = [
             {
                 "kind": ALL,
-                "label": "Every kind",
+                "label": "Every job type",
                 "saved": every.as_dict() if every else {},
                 "deployment": {
                     "per_person": fair.per_person,
