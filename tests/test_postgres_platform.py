@@ -1898,6 +1898,7 @@ def test_job_limits_saved_in_the_app_are_read_back_and_the_table_round_trips(pg)
     from lighthouse_poc.platform.job_limits import ALL, Limit, LiveJobLimits
 
     engine, names, migrator = pg
+    migrator.upgrade("head")
     table = lambda n: f"{names.catalog}.{names.marketplace}.{n}"  # noqa: E731
 
     def execute(statements):
@@ -1921,6 +1922,7 @@ def test_job_limits_saved_in_the_app_are_read_back_and_the_table_round_trips(pg)
     assert set(live.refresh()) == {ALL}
 
     migrator.downgrade("0035_people")
-    assert not _rows(engine, f"SELECT 1 FROM information_schema.tables WHERE table_name = 'job_limit'")
+    gone = f"SELECT 1 FROM information_schema.tables WHERE table_name = 'job_limit' AND table_schema = '{names.marketplace}'"
+    assert not _rows(engine, gone)
     migrator.upgrade("head")
     assert live.refresh() == {}
