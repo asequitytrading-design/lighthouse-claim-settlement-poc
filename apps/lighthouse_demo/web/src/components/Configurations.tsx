@@ -5,6 +5,7 @@ import { Archive, Copy, Loader2, Play, Plus } from "lucide-react";
 import { api, ConfigurationOptions, EvalConfiguration, fmt, NewConfiguration } from "../api";
 import { useAccess } from "./Access";
 import { ConfirmDialog } from "./Confirm";
+import { useActivity } from "./Activity";
 import { useJobs } from "./EvalJobs";
 import { Card } from "./Page";
 import { Badge, btn, Empty, ErrorNotice, IconButton, usePagination, verdictTone } from "./ui";
@@ -20,6 +21,9 @@ const datasetLabel = (name: string) => (name.startsWith("golden:") ? "golden set
 export function ConfigurationsPanel({ useCase, onOpenRun }: { useCase: string; onOpenRun?: (runId: string) => void }) {
   const { can } = useAccess();
   const { jobs, refresh } = useJobs();
+  const { started } = useActivity();
+  // Q6: a configuration's jobs name it only in their result; the ones started here are known by their IDs meanwhile
+  const [startedFor, setStartedFor] = useState<Record<string, string[]>>({});
   const [list, setList] = useState<EvalConfiguration[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [editing, setEditing] = useState<null | { from?: EvalConfiguration }>(null);
@@ -114,7 +118,7 @@ export function ConfigurationsPanel({ useCase, onOpenRun }: { useCase: string; o
         </ConfirmDialog>
       )}
       {page.visible.map((c) => {
-        const running = jobs.filter((j) => j.config_id === c.config_id && !j.done);
+        const running = jobs.filter((j) => !j.done && (j.config_id === c.config_id || startedFor[c.config_id]?.includes(j.job_id)));
         return (
           <Card key={c.config_id} className="p-3 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -144,7 +148,14 @@ export function ConfigurationsPanel({ useCase, onOpenRun }: { useCase: string; o
               {can("eval.run") && (
                 <button
                   disabled={!!busy || running.length > 0}
-                  onClick={() => act(c.config_id, () => api.runConfiguration(useCase, c.config_id))}
+                  onClick={() =>
+                    act(c.config_id, () =>
+                      api.runConfiguration(useCase, c.config_id).then((r) => {
+                        r.jobs.forEach(started);
+                        setStartedFor((s) => ({ ...s, [c.config_id]: r.jobs.map((j) => j.job_id) }));
+                      }),
+                    )
+                  }
                   className={btn.primary}
                 >
                   {busy === c.config_id ? <Busy /> : <Play size={14} />} Run evaluation

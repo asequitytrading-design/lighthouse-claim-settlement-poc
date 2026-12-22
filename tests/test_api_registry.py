@@ -22,6 +22,8 @@ from lighthouse_poc.review import BLOCKED, READY
 from lighthouse_poc.rubric import load_spec
 from lighthouse_poc.sessions.store import SqliteSessionStore
 
+from job_harness import EVERYONE, Worker
+
 LOG = logging.getLogger("test")
 NAME = "workspace.dev_alex_lighthouse.claim_settlement_review"
 SPEC = load_spec("claim_settlement_review")
@@ -345,11 +347,11 @@ def _client(store=None):
         LOG,
         host="https://h",
         client=Client(store),
-        search_traces=lambda exp, run_id: [trace],
     )
     registry._eval_runs = services.evaluations.runs_for_version
     client = TestClient(create_app(services))
     client.services = services
+    client.trace = trace  # what the fake MLflow returns for a run's traces (eval_jobs.SEARCH)
     return client, store, seen, recorded
 
 
@@ -448,8 +450,12 @@ def test_playground_runs_only_the_published_version_and_checks_the_contract():
 
 
 # ---------------------------------------------------------------- evaluations
-def test_eval_run_has_overview_criteria_and_traces_with_rationales():
+def test_eval_run_has_overview_criteria_and_traces_with_rationales(monkeypatch):
+    from lighthouse_poc import eval_jobs
+
     client, _, _, _ = _client()
+    searched = []
+    monkeypatch.setattr(eval_jobs, "SEARCH", lambda run_id: searched.append(run_id) or [client.trace])
     runs = client.get("/api/evals/runs").json()["runs"]
     assert runs[0]["review"]["decision"] == "approved" and runs[0]["mlflow_url"].endswith("/7/runs/ready")
     run = client.get("/api/evals/runs/ready").json()
@@ -459,7 +465,14 @@ def test_eval_run_has_overview_criteria_and_traces_with_rationales():
         ("judge", "safety", 0.0),
     }
     assert run["per_case"][0] == {**run["per_case"][0], "combined": 0.5, "hard_pass": True, "failed": ["judge:safety"]}
+    loading = client.get("/api/evals/runs/ready/traces").json()  # Q6: an eval.traces job loads them once
+    assert loading["status"] == "loading" and loading["traces"] == [] and loading["job_id"]
+    again = client.get("/api/evals/runs/ready/traces").json()
+    assert again["job_id"] == loading["job_id"]  # the page asks again: the same job, not a second search
+    with Worker(client.services) as worker:
+        assert worker.wait(loading["job_id"]).status.value == "succeeded"
     traces = client.get("/api/evals/runs/ready/traces").json()
+    assert traces["job_id"] == loading["job_id"] and searched == ["ready"]  # read from the job, never searched again
     assert traces["status"] == "ok" and traces["traces"][0]["request"] == {"case_id": "A"}
     assert traces["traces"][0]["assessments"][0] == {
         **traces["traces"][0]["assessments"][0],
@@ -467,7 +480,112 @@ def test_eval_run_has_overview_criteria_and_traces_with_rationales():
         "value": "no",
         "rationale": "mentions a decision",
     }
-    assert client.get("/api/evals/runs/x'1/traces").status_code == 400
+    assert client.get("/api/evals/runs/x'1/traces").status_code in (400, 404)  # never a trace search
+
+
+def _traces_jobs(client, run_id="ready"):
+    return client.services.job_service.for_resource("eval.traces", "eval_run", run_id, limit=10)
+
+
+def test_a_failed_trace_load_is_shown_with_its_notice_never_kept_or_started_again_unasked(monkeypatch):
+    """Q6 review: a passing trace-store error fails the job (after one retry); the page shows the notice and a
+    *Load again*, and asking again does not start a new job until the person does."""
+    from lighthouse_poc import eval_jobs
+
+    client, _, _, _ = _client()
+    calls = []
+
+    def down(run_id):
+        calls.append(run_id)
+        raise ConnectionError("socket reset by peer 10.0.0.7")
+
+    monkeypatch.setattr(eval_jobs, "SEARCH", down)
+    first = client.get("/api/evals/runs/ready/traces").json()
+    with Worker(client.services) as worker:
+        assert worker.wait(first["job_id"]).status.value == "failed"
+    assert len(calls) == 2  # tried once more before giving up
+    shown = client.get("/api/evals/runs/ready/traces").json()
+    assert shown["status"] == "skipped" and shown["can_reload"] and shown["notice"]["code"] == "eval_traces_unavailable"
+    assert "socket reset" not in json.dumps(shown)  # the notice, never the error text
+    assert (
+        client.get("/api/evals/runs/ready/traces").json()["job_id"] == first["job_id"]
+        and len(_traces_jobs(client)) == 1
+    )
+    monkeypatch.setattr(eval_jobs, "SEARCH", lambda run_id: [client.trace])
+    assert client.get("/api/evals/runs/ready/traces?reload=true").json()["job_id"] == first["job_id"]  # a GET never
+    again = client.post("/api/evals/runs/ready/traces/reload").json()  # the person's Load again: a POST (CSRF)
+    assert again["status"] == "loading" and again["job_id"] != first["job_id"]
+    with Worker(client.services) as worker:
+        worker.wait(again["job_id"])
+    assert client.get("/api/evals/runs/ready/traces").json()["status"] == "ok"
+
+
+def test_a_partial_trace_load_is_read_again_after_a_short_while(monkeypatch):
+    """Q6 review: traces can arrive after the run; an empty or partial load is not kept for 30 days."""
+    from lighthouse_poc import eval_jobs
+
+    client, _, _, _ = _client()
+    monkeypatch.setattr(eval_jobs, "SEARCH", lambda run_id: [])
+    empty = client.get("/api/evals/runs/ready/traces").json()
+    with Worker(client.services) as worker:
+        worker.wait(empty["job_id"])
+    kept = client.get("/api/evals/runs/ready/traces").json()
+    assert kept["status"] == "ok" and kept["traces"] == [] and not kept["complete"]  # shown for now
+    monkeypatch.setattr(eval_jobs, "PARTIAL_KEEP_MINUTES", 0)  # ten minutes later
+    monkeypatch.setattr(eval_jobs, "SEARCH", lambda run_id: [client.trace])
+    later = client.get("/api/evals/runs/ready/traces").json()
+    assert later["status"] == "loading" and later["job_id"] != empty["job_id"]
+    with Worker(client.services) as worker:
+        worker.wait(later["job_id"])
+    done = client.get("/api/evals/runs/ready/traces").json()
+    assert done["complete"] and len(done["traces"]) == 1
+
+
+def test_trace_text_never_leaves_through_the_job_lists_or_details(monkeypatch):
+    """Q6 review: /api/jobs does not check the prompt's scope, so a traces job shows counts there; the text comes
+    only from the run's traces route."""
+    from lighthouse_poc import eval_jobs
+
+    client, _, _, _ = _client()
+    monkeypatch.setattr(eval_jobs, "SEARCH", lambda run_id: [client.trace])
+    job_id = client.get("/api/evals/runs/ready/traces").json()["job_id"]
+    with Worker(client.services) as worker:
+        worker.wait(job_id)
+    listed, detail = client.get("/api/jobs").json(), client.get(f"/api/jobs/{job_id}").json()
+    for body in (listed, detail):
+        assert "mentions a decision" not in json.dumps(body) and "case_id" not in json.dumps(body)
+    assert detail["result"] == {
+        "status": "ok",
+        "traces": 1,
+        "expected": detail["result"]["expected"],
+        "unreadable": 0,
+        "complete": True,
+    }
+    assert "mentions a decision" in json.dumps(client.get("/api/evals/runs/ready/traces").json())
+
+
+def test_a_review_decision_loads_the_runs_traces_again(monkeypatch):
+    """Q6 review: the decision adds the reviewer's assessment to the traces; the kept copy is replaced."""
+    from lighthouse_poc import eval_jobs
+
+    client, _, _, _ = _client()
+    monkeypatch.setattr(eval_jobs, "SEARCH", lambda run_id: [client.trace])
+    first = client.get("/api/evals/runs/ready/traces").json()["job_id"]
+    with Worker(client.services) as worker:
+        worker.wait(first)
+    body = {
+        "run_id": "ready",
+        "reviewer": "A. Examiner (claims lead)",
+        "rationale": "All gates pass on the golden set; judge rationale reviewed.",
+        "publish": False,
+    }
+    assert client.post(f"/api/prompts/{NAME}/versions/2/decision", json=body).json()["recorded"]
+    after = client.get("/api/evals/runs/ready/traces").json()
+    assert after["status"] == "loading" and after["job_id"] != first
+    with Worker(client.services) as worker:
+        worker.wait(after["job_id"])
+    reloaded = client.get("/api/evals/runs/ready/traces").json()
+    assert reloaded["expected"] == 1 and reloaded["complete"]  # the run's case count: complete only with every case
 
 
 # ---------------------------------------------------------------- dashboard
@@ -618,73 +736,90 @@ sys.exit(1 if verdict == "BLOCKED" else 0)
 """
 
 
-def _runner(tmp_path, done):
+@pytest.fixture
+def fake_eval(tmp_path, monkeypatch):
+    """``eval.run`` runs FAKE_EVAL instead of the CLI, in the mode the test sets (ok, slow, crash, blocked)."""
     import sys as _sys
-    from lighthouse_poc.api.jobs import EvalJobRunner
+
+    from lighthouse_poc import eval_jobs
 
     script = tmp_path / "fake_eval.py"
     script.write_text(FAKE_EVAL)
-    return EvalJobRunner(
-        "databricks", LOG, command=lambda job: [_sys.executable, str(script), job.model], on_done=done.append
-    )
+    fake = SimpleNamespace(argvs=[], mode="ok")
+
+    def command(profile_name, request):
+        fake.argvs.append(eval_jobs.eval_command(profile_name, request))
+        return [_sys.executable, str(script), fake.mode]
+
+    monkeypatch.setattr(eval_jobs, "COMMAND", command)
+    monkeypatch.setattr(eval_jobs, "SEARCH", lambda run_id: [])
+    monkeypatch.setattr(eval_jobs, "PROGRESS_EVERY_S", 0.0)
+    return fake
 
 
-def _wait(runner, job_id, seconds=20):
-    import time as _time
-
-    end = _time.time() + seconds
-    while _time.time() < end and not runner.jobs[job_id].as_dict()["done"]:
-        _time.sleep(0.05)
-    return runner.jobs[job_id].as_dict(with_log=True)
+def _start(client, **body):
+    return client.post("/api/evals/jobs", json={"prompt_name": NAME, "version": "2", **body})
 
 
-def test_eval_jobs_report_progress_verdict_and_failures(tmp_path):
-    done = []
-    runner = _runner(tmp_path, done)
-    ready = _wait(runner, runner.submit(NAME, "2", "ok", True, None).job_id)
-    assert ready["status"] == "finished" and ready["run_id"] == "run-ok" and ready["progress"] == [3, 3]
-    assert ready["verdict"] == "READY FOR HUMAN REVIEW" and ready["cases"] == 3 and len(done) == 1
-    blocked = _wait(runner, runner.submit(NAME, "2", "blocked", True, None).job_id)
-    assert blocked["status"] == "blocked" and blocked["run_id"] == "run-blocked"
-    crashed = _wait(runner, runner.submit(NAME, "2", "crash", True, None).job_id)
-    assert crashed["status"] == "failed" and crashed["error"] == "Could not load prompt version 9 (cause: NOT_FOUND)"
-    with pytest.raises(ValueError):
-        runner.submit(NAME, "draft-ab12cd34", "ok", True, None)
+def test_eval_jobs_report_progress_verdict_and_failures(fake_eval):
+    """Q6: a run is an eval.run job: progress as stages and counts, the verdict as its result (BLOCKED succeeds:
+    the verdict is evidence), no verdict a catalogued notice; the run's traces follow as an eval.traces job."""
+    client, _, _, _ = _client()
+    with Worker(client.services) as worker:
+        started = _start(client, model="small")
+        assert started.status_code == 202 and started.json()["label"] == "Evaluation" and started.json()["new"]
+        ready = worker.wait(started.json()["job_id"])
+        assert ready.status.value == "succeeded" and ready.result_ref == "run-ok"
+        assert ready.result == {**ready.result, "verdict": "READY FOR HUMAN REVIEW", "cases": 3, "version": "2"}
+        events = client.get(f"/api/jobs/{ready.job_id}").json()["events"]
+        assert any("scoring cases (3/3)" in (e.get("message") or "") for e in events)
+        fake_eval.mode = "blocked"
+        blocked = worker.wait(_start(client, model="small", limit=1).json()["job_id"])
+        assert blocked.status.value == "succeeded" and blocked.result["verdict"] == "BLOCKED"
+        fake_eval.mode = "crash"
+        crashed = worker.wait(_start(client, model="small", limit=2).json()["job_id"])
+        assert crashed.status.value == "failed" and crashed.notice_code == "eval_no_verdict"
+        shown = client.get(f"/api/jobs/{crashed.job_id}").json()
+        assert shown["notice"]["code"] == "eval_no_verdict" and "NOT_FOUND" not in json.dumps(shown)  # never raw text
+        worker.idle()
+    traces = client.services.job_service.for_resource("eval.traces", "eval_run", "run-ok", limit=5)
+    assert [j.status.value for j in traces] == ["succeeded"] and traces[0].principal_id is None  # as who started it
+    assert fake_eval.argvs[0][-3:] == ["--json", "--model", "small"]  # the CLI's own path, as before
 
 
-def test_eval_jobs_queue_dedupe_and_cancel(tmp_path):
-    runner = _runner(tmp_path, [])
-    slow = runner.submit(NAME, "2", "slow", True, None)
-    assert runner.submit(NAME, "2", "slow", True, None).job_id == slow.job_id  # double click
-    queued = runner.submit(NAME, "2", "ok", False, 2)
-    assert runner.cancel(queued.job_id).status == "cancelled"
-    import time as _time
+def test_eval_jobs_dedupe_and_cancel_stops_the_child(fake_eval):
+    client, _, _, _ = _client()
+    with Worker(client.services) as worker:
+        fake_eval.mode = "slow"
+        slow = _start(client, model="small").json()
+        twice = _start(client, model="small")
+        assert twice.status_code == 202 and twice.json()["job_id"] == slow["job_id"] and not twice.json()["new"]
+        worker.wait(
+            slow["job_id"], until=lambda j: j.status.value == "running" and (j.message or "").startswith("scoring")
+        )
+        assert client.post(f"/api/jobs/{slow['job_id']}/cancel").status_code == 200
+        assert worker.wait(slow["job_id"], seconds=15).status.value == "cancelled"  # the child was stopped, not 30 s
+    refused = _start(client, version="draft-ab12cd34")
+    assert refused.status_code == 400 and client.services.job_service.list(EVERYONE).total == 1  # only the slow one
 
-    for _ in range(100):
-        if runner.jobs[slow.job_id].status == "running" and runner.jobs[slow.job_id].process:
-            break
-        _time.sleep(0.05)
-    runner.cancel(slow.job_id)
-    assert _wait(runner, slow.job_id)["status"] == "cancelled"
 
-
-def test_eval_job_api_validates_and_exposes_options(tmp_path):
+def test_eval_job_api_validates_and_exposes_options(fake_eval, monkeypatch):
     client, _, _, _ = _client()
     options = client.get(f"/api/evals/options?prompt_name={NAME}").json()
     assert options["spec"]["available"] and options["spec"]["cases"] >= 1 and options["default_model"] == "medium"
     done = []
-    client.services._eval_jobs = _runner(tmp_path, done)
-    job = client.post("/api/evals/jobs", json={"prompt_name": NAME, "version": "2", "model": "small"}).json()
-    assert job["status"] in ("queued", "running") and job["version"] == "2"
-    finished = _wait(client.services.eval_jobs, job["job_id"])
-    assert finished["run_id"] == "run-small" and done  # caches refreshed on completion
-    assert client.get(f"/api/evals/jobs/{job['job_id']}").json()["status"] == "finished"
-    assert client.get("/api/evals/jobs").json()["jobs"][0]["job_id"] == job["job_id"]
+    monkeypatch.setattr(client.services, "_eval_job_done", done.append)
+    with Worker(client.services) as worker:
+        job = _start(client, model="small").json()
+        assert job["status"] == "queued" and set(job) == {"job_id", "status", "label", "new"}
+        assert worker.wait(job["job_id"]).result_ref == "run-ok" and done  # caches refreshed on completion
+        worker.idle()
+    assert client.get(f"/api/jobs/{job['job_id']}").json()["status"] == "succeeded"
+    assert client.get("/api/evals/jobs").status_code in (404, 405)  # the list is Activity's now (/api/jobs)
     assert (
         client.post("/api/evals/jobs", json={"prompt_name": NAME, "version": "2", "model": "nope"}).status_code == 400
     )
     assert client.post("/api/evals/jobs", json={"prompt_name": "x.y.unknown", "version": "1"}).status_code == 400
-    assert client.get("/api/evals/jobs/missing").status_code == 404
     context = client.get("/api/cli/context").json()
     assert context["prompt_short"] == "claim_settlement_review" and context["platform_prefix"] == "dev_alex_"
 
@@ -867,15 +1002,15 @@ def test_create_dataset_validates_inputs_and_lists_by_use_case(tmp_path):
     assert len(inserts) == 2 and "'Created'" in inserts[0] and "'Added 1 records'" in inserts[1]
 
 
-def test_eval_job_on_a_selected_dataset(tmp_path):
-    from lighthouse_poc.api.jobs import EvalJob, EvalJobRunner
+def test_eval_job_on_a_selected_dataset():
+    from lighthouse_poc.eval_jobs import EvalRun, eval_command
 
-    argv = EvalJobRunner("databricks", LOG).default_command(
-        EvalJob("j", TRIAGE, "2", "small", True, None, None, "workspace.s.claim_intake_triage_demo")
+    argv = eval_command(
+        "databricks",
+        EvalRun(prompt_name=TRIAGE, version="2", model="small", dataset="workspace.s.claim_intake_triage_demo"),
     )
     assert argv[-2:] == ["--dataset", "mlflow:workspace.s.claim_intake_triage_demo"]
     client, _, _, _ = _client()
-    client.services._eval_jobs = _runner(tmp_path, [])
     other = client.post(
         "/api/evals/jobs",
         json={
@@ -1053,7 +1188,6 @@ def test_mismatches_between_dataset_prompt_and_use_case_are_caught_everywhere(tm
         {"inputs": {"message": "hi"}, "expectations": {}, "tags": {"case_id": "W1"}}
     ]
     client.services.datasets_service._api = fake
-    client.services._eval_jobs = _runner(tmp_path, [])
     refused = client.post(
         "/api/evals/jobs",
         json={
@@ -1066,7 +1200,7 @@ def test_mismatches_between_dataset_prompt_and_use_case_are_caught_everywhere(tm
     assert (
         refused.status_code == 400 and "does not fit" in refused.json()["detail"] and "W1" in refused.json()["detail"]
     )
-    assert client.services.eval_jobs.jobs == {}
+    assert client.services.job_service.list(EVERYONE).total == 0  # refused before a job starts
     fits = client.get(f"/api/evals/check?prompt_name={TRIAGE}&version=1").json()
     assert fits["ok"] and fits["cases"] == 11 and fits["prompt_variables"] == ["claimant_message"]
 
@@ -1117,7 +1251,11 @@ def test_dataset_names_are_unique_per_use_case_ignoring_case():
     assert created == []
 
 
-def test_golden_set_is_adopted_once_then_owned_and_the_default_for_runs(tmp_path):
+def test_golden_set_is_adopted_once_then_owned_and_the_default_for_runs(tmp_path, monkeypatch):
+    import sys
+
+    from lighthouse_poc import eval_jobs
+
     client, _, seen, _ = _client()
     services = client.services
     fake = FakeDatasets()
@@ -1160,11 +1298,16 @@ def test_golden_set_is_adopted_once_then_owned_and_the_default_for_runs(tmp_path
             "template": "Classify.\\n{{claimant_message}}",
         },
     ).json()
-    services._eval_jobs = _runner(tmp_path, [])
     job = client.post(
         "/api/evals/jobs", json={"prompt_name": store_prompt["name"], "version": "1", "model": "small"}
     ).json()
-    assert job["dataset"] == golden
+    assert job["status"] == "queued"
+    with Worker(services) as worker:  # the default dataset is in the job's request: the run's result names it
+        result = "import json; print(json.dumps({'candidate': {'run_id': 'r1', 'verdict': 'READY'}}))"
+        monkeypatch.setattr(eval_jobs, "COMMAND", lambda name, request: [sys.executable, "-c", result])
+        monkeypatch.setattr(eval_jobs, "SEARCH", lambda run_id: [])
+        assert worker.wait(job["job_id"]).result["dataset"] == golden
+        worker.idle()
 
 
 def test_cli_eval_prefers_the_owned_golden_set(monkeypatch):
@@ -1276,8 +1419,6 @@ def test_gateway_view_never_shows_secrets():
 
 
 def test_retire_versions_keeps_them_and_refuses_what_is_relied_on():
-    from lighthouse_poc.api.jobs import QUEUED, EvalJob
-
     client, store, _, _ = _client()
     store.versions[3] = SimpleNamespace(
         version=3,
@@ -1294,11 +1435,11 @@ def test_retire_versions_keeps_them_and_refuses_what_is_relied_on():
     published = retire("1")  # published and a live agent runs the prompt
     assert published.status_code == 409 and "Claims_Copilot" in published.json()["detail"]
     assert "retire that agent or move it to another prompt first" in published.json()["detail"]
-    client.services.eval_jobs.jobs["j1"] = EvalJob("j1", NAME, "3", None, True, None, None, status=QUEUED)
+    waiting = client.services.start_evaluation(EVERYONE, {"prompt_name": NAME, "version": "3"}).job  # no worker
     busy = retire("3")
     assert busy.status_code == 409 and "queued or running" in busy.json()["detail"]
     assert "lighthouse_retired" not in store.versions[3].tags
-    client.services.eval_jobs.jobs.clear()
+    client.services.job_service.cancel(EVERYONE, waiting.job_id)
     assert retire("9").status_code == 404
     every = retire("1", "2", "3")
     assert every.status_code == 409 and "retire the whole prompt instead" in every.json()["detail"]
@@ -1324,8 +1465,6 @@ def test_retire_versions_keeps_them_and_refuses_what_is_relied_on():
 
 
 def test_retire_a_whole_prompt_also_its_only_and_published_version():
-    from lighthouse_poc.api.jobs import RUNNING, EvalJob
-
     client, store, _, _ = _client()
     other = "workspace.dev_alex_lighthouse.intake_notes"
     store.extra[other] = {
@@ -1339,10 +1478,10 @@ def test_retire_a_whole_prompt_also_its_only_and_published_version():
         )
     }
     assert client.get(f"/api/prompts/{other}/versions").json()["created_by"] == "Dev One"
-    client.services.eval_jobs.jobs["j1"] = EvalJob("j1", other, "1", None, True, None, None, status=RUNNING)
+    waiting = client.services.start_evaluation(EVERYONE, {"prompt_name": other, "version": "1"}).job
     busy = client.post(f"/api/prompts/{other}/retire")
     assert busy.status_code == 409 and "queued or running" in busy.json()["detail"]
-    client.services.eval_jobs.jobs.clear()
+    client.services.job_service.cancel(EVERYONE, waiting.job_id)
 
     done = client.post(f"/api/prompts/{other}/retire").json()
     assert done["versions"] == ["1"] and done["retired"] and done["record"] == "recorded"  # the main row (org_resource)

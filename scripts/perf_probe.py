@@ -40,7 +40,7 @@ SCENARIOS: dict[str, list[str]] = {
     "people": ["/api/access/orgs/{org}/people?limit=10&offset=0"],
     "organizations": ["/api/access/orgs?limit=10&offset=0"],
     "prompts": ["/api/prompts"],
-    "idle": ["/api/evals/jobs"],
+    "idle": ["/api/jobs?limit=10"],
 }
 
 

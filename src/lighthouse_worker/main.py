@@ -43,7 +43,10 @@ from .runner import JobRunner
 from .scheduler import Scheduler
 
 LOG = logging.getLogger("lighthouse_poc.worker")
-KIND_MODULES: tuple[str, ...] = ("lighthouse_poc.platform.ops_jobs",)  # modules that register kinds and schedules
+KIND_MODULES: tuple[str, ...] = (
+    "lighthouse_poc.platform.ops_jobs",
+    "lighthouse_poc.eval_jobs",
+)  # modules that register kinds and schedules
 
 
 @dataclass

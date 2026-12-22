@@ -223,23 +223,26 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
                 check_variables(ready.spec, prompt, ready.records)
             except ConfigurationError as exc:
                 raise EvalConfigInvalid([f"prompt and golden dataset: {exc}"]) from exc
-        who = getattr(principal(request), "display_name", None)
+        from .job_routes import job_started, requester_of
+
+        who = requester_of(request)
         jobs = [
-            services.eval_jobs.submit(
-                config.prompt_name,
-                label,
-                model,
-                True,
-                None,
+            services.start_evaluation(
                 who,
-                config.dataset_name,
-                config_id=config.config_id,
-                config_name=config.name,
+                {
+                    "prompt_name": config.prompt_name,
+                    "version": label,
+                    "model": model,
+                    "judges": True,
+                    "dataset": config.dataset_name,
+                    "config_id": config.config_id,
+                    "config_name": config.name,
+                },
             )
             for label in prompts
             for model in config.models
         ]
-        return {"jobs": [j.as_dict() for j in jobs]}
+        return JSONResponse({"jobs": [job_started(services, j) for j in jobs]}, 202)
 
     @app.post("/api/usecases/{name}/configurations/{config_id}/archive")
     def archive(name: str, config_id: str, request: Request):

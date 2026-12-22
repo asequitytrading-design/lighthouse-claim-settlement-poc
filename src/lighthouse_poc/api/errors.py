@@ -690,6 +690,24 @@ RULES: tuple[ErrorRule, ...] = (
         types=("JobIncomplete",),
     ),
     ErrorRule(
+        "eval_no_verdict",
+        500,
+        "The evaluation ended without a verdict",
+        "The evaluation stopped before it produced a verdict, so this run has no scores to review. Anything it had "
+        "already recorded in MLflow stays there; it was not run again, so nothing is recorded twice.",
+        f"Please start it again. If it fails again, please contact {ADMIN} with the reference.",
+        types=("EvalRunFailed",),
+    ),
+    ErrorRule(
+        "eval_traces_unavailable",
+        503,
+        "The run's traces could not be loaded",
+        "The trace search did not answer, also when it was tried a second time. The run's scores and verdict are "
+        "complete; only the per-case requests, responses and judge rationales are missing from this page.",
+        f"Please choose Load again in a few minutes. If it keeps failing, please contact {ADMIN} with the reference.",
+        types=("EvalTracesUnavailable",),
+    ),
+    ErrorRule(
         "eval_config_not_found",
         404,
         "Configuration not found",

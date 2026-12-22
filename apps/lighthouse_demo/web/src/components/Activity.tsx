@@ -1,17 +1,19 @@
 // Activity (Q5, docs/spec-async-jobs.md): background work in one place. `ActivityProvider` follows the queue's jobs
-// (the live stream, PF2's polling when it is unavailable, lib/jobFeed.ts) and, until evaluations move onto the queue
-// (Q6), the evaluation runner's jobs (`/api/evals/jobs`, PF2's rules). It announces every job that ends after it was
+// (the live stream, PF2's polling when it is unavailable, lib/jobFeed.ts), evaluations included since Q6 (`eval.run`,
+// read by the evaluation screens through `evalJobs`). It announces every job that ends after it was
 // seen open, with a toast and a screen-reader message. `useJob` and `RunningInBackground` are what a page uses after
 // it started a job; `ActivityTray` sits in the header; `ActivityPage` lists the person's jobs (their organization's
 // with `job.view.all`) and `JobPage` shows one.
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Activity as ActivityIcon, ArrowLeft, CheckCircle2, CircleStop, Clock, Loader2, X, XCircle } from "lucide-react";
-import { api, EvalJob, JobCounts, jobs as jobsApi, QueueJob, QueueJobDetail } from "../api";
+import { EvalJob, JobCounts, jobs as jobsApi, QueueJob, QueueJobDetail } from "../api";
 import {
   ActivityItem,
+  EVAL_RUN,
+  evalView,
   finishSentence,
-  fromEvaluation,
   fromQueue,
+  notifies,
   isOpen,
   JobBook,
   localMidnight,
@@ -19,8 +21,6 @@ import {
   STATUS_TONE,
 } from "../lib/activity";
 import { createJobFeed, FeedMode, JobFeed, StreamLike } from "../lib/jobFeed";
-import { jobsPollDelay } from "../lib/poller";
-import { usePolling } from "../lib/usePolling";
 import { announce } from "./a11y";
 import { useAccess } from "./Access";
 import { ConfirmDialog } from "./Confirm";
@@ -33,22 +33,18 @@ type Ctx = {
   open: ActivityItem[];
   recent: ActivityItem[];
   item: (key: string) => ActivityItem | undefined;
-  /** The evaluation runner's jobs (the Evaluations page and its dialog read them, until Q6). */
+  /** The `eval.run` jobs known here, as the evaluation screens show them (Q6). */
   evalJobs: EvalJob[];
-  refreshEvals: () => void;
-  /** Keep the evaluation list current while the caller is shown; returns the release. */
-  watchEvals: () => () => void;
-  /** Keep the queue's list current while the caller is shown (the Activity page); returns the release. */
+  /** Keep the queue's list current while the caller is shown (Activity, Evaluations); returns the release. */
   watch: () => () => void;
   refresh: () => void;
   /** A job this page just started: follow it and announce its end. */
-  started: (job: { job_id: string }, source?: "queue" | "evaluation") => void;
+  started: (job: { job_id: string }) => void;
   mode: FeedMode;
   /** The fallback's failures (a notice after a few), or the stream's end when access changed. */
   error: unknown;
-  /** Which of the two sources this person and environment have. */
+  /** Whether this person and environment follow background jobs (feature "activity", `job.view`). */
   queueOn: boolean;
-  evalsOn: boolean;
   /** Bumped on every change: what reads `items` follows it. */
   version: number;
 };
@@ -58,18 +54,16 @@ export const useActivity = () => useContext(ActivityContext)!;
 
 type Toast = { item: ActivityItem; at: number };
 
-/** `queue` false (feature "activity" off, or no `job.view`): the queue is never asked; `evals` false likewise for the
- *  evaluation runner (feature "evals" off). `renderToast` may give a source its own notice (evaluations keep theirs). */
+/** `queue` false (feature "activity" off, or no `job.view`): the queue is never asked. `renderToast` may give a kind
+ *  its own notice (evaluations keep theirs: "Open results", "Review this run"). */
 export function ActivityProvider({
   children,
   queue,
-  evals,
   onOpen,
   renderToast,
 }: {
   children: ReactNode;
   queue: boolean;
-  evals: boolean;
   onOpen: (item: ActivityItem) => void;
   renderToast?: (item: ActivityItem, close: () => void) => ReactNode | null;
 }) {
@@ -79,11 +73,9 @@ export function ActivityProvider({
   const [mode, setMode] = useState<FeedMode>("stopped");
   const [feedError, setFeedError] = useState<unknown>(null);
   const [watching, setWatching] = useState(0);
-  const [evalWatching, setEvalWatching] = useState(0);
-  const [evalJobs, setEvalJobs] = useState<EvalJob[]>([]);
 
-  const apply = useCallback((updates: ActivityItem[], complete?: "evaluation") => {
-    const ended = book.current.apply(updates, complete);
+  const apply = useCallback((updates: ActivityItem[]) => {
+    const ended = book.current.apply(updates).filter(notifies);
     setVersion((v) => v + 1);
     if (ended.length) {
       setToasts((t) => [...ended.map((item) => ({ item, at: Date.now() })), ...t].slice(0, 3));
@@ -93,7 +85,7 @@ export function ActivityProvider({
 
   // ---- the queue: live stream, PF2's polling as the fallback
   const stateRef = useRef({ active: 0, watching: 0 });
-  stateRef.current = { active: book.current.open().filter((i) => i.source === "queue").length, watching };
+  stateRef.current = { active: book.current.open().length, watching };
   const feed = useRef<JobFeed | null>(null);
   useEffect(() => {
     if (!queue) return;
@@ -119,53 +111,16 @@ export function ActivityProvider({
     feed.current?.update();
   }, [watching, version]);
 
-  // ---- the evaluation runner (until Q6): PF2's rules, as the evaluation-only provider had them
-  const evalActive = evalJobs.filter((j) => !j.done).length;
-  const evalsRef = useRef(evals);
-  evalsRef.current = evals;
-  const loadEvals = useCallback(
-    () =>
-      !evalsRef.current
-        ? Promise.resolve()
-        : api.evalJobs().then((list) => {
-            setEvalJobs(list);
-            apply(
-              list.map((j) => fromEvaluation(j)),
-              "evaluation",
-            );
-          }),
-    [apply],
-  );
-  const evalPolling = usePolling(loadEvals, () => (evals ? jobsPollDelay({ active: evalActive, watching: evalWatching }) : null), {
-    immediate: true,
-  });
-  const { now: refreshEvals, update: updateEvals } = evalPolling;
-  useEffect(() => {
-    updateEvals();
-  }, [evalActive, evalWatching, evals, updateEvals]);
-
-  const watchEvals = useCallback(() => {
-    setEvalWatching((n) => n + 1);
-    refreshEvals();
-    return () => setEvalWatching((n) => n - 1);
-  }, [refreshEvals]);
   const watch = useCallback(() => {
     setWatching((n) => n + 1);
     feed.current?.refresh();
     return () => setWatching((n) => n - 1);
   }, []);
-  const refresh = useCallback(() => {
+  const refresh = useCallback(() => feed.current?.refresh(), []);
+  const started = useCallback((job: { job_id: string }) => {
+    book.current.expect(`queue:${job.job_id}`);
     feed.current?.refresh();
-    refreshEvals();
-  }, [refreshEvals]);
-  const started = useCallback(
-    (job: { job_id: string }, source: "queue" | "evaluation" = "queue") => {
-      book.current.expect(`${source}:${job.job_id}`);
-      if (source === "queue") feed.current?.refresh();
-      else refreshEvals();
-    },
-    [refreshEvals],
-  );
+  }, []);
 
   const value = useMemo<Ctx>(() => {
     const all = book.current.all();
@@ -174,41 +129,23 @@ export function ActivityProvider({
       open: all.filter((i) => isOpen(i.status)),
       recent: book.current.recent(),
       item: (key) => book.current.get(key),
-      evalJobs,
-      refreshEvals,
-      watchEvals,
+      evalJobs: all.filter((i) => i.queue?.kind === EVAL_RUN).map((i) => evalView(i.queue!)),
       watch,
       refresh,
       started,
       mode,
-      error: feedError ?? (evalActive + evalWatching > 0 ? evalPolling.error : null),
+      error: feedError,
       queueOn: queue,
-      evalsOn: evals,
       version,
     };
-  }, [
-    version,
-    evalJobs,
-    refreshEvals,
-    watchEvals,
-    watch,
-    refresh,
-    started,
-    mode,
-    feedError,
-    evalPolling.error,
-    evalActive,
-    evalWatching,
-    queue,
-    evals,
-  ]);
+  }, [version, watch, refresh, started, mode, feedError, queue]);
 
   const close = (key: string) => setToasts((t) => t.filter((x) => x.item.key !== key));
   return (
     <ActivityContext.Provider value={value}>
       {children}
       <div className="fixed bottom-4 right-4 z-30 space-y-2 w-[22rem]">
-        {value.error != null && (value.open.length > 0 || watching + evalWatching > 0) && (
+        {value.error != null && (value.open.length > 0 || watching > 0) && (
           <ErrorNotice error={value.error} compact onRetry={refresh} className="bg-panel shadow-lg" />
         )}
         {toasts.map(({ item }) => (
@@ -320,7 +257,7 @@ export function RunningInBackground({ job, onOpen }: { job: QueueJobDetail | nul
 
 // ------------------------------------------------------------------ header tray
 export function ActivityTray({ onOpenActivity, onOpenItem }: { onOpenActivity: () => void; onOpenItem: (item: ActivityItem) => void }) {
-  const { open, recent, queueOn, evalsOn } = useActivity();
+  const { open, recent, queueOn } = useActivity();
   const [shown, setShown] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -338,7 +275,7 @@ export function ActivityTray({ onOpenActivity, onOpenItem }: { onOpenActivity: (
       document.removeEventListener("keydown", esc);
     };
   }, [shown]);
-  if (!queueOn && !evalsOn) return null;
+  if (!queueOn) return null;
   const pick = (f: () => void) => () => {
     setShown(false);
     f();
@@ -438,16 +375,15 @@ export function ActivityPage({
   onRoute: (p: string[]) => void;
   onOpenItem: (item: ActivityItem) => void;
 }) {
-  if (route[0]) return <JobPage id={route[0]} onBack={() => onRoute([])} />;
-  return <ActivityList onOpen={(id) => onRoute([id])} onOpenItem={onOpenItem} />;
+  if (route[0]) return <JobPage id={route[0]} onBack={() => onRoute([])} onOpenItem={onOpenItem} />;
+  return <ActivityList onOpen={(id) => onRoute([id])} />;
 }
 
-function ActivityList({ onOpen, onOpenItem }: { onOpen: (id: string) => void; onOpenItem: (item: ActivityItem) => void }) {
+function ActivityList({ onOpen }: { onOpen: (id: string) => void }) {
   const activity = useActivity();
   const { canOwn } = useAccess();
-  const { watch, watchEvals, evalsOn } = activity;
+  const { watch } = activity;
   useEffect(() => watch(), [watch]); // the list stays current while the page is shown (PF2 rules without the stream)
-  useEffect(() => (evalsOn ? watchEvals() : undefined), [evalsOn, watchEvals]);
   const [filter, setFilter] = useState("all");
   const paging = usePageState([filter]);
   const [list, setList] = useState<{ items: QueueJob[]; total: number } | null>(null);
@@ -472,11 +408,7 @@ function ActivityList({ onOpen, onOpenItem }: { onOpen: (id: string) => void; on
     };
   }, [activity.queueOn, activity.version, paging.size, paging.offset, filter]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const evals = activity.items.filter((i) => i.source === "evaluation");
-  const today = new Date(localMidnight()).getTime();
-  const evalCount = (s: QueueJob["status"][]) =>
-    evals.filter((i) => s.includes(i.status) && (isOpen(i.status) || (i.finishedAt ?? 0) >= today)).length;
-  const card = (s: QueueJob["status"][]) => (counts ? s.reduce((n, k) => n + counts[k], 0) : 0) + evalCount(s);
+  const card = (s: QueueJob["status"][]) => (counts ? s.reduce((n, k) => n + counts[k], 0) : 0);
   const loading = activity.queueOn && counts == null && error == null;
 
   return (
@@ -575,7 +507,6 @@ function ActivityList({ onOpen, onOpenItem }: { onOpen: (id: string) => void; on
           <Pagination total={list?.total ?? 0} page={paging.page} size={paging.size} onPage={paging.setPage} onSize={paging.setSize} />
         </Card>
       )}
-      {activity.evalsOn && <EvaluationList items={evals} onOpenItem={onOpenItem} />}
       {cancelling && (
         <ConfirmDialog
           title={`Cancel ${cancelling.label}?`}
@@ -607,54 +538,24 @@ function Progress({ item }: { item: ActivityItem }) {
   );
 }
 
-/** Evaluations until they run on the queue (Q6): the runner's own list, kept in this process; opened on Evaluations. */
-function EvaluationList({ items, onOpenItem }: { items: ActivityItem[]; onOpenItem: (item: ActivityItem) => void }) {
-  const paging = usePageState([]);
-  const visible = items.slice(paging.offset, paging.offset + paging.size);
-  return (
-    <Card className="overflow-hidden">
-      <div className="px-3 py-2 border-b border-line text-sm font-medium">Evaluations</div>
-      {items.length === 0 ? (
-        <div className="p-4">
-          <Empty>No evaluation has run since the app started.</Empty>
-        </div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-sunken/60 text-muted">
-              <tr>
-                <th className={th}>Evaluation</th>
-                <th className={th}>Status</th>
-                <th className={th}>Progress</th>
-                <th className={th}>Started</th>
-                <th className={th}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((i) => (
-                <tr key={i.key} className="border-t border-line">
-                  <td className={td}>{i.subject}</td>
-                  <td className={td}>
-                    <Badge tone={STATUS_TONE[i.status]}>{STATUS_LABEL[i.status]}</Badge>
-                  </td>
-                  <td className={`${td} w-48`}>{isOpen(i.status) ? <Progress item={i} /> : <span className="text-muted">–</span>}</td>
-                  <td className={`${td} whitespace-nowrap`}>{when(i.queuedAt)}</td>
-                  <td className={td}>
-                    <OpenButton name={`evaluation ${i.subject}`} onClick={() => onOpenItem(i)} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <Pagination total={items.length} page={paging.page} size={paging.size} onPage={paging.setPage} onSize={paging.setSize} />
-    </Card>
-  );
+// ------------------------------------------------------------------ one job
+/** What a result says to people: an evaluation's traces are counted, not shown (they open with the run's results). */
+function ResultView({ job }: { job: QueueJobDetail }) {
+  if (job.kind === "eval.traces") {
+    // Q6 review: the job shows counts only; the text opens with the run's results (the prompt's own access check)
+    const r = job.result as { traces?: number; expected?: number | null; complete?: boolean };
+    return (
+      <p className="text-sm">
+        {r.complete
+          ? `${r.traces ?? 0} traces loaded for the run's results.`
+          : `${r.traces ?? 0} of ${r.expected ?? "the"} traces loaded so far.`}
+      </p>
+    );
+  }
+  return <JsonView value={job.result} />;
 }
 
-// ------------------------------------------------------------------ one job
-function JobPage({ id, onBack }: { id: string; onBack: () => void }) {
+function JobPage({ id, onBack, onOpenItem }: { id: string; onBack: () => void; onOpenItem: (item: ActivityItem) => void }) {
   const { job, error, reload } = useJob(id);
   const activity = useActivity();
   const { canOwn } = useAccess();
@@ -669,6 +570,11 @@ function JobPage({ id, onBack }: { id: string; onBack: () => void }) {
           <button onClick={onBack} className={btn.back}>
             <ArrowLeft size={15} /> Activity
           </button>
+          {item && job?.kind === EVAL_RUN && job.result_ref && (
+            <button onClick={() => onOpenItem(item)} className={btn.secondary}>
+              Open results
+            </button>
+          )}
           {job && isOpen(job.status) && !job.cancel_requested && canOwn("job.cancel") && (
             <IconButton icon={CircleStop} label={`Cancel ${job.label}`} tip="Cancel" danger onClick={() => setCancelling(true)} />
           )}
@@ -701,7 +607,7 @@ function JobPage({ id, onBack }: { id: string; onBack: () => void }) {
           {job.result != null && (
             <Card className="p-4">
               <div className="text-sm font-medium mb-2">Result</div>
-              <JsonView value={job.result} />
+              <ResultView job={job} />
             </Card>
           )}
           <Card className="overflow-hidden">

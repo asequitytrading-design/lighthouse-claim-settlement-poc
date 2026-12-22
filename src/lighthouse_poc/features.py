@@ -42,7 +42,9 @@ API_PREFIXES: Mapping[str, tuple[str, ...]] = {
     "doctor": ("/api/platform/doctor",),
     "cli_guide": ("/api/cli",),
     "access": ("/api/access",),
-    "activity": ("/api/jobs",),  # background jobs and their live updates (Q4); the Activity page comes with Q5
+    "activity": (
+        "/api/jobs",
+    ),  # background jobs and their live updates (Q4), the Activity page (Q5); evaluations follow it (Q6)
     "roadmap": (),
 }
 KNOWN_FEATURES = tuple(API_PREFIXES)

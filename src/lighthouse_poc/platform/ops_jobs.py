@@ -94,6 +94,39 @@ USAGE_COLLECT = SCHEDULES.register(
 )
 
 
+# ------------------------------------------------------------------ jobs.clear_results
+CLEAR_RESULTS_SECONDS = 3600.0
+
+
+def clear_results_every(profile: Any) -> float:
+    """Hourly where jobs are kept in the operational store; in memory they end with the process anyway."""
+    return (
+        CLEAR_RESULTS_SECONDS
+        if getattr(profile, "ops_store", None) is not None and profile.ops_store.kind != "none"
+        else 0.0
+    )
+
+
+def clear_results(profile: Any, logger: logging.Logger) -> dict[str, int]:
+    """Drop results older than their kind's ``keep_result_days`` (Q6: an evaluation's traces after 30 days)."""
+    from datetime import datetime, timedelta, timezone
+
+    from ..jobs import build_job_service
+
+    service = _once(profile, "job_service", lambda: build_job_service(profile, logger=logger))
+    now = datetime.now(timezone.utc)
+    return {
+        kind.name: service.clear_results(kind.name, now - timedelta(days=kind.keep_result_days))
+        for kind in REGISTRY.all()
+        if kind.keep_result_days
+    }
+
+
+CLEAR_RESULTS = SCHEDULES.register(
+    Schedule("jobs.clear_results", clear_results_every, clear_results, "Job results past their kind's keep_result_days")
+)
+
+
 # ------------------------------------------------------------------ job kinds
 class NoInput(BaseModel):
     """A platform operation that takes no input: who asked and in which organization is on the job."""
@@ -187,6 +220,10 @@ GATEWAY_CHECK_JOB = REGISTRY.register(
         result_kind="small",
         timeout_seconds=300,
         concurrency_limit=1,
+        dedupe=lambda _: "check",  # "Check now" twice while one waits or runs: the same check (Q6)
+        dedupe_while_open=True,
+        resource_type="gateway",
+        resource_id=lambda _: "agents",  # the AI Gateway page reads its newest check (Q6)
     )
 )
 RELEASE_RECORD = REGISTRY.register(

@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 
 from .access import AuthorizerJobAccess, JobAccess, OpenJobAccess
-from .context import JobCancelRequested, JobContext, JobResult
+from .context import JobCancelRequested, JobContext, JobResult, WorkerStopping
 from .errors import (
     JobAccessChanged,
     JobCancelled,
@@ -41,6 +41,7 @@ __all__ = [
     "JobAccess",
     "JobAccessChanged",
     "JobCancelRequested",
+    "WorkerStopping",
     "JobCancelled",
     "JobContext",
     "JobError",

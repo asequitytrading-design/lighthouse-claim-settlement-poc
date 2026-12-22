@@ -119,7 +119,8 @@ job store (Postgres, in-memory), `JobService`, `AuthorizerJobAccess`; profile se
 reviewer); notices `job_not_found`, `job_limit_reached`, `job_not_cancellable`, `job_payload_invalid`,
 `job_access_changed`, `job_failed`, `job_cancelled`. Settled while building:
 - **Dedupe:** keys are per organization; a queued, running or succeeded job answers the same request again, a failed
-  or cancelled one gives its key up (asking again starts a new job).
+  or cancelled one gives its key up (asking again starts a new job). A kind with `dedupe_while_open` (Q6: evaluations,
+  their traces, the gateway check) gives its key up when it succeeds too.
 - **Fair use:** the running limits are applied by `admission()` when the worker picks a job (Q3); at enqueue only the
   waiting limit per person refuses.
 - **Cancelling:** a queued job is cancelled in our row and the worker drops its queue entry when it picks it (Q3).
@@ -227,6 +228,23 @@ started and in *Activity*:
 - **Q6 Evaluations:** `api/jobs.py` goes; evaluation and configuration runs become kind `eval.run` (child process
   kept for isolation, cancel kills it; concurrency per QD-6); trace recording becomes a follow-up job. Runs survive a
   restart of the API.
+  **Status (2026-12-22, #192): built locally.** `eval_jobs.py` (core): `eval.run` (the CLI in a child process in the
+  worker; its stages and case count as progress, never text; cancel and the timeout stop the child; a BLOCKED verdict
+  succeeds as a job, no verdict fails with the catalogued `eval_no_verdict`; one running per person, two per
+  organization, two at once in all) and `eval.traces` (started by `eval.run` as the same person, or by the results page
+  for older runs: the run's traces kept as its result, read only through the prompt's scope, cleared after 30 days by
+  the worker's `jobs.clear_results` schedule; decided with the Lead, ADR-050). `POST /api/evals/jobs` and configuration runs
+  answer `202`; the old list, detail and cancel routes went (Activity's `/api/jobs`). The registry's "an evaluation is
+  queued or running" check reads open `eval.run` jobs (resource `<prompt>@<version>`, ops revision `ops_0003`). The
+  UI follows evaluations through the Activity provider (`evalView`); the results page asks for traces again only while
+  their job loads them. The gateway check's *Check now* is a `platform.gateway_check` job too. Not run on Databricks.
+  After the first review: lists and the live feed show a traces job's counts only (`JobKind.result_view`); only a
+  complete load is kept 30 days (partial or empty: ten minutes), a failed one shows its notice with *Load again*; a
+  review decision loads the traces again; the evaluation's dedupe key is per person (`dedupe_per_person`); the
+  in-memory engine keeps `concurrency_limit`; the child is stopped on every way out of its job, handed on when the
+  worker stops (`WorkerStopping`) and ends by itself when its worker is killed; a kind unknown to the API shows no
+  result. After the follow-up review: *Load again* is a POST (`/traces/reload`, CSRF), the first-open GET
+  load is recorded in ADR-050, and a review decision's reload passes the run's case count.
 - **Q7 Playground:** kind `playground.run`; results stored with the person's access (retention 30 days, not in
   observability tables), listed in the Playground's history and reopenable.
 - **Q8 Studio and scorers:** studio record and scorer drafting, scorer trial, scorer version check, the first test of
@@ -248,7 +266,7 @@ collection instead of the API's daemon threads; the embedded worker runs them wh
 `platform.doctor`, `platform.gateway_check` (results only for their permission) and `release.record`: an approval
 enqueues its evidence, recorded as the system with retries, and recorded in the app when it cannot be queued (QD-5).
 **Moves later, on these items:**
-- **Q5/Q6:** the doctor route (`POST /api/platform/doctor/run`; done in Q5, #190), a gateway-check route and the models sync answer `202`
+- **Q5/Q6:** the doctor route (`POST /api/platform/doctor/run`; done in Q5, #190), a gateway-check route (done in Q6, #192) and the models sync (CLI only, no route: nothing to move) answer `202`
   with a job ID once the Activity UI and the `useJob` pattern can follow a job; the doctor and gateway-check kinds are
   ready, the models sync gets its kind then. Each new route goes into `api/permissions.py` `ROUTES` with the
   one-second test.

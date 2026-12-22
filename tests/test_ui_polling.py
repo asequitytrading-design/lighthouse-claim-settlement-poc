@@ -16,14 +16,17 @@ SRC = WEB / "src"
 
 
 def test_job_polling_has_no_bare_timers() -> None:
-    """The evaluation list is polled by the Activity provider since Q5 (one poller for the tray, Activity and the
-    Evaluations page); EvalJobs.tsx keeps the open job log's poller. Both by PF2's rules."""
+    """Since Q6 evaluations are queue jobs: the live feed follows them (lib/jobFeed.ts, PF2's poller as its fallback),
+    so neither the evaluation screens nor the Activity provider poll on their own. The run's traces are asked again
+    by PF2's rules only while their job loads them."""
     eval_jobs = (SRC / "components" / "EvalJobs.tsx").read_text()
     activity = (SRC / "components" / "Activity.tsx").read_text()
-    for text in (eval_jobs, activity):
+    evals = (SRC / "components" / "Evals.tsx").read_text()
+    for text in (eval_jobs, activity, evals):
         assert "setInterval" not in text, "poll with usePolling (src/lib/usePolling.ts), not setInterval"
-    assert eval_jobs.count("usePolling(") == 1 and "LOG_POLL_MS" in eval_jobs  # the open job log
-    assert activity.count("usePolling(") == 1 and "jobsPollDelay(" in activity  # the evaluation list
+    assert "usePolling(" not in eval_jobs and "usePolling(" not in activity
+    assert evals.count("usePolling(") == 1 and "(loading ? ACTIVE_POLL_MS : null)" in evals  # traces while loading
+    assert "jobsPollDelay(" in (SRC / "lib" / "jobFeed.ts").read_text()
 
 
 def test_no_interval_polling_anywhere_in_the_ui() -> None:

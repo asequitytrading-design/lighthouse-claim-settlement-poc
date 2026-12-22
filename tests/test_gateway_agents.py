@@ -416,9 +416,15 @@ def _app(kong, agents, people=None, usage_source="none", models=None, **more):
     from lighthouse_poc.api.errors import install_error_handlers
     from lighthouse_poc.api.gateway_agents import install_gateway_agents
 
+    import lighthouse_poc.platform.ops_jobs  # noqa: F401 - registers platform.gateway_check
+    from lighthouse_poc.jobs import REGISTRY, InMemoryJobQueue, InMemoryJobStore, JobService
+
     service, _, _ = _service(kong, agents, admin=None if kong else NoGatewayAdmin(), models=models)
+    jobs = JobService(InMemoryJobStore(), InMemoryJobQueue(), REGISTRY, logger=LOG)
     services = SimpleNamespace(
         gateway_agents=service,
+        job_service=jobs,
+        enqueue_operation=lambda requester, kind, payload=None: jobs.enqueue(requester, kind, payload or {}),
         agent_registry=SimpleNamespace(entries=lambda: (agents, {"source": "registry"})),
         logger=LOG,
         profile=SimpleNamespace(
@@ -442,6 +448,7 @@ def _app(kong, agents, people=None, usage_source="none", models=None, **more):
             raise HTTPException(403, "no")
 
     app = FastAPI()
+    app.state.jobs = jobs
     install_error_handlers(app, LOG)
     install_gateway_agents(app, services, find, authorize, lambda r: "p-dev", PathParam(max_length=100))
     return TestClient(app, raise_server_exceptions=False)
@@ -475,7 +482,19 @@ def test_api_lists_states_and_shows_a_key_once():
     assert made.status_code == 201 and made.headers["cache-control"] == "no-store" and kong.works(made.json()["key"])
     assert made.json()["key"] not in client.get("/api/platform/gateway/agents").text
     assert client.post("/api/agents/marketplace/gone/gateway-key").status_code == 409
-    assert client.post("/api/platform/gateway/check").json()["error"] is None
+    started = client.post("/api/platform/gateway/check")  # Q6: a platform.gateway_check job
+    assert started.status_code == 202 and started.json()["label"] == "AI gateway check"
+    assert client.post("/api/platform/gateway/check").json()["job_id"] == started.json()["job_id"]  # clicked twice
+    jobs = client.app.state.jobs
+    jobs.claim(started.json()["job_id"])  # as the worker would run it
+    jobs.succeed(started.json()["job_id"], result={"agents": 1, "added": 1, "corrected": 1, "removed": 0, "failed": 0})
+    last = client.get("/api/platform/gateway/agents").json()["last_check"]
+    assert last["error"] is None and last["changes"] == 2 and last["failed"] == 0  # the page reads the newest check
+    timed_out = client.post("/api/platform/gateway/check").json()["job_id"]  # a new check once the last one ended
+    jobs.claim(timed_out)
+    jobs.fail(timed_out, "job_timed_out")
+    last = client.get("/api/platform/gateway/agents").json()["last_check"]
+    assert last["error"].startswith("The check took too long") and "refused" not in last["error"]  # not a refusal
     assert client.delete("/api/agents/marketplace/a/gateway-key").json() == {"agent_id": "a", "removed": True}
 
 

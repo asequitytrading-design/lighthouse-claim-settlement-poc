@@ -1,14 +1,19 @@
-// What the Activity UI shows (Q5, docs/spec-async-jobs.md): background jobs from the queue (`/api/jobs`) and, until
-// evaluations move onto the queue (Q6), the evaluation jobs (`/api/evals/jobs`), as one kind of item. `JobBook` keeps
+// What the Activity UI shows (Q5, docs/spec-async-jobs.md): background jobs from the queue (`/api/jobs`), evaluations
+// included since Q6 (kind `eval.run`; `evalView` gives the evaluation screens their own view of one). `JobBook` keeps
 // the latest state of each and says which ones finished since it last saw them open (the finish notices).
 // Framework-free so it is unit tested with Node's own test runner (`npm test`).
 
 import type { EvalJob, JobStatus, QueueJob } from "../api";
 
-export type Source = "queue" | "evaluation";
+export type Source = "queue";
+export const EVAL_RUN = "eval.run";
+/** Follow-up work the person did not start by hand (a run's traces): listed in Activity, never a finish notice of its
+ *  own; the evaluation's notice already says the run is done. */
+export const FOLLOW_UP_KINDS: ReadonlySet<string> = new Set(["eval.traces"]);
+export const notifies = (item: ActivityItem): boolean => !FOLLOW_UP_KINDS.has(item.queue?.kind ?? "");
 
 export type ActivityItem = {
-  /** Unique across sources: `queue:<id>` or `evaluation:<id>`. */
+  /** `queue:<id>`. */
   key: string;
   id: string;
   source: Source;
@@ -24,7 +29,6 @@ export type ActivityItem = {
   queuedAt: number | null;
   finishedAt: number | null;
   queue?: QueueJob;
-  evaluation?: EvalJob;
 };
 
 export const isOpen = (status: JobStatus) => status === "queued" || status === "running";
@@ -35,13 +39,23 @@ const ms = (iso: string | null | undefined) => {
 };
 const short = (name: string) => name.split(".").pop() ?? name;
 
+/** What a job works on, for people: an evaluation's prompt version ("intake v3"), else the resource's short name. */
+function subjectOf(job: QueueJob): string | null {
+  if (!job.resource_id) return null;
+  if (job.resource_type === "prompt_version") {
+    const [name, version] = job.resource_id.split("@");
+    return `${short(name)} v${version}`;
+  }
+  return short(job.resource_id);
+}
+
 export function fromQueue(job: QueueJob): ActivityItem {
   return {
     key: `queue:${job.job_id}`,
     id: job.job_id,
     source: "queue",
     label: job.label || job.kind,
-    subject: job.resource_id ? short(job.resource_id) : null,
+    subject: subjectOf(job),
     status: job.status,
     progress: job.progress,
     message: job.message,
@@ -51,33 +65,40 @@ export function fromQueue(job: QueueJob): ActivityItem {
   };
 }
 
-const EVAL_STATUS: Record<EvalJob["status"], JobStatus> = {
-  queued: "queued",
-  running: "running",
-  finished: "succeeded",
-  blocked: "failed", // a hard gate or a setup problem stopped it: it did not produce a result to review
-  failed: "failed",
-  cancelled: "cancelled",
-};
-
-/** An evaluation job of the evaluation runner (until Q6 moves it onto the queue). Its times are seconds. */
-export function fromEvaluation(job: EvalJob, now = Date.now()): ActivityItem {
-  const status = EVAL_STATUS[job.status] ?? "failed";
-  const [done, total] = job.progress ?? [0, 0];
-  const queuedAt = job.created_at ? job.created_at * 1000 : null;
+/** An `eval.run` job as the evaluation screens show it (Q6). Its prompt and version come from the job's resource
+ *  (`<prompt>@<version>`); model, dataset and scores from its result once it finished. A run whose verdict is
+ *  BLOCKED succeeded as a job (the verdict is evidence for a reviewer) and shows as "blocked". */
+export function evalView(job: QueueJob, now = Date.now()): EvalJob {
+  const [prompt_name, version] = (job.resource_id ?? "@").split("@");
+  const r = (job.result ?? {}) as Record<string, any>;
+  const done = !isOpen(job.status);
+  const status: EvalJob["status"] =
+    job.status === "succeeded" ? (r.verdict === "BLOCKED" ? "blocked" : "finished") : (job.status as EvalJob["status"]);
+  const queued = ms(job.queued_at);
+  const started = ms(job.started_at);
+  const ended = ms(job.finished_at);
   return {
-    key: `evaluation:${job.job_id}`,
-    id: job.job_id,
-    source: "evaluation",
-    label: "Evaluation",
-    subject: `${short(job.prompt_name)} v${job.version}`,
+    job_id: job.job_id,
+    prompt_name,
+    version,
+    model: r.model ?? null,
+    judges: r.judges ?? true,
+    limit: r.limit ?? null,
+    dataset: r.dataset ?? null,
+    config_id: r.config_id ?? null,
+    config_name: r.config_name ?? null,
     status,
-    progress: total > 0 ? done / total : null,
-    message: job.phase || null,
-    queuedAt,
-    // the runner gives the elapsed time, not the end; close enough for "finished today" and the order of the tray
-    finishedAt: isOpen(status) ? null : queuedAt != null && job.elapsed_s != null ? queuedAt + job.elapsed_s * 1000 : now,
-    evaluation: job,
+    phase: job.message ?? (job.status === "queued" ? "waiting for its turn" : ""),
+    done,
+    progress: job.progress,
+    elapsed_s: started != null ? Math.max(0, ((ended ?? now) - started) / 1000) : null,
+    created_at: queued != null ? queued / 1000 : 0,
+    run_id: job.result_ref ?? r.run_id ?? null,
+    verdict: r.verdict ?? null,
+    combined_score: r.combined_score ?? null,
+    hard_gate_pass_rate: r.hard_gate_pass_rate ?? null,
+    cases: r.cases ?? null,
+    error: job.notice?.title ?? null,
   };
 }
 
@@ -98,15 +119,10 @@ export class JobBook {
     this.seenOpen.add(key);
   }
 
-  /** Apply new states. `complete` names a source whose whole current list this is: items of that source missing
-   *  from it are dropped (the evaluation list is always complete; queue pages and stream events are not). Returns the
-   *  items that ended now, after being seen open. */
-  apply(updates: ActivityItem[], complete?: Source): ActivityItem[] {
+  /** Apply new states (a page of the list or stream events: never the whole list). Returns the items that ended
+   *  now, after being seen open. */
+  apply(updates: ActivityItem[]): ActivityItem[] {
     const finished: ActivityItem[] = [];
-    if (complete) {
-      const present = new Set(updates.map((u) => u.key));
-      for (const key of [...this.items.keys()]) if (key.startsWith(`${complete}:`) && !present.has(key)) this.items.delete(key);
-    }
     for (const item of updates) {
       const before = this.items.get(item.key);
       // the stream can deliver an older state after a newer one (a poll and an event crossing): keep the ended one

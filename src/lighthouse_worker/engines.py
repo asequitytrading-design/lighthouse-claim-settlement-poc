@@ -43,6 +43,7 @@ class Engine:
         self._wake: asyncio.Event | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self.scheduler: Any = None  # lighthouse_worker.scheduler.Scheduler, set by main.build_worker (Q10)
+        self._stop: asyncio.Event | None = None
 
     def notify(self) -> None:
         """Thread-safe: a job was just enqueued in this process (the in-memory engine takes it at once)."""
@@ -52,8 +53,13 @@ class Engine:
     def _idle(self) -> bool:
         return self.config.idle_stop > 0 and self.metrics.busy == 0 and self.metrics.idle_for() >= self.config.idle_stop
 
+    def stopping(self) -> bool:
+        """True once the engine was asked to stop: handlers that run a child process stop it (Q6 review)."""
+        return self._stop is not None and self._stop.is_set()
+
     async def run(self, stop: asyncio.Event) -> str:
         """The engine's loop, with the schedules beside it while it runs (Q10). Returns ``stopped`` or ``idle``."""
+        self._stop = stop
         if self.scheduler is None:
             return await self._run(stop)
         schedules_stop = asyncio.Event()
@@ -74,17 +80,36 @@ class MemoryEngine(Engine):
         self.queue = queue
         self._pending = 0  # retries and holds waiting for their delay: the engine is not idle while any wait
 
+    def _limit(self, kind: str) -> int:
+        kinds = self.runner.kinds
+        return kinds.get(kind).concurrency_limit if kind in kinds else 0
+
+    def _next(self, held: list, running: dict[str, int]):
+        """The next entry whose kind is below its ``concurrency_limit`` (as PgQueuer's entrypoints are): held ones
+        first, in their order; an entry of a full kind waits in ``held`` and keeps its place (Q6 review)."""
+        room = lambda e: not self._limit(e.entrypoint) or running.get(e.entrypoint, 0) < self._limit(e.entrypoint)  # noqa: E731
+        for index, entry in enumerate(held):
+            if room(entry):
+                return held.pop(index)
+        while (entry := self.queue.take()) is not None:
+            if room(entry):
+                return entry
+            held.append(entry)
+        return None
+
     async def _run(self, stop: asyncio.Event) -> str:
         self._loop, self._wake = asyncio.get_running_loop(), asyncio.Event()
         slots = asyncio.Semaphore(self.config.max_concurrent)
         tasks: set[asyncio.Task] = set()
+        held: list = []
+        running: dict[str, int] = {}
         self.metrics.polling = True
         self.metrics.touch()
         try:
             while not stop.is_set():
-                entry = self.queue.take()
+                entry = self._next(held, running)
                 if entry is None:
-                    if self._idle() and not tasks and not self._pending:
+                    if self._idle() and not tasks and not self._pending and not held:
                         return IDLE
                     self._wake.clear()
                     wait = self.config.dequeue_timeout
@@ -97,25 +122,33 @@ class MemoryEngine(Engine):
                     )
                     continue
                 await slots.acquire()
-                task = asyncio.create_task(self._one(entry, slots))
+                running[entry.entrypoint] = running.get(entry.entrypoint, 0) + 1
+                task = asyncio.create_task(self._one(entry, slots, running))
                 tasks.add(task)
                 task.add_done_callback(tasks.discard)
             return STOPPED
         finally:
+            for entry in held:  # not started: back in the queue for the next run of the loop
+                self.queue.put_back(entry)
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
             self.metrics.polling = False
 
-    async def _one(self, entry, slots: asyncio.Semaphore) -> None:
+    async def _one(self, entry, slots: asyncio.Semaphore, running: dict[str, int]) -> None:
         try:
-            verdict = await self.runner.run(entry.job_id, entry.payload)
+            verdict = await self.runner.run(entry.job_id, entry.payload, stopping=self.stopping)
             if verdict.outcome in (Outcome.RETRY, Outcome.HOLD):
                 self._pending += 1
                 self._loop.call_later(verdict.delay, self._put_back, entry)
+        except asyncio.CancelledError:  # the worker stopped: the job goes back for the next run of the loop
+            self.queue.put_back(entry)
         except Exception:  # noqa: BLE001 - the runner already recorded the job; the loop goes on
             self.logger.exception("job runner error", extra={"job_id": entry.job_id})
         finally:
+            running[entry.entrypoint] -= 1
             slots.release()
+            if self._wake is not None:
+                self._wake.set()  # a held entry of this kind may start now
 
     def _put_back(self, entry) -> None:
         self._pending -= 1
@@ -146,7 +179,7 @@ class PgQueuerEngine(Engine):
     def _entrypoint(self, pgq, kind) -> None:
         from pgqueuer.errors import RetryRequested
 
-        runner, logger = self.runner, self.logger
+        runner, logger, engine = self.runner, self.logger, self
 
         @pgq.entrypoint(kind.name, concurrency_limit=kind.concurrency_limit)
         async def handle(job) -> None:
@@ -155,7 +188,9 @@ class PgQueuerEngine(Engine):
                 logger.error("queue entry without a job ID", extra={"job_kind": kind.name, "queue_job_id": job.id})
                 return
             scope = pgq.qm.get_context(job.id).cancellation
-            verdict = await runner.run(job_id, job.payload, engine_cancelled=lambda: scope.cancel_called)
+            verdict = await runner.run(
+                job_id, job.payload, engine_cancelled=lambda: scope.cancel_called, stopping=engine.stopping
+            )
             if verdict.outcome in (Outcome.RETRY, Outcome.HOLD):
                 raise RetryRequested(delay=timedelta(seconds=verdict.delay), reason=verdict.reason)
 

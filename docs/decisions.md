@@ -1548,3 +1548,45 @@ before anything moves, and every assistant (Claude Code, Copilot) has to see the
 
 **Consequences.** A pull request that crosses a boundary fails before review. Changing a route means committing the
 new schema and types with it. The worker module adds its context files and contracts when it is created (Q3).
+
+## ADR-050: Evaluations as background jobs; a run's traces kept in the job store for 30 days (2026-12-22)
+
+**Status:** accepted (Lead, item Q6; spec `docs/spec-async-jobs.md` Q6, QD-1, QD-5, QD-6).
+
+**Context.** Evaluations ran in the API process (`api/jobs.py`, ADR-008's path from the app): one at a time, kept in
+memory, lost on a restart. Reading a run's traces for the results page was a trace search inside the request (up to
+120 s on Unity Catalog trace storage), cached in the API's memory and warmed by daemon threads. The job store
+(ADR-048) so far held no prompt or response text.
+
+**Decision.**
+- **`eval.run`** (`eval_jobs.py`, core) runs `lighthouse eval --json` in a child process in the worker: the CLI's path
+  unchanged, its own usage tracker, a crash never takes the worker down. Cancel and the kind's timeout stop the child.
+  Progress is the CLI's stage and case count. A BLOCKED verdict is a succeeded job (the verdict is evidence for a
+  reviewer, never an approval); no verdict fails with the catalogued `eval_no_verdict`, its CLI error in the log only.
+  Fair use: one running per person, two per organization, two at once in all (child processes; the in-memory
+  engine keeps a kind's `concurrency_limit` as PgQueuer does). The dedupe key is per person, so a colleague's identical
+  request is their own job, which they can follow. The child never outlives its job: it is stopped when the handler
+  leaves for any reason, when the worker shuts down (the job is handed to the next worker, `WorkerStopping`), and it
+  ends by itself when its worker is killed (`exit_with_parent`).
+- **`eval.traces`** follows a run, as the person who started it (or started by the results page for runs from before
+  Q6 or from the CLI). It searches the run's traces once and keeps them as its result: each case's request, response
+  and assessments. This is the first text in the job store, so: the result is read only through the prompt's scope
+  (the route checks the run's organization and prompt share, ADR-043); the job list, detail and live feed show counts
+  only (`JobKind.result_view`), also to the person who started it, and `result_permission` is `eval.view`; it is
+  cleared after 30 days (`JobKind.keep_result_days`, the worker's hourly `jobs.clear_results` schedule); it is never
+  logged and never in observability tables. The text is synthetic case data and model output, the same the MLflow run
+  already holds. Only a complete load (a trace for every case) is kept 30 days; a partial or empty one is read again
+  after ten minutes (traces arrive late); a failed search fails the job (retried once) and the page shows its notice
+  with *Load again*, never starting loads on its own; a review decision loads the copy again, so the reviewer's
+  assessment shows (with the run's case count, so a half-loaded copy is not kept 30 days).
+- The first open starts the load from `GET /api/evals/runs/{id}/traces`: a read with a side effect, accepted
+  because it starts at most one load per run at a time (`dedupe_while_open`), reads only what the run already holds
+  and needs `eval.view`. *Load again* is a person's deliberate state change, so it is
+  `POST /api/evals/runs/{id}/traces/reload` and carries the CSRF header like every other.
+- `POST /api/evals/jobs` and configuration runs answer `202`; the old list, detail and cancel routes went (Activity
+  reads `/api/jobs`). The registry refuses to retire a version while an `eval.run` job for it waits or runs.
+
+**Consequences.** Evaluations survive an API restart with a worker service, wait their turn fairly, and show in
+Activity like every job; the results page never waits on a trace search. The job store now needs the same care as
+the MLflow run for the 30 days (the operational database's access and backups, ADR-048). A run's traces are a copy:
+MLflow stays the record, and a cleared result is loaded again on the next open.

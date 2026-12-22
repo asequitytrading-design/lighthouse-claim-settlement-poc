@@ -4,75 +4,23 @@
               review decision (``release_decision``): the runs table
   run         one run: Unity Catalog summary + per case/criterion scores (``eval_case_result``)
               + the MLflow run's parameters, metrics and tags (overview tab)
-  run_traces  per case: request, response and every assessment with its rationale, read from
-              the MLflow traces of the run (evaluation results tab). Trace search on Unity
-              Catalog trace storage takes tens of seconds, so results are cached and the UI
-              loads them separately; a workspace without trace access reports SKIPPED.
+  traces      per case: request, response and every assessment with its rationale, from the
+              run's MLflow traces: loaded once by an ``eval.traces`` job (Q6, ``eval_jobs``),
+              which the results page reads (``Services.run_traces``); a workspace without
+              trace access reports SKIPPED.
 
 The verdict is evidence for a human reviewer, never an approval.
 """
 
 from __future__ import annotations
 
-import json
 import logging
-import threading
-import time
-from typing import Any, Callable
+from typing import Callable
 
 from ..platform.queries import PlatformQueries, RunFilters
 
-TRACE_TTL = 600.0
-MAX_TEXT = 20000
-
-
-def _parse(value: Any) -> Any:
-    """Trace request/response: JSON text (possibly JSON inside a JSON string) -> object."""
-    for _ in range(2):
-        if not isinstance(value, str):
-            break
-        try:
-            value = json.loads(value)
-        except ValueError:
-            break
-    if isinstance(value, str) and len(value) > MAX_TEXT:
-        return value[:MAX_TEXT] + "…"
-    return value
-
-
-def _assessment(a) -> dict:
-    feedback = getattr(a, "feedback", None)
-    expectation = getattr(a, "expectation", None)
-    value = feedback.value if feedback is not None else expectation.value if expectation is not None else None
-    error = getattr(feedback, "error", None) if feedback is not None else None
-    source = getattr(a, "source", None)
-    return {
-        "name": a.name,
-        "value": value,
-        "rationale": getattr(a, "rationale", None) or "",
-        "kind": "expectation" if expectation is not None else "feedback",
-        "source": getattr(source, "source_type", None),
-        "source_id": getattr(source, "source_id", None),
-        "error": getattr(error, "error_message", None) if error else None,
-    }
-
-
-def trace_row(trace) -> dict:
-    info, data = trace.info, trace.data
-    tags = dict(getattr(info, "tags", None) or {})
-    request = _parse(getattr(data, "request", None))
-    if isinstance(request, dict) and set(request) == {"inputs"}:
-        request = request["inputs"]
-    duration = getattr(info, "execution_duration", None)
-    return {
-        "trace_id": info.trace_id,
-        "case_id": tags.get("lighthouse.case_id") or (request.get("case_id") if isinstance(request, dict) else None),
-        "state": str(getattr(info, "state", "") or getattr(info, "status", "")).split(".")[-1],
-        "latency_ms": duration,
-        "request": request,
-        "response": _parse(getattr(data, "response", None)),
-        "assessments": [_assessment(a) for a in (getattr(info, "assessments", None) or [])],
-    }
+# Trace rows are built in core, where the ``eval.traces`` job loads them (Q6); the old names stay here.
+from ..eval_jobs import MAX_TEXT, _assessment, _parse, trace_row  # noqa: E402,F401
 
 
 class EvaluationService:
@@ -84,7 +32,6 @@ class EvaluationService:
         logger: logging.Logger,
         host: str | None = None,
         client=None,
-        search_traces: Callable[..., list] | None = None,
         queries: Callable[[], PlatformQueries] | None = None,
     ):
         self._query, self._obs, self._mkt = query, obs, mkt
@@ -92,10 +39,6 @@ class EvaluationService:
         self._queries = queries or (lambda: PlatformQueries(obs=self._obs(), mkt=self._mkt()))
         self.logger, self.host = logger, host
         self._client = client
-        self._search_traces = search_traces
-        self._traces: dict[str, tuple[float, dict]] = {}
-        self._loading: dict[str, threading.Event] = {}
-        self._lock = threading.Lock()
 
     @property
     def client(self):
@@ -195,61 +138,6 @@ class EvaluationService:
             "start_ms": run.info.start_time,
             "end_ms": run.info.end_time,
         }
-
-    # ------------------------------------------------------------ traces (evaluation results)
-    def run_traces(self, run_id: str, wait: bool = True) -> dict:
-        run_id = _safe(run_id)
-        hit = self._traces.get(run_id)
-        if hit and hit[0] > time.monotonic():
-            return hit[1]
-        with self._lock:
-            event = self._loading.get(run_id)
-            owner = event is None
-            if owner:
-                event = self._loading[run_id] = threading.Event()
-        if not owner:
-            if wait:
-                event.wait(120)
-            hit = self._traces.get(run_id)
-            return hit[1] if hit else {"status": "loading", "traces": []}
-        try:
-            result = self._load_traces(run_id)
-            self._traces[run_id] = (time.monotonic() + TRACE_TTL, result)
-            return result
-        finally:
-            with self._lock:
-                self._loading.pop(run_id, None)
-            event.set()
-
-    def prefetch(self, run_ids: list[str]) -> None:
-        """Warm the trace cache (warm-up before a demo) without blocking."""
-        for run_id in run_ids:
-            threading.Thread(
-                target=self.run_traces, args=(run_id, False), daemon=True, name=f"traces-{run_id[:8]}"
-            ).start()
-
-    def _load_traces(self, run_id: str) -> dict:
-        started = time.perf_counter()
-        runs = self._query(self._queries().eval_run_experiment(run_id))
-        experiment = runs[0]["experiment_id"] if runs else None
-        try:
-            if self._search_traces is not None:
-                traces = self._search_traces(experiment, run_id)
-            else:
-                import mlflow
-
-                traces = mlflow.search_traces(
-                    locations=[experiment] if experiment else None, run_id=run_id, return_type="list", max_results=500
-                )
-        except Exception as exc:
-            self.logger.warning("eval_traces_unavailable", extra={"run_id": run_id, "error_type": type(exc).__name__})
-            return {"status": "skipped", "detail": f"traces unavailable ({type(exc).__name__})", "traces": []}
-        rows = sorted((trace_row(t) for t in traces), key=lambda r: str(r["case_id"]))
-        self.logger.info(
-            "eval_traces_loaded",
-            extra={"run_id": run_id, "traces": len(rows), "latency_ms": round((time.perf_counter() - started) * 1000)},
-        )
-        return {"status": "ok", "traces": rows}
 
 
 def criteria_rates(cases: list[dict]) -> list[dict]:
