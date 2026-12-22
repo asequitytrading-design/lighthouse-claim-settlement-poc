@@ -207,7 +207,7 @@ export function ActivityProvider({
   return (
     <ActivityContext.Provider value={value}>
       {children}
-      <div className="fixed bottom-4 right-4 z-30 space-y-2 w-[22rem]" aria-label="Finished jobs">
+      <div className="fixed bottom-4 right-4 z-30 space-y-2 w-[22rem]">
         {value.error != null && (value.open.length > 0 || watching + evalWatching > 0) && (
           <ErrorNotice error={value.error} compact onRetry={refresh} className="bg-panel shadow-lg" />
         )}
@@ -663,7 +663,7 @@ function JobPage({ id, onBack }: { id: string; onBack: () => void }) {
   return (
     <Page
       title={job?.label ?? "Job"}
-      subtitle={job ? STATUS_LABEL[job.status] : undefined}
+      subtitle="A background job: its progress, events and result"
       actions={
         <span className="inline-flex gap-2">
           <button onClick={onBack} className={btn.back}>

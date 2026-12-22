@@ -51,7 +51,7 @@ Check the result: `GET /api/health` or `GET /api/bootstrap` → `features` (and 
 | `doctor` | on | Doctor (not listed in the left panel since X-14; open `/#doctor`, needs `doctor.run`) | `/api/platform/doctor` | `config/workspace.yaml` filled |
 | `cli_guide` | on | Developer guide (left panel, Operate) | `/api/cli` | none |
 | `access` | on | Access & roles, Organizations (members, group mappings, settings, audit, organizations), in the *Admin* overlay menu, shown only to people with an admin permission (X-14) | `/api/access` | access control on (`access.mode` audit or enforce); sign-in, `/api/me` and `/auth` stay available when off |
-| `activity` | on | Background jobs (Q4): `/api/jobs` lists, details, cancels and streams them; the *Activity* page and header tray come with Q5 | `/api/jobs` | none (in memory); `ops_store` postgres or lakebase for jobs that survive a restart and for live updates across processes |
+| `activity` | on | Background jobs: the *Activity* page (left panel, `job.view`), the header's Activity tray and the finish notices of queue jobs (Q5); `/api/jobs` lists, counts (`/summary`), details, cancels and streams them (Q4). With it off the tray still follows evaluations while `evals` is on | `/api/jobs` | none (in memory); `ops_store` postgres or lakebase for jobs that survive a restart and for live updates across processes |
 | `roadmap` | on | Environments ("soon" preview; not listed in the left panel since X-14, open `/#environments`) | none | none |
 
 `/api/bootstrap` (the UI's start call: person, sign-in options, feature map), `/api/health` (liveness),
