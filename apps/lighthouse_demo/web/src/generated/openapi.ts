@@ -1466,7 +1466,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Playground */
+        /**
+         * Playground
+         * @description Starts a ``playground.run`` job (Q7): ``202`` with its ID; the Playground follows it and opens the result
+         *     from its history.
+         */
         post: operations["playground_api_playground_post"];
         delete?: never;
         options?: never;
@@ -1483,6 +1487,46 @@ export interface paths {
         };
         /** Playground Cases */
         get: operations["playground_cases_api_playground_cases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playground/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Playground History
+         * @description The signed-in person's own runs, newest first, without text (Q7).
+         */
+        get: operations["playground_history_api_playground_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playground/history/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Playground History Item
+         * @description One of the person's own runs with what the models answered; anyone else's is not found (Q7).
+         */
+        get: operations["playground_history_item_api_playground_history__job_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5768,6 +5812,69 @@ export interface operations {
             };
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    playground_history_api_playground_history_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    playground_history_item_api_playground_history__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;

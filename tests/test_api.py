@@ -15,6 +15,8 @@ from lighthouse_poc.config import load_profile
 from lighthouse_poc.exceptions import ModelInvocationError
 from lighthouse_poc.sessions.store import SqliteSessionStore
 
+from job_harness import playground
+
 LOG = logging.getLogger("test")
 
 
@@ -80,7 +82,9 @@ def _client(queries=None):
         query=query,
         registry_service=SimpleNamespace(list_prompts=lambda: []),
     )
-    return TestClient(create_app(services)), copilot, seen
+    client = TestClient(create_app(services))
+    client.services = services
+    return client, copilot, seen
 
 
 def _events(response):
@@ -126,7 +130,7 @@ def test_models_list_app_models_with_prices():
 
 def test_playground_compares_models_and_reports_failures():
     client, _, _ = _client()
-    results = client.post("/api/playground", json={"models": ["small", "alt-llama"], "prompt": "hi"}).json()["results"]
+    results = playground(client, "/api/playground", {"models": ["small", "alt-llama"], "prompt": "hi"})["results"]
     assert results[0]["status"] == "ok" and results[0]["text"] == "small: hi"
     assert results[0]["cost_usd"] == round((10 * 0.07 + 5 * 0.30) / 1e6, 6)
     assert results[1] == {

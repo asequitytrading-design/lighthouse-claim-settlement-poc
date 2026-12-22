@@ -11,7 +11,10 @@ Every gateway client asks the usage tracker for the tags of a call and reports t
 Context comes from three levels, most specific last:
   1. the profile (platform.use_case, platform.environment): the default for every client
   2. the active run (`activate(tracker)` in try / eval / jobs / notebooks): activity, prompt
-     version, MLflow run ID. Process-wide on purpose: MLflow evaluates cases in worker threads.
+     version, MLflow run ID. Process-wide by default: MLflow evaluates cases in worker threads.
+     `activate(tracker, per_thread=True)` keeps a run to its own thread / task instead (Q7): many runs
+     at once in one process (background jobs), each with its own tracker, no lock; it wins over
+     the process-wide one in that thread.
   3. the current case (`case_scope(case_id)`): set by the assistant inside the worker thread
 
 Never put prompt text, responses, claim narratives or health details in tags or records.
@@ -179,16 +182,29 @@ class UsageTracker:
 
 _ACTIVE: list[UsageTracker] = []
 _ACTIVE_LOCK = threading.Lock()
+_THREAD_TRACKER: ContextVar[UsageTracker | None] = ContextVar("lighthouse_usage_tracker", default=None)
 
 
 def active_tracker() -> UsageTracker | None:
+    """This thread's (task's) own tracker when it has one, else the process-wide one."""
+    own = _THREAD_TRACKER.get()
+    if own is not None:
+        return own
     with _ACTIVE_LOCK:
         return _ACTIVE[-1] if _ACTIVE else None
 
 
 @contextmanager
-def activate(tracker: UsageTracker) -> Iterator[UsageTracker]:
-    """Make `tracker` the one every gateway client uses until the block ends (process-wide)."""
+def activate(tracker: UsageTracker, per_thread: bool = False) -> Iterator[UsageTracker]:
+    """Make `tracker` the one every gateway client uses until the block ends: process-wide, or with
+    ``per_thread`` only in this thread / task (and threads that copy its context)."""
+    if per_thread:
+        token = _THREAD_TRACKER.set(tracker)
+        try:
+            yield tracker
+        finally:
+            _THREAD_TRACKER.reset(token)
+        return
     with _ACTIVE_LOCK:
         _ACTIVE.append(tracker)
     try:

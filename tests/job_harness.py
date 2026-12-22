@@ -79,3 +79,22 @@ class Worker:
                 return
             time.sleep(0.03)
         raise AssertionError("jobs still open")
+
+
+def playground(client, path: str, body: dict) -> dict:
+    """Run a Playground request as the app does since Q7: start the ``playground.run`` job (``202``), let a worker run
+    it with the app's own model clients (``services._model``: each test's fake), and read the run back from the
+    person's history. Returns what the old synchronous route answered: the run's result."""
+    from lighthouse_poc import playground_jobs
+
+    services = client.services
+    real = playground_jobs.chat_model
+    playground_jobs.chat_model = lambda profile, key, logger: services._model(key)
+    try:
+        with Worker(services) as worker:
+            started = client.post(path, json=body)
+            assert started.status_code == 202, started.text
+            worker.wait(started.json()["job_id"])
+            return client.get(f"/api/playground/history/{started.json()['job_id']}").json()["result"]
+    finally:
+        playground_jobs.chat_model = real

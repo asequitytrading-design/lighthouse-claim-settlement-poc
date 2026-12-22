@@ -206,8 +206,12 @@ class JobService:
         statuses: Sequence[JobStatus] = (),
         limit: int = 10,
         offset: int = 0,
+        mine: bool = False,
     ) -> JobPage:
-        viewer = self.viewer(requester)
+        """One page of the jobs the person may see, newest first; ``mine``: only their own, also for someone who sees
+        the organization's (a page that lists the person's own runs, the Playground's history: Q7). ``mine`` needs no
+        ``job.view``: the route that asks checked the permission of its own page."""
+        viewer = JobViewer(requester.principal_id, requester.org_id) if mine else self.viewer(requester)
         limit = limit if limit in PAGE_SIZES else PAGE_SIZES[0]
         offset = max(0, offset)
         with self.store.transaction() as tx:
@@ -220,6 +224,21 @@ class JobService:
         viewer = self.viewer(requester)
         with self.store.transaction() as tx:
             return tx.summary(viewer, since)
+
+    def own(self, requester: Requester, kind: str, job_id: str) -> Job:
+        """One of the person's own jobs of ``kind`` with its whole result (no ``result_view``): for a page that shows
+        the person what their run answered (the Playground's history, Q7). Anyone else's job, also with
+        ``job.view.all``, and a job of another kind are not found."""
+        with self.store.transaction() as tx:
+            job = tx.get(job_id)
+        if (
+            job is None
+            or job.kind != kind
+            or job.principal_id != requester.principal_id
+            or (requester.org_id is not None and job.org_id != requester.org_id)
+        ):
+            raise JobNotFound(f"job {job_id} not found")
+        return job
 
     def for_resource(self, kind: str, resource_type: str, resource_id: str, limit: int = 20) -> list[Job]:
         """Jobs of ``kind`` on one resource, newest first, whoever started them (Q6). Only for callers that checked
