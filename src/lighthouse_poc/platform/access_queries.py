@@ -484,6 +484,13 @@ class AccessQueries:
             f"ORDER BY occurred_at DESC, event_id {self._page(limit, offset)}"
         )
 
+    def audit_of_request(self, request_id: str, action: str) -> str:
+        """The events one request or job wrote with ``action`` (Q9: a people import's rows, by its job ID)."""
+        return (
+            f"SELECT {AUDIT_COLUMNS} FROM {self.mkt}.access_audit "
+            f"WHERE request_id = {self._lit(request_id)} AND action = {self._lit(action)} ORDER BY occurred_at, event_id"
+        )
+
     def audit_count(self, org_ids: Iterable[str] | None = None) -> str:
         where = f" WHERE {self._in('org_id', org_ids)}" if org_ids is not None else ""
         return f"SELECT count(*) AS n FROM {self.mkt}.access_audit{where}"

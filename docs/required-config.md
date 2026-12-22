@@ -178,6 +178,9 @@ Optional profile section `jobs` (fair use of background jobs, Q2; `config.py` `_
 for one kind; the defaults apply when it is left out. A kind may set its own defaults below the profile's override:
 `playground.run` 3 per person and 50 per organization (Q7), `eval.run` 1 and 2. To let more people use the Playground
 at once raise `jobs.kinds.playground.run.per_org` and `worker.max_concurrent`, or run more workers.
+`jobs.inline.records` (200) and `jobs.inline.bytes` (262144, 256 KB): a dataset upload or preview, or a people
+file, up to both is answered inside the request; above either it becomes a background job (Q9,
+`config.py` `JobsConfig.inline`). Golden adopt is always a job where the worker reaches the platform tables.
 Optional profile section `worker` (Q3; `config.py` `_worker_config`): `mode` (`embedded` default, `service`, `off`),
 `dequeue_timeout` (5 s), `heartbeat_timeout` (30 s), `batch_size` (4), `max_concurrent` (8), `idle_stop` (300 s,
 embedded only; 0 never stops), `cancel_check` (2 s), `health_port` (8790, service only; 0 none), `health_host` (`127.0.0.1`; set `0.0.0.0` in a

@@ -1590,3 +1590,30 @@ memory, lost on a restart. Reading a run's traces for the results page was a tra
 Activity like every job; the results page never waits on a trace search. The job store now needs the same care as
 the MLflow run for the 30 days (the operational database's access and backups, ADR-048). A run's traces are a copy:
 MLflow stays the record, and a cleared result is loaded again on the next open.
+
+## ADR-052: Datasets and imports as background jobs; no personal data in the job store (2026-12-22)
+
+**Context.** Q9 moves the slow dataset and import work out of the request: large uploads and their checks, adopting a
+golden set, large people files and seed packs. A job's result is kept in the job store (ADR-050) and shown in
+Activity. A people import's answer holds every row's e-mail address and outcome; an upload check holds record text.
+
+**Decision.**
+- Small requests answer inside them as before; above `jobs.inline` (200 records or rows, 256 KB, profile settings) an
+  upload, its check and a people file become a job (`202`). Adopting a golden set is always a job. A job runs only
+  where the worker reaches the API's platform tables; on a profile without them everything stays inline.
+- The API checks everything it can at once (the use case, the dataset, the name, who may manage people) and puts what
+  the job needs in its payload. A payload travels only in the queue entry (ops_0001), never in the job table.
+- **No e-mail address in the job store.** A people-import job keeps counts only. Each row's outcome goes to the access
+  audit (`person.import.row`) under the job's ID as `request_id`: the person by principal ID, a refused row by its
+  number and reason, never an address. The administrator who imported reads the rows and the result CSV from the
+  audit (`GET /api/access/orgs/{org}/people/import/{job}`), with the e-mails read from the platform's principals.
+- An upload check's reviewed records (synthetic case data) are kept one day for the person who asked; lists and the
+  live feed show counts. Dataset writes keep their summary (name, version, counts) 30 days.
+- Writes are never retried; the same upload, adoption or file clicked twice returns the open job, per person (QD-4).
+- `lighthouse platform seed import` runs in place by default (notebook 00 unchanged); `--background` queues a
+  `seed.import` job, refused where jobs are kept in memory.
+
+**Consequences.** Large uploads and files no longer hold a request open, and people's addresses stay where they
+already were (principals, audit). The people import's result is as complete as the audit; a row the audit failed to
+record (logged as `access_audit_write_failed`) is missing from the result, never invented.
+

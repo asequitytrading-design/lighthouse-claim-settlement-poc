@@ -277,6 +277,18 @@ started and in *Activity*:
   runs evaluation configurations, which are `eval.run` jobs since Q6: nothing more to move.
 - **Q9 Datasets and imports:** large uploads and previews, golden adopt, people files above a size threshold, seed
   import (CLI keeps a synchronous flag).
+  **Status (Q9, built):** above `jobs.inline` (200 records or rows, 256 KB; profile) an upload check
+  (`dataset.preview`), a new dataset or added records (`dataset.create`, `dataset.add`) and an applied people file
+  (`people.import`) answer `202`; smaller ones answer at once as before, and a people-file check never becomes a job.
+  Adopting a golden set is always a `golden.adopt` job. Jobs run only where the worker reaches the platform tables;
+  on a profile without them everything stays inline. The API checks the use case, dataset, name and who may manage
+  people at once; the worker writes through the same dataset store (`build_dataset_store`, now in core) and access
+  admin. Writes are never retried; the same upload clicked twice returns the open job (per person). Results: a
+  check's reviewed records 1 day for the person who asked, written summaries 30 days; lists show counts. A people
+  import keeps counts; its rows go to the access audit under the job's ID and are read back by the importing admin
+  only (`GET /api/access/orgs/{org}/people/import/{job}`; ADR-052). `GET /api/datasets/jobs/{id}` reads the
+  person's own dataset jobs and drops the app's cached dataset reads when one wrote. `lighthouse platform seed
+  import --background` queues `seed.import` (refused with `ops_store: none`); the default stays in place.
 - **Q10 Platform operations:** doctor run, gateway check and sync, models sync, agent key and stop/resume sync,
   release-decision recording; usage collection, gateway checks and usage flush become worker schedules
   (`@pgq.schedule`), so no API process runs daemon threads.

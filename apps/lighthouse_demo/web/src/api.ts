@@ -276,7 +276,7 @@ export const access = {
   removePerson: (org: string, id: string) =>
     json<{ removed: string }>(`/api/access/orgs/${enc(org)}/people/${enc(id)}`, { method: "DELETE" }),
   /** The file goes up as multipart; ``check`` only previews. The server keeps nothing of it (UM3). */
-  importPeople: async (org: string, file: File, check: boolean): Promise<ImportResult> => {
+  importPeople: async (org: string, file: File, check: boolean, onStarted?: (id: string) => void): Promise<ImportResult> => {
     const body = new FormData();
     body.append("file", file);
     let response: Response;
@@ -290,7 +290,13 @@ export const access = {
       throw new ApiError(0, clientNotice(0), String(e?.message ?? e));
     }
     if (!response.ok) throw await apiError(response);
-    return response.json();
+    const answer = await response.json();
+    if (!isStarted(answer)) return answer;
+    // Q9: a large file is applied in the background; its rows come back from the audit once it ended
+    onStarted?.(answer.job_id);
+    return ended<ImportResult & { status: JobStatus; notice: Notice | null }>(
+      `/api/access/orgs/${enc(org)}/people/import/${enc(answer.job_id)}`,
+    );
   },
   /** UM4 (superadmins): what moving a person changes; without ``to`` also who may own what they own next. */
   moveImpact: (id: string, to = "") => json<MoveImpact>(`/api/access/people/${enc(id)}/move/impact${to ? `?to_org_id=${enc(to)}` : ""}`),
@@ -369,16 +375,35 @@ export type OwnJob<T> = {
 async function settle<T>(started: Promise<JobStarted>, path: (id: string) => string, onStarted?: (id: string) => void): Promise<T> {
   const { job_id } = await started;
   onStarted?.(job_id);
+  const found = await ended<OwnJob<T>>(path(job_id), (f) => f.result != null);
+  return found.result as T;
+}
+
+/** Reads a job's reader with a growing pause until it ended; returns what the reader gave once it succeeded. */
+async function ended<F extends { status: JobStatus; notice: Notice | null }>(
+  path: string,
+  complete: (found: F) => boolean = () => true,
+): Promise<F> {
   let pause = 400;
   for (;;) {
-    const found = await json<OwnJob<T>>(path(job_id));
-    if (found.status === "succeeded" && found.result != null) return found.result;
+    const found = await json<F>(path);
+    if (found.status === "succeeded" && complete(found)) return found;
     if (found.status !== "queued" && found.status !== "running") {
       throw new ApiError(409, found.notice, found.notice ? found.notice.message : `The job ended ${found.status}`);
     }
     await new Promise((done) => setTimeout(done, pause));
     pause = Math.min(pause * 1.5, 2000);
   }
+}
+
+const isStarted = (answer: unknown): answer is JobStarted =>
+  !!answer && typeof (answer as any).job_id === "string" && typeof (answer as any).label === "string";
+
+/** A request that answers at once when small and with a job when large (Q9, ``jobs.inline``): either way the answer. */
+async function orJob<T>(answer: Promise<T | JobStarted>, onStarted?: (id: string) => void): Promise<T> {
+  const found = await answer;
+  if (!isStarted(found)) return found as T;
+  return settle<T>(Promise.resolve(found), (id) => `/api/datasets/jobs/${enc(id)}`, onStarted);
 }
 /** One of the person's own Playground runs as listed (Q7): no text, the models and how each did. */
 export type PlaygroundRunRow = {
@@ -608,26 +633,33 @@ export const api = {
   datasetTemplate: (useCase: string, format: "csv" | "json" | "jsonl") =>
     json<{ filename: string; content: string }>(`/api/usecases/${enc(useCase)}/dataset-template?format=${format}`),
   /** A sample (or edited records) as records with what is wrong or worth a look; nothing is stored. */
-  previewDataset: (body: {
-    use_case: string;
-    text?: string;
-    records?: DatasetRecord[];
-    roles?: Record<string, string>;
-    dataset?: string;
-  }) => json<SampleReview>("/api/datasets/preview", { method: "POST", body: JSON.stringify(body) }),
+  previewDataset: (
+    body: {
+      use_case: string;
+      text?: string;
+      records?: DatasetRecord[];
+      roles?: Record<string, string>;
+      dataset?: string;
+    },
+    onStarted?: (id: string) => void,
+  ) =>
+    orJob<SampleReview>(
+      json<SampleReview | JobStarted>("/api/datasets/preview", { method: "POST", body: JSON.stringify(body) }),
+      onStarted,
+    ),
   datasetRecords: (name: string) =>
     json<{
       label: string;
       version: string;
       records: { case_id: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> }[];
     }>(`/api/datasets/${enc(name)}`),
-  createDataset: (body: { use_case: string; name: string; records: DatasetRecord[]; note?: string }) =>
-    json<{ name: string; records: number }>("/api/datasets", { method: "POST", body: JSON.stringify(body) }),
-  addRecords: (name: string, records: DatasetRecord[], note?: string, base_version?: string) =>
-    json<{ name: string; added: number; version?: number }>(`/api/datasets/${enc(name)}/records`, {
-      method: "POST",
-      body: JSON.stringify({ records, note, base_version }),
-    }),
+  createDataset: (body: { use_case: string; name: string; records: DatasetRecord[]; note?: string }, onStarted?: (id: string) => void) =>
+    orJob<{ name: string; records: number }>(json("/api/datasets", { method: "POST", body: JSON.stringify(body) }), onStarted),
+  addRecords: (name: string, records: DatasetRecord[], note?: string, base_version?: string, onStarted?: (id: string) => void) =>
+    orJob<{ name: string; added: number; version?: number }>(
+      json(`/api/datasets/${enc(name)}/records`, { method: "POST", body: JSON.stringify({ records, note, base_version }) }),
+      onStarted,
+    ),
   datasetVersions: (name: string) => json<{ versions: DatasetVersion[] }>(`/api/datasets/${enc(name)}/versions`).then((r) => r.versions),
   datasetDiff: (name: string, from: string, to: string) => json<any>(`/api/datasets/${enc(name)}/diff?from=${enc(from)}&to=${enc(to)}`),
   datasetChange: (name: string, body: { note: string; add: any[]; update: any[]; delete: string[]; base_version?: string }) =>
@@ -635,8 +667,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  adoptGolden: (useCase: string) =>
-    json<{ name: string; version: number; records: number }>(`/api/usecases/${enc(useCase)}/golden/adopt`, { method: "POST" }),
+  adoptGolden: (useCase: string, onStarted?: (id: string) => void) =>
+    orJob<{ name: string; version: number; records: number }>(
+      json(`/api/usecases/${enc(useCase)}/golden/adopt`, { method: "POST" }),
+      onStarted,
+    ),
   cliContext: () => json<Record<string, string | null>>("/api/cli/context"),
   publishedPrompts: () => json<{ prompts: PublishedPrompt[] }>("/api/playground/prompts").then((r) => r.prompts),
   playgroundPrompts: () => json<{ prompts: PublishedPrompt[]; development: DevPrompt[] }>("/api/playground/prompts"),

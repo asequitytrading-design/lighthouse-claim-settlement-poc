@@ -200,6 +200,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/access/orgs/{org_id}/people/import/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * People Import Result
+         * @description The admin's own people-import job (Q9): its status and, once it ended, every row's outcome as recorded in
+         *     the audit (ADR-052), with the result CSV; anyone else's job, or one for another organization, is not found.
+         */
+        get: operations["people_import_result_api_access_orgs__org_id__people_import__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/access/orgs/{org_id}/people/{principal_id}": {
         parameters: {
             query?: never;
@@ -709,6 +730,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/datasets/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dataset Job
+         * @description One of the person's own dataset jobs (Q9): status and, once ended, the preview or the saved summary.
+         */
+        get: operations["dataset_job_api_datasets_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/datasets/preview": {
         parameters: {
             query?: never;
@@ -718,7 +759,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Preview */
+        /**
+         * Preview
+         * @description A large upload (``jobs.inline``) is checked in a ``dataset.preview`` job (Q9): ``202``.
+         */
         post: operations["preview_api_datasets_preview_post"];
         delete?: never;
         options?: never;
@@ -789,7 +833,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add */
+        /**
+         * Add
+         * @description A large upload (``jobs.inline``) is added by a ``dataset.add`` job (Q9): ``202``.
+         */
         post: operations["add_api_datasets__name__records_post"];
         delete?: never;
         options?: never;
@@ -2119,7 +2166,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Adopt */
+        /**
+         * Adopt
+         * @description Q9: a ``golden.adopt`` job (``202``) where the worker reaches the platform tables; else as before.
+         */
         post: operations["adopt_api_usecases__name__golden_adopt_post"];
         delete?: never;
         options?: never;
@@ -3483,6 +3533,38 @@ export interface operations {
             };
         };
     };
+    people_import_result_api_access_orgs__org_id__people_import__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     edit_person_api_access_orgs__org_id__people__principal_id__post: {
         parameters: {
             query?: never;
@@ -4479,6 +4561,37 @@ export interface operations {
                 "application/json": components["schemas"]["DatasetRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dataset_job_api_datasets_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

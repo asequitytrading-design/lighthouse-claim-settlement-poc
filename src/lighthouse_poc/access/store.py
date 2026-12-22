@@ -832,3 +832,6 @@ class AccessStore:
 
     def audit(self, limit: int = 10, offset: int = 0, org_ids: Sequence[str] | None = None) -> tuple[list[dict], int]:
         return self._query(self.q.audit(limit, offset, org_ids)), self._count(self.q.audit_count(org_ids))
+
+    def audit_of_request(self, request_id: str, action: str) -> list[dict]:
+        return self._query(self.q.audit_of_request(request_id, action))

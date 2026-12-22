@@ -4,6 +4,7 @@ in a background thread on the app's own job service, so a test starts jobs throu
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import threading
 import time
@@ -160,3 +161,29 @@ class Following:
 
     def __getattr__(self, name):
         return getattr(self.person, name)
+
+
+@contextlib.contextmanager
+def dataset_worker(services, runtime=None):
+    """A worker for Q9's dataset and import jobs that writes with the app's own (test) stores: the dataset store the
+    test prepared and the app's access runtime, instead of building them from the profile as a worker does."""
+    from lighthouse_poc import dataset_jobs
+
+    saved = (dataset_jobs.dataset_store, dataset_jobs.access_admin)
+    dataset_jobs.dataset_store = lambda profile, logger, experiment_id, org_id: services.datasets_service
+    dataset_jobs.access_admin = lambda profile, logger: runtime or services.access_runtime
+    try:
+        with Worker(services) as worker:
+            yield worker
+    finally:
+        dataset_jobs.dataset_store, dataset_jobs.access_admin = saved
+
+
+def finished(get, worker, response, reader: str = "/api/datasets/jobs/{id}"):
+    """The answer of a request that may have become a job (Q9): a ``202`` is waited for and read back like the old
+    synchronous answer (``_Answer``); anything else is returned as it came."""
+    if response.status_code != 202:
+        return response
+    job_id = response.json()["job_id"]
+    worker.wait(job_id)
+    return _Answer(get(reader.format(id=job_id)))

@@ -64,10 +64,10 @@ def _page(limit: int, offset: int) -> tuple[int, int]:
     return max(1, min(int(limit), 100)), max(0, int(offset))
 
 
-def install_access_admin(app: FastAPI, runtime: AccessRuntime) -> None:
+def install_access_admin(app: FastAPI, runtime: AccessRuntime, services=None) -> None:
     from .access_people import install_people_routes
 
-    install_people_routes(app, runtime)  # people and platform roles (UM2)
+    install_people_routes(app, runtime, services=services)  # people and platform roles (UM2); large files as jobs (Q9)
 
     def ready(request: Request):
         if runtime.store is None or runtime.admin is None:

@@ -461,3 +461,6 @@ class MemoryAccessStore:
     def audit(self, limit: int = 10, offset: int = 0, org_ids=None):
         rows = [e for e in reversed(self.events) if org_ids is None or e["org_id"] in set(org_ids)]
         return rows[offset : offset + limit], len(rows)
+
+    def audit_of_request(self, request_id: str, action: str) -> list[dict]:
+        return [e for e in self.events if e["request_id"] == request_id and e["action"] == action]
