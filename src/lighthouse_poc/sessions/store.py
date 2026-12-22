@@ -61,6 +61,27 @@ class Session:
         return (self.org_id or "agenticplatform") == (org_id or "agenticplatform")
 
 
+TURN_OPEN = ("queued", "running")  # a turn not yet ended (Q11)
+
+
+@dataclass
+class Turn:
+    """An agent turn run as a ``chat.turn`` job (Q11): the job's ID, its conversation, how it stands and the events
+    it produced so far (``seq`` from 1). Kept with the conversation, so the page can stream it and show it again
+    after the person comes back; deleted with the conversation."""
+
+    turn_id: str
+    session_id: str
+    status: str  # queued | running | done | stopped | failed
+    created_at: str
+    updated_at: str
+    events: list[dict] = field(default_factory=list)  # each with its ``seq``
+
+    @property
+    def open(self) -> bool:
+        return self.status in TURN_OPEN
+
+
 class SessionStore(Protocol):
     def create(
         self,
@@ -77,6 +98,12 @@ class SessionStore(Protocol):
     def append(self, session_id: str, message: Message) -> None: ...
     def delete(self, session_id: str) -> None: ...
     def describe(self) -> str: ...
+    # Q11: a turn in progress, written by the worker and read by the page
+    def start_turn(self, session_id: str, turn_id: str, status: str = "queued", fresh: bool = True) -> None: ...
+    def add_turn_event(self, turn_id: str, event: dict) -> int: ...
+    def set_turn_status(self, turn_id: str, status: str) -> None: ...
+    def turn(self, turn_id: str, after: int = 0) -> Turn | None: ...
+    def open_turn(self, session_id: str) -> Turn | None: ...
 
 
 class SqliteSessionStore:
@@ -94,7 +121,13 @@ class SqliteSessionStore:
                 CREATE TABLE IF NOT EXISTS chat_message (
                     id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
                     role TEXT NOT NULL, content TEXT NOT NULL, meta TEXT, created_at TEXT NOT NULL);
-                CREATE INDEX IF NOT EXISTS chat_message_session ON chat_message(session_id, id);""")
+                CREATE INDEX IF NOT EXISTS chat_message_session ON chat_message(session_id, id);
+                CREATE TABLE IF NOT EXISTS chat_turn (
+                    turn_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, status TEXT NOT NULL,
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS chat_turn_session ON chat_turn(session_id, created_at);
+                CREATE TABLE IF NOT EXISTS chat_turn_event (
+                    turn_id TEXT NOT NULL, seq INTEGER NOT NULL, event TEXT NOT NULL, PRIMARY KEY (turn_id, seq));""")
             columns = {row[1] for row in self._conn.execute("PRAGMA table_info(chat_session)")}
             if "agent_id" not in columns:  # stores created before the Agent Registry
                 self._conn.execute(
@@ -198,9 +231,72 @@ class SqliteSessionStore:
 
     def delete(self, session_id: str) -> None:
         with self._lock:
+            self._conn.execute(
+                "DELETE FROM chat_turn_event WHERE turn_id IN (SELECT turn_id FROM chat_turn WHERE session_id = ?)",
+                (session_id,),
+            )
+            self._conn.execute("DELETE FROM chat_turn WHERE session_id = ?", (session_id,))
             self._conn.execute("DELETE FROM chat_message WHERE session_id = ?", (session_id,))
             self._conn.execute("DELETE FROM chat_session WHERE session_id = ?", (session_id,))
             self._conn.commit()
+
+    # ------------------------------------------------------------ turns (Q11)
+    def start_turn(self, session_id: str, turn_id: str, status: str = "queued", fresh: bool = True) -> None:
+        """A turn begins, or begins again (a worker that stopped handed it on): its earlier events go. ``fresh``
+        False (the API, after queuing): only if the worker has not started it yet, never resetting it."""
+        now = _now()
+        conflict = "DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at" if fresh else "DO NOTHING"
+        with self._lock:
+            if fresh:
+                self._conn.execute("DELETE FROM chat_turn_event WHERE turn_id = ?", (turn_id,))
+            self._conn.execute(
+                "INSERT INTO chat_turn (turn_id, session_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?) "
+                f"ON CONFLICT(turn_id) {conflict}",
+                (turn_id, session_id, status, now, now),
+            )
+            self._conn.commit()
+
+    def add_turn_event(self, turn_id: str, event: dict) -> int:
+        with self._lock:
+            seq = self._conn.execute(
+                "SELECT COALESCE(MAX(seq), 0) + 1 FROM chat_turn_event WHERE turn_id = ?", (turn_id,)
+            ).fetchone()[0]
+            self._conn.execute(
+                "INSERT INTO chat_turn_event (turn_id, seq, event) VALUES (?, ?, ?)",
+                (turn_id, seq, json.dumps(event, default=str)),
+            )
+            self._conn.execute("UPDATE chat_turn SET updated_at = ? WHERE turn_id = ?", (_now(), turn_id))
+            self._conn.commit()
+        return seq
+
+    def set_turn_status(self, turn_id: str, status: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE chat_turn SET status = ?, updated_at = ? WHERE turn_id = ?", (status, _now(), turn_id)
+            )
+            self._conn.commit()
+
+    def turn(self, turn_id: str, after: int = 0) -> Turn | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT turn_id, session_id, status, created_at, updated_at FROM chat_turn WHERE turn_id = ?",
+                (turn_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            events = self._conn.execute(
+                "SELECT seq, event FROM chat_turn_event WHERE turn_id = ? AND seq > ? ORDER BY seq", (turn_id, after)
+            ).fetchall()
+        return Turn(*row, events=[{**json.loads(e), "seq": s} for s, e in events])
+
+    def open_turn(self, session_id: str) -> Turn | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT turn_id FROM chat_turn WHERE session_id = ? AND status IN ('queued', 'running') "
+                "ORDER BY created_at DESC LIMIT 1",
+                (session_id,),
+            ).fetchone()
+        return self.turn(row[0]) if row else None
 
 
 def owner_filter(agent_id: str | None, principal_id: str | None, org_id: str | None, mark: str) -> tuple[str, tuple]:

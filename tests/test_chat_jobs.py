@@ -1,0 +1,149 @@
+"""Q11: agent chat turns as background jobs (docs/spec-async-jobs.md). The page streams a turn while it is open; if the
+person leaves, the turn finishes and the conversation shows it; Stop cancels it; the job store keeps no text."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+
+from test_api import _client, _events
+
+from lighthouse_poc import chat_jobs
+from lighthouse_poc.agents.core.agent import AgentEvent
+from lighthouse_poc.exceptions import ModelInvocationError
+
+
+class _Slow:
+    """An agent that waits between its tool call and its answer until the test lets it go on."""
+
+    def __init__(self):
+        self.go, self.started, self.calls = threading.Event(), threading.Event(), 0
+
+    def run(self, message, history=None, model_key=None):
+        self.calls += 1
+        yield AgentEvent("tool_call", {"id": "c0", "name": "get_claim_case", "arguments": {}})
+        self.started.set()
+        self.go.wait(10)
+        yield AgentEvent("answer", {"text": f"answer to {message}", "citations": []})
+        yield AgentEvent("done", {})
+
+
+def _with(agent):
+    client, _, _ = _client()
+    client.services._copilot_factory = lambda: agent
+    client.services._copilot = None
+    return client
+
+
+def _turn(client, message="Prepare A"):
+    """Start a turn without following it, as when the person leaves at once: (conversation, turn)."""
+    services = client.services
+    session = services.store.create("t", None, agent_id="claims_copilot")
+    from lighthouse_poc.sessions.store import Message, _now
+
+    services.store.append(session.session_id, Message("user", message, _now()))
+    return session.session_id, services.start_turn(session, "claims_copilot", message, None, 0, (None, None))
+
+
+def _ended(client, turn_id, seconds=10):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        turn = client.services.store.turn(turn_id)
+        if turn is not None and not turn.open:
+            return turn
+        time.sleep(0.03)
+    raise AssertionError("the turn did not end")
+
+
+def test_a_turn_is_a_job_and_the_stream_names_it():
+    client, copilot, _ = _client()
+    events = _events(client.post("/api/chat", json={"message": "Prepare A"}))
+    assert [e["type"] for e in events][:2] == ["session", "turn"] and events[-1]["type"] == "done"
+    job = client.services._job_state(events[1]["job_id"])
+    assert job.kind == chat_jobs.CHAT_TURN and job.result == {"answered": True, "tools": 1}  # counts, never text
+    assert "answer to" not in json.dumps(client.get("/api/jobs").json())
+
+
+def test_a_turn_finishes_when_the_person_leaves_and_shows_on_return():
+    agent = _Slow()
+    client = _with(agent)
+    session_id, turn_id = _turn(client)
+    assert agent.started.wait(5)
+    opened = client.get(f"/api/sessions/{session_id}").json()
+    assert opened["turn"]["turn_id"] == turn_id and opened["turn"]["status"] == "running"
+    agent.go.set()
+    assert _ended(client, turn_id).status == "done"
+    back = client.get(f"/api/sessions/{session_id}").json()
+    assert back["turn"] is None and back["messages"][-1]["content"] == "answer to Prepare A"
+    rest = _events(client.get(f"/api/sessions/{session_id}/turns/{turn_id}?after=1"))  # the page catches up
+    assert [e["type"] for e in rest] == ["answer", "done"]
+
+
+def test_stop_cancels_the_turn_and_saves_no_answer():
+    agent = _Slow()
+    client = _with(agent)
+    session_id, turn_id = _turn(client)
+    assert agent.started.wait(5)
+    assert client.post(f"/api/jobs/{turn_id}/cancel").status_code == 200
+    time.sleep(0.3)  # the model call already sent takes its time; the worker sees the cancel meanwhile (every 0.05 s)
+    agent.go.set()  # that call is waited for, then nothing more runs
+    turn = _ended(client, turn_id)
+    assert turn.status == "stopped" and turn.events[-1]["type"] == "stopped"
+    assert [m["role"] for m in client.get(f"/api/sessions/{session_id}").json()["messages"]] == ["user"]
+
+
+def test_two_turns_run_at_the_same_time():
+    agent = _Slow()
+    client = _with(agent)
+    first = _turn(client, "one")[1]
+    end = time.monotonic() + 5
+    while agent.calls < 1 and time.monotonic() < end:
+        time.sleep(0.02)
+    second = _turn(client, "two")[1]
+    while agent.calls < 2 and time.monotonic() < end:
+        time.sleep(0.02)
+    assert agent.calls == 2  # the second started while the first still waited: no process-wide lock
+    agent.go.set()
+    assert _ended(client, first).status == "done" and _ended(client, second).status == "done"
+
+
+def test_an_agent_failure_shows_its_catalogued_notice():
+    class Failing:
+        def run(self, message, history=None, model_key=None):
+            yield AgentEvent("tool_call", {"id": "c0", "name": "x", "arguments": {}})
+            raise ModelInvocationError("endpoint down: secret detail", "unavailable")
+
+    client = _with(Failing())
+    events = _events(client.post("/api/chat", json={"message": "Prepare A"}))
+    error = events[-1]
+    assert error["type"] == "error" and error["code"] == "model_unavailable"
+    assert "secret detail" not in json.dumps(events)  # the worker stores the error's class names, never its text
+
+
+def test_a_conversation_deleted_before_the_worker_took_the_turn_ends_the_turn():
+    agent = _Slow()
+    client = _with(agent)
+    session_id, turn_id = _turn(client)
+    if agent.started.wait(0.01):  # the worker was quicker: nothing to show here
+        agent.go.set()
+        return
+    client.services.store.delete(session_id)
+    agent.go.set()
+    end = time.monotonic() + 5
+    while client.services._job_state(turn_id).status.open and time.monotonic() < end:
+        time.sleep(0.03)
+    assert not client.services._job_state(turn_id).status.open
+
+
+def test_another_person_cannot_follow_the_turn():
+    from tests.test_access_agents import _agents_app, _chat
+    from tests.test_access_enforcement import Person
+
+    app, _, _ = _agents_app()
+    developer = Person(app, "ap-developer")
+    events = _chat(developer)
+    session_id, turn_id = events[0]["session_id"], events[1]["job_id"]
+    other = Person(app, "ap-admin")
+    assert other.get(f"/api/sessions/{session_id}/turns/{turn_id}").status_code == 404
+    assert developer.get(f"/api/sessions/{session_id}/turns/{turn_id}").status_code == 200

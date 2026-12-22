@@ -84,6 +84,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/chat"): _r("agent.invoke"),
     ("GET", "/api/sessions"): _r("agent.invoke"),
     ("GET", "/api/sessions/{session_id}"): _r("agent.invoke"),
+    ("GET", "/api/sessions/{session_id}/turns/{turn_id}"): _r("agent.invoke"),  # Q11: the person's own turn
     ("DELETE", "/api/sessions/{session_id}"): _r("agent.invoke"),
     ("GET", "/api/agents"): _r("agent.view"),
     ("GET", "/api/agents/marketplace"): _r("agent.view"),  # active organization's agents only

@@ -21,7 +21,7 @@ from typing import Any, Callable, Iterator
 
 from ..config import Profile, workspace_host
 from ..platform.usage_recorder import FlushResult, UsageRecorder, tracked_run
-from ..sessions.store import Message, SessionStore, _now, history_for_agent
+from ..sessions.store import Message, SessionStore, _now
 from .query_cache import ACCESS, CacheCounters, domains_of, reason_of
 from .request_timing import record_cache, sql_timer, timed_sql
 from .settings import AppSettings
@@ -181,30 +181,61 @@ class AppServices:
             session = self.store.create(
                 message[:60], model, agent_id=agent_id, principal_id=principal_id, org_id=org_id
             )
-        history = history_for_agent(session)
+        before = len(session.messages)
         self.store.append(session.session_id, Message("user", message, _now()))
         yield {"type": "session", "session_id": session.session_id, "title": session.title}
-        answer, meta = None, {"tools": [], "model": model}
-        with (
-            self._lock,
-            tracked_run(
-                self.profile, self.logger, "app", recorder=self._recorder(), use_case_id=self.settings.use_case
-            ),
-        ):
-            for event in self.copilot().run(message, history=history, model_key=model):
-                data = event.as_dict()
-                if event.type == "tool_result":
-                    meta["tools"].append({k: data.get(k) for k in ("name", "status", "summary", "latency_ms")})
-                elif event.type == "answer":
-                    answer = data.get("text")
-                    meta["citations"] = data.get("citations", [])
-                elif event.type == "usage":
-                    meta["usage"] = {k: v for k, v in data.items() if k != "type"}
-                elif event.type == "guardrail":
-                    meta.setdefault("guardrails", []).append(data.get("note"))
-                yield data
-        if answer:
-            self.store.append(session.session_id, Message("assistant", answer, _now(), meta))
+        started = self.start_turn(session, agent_id, message, model, before, (principal_id, org_id))
+        yield {"type": "turn", "job_id": started}
+        yield from self.follow_turn(started)
+
+    def start_turn(self, session, agent_id: str, message: str, model: str | None, before: int, owner) -> str:
+        """Queue the turn as a ``chat.turn`` job (Q11) and mark it waiting in the conversation; its job ID. A refusal
+        (fair use) raises, and the event stream reports its catalogued notice."""
+        from .. import chat_jobs
+        from ..jobs import Requester
+
+        self.ensure_chat_runtime()
+        request = chat_jobs.ChatTurn(
+            session_id=session.session_id,
+            agent_id=agent_id,
+            message=message,
+            model=model,
+            before=before,
+            use_case=self.settings.use_case,
+        )
+        enqueued = self.job_service.enqueue(Requester(*owner), chat_jobs.CHAT_TURN, request)  # a refusal: its notice
+        self.store.start_turn(session.session_id, enqueued.job.job_id, "queued", fresh=False)
+        self.wake_worker()
+        return enqueued.job.job_id
+
+    def follow_turn(self, turn_id: str, after: int = 0, *, pause: float = 0.15, limit: float = 900.0) -> Iterator[dict]:
+        """The turn's events from the conversation store as they come (Q11), until it ended. The person may leave at
+        any moment: the turn goes on in the worker, and the conversation shows it when they come back."""
+        deadline = time.monotonic() + limit
+        while time.monotonic() < deadline:
+            turn = self.store.turn(turn_id, after)
+            for event in turn.events if turn else []:
+                after = event["seq"]
+                yield event
+            if turn is not None and not turn.open:
+                return
+            if turn is None or turn.status == "queued":
+                job = self._job_state(turn_id)  # ended before the worker wrote anything (refused in the worker)
+                if job is not None and not job.status.open:
+                    yield {"type": "error", "category": "turn_failed", "message": "The reply could not be made."}
+                    return
+            time.sleep(pause)
+        yield {"type": "error", "category": "turn_slow", "message": "Still running: open the conversation later."}
+
+    def _job_state(self, job_id: str):
+        with self.job_service.store.transaction() as tx:
+            return tx.get(job_id)
+
+    def ensure_chat_runtime(self) -> None:
+        """The app's embedded worker runs turns with this app's conversation store and agent (Q11)."""
+        from .. import chat_jobs
+
+        chat_jobs.use_runtime(lambda: (self.store, self.copilot()))
 
     # ------------------------------------------------------------ playground
     # ------------------------------------------------------------ playground (Q7: playground.run jobs)
