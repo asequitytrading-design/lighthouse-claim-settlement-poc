@@ -433,6 +433,13 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | Compressed asset share | `/assets` responses sent with `Content-Encoding` br or gzip, of those the browser accepted it for | percent | response headers (`tests/test_first_load.py`); access log | baseline 0; target 100 for JS, CSS and SVG | SDE3 |
 | Page code load failures | Pages whose code did not arrive after its retry (the "This page could not be loaded" notice) | count | browser console / notice code `page_load_failed` | 0 outside a redeploy | SDE3 |
 
+### Review queue asked once (X-66, PF4 follow-up)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Review queue calls per page | `GET /api/review/queue` calls when Home or Review & publish opens (left panel's count included) | count | browser network log (Playwright, `request` events); `src/lib/shared.test.ts` | baseline 2 for a person who decides (panel and page), 1 for a viewer; target 1; reached locally 2026-12-22 for a reviewer, a developer and an org admin (viewer 1, unchanged) | SDE3 |
+| Waiting count after a decision | Whether the left panel's count is current after a decision, publish or Refresh, without a page change | yes/no | `reviewQueueChanged()` (`src/lib/reviewQueue.ts`); `tests/test_review_queue_once.py` | baseline no (updated on the next page change); target yes | SDE3 |
+
 ### People page (PF5, `docs/spec-performance.md`)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |

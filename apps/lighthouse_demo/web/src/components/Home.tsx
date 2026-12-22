@@ -18,7 +18,7 @@ import {
   TriangleAlert,
   Users,
 } from "lucide-react";
-import { access, api, DatasetInfo, fmt, forMe, PromptSummary, PublishedPrompt, QueueEntry, ReviewQueue, UseCaseList } from "../api";
+import { access, api, DatasetInfo, fmt, forMe, PromptSummary, PublishedPrompt, QueueEntry, UseCaseList } from "../api";
 import { useAccess } from "./Access";
 import HomeHero, { Next } from "./HomeHero";
 import { DAYS, failing, Heading, ReleaseLoop, Signal } from "./HomePulse";
@@ -31,6 +31,7 @@ import type { View } from "./Sidebar";
 import { startLoad } from "../lib/abortScope";
 import { agentSource, featureSwitch, homeLoads, type Persona } from "../lib/homeLoads";
 import { useModels } from "../lib/useModels";
+import { useReviewQueue } from "../lib/reviewQueue";
 
 type Go = (view: View, parts?: string[]) => void;
 // PF6: the administrators' charts (and the chart library) load only when an administrator's Home shows them
@@ -147,7 +148,7 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
 
   const org = me?.active_org?.org_id;
   const load = homeLoads({ on, personas, can, org }); // what each card may ask for, before anything is asked
-  const queue = useLoad<ReviewQueue>(() => api.reviewQueue(), load.queue);
+  const queue = useReviewQueue("home", org, load.queue); // one load with the left panel's count (X-66)
   const runs = useLoad(() => api.evalRunsPage(100, 0, {}), load.runs);
   const published = useLoad<PublishedPrompt[]>(() => api.publishedPrompts(), load.published);
   const usage = useLoad<any>(() => api.usage(24), load.usage);

@@ -29,7 +29,8 @@ import {
   Wand2,
 } from "lucide-react";
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { api, forMe } from "../api";
+import { forMe } from "../api";
+import { useReviewQueue } from "../lib/reviewQueue";
 
 // Left panel (docs/spec-workspace-v2.md, Track A): Workspace / Build / Operate, a footer with the
 // Admin overlay menu (Access & roles, Organizations; admins only, X-14). The logo, the sidebar toggle and
@@ -161,30 +162,13 @@ type Props = {
   runningEvals: number;
 };
 
-// Versions the signed-in person may approve or publish (AC13); reloaded when the page changes.
+// Versions the signed-in person may approve or publish (AC13); reloaded when the page changes and after a decision.
+// The queue is the one the page shows (X-66): on Home and on Review & publish both read one load.
 function useToDecide(view: View): number {
   const { me, can } = useAccess();
   const decides = !!me?.signed_in && (can("prompt.version.approve") || can("prompt.version.publish"));
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    if (!decides) {
-      setN(0);
-      return;
-    }
-    let live = true;
-    api
-      .reviewQueue()
-      .then((q) => {
-        if (live) setN(forMe(q.pending).length + forMe(q.approved).length);
-      })
-      .catch(() => {
-        if (live) setN(0);
-      });
-    return () => {
-      live = false;
-    };
-  }, [decides, view, me?.active_org?.org_id]);
-  return n;
+  const { data } = useReviewQueue(view, me?.active_org?.org_id, decides);
+  return decides && data ? forMe(data.pending).length + forMe(data.approved).length : 0;
 }
 
 // Admin as an overlay menu (X-14): one entry in the panel footer; the menu opens beside the panel and
