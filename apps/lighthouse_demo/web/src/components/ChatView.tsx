@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, BookOpen, Database, FileText, ShieldCheck, Sparkles, Square } from "lucide-react";
-import { AgentEvent, api, fmt, Model, streamChat } from "../api";
+import { AgentEvent, api, followTurn, fmt, jobs, Model, streamChat } from "../api";
 import Markdown from "./Markdown";
 import ToolCard, { Step } from "./ToolCard";
 import { ErrorNotice } from "./ui";
@@ -15,6 +15,7 @@ type Turn = {
   thinking?: string | null;
   error?: unknown;
   pending?: boolean;
+  stopped?: boolean; // Q11: Stop cancelled the reply; nothing was saved
 };
 
 // Starter questions per agent (the Claims Copilot's are about the synthetic claims; others start empty).
@@ -57,6 +58,7 @@ export default function ChatView({
   const [busy, setBusy] = useState(false);
   const currentSession = useRef<string | null>(sessionId);
   const abort = useRef<AbortController | null>(null);
+  const turnJob = useRef<string | null>(null); // the reply running in the background (Q11): what Stop cancels
   const bottom = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -67,7 +69,7 @@ export default function ChatView({
     if (!sessionId || sessionId === streamed.current) return;
     api
       .session(sessionId)
-      .then((s) =>
+      .then((s) => {
         setTurns(
           s.messages.map((m) => ({
             role: m.role as Turn["role"],
@@ -84,10 +86,42 @@ export default function ChatView({
               latency_ms: t.latency_ms,
             })),
           })),
-        ),
-      )
+        );
+        if (s.turn) catchUp(s.session_id, s.turn.turn_id); // a reply still running: follow it from its start
+      })
       .catch(() => setTurns([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
+
+  async function catchUp(session: string, turnId: string) {
+    setBusy(true);
+    turnJob.current = turnId;
+    currentSession.current = session;
+    setTurns((all) => [...all, { role: "assistant", content: "", steps: [], pending: true, thinking: "Thinking" }]);
+    abort.current = new AbortController();
+    try {
+      await followTurn(session, turnId, handle, abort.current.signal);
+    } catch (err: any) {
+      if (err?.name !== "AbortError") update((t) => ({ ...t, error: err }));
+    } finally {
+      update((t) => ({ ...t, pending: false, thinking: null }));
+      turnJob.current = null;
+      setBusy(false);
+    }
+  }
+
+  async function stop() {
+    const job = turnJob.current;
+    abort.current?.abort(); // the page stops listening; the reply itself goes on unless it is cancelled
+    if (job) {
+      try {
+        await jobs.cancel(job);
+        update((t) => ({ ...t, stopped: true, pending: false, thinking: null }));
+      } catch (err) {
+        update((t) => ({ ...t, error: err }));
+      }
+    }
+  }
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth" });
   }, [turns]);
@@ -100,6 +134,12 @@ export default function ChatView({
         currentSession.current = e.session_id;
         streamed.current = e.session_id;
         onSession(e.session_id);
+        break;
+      case "turn":
+        turnJob.current = e.job_id;
+        break;
+      case "stopped":
+        update((t) => ({ ...t, stopped: true, pending: false, thinking: null }));
         break;
       case "model_call":
         update((t) => ({
@@ -160,6 +200,7 @@ export default function ChatView({
       if (err?.name !== "AbortError") update((t) => ({ ...t, error: err }));
     } finally {
       update((t) => ({ ...t, pending: false, thinking: null }));
+      turnJob.current = null;
       setBusy(false);
     }
   }
@@ -229,6 +270,7 @@ export default function ChatView({
                       )}
                       {t.content && <Markdown text={t.content} />}
                       {t.error != null && <ErrorNotice error={t.error} compact />}
+                      {t.stopped && <p className="text-sm text-muted">Stopped. No answer was saved.</p>}
                       {(t.guardrails?.length ?? 0) > 0 && (
                         <div className="flex flex-wrap gap-1.5">
                           {t.guardrails!.map((g, j) => (
@@ -304,9 +346,10 @@ export default function ChatView({
             </select>
             {busy ? (
               <button
-                onClick={() => abort.current?.abort()}
+                onClick={stop}
                 className="h-8 w-8 rounded-full bg-ink text-bg grid place-items-center"
                 title="Stop"
+                aria-label="Stop the reply"
               >
                 <Square size={13} />
               </button>
