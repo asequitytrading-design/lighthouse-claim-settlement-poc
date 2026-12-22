@@ -463,6 +463,19 @@ class JobService:
             job_id, (JobStatus.RUNNING,), "retry", {"status": JobStatus.QUEUED, "message": message}, message=message
         )
 
+    def hand_back(self, job_id: str) -> Job:
+        """Running → queued: its worker is stopping (a deploy, a restart) and the next one runs it (Q14). The stop is
+        not the job's fault, so it does not count as an attempt: a job handed back at two deploys in a row is not
+        failed as lost (``job_interrupted``) for it."""
+        with self.store.transaction() as tx:
+            job = tx.get(job_id, lock=True)
+            if job is None or job.status is not JobStatus.RUNNING:
+                return job  # ended or cancelled meanwhile: nothing to hand back
+            job = tx.update(job_id, status=JobStatus.QUEUED, attempts=max(0, job.attempts - 1), started_at=None)
+            tx.add_event(job_id, "handed_back", message="worker stopping")
+        self._changed(job)
+        return job
+
     def peek(self, job_id: str) -> Job | None:
         """The job as stored, without a viewer (the worker's own reads; never for people)."""
         with self.store.transaction() as tx:

@@ -1,7 +1,8 @@
 """``/health`` and ``/metrics`` for the worker service (spec-async-jobs Q3): a few lines of HTTP, no web framework.
 
 ``/health`` answers 200 with the mode, whether the run loop polls and how many jobs run (a platform's liveness
-probe); ``/metrics`` is Prometheus text with these counters (a queued-jobs gauge to scale on comes with Q14).
+probe); ``/metrics`` is Prometheus text with these counters and the jobs waiting in the queue by kind (Q14: the gauge
+to scale workers on; read from the store in a thread, so the event loop never waits for it).
 They have no sign-in, so they listen on ``worker.health_host`` (127.0.0.1 by default; a container sets 0.0.0.0 and
 keeps the port off the public network).
 """
@@ -15,8 +16,14 @@ from typing import Callable
 from .metrics import WorkerMetrics
 
 
-async def serve_health(port: int, metrics: WorkerMetrics, describe: Callable[[], dict], host: str = "127.0.0.1"):
-    """Start the server; returns the ``asyncio.Server`` (close it on shutdown)."""
+async def serve_health(
+    port: int,
+    metrics: WorkerMetrics,
+    describe: Callable[[], dict],
+    host: str = "127.0.0.1",
+    queued: Callable[[], dict[str, int]] | None = None,
+):
+    """Start the server; returns the ``asyncio.Server`` (close it on shutdown). ``queued``: jobs waiting by kind."""
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
@@ -34,7 +41,13 @@ async def serve_health(port: int, metrics: WorkerMetrics, describe: Callable[[],
                 ).encode()
                 status, kind = "200 OK", "application/json"
             elif path == "/metrics":
-                body, status, kind = metrics.prometheus().encode(), "200 OK", "text/plain; version=0.0.4"
+                waiting = None
+                if queued is not None:
+                    try:
+                        waiting = await asyncio.wait_for(asyncio.to_thread(queued), timeout=5)
+                    except Exception:  # noqa: BLE001 - the store is away: the counters still answer, without the gauge
+                        waiting = None
+                body, status, kind = metrics.prometheus(waiting).encode(), "200 OK", "text/plain; version=0.0.4"
             else:
                 body, status, kind = b'{"status": "not found"}', "404 Not Found", "application/json"
             writer.write(

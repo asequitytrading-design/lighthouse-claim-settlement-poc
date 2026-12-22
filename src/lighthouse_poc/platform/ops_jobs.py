@@ -246,3 +246,49 @@ RELEASE_RECORD = REGISTRY.register(
         retries=2,
     )
 )
+
+
+# ------------------------------------------------------------------ worker check (Q14)
+PROBE_MAX_MS = 10_000
+
+
+class ProbeInput(BaseModel):
+    """How long the check waits, in milliseconds."""
+
+    ms: int = Field(default=500, ge=0, le=PROBE_MAX_MS)
+
+
+def run_probe(ctx, request: ProbeInput) -> dict[str, Any]:
+    """Wait ``ms`` and say which worker did it: work of a known length, independent of any model or store, to measure
+    the workers themselves (throughput, fairness, a lost worker; Q14 and the client benchmark PF9). Checks for a cancel
+    and for its worker stopping while it waits, like any long job."""
+    import os
+    import socket
+    import time
+
+    from ..jobs.context import WorkerStopping
+
+    end = time.monotonic() + request.ms / 1000
+    while (left := end - time.monotonic()) > 0:
+        time.sleep(min(0.05, left))
+        ctx.raise_if_cancelled()
+        if ctx.stopping:
+            raise WorkerStopping(f"job {ctx.job.job_id} handed on: the worker is stopping")
+    return {"waited_ms": request.ms, "worker": f"{socket.gethostname()}:{os.getpid()}"}
+
+
+PROBE = REGISTRY.register(
+    JobKind(
+        "platform.probe",
+        ProbeInput,
+        label="Worker check",
+        permission="doctor.run",
+        result_permission="doctor.run",
+        handler=run_probe,
+        result_kind="small",
+        timeout_seconds=60,
+        # many at once from one person: the check measures the workers, not fair use (Q14's fairness compares people)
+        per_person=100,
+        per_org=200,
+    )
+)

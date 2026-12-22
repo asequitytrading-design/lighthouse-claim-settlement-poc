@@ -125,6 +125,7 @@ async def serve(worker: Worker, stop: asyncio.Event) -> str:
                 "schedules": worker.engine.scheduler.active() if worker.engine.scheduler else [],
             },
             host=config.health_host,
+            queued=lambda: queued_by_kind(worker.service),
         )
     try:
         return await worker.engine.run(stop)
@@ -132,6 +133,19 @@ async def serve(worker: Worker, stop: asyncio.Event) -> str:
         if server is not None:
             server.close()
             await server.wait_closed()
+
+
+def queued_by_kind(service: JobService) -> dict[str, int]:
+    """Jobs waiting in the queue by kind, every worker's (Q14's gauge); kinds with none are left out."""
+    from lighthouse_poc.jobs.model import JobStatus
+
+    counts = {}
+    with service.store.transaction() as tx:
+        for name in service.kinds.names():
+            n = tx.count(name, [JobStatus.QUEUED])
+            if n:
+                counts[name] = n
+    return counts
 
 
 def use_mlflow(profile: Profile) -> None:

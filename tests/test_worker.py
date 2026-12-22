@@ -481,12 +481,13 @@ def test_the_in_memory_engine_keeps_each_kinds_concurrency_limit():
 
 
 def test_a_stopping_worker_hands_a_running_job_on_instead_of_ending_it():
-    """Q6 review: a handler that stops its child for the shutdown raises ``WorkerStopping``; the job stays running
-    (the next worker picks it again) and its queue entry is kept."""
+    """Q6 review: a handler that stops its child for the shutdown raises ``WorkerStopping``. Q14: the job goes back
+    to queued without counting the stop as an attempt, and its queue entry is kept for the next worker."""
     hand_on.started = threading.Event()
     service, engine, _ = setup()
     queue = engine.queue
     job = service.enqueue(ALICE, "test.handon", {}).job
     drain(engine, hand_on.started.is_set)
-    assert status(service, job.job_id).status is JobStatus.RUNNING  # not failed, not cancelled
+    handed = status(service, job.job_id)
+    assert handed.status is JobStatus.QUEUED and handed.attempts == 0  # not failed, not cancelled, not "lost"
     assert [e.job_id for e in queue.entries] == [job.job_id]

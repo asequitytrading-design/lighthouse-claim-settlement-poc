@@ -52,6 +52,7 @@ class Verdict:
 
 
 STORE_RETRY = 30.0  # seconds before an entry whose outcome could not be recorded is tried again
+HAND_BACK = 1.0  # seconds before a job handed back by a stopping worker is offered again (to another worker, Q14)
 
 
 def retry_delay(attempt: int) -> float:
@@ -138,6 +139,8 @@ class JobRunner:
         if not job.status.open:
             self.metrics.finished(job.kind, job.status.value)
             return Verdict(Outcome.DONE, reason=job.notice_code or job.status.value)
+        if stopping():  # a stopping worker starts nothing new: the entry goes back, the job is still queued (Q14)
+            return Verdict(Outcome.HOLD, HAND_BACK, "worker_stopping")
         job, admission = await self._call(self.service.claim, job_id)  # fair use and start in one locked step
         if not job.status.open:  # finished meanwhile, or failed by claim after losing its worker too often
             return Verdict(Outcome.SKIPPED, reason=job.notice_code or job.status.value)
@@ -192,8 +195,12 @@ class JobRunner:
         except JobCancelRequested:
             return await self._end(job, "cancelled", started, log)
         except WorkerStopping:  # the handler stopped its work for the shutdown: the job goes to the next worker
-            self.logger.info("job handed on, worker stopping", extra=log)
-            raise asyncio.CancelledError() from None
+            # Back to queued and the entry back in the queue (a retry, never a cancel: PgQueuer deletes an entry
+            # whose handler raised CancelledError, and the job then stayed running for good; Q14).
+            await self._call(self.service.hand_back, job_id)
+            self.metrics.finished(kind.name, "handed_back")
+            self.logger.info("job handed back, worker stopping", extra=log)
+            return Verdict(Outcome.RETRY, HAND_BACK, "worker_stopping")
         except Exception as exc:  # noqa: BLE001 - a handler may raise anything; it becomes a notice, never text
             if limit.expired():
                 asked.set()  # the thread cannot be stopped from outside: it sees ctx.cancelled at its next safe point

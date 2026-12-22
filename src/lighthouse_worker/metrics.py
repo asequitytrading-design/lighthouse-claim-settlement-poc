@@ -62,7 +62,9 @@ class WorkerMetrics:
     def idle_for(self) -> float:
         return time.monotonic() - self.last_activity
 
-    def prometheus(self) -> str:
+    def prometheus(self, queued: dict[str, int] | None = None) -> str:
+        """``queued``: jobs waiting in the shared queue by kind (all workers', read from the store; Q14), the number to
+        scale workers on."""
         lines = [
             "# HELP lighthouse_worker_jobs_started_total Jobs started by this worker.",
             "# TYPE lighthouse_worker_jobs_started_total counter",
@@ -111,4 +113,10 @@ class WorkerMetrics:
             "# TYPE lighthouse_worker_polling gauge",
             f"lighthouse_worker_polling {1 if self.polling else 0}",
         ]
+        if queued is not None:
+            lines += [
+                "# HELP lighthouse_worker_jobs_queued Jobs waiting in the queue, for every worker (scale on this).",
+                "# TYPE lighthouse_worker_jobs_queued gauge",
+            ]
+            lines += [f'lighthouse_worker_jobs_queued{{kind="{k}"}} {v}' for k, v in sorted(queued.items())]
         return "\n".join(lines) + "\n"

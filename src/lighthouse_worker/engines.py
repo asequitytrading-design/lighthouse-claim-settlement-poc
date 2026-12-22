@@ -138,6 +138,9 @@ class MemoryEngine(Engine):
         try:
             verdict = await self.runner.run(entry.job_id, entry.payload, stopping=self.stopping)
             if verdict.outcome in (Outcome.RETRY, Outcome.HOLD):
+                if self.stopping():  # the loop ends with the stop: back in the queue now, not after the delay (Q14)
+                    self.queue.put_back(entry)
+                    return
                 self._pending += 1
                 self._loop.call_later(verdict.delay, self._put_back, entry)
         except asyncio.CancelledError:  # the worker stopped: the job goes back for the next run of the loop
