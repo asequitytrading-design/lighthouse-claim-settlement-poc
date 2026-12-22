@@ -2,9 +2,10 @@
 // decision across every prompt, each with the evaluation run it would be decided on. Deciding and
 // publishing happen on the version's existing review page; this page only finds the work.
 import { useAccess } from "./Access";
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode } from "react";
 import { ClipboardCheck, FlaskConical, RefreshCw, Rocket } from "lucide-react";
-import { api, fmt, forMe, QueueEntry, ReviewQueue as Queue } from "../api";
+import { api, fmt, forMe, QueueEntry } from "../api";
+import { reviewQueueChanged, useReviewQueue } from "../lib/reviewQueue";
 import Page, { Card } from "./Page";
 import { Badge, btn, Empty, ErrorNotice, IconButton, OpenButton, Stat, usePagination, Verdict } from "./ui";
 import { useJobs } from "./EvalJobs";
@@ -15,32 +16,13 @@ const td = "px-3 py-2 align-top";
 const ver = (v: string) => (/^\d+$/.test(v) ? `v${v}` : v);
 
 export default function ReviewQueue({ onOpen }: { onOpen: Open }) {
-  const [queue, setQueue] = useState<Queue | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [tick, setTick] = useState(0);
-  const { can } = useAccess();
+  const { can, me } = useAccess();
   const decides = can("prompt.version.approve") || can("prompt.version.publish");
-  useEffect(() => {
-    let live = true;
-    setError(null);
-    api
-      .reviewQueue()
-      .then((q) => {
-        if (live) setQueue(q);
-      })
-      .catch((e) => {
-        if (live) {
-          setQueue(null);
-          setError(e);
-        }
-      });
-    return () => {
-      live = false;
-    };
-  }, [tick]);
+  // one load with the left panel's count (X-66); Refresh makes both ask again
+  const { data: queue, error } = useReviewQueue("review", me?.active_org?.org_id);
   const mine = queue ? forMe(queue.pending).length + forMe(queue.approved).length : 0;
   const refresh = (
-    <button onClick={() => setTick((t) => t + 1)} className={btn.secondary} title="Reload the queue">
+    <button onClick={reviewQueueChanged} className={btn.secondary} title="Reload the queue">
       <RefreshCw size={14} /> Refresh
     </button>
   );
@@ -59,7 +41,7 @@ export default function ReviewQueue({ onOpen }: { onOpen: Open }) {
         </>
       }
     >
-      <ErrorNotice error={error} onRetry={() => setTick((t) => t + 1)} />
+      <ErrorNotice error={error} onRetry={reviewQueueChanged} />
       {queue == null && error == null && <Card className="p-4 text-sm text-muted">Loading the review queue…</Card>}
       {queue && (
         <div className="space-y-4">

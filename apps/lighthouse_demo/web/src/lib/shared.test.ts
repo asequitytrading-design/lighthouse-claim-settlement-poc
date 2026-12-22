@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scopedSignal, startLoad } from "./abortScope.ts";
-import { shared } from "./shared.ts";
+import { shared, sharedPer } from "./shared.ts";
 
 test("every part that asks gets the same single fetch", async () => {
   let fetches = 0;
@@ -50,4 +50,79 @@ test("a shared load started inside a card is not cancelled when that card leaves
   cancel();
   assert.equal(seen, undefined, "the shared fetch runs outside the card's scope");
   assert.deepEqual(await models.get(), ["m1"]);
+});
+
+// X-66: the review queue, one load per page shown.
+function counted<T>(value: (n: number) => T) {
+  const calls = { n: 0 };
+  const load = sharedPer(async () => {
+    calls.n += 1;
+    return value(calls.n);
+  });
+  return { calls, load };
+}
+
+test("parts asking with the same key share one load (Home and the left panel's count)", async () => {
+  const { calls, load } = counted((n) => ({ load: n }));
+  const [panel, home] = await Promise.all([load.get("home|org-1"), load.get("home|org-1")]);
+  const later = await load.get("home|org-1"); // a card that asks after the answer arrived
+  assert.equal(calls.n, 1);
+  assert.deepEqual([panel, home, later], [{ load: 1 }, { load: 1 }, { load: 1 }]);
+});
+
+test("a new key (another page or organization) loads again, also when coming back", async () => {
+  const { calls, load } = counted((n) => n);
+  assert.equal(await load.get("home|org-1"), 1);
+  assert.equal(await load.get("registry|org-1"), 2);
+  assert.equal(await load.get("home|org-1"), 3, "back on Home: a fresh queue, as the panel had before");
+  assert.equal(await load.get("home|org-2"), 4);
+  assert.equal(calls.n, 4);
+});
+
+test("changed() makes everybody ask again and tells the subscribers", async () => {
+  const { calls, load } = counted((n) => n);
+  const seen: number[] = [];
+  const stop = load.subscribe(() => seen.push(load.version()));
+  assert.equal(await load.get("registry|org-1"), 1);
+  load.changed(); // a decision was recorded
+  assert.deepEqual(seen, [1]);
+  const [panel, page] = await Promise.all([load.get("registry|org-1"), load.get("registry|org-1")]);
+  assert.deepEqual([panel, page], [2, 2]);
+  assert.equal(calls.n, 2);
+  stop();
+  load.changed();
+  assert.deepEqual(seen, [1], "an unsubscribed part is not told");
+});
+
+test("a failed load is forgotten; a load that was replaced does not come back", async () => {
+  let fail = true;
+  let n = 0;
+  const load = sharedPer(async () => {
+    n += 1;
+    if (fail) throw new Error("unavailable");
+    return n;
+  });
+  await assert.rejects(load.get("home|org-1"));
+  fail = false;
+  assert.equal(await load.get("home|org-1"), 2, "the next part asks again");
+  const old = load.get("review|org-1");
+  load.changed();
+  const fresh = load.get("review|org-1");
+  assert.notEqual(old, fresh);
+  assert.equal(await fresh, 4);
+});
+
+test("the shared queue load runs outside a card's cancellable scope", async () => {
+  let seen: AbortSignal | undefined = new AbortController().signal;
+  const load = sharedPer(async () => {
+    seen = scopedSignal();
+    return 1;
+  });
+  const cancel = startLoad(
+    () => load.get("home|org-1"),
+    () => undefined,
+  );
+  cancel();
+  assert.equal(seen, undefined);
+  assert.equal(await load.get("home|org-1"), 1);
 });
