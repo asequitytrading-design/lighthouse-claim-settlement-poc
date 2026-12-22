@@ -32,7 +32,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | Q6 | Evaluations on the queue (replaces `api/jobs.py`), traces as a follow-up job, survive restarts | Lead | done #192 | `feat/q6-evals-queue` | 2026-12-22 | ADR-050; ops revision ops_0003; coupling map 1.31.0; after Q3, Q5 | P0 | api, worker |
 | Q7 | Playground runs on the queue; results kept and reopenable | Lead | done #195 | `feat/q7-playground-queue` | 2026-12-22 | After Q3, Q5 | P0 | api, worker, web |
 | Q8 | Studio drafting, scorer trial and check, first test on the queue | Lead | done #198 | `feat/q8-studio-queue` | 2026-12-22 | After Q3, Q5 | P0 | api, worker |
-| Q9 | Datasets and imports on the queue (upload, preview, golden adopt, people file, seed import) | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 | api, worker |
+| Q9 | Datasets and imports on the queue (upload, preview, golden adopt, people file, seed import) | Lead | in review #PR | `feat/q9-datasets-queue` | 2026-12-22 | After Q3, Q5 | P0 | api, worker |
 | Q10 | Platform operations as jobs and worker schedules (doctor, syncs, release decisions; usage collection and checks off the API threads) | Lead | done #181 | `feat/q10-platform-ops-jobs` | 2026-12-21 | Ops revision ops_0002; coupling map 1.29.0; after Q3; doctor and gateway-check routes as jobs wait for Q5/Q6 | P0 | worker |
 | Q11 | Chat turns continue in the worker when the person leaves | Lead | open | – | 2026-12-20 | After Q3, Q5 | P0 | worker, api |
 | Q12 | Module boundaries in CI (import contracts), OpenAPI-typed web client, per-module CLAUDE.md/AGENTS.md/Copilot instructions, *Area* on the board | Lead | done #174 | `feat/q12-module-boundaries` | 2026-12-21 | ADR-049; after Q0 | P0 | core, api, web, docs |
