@@ -27,8 +27,9 @@ python scripts/demo_env.py up        # Lakebase on, app on, warm-up (~5 min); pr
   `10f758e4` (BLOCKED). If someone approved it already, step 9 still works: record a second
   decision on the other READY run (`8aa8f89c`).
 - The warm-up (`demo_env.py up`, or `curl -X POST <url>/api/warmup`) now also loads the prompt
-  registry (first load ~20 s), the eval runs and the traces of the latest 3 runs (~15-45 s each),
-  and the dashboard window. Run it at least 5 minutes before you start.
+  registry (first load ~20 s), the eval runs and the dashboard window. A run's traces load as a background
+  job the first time its results open (~15-45 s) and are kept 30 days, so open run `10f758e4`'s *Evaluation
+  results* once during the warm-up (step 8). Run it at least 5 minutes before you start.
 - Keep `apps/lighthouse_demo/fallback/*.png` open in another window (screenshots of every step).
 - Live switches without restart (model, cache, grounding, Genie, Lakebase/SQLite): notebook `06_demo_app_controls`, step 3; applied within ~60 s.
 - Default model `alt-qwen-next` (composer). Avoid `medium` live (reasoning model, p95 > 2 min).
@@ -115,7 +116,7 @@ data."
 | Genie slow (> 20 s) | talk through the SQL card while it runs; fallback `2-portfolio-genie.png` |
 | App unavailable (502) | `python scripts/demo_env.py status`; local fallback: `apps/lighthouse_demo/run_local.sh` (same backends) |
 | Health shows `sqlite (fallback ...)` | Lakebase off: chats work, history is not kept; fine for the demo |
-| Evaluation results say "Loading traces…" for long | traces are read from MLflow (Unity Catalog trace tables), up to ~45 s on first load; talk through the score matrix (it comes from Unity Catalog and shows at once) |
+| Evaluation results say "Loading the run's traces … in the background" for long | the first open starts a job that reads them from MLflow (Unity Catalog trace tables), up to ~45 s; it shows in **Activity** and the results fill in when it ends; talk through the score matrix meanwhile (it comes from Unity Catalog and shows at once) |
 | Approve refused with `spec_unchanged` failing | the evaluation spec changed since the run; pick another READY run or narrate the refusal as the safeguard |
 | Playground says "No published prompts" | step 9b did not publish: open the version → *Review & Publish* → **Publish v4** (shown for approved, unpublished versions) |
 | Prompt Registry slow on first open | first listing ~20 s (one lookup per version on Unity Catalog); cached 5 minutes afterwards, refreshed on every decision |
