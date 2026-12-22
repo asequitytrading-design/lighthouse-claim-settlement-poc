@@ -184,7 +184,8 @@ file, up to both is answered inside the request; above either it becomes a backg
 Optional profile section `worker` (Q3; `config.py` `_worker_config`): `mode` (`embedded` default, `service`, `off`),
 `dequeue_timeout` (5 s), `heartbeat_timeout` (30 s), `batch_size` (4), `max_concurrent` (8), `idle_stop` (300 s,
 embedded only; 0 never stops), `cancel_check` (2 s), `health_port` (8790, service only; 0 none), `health_host` (`127.0.0.1`; set `0.0.0.0` in a
-container on a private network: `/health` and `/metrics` have no sign-in). `idle_stop` is 0 or at least 60 s.
+container on a private network: `/health` and `/metrics` have no sign-in), `schedules` (true; false: the worker runs
+jobs only, never the schedules, as `scripts/jobs_acceptance.py` sets for its workers). `idle_stop` is 0 or at least 60 s.
 
 ## Retiring and prompt releases (`config/lifecycle.yaml`, ADR-037, ADR-038)
 

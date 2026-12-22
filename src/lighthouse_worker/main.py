@@ -98,9 +98,10 @@ def build_worker(
         engine = MemoryEngine(service.queue, runner, config, metrics, logger)
     else:
         raise TypeError("no operational store and no in-memory queue: nothing for the worker to read")
-    engine.scheduler = Scheduler(
-        profile, schedules or SCHEDULES, build_schedule_store(profile), logger=logger, metrics=metrics
-    )
+    if config.schedules:  # off for a worker that must only run jobs (scripts/jobs_acceptance.py, Q14 review)
+        engine.scheduler = Scheduler(
+            profile, schedules or SCHEDULES, build_schedule_store(profile), logger=logger, metrics=metrics
+        )
     return Worker(profile, service, engine, metrics)
 
 
@@ -125,6 +126,7 @@ async def serve(worker: Worker, stop: asyncio.Event) -> str:
                 "schedules": worker.engine.scheduler.active() if worker.engine.scheduler else [],
             },
             host=config.health_host,
+            queued=lambda: queued_by_kind(worker.service),
         )
     try:
         return await worker.engine.run(stop)
@@ -132,6 +134,16 @@ async def serve(worker: Worker, stop: asyncio.Event) -> str:
         if server is not None:
             server.close()
             await server.wait_closed()
+
+
+def queued_by_kind(service: JobService) -> dict[str, int]:
+    """Jobs waiting in the queue by kind, every worker's (Q14's gauge). Every registered kind has a value, 0 included:
+    an empty queue reads 0, never "no data" (which is what an unreachable store gives). It also counts jobs that fair
+    use holds back (``per_person``, ``per_org``): another worker does not start those sooner."""
+    from lighthouse_poc.jobs.model import JobStatus
+
+    with service.store.transaction() as tx:
+        return {name: tx.count(name, [JobStatus.QUEUED]) for name in service.kinds.names()}
 
 
 def use_mlflow(profile: Profile) -> None:

@@ -373,6 +373,25 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Turns finished unseen | Turns that ended while nobody followed them, then shown on return | count per day | job store (`chat.turn`, succeeded) against streams closed early | baseline from the first team rehearsal; each one is a reply that was kept instead of lost | Lead |
 | Stopped turns | `chat.turn` jobs ended `cancelled` | count per day | job store (`notice_code` `job_cancelled`) | baseline from the first rehearsal | Lead |
 
+### Acceptance of the background jobs (Q14, spec-async-jobs)
+
+Measured on the local stack (local Postgres as the job queue, workers as separate processes), 2026-12-22, with
+`python3 scripts/jobs_acceptance.py` (worker checks of 2 s, `platform.probe`) and a browser run as a developer. The
+client's workspace is measured with PF9 (same script, profile with the Lakebase ops store).
+
+| KPI | Definition | Unit | Collection point | Baseline / target; measured | Owner |
+|---|---|---|---|---|---|
+| Blocking requests | Requests that keep the browser waiting over 1 s, outside reads of large pages | count per run | browser network log (Playwright `requestfinished` timing); PF0 `request_timing` | target 0 actions; measured 0 of 106 calls were actions over 1 s; one read over 1 s (`GET /api/review/queue`, 1.4 s, cold; X-66) | Lead |
+| Start answer | Time from a start (Playground run, evaluation, Studio draft) to its `202` with the job | ms | browser run | target under 1 s; measured 35, 80, 180 | Lead |
+| Jobs lost | Jobs without an end state after an API restart or a worker kill | count | `job` (the script's `lost`) | target 0; measured 0 of 30 (worker killed with 4 running, picked again within 12 s at a 10 s heartbeat) and 0 of 20 (API restarted with 8 running, all 8 handed back and finished); before the Q14 fix a restart lost all 20 | Lead |
+| Worker throughput | Jobs finished per minute, 50 jobs of 2 s, 8 at once per worker | jobs/min | `scripts/jobs_acceptance.py --scenario scaling` | rises with workers; measured 199 (1 worker), 470 (3 workers) | Lead |
+| Queue wait | Time from queued to started, p50 / p95, same run | s | same | measured 6.2 / 10.4 (1 worker), 1.9 / 2.0 (3 workers) | Lead |
+| Fairness | Median wait of a second person who queues 10 jobs after a first person's 40, one worker | s | `--scenario fairness` | measured 10.2 without a per-person limit (queue order), 3.4 with `per_person: 4` (the first person's 9.7) | Lead |
+| Jobs handed back | Running jobs a stopping worker returns to the queue (deploy, restart) | count | `/metrics` `lighthouse_worker_jobs_finished_total{status="handed_back"}`; job event `handed_back` | every one finished by the next worker; none counted as a lost attempt | Lead |
+| Jobs waiting | Jobs queued for any worker, by kind (0 when none; jobs held back by fair use included): the number to add workers on | gauge | `/metrics` `lighthouse_worker_jobs_queued` (read from the store on its own thread, every worker's queue; no sample means the store did not answer) | alert or scale when it stays above the workers' `max_concurrent` for minutes | Lead |
+| Cancelled jobs restarted | Jobs a person cancelled that a stopping worker handed on and the next one started again | count | job events (`cancelled` after `cancel_requested`, never `handed_back`); `tests/test_worker.py` | 0 (before the Q14 review: possible when the stop came before the next cancel check) | Lead |
+| Finish notices | Jobs a person started that ended with one visible notice and a line in Activity | count | browser run | measured 3 of 3 (Playground run, evaluation, Studio draft) while the person used other pages | Lead |
+
 ### Platform operations as jobs and schedules (Q10, spec-async-jobs)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
