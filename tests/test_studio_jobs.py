@@ -91,3 +91,73 @@ def test_the_kinds_are_never_retried_and_kept_a_week_for_their_author():
         assert kind.result_permission == permission and kind.result_view is studio_jobs.counts_view
         assert kind.resource_type == "usecase"
     assert REGISTRY.get(studio_jobs.SCORER_CHECK).dedupe_per_person
+
+
+def _ctx(cancelled):
+    from types import SimpleNamespace
+
+    from lighthouse_poc.jobs.context import JobContext
+
+    from lighthouse_poc.config import load_profile
+
+    return JobContext(SimpleNamespace(job_id="j1"), None, 1, lambda *_: None, cancelled, load_profile("local", env={}))
+
+
+def test_a_cancelled_draft_makes_no_more_model_calls():
+    import pytest
+
+    from lighthouse_poc.jobs.context import JobCancelRequested
+    from test_use_case_studio import Model
+
+    asked = {"cancel": False}
+    model = Model("not json", "still not json", "nor this")  # the drafter would ask twice more to repair
+    stoppable = studio_jobs.Stoppable(model, _ctx(lambda: asked["cancel"]))
+    stoppable.complete_messages([{"role": "user", "content": "first"}])
+    asked["cancel"] = True
+    with pytest.raises(JobCancelRequested):
+        stoppable.complete_messages([{"role": "user", "content": "a repair"}])
+    assert len(model.sent) == 1
+
+
+def test_the_answer_limit_still_applies_through_the_stop_check():
+    from lighthouse_poc.config import load_profile
+    from lighthouse_poc.gateway import capped
+
+    class Real:  # a gateway client as capped() sees it: a model with its route
+        def __init__(self, route):
+            self._route = route
+
+    profile = load_profile("local", env={})
+    real = Real(profile.model(profile.default_app_model))
+    limited = capped(studio_jobs.Stoppable(real, _ctx(lambda: False)), 123)
+    assert limited._route.params["max_tokens"] == 123
+    assert real._route.params.get("max_tokens") != 123  # the original model is not changed
+
+
+def test_a_draft_cancelled_while_the_model_answers_is_not_kept():
+    import pytest
+
+    from lighthouse_poc.jobs.context import JobCancelRequested
+    from test_use_case_studio import Model
+
+    asked = {"cancel": False}
+
+    class Slow(Model):  # the person cancels while the only call is under way
+        def complete_messages(self, messages):
+            asked["cancel"] = True
+            return super().complete_messages(messages)
+
+    request = studio_jobs.ScorerDraftRequest(
+        use_case="u",
+        org_id="o",
+        prompt=studio_jobs.PromptRef(name="p", label="1", template="{request}"),
+        model="m",
+        request="No amounts of money",
+    )
+    real = studio_jobs.chat_model
+    studio_jobs.chat_model = lambda profile, key, logger: Slow(DRAFTED)
+    try:
+        with pytest.raises(JobCancelRequested):
+            studio_jobs.draft_scorer(_ctx(lambda: asked["cancel"]), request)
+    finally:
+        studio_jobs.chat_model = real

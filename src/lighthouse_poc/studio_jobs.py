@@ -113,6 +113,37 @@ def chat_model(profile: Any, key: str, logger: Any):
     return build_chat_model(profile, key, logger)
 
 
+class Stoppable:
+    """A model that looks for a cancel or a stopping worker before each call: a draft makes up to three calls (its
+    repairs), and a cancelled one makes no more. A call already sent is waited for. ``gateway.capped`` still limits the
+    answer: it reads and replaces ``_route`` here as on the model itself."""
+
+    def __init__(self, inner: Any, ctx: JobContext):
+        self._inner, self._ctx = inner, ctx
+
+    @property
+    def _route(self) -> Any:
+        return getattr(self._inner, "_route", None)
+
+    @_route.setter
+    def _route(self, route: Any) -> None:  # capped() on a copy of this: cap a copy of the model, never the original
+        import copy
+
+        self._inner = copy.copy(self._inner)
+        self._inner._route = route
+
+    def _go(self) -> None:
+        _not_stopping(self._ctx)
+
+    def complete(self, system_prompt: str, user_message: str):
+        self._go()
+        return self._inner.complete(system_prompt, user_message)
+
+    def complete_messages(self, messages: list[dict]):
+        self._go()
+        return self._inner.complete_messages(messages)
+
+
 def _studio_scope(ctx: JobContext, prompt: PromptRef):
     from contextlib import ExitStack
 
@@ -148,9 +179,10 @@ def draft_scorer(ctx: JobContext, request: ScorerDraftRequest) -> dict[str, Any]
         request.current,
     )
     with _studio_scope(ctx, request.prompt):
-        found = ScorerDrafter(chat_model(ctx.profile, request.model, ctx.logger), ctx.logger).draft(
+        found = ScorerDrafter(Stoppable(chat_model(ctx.profile, request.model, ctx.logger), ctx), ctx.logger).draft(
             request.prompt.resolved(), wanted
         )
+    ctx.raise_if_cancelled()  # cancelled while the model answered: the draft is not kept
     answer = {
         "status": found.status,
         "explanation": found.explanation,
@@ -190,9 +222,10 @@ def draft_records(ctx: JobContext, request: RecordsDraftRequest) -> dict[str, An
         request.wish,
     )
     with _studio_scope(ctx, request.prompt):
-        found = DatasetDrafter(chat_model(ctx.profile, request.model, ctx.logger), ctx.logger).draft(
+        found = DatasetDrafter(Stoppable(chat_model(ctx.profile, request.model, ctx.logger), ctx), ctx.logger).draft(
             request.prompt.resolved(), wanted, reader.others(request.drafted)
         )
+    ctx.raise_if_cancelled()
     used = {str((r.get("tags") or {}).get("case_id")) for r in [*request.sample, *request.drafted]}
     free = (i for i in (f"STUDIO-{n:03d}" for n in itertools.count(1)) if i not in used)
     records = [reader.record(d, request.scenario, next(free)) for d in found.records]
