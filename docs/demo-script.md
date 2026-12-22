@@ -116,7 +116,7 @@ data."
 | Genie slow (> 20 s) | talk through the SQL card while it runs; fallback `2-portfolio-genie.png` |
 | App unavailable (502) | `python scripts/demo_env.py status`; local fallback: `apps/lighthouse_demo/run_local.sh` (same backends) |
 | Health shows `sqlite (fallback ...)` | Lakebase off: chats work, history is not kept; fine for the demo |
-| Evaluation results say "Loading the run's traces … in the background" for long | the first open starts a job that reads them from MLflow (Unity Catalog trace tables), up to ~45 s; it shows in **Activity** and the results fill in when it ends; talk through the score matrix meanwhile (it comes from Unity Catalog and shows at once) |
+| Evaluation results say "Loading the run's traces … in the background" for long | the first open starts a job that reads them from MLflow (Unity Catalog trace tables), up to ~45 s; it shows in **Activity** and the results fill in when it ends; talk through the score matrix meanwhile (it comes from Unity Catalog and shows at once). If it says SKIPPED or "x of y traces loaded", press **Load again** |
 | Approve refused with `spec_unchanged` failing | the evaluation spec changed since the run; pick another READY run or narrate the refusal as the safeguard |
 | Playground says "No published prompts" | step 9b did not publish: open the version → *Review & Publish* → **Publish v4** (shown for approved, unpublished versions) |
 | Prompt Registry slow on first open | first listing ~20 s (one lookup per version on Unity Catalog); cached 5 minutes afterwards, refreshed on every decision |
