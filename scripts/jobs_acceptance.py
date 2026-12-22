@@ -18,18 +18,25 @@ Scenarios (each starts its own worker processes, ``python -m lighthouse_worker``
 - ``restart``: the API with its embedded worker is stopped (SIGTERM) while it runs jobs and started again. Reports
   jobs lost (target 0).
 
-Needs a profile with ``ops_store`` postgres or lakebase (the job queue must outlive a process). The jobs are queued
-as two people of the access store who may run the setup check (``doctor.run``), in two organizations where there
-are two. Other workers on the same queue only take ``platform.probe`` if their code has it: the report names every
-worker that ran a job, so a stranger shows. Prints a table and, with ``--json``, writes the numbers.
-Nothing here reads or writes a person's data; the worker checks' results hold only the wait and the worker's name.
+Needs a profile with ``ops_store`` postgres or lakebase (the job queue must outlive a process). Each run works in an
+operational schema of its own (``lh_q14_<random>``: created and migrated at the start, dropped at the end), so its
+workers never see another person's jobs and nobody else's workers see its checks, even on a shared store (Q14
+review: a bench worker with a short heartbeat timeout took a live worker's running job). Its workers and the API it
+restarts run no schedules (``worker.schedules: false``): a new schema would make every schedule due at once, and some
+reach shared systems (the gateway check, the usage collection). The login needs ``CREATE`` on the database.
+The jobs are queued as two people of the access store who may run the setup check (``doctor.run``), in two
+organizations where there are two; the access store is only read. Prints a table and, with ``--json``, writes the
+numbers. Nothing here reads or writes a person's data; the worker checks' results hold only the wait and the
+worker's name.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
+import secrets
 import signal
 import socket
 import statistics
@@ -47,6 +54,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 KIND = "platform.probe"
 ENDED = {"succeeded", "failed", "cancelled"}
+RUN_SCHEMA_PREFIX = "lh_q14_"  # the only schemas this script creates and drops
+LOG = logging.getLogger("jobs_acceptance")
 
 
 @dataclass
@@ -81,9 +90,16 @@ def write_profile(folder: Path, base: str, name: str, extra: dict) -> Path:
     return path
 
 
-def settings(per_person: int, health_port: int, heartbeat: float, max_concurrent: int, queued: int) -> dict:
+def settings(
+    per_person: int, health_port: int, heartbeat: float, max_concurrent: int, queued: int, *, schema: str
+) -> dict:
+    """The run's settings over the base profile: its own operational schema, no schedules, its limits."""
+    if not schema.startswith(RUN_SCHEMA_PREFIX):
+        raise ValueError(f"not a run schema: {schema}")  # never the shared queue
     return {
+        "ops_store": {"schema": schema},
         "worker": {
+            "schedules": False,
             "mode": "service",
             "health_port": health_port,
             "heartbeat_timeout": heartbeat,
@@ -95,8 +111,43 @@ def settings(per_person: int, health_port: int, heartbeat: float, max_concurrent
 
 
 @contextmanager
+def run_schema(base: str):
+    """A new operational schema for this run, migrated to head (our tables and PgQueuer's); dropped at the end."""
+    from dataclasses import replace
+
+    from lighthouse_poc.config import load_profile
+    from lighthouse_poc.platform.ops_store import OpsMigrator, OpsStore
+
+    config = load_profile(base).ops_store
+    if config.kind not in {"postgres", "lakebase"}:
+        raise SystemExit(f"profile {base}: ops_store must be postgres or lakebase (it is {config.kind})")
+    store = OpsStore(replace(config, schema=RUN_SCHEMA_PREFIX + secrets.token_hex(4)))
+    try:
+        OpsMigrator(store, LOG).upgrade()
+        yield store.schema
+    finally:
+        drop_schema(store)
+
+
+def drop_schema(store) -> None:
+    """Drop the run's schema with everything in it; refuses any schema this script did not name."""
+    if not store.schema.startswith(RUN_SCHEMA_PREFIX):
+        raise ValueError(f"refusing to drop {store.schema}: not a run schema")
+    with store.connect() as connection:
+        connection.execute(f"DROP SCHEMA IF EXISTS {store.schema} CASCADE")
+
+
+@contextmanager
 def workers(
-    count: int, folder: Path, base: str, *, per_person: int, heartbeat: float, max_concurrent: int, queued: int
+    count: int,
+    folder: Path,
+    base: str,
+    *,
+    schema: str,
+    per_person: int,
+    heartbeat: float,
+    max_concurrent: int,
+    queued: int,
 ):
     """``count`` worker services, each with its own /health port; stopped (SIGTERM, then SIGKILL) at the end."""
     procs: list[tuple[subprocess.Popen, int]] = []
@@ -105,7 +156,10 @@ def workers(
         for i in range(count):
             port = free_port()
             profile = write_profile(
-                folder, base, f"q14-worker-{i}", settings(per_person, port, heartbeat, max_concurrent, queued)
+                folder,
+                base,
+                f"q14-worker-{i}",
+                settings(per_person, port, heartbeat, max_concurrent, queued, schema=schema),
             )
             log = open(folder / f"worker-{i}.log", "w")  # noqa: SIM115 - closed with the process
             proc = subprocess.Popen(
@@ -150,18 +204,17 @@ class Bench:
 
     def __init__(self, profile_name: str):
         self.all_ids: list[str] = []
-        import logging
-
         from lighthouse_poc.config import load_profile
         from lighthouse_poc.jobs import build_job_access, build_job_service
         from lighthouse_poc.platform import ops_jobs  # noqa: F401 - registers platform.probe
 
         self.profile = load_profile(profile_name)
+        self.schema = self.profile.ops_store.schema
         if self.profile.ops_store.kind not in {"postgres", "lakebase"}:
             raise SystemExit(
                 f"profile {profile_name}: ops_store must be postgres or lakebase (it is {self.profile.ops_store.kind})"
             )
-        logger = logging.getLogger("jobs_acceptance")
+        logger = LOG
         self.access = build_job_access(self.profile, logger)
         self.service = build_job_service(self.profile, access=self.access, logger=logger)
         self.people = self._two_people()
@@ -171,7 +224,6 @@ class Bench:
         from lighthouse_poc.access.runtime import AccessRuntime
         from lighthouse_poc.jobs.model import Requester
         from lighthouse_poc.platform.runtime import platform_sql
-        import logging
 
         runtime = AccessRuntime.build(
             self.profile, lambda: platform_sql(self.profile, logging.getLogger("q14")), logging.getLogger("q14")
@@ -219,13 +271,19 @@ class Bench:
             time.sleep(0.5)
 
     def cancel_leftovers(self, ids: list[str]) -> None:
-        """Jobs this run queued that did not end (a failed run): cancelled, so no later worker takes them."""
+        """Jobs this run queued that did not end (a failed run): cancelled as the person who queued each one, so no
+        worker takes them while the schema is still there. A cancel that fails is logged; the report counts the job
+        as lost."""
+        from lighthouse_poc.jobs.model import Requester
+
         for job in self.jobs(ids):
             if job is not None and job.status.value not in ENDED:
                 try:
-                    self.service.cancel(self.people[0], job.job_id)
-                except Exception:  # noqa: BLE001 - best effort clean-up; the report already counts it as lost
-                    pass
+                    self.service.cancel(Requester(principal_id=job.principal_id, org_id=job.org_id), job.job_id)
+                except Exception as exc:  # noqa: BLE001 - clean-up goes on with the next job
+                    LOG.warning(
+                        "leftover job not cancelled", extra={"job_id": job.job_id, "error_type": type(exc).__name__}
+                    )
 
 
 def summarise(run: Run, rows: list, started_at: float) -> Run:
@@ -250,7 +308,16 @@ def summarise(run: Run, rows: list, started_at: float) -> Run:
 def scaling(bench: Bench, folder: Path, base: str, jobs: int, ms: int, max_concurrent: int) -> list[Run]:
     out = []
     for count in (1, 3):
-        with workers(count, folder, base, per_person=jobs, heartbeat=30, max_concurrent=max_concurrent, queued=jobs):
+        with workers(
+            count,
+            folder,
+            base,
+            schema=bench.schema,
+            per_person=jobs,
+            heartbeat=30,
+            max_concurrent=max_concurrent,
+            queued=jobs,
+        ):
             t0 = time.time()
             half = jobs // 2
             ids = bench.queue(bench.people[0], half, ms) + bench.queue(bench.people[1], jobs - half, ms)
@@ -264,7 +331,16 @@ def fairness(bench: Bench, folder: Path, base: str, jobs: int, ms: int, max_conc
     first, second = jobs - jobs // 5, jobs // 5
     out = []
     for per_person in (jobs, 4):  # without a per-person limit (queue order), then with fair use
-        with workers(1, folder, base, per_person=per_person, heartbeat=30, max_concurrent=max_concurrent, queued=jobs):
+        with workers(
+            1,
+            folder,
+            base,
+            schema=bench.schema,
+            per_person=per_person,
+            heartbeat=30,
+            max_concurrent=max_concurrent,
+            queued=jobs,
+        ):
             t0 = time.time()
             a = bench.queue(bench.people[0], first, ms)
             b = bench.queue(bench.people[1], second, ms)
@@ -295,7 +371,14 @@ def worker_kill(
 ) -> list[Run]:
     jobs = min(jobs, 30)
     with workers(
-        3, folder, base, per_person=jobs, heartbeat=heartbeat, max_concurrent=max_concurrent, queued=jobs
+        3,
+        folder,
+        base,
+        schema=bench.schema,
+        per_person=jobs,
+        heartbeat=heartbeat,
+        max_concurrent=max_concurrent,
+        queued=jobs,
     ) as procs:
         t0 = time.time()
         ids = bench.queue(bench.people[0], jobs, ms)
@@ -321,7 +404,7 @@ def restart(bench: Bench, folder: Path, base: str, jobs: int, ms: int, max_concu
     """The API with its embedded worker, stopped while it runs jobs and started again."""
     jobs = min(jobs, 20)
     port = free_port()
-    extra = settings(jobs, 0, 30, max_concurrent, jobs)
+    extra = settings(jobs, 0, 30, max_concurrent, jobs, schema=bench.schema)
     extra["worker"] = {**extra["worker"], "mode": "embedded", "idle_stop": 0}
     profile = write_profile(folder, base, "q14-api", extra)
     env = {
@@ -352,31 +435,40 @@ def restart(bench: Bench, folder: Path, base: str, jobs: int, ms: int, max_concu
                 return proc
             except OSError:
                 time.sleep(0.5)
+        stop(proc)  # never left running behind a failed start
         raise SystemExit("the API did not start within 120 s")
 
-    api = start(1)
-    t0 = time.time()
-    ids = bench.queue(bench.people[0], jobs, ms)
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline and not any(j and j.status.value == "running" for j in bench.jobs(ids)):
-        time.sleep(0.3)  # the embedded worker wakes on the first job
-    running_at_stop = sum(1 for j in bench.jobs(ids) if j and j.status.value == "running")
-    api.send_signal(signal.SIGTERM)
-    api.wait(timeout=60)
-    api = start(2)
+    api: subprocess.Popen | None = None
     try:
+        api = start(1)
+        t0 = time.time()
+        ids = bench.queue(bench.people[0], jobs, ms)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline and not any(j and j.status.value == "running" for j in bench.jobs(ids)):
+            time.sleep(0.3)  # the embedded worker wakes on the first job
+        running_at_stop = sum(1 for j in bench.jobs(ids) if j and j.status.value == "running")
+        stop(api, timeout=60)
+        api = start(2)
         rows = bench.wait_ended(ids, timeout=jobs * ms / 1000 + 180)
         bench.cancel_leftovers(ids)
     finally:
-        api.send_signal(signal.SIGTERM)
-        try:
-            api.wait(timeout=30)
-        except subprocess.TimeoutExpired:
-            api.kill()
+        if api is not None:
+            stop(api)  # on every way out: a timeout or a failed start never leaves the API running
     run = summarise(Run("restart", 1, jobs, ms), rows, t0)
     handed_back = sum(1 for i in ids if any(e.kind == "handed_back" for e in bench.service.events(bench.people[0], i)))
     run.notes = {"running_at_stop": running_at_stop, "handed_back": handed_back}
     return [run]
+
+
+def stop(proc: subprocess.Popen, timeout: float = 30) -> None:
+    """SIGTERM, then SIGKILL if it has not ended within ``timeout``; nothing if it has already ended."""
+    if proc.poll() is None:
+        proc.send_signal(signal.SIGTERM)
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=10)
 
 
 SCENARIOS = ("scaling", "fairness", "worker-kill", "restart")
@@ -408,18 +500,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", type=Path, help="write the numbers here")
     args = parser.parse_args(argv)
 
-    import logging
-
     logging.basicConfig(level=logging.WARNING)
     folder = Path(tempfile.mkdtemp(prefix="q14-"))
-    # queued as the workers count them: this run's limits, not the base profile's 20 waiting per person
-    bench = Bench(str(write_profile(folder, args.profile, "q14-bench", settings(args.jobs, 0, 30, 8, args.jobs * 2))))
     print(f"run folder (worker logs): {folder}", flush=True)
     runs: list[Run] = []
-    try:
-        _run(args, bench, folder, runs)
-    finally:
-        bench.cancel_leftovers(bench.all_ids)  # a run that stopped halfway leaves nothing for a later worker
+    with run_schema(args.profile) as schema:
+        print(f"operational schema of this run: {schema} (dropped at the end)", flush=True)
+        # queued as the workers count them: this run's limits, not the base profile's 20 waiting per person
+        extra = settings(args.jobs, 0, 30, 8, args.jobs * 2, schema=schema)
+        bench = Bench(str(write_profile(folder, args.profile, "q14-bench", extra)))
+        try:
+            _run(args, bench, folder, runs)
+        finally:
+            bench.cancel_leftovers(bench.all_ids)  # a run that stopped halfway: nothing runs on until the drop
     print(table(runs))
     if args.json:
         args.json.write_text(json.dumps([r.__dict__ for r in runs], indent=2), encoding="utf-8")

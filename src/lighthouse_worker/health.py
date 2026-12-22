@@ -2,7 +2,8 @@
 
 ``/health`` answers 200 with the mode, whether the run loop polls and how many jobs run (a platform's liveness
 probe); ``/metrics`` is Prometheus text with these counters and the jobs waiting in the queue by kind (Q14: the gauge
-to scale workers on; read from the store in a thread, so the event loop never waits for it).
+to scale workers on; read from the store on a thread of its own, so neither the event loop nor the job handlers' busy
+thread pool keeps it waiting).
 They have no sign-in, so they listen on ``worker.health_host`` (127.0.0.1 by default; a container sets 0.0.0.0 and
 keeps the port off the public network).
 """
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
 from .metrics import WorkerMetrics
@@ -23,7 +25,11 @@ async def serve_health(
     host: str = "127.0.0.1",
     queued: Callable[[], dict[str, int]] | None = None,
 ):
-    """Start the server; returns the ``asyncio.Server`` (close it on shutdown). ``queued``: jobs waiting by kind."""
+    """Start the server; returns the ``asyncio.Server`` (close it on shutdown). ``queued``: jobs waiting by kind.
+
+    The count runs on its own thread, not the default pool: that pool also runs the job handlers (CPUs + 4 threads,
+    fewer than ``max_concurrent`` on a small machine), and the gauge matters most when every job thread is busy."""
+    gauge = ThreadPoolExecutor(max_workers=1, thread_name_prefix="lh-worker-gauge")
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
@@ -44,7 +50,8 @@ async def serve_health(
                 waiting = None
                 if queued is not None:
                     try:
-                        waiting = await asyncio.wait_for(asyncio.to_thread(queued), timeout=5)
+                        loop = asyncio.get_running_loop()
+                        waiting = await asyncio.wait_for(loop.run_in_executor(gauge, queued), timeout=5)
                     except Exception:  # noqa: BLE001 - the store is away: the counters still answer, without the gauge
                         waiting = None
                 body, status, kind = metrics.prometheus(waiting).encode(), "200 OK", "text/plain; version=0.0.4"

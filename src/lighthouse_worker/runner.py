@@ -94,7 +94,8 @@ class JobRunner:
         try:
             return await self._run(job_id, payload, engine_cancelled, stopping)
         except asyncio.CancelledError:
-            raise  # the worker is stopping: PgQueuer's heartbeat or the in-memory queue gives the job to the next one
+            raise  # the engine itself is cancelled: a handler that stops for a shutdown raises WorkerStopping instead
+            # (handed back below); PgQueuer deletes an entry whose handler raised CancelledError (Q14)
         except Exception as exc:  # noqa: BLE001 - last guard: a job is never left running by a runner error
             self.logger.error(
                 "job runner error", extra={"job_id": job_id, "error_type": type(exc).__name__}, exc_info=True
@@ -197,7 +198,11 @@ class JobRunner:
         except WorkerStopping:  # the handler stopped its work for the shutdown: the job goes to the next worker
             # Back to queued and the entry back in the queue (a retry, never a cancel: PgQueuer deletes an entry
             # whose handler raised CancelledError, and the job then stayed running for good; Q14).
-            await self._call(self.service.hand_back, job_id)
+            back = await self._call(self.service.hand_back, job_id)
+            if back is not None and not back.status.open:  # cancelled by its person meanwhile: nothing to hand on
+                self.metrics.finished(kind.name, back.status.value, time.monotonic() - started)
+                self.logger.info(f"job {back.status.value}, worker stopping", extra=log)
+                return Verdict(Outcome.DONE, reason=back.status.value)
             self.metrics.finished(kind.name, "handed_back")
             self.logger.info("job handed back, worker stopping", extra=log)
             return Verdict(Outcome.RETRY, HAND_BACK, "worker_stopping")

@@ -231,6 +231,7 @@ class WorkerConfig:
     cancel_check: float = 2.0  # seconds between checks for a cancel asked on a running job
     health_port: int = 8790  # service mode: /health and /metrics (0: none)
     health_host: str = "127.0.0.1"  # where they listen; no sign-in, so a container sets 0.0.0.0 on a private network
+    schedules: bool = True  # false: this worker runs jobs only, never the schedules (a test bench on its own schema)
 
 
 ACCESS_MODES = {"off", "audit", "enforce"}
@@ -603,7 +604,10 @@ def _worker_config(raw: Any, source_name: str) -> WorkerConfig:
     host = str(raw.get("health_host", defaults.health_host) or "").strip()
     if not host or any(c.isspace() for c in host):
         raise ConfigurationError(f"Profile {source_name}: worker.health_host must be a host name or address")
-    return WorkerConfig(mode=mode, health_host=host, **values)
+    schedules = raw.get("schedules", defaults.schedules)
+    if not isinstance(schedules, bool):
+        raise ConfigurationError(f"Profile {source_name}: worker.schedules must be true or false")
+    return WorkerConfig(mode=mode, health_host=host, schedules=schedules, **values)
 
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

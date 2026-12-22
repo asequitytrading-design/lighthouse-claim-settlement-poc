@@ -361,12 +361,16 @@ starts a Playground run, an evaluation and a studio draft, opens other pages, an
 and runs four scenarios with *worker checks* (`platform.probe`, a wait of known length, `doctor.run`): one worker vs
 three, fairness between two people, a killed worker and an API restart. A browser run as a developer covers the
 person's view. Every number is in `docs/metrics.md` (*Acceptance of the background jobs*); all targets are met
-locally. The run found one fault, fixed here: a worker that stopped (a deploy, a restart, an idle stop with work)
+locally. The run found one fault, fixed here: a worker that stopped (a deploy, a restart)
 raised a cancel into PgQueuer for the jobs it handed on, and PgQueuer deletes such an entry, so the job stayed
 running for good (all 20 lost in the first restart run). Now the job goes back to queued without counting the stop as
 an attempt (`JobService.hand_back`), PgQueuer keeps the entry (a retry), and a stopping worker starts nothing new.
 The worker's `/metrics` gained the gauge to scale on, `lighthouse_worker_jobs_queued` by kind. Not run on the
 client's workspace: PF9 runs the same script there.
+After the review: the script works in an operational schema of its own per run (created, migrated, dropped) and its
+workers run no schedules (`worker.schedules: false`), so it is safe beside a shared queue; a job whose person asked
+to cancel it ends `cancelled` when its worker stops instead of being handed on; the gauge reads 0 for every kind with
+nothing waiting and is counted on a thread of its own.
 
 ## KPIs (added by the items)
 
