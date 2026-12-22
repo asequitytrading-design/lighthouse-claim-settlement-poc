@@ -267,7 +267,9 @@ started and in *Activity*:
   and its agent not stopped; the sample free of identifiers; the scorer file valid; a check only of a draft version)
   and answer `202`; the job does the model and judge calls, with its own per-thread usage tracker (Q7), so drafts no
   longer take the process-wide lock. The resolved studio prompt travels in the payload, so the worker needs no
-  registry. Never retried; a check of one version clicked twice returns the open job (per person). Results kept 7 days,
+  registry. Never retried; a check of one version clicked twice returns the open job (per person). Cancel: a draft
+  looks for it before each model call (its repairs) and once more after the last, so a cancelled draft keeps nothing;
+  a call already sent is waited for. Results kept 7 days,
   read in full only by the person who asked (`GET .../studio/jobs/{id}`, `.../scorers/jobs/{id}`; anyone else and
   another use case: 404); job lists and the feed show counts only (`counts_view`). The screens wait for the job and
   show *Running in the background* while it runs; the drafts are not reopened from Activity (the screen that asked
