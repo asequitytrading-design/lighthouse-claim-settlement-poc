@@ -14,7 +14,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 |---|---|---|---|---|---|---|---|---|
 | PF3 | Cache invalidated by domain: access and audit writes keep the feature cache; fewer session writes; cache counters | TL | done #185 | `feat/pf3-cache-domains` | 2026-12-21 | After PF0 | P0 | api |
 | PF4 | Lighter start: one bootstrap call, model list once, flags before loaders, Home cards deferred, cheap liveness | SDE3 | done #188 | `feat/pf4-lighter-start` | 2026-12-22 | After PF2 (same UI files) | P0 | web |
-| PF5 | People page: org, actor bindings and admin status once per request; joined active-admin query | SDE3 | in review #PR | `feat/pf5-people-page` | 2026-12-22 | After PF1 | P0 | api |
+| PF5 | People page: org, actor bindings and admin status once per request; joined active-admin query | SDE3 | in review #191 | `feat/pf5-people-page` | 2026-12-22 | After PF1 | P0 | api |
 | PF6 | Smaller first load: lazy pages, compression and cache headers, initial-JavaScript budget in CI | SDE3 | open | – | 2026-12-20 | After PF4 | P0 | web |
 | X-66 | Home asks for the review queue once: Home and the left panel's waiting count share one `/api/review/queue` call per load (PF4 follow-up, #188) | SDE3 | open | – | 2026-12-22 | After PF6 (same UI files); reuse `src/lib/shared.ts`; no revision | P1 | web |
 | PF7 | Lakebase conversation store: effective store reported, `PGHOST` mapping fixed, survives a restart | Lead | open | – | 2026-12-20 | Coupling map 1.23.0; needs the Lead's OK on Databricks | P0 | core |
