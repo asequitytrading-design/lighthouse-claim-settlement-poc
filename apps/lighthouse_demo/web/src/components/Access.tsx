@@ -20,6 +20,10 @@ type AccessState = {
   features?: Features;
   /** The app's profile (local*, databricks*), from the start call. */
   profile?: string;
+  /** Why the start call failed (null: it answered); the gate shows its notice instead of opening the app. */
+  startError: unknown;
+  /** Ask the start call again (the notice's retry). */
+  retryStart: () => void;
   /** True when the action is allowed, or when access control does not restrict this session. */
   can: (permission: string) => boolean;
   /** The permission is held only for one's own or shared work (":own" in the role catalogue). */
@@ -33,6 +37,8 @@ const AccessContext = createContext<AccessState>({
   me: null,
   loading: false,
   providers: null,
+  startError: null,
+  retryStart: () => undefined,
   can: () => true,
   canOwn: () => true,
   switchOrg: async () => undefined,
@@ -47,7 +53,10 @@ export function AccessProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [providers, setProviders] = useState<Providers | null>(null);
   const [shell, setShell] = useState<{ features?: Features; profile?: string }>({});
-  useEffect(() => {
+  const [startError, setStartError] = useState<unknown>(null);
+  const start = useCallback(() => {
+    setLoading(true);
+    setStartError(null);
     access
       .bootstrap()
       .then((b) => {
@@ -55,9 +64,17 @@ export function AccessProvider({ children }: { children: ReactNode }) {
         setProviders(b.providers);
         setShell({ features: b.features, profile: b.profile });
       })
-      .catch(() => setMe(null)) // unknown: the sign-in options and features too; everything is shown, as before
+      // the person, the sign-in options and the features are all unknown: say so and offer a retry (ADR-023), rather
+      // than open an app whose every call may then be refused
+      .catch((e) => {
+        setMe(null);
+        setStartError(e);
+      })
       .finally(() => setLoading(false));
   }, []);
+  useEffect(() => {
+    start();
+  }, [start]);
   const refresh = useCallback(async () => {
     try {
       setMe(await access.me());
@@ -79,7 +96,9 @@ export function AccessProvider({ children }: { children: ReactNode }) {
     window.location.assign("/");
   };
   return (
-    <AccessContext.Provider value={{ me, loading, providers, ...shell, can, canOwn, switchOrg, signOut, refresh }}>
+    <AccessContext.Provider
+      value={{ me, loading, providers, ...shell, startError, retryStart: start, can, canOwn, switchOrg, signOut, refresh }}
+    >
       {children}
     </AccessContext.Provider>
   );
@@ -87,7 +106,7 @@ export function AccessProvider({ children }: { children: ReactNode }) {
 
 /** Wraps the app: the sign-in page when access control asks for a person and nobody is signed in. */
 export function SignInGate({ children }: { children: ReactNode }) {
-  const { me, loading, providers } = useAccess();
+  const { me, loading, providers, startError, retryStart } = useAccess();
   const onSignInPage = window.location.pathname === "/signin";
   // the person and the sign-in options come in one call: until it answers, nothing opens
   if (loading)
@@ -96,9 +115,26 @@ export function SignInGate({ children }: { children: ReactNode }) {
         <Loader2 className="animate-spin" size={20} />
       </div>
     );
+  if (startError != null) return <StartFailed error={startError} onRetry={retryStart} />;
   const needed = !!me && !me.signed_in && !!providers?.available && (me.access_mode === "enforce" || onSignInPage);
   if (needed || onSignInPage) return <SignInPage providers={providers} />;
   return <>{children}</>;
+}
+
+/** The start call failed: nothing is known about the person or the app yet, so nothing opens (PF4). */
+function StartFailed({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  usePageTitle("Not available");
+  return (
+    <main className="h-full grid place-items-center bg-bg p-6">
+      <div className="w-full max-w-md rounded-2xl border border-line bg-panel p-6 space-y-5">
+        <div className="flex items-center gap-2">
+          <Mark className="h-9 w-9 shrink-0" />
+          <h1 className="text-lg font-semibold">{PRODUCT} could not start</h1>
+        </div>
+        <ErrorNotice error={error} onRetry={onRetry} />
+      </div>
+    </main>
+  );
 }
 
 const SIGN_IN_ERRORS: Record<string, string> = {

@@ -87,7 +87,7 @@ function afterShell(start: () => void, wait = 2000): () => void {
     const id = w.requestIdleCallback(start, { timeout: wait });
     return () => w.cancelIdleCallback!(id);
   }
-  const id = window.setTimeout(start, 300);
+  const id = window.setTimeout(start, Math.min(300, wait)); // no idle callbacks (Safari): shortly after, within `wait`
   return () => window.clearTimeout(id);
 }
 

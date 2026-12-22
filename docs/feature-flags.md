@@ -26,7 +26,7 @@ flag, redeploy, restart the app: the UI follows the backend.
    `{"features": "+agents,-playground"}`, then `databricks bundle deploy -t dev`.
 3. Local run: `LIGHTHOUSE_FEATURES="+agents" apps/lighthouse_demo/run_local.sh`.
 
-Check the result: `GET /api/health` → `features` (and the left panel). An unknown feature name in
+Check the result: `GET /api/health` or `GET /api/bootstrap` → `features` (and the left panel). An unknown feature name in
 `LIGHTHOUSE_FEATURES` stops the app at start with a configuration error naming the valid ones.
 
 ## Feature table

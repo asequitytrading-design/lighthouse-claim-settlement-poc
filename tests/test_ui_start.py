@@ -115,3 +115,10 @@ def test_only_the_deep_check_is_read_for_status():
 def test_the_ui_unit_tests_cover_the_start():
     for name in ("shared.test.ts", "abortScope.test.ts", "homeLoads.test.ts"):
         assert (SRC / "lib" / name).exists(), name
+
+
+def test_a_failed_start_shows_a_notice_with_a_retry_instead_of_opening_the_app():
+    access = _src("components/Access.tsx")
+    assert "setStartError(e)" in access and "retryStart:start" in access
+    assert "if(startError!=null)return<StartFailederror={startError}onRetry={retryStart}/>" in access
+    assert "<ErrorNoticeerror={error}onRetry={onRetry}/>" in access  # catalogued notice (ADR-023), never raw text

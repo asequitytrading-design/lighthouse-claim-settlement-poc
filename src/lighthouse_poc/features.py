@@ -2,7 +2,7 @@
 
 Defaults come from ``config/features.yaml``; the environment variable ``LIGHTHOUSE_FEATURES``
 overrides them with a comma list of ``+feature`` / ``-feature`` (a bare name means ``+``) or ``all``.
-A feature that is off is hidden in the UI (the UI reads the map from ``/api/health``) and its API
+A feature that is off is hidden in the UI (the UI reads the map from ``/api/bootstrap``, PF4) and its API
 routes answer with a catalogued "turned off" notice. Nothing is deleted: switching it back on
 restores everything.
 """
