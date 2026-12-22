@@ -22,7 +22,7 @@ def _src(path: str) -> str:
 def test_the_activity_page_has_its_feature_and_permission_and_every_route_it_reads_is_declared():
     sidebar = _src("components/Sidebar.tsx")
     assert 'activity:"activity"' in sidebar and 'activity:"job.view"' in sidebar
-    assert API_PREFIXES["activity"] == ("/api/jobs",)
+    assert API_PREFIXES["activity"] == ("/api/jobs", "/api/platform/job-limits")  # the Job limits page (X-68)
     for path in (
         "/api/jobs",
         "/api/jobs/summary",

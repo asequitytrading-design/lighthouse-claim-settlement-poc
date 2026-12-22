@@ -469,3 +469,12 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | Another person's page | Tabs still showing a page loaded for the previous person after another person signs in in the same browser | count | browser run, two tabs; `src/lib/session.test.ts` (`afterCheck`) | target 0: the tab reloads as the new person; measured 0 locally | Lead |
 | Return after signing in again | The person lands on the page they were on when the session ended | yes/no | browser run | target yes (only paths on this app, as the server's `safe_next`); measured yes, twice | Lead |
 
+### Job limits set in the app (X-68, ADR-051)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Time for a saved limit to apply | From **Save limits** to the API and every worker using the new value | seconds | `job_limits_saved` log; `LiveJobLimits` time to live | baseline: a deployment and a restart; target: at once in the API, ≤ 15 s in workers on Postgres (≤ 10 min on a SQL warehouse); measured at once in the API locally, 2026-12-22 | Lead |
+| Limit saves | Saves and resets on the *Job limits* page | count per week | `kpi_name=job_limit_saves`; access audit `jobs.limits.manage` | informational | Lead |
+| Limits refused | Saves refused because a value is outside its bounds or a kind is unknown (nothing changed) | count | API 422/404 on `/api/platform/job-limits/{kind}` | informational; target 0 values saved outside the bounds | Lead |
+| Worker size from the app | Workers that started with `max_concurrent` saved in the app | count | `kpi_name=worker_max_concurrent` at worker start | informational | Lead |
+

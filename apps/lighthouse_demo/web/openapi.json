@@ -5305,6 +5305,71 @@
     "summary": "Gateway Model Change"
    }
   },
+  "/api/platform/job-limits": {
+   "get": {
+    "operationId": "show_api_platform_job_limits_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Show"
+   }
+  },
+  "/api/platform/job-limits/{kind}": {
+   "put": {
+    "operationId": "save_api_platform_job_limits__kind__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "kind",
+      "required": true,
+      "schema": {
+       "title": "Kind",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Save"
+   }
+  },
   "/api/platform/models": {
    "get": {
     "operationId": "platform_models_api_platform_models_get",

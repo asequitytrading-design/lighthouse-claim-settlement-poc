@@ -18,7 +18,7 @@ import logging
 import uuid
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from pydantic import BaseModel
 
@@ -45,20 +45,57 @@ PAGE_SIZES = (10, 25, 50, 100)  # ADR-022
 
 @dataclass(frozen=True)
 class FairUse:
-    """Defaults for every kind; a kind may set its own ``per_person``/``per_org`` (profile section ``jobs``)."""
+    """Defaults for every kind; a kind may set its own ``per_person``/``per_org`` (profile section ``jobs``).
+
+    ``overrides`` (X-68, ADR-051) gives what superadmins saved in the app: kind -> values, ``*`` for every kind. For one
+    value of one kind the first that is set counts: saved for the kind, the profile's for the kind, the kind's own
+    default (code), saved for every kind, the profile's for every kind."""
 
     per_person: int = 2
     per_org: int = 8
     queued_per_person: int = 20
     kinds: dict[str, dict[str, int]] = field(default_factory=dict)  # kind -> {"per_person": n, "per_org": m}
+    overrides: Callable[[], Mapping[str, Mapping[str, int]]] | None = field(default=None, compare=False)
+    source: Any = field(default=None, compare=False)  # what ``overrides`` reads (refreshed after a save)
+
+    def _saved(self) -> Mapping[str, Mapping[str, int]]:
+        if self.overrides is None:
+            return {}
+        try:
+            return self.overrides() or {}
+        except Exception:  # noqa: BLE001 - the tables not answering: the profile's values, never a stop
+            return {}
+
+    @staticmethod
+    def _of(table: Mapping[str, Mapping[str, int]], kind: JobKind) -> Mapping[str, int]:
+        # a process's own variant of a kind (``chat.turn.local.p<id>``, Q11) takes the limits set for the kind
+        return table.get(kind.name) or table.get(kind.name.split(".local.")[0], {})
+
+    def _value(self, kind: JobKind, name: str, own_default: int | None, default: int) -> int:
+        saved = self._saved()
+        for value in (
+            self._of(saved, kind).get(name),
+            self._of(self.kinds, kind).get(name),
+            own_default,
+            saved.get("*", {}).get(name),
+        ):
+            if value:
+                return int(value)
+        return int(default)
 
     def limits(self, kind: JobKind) -> tuple[int, int]:
-        # a process's own variant of a kind (``chat.turn.local.p<id>``, Q11) takes the limits set for the kind
-        own = self.kinds.get(kind.name) or self.kinds.get(kind.name.split(".local.")[0], {})
         return (
-            int(own.get("per_person") or kind.per_person or self.per_person),
-            int(own.get("per_org") or kind.per_org or self.per_org),
+            self._value(kind, "per_person", kind.per_person, self.per_person),
+            self._value(kind, "per_org", kind.per_org, self.per_org),
         )
+
+    def queued(self, kind: JobKind) -> int:
+        """How many jobs of the kind one person may have waiting."""
+        return self._value(kind, "queued_per_person", None, self.queued_per_person)
+
+    def max_concurrent(self, default: int) -> int:
+        """Jobs one worker runs at once: saved for every kind, else the profile's (read when a worker starts)."""
+        return int(self._saved().get("*", {}).get("max_concurrent") or default)
 
 
 class JobService:
@@ -175,7 +212,7 @@ class JobService:
         if requester.principal_id is None:
             return
         waiting = tx.count(kind.name, (JobStatus.QUEUED,), principal_id=requester.principal_id, org_id=requester.org_id)
-        if waiting >= self.fair_use.queued_per_person:
+        if waiting >= self.fair_use.queued(kind):
             self.logger.info(
                 "job waiting limit",
                 extra={"kpi_name": "jobs_waiting_limit", "job_kind": kind.name, "org_id": requester.org_id},

@@ -304,6 +304,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     from .job_routes import install_job_routes
 
     install_job_routes(app, services)  # background jobs: list, detail, cancel, live updates (Q4)
+    from .job_limits import install_job_limits
+
+    install_job_limits(app, services, log)  # job limits set by superadmins (X-68, ADR-051)
     features = settings.features
 
     @app.middleware("http")

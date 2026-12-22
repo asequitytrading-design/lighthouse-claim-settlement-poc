@@ -24,6 +24,7 @@ permissions:
   access.override: Do anything in every organization, past separation of duties, sharing and suspension (superadmins, ADR-045)
   gateway.connection.manage: Enter the connection to the AI gateway (for every organization; organization admins - Platform Team only)
   gateway.model.manage: Choose the model behind a gateway alias (every organization uses the same aliases)
+  jobs.limits.manage: Change how many background jobs run and wait at once, for every organization (superadmins, X-68)
   # organization administration
   org.view: See the organization and its members
   org.member.manage: Add and remove members, grant and revoke org roles, map identity-provider groups

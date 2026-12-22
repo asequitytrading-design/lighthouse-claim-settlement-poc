@@ -131,6 +131,8 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
         "/api/platform/gateway/connection",
     ): SIGNED_IN,  # the endpoints check gateway.connection.manage in Platform Team
     ("POST", "/api/platform/gateway/connection/test"): SIGNED_IN,
+    ("GET", "/api/platform/job-limits"): SIGNED_IN,  # the endpoints check jobs.limits.manage in Platform Team (X-68)
+    ("PUT", "/api/platform/job-limits/{kind}"): SIGNED_IN,
     ("PUT", "/api/platform/gateway/connection"): SIGNED_IN,
     ("DELETE", "/api/platform/gateway/connection"): SIGNED_IN,
     ("GET", "/api/platform/gateway/agents"): _r("agent.view"),  # active organization's agents only
