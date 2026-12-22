@@ -152,6 +152,13 @@ def test_the_active_admin_check_agrees_with_the_old_reads_in_every_case(env):
         ),
     )
     case(
+        "status '' (read as active by _status)",
+        lambda org: _raw(
+            env,
+            f"UPDATE {{mkt}}.principal SET status = '' WHERE principal_id = '{env.person(ORG_ADMIN_ROLE, org)[0].principal_id}'",
+        ),
+    )
+    case(
         "an admin binding that expires later",
         lambda org: env.store.add_binding(
             env.person(role=None, org=org)[0].principal_id,
@@ -169,6 +176,7 @@ def test_the_active_admin_check_agrees_with_the_old_reads_in_every_case(env):
         "after the inactive ones, an active one": (True, True),
         "status 'disabled' (suspended, before revision 0035)": (False, False),
         "an admin binding that expires later": (True, True),
+        "status '' (read as active by _status)": (True, True),
     }
 
 

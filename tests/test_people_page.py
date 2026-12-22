@@ -60,4 +60,4 @@ def test_the_active_admin_query_renders_in_every_dialect_as_one_existence_read()
         sql = AccessQueries(mkt="c.p_ai_marketplace", dialect=dialect).active_org_admin("o1", ORG_ADMIN_ROLE, NOW)
         assert "JOIN c.p_ai_marketplace.principal p ON p.principal_id = b.principal_id" in sql
         assert "b.revoked_at IS NULL" in sql and "b.expires_at IS NULL OR b.expires_at >" in sql
-        assert "p.status IS NULL OR p.status = 'active'" in sql and sql.endswith("LIMIT 1")
+        assert "COALESCE(p.status, '') IN ('', 'active')" in sql and sql.endswith("LIMIT 1")
