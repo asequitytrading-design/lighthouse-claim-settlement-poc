@@ -1,6 +1,6 @@
-// Evaluation jobs started from the UI: a provider that polls while jobs run, the Run evaluation
-// dialog, a progress card and finish notices. A job runs `lighthouse eval` for one registered
-// version on the server (same path as the CLI).
+// Evaluation jobs started from the UI: the Run evaluation dialog, a progress card and the finish notice. The job
+// list is followed by ActivityProvider (Q5: one poller for the tray, Activity and the Evaluations page). A job runs
+// `lighthouse eval` for one registered version on the server (same path as the CLI).
 import { createContext, ReactNode, useContext, useEffect, useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronRight, Loader2, Play, Square, X, XCircle } from "lucide-react";
 import { api, errorText, EvalJob, EvalOptions, fmt } from "../api";
