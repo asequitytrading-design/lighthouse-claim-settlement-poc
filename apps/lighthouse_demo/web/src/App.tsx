@@ -1,28 +1,60 @@
 import { FrameA11y, SkipLink } from "./components/a11y";
 import type React from "react";
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { useModels } from "./lib/useModels";
 import Sidebar, { ALL_ITEMS, featureOn, permits, TopBar, View } from "./components/Sidebar";
-import AgentWorkspace from "./components/AgentWorkspace";
-import AgentMarketplace from "./components/AgentMarketplace";
-import Playground from "./components/Playground";
-import PromptRegistry from "./components/PromptRegistry";
-import Dashboard from "./components/Dashboard";
-import Evals, { DatasetsPage, UseCasesPage } from "./components/Evals";
-import CliGuide from "./components/CliGuide";
-import ReviewQueue from "./components/ReviewQueue";
 import Home from "./components/Home";
-import DoctorPage from "./components/DoctorPage";
 import PageBoundary from "./components/PageBoundary";
-import { AgentsPage, GatewayPage, ModelsPage } from "./components/PlatformPages";
-import { ScorerLibraryPage } from "./components/ScorerLibrary";
+import { lazyNamed, lazyPage, PageLoading } from "./components/LazyPage";
 import ComingSoon, { ROADMAP_VIEWS, RoadmapView } from "./components/ComingSoon";
 import { AccessProvider, SignInGate, useAccess } from "./components/Access";
-import { AccessPage, OrganizationsPage } from "./components/AccessPages";
 import { EvalFinishedToast, JobsProvider, Nav, useJobs } from "./components/EvalJobs";
 import { ActivityPage, ActivityProvider, ActivityTray } from "./components/Activity";
 import { ActivityItem, EVAL_RUN, evalView } from "./lib/activity";
+
+// PF6: the first load carries the shell and Home; every other page loads its code when first opened.
+const AgentWorkspace = lazyPage(() => import("./components/AgentWorkspace"));
+const AgentMarketplace = lazyPage(() => import("./components/AgentMarketplace"));
+const Playground = lazyPage(() => import("./components/Playground"));
+const PromptRegistry = lazyPage(() => import("./components/PromptRegistry"));
+const Dashboard = lazyPage(() => import("./components/Dashboard"));
+const Evals = lazyPage(() => import("./components/Evals"));
+const DatasetsPage = lazyNamed(
+  () => import("./components/Evals"),
+  (m) => m.DatasetsPage,
+);
+const UseCasesPage = lazyNamed(
+  () => import("./components/Evals"),
+  (m) => m.UseCasesPage,
+);
+const CliGuide = lazyPage(() => import("./components/CliGuide"));
+const ReviewQueue = lazyPage(() => import("./components/ReviewQueue"));
+const DoctorPage = lazyPage(() => import("./components/DoctorPage"));
+const AgentsPage = lazyNamed(
+  () => import("./components/PlatformPages"),
+  (m) => m.AgentsPage,
+);
+const GatewayPage = lazyNamed(
+  () => import("./components/PlatformPages"),
+  (m) => m.GatewayPage,
+);
+const ModelsPage = lazyNamed(
+  () => import("./components/PlatformPages"),
+  (m) => m.ModelsPage,
+);
+const ScorerLibraryPage = lazyNamed(
+  () => import("./components/ScorerLibrary"),
+  (m) => m.ScorerLibraryPage,
+);
+const AccessPage = lazyNamed(
+  () => import("./components/AccessPages"),
+  (m) => m.AccessPage,
+);
+const OrganizationsPage = lazyNamed(
+  () => import("./components/AccessPages"),
+  (m) => m.OrganizationsPage,
+);
 
 function initialTheme(): "light" | "dark" {
   try {
@@ -235,82 +267,84 @@ function Shell() {
             />
             <main id="main" tabIndex={-1} className="flex-1 min-w-0 flex flex-col">
               <PageBoundary resetKey={view === "agents" ? `agents/${sub[0] ?? ""}` : `${view}/${sub.join("/")}`}>
-                {view === "agents" && sub[0] && (
-                  <AgentWorkspace
-                    agentId={sub[0]}
-                    sessionId={sub[1] ?? null}
-                    models={models}
-                    onRoute={(session, replace) => openAgent(sub[0], session, replace)}
-                    onBack={() => go(featureOn(features, "marketplace") ? "marketplace" : "home")}
-                  />
-                )}
-                {view === "playground" && (
-                  <Playground
-                    models={models}
-                    route={sub}
-                    onRoute={(p) => {
-                      setSub(p);
-                      window.history.replaceState(null, "", `#${["playground", ...p].join("/")}`);
-                    }}
-                    onOpenRegistry={(name, version) =>
-                      go("registry", name ? [encodeURIComponent(name), ...(version ? [version] : [])] : [])
-                    }
-                  />
-                )}
-                {view === "registry" && (
-                  <PromptRegistry
-                    route={sub}
-                    onRoute={(p) => go("registry", p)}
-                    onOpenRun={(id) => go("evals", [id])}
-                    onTest={(name, version) => go("playground", [encodeURIComponent(name), version])}
-                  />
-                )}
-                {view === "evals" && (
-                  <Evals
-                    route={sub}
-                    onRoute={(p) => go("evals", p)}
-                    onReview={(name, version, run) => go("registry", [encodeURIComponent(name), version, run])}
-                  />
-                )}
-                {view === "usecases" && (
-                  <UseCasesPage
-                    route={sub}
-                    onRoute={(p) => go("usecases", p)}
-                    onOpenPrompt={(name) => go("registry", [encodeURIComponent(name)])}
-                    onOpenDataset={(spec) => go("datasets", [encodeURIComponent(spec)])}
-                    onOpenRun={(id) => go("evals", [id])}
-                  />
-                )}
-                {view === "datasets" && <DatasetsPage spec={sub[0]} onRoute={(p) => go("datasets", p)} />}
-                {view === "scorers" && (
-                  <ScorerLibraryPage
-                    route={sub}
-                    onRoute={(p) => go("scorers", p)}
-                    onOpenRun={(id) => go("evals", [id])}
-                    onOpenUseCase={(...parts) => go("usecases", parts.map(encodeURIComponent))}
-                  />
-                )}
-                {view === "home" && <Home go={go} health={health} features={features} />}
-                {view === "doctor" && <DoctorPage onOpenJob={(id) => go("activity", [id])} />}
-                {view === "activity" && <ActivityPage route={sub} onRoute={(p) => go("activity", p)} onOpenItem={openItem} />}
-                {view === "agentsold" && <AgentsPage go={go} />}
-                {view === "marketplace" && (
-                  <AgentMarketplace route={sub} go={go} onRoute={(p) => go("marketplace", p)} features={features} />
-                )}
-                {view === "models" && <ModelsPage route={sub} onRoute={(p) => go("models", p)} go={go} />}
-                {view === "gateway" && <GatewayPage route={sub} health={health} go={go} />}
-                {view === "review" && (
-                  <ReviewQueue
-                    onOpen={(name, version, run) => go("registry", [encodeURIComponent(name), version, ...(run ? [run] : [])])}
-                  />
-                )}
-                {view === "observability" && (
-                  <Dashboard route={sub} onRoute={(p) => go("observability", p)} lakebase={features?.lakebase !== false} />
-                )}
-                {view === "cli" && <CliGuide />}
-                {view === "access" && <AccessPage />}
-                {view === "organizations" && <OrganizationsPage />}
-                {ROADMAP_VIEWS.includes(view as RoadmapView) && <ComingSoon view={view as RoadmapView} onView={setView} />}
+                <Suspense fallback={<PageLoading />}>
+                  {view === "agents" && sub[0] && (
+                    <AgentWorkspace
+                      agentId={sub[0]}
+                      sessionId={sub[1] ?? null}
+                      models={models}
+                      onRoute={(session, replace) => openAgent(sub[0], session, replace)}
+                      onBack={() => go(featureOn(features, "marketplace") ? "marketplace" : "home")}
+                    />
+                  )}
+                  {view === "playground" && (
+                    <Playground
+                      models={models}
+                      route={sub}
+                      onRoute={(p) => {
+                        setSub(p);
+                        window.history.replaceState(null, "", `#${["playground", ...p].join("/")}`);
+                      }}
+                      onOpenRegistry={(name, version) =>
+                        go("registry", name ? [encodeURIComponent(name), ...(version ? [version] : [])] : [])
+                      }
+                    />
+                  )}
+                  {view === "registry" && (
+                    <PromptRegistry
+                      route={sub}
+                      onRoute={(p) => go("registry", p)}
+                      onOpenRun={(id) => go("evals", [id])}
+                      onTest={(name, version) => go("playground", [encodeURIComponent(name), version])}
+                    />
+                  )}
+                  {view === "evals" && (
+                    <Evals
+                      route={sub}
+                      onRoute={(p) => go("evals", p)}
+                      onReview={(name, version, run) => go("registry", [encodeURIComponent(name), version, run])}
+                    />
+                  )}
+                  {view === "usecases" && (
+                    <UseCasesPage
+                      route={sub}
+                      onRoute={(p) => go("usecases", p)}
+                      onOpenPrompt={(name) => go("registry", [encodeURIComponent(name)])}
+                      onOpenDataset={(spec) => go("datasets", [encodeURIComponent(spec)])}
+                      onOpenRun={(id) => go("evals", [id])}
+                    />
+                  )}
+                  {view === "datasets" && <DatasetsPage spec={sub[0]} onRoute={(p) => go("datasets", p)} />}
+                  {view === "scorers" && (
+                    <ScorerLibraryPage
+                      route={sub}
+                      onRoute={(p) => go("scorers", p)}
+                      onOpenRun={(id) => go("evals", [id])}
+                      onOpenUseCase={(...parts) => go("usecases", parts.map(encodeURIComponent))}
+                    />
+                  )}
+                  {view === "home" && <Home go={go} health={health} features={features} />}
+                  {view === "doctor" && <DoctorPage onOpenJob={(id) => go("activity", [id])} />}
+                  {view === "activity" && <ActivityPage route={sub} onRoute={(p) => go("activity", p)} onOpenItem={openItem} />}
+                  {view === "agentsold" && <AgentsPage go={go} />}
+                  {view === "marketplace" && (
+                    <AgentMarketplace route={sub} go={go} onRoute={(p) => go("marketplace", p)} features={features} />
+                  )}
+                  {view === "models" && <ModelsPage route={sub} onRoute={(p) => go("models", p)} go={go} />}
+                  {view === "gateway" && <GatewayPage route={sub} health={health} go={go} />}
+                  {view === "review" && (
+                    <ReviewQueue
+                      onOpen={(name, version, run) => go("registry", [encodeURIComponent(name), version, ...(run ? [run] : [])])}
+                    />
+                  )}
+                  {view === "observability" && (
+                    <Dashboard route={sub} onRoute={(p) => go("observability", p)} lakebase={features?.lakebase !== false} />
+                  )}
+                  {view === "cli" && <CliGuide />}
+                  {view === "access" && <AccessPage />}
+                  {view === "organizations" && <OrganizationsPage />}
+                  {ROADMAP_VIEWS.includes(view as RoadmapView) && <ComingSoon view={view as RoadmapView} onView={setView} />}
+                </Suspense>
               </PageBoundary>
             </main>
           </div>

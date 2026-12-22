@@ -58,7 +58,6 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from ..exceptions import (
@@ -1551,7 +1550,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     dist = settings.web_dist
     if dist.is_dir() and (dist / "index.html").exists():
         if (dist / "assets").is_dir():
-            app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+            from .static_assets import CompressedAssets
+
+            # hashed files: compressed copies when the browser accepts them, cached for a year (PF6)
+            app.mount("/assets", CompressedAssets(directory=dist / "assets"), name="assets")
 
         @app.get("/{path:path}", include_in_schema=False)
         def spa(path: str):
