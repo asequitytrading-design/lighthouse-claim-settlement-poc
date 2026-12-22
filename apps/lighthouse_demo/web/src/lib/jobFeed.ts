@@ -128,7 +128,7 @@ export function createJobFeed(options: FeedOptions): JobFeed {
       if (stream !== s) return;
       let notice: string | Notice = "job_feed_access_changed";
       try {
-        notice = (JSON.parse(event.data ?? "{}") as { notice?: string }).notice ?? notice;
+        notice = (JSON.parse(event.data ?? "{}") as { notice?: string | Notice }).notice ?? notice;
       } catch {
         /* keep the code */
       }

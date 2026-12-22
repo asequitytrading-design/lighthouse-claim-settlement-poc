@@ -121,6 +121,9 @@ def install_job_routes(app: FastAPI, services) -> None:
             raise
 
         def _labelled(event: dict) -> dict:
+            if event.get("type") == "access_changed" and isinstance(event.get("notice"), str):
+                # the catalogued notice itself, so the page says it in the words of every other notice (ADR-023)
+                return {**event, "notice": notice_for_code(event["notice"]) or event["notice"]}
             job = event.get("job")
             if isinstance(job, dict) and "kind" in job:
                 return {**event, "job": {**job, "label": services.job_service.label(job["kind"])}}
