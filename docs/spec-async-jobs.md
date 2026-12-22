@@ -238,6 +238,12 @@ started and in *Activity*:
   queued or running" check reads open `eval.run` jobs (resource `<prompt>@<version>`, ops revision `ops_0003`). The
   UI follows evaluations through the Activity provider (`evalView`); the results page asks for traces again only while
   their job loads them. The gateway check's *Check now* is a `platform.gateway_check` job too. Not run on Databricks.
+  After the first review: lists and the live feed show a traces job's counts only (`JobKind.result_view`); only a
+  complete load is kept 30 days (partial or empty: ten minutes), a failed one shows its notice with *Load again*; a
+  review decision loads the traces again; the evaluation's dedupe key is per person (`dedupe_per_person`); the
+  in-memory engine keeps `concurrency_limit`; the child is stopped on every way out of its job, handed on when the
+  worker stops (`WorkerStopping`) and ends by itself when its worker is killed; a kind unknown to the API shows no
+  result.
 - **Q7 Playground:** kind `playground.run`; results stored with the person's access (retention 30 days, not in
   observability tables), listed in the Playground's history and reopenable.
 - **Q8 Studio and scorers:** studio record and scorer drafting, scorer trial, scorer version check, the first test of

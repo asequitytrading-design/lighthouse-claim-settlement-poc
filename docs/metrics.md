@@ -331,6 +331,8 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Evaluation wait | Time an `eval.run` job waits before it starts (fair use: one per person, two per organization) | s, p50/p95 | `job.started_at - job.queued_at` | baseline from the first team rehearsal; target p95 under 5 minutes | Lead |
 | Evaluations without a verdict | `eval.run` jobs that failed with `eval_no_verdict` | % of finished | `job.notice_code`; log event `eval_job_no_verdict` (`exit_code`, `cli_error`) | target under 5 %; each one read in the worker log | Lead |
 | Trace page waits | Results pages that waited on a trace search in the request | count | the route (`/api/evals/runs/{id}/traces` never searches; `tests/test_api_registry.py`) | before: every first open (up to 120 s); target 0 | Lead |
+| Trace loads failed | `eval.traces` jobs that failed after their retry (`eval_traces_unavailable`) | count per day | `job.notice_code`; log event `eval_traces_unavailable` (`error_type`) | target 0 on a workspace with trace access; each one shown on the results page with *Load again* | Lead |
+| Partial trace loads | `eval.traces` results with fewer traces than the run's cases (or unreadable ones) | % of loads | log event `eval_traces_loaded` (`complete`, `expected`, `unreadable`) | target under 5 %; read again after ten minutes | Lead |
 | Trace results cleared | `eval.traces` results dropped after 30 days | count per day | log event `job results cleared` (`kpi_name` `job_results_cleared`) | target: every result older than 30 days, within an hour | Lead |
 
 ### Platform operations as jobs and schedules (Q10, spec-async-jobs)

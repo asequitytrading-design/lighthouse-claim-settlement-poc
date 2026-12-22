@@ -1571,10 +1571,14 @@ memory, lost on a restart. Reading a run's traces for the results page was a tra
 - **`eval.traces`** follows a run, as the person who started it (or started by the results page for runs from before
   Q6 or from the CLI). It searches the run's traces once and keeps them as its result: each case's request, response
   and assessments. This is the first text in the job store, so: the result is read only through the prompt's scope
-  (the route checks the run's organization and prompt share, ADR-043) and `result_permission` `eval.view`; it is
+  (the route checks the run's organization and prompt share, ADR-043); the job list, detail and live feed show counts
+  only (`JobKind.result_view`), also to the person who started it, and `result_permission` is `eval.view`; it is
   cleared after 30 days (`JobKind.keep_result_days`, the worker's hourly `jobs.clear_results` schedule); it is never
   logged and never in observability tables. The text is synthetic case data and model output, the same the MLflow run
-  already holds.
+  already holds. Only a complete load (a trace for every case) is kept 30 days; a partial or empty one is read again
+  after ten minutes (traces arrive late); a failed search fails the job (retried once) and the page shows its notice
+  with *Load again*, never starting loads on its own; a review decision loads the copy again, so the reviewer's
+  assessment shows.
 - `POST /api/evals/jobs` and configuration runs answer `202`; the old list, detail and cancel routes went (Activity
   reads `/api/jobs`). The registry refuses to retire a version while an `eval.run` job for it waits or runs.
 
