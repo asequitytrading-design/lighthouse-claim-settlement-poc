@@ -1,0 +1,5 @@
+{
+  "_comment": "PF6 (docs/spec-performance.md): the JavaScript index.html loads before anything else (entry and modulepreload), at most half of the single bundle of 2026-12-20 (1284811 bytes, 359469 gzip). Lower it as the first load shrinks; raise it only with the Lead.",
+  "initial_js_bytes": 642405,
+  "initial_js_gzip_bytes": 179734
+}

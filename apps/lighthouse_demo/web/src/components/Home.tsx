@@ -4,7 +4,7 @@
 // so one unavailable source shows its notice without hiding the rest (ADR-023). PF4: the page shows at once; which
 // cards ask for anything is decided before any call (lib/homeLoads.ts: never for a switched-off feature), and
 // leaving Home cancels the calls still running (lib/abortScope.ts).
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, Suspense, useEffect, useState } from "react";
 import {
   BarChart3,
   ClipboardCheck,
@@ -21,7 +21,9 @@ import {
 import { access, api, DatasetInfo, fmt, forMe, PromptSummary, PublishedPrompt, QueueEntry, ReviewQueue, UseCaseList } from "../api";
 import { useAccess } from "./Access";
 import HomeHero, { Next } from "./HomeHero";
-import { Daily, DAYS, failing, Heading, Pulse, ReleaseLoop, Signal, Usage } from "./HomePulse";
+import { DAYS, failing, Heading, ReleaseLoop, Signal } from "./HomePulse";
+import { lazyPage, PageLoading } from "./LazyPage";
+import PageBoundary from "./PageBoundary";
 import { Card } from "./Page";
 import { Badge, btn, Empty, ErrorNotice, OpenButton, Stat, Verdict } from "./ui";
 import { useJobs } from "./EvalJobs";
@@ -31,6 +33,8 @@ import { agentSource, featureSwitch, homeLoads, type Persona } from "../lib/home
 import { useModels } from "../lib/useModels";
 
 type Go = (view: View, parts?: string[]) => void;
+// PF6: the administrators' charts (and the chart library) load only when an administrator's Home shows them
+const AdminCharts = lazyPage(() => import("./HomeCharts"));
 type Load<T> = { data: T | null; error: unknown; loading: boolean };
 
 /** ``when`` false: nothing is asked for and nothing is shown as missing. Leaving Home (or ``when`` turning false)
@@ -852,11 +856,12 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
             <Heading eyebrow="Platform pulse" title="What changed, and why it matters" />
             <ErrorNotice error={week.error} compact className="mb-4" />
             {!week.loading && (
-              <Pulse data={week.data} signals={signals} go={go}>
-                <Daily data={week.data} runs={runs.data?.runs ?? []} go={go} />
-              </Pulse>
+              <PageBoundary resetKey="admin-charts">
+                <Suspense fallback={<PageLoading label="Loading charts" />}>
+                  <AdminCharts data={week.data} runs={runs.data?.runs ?? []} orgs={orgs.data?.orgs ?? null} signals={signals} go={go} />
+                </Suspense>
+              </PageBoundary>
             )}
-            <Usage data={week.data} orgs={orgs.data?.orgs ?? null} go={go} />
           </>
         )}
         <Heading eyebrow="Your work" title={reads ? "What is going on" : "Pick up where things stand"} />

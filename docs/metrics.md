@@ -405,6 +405,15 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Progress interval | Time between job-list polls while an evaluation runs | s | `poller.test.ts` (active job); `ACTIVE_POLL_MS` | baseline 2 s; target 2-5 s (3 s) | SDE3 |
 | Failing-poll notice | Consecutive failed polls before the user sees a catalogued notice; wait between retries | count; s | `poller.test.ts` (failures) | baseline never (errors were swallowed); target notice after 3, wait doubles up to 60 s | SDE3 |
 
+### Smaller first load (PF6, `docs/spec-performance.md`)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Initial JavaScript | JavaScript `index.html` loads before anything else (entry and modulepreload), raw and gzip | bytes | `npm run build` (`scripts/bundle-budget.mjs`, budget in `bundle-budget.json`); CI `test` | baseline 1,284,811 raw / 359,469 gzip (one bundle, 2026-12-20); budget half of that (642,405 / 179,734); 2026-12-22: 300,223 / about 90,800 | SDE3 |
+| First-load JavaScript transferred | JavaScript bytes on the wire, cold cache, until Home is idle | bytes | browser (Playwright `request.sizes()`, network log) | baseline 1,284,811 (sent uncompressed); target less than half; local 2026-12-22: 78,610 for a developer, 175,230 for an org admin (Home's charts) | SDE3 |
+| Compressed asset share | `/assets` responses sent with `Content-Encoding` br or gzip, of those the browser accepted it for | percent | response headers (`tests/test_first_load.py`); access log | baseline 0; target 100 for JS, CSS and SVG | SDE3 |
+| Page code load failures | Pages whose code did not arrive after its retry (the "This page could not be loaded" notice) | count | browser console / notice code `page_load_failed` | 0 outside a redeploy | SDE3 |
+
 ### People page (PF5, `docs/spec-performance.md`)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
