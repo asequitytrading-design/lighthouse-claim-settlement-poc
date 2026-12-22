@@ -41,6 +41,6 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | X-65 | Update the architecture (AWS + Databricks + Kong) with this week's changes: Postgres with pgvector and PgQueuer, worker service, three modules, performance plan | Lead | done #170 | `docs/x-65-architecture-update` | 2026-12-21 | Monday 2026-12-21; `docs/architecture/` | P0 | docs |
 | AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead | open | – | 2026-12-20 | After AC1-AC11; Lead's OK; AC1-AC11 are local only | P0 | api |
 | US12 | Next phase: Python scorers written by the studio from the user's description, approved, run only in evaluation jobs | TL | open | – | 2026-12-20 | Starts once every P0 and P1 item of the team is done | P2 | core |
-| AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | Lead | open | – | 2026-12-20 | AG5 waits for the answers | P1 | docs |
+| AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | Lead | blocked: questions sent to the client's Kong team; answers expected first week of January 2027 | – | 2026-12-22 | AG5 waits for the answers | P1 | docs |
 | AG5 | Budgets counted by Kong, using the stop of AG7 | Lead | open | – | 2026-12-20 | Revision 0031; after AG1, AG7, B3; needs the AI Gateway Enterprise licence | P1 | core |
 | AG6 | Later: automated prompt delivery to agents, with the client's team | SDE3 | open | – | 2026-12-20 | With the client's team | P1 | docs |
