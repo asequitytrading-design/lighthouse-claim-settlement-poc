@@ -187,3 +187,18 @@ def finished(get, worker, response, reader: str = "/api/datasets/jobs/{id}"):
     job_id = response.json()["job_id"]
     worker.wait(job_id)
     return _Answer(get(reader.format(id=job_id)))
+
+
+_CHAT_WORKERS: list[Worker] = []
+
+
+def chat_worker(services) -> Worker:
+    """A test worker for an app whose chat turns run as jobs (Q11), stopped after the test (``conftest``)."""
+    worker = Worker(services).__enter__()
+    _CHAT_WORKERS.append(worker)
+    return worker
+
+
+def stop_chat_workers() -> None:
+    while _CHAT_WORKERS:
+        _CHAT_WORKERS.pop().__exit__(None, None, None)

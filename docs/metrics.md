@@ -364,6 +364,15 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Import job failures | `dataset.*`, `golden.adopt`, `people.import` and `seed.import` jobs that ended `failed`, by notice code | count per day | job store (`notice_code`) | target 0 outside a store outage; each one names its cause in the notice | Lead |
 | People rows audited | `person.import.row` events per people-import job against its row count | ratio | access audit (`request_id` = job ID) | target 1.0: every row's outcome readable by the admin (ADR-052) | Lead |
 
+### Chat turns on the queue (Q11, spec-async-jobs)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Turns at once | `chat.turn` jobs running at the same time in one process | count | `/metrics` `lighthouse_worker_jobs_running` | before: 1 (the process-wide lock); target `worker.max_concurrent` per worker | Lead |
+| First event delay | Time from `POST /api/chat` to the turn's first agent event on the page | ms | `request_timing` (PF0) and the turn's first `chat_turn_event` | target under 1 s more than before (queue plus the 0.15 s read) | Lead |
+| Turns finished unseen | Turns that ended while nobody followed them, then shown on return | count per day | job store (`chat.turn`, succeeded) against streams closed early | baseline from the first team rehearsal; each one is a reply that was kept instead of lost | Lead |
+| Stopped turns | `chat.turn` jobs ended `cancelled` | count per day | job store (`notice_code` `job_cancelled`) | baseline from the first rehearsal | Lead |
+
 ### Platform operations as jobs and schedules (Q10, spec-async-jobs)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |

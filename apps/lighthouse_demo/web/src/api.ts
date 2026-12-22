@@ -446,9 +446,14 @@ export const api = {
   sessions: (agent?: string) =>
     json<{ sessions: SessionSummary[] }>(`/api/sessions${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`).then((r) => r.sessions),
   session: (id: string) =>
-    json<{ session_id: string; title: string; agent_id: string; messages: { role: string; content: string; meta: any }[] }>(
-      `/api/sessions/${id}`,
-    ),
+    json<{
+      session_id: string;
+      title: string;
+      agent_id: string;
+      messages: { role: string; content: string; meta: any }[];
+      /** A reply still being made in the background (Q11). */
+      turn: { turn_id: string; status: string; events: number } | null;
+    }>(`/api/sessions/${id}`),
   deleteSession: (id: string) => json(`/api/sessions/${id}`, { method: "DELETE" }),
   // Q7: a Playground run is a background job (202 with its ID); its result opens from the person's history
   playground: (models: string[], prompt: string, system?: string) =>
@@ -1546,6 +1551,16 @@ export async function streamChat(
     body: JSON.stringify(body),
     signal,
   });
+  await readEvents(response, onEvent);
+}
+
+/** A reply of the person's own conversation from its first event on, as it comes (Q11): one left or still running. */
+export async function followTurn(sessionId: string, turnId: string, onEvent: (e: AgentEvent) => void, signal?: AbortSignal) {
+  const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}?after=0`, { signal });
+  await readEvents(response, onEvent);
+}
+
+async function readEvents(response: Response, onEvent: (e: AgentEvent) => void) {
   if (!response.ok || !response.body) throw await apiError(response);
   const reader = response.body.getReader();
   const decoder = new TextDecoder();

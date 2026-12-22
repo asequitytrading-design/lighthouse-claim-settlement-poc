@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.32.0 · 2026-12-22 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.33.0 · 2026-12-22 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -288,3 +288,4 @@ data-classification and retention checks before anything is copied.
 | 1.29.0 | 2026-12-21 | Port #18 used for platform operations (Q10): worker schedules claim their rounds in `schedule_run` (ops revision `ops_0002`, Postgres only, plain `CREATE TABLE IF NOT EXISTS`; in memory without an operational store) and replace the API's gateway-check and Kong usage threads; job kinds `platform.doctor`, `platform.gateway_check`, `release.record`. No new vendor code. Tested on local Postgres, not yet on Lakebase |
 | 1.31.0 | 2026-12-22 | Port #18 carries evaluations (Q6): `eval.run` runs `lighthouse eval` in a child process in the worker (before: `api/jobs.py` in the API process), `eval.traces` searches a run's MLflow traces in the worker and keeps them as its result for 30 days (`jobs.clear_results` schedule); ops revision `ops_0003` (index `job_resource`, Postgres only, plain `CREATE INDEX IF NOT EXISTS`). No new vendor service. |
 | 1.32.0 | 2026-12-22 | Port #5 (DatasetStore) is also reached from the worker (Q9): the dataset service moved to core (`dataset_service.py`, `api/datasets.py` re-exports it) with one builder, `build_dataset_store`, for the API and the worker; `dataset_jobs.py` writes uploads, golden adoptions, people imports and seed packs in background jobs. Named access query `audit_of_request` (SQL subset). No new vendor service. |
+| 1.33.0 | 2026-12-22 | The conversation store (Postgres or Lakebase, `sessions/postgres.py`; SQLite locally) gains `chat_turn` and `chat_turn_event` (Q11): a chat turn runs as a `chat.turn` job and writes its events there; plain `CREATE TABLE IF NOT EXISTS` in the store's own schema script, same SQL on both. No new vendor service. |
