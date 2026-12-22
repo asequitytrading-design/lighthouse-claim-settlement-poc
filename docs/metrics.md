@@ -432,3 +432,13 @@ Measured with `scripts/spike_pgqueuer.py all` (PgQueuer 2.3.1, local Postgres 16
 | Home calls for switched-off features | Home calls to routes of a feature that is off | count | `src/lib/homeLoads.test.ts`; `feature_disabled` responses | baseline possible (loaders started before the feature map arrived); target 0 | SDE3 |
 | Home calls cancelled on leaving | Card calls still running when a person leaves Home that are aborted | count | browser network log (`net::ERR_ABORTED`); `src/lib/abortScope.test.ts` | baseline 0 (they ran on and were dropped); locally 11 of 11 aborted | SDE3 |
 | Liveness cost | Configuration reads, credential builds and database probes of one `GET /api/health` | count | `tests/test_ui_start.py`; `perf_probe.py` (`stmts`: only the session cookie's, or 0 without one) | baseline 1 configuration refresh per TTL, a credential build and a Lakebase probe per call; target 0 (moved to `/api/health/deep`) | SDE3 |
+
+### Session end while a page is open (X-69)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Pages left open after the session ended | Page changes a person can still make inside the app after their session ended (expired, or signed out in another tab), access control enforced | count | browser run (enforce mode); `src/lib/session.test.ts` | baseline unlimited (every page showed a "Please sign in" notice until a reload); target 0: the first refused call opens the sign-in page; measured 0 locally, 2026-12-22 | Lead |
+| Session checks per refusal burst | `/api/me` calls after a page's calls are refused together | count | `src/lib/session.test.ts` | target 1 per burst (ten refused calls check once) | Lead |
+| Other tabs after a sign-out | Open tabs of the app that still show it after the person signs out in one tab | count | browser run, two tabs | baseline every other tab until its next call; target 0 within 3 s; measured 0 locally | Lead |
+| Return after signing in again | The person lands on the page they were on when the session ended | yes/no | browser run | target yes (only paths on this app, as the server's `safe_next`); measured yes, twice | Lead |
+
