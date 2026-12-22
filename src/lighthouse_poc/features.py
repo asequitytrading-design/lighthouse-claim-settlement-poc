@@ -44,6 +44,7 @@ API_PREFIXES: Mapping[str, tuple[str, ...]] = {
     "access": ("/api/access",),
     "activity": (
         "/api/jobs",
+        "/api/platform/job-limits",  # the Job limits page (X-68)
     ),  # background jobs and their live updates (Q4), the Activity page (Q5); evaluations follow it (Q6)
     "roadmap": (),
 }

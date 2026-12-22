@@ -55,6 +55,10 @@ const OrganizationsPage = lazyNamed(
   () => import("./components/AccessPages"),
   (m) => m.OrganizationsPage,
 );
+const JobLimitsPage = lazyNamed(
+  () => import("./components/JobLimits"),
+  (m) => m.JobLimitsPage,
+);
 
 function initialTheme(): "light" | "dark" {
   try {
@@ -349,6 +353,7 @@ function Shell() {
                   {view === "cli" && <CliGuide />}
                   {view === "access" && <AccessPage />}
                   {view === "organizations" && <OrganizationsPage />}
+                  {view === "joblimits" && <JobLimitsPage />}
                   {ROADMAP_VIEWS.includes(view as RoadmapView) && <ComingSoon view={view as RoadmapView} onView={setView} />}
                 </Suspense>
               </PageBoundary>

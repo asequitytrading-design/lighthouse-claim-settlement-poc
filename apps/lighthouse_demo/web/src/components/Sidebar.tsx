@@ -7,6 +7,7 @@ import {
   BookMarked,
   Bot,
   Building2,
+  Gauge,
   ChevronRight,
   ClipboardCheck,
   Cpu,
@@ -55,6 +56,7 @@ export type View =
   | "cli"
   | "access"
   | "organizations"
+  | "joblimits"
   | "environments";
 
 // Feature switches (config/features.yaml, ADR-027): the API reports them in /api/bootstrap (useAccess().features,
@@ -80,6 +82,7 @@ export const FEATURE_OF: Record<View, string> = {
   doctor: "doctor",
   access: "access",
   organizations: "access",
+  joblimits: "activity",
   environments: "roadmap",
 };
 export const featureOn = (features: Features | null | undefined, view: View): boolean => !features || features[FEATURE_OF[view]] !== false;
@@ -89,6 +92,7 @@ export const PERMISSION_OF: Partial<Record<View, string | string[]>> = {
   playground: "playground.run",
   access: ["org.member.manage", "org.settings.manage", "access.audit.view"],
   organizations: ["org.manage", "org.create"],
+  joblimits: "jobs.limits.manage",
   doctor: "doctor.run",
   activity: "job.view",
 };
@@ -133,6 +137,7 @@ export const GROUPS: { label: string; items: Item[] }[] = [
 const ADMIN: Item[] = [
   { id: "access", label: "Access & roles", icon: ShieldCheck },
   { id: "organizations", label: "Organizations", icon: Building2 },
+  { id: "joblimits", label: "Job limits", icon: Gauge }, // superadmins (X-68)
 ];
 // Reachable by URL only, not listed in the panel (X-14): the Doctor (setup checks, also notebook 07 and
 // `lighthouse platform doctor`), the Environments preview, and the earlier Agents page ("Agent Registry
