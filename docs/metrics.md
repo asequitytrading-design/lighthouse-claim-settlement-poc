@@ -471,3 +471,11 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | Limits refused | Saves refused because a value is outside its bounds or a kind is unknown (nothing changed) | count | API 422/404 on `/api/platform/job-limits/{kind}` | informational; target 0 values saved outside the bounds | Lead |
 | Worker size from the app | Workers that started with `max_concurrent` saved in the app | count | `kpi_name=worker_max_concurrent` at worker start | informational | Lead |
 
+
+### Lakebase conversation store (PF7, `docs/spec-performance.md`)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Effective conversation store | The store the app runs with: `requested`, `in_use`, `fallback`, `reason` | label | `GET /api/health/deep` → `conversation_store`; Doctor *conversation store* | baseline: SQLite on Databricks without a sign (no `PGHOST` from an autoscaling project); target: Lakebase, no fallback | Lead |
+| Store fallbacks | App starts that fell back to SQLite | count | `session_store_fallback` log (error category `session_store`) | target 0 | Lead |
+| Conversations kept over a restart | Conversations still there after a controlled app restart | yes/no | runbook A7 check | measured 2026-12-22 against Lakebase from a laptop (written, read back by two later processes); target yes on the client's workspace | Lead |

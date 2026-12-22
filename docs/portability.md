@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.34.0 · 2026-12-22 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.35.0 · 2026-12-22 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -104,7 +104,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `agents/use_case_studio/`, `api/studio.py` | P | – (one chat route through the gateway client; prompt from the registry port; samples through the dataset store port) | 1, 6 | US7, US8 |
 | `agents/claims_copilot/agent.py`, `synthetic_claims.py` | A | tool wiring; synthetic data written to UC | 4, 8 | – |
 | `sessions/store.py`, `sessions/cache.py`, `sessions/factory.py` | P | – | 11 | – |
-| `sessions/postgres.py` | A | Lakebase OAuth token refresh | 11, 12 | plain Postgres path already works locally |
+| `sessions/postgres.py` | A | Lakebase OAuth token refresh; the host of an autoscaling project's endpoint (`postgres` API, `lakebase_target`) when no `PGHOST` is bound | 11, 12 | plain Postgres path already works locally; RDS gets its host from the DSN |
 | `api/registry.py`, `api/evaluations.py`, `eval_jobs.py`, `api/usage_dashboard.py` | P | MLflow + named platform queries (`eval_jobs.py`: MLflow trace search in the worker, Q6) | 4, 6, 7 | no dialect SQL left (window queries via `dialect.latest_per`, time windows via `dialect.since`) |
 | `dataset_service.py` (re-exported as `api/datasets.py`) | A | MLflow managed-evals API (records); `information_schema` via the dialect; built by `build_dataset_store` for the API and the worker (Q9) | 5 | versions and compare through the DatasetStore port (done) |
 | `platform/saved_datasets.py`, `dataset_import.py`, `dataset_jobs.py`, `api/dataset_routes.py` | P | open-source MLflow dataset API for the copy only | 5 | named query `dataset_saves` in the SQL subset |
@@ -290,3 +290,4 @@ data-classification and retention checks before anything is copied.
 | 1.32.0 | 2026-12-22 | Port #5 (DatasetStore) is also reached from the worker (Q9): the dataset service moved to core (`dataset_service.py`, `api/datasets.py` re-exports it) with one builder, `build_dataset_store`, for the API and the worker; `dataset_jobs.py` writes uploads, golden adoptions, people imports and seed packs in background jobs. Named access query `audit_of_request` (SQL subset). No new vendor service. |
 | 1.33.0 | 2026-12-22 | The conversation store (Postgres or Lakebase, `sessions/postgres.py`; SQLite locally) gains `chat_turn` and `chat_turn_event` (Q11): a chat turn runs as a `chat.turn` job and writes its events there; plain `CREATE TABLE IF NOT EXISTS` in the store's own schema script, same SQL on both. No new vendor service. |
 | 1.34.0 | 2026-12-22 | Job limits set in the app (X-68, ADR-051, Alembic 0037, plain CREATE TABLE): table `job_limit` read with a time to live by the API and every worker (`platform/job_limits.py`, `LiveJobLimits`), written with the dialect's literals (DELETE, INSERT). Tested on Postgres, not yet on a workspace |
+| 1.35.0 | 2026-12-22 | PF7: the SessionStore finds an autoscaling Lakebase project's host through the `postgres` API (`GET .../projects/<p>/branches/<b>/endpoints/primary`, direct host) when no database resource is bound (`PGHOST` missing); app env `LIGHTHOUSE_LAKEBASE_DATABASE`, `LIGHTHOUSE_LAKEBASE_BRANCH`. Health and the Doctor report the store in use and any fallback. Tested against Lakebase on a Free Edition workspace from a laptop; not yet as a deployed app |

@@ -44,6 +44,7 @@ resources:
           - {name: LIGHTHOUSE_LAKEBASE_INSTANCE, value: "${var.lakebase_instance}"}
           # PF7: an autoscaling project cannot be bound (no PGHOST); the app finds its host from the project name
           - {name: LIGHTHOUSE_LAKEBASE_DATABASE, value: "${var.lakebase_database}"}
+          - {name: LIGHTHOUSE_LAKEBASE_BRANCH, value: "${var.lakebase_branch}"}
           - {name: LIGHTHOUSE_SQLITE_PATH, value: /tmp/lighthouse/sessions.db}
           # Genie is off in the demo scope; to enable it add LIGHTHOUSE_GENIE_SPACE_ID (docs/feature-flags.md)
           - {name: DATABRICKS_WAREHOUSE_ID, value_from: sql-warehouse}
