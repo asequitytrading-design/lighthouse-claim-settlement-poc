@@ -498,8 +498,12 @@ audit shows no unexpected refusals. Migrations must be at head (revision 0027 or
 | Where the app runs | `identity` | What the app trusts |
 |---|---|---|
 | Databricks App | `databricks_apps` | the user headers the Apps proxy adds after the workspace sign-in |
-| AWS ECS / EKS behind an Application Load Balancer with OpenID Connect | `oidc_header` | the load balancer's signed `x-amzn-oidc-data` token (ES256, checked against the region's public keys; set `access.alb_region`) |
+| AWS ECS / EKS behind an Application Load Balancer with OpenID Connect | `oidc_header` | the load balancer's signed `x-amzn-oidc-data` token (ES256, checked against the region's public keys; set `access.alb_region`, and `access.alb_arn` to your load balancer's ARN: only its tokens are accepted, and the app does not start without it) |
 | Anywhere, the app runs the sign-in itself | `oidc` | an ID token from the identity provider (Authorization Code + PKCE; `access.oidc_issuer`, `oidc_client_id`, `oidc_client_secret_env`, `oidc_redirect_uri`) |
+
+With `oidc_header` or `databricks_apps`, a script that changes something through the API reads first (for example
+`GET /api/me`), keeps the cookies and sends the `lh_csrf` value as `X-Lighthouse-CSRF`: a change on the call that
+starts a session is refused (403, nothing done).
 
 **2. Register the app in Entra ID** (for `oidc_header` or `oidc`; the client's identity admin does this):
 - App registration, platform *Web*, redirect URI `https://<app host>/auth/callback` (`oidc`) or the load

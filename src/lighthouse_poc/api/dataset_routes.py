@@ -84,12 +84,17 @@ def read_upload(
     return build_records(sample, roles), sample.columns, roles
 
 
+def is_dataset_of(services, use_case: str, dataset: str, request: Request) -> bool:
+    """A saved dataset of this use case that belongs to the active organization (unassigned: Platform Team's)."""
+    if (services.dataset_use_case(dataset) or {}).get("name") != use_case:
+        return False
+    scope = scope_of(request)
+    return scope is None or scope.owns("dataset", dataset)
+
+
 def dataset_of(services, use_case: str, dataset: str, request: Request) -> list[dict]:
     """Records of a saved dataset of this use case and organization; any other does not exist."""
-    scope = scope_of(request)
-    if (services.dataset_use_case(dataset) or {}).get("name") != use_case or (
-        scope and not scope.owns("dataset", dataset)
-    ):
+    if not is_dataset_of(services, use_case, dataset, request):
         raise ValueError("unknown golden dataset")
     return services.datasets_service.records(dataset)
 

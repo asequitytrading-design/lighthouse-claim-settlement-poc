@@ -517,3 +517,47 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
 |---|---|---|---|---|---|
 | Files served from outside the built UI | Requests to the web UI answered with a file that is not part of the build | count | `tests/test_first_load.py` (raw request paths) | baseline: possible (found in the code review of 2026-12-23); target 0 | Lead |
+
+### CI time (X-102)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Time to a `test` result | Start of the workflow run to the end of its `test` job | minutes | GitHub Actions run of a pull request | baseline 5m19s (#217, 2026-12-23); target under 3 min | Lead |
+| Test run on a developer machine | `pytest` time in `check_before_pr.py` | seconds | its pytest line | baseline 142 s (one 10-core machine, 2026-12-23); target under 60 s | Lead |
+| Tests that reach a real workspace | Tests that sign in to or call a Databricks workspace | count | `tests/conftest.py` cuts the config off; `tests/test_test_isolation.py` | baseline: several API and worker tests with a configured developer machine; target 0 | Lead |
+
+### Load balancer sign-in (X-74)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Sign-ins with another load balancer's token | Sign-ins accepted from a token that does not name `access.alb_arn` | count | `tests/test_access_signin.py`; refusals are logged as `access_session_unresolved` or shown as `identity_rejected` | baseline: accepted (code review of 2026-12-23); target 0 | Lead |
+
+### CSRF check on the first request (X-75)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Changes accepted without the security token | State-changing `/api` requests that ran without a matching `lh_csrf` token, with access control on | count | `tests/test_access_signin.py`; refusals are `csrf_failed` answers | baseline: possible on the request that started a proxy session (code review of 2026-12-23); target 0 | Lead |
+
+### Recent traces by organization (X-76)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Traces of another organization listed | Rows of *Observability → Traces* belonging to a run whose prompt the person cannot see, with access enforced | count | `tests/test_api_traces.py` | baseline: every organization's latest traces (code review of 2026-12-23); target 0 | Lead |
+
+### Datasets of an evaluation (X-77)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Datasets read across access limits | Evaluation checks or runs that read a golden dataset of another use case, or (access enforced) of another organization | count | `tests/test_access_enforcement.py` | baseline: possible (code review of 2026-12-23); target 0 | Lead |
+
+### One release decision (X-91)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Release decision implementations | Places that check evidence, build the record and write an approval or rejection | count | code review; `tests/test_release.py` | baseline: 2 (app and command line); target 1 | Lead |
+
+### Retired versions stay retired (X-79)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Retired versions approved or published | Approvals or publications of a prompt version tagged retired | count | `tests/test_release.py`; `approval_recorded` and `prompt_alias_moved` logs | baseline: possible (code review of 2026-12-23); target 0 | Lead |
