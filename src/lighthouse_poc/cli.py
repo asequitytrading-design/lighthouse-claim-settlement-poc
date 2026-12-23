@@ -633,23 +633,26 @@ def _record_decision(ctx: Context, record, run) -> dict:
 
 # ---------------------------------------------------------------- promote (review gate)
 def cmd_promote(ctx: Context, args) -> int:
-    from .approval import APPROVE, REJECT, ApprovalService, evidence_checks
-    from .platform.eval_configs import current_scorer_version
+    from .approval import APPROVE, REJECT, ApprovalService
+    from .release import ReleaseDecisionService
 
     decision = REJECT if args.reject else APPROVE
-    service = ApprovalService(ctx.logger, ctx.registry, ctx.tracking_client)
-    run = service.get_run(args.run)
-    name = args.prompt_name or run.data.params.get("prompt_name") or ctx.prompt_name
-    prompt = PromptResolver(ctx.registry, name).resolve(args.prompt)
-    current = current_scorer_version(run.data.params, lambda: _eval_configs(ctx))
-    checks = evidence_checks(prompt, run, current, decision)
-    alias = None if args.reject else args.alias
-    record = service.build_record(prompt, run, decision, args.reviewer, args.rationale, alias, checks)
-    access = _promote_access(ctx, prompt, decision, publish=alias is not None)
-    if access:
-        from dataclasses import replace as _replace
-
-        record = _replace(record, **access)
+    service = ReleaseDecisionService(
+        ApprovalService(ctx.logger, ctx.registry, ctx.tracking_client),
+        lambda name, reference: PromptResolver(ctx.registry, name).resolve(reference),
+        lambda: _eval_configs(ctx),
+        evidence=lambda record, run: _record_decision(ctx, record, run),  # no queue: recorded here
+    )
+    assessment = service.assess(args.prompt, args.run, decision, name=args.prompt_name, default_name=ctx.prompt_name)
+    prompt, run, checks = assessment.prompt, assessment.run, assessment.checks
+    proposal = service.prepare(
+        assessment,
+        args.reviewer,
+        args.rationale,
+        args.alias,
+        authorize=lambda prompt: _promote_access(ctx, prompt, decision, publish=not args.reject),
+    )
+    record = proposal.record
 
     print(f"{decision.upper()} request: {prompt.name} version {prompt.label} | run {run.info.run_id}", file=ctx.out)
     for check in checks:
@@ -660,21 +663,21 @@ def cmd_promote(ctx: Context, args) -> int:
         f"{record.dataset_version} | spec {record.scorer_version}",
         file=ctx.out,
     )
-    if not all(c.passed for c in checks):
+    if not assessment.allowed:
         print("Refused: the evidence does not support this decision. Nothing was written.", file=ctx.out)
         return 1
     if decision == APPROVE:
-        print(f"alias {alias}: {record.previous_alias_version or '(unset)'} -> {prompt.label}", file=ctx.out)
+        print(f"alias {record.alias}: {record.previous_alias_version or '(unset)'} -> {prompt.label}", file=ctx.out)
     if args.dry_run:
         print("Dry run: nothing was written.", file=ctx.out)
         return 0
-    service.write(record)
+    recording = service.commit(proposal)
     print(
         f"Recorded {decision} {record.record_id} by {record.reviewer} at {record.decided_at} "
         f"(run artifact approvals/{record.record_id}.json, prompt version tags).",
         file=ctx.out,
     )
-    render_recording(_record_decision(ctx, record, run), ctx.out)
+    render_recording(recording, ctx.out)
     if decision == APPROVE and record.previous_alias_version:
         print(
             f"Rollback: promote version {record.previous_alias_version} with its own approved evaluation run.",

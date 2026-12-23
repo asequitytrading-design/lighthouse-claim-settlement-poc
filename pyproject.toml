@@ -98,6 +98,7 @@ source_modules = [
     "lighthouse_poc.prompt_eval",
     "lighthouse_poc.prompt_registry",
     "lighthouse_poc.prompt_service",
+    "lighthouse_poc.release",
     "lighthouse_poc.prompts",
     "lighthouse_poc.review",
     "lighthouse_poc.rubric",
