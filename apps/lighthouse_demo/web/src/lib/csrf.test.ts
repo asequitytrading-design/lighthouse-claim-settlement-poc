@@ -24,25 +24,25 @@ test("the token is read from the cookie", () => {
 
 test("a change that started the session is sent again with the new token", async () => {
   const s = server([403, 200], "fresh");
-  const response = await sendChange("/api/x", post, s.send, s.cookies);
+  const response = await sendChange("/api/me/org", post, s.send, s.cookies);
   assert.equal(response.status, 200);
   assert.deepEqual(s.sent, [undefined, "fresh"]);
 });
 
 test("a refusal that brought no new token is not sent again", async () => {
   const s = server([403], undefined, "lh_csrf=same");
-  assert.equal((await sendChange("/api/x", post, s.send, s.cookies)).status, 403);
+  assert.equal((await sendChange("/api/me/org", post, s.send, s.cookies)).status, 403);
   assert.deepEqual(s.sent, ["same"]);
 });
 
 test("a change that went through is not sent again, whatever the cookie did", async () => {
   const s = server([200], "rotated", "lh_csrf=old");
-  await sendChange("/api/x", post, s.send, s.cookies);
+  await sendChange("/api/me/org", post, s.send, s.cookies);
   assert.deepEqual(s.sent, ["old"]);
 });
 
 test("it is sent twice at most", async () => {
   const s = server([403, 403], "fresh");
-  assert.equal((await sendChange("/api/x", post, s.send, s.cookies)).status, 403);
+  assert.equal((await sendChange("/api/me/org", post, s.send, s.cookies)).status, 403);
   assert.equal(s.sent.length, 2);
 });
