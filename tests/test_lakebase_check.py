@@ -179,3 +179,25 @@ def test_the_command_reports_and_fails_only_on_something_missing(monkeypatch, ca
         assert cli.main(command) == code
         out = capsys.readouterr().out
         assert "database resource" in out and APP not in out
+
+
+def test_no_workspace_sign_in_is_one_line_not_a_traceback(monkeypatch, capsys):
+    import databricks.sdk
+
+    from lighthouse_poc import cli
+
+    def refused(*args, **kwargs):
+        raise ValueError(f"default auth: cannot configure default credentials. Config: host={HOST}")
+
+    monkeypatch.setattr(databricks.sdk, "WorkspaceClient", refused)
+    assert cli.main(["platform", "lakebase", "check", "--project", "proj"]) == 1
+    out = capsys.readouterr().out
+    assert "not signed in" in out and HOST not in out
+
+
+def test_a_missing_database_is_said_once():
+    def never():
+        raise AssertionError("no point connecting to a database that is not there")
+
+    lines = lc.check("proj", "production", "other_db", Client(), never, APP)
+    assert [what for _, what, _ in lines].count("database") == 1

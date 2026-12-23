@@ -50,6 +50,7 @@ def check(
         else:
             names = ", ".join(sorted(p for _, p in databases if p)) or "none"
             lines.append((MISSING, "database", f"no database {database!r} in this branch; there is: {names}"))
+            return lines
     try:
         with connect() as connection:
             state = read_state(connection, role or "")

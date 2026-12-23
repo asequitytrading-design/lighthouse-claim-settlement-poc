@@ -1133,10 +1133,16 @@ def cmd_platform_lakebase_check(ctx: Context, args) -> int:
     from databricks.sdk import WorkspaceClient
 
     from .platform.lakebase_access import lakebase_connector
-    from .platform.lakebase_check import MISSING, check, report
+    from .platform.lakebase_check import MISSING, UNKNOWN, check, report
 
     project, branch, database = _lakebase_settings(args, "check")
-    client = WorkspaceClient()
+    try:
+        client = WorkspaceClient()
+    except Exception as exc:  # the SDK's message names the host and the configuration: not for a ticket
+        ctx.logger.warning("lakebase_check_no_sign_in", extra={"error_type": type(exc).__name__})
+        line = (UNKNOWN, "workspace", "not signed in to a workspace (`databricks auth login`, or run it in a notebook)")
+        print(report([line]), file=ctx.out)
+        return 1
     role = args.principal
     if not role:
         try:
