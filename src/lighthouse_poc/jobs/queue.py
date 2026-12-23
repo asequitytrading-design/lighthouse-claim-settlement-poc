@@ -15,6 +15,7 @@ import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
+from ..exceptions import ConfigurationError
 from .store import JobTx
 
 
@@ -79,9 +80,16 @@ class PgQueuerJobQueue(JobQueue):
         self.prefix = identifier(prefix, "prefix")
         # loaded here, before any worker thread starts: two threads importing PgQueuer at once (the first request's
         # enqueue and the embedded worker) failed with a partly initialised module (Q11 live run)
-        import pgqueuer.adapters.drivers.psycopg  # noqa: F401
-        import pgqueuer.adapters.persistence.queries  # noqa: F401
-        import pgqueuer.domain.settings  # noqa: F401
+        try:
+            import pgqueuer.adapters.drivers.psycopg  # noqa: F401
+            import pgqueuer.adapters.persistence.queries  # noqa: F401
+            import pgqueuer.domain.settings  # noqa: F401
+        except ImportError as exc:  # never a fallback to memory: jobs would be lost without anyone knowing
+            raise ConfigurationError(
+                "ops_store is configured but the package pgqueuer is not installed: add 'pgqueuer>=2.3,<3' to the "
+                "app's requirements.txt (pip install -e '.[jobs]' locally) and deploy again, "
+                "or set the operational store to none"
+            ) from exc
 
     def enqueue(self, tx: JobTx, entrypoint: str, payload: bytes, *, job_id: str, priority: int = 0) -> int:
         from pgqueuer.adapters.drivers.psycopg import SyncPsycopgDriver

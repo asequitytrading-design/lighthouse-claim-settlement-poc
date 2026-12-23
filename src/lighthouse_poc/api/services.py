@@ -2171,7 +2171,26 @@ class AppServices:
             from ..sessions.status import lakebase_status
 
             checks["lakebase"] = lakebase_status(self.store, self.settings.session_store, self.logger)
+        checks["job_queue"] = self._queue_report()
         return checks
+
+    def _queue_report(self) -> dict:
+        """Which queue background jobs go through (X-107). Memory is said out loud: its jobs end with the process."""
+        from ..jobs import PgQueuerJobQueue
+
+        setting = self.profile.ops_store.kind
+        try:
+            queue = self.job_service.queue
+        except Exception as exc:  # said, never hidden: nothing can be queued
+            self.logger.warning("job_queue_unavailable", extra={"error_type": type(exc).__name__})
+            return {"setting": setting, "in_use": None, "error": type(exc).__name__}
+        lasting = isinstance(queue, PgQueuerJobQueue)
+        return {
+            "setting": setting,
+            "in_use": "pgqueuer" if lasting else "memory",
+            "survives_restart": lasting,
+            "worker": self.profile.worker.mode,
+        }
 
 
 def _safe_value(value: str) -> str:

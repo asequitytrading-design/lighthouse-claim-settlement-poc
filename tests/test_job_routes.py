@@ -10,6 +10,8 @@ import json
 import logging
 import time
 
+import pytest
+
 from pydantic import BaseModel
 
 from lighthouse_poc.jobs import InMemoryJobQueue, InMemoryJobStore, JobKind, JobKindRegistry, JobService, Requester
@@ -420,3 +422,20 @@ def test_listening_without_any_notify_yet_still_polls():
     feed.wakeups.listening = True  # as if LISTEN succeeded through a pooler
     job, took = _first_change(service, feed, lambda: service.enqueue(Requester("p1", "org-a"), "test.run", {"n": 5}))
     assert job["status"] == "queued" and took < 2.0
+
+
+def test_health_names_the_queue_in_use(monkeypatch):
+    app, services = setup()
+    report = services._queue_report()
+    assert report == {"setting": "none", "in_use": "memory", "survives_restart": False, "worker": "embedded"}
+
+
+def test_a_store_without_the_queue_package_says_what_to_install(monkeypatch):
+    import sys
+
+    from lighthouse_poc.exceptions import ConfigurationError
+    from lighthouse_poc.jobs import PgQueuerJobQueue
+
+    monkeypatch.setitem(sys.modules, "pgqueuer.domain.settings", None)
+    with pytest.raises(ConfigurationError, match="requirements.txt"):
+        PgQueuerJobQueue("lighthouse_ops", "lh_")

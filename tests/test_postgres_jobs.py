@@ -7,6 +7,7 @@ its own schema (our chain at head plus PgQueuer's tables) and drops it afterward
 import logging
 import os
 import threading
+import time
 import uuid
 
 import pytest
@@ -291,3 +292,47 @@ def test_a_kind_deduped_only_while_open_gives_its_key_up_when_it_succeeds(ops):
     jobs.start(run.job_id)
     jobs.succeed(run.job_id, result_ref="r")
     assert jobs.enqueue(Requester(*A), "evaluation.run", {"use_case": "w", "dataset": "1"}).job.job_id == run.job_id
+
+
+def test_a_job_waiting_at_a_restart_is_run_by_the_next_process(ops):
+    """X-107: what a store is for. One process takes the job and ends before any worker ran; a new one runs it."""
+    from dataclasses import replace
+
+    from lighthouse_poc.config import WorkerConfig, load_profile
+    from lighthouse_poc.jobs import (
+        JobKind,
+        JobKindRegistry,
+        JobService,
+        JobStatus,
+        PgQueuerJobQueue,
+        PostgresJobStore,
+        Requester,
+    )
+    from lighthouse_worker.embedded import EmbeddedWorker
+    from lighthouse_worker.main import build_worker
+
+    kinds = JobKindRegistry(
+        (JobKind("restart.check", Request, permission="eval.run", handler=lambda context, payload: {"done": True}),)
+    )
+
+    def process() -> JobService:  # nothing shared with an earlier one but the database
+        return JobService(PostgresJobStore(ops.connect, ops.schema), PgQueuerJobQueue(ops.schema, ops.prefix), kinds)
+
+    who = Requester(*A)
+    job = process().enqueue(who, "restart.check", {"use_case": "u", "dataset": "d"}).job
+    after = process()
+    profile = replace(
+        load_profile("local", env={}),
+        ops_store=ops.config,
+        worker=WorkerConfig(dequeue_timeout=0.1, heartbeat_timeout=1, idle_stop=0, schedules=False),
+    )
+    worker = EmbeddedWorker(build_worker(profile, service=after, kinds=kinds).engine)
+    worker.wake()
+    try:
+        deadline = time.monotonic() + 15
+        while after.get(who, job.job_id).status != JobStatus.SUCCEEDED and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert after.get(who, job.job_id).status == JobStatus.SUCCEEDED
+    finally:
+        worker.stop()
+    assert queue_rows(ops) == []
