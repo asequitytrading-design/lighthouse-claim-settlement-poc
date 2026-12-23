@@ -511,6 +511,14 @@ RULES: tuple[ErrorRule, ...] = (
         types=("DatasetNotSaved",),
     ),
     ErrorRule(
+        "dataset_not_restored",
+        500,
+        "The golden dataset was only partly changed",
+        "The change failed part way and some records could not be put back, so records may be missing.",
+        f"Please check the records before using this dataset, and let {ADMIN} know with the reference below.",
+        types=("DatasetNotRestored",),
+    ),
+    ErrorRule(
         "scorer_store_unavailable",
         503,
         "Prompt scorer storage is not available",

@@ -39,6 +39,10 @@ class DatasetNotSaved(LighthouseError):
     """The records could not be written; the started version is not used."""
 
 
+class DatasetNotRestored(LighthouseError):
+    """A change failed part way and the records it touched could not be put back (X-81)."""
+
+
 class MlflowCopy:
     """The current records as an MLflow evaluation dataset in the use case's experiment. Best effort."""
 
