@@ -165,7 +165,7 @@ def run_doctor(ctx, _: NoInput) -> dict:
     if config is not None:  # PF7: where this app keeps conversations, from its own settings
         from .doctor.checks import app_checks
 
-        for check in app_checks():
+        for check in app_checks(ctx.profile):
             result.findings += runner.run_check(check, config, result.found)
     return doctor_view(
         result.findings, result.found, result.user, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")

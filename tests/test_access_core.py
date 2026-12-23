@@ -99,7 +99,7 @@ def test_role_matrix(role, permission, resource):
 def test_shipped_catalog_loads_and_every_permission_is_used():
     used = set().union(*(r.all_permissions() for r in CATALOG.roles.values()))
     assert used == set(CATALOG.permissions)
-    assert set(CATALOG.roles) == set(ROLES)
+    assert set(CATALOG.roles) == set(ROLES) | {"model_council"}  # MM8: tested on its own in test_model_register.py
 
 
 def _catalog(mutate):

@@ -315,6 +315,23 @@ RULES: tuple[ErrorRule, ...] = (
     ),
     # ---- the AI gateway's settings (ADR-039)
     ErrorRule(
+        "model_not_allowed",
+        409,
+        "This model may not be used here",
+        "The model register does not allow this model for this use, so nothing was started and nothing was changed.",
+        f"Please choose another model, or ask {ADMIN} whether the model can be proposed to the model council.",
+        types=("ModelNotAllowed",),
+    ),
+    ErrorRule(
+        "model_register_unreadable",
+        503,
+        "The model register could not be read",
+        "The register of allowed models is kept in the platform tables, which did not answer, so nothing was changed.",
+        f"Please try again in a minute. If it keeps happening, please contact {ADMIN} and mention the reference below.",
+        retryable=True,
+        patterns=(r"register could not be read",),
+    ),
+    ErrorRule(
         "model_notices_unreadable",
         503,
         "The model notices could not be read",

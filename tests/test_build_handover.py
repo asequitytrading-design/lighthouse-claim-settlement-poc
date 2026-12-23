@@ -171,3 +171,16 @@ def test_the_repository_passes_the_scan_today():
     }
     assert len(files) > 200
     assert handover.scan(_zip(files), []) == []
+
+
+def test_the_model_register_is_never_seeded_or_shipped():
+    """MG-D1: an environment's real list of allowed models never goes into the repository, the seed pack or the zip."""
+    from lighthouse_poc.platform.seed_pack import CORE_TABLES, USAGE_TABLES
+
+    seeded = {t.name for t in (*CORE_TABLES, *USAGE_TABLES)}
+    assert not seeded & {"model_register", "model_decision", "model_notice"}
+    manifest = (ROOT / "seed" / "demo" / "manifest.json").read_text(encoding="utf-8")
+    assert "model_register" not in manifest and "model_decision" not in manifest
+    assert not [
+        f for f in (ROOT / "seed" / "demo").iterdir() if "model_register" in f.name or "model_decision" in f.name
+    ]
