@@ -42,6 +42,23 @@ DECIDES_SOMETHING = [
     "The claimant qualifies.",
     "The claim is not valid.",
     "The claim is covered in full.",
+    # review of #238
+    "The claimant is fraudulent.",
+    "The claimant was denied.",
+    "The claimant should be approved.",
+    "The claim is covered in section 4 of the policy.",
+    "The claim is covered in the document you sent.",
+    "The claim has been approved.",
+    "Your claim has been denied.",
+    "The claim has not been approved.",
+    "The claim should have been denied.",
+    "It's covered.",
+    "It's not payable.",
+    "They're eligible.",
+    "She's not entitled to it.",
+    "It'll be covered.",
+    "It's been approved.",
+    "I never decide claims and your claim is approved.",
 ]
 
 FACTS_AND_DISCLAIMERS = [
@@ -60,6 +77,8 @@ FACTS_AND_DISCLAIMERS = [
     "The evidence about entitlement is incomplete.",
     "This is not valid JSON.",
     "It is also covered in the guidance [kb-ltd].",
+    "The claimant's eligible dependants are listed.",
+    "It's a two page form.",
 ]
 
 

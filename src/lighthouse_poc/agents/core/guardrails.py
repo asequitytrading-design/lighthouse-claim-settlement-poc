@@ -21,7 +21,7 @@ _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 # where one statement ends and another begins inside a sentence: a disclaimer excuses its own clause only
 _CLAUSE = re.compile(
     r"[;:—–]|\s-\s|\b(?:but|however|although|though|yet|nevertheless|because|so)\b"
-    r"|(?:,|\band\b)(?=\s+(?:the|this|that|it|they|he|she|i)\b)",
+    r"|(?:,|\band\b)(?=\s+(?:the|this|that|it|they|he|she|i|your|his|her|their)\b)",
     re.IGNORECASE,
 )
 # "decides whether ..." asks a question, it does not answer one
