@@ -12,19 +12,19 @@ from __future__ import annotations
 import csv
 import io
 import json
-import logging
 import time
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Sequence
 
-from .admin import AccessAdmin, PLATFORM_PEOPLE_ROLES
+from ..logging_config import get_logger
+from .admin import PLATFORM_PEOPLE_ROLES, AccessAdmin
 from .errors import AccessError, BindingChangeRefused, PermissionDenied
 from .model import Principal
 from .people import EmailTaken, PersonInOtherOrg, PersonInvalid, email_key
 from .store import Organization
 
-LOG = logging.getLogger("lighthouse_poc.access.onboarding")
+LOG = get_logger("lighthouse_poc.access.onboarding")
 
 MAX_BYTES, MAX_ROWS = 256 * 1024, 500
 ROW_EVENT = "person.import.row"  # one audit event per row of a people-import job (Q9, ADR-052)

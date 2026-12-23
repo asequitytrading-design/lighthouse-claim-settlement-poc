@@ -1695,3 +1695,31 @@ its progress has to live somewhere both the worker and the API read.
 The conversation store holds a turn's events (tool summaries, the answer) next to its messages. A separate worker
 service needs the conversation store in Postgres or Lakebase (PF7).
 
+## ADR-057: Logging and timing follow OpenTelemetry (X-113)
+
+**Context.** The old formatter printed a fixed list of fields and dropped the rest without a sign: 141 of 298 log
+calls lost at least one, the error reference among them. Only the `request_timing` line had a request ID, and outside
+SQL nothing was timed. The client's monitoring tool is not named yet and the platform is to move to AWS.
+
+**Decision.**
+- One JSON line per record in the OpenTelemetry log data model (`timestamp`, `severity_text`, `severity_number`,
+  `body`, `scope`, `trace_id`, `span_id`, `resource`, `attributes`), with OpenTelemetry's semantic names where one
+  exists and `lighthouse.*` otherwise. `logging_config.py` holds the mapping and the list of fields.
+- One trace per request, taken from the `traceparent` header or started afresh, carried into the jobs the request
+  starts (in the queue entry). It replaces our own request ID; the error reference stays.
+- A span per outside call (`sql` by operation and table, `db_connect`, `lakebase`, `mlflow`, `gateway`); they feed
+  `Server-Timing` and `request_timing`, and one slower than `LIGHTHOUSE_SLOW_CALL_MS` is written as `slow_call`.
+- Only `telemetry.py` imports OpenTelemetry. It has its own tracer provider and **never attaches our spans to
+  OpenTelemetry's global context**, so MLflow's traces (prompt and answer text) neither hang under ours nor leave with
+  them; MLflow's OTLP exporter is switched off in every process that imports the platform. No automatic
+  instrumentation packages.
+- The API and the worker write through a bounded queue, so a slow output holds no request up; dropped lines are
+  counted. Command line and tests write at once.
+- A field not on the list is left out and named in `lighthouse.dropped_fields`, and fails the test run.
+
+**Not in this decision.** Sending logs or spans to a tool (exporter, address, token); `add_span_processor` is where it
+goes. Lakebase spans cover connecting and a transaction, not each statement.
+
+**Consequences.** Anything that read the old keys (`timestamp_utc`, `message`, `level`, `request_id`, flat fields)
+must read the new ones. MLflow's HTTP calls are timed by wrapping one function of the installed MLflow; a version
+without it logs `mlflow_calls_not_timed` and runs unchanged.

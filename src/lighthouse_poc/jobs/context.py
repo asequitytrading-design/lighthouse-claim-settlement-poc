@@ -15,6 +15,7 @@ from typing import Any, Callable
 
 from pydantic import BaseModel
 
+from ..logging_config import get_logger
 from .errors import JobError
 from .model import Job, Requester
 
@@ -44,7 +45,7 @@ class JobContext:
     _progress: Callable[[float | None, str | None], None]
     _cancelled: Callable[[], bool]
     profile: Any = None  # the worker's profile (Q10): handlers that need settings or stores read them here
-    logger: logging.Logger = field(default_factory=lambda: logging.getLogger("lighthouse_poc.worker"))
+    logger: logging.Logger = field(default_factory=lambda: get_logger("lighthouse_poc.worker"))
     # Enqueue another job as the person who asked for this one, on the service running it (Q6: an evaluation's traces).
     _follow_up: Callable[[str, dict[str, Any]], str] | None = None
     # True once the worker is shutting down: a handler that started a child process stops it (Q6 review).

@@ -24,6 +24,7 @@ from typing import Any, Callable, Mapping, Protocol
 from .config import AuthConfig, ModelRoute, Profile, require
 from .exceptions import ConfigurationError, ModelInvocationError
 from .usage import CallRecord, UsageTracker, active_tracker, context_from_profile
+from . import telemetry
 
 
 @dataclass(frozen=True)
@@ -342,15 +343,16 @@ class GatewayChatClient:
         params = dict(self._route.params)
         standard = {k: params.pop(k) for k in ("temperature", "max_tokens", "top_p") if k in params}
         try:
-            result = self._client.chat.completions.create(
-                model=self._request_model,
-                messages=messages,
-                tools=tools or None,
-                tool_choice=tool_choice if tools else None,
-                extra_headers={"X-Correlation-ID": correlation_id, **request_tag_headers(self._gateway_kind, tags)},
-                extra_body=params or None,
-                **standard,
-            )
+            with telemetry.span("gateway", "chat"):
+                result = self._client.chat.completions.create(
+                    model=self._request_model,
+                    messages=messages,
+                    tools=tools or None,
+                    tool_choice=tool_choice if tools else None,
+                    extra_headers={"X-Correlation-ID": correlation_id, **request_tag_headers(self._gateway_kind, tags)},
+                    extra_body=params or None,
+                    **standard,
+                )
         except Exception as exc:
             category = _categorize(exc)
             self._logger.error(
@@ -411,13 +413,14 @@ class GatewayChatClient:
             headers = {"X-Correlation-ID": correlation_id, **request_tag_headers(self._gateway_kind, tags)}
             params = dict(self._route.params)
             standard = {k: params.pop(k) for k in ("temperature", "max_tokens", "top_p") if k in params}
-            result = self._client.chat.completions.create(
-                model=self._request_model,
-                messages=messages,
-                extra_headers=headers,
-                extra_body=params or None,
-                **standard,
-            )
+            with telemetry.span("gateway", "chat"):
+                result = self._client.chat.completions.create(
+                    model=self._request_model,
+                    messages=messages,
+                    extra_headers=headers,
+                    extra_body=params or None,
+                    **standard,
+                )
         except Exception as exc:
             category = _categorize(exc)
             self._logger.error(
@@ -620,11 +623,12 @@ class GatewayEmbeddingClient:
             "input_count": len(texts),
         }
         try:
-            result = self._client.embeddings.create(
-                model=self._request_model,
-                input=texts,
-                extra_headers={"X-Correlation-ID": correlation_id, **request_tag_headers(self._gateway_kind, tags)},
-            )
+            with telemetry.span("gateway", "embeddings"):
+                result = self._client.embeddings.create(
+                    model=self._request_model,
+                    input=texts,
+                    extra_headers={"X-Correlation-ID": correlation_id, **request_tag_headers(self._gateway_kind, tags)},
+                )
         except Exception as exc:
             category = _categorize(exc)
             self._logger.error(

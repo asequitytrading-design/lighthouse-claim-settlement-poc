@@ -1,5 +1,6 @@
 """Keep unit tests hermetic: no writes to a real MLflow server or the repo directory."""
 
+import logging
 import os
 import tempfile
 from pathlib import Path
@@ -59,3 +60,32 @@ def _stop_chat_workers():
     from job_harness import stop_chat_workers
 
     stop_chat_workers()
+
+
+# ---- logging (X-113): written at once in tests, and no field a test logs may be left out of its line
+os.environ["LIGHTHOUSE_LOG_SYNC"] = "1"
+
+
+@pytest.fixture(autouse=True)
+def _every_logged_field_is_known():
+    from lighthouse_poc import logging_config
+
+    unknown: set[str] = set()
+
+    class Watch(logging.Handler):
+        def emit(self, record):
+            if record.name.startswith("lighthouse"):
+                unknown.update(logging_config.unknown_fields(record))
+
+    watch = Watch()
+    loggers = [logging.getLogger("lighthouse_poc"), logging.getLogger("lighthouse")]
+    # A test that runs the command line or the app sets the level; left at CRITICAL, later tests saw no lines.
+    levels = [(logger.level, logger.propagate) for logger in loggers]
+    for logger in loggers:
+        logger.addHandler(watch)
+    yield
+    for logger, (level, propagate) in zip(loggers, levels, strict=True):
+        logger.removeHandler(watch)
+        logger.setLevel(level)
+        logger.propagate = propagate
+    assert not unknown, f"log fields missing from logging_config.FIELDS: {sorted(unknown)}"

@@ -595,7 +595,7 @@ When a page is slow, measure before changing anything. There are two views, and 
 
 **1. What the app counts for every request.** Each answer carries a `Server-Timing` header, and the app logs one
 `request_timing` line per API call (route template, status, milliseconds, number of SQL statements, query-cache hits and
-misses; never a cookie, a person, an ID or SQL text). `LIGHTHOUSE_REQUEST_TIMING=off` turns both off. To measure the
+misses; never a cookie, a person, an ID or SQL text). `LIGHTHOUSE_REQUEST_TIMING=off` turns both off. Every log line is JSON in the OpenTelemetry log data model (ADR-057): the fields are under `attributes`, a request and its jobs share one `trace_id`, and a call above `LIGHTHOUSE_SLOW_CALL_MS` (1000) is a `slow_call` line. To measure the
 routes people meet, sign in with a browser, copy the `lh_session` cookie into a file (`lh_session=<value>`, one line,
 kept out of any repository) and run, from a machine that can reach the app:
 

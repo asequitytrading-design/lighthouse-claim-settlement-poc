@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from typing import AsyncIterator
 
 from ..access.errors import AccessError
+from ..logging_config import get_logger
 from .errors import NOTICE_FEED_ACCESS_CHANGED
 from .model import Requester
 from .service import JobService
@@ -34,7 +35,7 @@ class JobWakeups:
 
     def __init__(self, ops=None, logger: logging.Logger | None = None):
         self.ops = ops
-        self.logger = logger or logging.getLogger("lighthouse_poc.jobs")
+        self.logger = logger or get_logger("lighthouse_poc.jobs")
         self.listening = False
         self.notified = False  # a NOTIFY has arrived since the process started listening (proof the path works)
         self._subscribers: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()

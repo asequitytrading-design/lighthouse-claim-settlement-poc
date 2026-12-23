@@ -1,6 +1,8 @@
 # Runtime dependencies of the Databricks App (apps/lighthouse_demo); local development uses
 # `pip install -e '.[platform,app]'` from pyproject.toml.
 mlflow[databricks]>=3.18,<4
+opentelemetry-api>=1.30,<2
+opentelemetry-sdk>=1.30,<2
 openai>=1.0
 databricks-sdk>=0.95
 pyyaml>=6

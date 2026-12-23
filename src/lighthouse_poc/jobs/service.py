@@ -23,6 +23,7 @@ from typing import Any, Callable, Mapping, Sequence
 from pydantic import BaseModel
 
 from ..impact import Impact
+from ..logging_config import get_logger
 from .access import CANCEL, VIEW, VIEW_ALL, JobAccess, OpenJobAccess
 from .errors import (
     NOTICE_ACCESS_CHANGED,
@@ -39,6 +40,7 @@ from .model import OPEN_STATUSES as OPEN
 from .model import Admission, Enqueued, Job, JobEvent, JobPage, JobStatus, JobViewer, Requester
 from .queue import JobQueue
 from .store import JobStore, JobTx, utcnow
+from .. import telemetry
 
 PAGE_SIZES = (10, 25, 50, 100)  # ADR-022
 
@@ -116,7 +118,7 @@ class JobService:
         self.kinds = kinds
         self.access = access or OpenJobAccess()
         self.fair_use = fair_use or FairUse()
-        self.logger = logger or logging.getLogger("lighthouse_poc.jobs")
+        self.logger = logger or get_logger("lighthouse_poc.jobs")
         self.clock = clock
         self.new_id = new_id
         self._change_listeners: list[Callable[[Job], None]] = []
@@ -133,9 +135,10 @@ class JobService:
         owner = f"{requester.principal_id}:" if kind.dedupe_per_person else ""
         key = f"{requester.org_id or '-'}:{owner}{raw}" if raw else None
         resource_type, resource_id = kind.resource(request)
-        body = json.dumps(
-            {"v": kind.payload_version, "payload": request.model_dump(mode="json")}, sort_keys=True
-        ).encode()
+        envelope = {"v": kind.payload_version, "payload": request.model_dump(mode="json")}
+        if parent := telemetry.traceparent():  # the job's lines carry the trace of the request that started it
+            envelope["traceparent"] = parent
+        body = json.dumps(envelope, sort_keys=True).encode()
         try:
             with self.store.transaction() as tx:
                 if key and (first := tx.find_dedupe(kind.name, key)):

@@ -60,6 +60,7 @@ from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from ..access.model import DEFAULT_ORG_ID, EDIT, FULL, OUTSIDE
 from ..exceptions import (
     ConfigurationError,
     DatasetStoreUnavailable,
@@ -67,14 +68,14 @@ from ..exceptions import (
     PromptRetireRefused,
     PromptVersionNotFound,
 )
-from ..access.model import DEFAULT_ORG_ID, EDIT, FULL, OUTSIDE
 from ..impact import Impact, count, named
 from .dataset_routes import is_dataset_of
-from .org_scope import claim, locate, prompt_access, resource_names, scope_of, short, usage_org
 from .errors import CATALOG, chat_error_event, feature_disabled_error, install_error_handlers, new_reference
 from .job_routes import job_started, requester_of
+from .org_scope import claim, locate, prompt_access, resource_names, scope_of, short, usage_org
 from .services import AppServices
 from .settings import AppSettings
+from ..logging_config import get_logger
 
 # Prompt Registry lookups of the Agent Registry Marketplace run on daemon threads: one that outlives its
 # time limit (MLflow retries a server that is down) neither holds the request nor delays the app's shutdown,
@@ -210,15 +211,17 @@ def _sse(events, logger: logging.Logger | None = None) -> Any:
 
 
 def default_services(settings: AppSettings) -> AppServices:
+    from .. import telemetry
     from ..config import load_profile
     from ..logging_config import configure_logging
     from ..notebook_support import model_service_env
 
-    logger = configure_logging()
+    logger = configure_logging(queued=True, service="lighthouse-api")
+    telemetry.instrument_mlflow()
     for key, value in model_service_env().items():  # UNITY_GATEWAY_*_MODEL from the catalog
         os.environ.setdefault(key, value)
-    from ..sessions.factory import make_store
     from ..platform.live import live_profile
+    from ..sessions.factory import make_store
 
     profile = live_profile(load_profile(settings.profile), logger)  # follows what people save in the app (ADR-041)
     import mlflow  # Prompt Registry and evaluation runs
@@ -266,7 +269,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     started_for_real = services is None  # tests inject their services: no database check
     services = services or default_services(settings)
     app = FastAPI(title="Nebula API", version="1.0")
-    log = services.logger if services else logging.getLogger(__name__)
+    log = services.logger if services else get_logger(__name__)
     from ..lifecycle import load_lifecycle
 
     life = load_lifecycle()  # config/lifecycle.yaml (ADR-037, ADR-038): checked at start
@@ -1637,10 +1640,11 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     from .error_details import ErrorDetailsStore, install_request_log_capture
 
     install_request_log_capture(app, ErrorDetailsStore())  # wraps every middleware but the timing one (AC7)
-    if settings.request_timing:
-        from .request_timing import RequestTimingMiddleware
+    from .request_timing import RequestTimingMiddleware  # the trace context always (X-113), header and line by setting
 
-        app.add_middleware(RequestTimingMiddleware)  # last: outermost, so it times every other middleware (PF0)
+    app.add_middleware(
+        RequestTimingMiddleware, report=settings.request_timing
+    )  # last: outermost, so it times every other middleware (PF0)
 
     return app
 

@@ -283,7 +283,7 @@ class GatewayAgents:
                 stopped_by=by,
                 stop_reason=reason,
             )
-            self._logger.info("gateway_agent_" + event, extra={"agent_id": entry.agent_id, "principal_id": actor})
+            self._logger.info("gateway_agent_" + event, extra={"agent_id": entry.agent_id, "principal_id": actor})  # noqa: G003 (the event is one of a fixed set)
             return self._apply(entry, event)
 
     def is_stopped(self, agent_id: str) -> bool:

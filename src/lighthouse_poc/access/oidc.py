@@ -19,7 +19,6 @@ import base64
 import hashlib
 import hmac
 import json
-import logging
 import os
 import secrets
 import time
@@ -28,9 +27,10 @@ from typing import Any, Callable, Mapping
 from urllib.parse import urlencode
 
 from ..exceptions import ConfigurationError
+from ..logging_config import get_logger
 from .providers import IdentityProvider, IdentityRejected, VerifiedIdentity, _verified
 
-LOG = logging.getLogger("lighthouse_poc.access.oidc")
+LOG = get_logger("lighthouse_poc.access.oidc")
 PENDING_TTL = 600  # seconds a sign-in may take at the IdP
 SECRET_ENV = "LIGHTHOUSE_SESSION_SECRET"
 

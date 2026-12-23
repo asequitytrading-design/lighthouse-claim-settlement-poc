@@ -25,6 +25,9 @@ from ..sessions.store import Message, SessionStore, _now
 from .query_cache import ACCESS, CacheCounters, domains_of, reason_of
 from .request_timing import record_cache, sql_timer, timed_sql
 from .settings import AppSettings
+import sys
+from contextlib import contextmanager
+from .. import telemetry
 
 APP_ROLES = {"app"}
 LISTED_STATUSES = {"approved", "candidate"}
@@ -60,6 +63,21 @@ class CachedQuery:
     expires: float
     rows: list[dict]
     domains: frozenset[str] | None = None  # the domains of the tables it reads (PF3); None: unknown, any write drops it
+
+
+@contextmanager
+def _connected(open_connection):
+    """``engine.connect()`` or ``engine.begin()`` with the wait for the connection timed on its own (X-113)."""
+    with telemetry.span("db_connect", "warehouse connection"):
+        context = open_connection()
+        connection = context.__enter__()
+    try:
+        yield connection
+    except BaseException:
+        if not context.__exit__(*sys.exc_info()):
+            raise
+    else:
+        context.__exit__(None, None, None)
 
 
 class AppServices:
@@ -1578,7 +1596,7 @@ class AppServices:
 
             if self._engine is None:
                 self._engine = warehouse_engine(self.profile, platform_names(self.profile), self.logger)
-            with sql_timer(), self._engine.connect() as connection:
+            with sql_timer(), _connected(self._engine.connect) as connection:
                 connection.execute(text(sql.replace(":", "\\:")))
 
     def _execute(self, sql: str) -> None:
@@ -1623,7 +1641,7 @@ class AppServices:
 
         if self._engine is None:
             self._engine = warehouse_engine(self.profile, platform_names(self.profile), self.logger)
-        with sql_timer(), self._engine.connect() as connection:
+        with sql_timer(), _connected(self._engine.connect) as connection:
             return [dict(r._mapping) for r in connection.execute(text(sql))]
 
     def _obs(self) -> str:
@@ -1774,7 +1792,7 @@ class AppServices:
         engine = self._engine
         if getattr(self.queries.dialect, "transactional_ddl", False):
             engine = engine.execution_options(isolation_level="READ COMMITTED")
-        with sql_timer(len(statements)), engine.begin() as connection:
+        with sql_timer(len(statements)), _connected(engine.begin) as connection:
             for sql in statements:
                 connection.execute(text(sql.replace(":", "\\:")))  # ':' in values is not a bind parameter
         found = [domains_of(sql) for sql in statements]

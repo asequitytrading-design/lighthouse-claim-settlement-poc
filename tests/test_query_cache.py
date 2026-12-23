@@ -244,7 +244,9 @@ def test_the_json_the_server_prints_carries_the_reasons():
 
     record = logging.LogRecord("x", logging.INFO, __file__, 1, "request_timing", (), None)
     record.cache_evict_reasons = "write:prompts=1"
-    assert json.loads(JsonFormatter().format(record))["cache_evict_reasons"] == "write:prompts=1"
+    assert (
+        json.loads(JsonFormatter().format(record))["attributes"]["lighthouse.cache_evict_reasons"] == "write:prompts=1"
+    )
 
 
 def test_the_features_own_stores_write_through_a_writer_that_drops_their_domains():
