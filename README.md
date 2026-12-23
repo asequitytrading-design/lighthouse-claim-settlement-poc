@@ -1,4 +1,4 @@
-# Lighthouse Claim Settlement POC
+# Lighthouse POC
 
 A Python-first starter for prompt versioning and evaluation for a synthetic life and health claim settlement preparation assistant. It spans short-term disability, long-term disability, life, accident, critical illness, and dental claims. The assistant organizes evidence for a human examiner; it does not determine coverage, eligibility, diagnosis, or benefit amounts.
 

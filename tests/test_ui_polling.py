@@ -50,5 +50,11 @@ def test_poller_tests_run_in_every_check() -> None:
     assert "allowImportingTsExtensions" in (WEB / "tsconfig.test.json").read_text()
     assert (SRC / "lib" / "poller.test.ts").exists()
     assert '"npm", "test"' in (ROOT / "scripts" / "check_before_pr.py").read_text()
-    for workflow in (".github/workflows/databricks-bundle.yml", "handover/copilot/.github/workflows/ci.yml"):
+    in_repository = (ROOT / "handover" / "copilot").exists()  # the hand-over zip ships the kit's CI as its own
+    workflows = (
+        (".github/workflows/databricks-bundle.yml", "handover/copilot/.github/workflows/ci.yml")
+        if in_repository
+        else (".github/workflows/ci.yml",)
+    )
+    for workflow in workflows:
         assert "npm test" in (ROOT / workflow).read_text(), workflow
