@@ -29,7 +29,7 @@
 
 # COMMAND ----------
 
-# MAGIC %pip install --quiet "databricks-sdk>=0.38" "pyyaml>=6"
+# MAGIC %pip install --quiet "databricks-sdk>=0.81" "pyyaml>=6"
 
 # COMMAND ----------
 

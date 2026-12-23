@@ -33,6 +33,7 @@ resources:
               - alembic>=1.13,<2
               - pgqueuer>=2.3,<3
               - psycopg[binary]>=3.2,<4
+              - databricks-sdk>=0.81
       tasks:
         - task_key: worker
           environment_key: worker

@@ -3,7 +3,7 @@ name = "lighthouse-claim-settlement-poc"
 version = "0.5.0"
 description = "Lighthouse POC: prompt registry, evaluation and agents for life and medical insurance (synthetic data)"
 requires-python = ">=3.10"
-dependencies = ["mlflow[databricks]>=3.18,<4", "openai>=1.0", "databricks-sdk>=0.38", "pyyaml>=6"]
+dependencies = ["mlflow[databricks]>=3.18,<4", "openai>=1.0", "databricks-sdk>=0.81", "pyyaml>=6"]
 
 [project.scripts]
 lighthouse = "lighthouse_poc.cli:main"

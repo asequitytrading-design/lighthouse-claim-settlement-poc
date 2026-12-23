@@ -568,3 +568,4 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
 |---|---|---|---|---|---|
 | Approvals on incomplete evidence | Approvals whose run scored part of its dataset, or lacks a required judge's answer | count | `tests/test_approval.py`; the `checks` of each approval record | baseline: possible (code review of 2026-12-23); target 0 | Lead |
+| Lakebase faults without a named step | Failed Lakebase connections that end in an unnamed fallback, or a semantic cache that takes conversations to SQLite with it | count | `tests/test_lakebase_connection.py`; `/api/health/deep` `conversation_store` (`step`, `cache_fallback`) | baseline: possible (client workspace, 2026-12-23); target 0 | Lead |

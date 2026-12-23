@@ -162,19 +162,20 @@ class LakebaseAccess:
 
 
 def lakebase_connector(project: str, branch: str, database: str) -> Callable[[], Any]:
-    """A connection to the project's endpoint (direct host) as the person signed in to the Databricks CLI or
-    notebook, with their workspace token (accepted by Lakebase for a person's role)."""
+    """A connection to the project's read-write endpoint (direct host) as the person signed in to the Databricks
+    CLI or notebook, with a database credential for that endpoint."""
 
     def connect():
         import psycopg
         from databricks.sdk import WorkspaceClient
 
-        from ..sessions.postgres import _endpoint_host
+        from ..sessions.lakebase import read_write_endpoint
 
         client = WorkspaceClient()
-        token = client.config.authenticate()["Authorization"].split(" ", 1)[1]
+        endpoint = read_write_endpoint(project, branch, client)
+        token = client.postgres.generate_database_credential(endpoint=endpoint.name).token
         return psycopg.connect(
-            host=_endpoint_host(project, branch),
+            host=endpoint.host,
             dbname=database,
             user=client.current_user.me().user_name,
             password=token,
