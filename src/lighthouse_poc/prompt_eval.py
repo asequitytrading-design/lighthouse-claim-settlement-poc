@@ -335,6 +335,8 @@ def _run_eval(
         "dataset": split_dataset_label(request.dataset_label, spec.dataset_version)[0],
         "dataset_version": split_dataset_label(request.dataset_label, spec.dataset_version)[1],
         "dataset_cases": str(len(request.records)),
+        "dataset_total_cases": str(len(request.all_records or request.records)),
+        "judges_required": ",".join(spec.judge_names()) or "none",
         "judge_model": binding.alias if binding else "not used",
         **(binding.describe() if binding else {}),
         "rubric_weight": str(spec.scoring.rubric_weight),

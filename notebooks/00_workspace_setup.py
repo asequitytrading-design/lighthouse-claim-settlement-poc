@@ -20,7 +20,7 @@
 
 # COMMAND ----------
 
-# MAGIC %pip install --quiet "mlflow[databricks]>=3.18,<4" "openai>=1.0" "pyyaml>=6" "alembic>=1.13,<2" "databricks-sqlalchemy>=2.0.8,<3" "databricks-vectorsearch>=0.57"
+# MAGIC %pip install --quiet "databricks-sdk>=0.81" "mlflow[databricks]>=3.18,<4" "openai>=1.0" "pyyaml>=6" "alembic>=1.13,<2" "databricks-sqlalchemy>=2.0.8,<3" "databricks-vectorsearch>=0.57"
 
 # COMMAND ----------
 

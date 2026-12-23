@@ -210,6 +210,8 @@ record why it moved.
   run. Approval needs: a registered version, a finished eval run of the same name and version,
   verdict READY FOR HUMAN REVIEW, 100% hard gates, and an unchanged spec digest. Rejection only
   needs the run to match the version.
+- *Amended 2026-12-23 (X-80):* approval also needs the run to have scored every case of its dataset (no `--limit`
+  subset) and every judge of its spec to have run without error. A run that does not record this is run again.
 - The record (`approvals/<record_id>.json`) is an artifact on the evaluation run, so every
   decision is kept next to its evidence. `lighthouse_approval_*` tags on the run and the prompt
   version hold the latest decision for listing. On approval, the alias moves last; the previous

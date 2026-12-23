@@ -130,17 +130,19 @@ class LakebaseCheck(_Check):
 class ConversationStoreCheck(_Check):
     """Where this app keeps conversations (PF7): Lakebase found, or why not. Reads the app's own settings
     (``LIGHTHOUSE_SESSION_STORE`` and the Lakebase host settings); finding the host may ask the workspace for the
-    project's endpoint, as the app does at start. Never connects or reads a conversation. Only the app's own Doctor
+    project's endpoint, as the app does at start. With Lakebase it connects read-only to name the step that fails
+    (X-103); it creates nothing and never reads a conversation. Only the app's own Doctor
     run adds it (``app_checks``): in a notebook or a terminal the app's settings are not there to read."""
 
     item, attr = "conversation store", "lakebase_project"
     denied_ask = "Allow the app to read the Lakebase project's endpoints"
 
-    def __init__(self, env=None, resolve=None):
+    def __init__(self, env=None, resolve=None, diagnose=None):
         import os
 
         self._env = os.environ if env is None else env
         self._resolve = resolve
+        self._diagnose = diagnose
 
     def run(self, config, probe, found):
         from ...exceptions import ConfigurationError
@@ -175,8 +177,25 @@ class ConversationStoreCheck(_Check):
                     ask="Name the Lakebase project (lakebase.project) and let the app read its endpoints",
                 )
             ]
-        # finding the host is not connecting: a refused sign-in or a missing database still ends in the fallback,
-        # which only the running app knows (self-review); the finding points there instead of claiming more
+        from ...sessions.lakebase_probe import diagnose
+
+        try:
+            database, failed = (self._diagnose or diagnose)(self._env)
+        except ConfigurationError as exc:
+            database, failed = target.database, exc
+        if failed:
+            return [
+                finding(
+                    config,
+                    self.attr,
+                    self.item,
+                    MISSING,
+                    "lakebase",
+                    f"database {database}: {failed}",
+                    ask="Fix the named Lakebase step, then restart the app",
+                )
+            ]
+        # the Doctor's own connection succeeded; the running app may still hold an earlier fallback
         return [
             finding(
                 config,
@@ -184,8 +203,8 @@ class ConversationStoreCheck(_Check):
                 self.item,
                 OK,
                 "lakebase",
-                f"Lakebase host found from {target.host_from}; whether the app connected: "
-                "/api/health/deep, conversation_store (in_use, fallback, reason)",
+                f"Lakebase host found from {target.host_from}, database {database} reached; whether the app "
+                "connected at start: /api/health/deep, conversation_store (in_use, fallback, step, reason)",
             )
         ]
 

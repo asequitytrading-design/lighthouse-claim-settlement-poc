@@ -2086,7 +2086,9 @@ class AppServices:
         }
         from ..sessions.status import store_report
 
-        checks["conversation_store"] = store_report(self.settings.session_store)  # PF7: never a silent fallback
+        checks["conversation_store"] = store_report(
+            self.settings.session_store, self.store, self.cache
+        )  # PF7: never a silent fallback
         try:
             from ..gateway import build_auth
 
