@@ -43,7 +43,14 @@ from .runner import JobRunner
 from .scheduler import Scheduler
 
 LOG = logging.getLogger("lighthouse_poc.worker")
-KIND_MODULES: tuple[str, ...] = ("lighthouse_poc.platform.ops_jobs",)  # modules that register kinds and schedules
+KIND_MODULES: tuple[str, ...] = (
+    "lighthouse_poc.platform.ops_jobs",
+    "lighthouse_poc.eval_jobs",
+    "lighthouse_poc.playground_jobs",
+    "lighthouse_poc.studio_jobs",
+    "lighthouse_poc.dataset_jobs",
+    "lighthouse_poc.chat_jobs",
+)  # modules that register kinds and schedules
 
 
 @dataclass
@@ -74,7 +81,7 @@ def build_worker(
         profile, access=build_job_access(profile, logger), kinds=kinds, logger=logger
     )
     metrics = WorkerMetrics()
-    config = profile.worker
+    config = worker_config(profile, service)
     runner = JobRunner(
         service,
         kinds,
@@ -91,9 +98,10 @@ def build_worker(
         engine = MemoryEngine(service.queue, runner, config, metrics, logger)
     else:
         raise TypeError("no operational store and no in-memory queue: nothing for the worker to read")
-    engine.scheduler = Scheduler(
-        profile, schedules or SCHEDULES, build_schedule_store(profile), logger=logger, metrics=metrics
-    )
+    if config.schedules:  # off for a worker that must only run jobs (scripts/jobs_acceptance.py, Q14 review)
+        engine.scheduler = Scheduler(
+            profile, schedules or SCHEDULES, build_schedule_store(profile), logger=logger, metrics=metrics
+        )
     return Worker(profile, service, engine, metrics)
 
 
@@ -118,6 +126,7 @@ async def serve(worker: Worker, stop: asyncio.Event) -> str:
                 "schedules": worker.engine.scheduler.active() if worker.engine.scheduler else [],
             },
             host=config.health_host,
+            queued=lambda: queued_by_kind(worker.service),
         )
     try:
         return await worker.engine.run(stop)
@@ -125,6 +134,16 @@ async def serve(worker: Worker, stop: asyncio.Event) -> str:
         if server is not None:
             server.close()
             await server.wait_closed()
+
+
+def queued_by_kind(service: JobService) -> dict[str, int]:
+    """Jobs waiting in the queue by kind, every worker's (Q14's gauge). Every registered kind has a value, 0 included:
+    an empty queue reads 0, never "no data" (which is what an unreachable store gives). It also counts jobs that fair
+    use holds back (``per_person``, ``per_org``): another worker does not start those sooner."""
+    from lighthouse_poc.jobs.model import JobStatus
+
+    with service.store.transaction() as tx:
+        return {name: tx.count(name, [JobStatus.QUEUED]) for name in service.kinds.names()}
 
 
 def use_mlflow(profile: Profile) -> None:
@@ -138,6 +157,18 @@ def use_mlflow(profile: Profile) -> None:
         mlflow.set_registry_uri(profile.registry_uri)
 
 
+def worker_config(profile: Profile, service) -> object:
+    """The profile's worker settings with the size saved in the app (X-68, ADR-051): read once, when the worker starts
+    (the limits are read in the background otherwise, so the first read is asked for here)."""
+    source = getattr(service.fair_use, "source", None)
+    if source is not None:
+        source.refresh()  # a store that does not answer leaves the profile's size (logged by the reader)
+    size = service.fair_use.max_concurrent(profile.worker.max_concurrent)
+    if size != profile.worker.max_concurrent:
+        LOG.info("worker size from the app", extra={"kpi_name": "worker_max_concurrent", "kpi_value": size})
+    return replace(profile.worker, max_concurrent=size)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m lighthouse_worker", description="Run background jobs.")
     parser.add_argument("--profile", help="profile name (default: LIGHTHOUSE_PROFILE)")
@@ -149,13 +180,19 @@ def main(argv: list[str] | None = None) -> int:
         LOG.info("worker mode off in this profile: nothing to run")
         return 0
     worker = build_worker(profile)
-    worker.engine.config = replace(profile.worker, idle_stop=0.0)  # the service never stops for idleness
+    worker.engine.config = replace(worker.engine.config, idle_stop=0.0)  # the service never stops for idleness
 
     async def run() -> str:
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
-            loop.add_signal_handler(sig, stop.set)
+            try:
+                loop.add_signal_handler(sig, stop.set)
+            except (
+                RuntimeError,
+                ValueError,
+            ):  # not the main thread (scripts/worker.py on Databricks): the run stops it
+                break
         LOG.info(
             "worker started",
             extra={"mode": "service", "store": profile.ops_store.kind, "kinds": worker.service.kinds.names()},

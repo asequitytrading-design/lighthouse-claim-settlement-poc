@@ -6,13 +6,13 @@ import { Badge, ErrorNotice } from "./ui";
 
 // PostgreSQL status (ADR-027): the live Postgres store the app uses for its own state: Lakebase on Databricks today,
 // RDS PostgreSQL on AWS (dev, acceptance, production). Names and
-// counts only (GET /api/health -> lakebase); never message text or credentials.
+// counts only (GET /api/health/deep -> lakebase); never message text or credentials.
 export default function LakebaseTab() {
   const [status, setStatus] = useState<any>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
     api
-      .health()
+      .healthDeep()
       .then((h) => setStatus(h.lakebase ?? { connected: false, detail: "The PostgreSQL store is switched off." }))
       .catch(setError);
   }, []);

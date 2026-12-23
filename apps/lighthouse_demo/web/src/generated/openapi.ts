@@ -200,6 +200,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/access/orgs/{org_id}/people/import/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * People Import Result
+         * @description The admin's own people-import job (Q9): its status and, once it ended, every row's outcome as recorded in
+         *     the audit (ADR-052), with the result CSV; anyone else's job, or one for another organization, is not found.
+         */
+        get: operations["people_import_result_api_access_orgs__org_id__people_import__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/access/orgs/{org_id}/people/{principal_id}": {
         parameters: {
             query?: never;
@@ -584,6 +605,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bootstrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bootstrap
+         * @description The UI's first and only call before the shell shows (PF4): the person (as /api/me), the sign-in options (as
+         *     /auth/providers) and the shell's facts. The session was resolved once by the middleware (PF1).
+         */
+        get: operations["bootstrap_api_bootstrap_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cache": {
         parameters: {
             query?: never;
@@ -688,6 +730,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/datasets/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dataset Job
+         * @description One of the person's own dataset jobs (Q9): status and, once ended, the preview or the saved summary.
+         */
+        get: operations["dataset_job_api_datasets_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/datasets/preview": {
         parameters: {
             query?: never;
@@ -697,7 +759,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Preview */
+        /**
+         * Preview
+         * @description A large upload (``jobs.inline``) is checked in a ``dataset.preview`` job (Q9): ``202``.
+         */
         post: operations["preview_api_datasets_preview_post"];
         delete?: never;
         options?: never;
@@ -768,7 +833,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add */
+        /**
+         * Add
+         * @description A large upload (``jobs.inline``) is added by a ``dataset.add`` job (Q9): ``202``.
+         */
         post: operations["add_api_datasets__name__records_post"];
         delete?: never;
         options?: never;
@@ -834,45 +902,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Eval Jobs */
-        get: operations["eval_jobs_api_evals_jobs_get"];
+        get?: never;
         put?: never;
         /** Eval Job Start */
         post: operations["eval_job_start_api_evals_jobs_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/evals/jobs/{job_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Eval Job */
-        get: operations["eval_job_api_evals_jobs__job_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/evals/jobs/{job_id}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Eval Job Cancel */
-        post: operations["eval_job_cancel_api_evals_jobs__job_id__cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -942,10 +975,34 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Eval Run Traces */
+        /**
+         * Eval Run Traces
+         * @description The run's traces from its ``eval.traces`` job (Q6); while it loads, its job ID for the page to follow.
+         *     The first open starts the load from this GET (ADR-050: a read with a side effect, one per run at a time).
+         */
         get: operations["eval_run_traces_api_evals_runs__run_id__traces_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/evals/runs/{run_id}/traces/reload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Eval Run Traces Reload
+         * @description The person's *Load again* after a failed or partial load: a state change, so a POST with the CSRF header.
+         */
+        post: operations["eval_run_traces_reload_api_evals_runs__run_id__traces_reload_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1027,8 +1084,32 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Health */
+        /**
+         * Health
+         * @description Liveness (PF4): answers from memory; no configuration refresh, credential or database.
+         */
         get: operations["health_api_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/health/deep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Health Deep
+         * @description The full check: live settings read again, model connection, conversation store (Doctor, setup, the UI's
+         *     status once the shell shows).
+         */
+        get: operations["health_deep_api_health_deep_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1063,6 +1144,26 @@ export interface paths {
         };
         /** Jobs Stream */
         get: operations["jobs_stream_api_jobs_stream_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Jobs Summary
+         * @description Activity's score cards (Q5): queued and running now; succeeded, failed and cancelled since ``since``.
+         */
+        get: operations["jobs_summary_api_jobs_summary_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1250,7 +1351,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Gateway Check */
+        /**
+         * Gateway Check
+         * @description *Check now* (Q6, QD-1): a ``platform.gateway_check`` job; the page follows it and reads the result.
+         */
         post: operations["gateway_check_api_platform_gateway_check_post"];
         delete?: never;
         options?: never;
@@ -1321,6 +1425,40 @@ export interface paths {
         get?: never;
         /** Gateway Model Change */
         put: operations["gateway_model_change_api_platform_gateway_models__route__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform/job-limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show */
+        get: operations["show_api_platform_job_limits_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform/job-limits/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save */
+        put: operations["save_api_platform_job_limits__kind__put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1409,7 +1547,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Playground */
+        /**
+         * Playground
+         * @description Starts a ``playground.run`` job (Q7): ``202`` with its ID; the Playground follows it and opens the result
+         *     from its history.
+         */
         post: operations["playground_api_playground_post"];
         delete?: never;
         options?: never;
@@ -1426,6 +1568,46 @@ export interface paths {
         };
         /** Playground Cases */
         get: operations["playground_cases_api_playground_cases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playground/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Playground History
+         * @description The signed-in person's own runs, newest first, without text (Q7).
+         */
+        get: operations["playground_history_api_playground_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playground/history/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Playground History Item
+         * @description One of the person's own runs with what the models answered; anyone else's is not found (Q7).
+         */
+        get: operations["playground_history_item_api_playground_history__job_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1837,6 +2019,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sessions/{session_id}/turns/{turn_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow Turn
+         * @description The events of a turn of the person's own conversation from ``after`` on, as they come (Q11): the page
+         *     follows a reply it left or that another tab started.
+         */
+        get: operations["follow_turn_api_sessions__session_id__turns__turn_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/traces/recent": {
         parameters: {
             query?: never;
@@ -2018,7 +2221,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Adopt */
+        /**
+         * Adopt
+         * @description Q9: a ``golden.adopt`` job (``202``) where the worker reaches the platform tables; else as before.
+         */
         post: operations["adopt_api_usecases__name__golden_adopt_post"];
         delete?: never;
         options?: never;
@@ -2084,6 +2290,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/usecases/{name}/scorers/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scorer Job
+         * @description One of the person's own trials or checks (Q8): status, progress and, once it ended, the results.
+         */
+        get: operations["scorer_job_api_usecases__name__scorers_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/usecases/{name}/scorers/trial": {
         parameters: {
             query?: never;
@@ -2095,7 +2321,8 @@ export interface paths {
         put?: never;
         /**
          * Trial
-         * @description Whether it accepts the correct answers of the use case's own records. Nothing is stored.
+         * @description A ``scorer.trial`` job (Q8): whether the scorer accepts the correct answers of the use case's own records.
+         *     The file is checked here, so a broken one is refused at once; nothing is stored.
          */
         post: operations["trial_api_usecases__name__scorers_trial_post"];
         delete?: never;
@@ -2147,7 +2374,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Check */
+        /**
+         * Check
+         * @description A ``scorer.check`` job (Q8): the version on its examples, the outcome written on the version. A version that
+         *     is not a draft any more, or does not exist, is refused at once; clicked twice, the open check is returned.
+         */
         post: operations["check_api_usecases__name__scorers__scorer__versions__version__check_post"];
         delete?: never;
         options?: never;
@@ -2223,6 +2454,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/usecases/{name}/studio/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Studio Job
+         * @description One of the person's own drafts (Q8): status, progress and, once it ended, the draft. Kept KEEP_DAYS days.
+         */
+        get: operations["studio_job_api_usecases__name__studio_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/usecases/{name}/studio/records": {
         parameters: {
             query?: never;
@@ -2232,7 +2483,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Draft Records */
+        /**
+         * Draft Records
+         * @description A ``studio.records_draft`` job (Q8). The sample is read and checked here, so a wrong one is refused at once.
+         */
         post: operations["draft_records_api_usecases__name__studio_records_post"];
         delete?: never;
         options?: never;
@@ -2249,7 +2503,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Draft */
+        /**
+         * Draft
+         * @description A ``studio.scorer_draft`` job (Q8): ``202`` with its ID; the draft is read with ``.../studio/jobs/{id}``.
+         */
         post: operations["draft_api_usecases__name__studio_scorers_post"];
         delete?: never;
         options?: never;
@@ -3331,6 +3588,38 @@ export interface operations {
             };
         };
     };
+    people_import_result_api_access_orgs__org_id__people_import__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     edit_person_api_access_orgs__org_id__people__principal_id__post: {
         parameters: {
             query?: never;
@@ -4101,6 +4390,26 @@ export interface operations {
             };
         };
     };
+    bootstrap_api_bootstrap_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
     cache_stats_api_cache_get: {
         parameters: {
             query?: never;
@@ -4307,6 +4616,37 @@ export interface operations {
                 "application/json": components["schemas"]["DatasetRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dataset_job_api_datasets_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -4591,37 +4931,6 @@ export interface operations {
             };
         };
     };
-    eval_jobs_api_evals_jobs_get: {
-        parameters: {
-            query?: {
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     eval_job_start_api_evals_jobs_post: {
         parameters: {
             query?: never;
@@ -4634,68 +4943,6 @@ export interface operations {
                 "application/json": components["schemas"]["EvalJobRequest"];
             };
         };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    eval_job_api_evals_jobs__job_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    eval_job_cancel_api_evals_jobs__job_id__cancel_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -4816,6 +5063,37 @@ export interface operations {
         };
     };
     eval_run_traces_api_evals_runs__run_id__traces_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    eval_run_traces_reload_api_evals_runs__run_id__traces_reload_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -5000,6 +5278,26 @@ export interface operations {
             };
         };
     };
+    health_deep_api_health_deep_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
     jobs_list_api_jobs_get: {
         parameters: {
             query?: {
@@ -5055,6 +5353,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    jobs_summary_api_jobs_summary_get: {
+        parameters: {
+            query: {
+                /** @description ISO 8601 with offset: finished jobs count from here (local midnight) */
+                since: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -5330,7 +5662,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5482,6 +5814,63 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AliasModel"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    show_api_platform_job_limits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    save_api_platform_job_limits__kind__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
             };
         };
         responses: {
@@ -5699,6 +6088,69 @@ export interface operations {
             };
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    playground_history_api_playground_history_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    playground_history_item_api_playground_history__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -6535,6 +6987,40 @@ export interface operations {
             };
         };
     };
+    follow_turn_api_sessions__session_id__turns__turn_id__get: {
+        parameters: {
+            query?: {
+                after?: number;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     recent_traces_api_traces_recent_get: {
         parameters: {
             query?: {
@@ -7068,6 +7554,38 @@ export interface operations {
             };
         };
     };
+    scorer_job_api_usecases__name__scorers_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     trial_api_usecases__name__scorers_trial_post: {
         parameters: {
             query?: never;
@@ -7312,6 +7830,38 @@ export interface operations {
             header?: never;
             path: {
                 name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    studio_job_api_usecases__name__studio_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                job_id: string;
             };
             cookie?: never;
         };

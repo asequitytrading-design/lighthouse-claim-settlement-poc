@@ -57,6 +57,9 @@ def service(ops, queue=None, **kw):
                 resource_id=lambda r: r.use_case,
             ),
             JobKind("platform.sync", Request, permission="eval.run"),
+            JobKind(
+                "platform.check", Request, permission="eval.run", dedupe=lambda r: r.use_case, dedupe_while_open=True
+            ),
         )
     )
     return JobService(
@@ -160,6 +163,54 @@ def test_lists_page_on_the_server_and_scope_by_person_and_organization(ops):
     assert jobs.list(Requester(*A), statuses=[JobStatus.CANCELLED]).total == 1
 
 
+def test_the_summary_counts_open_jobs_and_those_finished_since_scoped_like_the_list(ops):
+    """Activity's score cards (Q5) on Postgres: the same counts as in memory, never another organization's."""
+    from datetime import timedelta
+
+    from lighthouse_poc.jobs import Requester
+    from lighthouse_poc.jobs.store import utcnow
+
+    jobs = service(ops)
+    made = [jobs.enqueue(Requester(*A), "platform.sync", {"use_case": "u", "dataset": str(n)}).job for n in range(4)]
+    jobs.enqueue(Requester("carol", "org-b"), "platform.sync", {"use_case": "u", "dataset": "x"})
+    jobs.start(made[0].job_id)
+    jobs.start(made[1].job_id)
+    jobs.succeed(made[1].job_id)
+    jobs.start(made[2].job_id)
+    jobs.fail(made[2].job_id)
+    counts = jobs.summary(Requester(*A), utcnow() - timedelta(hours=1))
+    assert counts == {"queued": 1, "running": 1, "succeeded": 1, "failed": 1, "cancelled": 0}
+    later = jobs.summary(Requester(*A), utcnow() + timedelta(hours=1))  # finished before ``since``: not counted
+    assert later == {"queued": 1, "running": 1, "succeeded": 0, "failed": 0, "cancelled": 0}
+    assert jobs.summary(Requester("carol", "org-b"), utcnow() - timedelta(hours=1))["queued"] == 1
+
+
+def test_jobs_of_a_resource_open_ones_of_a_kind_and_old_results_cleared(ops):
+    """Q6 on Postgres (ops revision ops_0003's index): a run's newest traces job, whoever started it; every open
+    evaluation; a result cleared after its kind's keep_result_days, without counting as a change people follow."""
+    from datetime import timedelta
+
+    from lighthouse_poc.jobs import Requester
+    from lighthouse_poc.jobs.store import utcnow
+
+    jobs = service(ops)
+    first = jobs.enqueue(Requester(*A), "evaluation.run", {"use_case": "u", "dataset": "1"}).job
+    second = jobs.enqueue(Requester("carol", "org-b"), "evaluation.run", {"use_case": "u", "dataset": "2"}).job
+    jobs.enqueue(Requester(*A), "evaluation.run", {"use_case": "v", "dataset": "1"})
+    assert [j.job_id for j in jobs.for_resource("evaluation.run", "use_case", "u")] == [second.job_id, first.job_id]
+    assert jobs.for_resource("platform.sync", "use_case", "u") == []
+    jobs.start(first.job_id)
+    jobs.succeed(first.job_id, result={"traces": ["text"]})
+    assert {j.job_id for j in jobs.open_jobs("evaluation.run")} == {second.job_id} | {
+        j.job_id for j in jobs.for_resource("evaluation.run", "use_case", "v")
+    }
+    stamped = jobs.peek(first.job_id).updated_at
+    assert jobs.clear_results("evaluation.run", utcnow() - timedelta(days=1)) == 0  # not old enough
+    assert jobs.clear_results("evaluation.run", utcnow() + timedelta(seconds=1)) == 1
+    cleared = jobs.peek(first.job_id)
+    assert cleared.result is None and cleared.updated_at == stamped and cleared.status.value == "succeeded"
+
+
 def test_admission_counts_running_jobs_and_ahead_counts_the_queue(ops):
     from lighthouse_poc.jobs import FairUse, Requester
 
@@ -218,3 +269,21 @@ def test_a_change_made_by_another_process_reaches_the_stream_through_notify(ops)
             await asyncio.gather(reader, return_exceptions=True)
 
     assert asyncio.run(go()) < 1.0
+
+
+def test_a_kind_deduped_only_while_open_gives_its_key_up_when_it_succeeds(ops):
+    """Q6: the unique dedupe index lets the same check start again once the first one succeeded."""
+    from lighthouse_poc.jobs import Requester
+
+    jobs = service(ops)
+    first = jobs.enqueue(Requester(*A), "platform.check", {"use_case": "u", "dataset": "1"}).job
+    assert jobs.enqueue(Requester(*A), "platform.check", {"use_case": "u", "dataset": "1"}).job.job_id == first.job_id
+    jobs.start(first.job_id)
+    assert jobs.succeed(first.job_id, result={"ok": True}).dedupe_key is None
+    again = jobs.enqueue(Requester(*A), "platform.check", {"use_case": "u", "dataset": "1"})
+    assert again.created and again.job.job_id != first.job_id
+    # the default stays: a succeeded evaluation.run (test kind) still answers the same request
+    run = jobs.enqueue(Requester(*A), "evaluation.run", {"use_case": "w", "dataset": "1"}).job
+    jobs.start(run.job_id)
+    jobs.succeed(run.job_id, result_ref="r")
+    assert jobs.enqueue(Requester(*A), "evaluation.run", {"use_case": "w", "dataset": "1"}).job.job_id == run.job_id

@@ -23,6 +23,11 @@ class JobCancelRequested(JobError):
     """Raised inside a handler at a safe point once someone asked the job to stop."""
 
 
+class WorkerStopping(JobError):
+    """Raised inside a handler that stopped its work because the worker is shutting down (``ctx.stopping``): the job is
+    not ended; it is handed to the next worker like any job of a worker that stops (Q6 review)."""
+
+
 @dataclass(frozen=True)
 class JobResult:
     """A handler's result: a small JSON value (``result_kind: small``) and/or a reference such as a run ID."""
@@ -40,6 +45,10 @@ class JobContext:
     _cancelled: Callable[[], bool]
     profile: Any = None  # the worker's profile (Q10): handlers that need settings or stores read them here
     logger: logging.Logger = field(default_factory=lambda: logging.getLogger("lighthouse_poc.worker"))
+    # Enqueue another job as the person who asked for this one, on the service running it (Q6: an evaluation's traces).
+    _follow_up: Callable[[str, dict[str, Any]], str] | None = None
+    # True once the worker is shutting down: a handler that started a child process stops it (Q6 review).
+    _stopping: Callable[[], bool] = lambda: False
 
     @property
     def requester(self) -> Requester:
@@ -57,6 +66,15 @@ class JobContext:
     @property
     def cancelled(self) -> bool:
         return self._cancelled()
+
+    @property
+    def stopping(self) -> bool:
+        return self._stopping()
+
+    def follow_up(self, kind: str, payload: dict[str, Any]) -> str | None:
+        """Start a job of ``kind`` as the person who asked for this one; its ID, or None where no queue is at hand.
+        A sync handler may call it; an async one runs it in a thread (it is one database transaction)."""
+        return self._follow_up(kind, payload) if self._follow_up else None
 
     def raise_if_cancelled(self) -> None:
         if self._cancelled():

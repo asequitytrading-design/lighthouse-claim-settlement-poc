@@ -26,6 +26,9 @@ class JobKind:
     name: str  # "<area>.<action>", e.g. "evaluation.run"; the queue entrypoint
     payload: type[BaseModel]
     permission: str  # from config/access/roles.yaml, e.g. "eval.run"
+    # What people read in Activity, the tray and notices (Q5): a short noun phrase, sentence case, use-case neutral,
+    # e.g. "Setup check". Empty: the UI falls back to the kind's name.
+    label: str = ""
     payload_version: int = 1
     concurrency_limit: int = 0  # running at once across all workers (0: no limit; PgQueuer's)
     per_person: int | None = None  # running at once per person (None: the profile's default)
@@ -35,6 +38,12 @@ class JobKind:
     cancellable: bool = True  # may be cancelled while it runs (a queued job always may)
     result_kind: str = "none"
     dedupe: Callable[[BaseModel], str | None] | None = None  # request -> key; None: every request is a new job
+    # By default a succeeded job answers the same request again (an import done once). True: the key holds only while
+    # the job waits or runs, so asking again after it ended starts a new one (an evaluation, a check: Q6).
+    dedupe_while_open: bool = False
+    # By default a key is shared by the organization (one import for everyone). True: per person, because a developer
+    # sees only their own jobs and could not follow a colleague's (an evaluation: Q6 review).
+    dedupe_per_person: bool = False
     resource_type: str | None = None  # what the job works on, for the Activity page and links
     resource_id: Callable[[BaseModel], str | None] | None = None
     handler: Callable[..., Any] | None = None  # (JobContext, payload) -> dict | JobResult | None; sync or async
@@ -46,6 +55,12 @@ class JobKind:
     # its organization). A kind whose result says more than its status (the doctor's findings, what the app runs as)
     # names the permission to start it, so an auditor sees that it ran and how it ended, not what it found.
     result_permission: str | None = None
+    # Days a finished job's result is kept (None: as long as the job). A result that holds text people wrote or a model
+    # answered (an evaluation's traces, Q6) is cleared after this by the worker's ``jobs.clear_results`` schedule.
+    keep_result_days: int | None = None
+    # What leaves the job service in place of the result (list, detail, cancel, live feed). A kind whose result holds
+    # text served elsewhere with its own access check (a run's traces, through the prompt's scope) shows a summary.
+    result_view: Callable[[dict[str, Any]], dict[str, Any]] | None = None
 
     def __post_init__(self):
         if not _KIND.match(self.name):
@@ -54,6 +69,8 @@ class JobKind:
             raise ValueError(f"job kind {self.name}: result_kind must be one of {sorted(RESULT_KINDS)}")
         if self.payload_version < 1 or self.retries < 0 or self.timeout_seconds <= 0 or self.concurrency_limit < 0:
             raise ValueError(f"job kind {self.name}: version, retries, timeout and limits must be positive")
+        if self.keep_result_days is not None and self.keep_result_days < 1:
+            raise ValueError(f"job kind {self.name}: keep_result_days is at least 1")
         for limit in (self.per_person, self.per_org):
             if limit is not None and limit < 1:
                 raise ValueError(f"job kind {self.name}: per_person and per_org are at least 1")

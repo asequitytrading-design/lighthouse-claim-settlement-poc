@@ -16,6 +16,11 @@ def doctor_group(file: str) -> str:
     return "config" if file == "config/workspace.yaml" else "code"
 
 
+def doctor_unavailable(reason: str) -> dict:
+    """The Doctor page's answer when the checks cannot run here (not a Databricks workspace, no sign-in)."""
+    return {"available": False, "reason": reason}
+
+
 def doctor_view(findings: list, found: dict, user: str, generated_at: str) -> dict:
     """The Doctor page's result: findings grouped, requests for the administrator, suggested values.
 

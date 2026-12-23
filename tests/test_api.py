@@ -15,6 +15,8 @@ from lighthouse_poc.config import load_profile
 from lighthouse_poc.exceptions import ModelInvocationError
 from lighthouse_poc.sessions.store import SqliteSessionStore
 
+from job_harness import chat_worker, playground
+
 LOG = logging.getLogger("test")
 
 
@@ -80,7 +82,10 @@ def _client(queries=None):
         query=query,
         registry_service=SimpleNamespace(list_prompts=lambda: []),
     )
-    return TestClient(create_app(services)), copilot, seen
+    client = TestClient(create_app(services))
+    client.services = services
+    chat_worker(services)  # chat turns are jobs (Q11)
+    return client, copilot, seen
 
 
 def _events(response):
@@ -95,7 +100,7 @@ def _no_usage_recording(monkeypatch):
 def test_chat_streams_events_and_keeps_the_conversation():
     client, copilot, _ = _client()
     first = _events(client.post("/api/chat", json={"message": "Prepare A", "model": "small"}))
-    assert [e["type"] for e in first] == ["session", "tool_call", "tool_result", "answer", "usage", "done"]
+    assert [e["type"] for e in first] == ["session", "turn", "tool_call", "tool_result", "answer", "usage", "done"]
     session_id = first[0]["session_id"]
     second = _events(client.post("/api/chat", json={"message": "and B?", "session_id": session_id}))
     assert second[0]["session_id"] == session_id
@@ -126,7 +131,7 @@ def test_models_list_app_models_with_prices():
 
 def test_playground_compares_models_and_reports_failures():
     client, _, _ = _client()
-    results = client.post("/api/playground", json={"models": ["small", "alt-llama"], "prompt": "hi"}).json()["results"]
+    results = playground(client, "/api/playground", {"models": ["small", "alt-llama"], "prompt": "hi"})["results"]
     assert results[0]["status"] == "ok" and results[0]["text"] == "small: hi"
     assert results[0]["cost_usd"] == round((10 * 0.07 + 5 * 0.30) / 1e6, 6)
     assert results[1] == {
@@ -158,7 +163,7 @@ def test_usage_and_evals_read_unity_catalog_views():
 
 def test_health_reports_store_and_copilot_state():
     client, _, _ = _client()
-    health = client.get("/api/health").json()
+    health = client.get("/api/health/deep").json()
     assert health["session_store"] == "sqlite::memory:" and "not loaded" in health["copilot"]
 
 
@@ -195,7 +200,7 @@ def test_live_settings_are_read_validated_and_applied():
         {"config_key": "genie", "config_value": "maybe"},
     ]  # invalid: ignored
     client, copilot, seen = _client({"app_config": rows})
-    health = client.get("/api/health").json()
+    health = client.get("/api/health/deep").json()
     assert health["live_settings"]["default_model"] == "alt-llama"
     assert health["live_settings"]["semantic_cache"] == "off" and health["semantic_cache"] == "off"
     assert health["live_settings"]["genie"] == "on"  # invalid row ignored

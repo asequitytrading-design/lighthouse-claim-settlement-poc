@@ -1,5 +1,6 @@
-// Sign-in and the signed-in person (ADR-028, item AC6): AccessProvider loads /api/me once and on
-// org switch; useAccess().can(permission) hides buttons a role does not allow (the API enforces
+// Sign-in and the signed-in person (ADR-028, item AC6): AccessProvider loads /api/bootstrap once (PF4: the person,
+// the sign-in options, the feature switches and the profile in one call, before anything else) and /api/me again
+// on refresh; useAccess().can(permission) hides buttons a role does not allow (the API enforces
 // the same rules; the UI only avoids offering what would be refused). With access control off,
 // or nobody signed in while it only audits, everything is shown as before.
 import { Mark, PRODUCT } from "../brand";
@@ -7,11 +8,23 @@ import { usePageTitle } from "./a11y";
 import { Building2, Check, ChevronDown, Loader2, LogIn, LogOut } from "lucide-react";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { access, ErrorDetail, Me, Providers } from "../api";
+import type { Features } from "./Sidebar";
 import { btn, ErrorNotice, Modal } from "./ui";
+import { afterCheck, announceSessionChange, listenToOtherTabs, onSessionEnd, safeNext, sessionChecked, signInUrl } from "../lib/session";
 
 type AccessState = {
   me: Me | null;
   loading: boolean;
+  /** How to sign in here; null when unknown (the start call failed). */
+  providers: Providers | null;
+  /** The feature switches (config/features.yaml); undefined when unknown: then everything is shown. */
+  features?: Features;
+  /** The app's profile (local*, databricks*), from the start call. */
+  profile?: string;
+  /** Why the start call failed (null: it answered); the gate shows its notice instead of opening the app. */
+  startError: unknown;
+  /** Ask the start call again (the notice's retry). */
+  retryStart: () => void;
   /** True when the action is allowed, or when access control does not restrict this session. */
   can: (permission: string) => boolean;
   /** The permission is held only for one's own or shared work (":own" in the role catalogue). */
@@ -24,6 +37,9 @@ type AccessState = {
 const AccessContext = createContext<AccessState>({
   me: null,
   loading: false,
+  providers: null,
+  startError: null,
+  retryStart: () => undefined,
   can: () => true,
   canOwn: () => true,
   switchOrg: async () => undefined,
@@ -36,6 +52,31 @@ export const useAccess = () => useContext(AccessContext);
 export function AccessProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
+  const [providers, setProviders] = useState<Providers | null>(null);
+  const [shell, setShell] = useState<{ features?: Features; profile?: string }>({});
+  const [startError, setStartError] = useState<unknown>(null);
+  const start = useCallback(() => {
+    setLoading(true);
+    setStartError(null);
+    access
+      .bootstrap()
+      .then((b) => {
+        setMe(b.me);
+        if (b.me?.signed_in) announceSessionChange(); // a tab showing someone else reloads (X-69)
+        setProviders(b.providers);
+        setShell({ features: b.features, profile: b.profile });
+      })
+      // the person, the sign-in options and the features are all unknown: say so and offer a retry (ADR-023), rather
+      // than open an app whose every call may then be refused
+      .catch((e) => {
+        setMe(null);
+        setStartError(e);
+      })
+      .finally(() => setLoading(false));
+  }, []);
+  useEffect(() => {
+    start();
+  }, [start]);
   const refresh = useCallback(async () => {
     try {
       setMe(await access.me());
@@ -45,9 +86,32 @@ export function AccessProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     }
   }, []);
+  // X-69: the session ended while a page was open (it expired, or another tab signed out). Ask once; if it is really
+  // gone and access control is enforced, open the sign-in page with a way back. Audit mode never sends anyone away.
+  const meRef = useRef<Me | null>(null);
+  meRef.current = me;
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    const stopTabs = listenToOtherTabs();
+    const stop = onSessionEnd(() => {
+      access
+        .me()
+        .then((now) => {
+          const next = afterCheck(meRef.current, now, window.location.pathname === "/signin");
+          if (next === "sign_in") window.location.assign(signInUrl(window.location));
+          else if (next === "reload")
+            window.location.reload(); // another person now: never show them this page's data
+          else {
+            setMe(now); // the same person (refused for another reason), or audit mode, which sends nobody away
+            sessionChecked();
+          }
+        })
+        .catch(() => sessionChecked()); // the app cannot be reached: its own notice says so; check again next time
+    });
+    return () => {
+      stop();
+      stopTabs();
+    };
+  }, []);
   const restricted = !!me?.signed_in && me.access_mode !== "off";
   const can = (p: string) => !restricted || !!me?.permissions?.all.includes(p);
   const canOwn = (p: string) => can(p) || !!me?.permissions?.own.includes(p);
@@ -57,49 +121,68 @@ export function AccessProvider({ children }: { children: ReactNode }) {
   };
   const signOut = async () => {
     await access.logout().catch(() => undefined);
+    announceSessionChange(); // the app's other tabs follow (X-69)
     window.location.assign("/");
   };
-  return <AccessContext.Provider value={{ me, loading, can, canOwn, switchOrg, signOut, refresh }}>{children}</AccessContext.Provider>;
+  return (
+    <AccessContext.Provider
+      value={{ me, loading, providers, ...shell, startError, retryStart: start, can, canOwn, switchOrg, signOut, refresh }}
+    >
+      {children}
+    </AccessContext.Provider>
+  );
 }
 
 /** Wraps the app: the sign-in page when access control asks for a person and nobody is signed in. */
 export function SignInGate({ children }: { children: ReactNode }) {
-  const { me, loading } = useAccess();
-  const [providers, setProviders] = useState<Providers | null | undefined>(undefined); // undefined: not known yet
-  useEffect(() => {
-    access
-      .providers()
-      .then(setProviders)
-      .catch(() => setProviders(null));
-  }, []);
+  const { me, loading, providers, startError, retryStart } = useAccess();
   const onSignInPage = window.location.pathname === "/signin";
-  // nobody signed in: wait for the sign-in options, or the app would open for a moment and be refused everywhere
-  if (loading || (providers === undefined && !me?.signed_in))
+  // the person and the sign-in options come in one call: until it answers, nothing opens
+  if (loading)
     return (
       <div className="h-full grid place-items-center text-muted">
         <Loader2 className="animate-spin" size={20} />
       </div>
     );
+  if (startError != null) return <StartFailed error={startError} onRetry={retryStart} />;
   const needed = !!me && !me.signed_in && !!providers?.available && (me.access_mode === "enforce" || onSignInPage);
-  if (needed || onSignInPage) return <SignInPage providers={providers ?? null} />;
+  if (needed || onSignInPage) return <SignInPage providers={providers} />;
   return <>{children}</>;
+}
+
+/** The start call failed: nothing is known about the person or the app yet, so nothing opens (PF4). */
+function StartFailed({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  usePageTitle("Not available");
+  return (
+    <main className="h-full grid place-items-center bg-bg p-6">
+      <div className="w-full max-w-md rounded-2xl border border-line bg-panel p-6 space-y-5">
+        <div className="flex items-center gap-2">
+          <Mark className="h-9 w-9 shrink-0" />
+          <h1 className="text-lg font-semibold">{PRODUCT} could not start</h1>
+        </div>
+        <ErrorNotice error={error} onRetry={onRetry} />
+      </div>
+    </main>
+  );
 }
 
 const SIGN_IN_ERRORS: Record<string, string> = {
   identity_rejected: "Your sign-in could not be confirmed. Please try again.",
   sign_in_refused:
     "You signed in, but no organization has given your account a role yet. Please ask an administrator of your organization to add you.",
-  not_signed_in: "Your sign-in has expired. Please sign in again.",
+  not_signed_in:
+    "Your sign-in has ended (it expired, or you signed out in another window). Please sign in again to go back to where you were.",
 };
 
 function SignInPage({ providers }: { providers: Providers | null }) {
   const params = new URLSearchParams(window.location.search);
   const code = params.get("error");
   const reference = params.get("reference");
+  const next = safeNext(params.get("next")); // the page the person was on when the session ended (X-69)
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   usePageTitle("Sign in");
-  const done = () => window.location.assign("/");
+  const done = () => window.location.assign(next);
   const persona = async (key: string) => {
     setBusy(key);
     setError(null);
@@ -126,7 +209,7 @@ function SignInPage({ providers }: { providers: Providers | null }) {
         )}
         <ErrorNotice error={error} compact />
         {providers?.sso && (
-          <a href="/auth/login?next=/" className={`${btn.primary} w-full`}>
+          <a href={`/auth/login?next=${encodeURIComponent(next)}`} className={`${btn.primary} w-full`}>
             <LogIn size={14} /> Sign in with single sign-on
           </a>
         )}

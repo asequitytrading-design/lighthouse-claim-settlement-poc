@@ -1,8 +1,10 @@
 // Home (docs/spec-workspace-v2.md, A4; per persona since X-32): the next step first, then the blocks of
 // each persona the person's permissions make them: developer, reviewer, admin. Several add up; nobody
 // chooses a view (X-33). Built from existing endpoints only; each block loads on its own,
-// so one unavailable source shows its notice without hiding the rest (ADR-023).
-import { ReactNode, useEffect, useState } from "react";
+// so one unavailable source shows its notice without hiding the rest (ADR-023). PF4: the page shows at once; which
+// cards ask for anything is decided before any call (lib/homeLoads.ts: never for a switched-off feature), and
+// leaving Home cancels the calls still running (lib/abortScope.ts).
+import { ReactNode, Suspense, useEffect, useState } from "react";
 import {
   BarChart3,
   ClipboardCheck,
@@ -16,20 +18,28 @@ import {
   TriangleAlert,
   Users,
 } from "lucide-react";
-import { access, api, DatasetInfo, fmt, forMe, PromptSummary, PublishedPrompt, QueueEntry, ReviewQueue, UseCaseList } from "../api";
+import { access, api, DatasetInfo, fmt, forMe, PromptSummary, PublishedPrompt, QueueEntry, UseCaseList } from "../api";
 import { useAccess } from "./Access";
 import HomeHero, { Next } from "./HomeHero";
-import { Daily, DAYS, failing, Heading, Pulse, ReleaseLoop, Signal, Usage } from "./HomePulse";
+import { DAYS, failing, Heading, ReleaseLoop, Signal } from "./HomePulse";
+import { lazyPage, PageLoading } from "./LazyPage";
+import PageBoundary from "./PageBoundary";
 import { Card } from "./Page";
 import { Badge, btn, Empty, ErrorNotice, OpenButton, Stat, Verdict } from "./ui";
 import { useJobs } from "./EvalJobs";
 import type { View } from "./Sidebar";
+import { startLoad } from "../lib/abortScope";
+import { agentSource, featureSwitch, homeLoads, type Persona } from "../lib/homeLoads";
+import { useModels } from "../lib/useModels";
+import { useReviewQueue } from "../lib/reviewQueue";
 
-type Persona = "developer" | "reviewer" | "admin";
 type Go = (view: View, parts?: string[]) => void;
+// PF6: the administrators' charts (and the chart library) load only when an administrator's Home shows them
+const AdminCharts = lazyPage(() => import("./HomeCharts"));
 type Load<T> = { data: T | null; error: unknown; loading: boolean };
 
-/** ``when`` false: nothing is asked for and nothing is shown as missing. */
+/** ``when`` false: nothing is asked for and nothing is shown as missing. Leaving Home (or ``when`` turning false)
+ *  aborts the card's calls still running and drops their result (PF4). */
 function useLoad<T>(fetcher: () => Promise<T>, when = true): Load<T> {
   const [state, setState] = useState<Load<T>>({ data: null, error: null, loading: when });
   useEffect(() => {
@@ -37,17 +47,7 @@ function useLoad<T>(fetcher: () => Promise<T>, when = true): Load<T> {
       setState({ data: null, error: null, loading: false });
       return;
     }
-    let live = true;
-    fetcher()
-      .then((data) => {
-        if (live) setState({ data, error: null, loading: false });
-      })
-      .catch((error) => {
-        if (live) setState({ data: null, error, loading: false });
-      });
-    return () => {
-      live = false;
-    };
+    return startLoad(fetcher, ({ data, error }) => setState({ data, error, loading: false }));
   }, [when]);
   return state;
 }
@@ -133,7 +133,7 @@ const Steps = ({ done }: { done: number }) => (
 );
 
 export default function Home({ go, health, features }: { go: Go; health: Record<string, any> | null; features?: Record<string, boolean> }) {
-  const on = (f: string) => !features || features[f] !== false; // switched off in config/features.yaml
+  const on = featureSwitch(features); // switched off in config/features.yaml
   const { me, can, canOwn } = useAccess();
   const { active, openDialog } = useJobs();
 
@@ -147,19 +147,20 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
   const is = (p: Persona) => personas.includes(p);
 
   const org = me?.active_org?.org_id;
-  const queue = useLoad<ReviewQueue>(() => api.reviewQueue(), on("review"));
-  const runs = useLoad(() => api.evalRunsPage(100, 0, {}), on("evals"));
-  const published = useLoad<PublishedPrompt[]>(() => api.publishedPrompts(), on("playground"));
-  const usage = useLoad<any>(() => api.usage(24), on("observability"));
-  const library = useLoad(() => api.scorerLibrary(), (is("developer") || is("admin")) && on("scorers"));
-  const week = useLoad<any>(() => api.dashboard("overview", { days: DAYS }, {}), is("admin") && on("observability"));
-  const orgs = useLoad(() => access.orgs(100, 0), can("org.manage") && on("access")); // platform administrators compare organizations
-  const models = useLoad(() => api.models());
-  const work = useLoad(() => Promise.all([api.useCaseList(), api.prompts(), api.datasets()]), is("developer") && on("usecases"));
-  const members = useLoad(() => access.members(org!, 100, 0), is("admin") && on("access") && !!org);
+  const load = homeLoads({ on, personas, can, org }); // what each card may ask for, before anything is asked
+  const queue = useReviewQueue("home", org, load.queue); // one load with the left panel's count (X-66)
+  const runs = useLoad(() => api.evalRunsPage(100, 0, {}), load.runs);
+  const published = useLoad<PublishedPrompt[]>(() => api.publishedPrompts(), load.published);
+  const usage = useLoad<any>(() => api.usage(24), load.usage);
+  const library = useLoad(() => api.scorerLibrary(), load.library);
+  const week = useLoad<any>(() => api.dashboard("overview", { days: DAYS }, {}), load.week);
+  const orgs = useLoad(() => access.orgs(100, 0), load.orgs);
+  const models = useModels(load.models); // fetched once per page load, shared with the Playground and the agent chat
+  const work = useLoad(() => Promise.all([api.useCaseList(), api.prompts(), api.datasets()]), load.work);
+  const members = useLoad(() => access.members(org!, 100, 0), load.members);
   // live agents from the Agent Registry (or the earlier list where only that is on); chat needs feature "agents"
-  const agentList = on("agent_marketplace") ? api.marketplace : on("agents_old") ? api.agents : null;
-  const agents = useLoad(() => agentList!() as Promise<{ agents: any[] }>, on("agents") && !!agentList);
+  const source = agentSource(on);
+  const agents = useLoad(() => (source === "marketplace" ? api.marketplace() : api.agents()) as Promise<{ agents: any[] }>, load.agents);
 
   // review: a version older than the published one has been overtaken and is nobody's next step
   const live = new Map((published.data ?? []).map((p) => [p.name, Number(p.version)]));
@@ -798,7 +799,7 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
     ],
     [
       "agents",
-      on("agents") && !!agentList && (reads || is("developer")),
+      load.agents && (reads || is("developer")),
       <Section
         title="Live agents"
         action={
@@ -856,11 +857,12 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
             <Heading eyebrow="Platform pulse" title="What changed, and why it matters" />
             <ErrorNotice error={week.error} compact className="mb-4" />
             {!week.loading && (
-              <Pulse data={week.data} signals={signals} go={go}>
-                <Daily data={week.data} runs={runs.data?.runs ?? []} go={go} />
-              </Pulse>
+              <PageBoundary resetKey="admin-charts">
+                <Suspense fallback={<PageLoading label="Loading charts" />}>
+                  <AdminCharts data={week.data} runs={runs.data?.runs ?? []} orgs={orgs.data?.orgs ?? null} signals={signals} go={go} />
+                </Suspense>
+              </PageBoundary>
             )}
-            <Usage data={week.data} orgs={orgs.data?.orgs ?? null} go={go} />
           </>
         )}
         <Heading eyebrow="Your work" title={reads ? "What is going on" : "Pick up where things stand"} />

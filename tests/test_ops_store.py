@@ -63,7 +63,7 @@ def test_shipped_databricks_profiles_read_the_lakebase_connection_from_the_envir
     [
         ("local-postgres", "postgres"),
         ("local-oidc", "postgres"),
-        ("databricks", "none"),
+        ("databricks", "none"),  # the deploy sends lakebase or none per environment (lakebase.ops_store)
         ("databricks-serving", "none"),
         ("local", "none"),
     ],
@@ -103,7 +103,7 @@ def test_lakebase_outside_the_app_takes_host_database_and_user_from_the_profile(
 
 def test_the_head_revision_by_name_also_upgrades_the_queue():
     migrator = OpsMigrator(None, LOG)
-    assert migrator.reaches_head("head") and migrator.reaches_head("ops_0002") and not migrator.reaches_head("ops_0001")
+    assert migrator.reaches_head("head") and migrator.reaches_head("ops_0003") and not migrator.reaches_head("ops_0002")
 
 
 @pytest.mark.parametrize("schema", ["Lighthouse_ops", "ops;drop", "", "1ops"])
@@ -224,3 +224,84 @@ def test_cli_status_and_upgrade_without_a_store():
     for argv in (["platform", "ops", "status"], ["platform", "ops", "upgrade"]):
         assert cmd_platform_ops(ctx, build_parser().parse_args(argv)) == 0
     assert out.getvalue().count("SKIPPED") == 2  # never a failure without a store (QD-9)
+
+
+# ---------------------------------------------------------------------------- Q3b: Lakebase connections and grants
+def test_a_lakebase_token_is_reused_for_new_connections_and_forgotten_after_a_failure(monkeypatch):
+    calls = []
+    lake = OpsStore(
+        OpsStoreConfig(kind="lakebase"),
+        env={"PGHOST": "h", "PGUSER": "app"},
+        token_provider=lambda: calls.append(1) or f"tok{len(calls)}",
+    )
+    assert lake._password() == lake._password() == "tok1" and len(calls) == 1
+    import psycopg
+
+    def refused(**kwargs):
+        raise psycopg.OperationalError("password authentication failed")
+
+    monkeypatch.setattr(psycopg, "connect", refused)
+    with pytest.raises(psycopg.OperationalError):
+        lake.connect()
+    assert lake._password() == "tok2"  # the refused credential is not offered again
+
+
+def test_a_reused_lakebase_token_expires(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(ops_store.time, "monotonic", lambda: clock[0])
+    tokens = iter(["a", "b"])
+    lake = OpsStore(
+        OpsStoreConfig(kind="lakebase"), env={"PGHOST": "h", "PGUSER": "app"}, token_provider=lambda: next(tokens)
+    )
+    assert lake._password() == "a"
+    clock[0] += ops_store.TOKEN_REUSE_SECONDS + 1
+    assert lake._password() == "b"
+
+
+def test_the_pooled_lakebase_host_is_refused():
+    lake = OpsStore(
+        OpsStoreConfig(kind="lakebase", host="ep-x-pooler.database.example", user="app"), token_provider=lambda: "t"
+    )
+    with pytest.raises(ConfigurationError, match="pooled host"):
+        lake._lakebase()
+    assert ops_store.pooled_host("ep-x-pooler.a.b") and not ops_store.pooled_host("ep-x.a.b")
+
+
+def test_grant_statements_cover_tables_added_later_and_refuse_quotes():
+    migrator = OpsMigrator(None, LOG, schema="lighthouse_ops")
+    sql = migrator.grant_statements("0a1b-2c")
+    assert sql[0] == 'GRANT USAGE ON SCHEMA lighthouse_ops TO "0a1b-2c"'
+    assert any(s.startswith("ALTER DEFAULT PRIVILEGES IN SCHEMA lighthouse_ops") and "TABLES" in s for s in sql)
+    assert not any("OWNER" in s or "CREATE" in s for s in sql)
+    for bad in ("", 'x" ; DROP', "a\x00b"):
+        with pytest.raises(ConfigurationError):
+            migrator.grant_statements(bad)
+
+
+def test_lakebase_host_is_found_from_the_project_without_pghost():
+    """Q3b with PF7: an autoscaling project gives the app no PGHOST; the job store finds the direct host by name."""
+    from lighthouse_poc.config import OpsStoreConfig
+    from lighthouse_poc.platform.ops_store import OpsStore
+
+    asked = []
+
+    def resolve(project, branch):
+        asked.append((project, branch))
+        return "ep-direct.example"
+
+    env = {
+        "LIGHTHOUSE_LAKEBASE_INSTANCE": "proj",
+        "LIGHTHOUSE_LAKEBASE_BRANCH": "main",
+        "DATABRICKS_CLIENT_ID": "sp",
+        "LIGHTHOUSE_LAKEBASE_DATABASE": "app_db",
+    }
+    store = OpsStore(OpsStoreConfig(kind="lakebase"), env=env, resolve=resolve)
+    target = store._lakebase()
+    assert asked == [("proj", "main")]
+    assert (target["host"], target["dbname"], target["user"]) == ("ep-direct.example", "app_db", "sp")
+    # a bound database resource or a named host still wins, without asking the workspace
+    assert (
+        OpsStore(OpsStoreConfig(kind="lakebase"), env={**env, "PGHOST": "bound"}, resolve=resolve)._lakebase()["host"]
+        == "bound"
+    )
+    assert len(asked) == 1

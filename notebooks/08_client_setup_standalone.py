@@ -64,7 +64,7 @@ CONFIG = {
     "endpoint_medium": "databricks-claude-haiku-4-5",
     "endpoint_judge": "databricks-claude-haiku-4-5",
     # --- features ---
-    "features": "",
+    "features": "default",
 }
 PROFILE = "databricks-serving"
 AFTER_DEPLOY = True
@@ -445,7 +445,7 @@ if AFTER_DEPLOY:
     print(
         "\nOpen the app URL, then: Prompt Registry, Evaluations -> Run evaluation, Observability (incl. the Lakebase tab)."
     )
-    print("GET <app url>/api/health shows the feature map and the Lakebase status.")
+    print("GET <app url>/api/health/deep (signed in) shows the feature map and the Lakebase status.")
 else:
     print("AFTER_DEPLOY = False: skipped")
 

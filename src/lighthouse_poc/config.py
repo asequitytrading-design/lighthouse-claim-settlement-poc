@@ -203,6 +203,13 @@ class JobsConfig:
     per_org: int = 8
     queued_per_person: int = 20
     kinds: tuple[tuple[str, dict], ...] = ()
+    # Q9: an upload, preview or people file up to these sizes is answered at once; above either, it becomes a job
+    inline_records: int = 200
+    inline_bytes: int = 256 * 1024
+
+    def inline(self, records: int, size: int = 0) -> bool:
+        """Small enough to answer inside the request (Q9)."""
+        return records <= self.inline_records and size <= self.inline_bytes
 
 
 WORKER_MODES = {"embedded", "service", "off"}
@@ -224,6 +231,7 @@ class WorkerConfig:
     cancel_check: float = 2.0  # seconds between checks for a cancel asked on a running job
     health_port: int = 8790  # service mode: /health and /metrics (0: none)
     health_host: str = "127.0.0.1"  # where they listen; no sign-in, so a container sets 0.0.0.0 on a private network
+    schedules: bool = True  # false: this worker runs jobs only, never the schedules (a test bench on its own schema)
 
 
 ACCESS_MODES = {"off", "audit", "enforce"}
@@ -548,11 +556,16 @@ def _jobs_config(raw: Any, source_name: str) -> JobsConfig:
             raise ConfigurationError(f"Profile {source_name}: jobs.kinds.{kind} takes per_person and per_org")
         per_kind.append((str(kind), {k: positive(v, f"jobs.kinds.{kind}.{k}", 1) for k, v in limits.items()}))
     defaults = JobsConfig()
+    inline = raw.get("inline") or {}
+    if not isinstance(inline, Mapping) or set(inline) - {"records", "bytes"}:
+        raise ConfigurationError(f"Profile {source_name}: jobs.inline takes records and bytes")
     return JobsConfig(
         per_person=positive(raw.get("per_person"), "jobs.per_person", defaults.per_person),
         per_org=positive(raw.get("per_org"), "jobs.per_org", defaults.per_org),
         queued_per_person=positive(raw.get("queued_per_person"), "jobs.queued_per_person", defaults.queued_per_person),
         kinds=tuple(per_kind),
+        inline_records=positive(inline.get("records"), "jobs.inline.records", defaults.inline_records),
+        inline_bytes=positive(inline.get("bytes"), "jobs.inline.bytes", defaults.inline_bytes),
     )
 
 
@@ -591,7 +604,10 @@ def _worker_config(raw: Any, source_name: str) -> WorkerConfig:
     host = str(raw.get("health_host", defaults.health_host) or "").strip()
     if not host or any(c.isspace() for c in host):
         raise ConfigurationError(f"Profile {source_name}: worker.health_host must be a host name or address")
-    return WorkerConfig(mode=mode, health_host=host, **values)
+    schedules = raw.get("schedules", defaults.schedules)
+    if not isinstance(schedules, bool):
+        raise ConfigurationError(f"Profile {source_name}: worker.schedules must be true or false")
+    return WorkerConfig(mode=mode, health_host=host, schedules=schedules, **values)
 
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

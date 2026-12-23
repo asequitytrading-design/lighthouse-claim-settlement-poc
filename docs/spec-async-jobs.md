@@ -119,7 +119,8 @@ job store (Postgres, in-memory), `JobService`, `AuthorizerJobAccess`; profile se
 reviewer); notices `job_not_found`, `job_limit_reached`, `job_not_cancellable`, `job_payload_invalid`,
 `job_access_changed`, `job_failed`, `job_cancelled`. Settled while building:
 - **Dedupe:** keys are per organization; a queued, running or succeeded job answers the same request again, a failed
-  or cancelled one gives its key up (asking again starts a new job).
+  or cancelled one gives its key up (asking again starts a new job). A kind with `dedupe_while_open` (Q6: evaluations,
+  their traces, the gateway check) gives its key up when it succeeds too.
 - **Fair use:** the running limits are applied by `admission()` when the worker picks a job (Q3); at enqueue only the
   waiting limit per person refuses.
 - **Cancelling:** a queued job is cancelled in our row and the worker drops its queue entry when it picks it (Q3).
@@ -170,12 +171,36 @@ Settled while building:
   - Async handlers report with `await ctx.aprogress(...)`.
   - `worker.idle_stop` is 0 or at least 60 s, and the in-memory engine counts waiting retries as busy.
   - `/health` and `/metrics` listen on `worker.health_host`, `127.0.0.1` by default.
-  - A queued-jobs gauge to scale on comes with Q14.
+  - A queued-jobs gauge to scale on: `lighthouse_worker_jobs_queued` (Q14).
 
 Still open:
 - **Wiring the API to the embedded worker:** this comes with Q6, the first job kind; until then no kind exists.
-- **Databricks:** the bundle deployment, the hosting test on the enterprise workspace (ADR-048's open row) and the
-  Databricks profiles' switch to `ops_store.kind: lakebase` wait for the Lead's OK. Nothing was run on Databricks.
+- **Databricks:** follow-up item Q3b, below.
+
+### Q3b: worker on Databricks
+
+**Status (2026-12-23, #183): done.** The hosting test (`scripts/worker_hosting_test.py`) ran the worker's self-test as a serverless job beside Lakebase on a Free Edition workspace (the Lead's, with the Lead's OK): 65 of 65 jobs, 10.2 jobs/s, NOTIFY delivered, wake-up p50 235 ms / p95 257 ms (from a laptop: 0.2 jobs/s). The client's enterprise workspace runs the same script with the next hand-over zip (PF9). Earlier status: built and measured on Lakebase from a laptop.
+- **Profiles:** `databricks` and `databricks-serving` take the job store from the deploy (`LIGHTHOUSE_OPS_STORE`,
+  `none` when unset) and `worker.mode: embedded` (`LIGHTHOUSE_WORKER_MODE`). The environment chooses it:
+  `lakebase.ops_store: lakebase` puts the job queue on the environment's Lakebase project, whose **direct** host the
+  app finds from the project and branch (as the conversation store since PF7); `none` (the default) keeps jobs in the
+  app's memory. Never empty (X-70).
+- **Connections:** the ops store refuses a `-pooler` host (measured: PgQueuer's listener check fails there, NOTIFY does
+  not pass) and reuses the Lakebase credential for 40 min, asking again after a refused connection.
+- **Grants:** `lighthouse platform ops grant --principal <id>`, run by the schema's owner after `ops upgrade`, gives the
+  app's service principal (and a job's identity) use of the schema and its tables, also those a later revision adds.
+- **Hosting:** the worker runs embedded in the app (Free Edition: one app; an always-on worker would keep Lakebase's
+  compute running). For an enterprise workspace, the optional continuous serverless job `resources/optional/worker.yml`
+  runs `scripts/worker.py run` (the worker in its own thread: the serverless runner already has an event loop).
+- **Self-test:** `python -m lighthouse_worker.probe` (or `scripts/worker.py probe`) enqueues no-op system jobs and
+  reports wake-up and throughput from the job rows.
+- **Measured (ADR-048):** the store migrated (42 s from the laptop) and granted on Lakebase. Our worker on the direct
+  host ran every job; jobs cut off when Free Edition disabled the endpoint under the connected worker ran again. From
+  the laptop it is bound by 8 short connections a job at 270 ms.
+- **Still open:** the probe as a serverless job beside Lakebase; Databricks refused new runs that day (daily compute
+  allowance). It is to be run on the client's enterprise workspace with `scripts/worker_hosting_test.py` (one-time job,
+  masked report to paste back; `docs/deployment-runbook.md`). A connection pool for the job store follows only if
+  the in-region numbers miss their target.
 
 **Builds:** `lighthouse_worker` (entry `pgq run lighthouse_worker.main:factory` and `python -m lighthouse_worker`):
 entrypoints from the registry with their limits and retry executors; per job: permission re-check (QD-5),
@@ -211,6 +236,8 @@ service on local Postgres (< 1 s); not yet on Lakebase, whose pooler may drop NO
 
 ### Q5: Activity in the UI
 
+**Status (2026-12-22, #190): built locally.** `components/Activity.tsx` (`ActivityProvider`, `ActivityTray`, `ActivityPage`, the job page, `useJob`, `RunningInBackground`), `lib/activity.ts` and `lib/jobFeed.ts` (the stream with PF2's polling as the fallback; unit tested), `GET /api/jobs/summary` for the score cards, job labels and a job's catalogued notice; evaluations are shown and announced from the same provider until Q6. The Doctor run is a `platform.doctor` job (`202`) the page follows with `useJob`; the gateway check and the models sync move with Q6. Not run on Databricks.
+
 **Builds:** a header tray (running count, the last finished jobs, *Open Activity*); the *Activity* page (score cards
 first: running, waiting, finished today, failed; paginated list with *Actions*: open, cancel); a job detail page
 (progress, events, result, `ErrorNotice` on failure); a toast and an `announce` when a job finishes, with a link to the
@@ -225,17 +252,83 @@ started and in *Activity*:
 - **Q6 Evaluations:** `api/jobs.py` goes; evaluation and configuration runs become kind `eval.run` (child process
   kept for isolation, cancel kills it; concurrency per QD-6); trace recording becomes a follow-up job. Runs survive a
   restart of the API.
+  **Status (2026-12-22, #192): built locally.** `eval_jobs.py` (core): `eval.run` (the CLI in a child process in the
+  worker; its stages and case count as progress, never text; cancel and the timeout stop the child; a BLOCKED verdict
+  succeeds as a job, no verdict fails with the catalogued `eval_no_verdict`; one running per person, two per
+  organization, two at once in all) and `eval.traces` (started by `eval.run` as the same person, or by the results page
+  for older runs: the run's traces kept as its result, read only through the prompt's scope, cleared after 30 days by
+  the worker's `jobs.clear_results` schedule; decided with the Lead, ADR-050). `POST /api/evals/jobs` and configuration runs
+  answer `202`; the old list, detail and cancel routes went (Activity's `/api/jobs`). The registry's "an evaluation is
+  queued or running" check reads open `eval.run` jobs (resource `<prompt>@<version>`, ops revision `ops_0003`). The
+  UI follows evaluations through the Activity provider (`evalView`); the results page asks for traces again only while
+  their job loads them. The gateway check's *Check now* is a `platform.gateway_check` job too. Not run on Databricks.
+  After the first review: lists and the live feed show a traces job's counts only (`JobKind.result_view`); only a
+  complete load is kept 30 days (partial or empty: ten minutes), a failed one shows its notice with *Load again*; a
+  review decision loads the traces again; the evaluation's dedupe key is per person (`dedupe_per_person`); the
+  in-memory engine keeps `concurrency_limit`; the child is stopped on every way out of its job, handed on when the
+  worker stops (`WorkerStopping`) and ends by itself when its worker is killed; a kind unknown to the API shows no
+  result. After the follow-up review: *Load again* is a POST (`/traces/reload`, CSRF), the first-open GET
+  load is recorded in ADR-050, and a review decision's reload passes the run's case count.
 - **Q7 Playground:** kind `playground.run`; results stored with the person's access (retention 30 days, not in
   observability tables), listed in the Playground's history and reopenable.
+  **Status (2026-12-22, #195): built.** `lighthouse_poc/playground_jobs.py`: the API prepares a run at once (model
+  offered, prompt seen and resolved, variables filled: a wrong request is still refused with `400`), the job makes the
+  model calls; `POST /api/playground` and `/api/playground/run` answer `202`. Every request is a new run (no dedupe),
+  never retried (a retry pays twice); one model's failure is that model's answer. Many at once: each job tags its calls
+  with a usage tracker kept to its own thread (`tracked_run(..., per_thread=True)`, `usage.activate`), so runs need no
+  lock and never take each other's attribution; chat turns keep the process-wide tracker and the lock until Q11.
+  Limits are configuration: `worker.max_concurrent` per worker, more workers to scale out, `jobs.kinds.playground.run`
+  per person and per organization (defaults 3 and 50 in the kind); an in-app page for superadmins is its own item.
+  `GET /api/playground/history` lists the person's own runs (no text: `summary_view`); `/history/{id}` reopens one with
+  the answers, only for the person who ran it (anyone else: 404, also with `job.view.all`); a prompt run's hard gates
+  are applied when it is opened (the gates in force then). The Playground follows the job (*Running in the
+  background*), shows the answer when it ends and lists *History* (paged, *Open*); a finish notice opens the run.
 - **Q8 Studio and scorers:** studio record and scorer drafting, scorer trial, scorer version check, the first test of
   a new use case.
+  **Status (2026-12-22, #198): built.** `lighthouse_poc/studio_jobs.py`, four kinds: `studio.scorer_draft` and
+  `studio.records_draft` (permission `studio.use`), `scorer.trial` and `scorer.check` (`eval.run`), all on the use
+  case (`resource_type` `usecase`). The routes check the request at once (use case and access; studio prompt published
+  and its agent not stopped; the sample free of identifiers; the scorer file valid; a check only of a draft version)
+  and answer `202`; the job does the model and judge calls, with its own per-thread usage tracker (Q7), so drafts no
+  longer take the process-wide lock. The resolved studio prompt travels in the payload, so the worker needs no
+  registry. Never retried; a check of one version clicked twice returns the open job (per person). Cancel: a draft
+  looks for it before each model call (its repairs) and once more after the last, so a cancelled draft keeps nothing;
+  a call already sent is waited for. Results kept 7 days,
+  read in full only by the person who asked (`GET .../studio/jobs/{id}`, `.../scorers/jobs/{id}`; anyone else and
+  another use case: 404); job lists and the feed show counts only (`counts_view`). The screens wait for the job and
+  show *Running in the background* while it runs; the drafts are not reopened from Activity (the screen that asked
+  shows them; Activity shows how the job ended). **The first test of a new use case** (step 5 of *Create use case*)
+  runs evaluation configurations, which are `eval.run` jobs since Q6: nothing more to move.
 - **Q9 Datasets and imports:** large uploads and previews, golden adopt, people files above a size threshold, seed
   import (CLI keeps a synchronous flag).
+  **Status (Q9, built):** above `jobs.inline` (200 records or rows, 256 KB; profile) an upload check
+  (`dataset.preview`), a new dataset or added records (`dataset.create`, `dataset.add`) and an applied people file
+  (`people.import`) answer `202`; smaller ones answer at once as before, and a people-file check never becomes a job.
+  Adopting a golden set is always a `golden.adopt` job. Jobs run only where the worker reaches the platform tables;
+  on a profile without them everything stays inline. The API checks the use case, dataset, name and who may manage
+  people at once; the worker writes through the same dataset store (`build_dataset_store`, now in core) and access
+  admin. Writes are never retried; the same upload clicked twice returns the open job (per person). Results: a
+  check's reviewed records 1 day for the person who asked, written summaries 30 days; lists show counts. A people
+  import keeps counts; its rows go to the access audit under the job's ID and are read back by the importing admin
+  only (`GET /api/access/orgs/{org}/people/import/{job}`; ADR-052). `GET /api/datasets/jobs/{id}` reads the
+  person's own dataset jobs and drops the app's cached dataset reads when one wrote. `lighthouse platform seed
+  import --background` queues `seed.import` (refused with `ops_store: none`); the default stays in place.
 - **Q10 Platform operations:** doctor run, gateway check and sync, models sync, agent key and stop/resume sync,
   release-decision recording; usage collection, gateway checks and usage flush become worker schedules
   (`@pgq.schedule`), so no API process runs daemon threads.
 - **Q11 Chat:** a turn is a job; the page streams it while open; if the person leaves, the turn finishes and the
   conversation shows it when they return.
+  **Status (Q11, built):** every turn is a `chat.turn` job (ADR-053). `POST /api/chat` stores the question, queues
+  the turn and streams its events (a new `turn` event names the job) from the conversation store, where the worker
+  writes them (`chat_turn`, `chat_turn_event`). Reopening a conversation shows a reply still running
+  (`GET /api/sessions/{id}` → `turn`) and follows it (`GET /api/sessions/{id}/turns/{turn}`, the person's own only).
+  Stop cancels the job (`POST /api/jobs/{id}/cancel`): no answer saved, the turn ends `stopped`. Turns use the
+  per-thread usage tracker, so they run side by side; the process-wide lock now guards only settings and the
+  warm-up. Errors in the worker reach the page as their catalogued notice. A separate worker service takes turns
+  only with the conversation store in Postgres or Lakebase; with SQLite the app's own kind `chat.turn.local.p<id>`
+  keeps turns in the process that holds the file, and turns it left end at its next start. Replies raise no finish
+  notice (the conversation shows them). Not shown yet: a stopped reply's "Stopped" note after the conversation is
+  reopened (the question stays, without an answer).
 
 **Tests for each:** the route answers within one second with a job ID; the result matches what the synchronous path
 produced before (same scoring, same records); access and usage tags unchanged; the demo scripts follow.
@@ -246,7 +339,7 @@ collection instead of the API's daemon threads; the embedded worker runs them wh
 `platform.doctor`, `platform.gateway_check` (results only for their permission) and `release.record`: an approval
 enqueues its evidence, recorded as the system with retries, and recorded in the app when it cannot be queued (QD-5).
 **Moves later, on these items:**
-- **Q5/Q6:** the doctor route (`POST /api/platform/doctor/run`), a gateway-check route and the models sync answer `202`
+- **Q5/Q6:** the doctor route (`POST /api/platform/doctor/run`; done in Q5, #190), a gateway-check route (done in Q6, #192) and the models sync (CLI only, no route: nothing to move) answer `202`
   with a job ID once the Activity UI and the `useJob` pattern can follow a job; the doctor and gateway-check kinds are
   ready, the models sync gets its kind then. Each new route goes into `api/permissions.py` `ROUTES` with the
   one-second test.
@@ -287,6 +380,21 @@ rehearsed on a throwaway clone.
 starts a Playground run, an evaluation and a studio draft, opens other pages, and finds all three finished in
 *Activity* with a notice each; an API restart and a worker kill lose no job; one worker vs three on 50 queued jobs
 (throughput and fairness); numbers in `docs/metrics.md`.
+
+**Status (Q14, measured locally):** `scripts/jobs_acceptance.py` starts real worker processes on the Postgres queue
+and runs four scenarios with *worker checks* (`platform.probe`, a wait of known length, `doctor.run`): one worker vs
+three, fairness between two people, a killed worker and an API restart. A browser run as a developer covers the
+person's view. Every number is in `docs/metrics.md` (*Acceptance of the background jobs*); all targets are met
+locally. The run found one fault, fixed here: a worker that stopped (a deploy, a restart)
+raised a cancel into PgQueuer for the jobs it handed on, and PgQueuer deletes such an entry, so the job stayed
+running for good (all 20 lost in the first restart run). Now the job goes back to queued without counting the stop as
+an attempt (`JobService.hand_back`), PgQueuer keeps the entry (a retry), and a stopping worker starts nothing new.
+The worker's `/metrics` gained the gauge to scale on, `lighthouse_worker_jobs_queued` by kind. Not run on the
+client's workspace: PF9 runs the same script there.
+After the review: the script works in an operational schema of its own per run (created, migrated, dropped) and its
+workers run no schedules (`worker.schedules: false`), so it is safe beside a shared queue; a job whose person asked
+to cancel it ends `cancelled` when its worker stops instead of being handed on; the gauge reads 0 for every kind with
+nothing waiting and is counted on a thread of its own.
 
 ## KPIs (added by the items)
 

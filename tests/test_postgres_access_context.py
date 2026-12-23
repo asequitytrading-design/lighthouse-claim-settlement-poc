@@ -208,10 +208,18 @@ def test_an_idle_poll_me_and_the_prompt_list_ask_the_store_for_very_little(env):
     admin = env.login(app, "ap-admin")
     developer = env.login(app, "ap-developer")
     root = env.login(app, "platform-admin")
-    assert len(env.reads(lambda: admin.get("/api/evals/jobs"))) == 1  # from 5, and 7 on the client's workspace
-    assert len(env.reads(lambda: developer.get("/api/evals/jobs"))) == 1
+    assert (
+        len(env.reads(lambda: admin.get("/api/jobs"))) == 1
+    )  # from 5, and 7 on the client's workspace (Q6: Activity's list)
+    assert len(env.reads(lambda: developer.get("/api/jobs"))) == 1
     assert len(env.reads(lambda: admin.get("/api/me"))) == 1
     assert len(env.reads(lambda: root.get("/api/me"))) == 2  # a platform role also lists every organization
+    # PF4: the shell's one start call costs what /api/me costs; liveness adds nothing of its own (with a cookie the
+    # session is resolved as on every request, PD-2 lets only static files skip that; a probe without one costs 0)
+    assert len(env.reads(lambda: admin.get("/api/bootstrap"))) == 1
+    assert len(env.reads(lambda: root.get("/api/bootstrap"))) == 2
+    assert len(env.reads(lambda: admin.get("/api/health"))) == 1
+    assert env.reads(lambda: TestClient(app).get("/api/health")) == []
     prompts = env.reads(lambda: developer.get("/api/prompts"))
     assert len(prompts) <= 3  # the access context, the prompts' organizations and shares (from 17)
 

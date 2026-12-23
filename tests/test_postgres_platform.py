@@ -57,7 +57,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0035_people"]
+    assert migrator.current() == ["0037_job_limit"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {
         r["table_name"]
@@ -744,6 +744,12 @@ def test_access_store_round_trip(pg):
     store.record_event("sign_in", alice.principal_id, org.org_id, "session", None, "allow")
     rows, count = store.audit(limit=10, org_ids=["group-benefits"])
     assert count == 1 and rows[0]["action"] == "sign_in" and "alice@" not in str(rows[0])
+    # Q9: a people-import job's rows are read back by its job ID, oldest first, only for that action
+    for row in (1, 2):
+        store.record_event("person.import.row", alice.principal_id, org.org_id, "row", str(row), "allow", "{}", "job-9")
+    store.record_event("person.import", alice.principal_id, org.org_id, "file", None, "allow", "counts", "job-9")
+    found = store.audit_of_request("job-9", "person.import.row")
+    assert [r["target_id"] for r in found] == ["1", "2"] and store.audit_of_request("job-x", "person.import.row") == []
 
 
 def test_access_admin_rules_on_stored_bindings(pg):
@@ -1881,3 +1887,42 @@ def test_the_scorer_studio_gets_its_new_name_and_a_chosen_one_stays(pg):
                 f"UPDATE {agent} SET display_name = 'Prompt Scorer Studio' WHERE agent_id = 'studio_scorers' AND is_current"
             )
         )
+
+
+def test_job_limits_saved_in_the_app_are_read_back_and_the_table_round_trips(pg):
+    """0037 (X-68, ADR-051): a superadmin's limits are written and read through the dialect; empty values go back to
+    the profile; the revision downgrades and upgrades again."""
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.job_limits import ALL, Limit, LiveJobLimits
+
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    table = lambda n: f"{names.catalog}.{names.marketplace}.{n}"  # noqa: E731
+
+    def execute(statements):
+        with engine.begin() as c:
+            for sql in statements:
+                c.execute(text(sql.replace(":", "\\:")))
+
+    live = LiveJobLimits(
+        lambda sql: _rows(engine, sql.replace(":", "\\:")), table, PostgresDialect(), logging.getLogger("t")
+    )
+    assert live.refresh() == {}
+    execute(live.statements("playground.run", Limit(per_person=4, queued_per_person=9), "admin-1"))
+    execute(live.statements(ALL, Limit(per_org=30, max_concurrent=32), "admin-1"))
+    execute(live.statements("playground.run", Limit(per_person=5, queued_per_person=9), "admin-2"))  # saved again
+    assert live.refresh() == {
+        "playground.run": Limit(per_person=5, queued_per_person=9),
+        ALL: Limit(per_org=30, max_concurrent=32),
+    }
+    assert live.rows["playground.run"]["updated_by"] == "admin-2"
+    execute(live.statements("playground.run", Limit(), "admin-2"))  # every value empty: back to the profile
+    assert set(live.refresh()) == {ALL}
+
+    migrator.downgrade("0035_people")
+    gone = f"SELECT 1 FROM information_schema.tables WHERE table_name = 'job_limit' AND table_schema = '{names.marketplace}'"
+    assert not _rows(engine, gone)
+    migrator.upgrade("head")
+    assert live.refresh() == {}

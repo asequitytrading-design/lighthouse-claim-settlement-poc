@@ -101,9 +101,15 @@ def test_lakebase_names_the_operational_store_database_only_when_jobs_use_lakeba
         postgres=SimpleNamespace(list_projects=lambda: [SimpleNamespace(name="projects/lighthouse-demo")])
     )
     plain = AccessChecker(client, PlatformNames("workspace"), LOGGER, "lighthouse").lakebase()
-    assert [(r.area, r.status) for r in plain] == [("lakebase", OK)]  # no request while nothing uses it
+    # the app's role is always needed for Lakebase conversations (X-71); the job schema only when jobs use Lakebase
+    assert [(r.area, r.status) for r in plain] == [("lakebase", OK), ("lakebase app role", UNKNOWN)]
+    assert "grant-app --apply" in plain[1].detail and "CAN MANAGE" in plain[1].ask
     results = AccessChecker(
         client, PlatformNames("workspace"), LOGGER, "lighthouse", ops_store_kind="lakebase"
     ).lakebase()
-    assert [(r.area, r.status) for r in results] == [("lakebase", OK), ("lakebase database", UNKNOWN)]
-    assert "lighthouse_ops" in results[1].detail and "CAN CONNECT AND CREATE" in results[1].ask
+    assert [(r.area, r.status) for r in results] == [
+        ("lakebase", OK),
+        ("lakebase app role", UNKNOWN),
+        ("lakebase database", UNKNOWN),
+    ]
+    assert "lighthouse_ops" in results[2].detail and "grant-app --apply" in results[2].ask

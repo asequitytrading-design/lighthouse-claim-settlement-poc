@@ -41,6 +41,7 @@ import {
   UseCaseShape,
 } from "../api";
 import { useJobs } from "./EvalJobs";
+import { RunningInBackground, useJob } from "./Activity";
 import { useAccess } from "./Access";
 import { Card } from "./Page";
 import { ConfirmDialog } from "./Confirm";
@@ -1150,11 +1151,14 @@ export function DatasetView({
   const editable = saved && canOwn("dataset.record.edit") && (!current.golden || !!current.adopted);
   const needsAdoption = !!current && (current.source === "golden_set" || (current.golden && !current.adopted));
   const [adopting, setAdopting] = useState(false);
+  const [adoptJob, setAdoptJob] = useState<string | null>(null); // adopted in the background (Q9)
+  const { job: adoptRun } = useJob(adopting ? adoptJob : null);
   async function adopt() {
     setAdopting(true);
+    setAdoptJob(null);
     setSaveMsg(null);
     try {
-      const r = await api.adoptGolden(current!.use_case);
+      const r = await api.adoptGolden(current!.use_case, setAdoptJob);
       setSaveMsg({
         tone: "ok",
         text: `The golden set of ${current!.use_case} is now owned in the app: v${r.version}, ${r.records} cases. Edit it like any dataset; evaluations default to it.`,
@@ -1323,6 +1327,7 @@ export function DatasetView({
             ]}
           />
         )}
+        <RunningInBackground job={adoptRun && adoptRun.job_id === adoptJob ? adoptRun : null} />
         {saveMsg && (
           <div className={`text-sm rounded-lg px-3 py-2 ${saveMsg.tone === "ok" ? "bg-ok/10 text-ok" : "bg-bad/10 text-bad"}`}>
             {saveMsg.text}

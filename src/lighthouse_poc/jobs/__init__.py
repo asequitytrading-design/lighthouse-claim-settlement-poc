@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 
 from .access import AuthorizerJobAccess, JobAccess, OpenJobAccess
-from .context import JobCancelRequested, JobContext, JobResult
+from .context import JobCancelRequested, JobContext, JobResult, WorkerStopping
 from .errors import (
     JobAccessChanged,
     JobCancelled,
@@ -41,6 +41,7 @@ __all__ = [
     "JobAccess",
     "JobAccessChanged",
     "JobCancelRequested",
+    "WorkerStopping",
     "JobCancelled",
     "JobContext",
     "JobError",
@@ -80,14 +81,18 @@ def build_job_service(
     profile, *, access: JobAccess | None = None, kinds: JobKindRegistry = REGISTRY, logger: logging.Logger | None = None
 ) -> JobService:
     """The service for this profile: ``ops_store`` postgres or lakebase → our tables and PgQueuer; none → memory."""
+    from ..platform.job_limits import live_job_limits
     from ..platform.ops_store import OpsStore
 
     jobs = profile.jobs
+    saved = live_job_limits(profile, logger or logging.getLogger("lighthouse.jobs"))  # set in the app (X-68)
     fair_use = FairUse(
         per_person=jobs.per_person,
         per_org=jobs.per_org,
         queued_per_person=jobs.queued_per_person,
         kinds=dict(jobs.kinds),
+        overrides=saved.overrides if saved is not None else None,
+        source=saved,
     )
     ops = OpsStore.configured(profile.ops_store)
     if ops is None:

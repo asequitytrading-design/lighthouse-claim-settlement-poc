@@ -29,8 +29,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Callable
 
-from lighthouse_poc.jobs import JobContext, JobKindRegistry, JobResult, JobService
-from lighthouse_poc.jobs.context import JobCancelRequested
+from lighthouse_poc.jobs import JobContext, JobKindRegistry, JobResult, JobService, Requester
+from lighthouse_poc.jobs.context import JobCancelRequested, WorkerStopping
 from lighthouse_poc.jobs.errors import NOTICE_TIMED_OUT, JobPayloadInvalid, UnknownJobKind
 from lighthouse_poc.usage import org_scope
 
@@ -52,6 +52,7 @@ class Verdict:
 
 
 STORE_RETRY = 30.0  # seconds before an entry whose outcome could not be recorded is tried again
+HAND_BACK = 1.0  # seconds before a job handed back by a stopping worker is offered again (to another worker, Q14)
 
 
 def retry_delay(attempt: int) -> float:
@@ -82,11 +83,19 @@ class JobRunner:
     async def _call(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         return await asyncio.to_thread(fn, *args, **kwargs)
 
-    async def run(self, job_id: str, payload: bytes | None, *, engine_cancelled: Callable[[], bool] = lambda: False):
+    async def run(
+        self,
+        job_id: str,
+        payload: bytes | None,
+        *,
+        engine_cancelled: Callable[[], bool] = lambda: False,
+        stopping: Callable[[], bool] = lambda: False,
+    ):
         try:
-            return await self._run(job_id, payload, engine_cancelled)
+            return await self._run(job_id, payload, engine_cancelled, stopping)
         except asyncio.CancelledError:
-            raise  # the worker is stopping: PgQueuer's heartbeat or the in-memory queue gives the job to the next one
+            raise  # the engine itself is cancelled: a handler that stops for a shutdown raises WorkerStopping instead
+            # (handed back below); PgQueuer deletes an entry whose handler raised CancelledError (Q14)
         except Exception as exc:  # noqa: BLE001 - last guard: a job is never left running by a runner error
             self.logger.error(
                 "job runner error", extra={"job_id": job_id, "error_type": type(exc).__name__}, exc_info=True
@@ -102,7 +111,13 @@ class JobRunner:
             self.metrics.finished(job.kind, job.status.value)
             return Verdict(Outcome.DONE, reason="runner_error")
 
-    async def _run(self, job_id: str, payload: bytes | None, engine_cancelled: Callable[[], bool]) -> Verdict:
+    async def _run(
+        self,
+        job_id: str,
+        payload: bytes | None,
+        engine_cancelled: Callable[[], bool],
+        stopping: Callable[[], bool] = lambda: False,
+    ) -> Verdict:
         log = {"job_id": job_id}
         job = await self._call(self.service.peek, job_id)
         if job is None or not job.status.open:
@@ -125,6 +140,8 @@ class JobRunner:
         if not job.status.open:
             self.metrics.finished(job.kind, job.status.value)
             return Verdict(Outcome.DONE, reason=job.notice_code or job.status.value)
+        if stopping():  # a stopping worker starts nothing new: the entry goes back, the job is still queued (Q14)
+            return Verdict(Outcome.HOLD, HAND_BACK, "worker_stopping")
         job, admission = await self._call(self.service.claim, job_id)  # fair use and start in one locked step
         if not job.status.open:  # finished meanwhile, or failed by claim after losing its worker too often
             return Verdict(Outcome.SKIPPED, reason=job.notice_code or job.status.value)
@@ -138,9 +155,9 @@ class JobRunner:
             await self._call(self.service.fail, job_id, "job_payload_invalid")
             self.metrics.finished(job.kind, "failed")
             return Verdict(Outcome.DONE, reason="payload")
-        return await self._execute(job, kind, request, engine_cancelled, log)
+        return await self._execute(job, kind, request, engine_cancelled, log, stopping)
 
-    async def _execute(self, job, kind, request, engine_cancelled, log) -> Verdict:
+    async def _execute(self, job, kind, request, engine_cancelled, log, stopping=lambda: False) -> Verdict:
         job_id, started = job.job_id, time.monotonic()
         asked = asyncio.Event()
 
@@ -150,7 +167,20 @@ class JobRunner:
         def progress(fraction: float | None, message: str | None = None) -> None:
             self.service.progress(job_id, fraction, message)
 
-        ctx = JobContext(job, request, job.attempts, progress, cancelled, profile=self.profile, logger=self.logger)
+        def follow_up(kind_name: str, payload: dict[str, Any]) -> str:
+            return self.service.enqueue(Requester(job.principal_id, job.org_id), kind_name, payload).job.job_id
+
+        ctx = JobContext(
+            job,
+            request,
+            job.attempts,
+            progress,
+            cancelled,
+            profile=self.profile,
+            logger=self.logger,
+            _follow_up=follow_up,
+            _stopping=stopping,
+        )
         watcher = asyncio.create_task(self._watch_cancel(job_id, asked))
         limit = asyncio.timeout(kind.timeout_seconds)
         self.metrics.started(kind.name)
@@ -165,6 +195,17 @@ class JobRunner:
             result, ref = _result(output)
         except JobCancelRequested:
             return await self._end(job, "cancelled", started, log)
+        except WorkerStopping:  # the handler stopped its work for the shutdown: the job goes to the next worker
+            # Back to queued and the entry back in the queue (a retry, never a cancel: PgQueuer deletes an entry
+            # whose handler raised CancelledError, and the job then stayed running for good; Q14).
+            back = await self._call(self.service.hand_back, job_id)
+            if back is not None and not back.status.open:  # cancelled by its person meanwhile: nothing to hand on
+                self.metrics.finished(kind.name, back.status.value, time.monotonic() - started)
+                self.logger.info(f"job {back.status.value}, worker stopping", extra=log)
+                return Verdict(Outcome.DONE, reason=back.status.value)
+            self.metrics.finished(kind.name, "handed_back")
+            self.logger.info("job handed back, worker stopping", extra=log)
+            return Verdict(Outcome.RETRY, HAND_BACK, "worker_stopping")
         except Exception as exc:  # noqa: BLE001 - a handler may raise anything; it becomes a notice, never text
             if limit.expired():
                 asked.set()  # the thread cannot be stopped from outside: it sees ctx.cancelled at its next safe point

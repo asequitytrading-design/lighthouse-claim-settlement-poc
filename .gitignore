@@ -42,3 +42,6 @@ doctor-out/
 # Databricks CLI bundle state, generated per environment by scripts/lh_env.py
 .databricks/
 dist-release/
+
+# worker hosting test report (scripts/worker_hosting_test.py)
+worker-hosting-report*.txt

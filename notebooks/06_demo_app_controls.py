@@ -24,7 +24,7 @@
 # MAGIC
 # MAGIC How it works: the app re-reads this table at most once a minute, only when requests arrive (no
 # MAGIC polling while idle), and rebuilds only what changed (store and cache, or the copilot). Check the
-# MAGIC result in the app: the sidebar status tooltip, or `<app URL>/api/health` -> `live_settings`.
+# MAGIC result in the app: the sidebar status tooltip, or `<app URL>/api/health/deep` -> `live_settings`.
 # MAGIC Settings only: nothing secret is stored. Synthetic data only.
 
 # COMMAND ----------
@@ -150,7 +150,7 @@ statement = upsert_sql(names, W["app_name"], SETTINGS, me, set(APP_MODELS))
 spark.sql(statement).collect()
 print(f"Stored {len(SETTINGS)} settings for {W['app_name']} as {me}.")
 display(spark.sql(read_sql(names, W["app_name"])))
-print("The running app applies them within ~60 s on its next request (check /api/health -> live_settings).")
+print("The running app applies them within ~60 s on its next request (check /api/health/deep -> live_settings).")
 
 # COMMAND ----------
 

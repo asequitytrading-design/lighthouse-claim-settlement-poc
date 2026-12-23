@@ -1,0 +1,58 @@
+# OPTIONAL, not deployed by default (spec-async-jobs Q3b, ADR-048): the background-job worker as a continuous job on
+# serverless compute, beside the app, on the Lakebase operational store. Free Edition runs the worker embedded in the
+# app instead (QD-8; its daily allowance does not carry an always-on worker), so this job is for an enterprise
+# workspace. To enable: run `lighthouse platform ops upgrade` and `lighthouse platform ops grant --principal <id>` for the app's
+# service principal and for the identity that deploys this job (it runs as that identity)
+# (docs/databricks-app-runbook.md, "Background jobs"), add `- resources/optional/worker.yml` under `include:` in
+# databricks.yml, set lakebase.ops_store: lakebase in config/environments/<env>.local.yaml, and deploy. The worker
+# finds the Lakebase endpoint's DIRECT host from the project and branch (PF7), never the -pooler one. The app then sets LIGHTHOUSE_WORKER_MODE=service and only enqueues.
+#
+# Self-test where it runs: start the same task once with `probe` in place of `run` (wake-up and throughput,
+# python scripts/worker.py probe --help).
+resources:
+  jobs:
+    lighthouse_worker:
+      name: lighthouse-worker-${bundle.target}
+      description: >-
+        Runs the platform's background jobs from the Lakebase operational store (PgQueuer). One task that never
+        ends; the continuous trigger starts it again after a failure.
+      continuous:
+        pause_status: UNPAUSED
+      max_concurrent_runs: 1
+      tags:
+        project: lighthouse-poc
+        data: synthetic
+      environments:
+        - environment_key: worker
+          spec:
+            environment_version: "5"   # Python 3.12
+            dependencies:
+              - pyyaml>=6
+              - pydantic>=2
+              - sqlalchemy>=2
+              - alembic>=1.13,<2
+              - pgqueuer>=2.3,<3
+              - psycopg[binary]>=3.2,<4
+      tasks:
+        - task_key: worker
+          environment_key: worker
+          spark_python_task:
+            python_file: ../../scripts/worker.py
+            parameters:
+              - --env
+              - LIGHTHOUSE_OPS_STORE=lakebase
+              - --env
+              - LIGHTHOUSE_LAKEBASE_INSTANCE=${var.lakebase_instance}
+              - --env
+              - LIGHTHOUSE_LAKEBASE_BRANCH=${var.lakebase_branch}
+              - --env
+              - LIGHTHOUSE_OPS_PGDATABASE=${var.lakebase_database}
+              - --env
+              - LIGHTHOUSE_OPS_PGUSER=${workspace.current_user.userName}   # the deploying identity's Lakebase role
+              - --env
+              - LIGHTHOUSE_CATALOG=${var.catalog}
+              - --env
+              - LIGHTHOUSE_PLATFORM_PREFIX=${var.platform_prefix}
+              - run
+              - --profile
+              - ${var.profile}

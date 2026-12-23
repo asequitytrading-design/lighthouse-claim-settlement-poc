@@ -30,6 +30,7 @@ def _r(permission: str, resource: str | None = None) -> RouteRule:
 ROUTES: dict[tuple[str, str], RouteRule] = {
     # background jobs (Q4): JobService scopes them (own; the org's with job.view.all) and checks job.cancel per job
     ("GET", "/api/jobs"): _r("job.view"),
+    ("GET", "/api/jobs/summary"): _r("job.view"),  # Activity's score cards (Q5); scoped in JobService
     ("GET", "/api/jobs/stream"): _r("job.view"),
     ("GET", "/api/jobs/{job_id}"): _r("job.view"),
     ("GET", "/api/jobs/{job_id}/impact"): _r("job.view"),
@@ -42,7 +43,9 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/auth/logout"): PUBLIC,
     ("GET", "/api/me"): PUBLIC,  # answers "not signed in" itself
     ("POST", "/api/me/org"): SIGNED_IN,  # membership checked by the sign-in service
-    ("GET", "/api/health"): PUBLIC,
+    ("GET", "/api/bootstrap"): PUBLIC,  # the shell's first call (PF4): answers "not signed in" itself, like /api/me
+    ("GET", "/api/health"): PUBLIC,  # liveness only (PF4)
+    ("GET", "/api/health/deep"): SIGNED_IN,  # configuration, connection and store state
     ("GET", "/{path:path}"): PUBLIC,  # the built UI (its API calls are checked)
     ("GET", "/assets"): PUBLIC,  # the built UI's scripts and styles (static mount)
     # admin error details (AC7): the endpoint checks error.details.view in the failed request's org
@@ -61,6 +64,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/access/orgs/{org_id}/people"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/people"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/people/import"): SIGNED_IN,  # UM3: AccessAdmin checks every row
+    ("GET", "/api/access/orgs/{org_id}/people/import/{job_id}"): SIGNED_IN,  # Q9: the admin's own import job
     ("GET", "/api/access/people/template.csv"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/people/{principal_id}"): SIGNED_IN,
     ("POST", "/api/access/orgs/{org_id}/people/{principal_id}/status"): SIGNED_IN,
@@ -80,6 +84,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/chat"): _r("agent.invoke"),
     ("GET", "/api/sessions"): _r("agent.invoke"),
     ("GET", "/api/sessions/{session_id}"): _r("agent.invoke"),
+    ("GET", "/api/sessions/{session_id}/turns/{turn_id}"): _r("agent.invoke"),  # Q11: the person's own turn
     ("DELETE", "/api/sessions/{session_id}"): _r("agent.invoke"),
     ("GET", "/api/agents"): _r("agent.view"),
     ("GET", "/api/agents/marketplace"): _r("agent.view"),  # active organization's agents only
@@ -102,6 +107,8 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/models"): _r("registry.view"),
     ("POST", "/api/playground"): _r("playground.run"),
     ("POST", "/api/playground/run"): _r("playground.run"),
+    ("GET", "/api/playground/history"): _r("playground.run"),  # the person's own runs only (Q7)
+    ("GET", "/api/playground/history/{job_id}"): _r("playground.run"),
     ("GET", "/api/playground/prompts"): _r("registry.view"),  # the published prompts: a read (Home lists them too)
     ("GET", "/api/playground/cases"): _r("playground.run"),
     # observability
@@ -124,6 +131,8 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
         "/api/platform/gateway/connection",
     ): SIGNED_IN,  # the endpoints check gateway.connection.manage in Platform Team
     ("POST", "/api/platform/gateway/connection/test"): SIGNED_IN,
+    ("GET", "/api/platform/job-limits"): SIGNED_IN,  # the endpoints check jobs.limits.manage in Platform Team (X-68)
+    ("PUT", "/api/platform/job-limits/{kind}"): SIGNED_IN,
     ("PUT", "/api/platform/gateway/connection"): SIGNED_IN,
     ("DELETE", "/api/platform/gateway/connection"): SIGNED_IN,
     ("GET", "/api/platform/gateway/agents"): _r("agent.view"),  # active organization's agents only
@@ -158,12 +167,10 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/evals/runs"): _r("eval.view"),
     ("GET", "/api/evals/runs/{run_id}"): _r("eval.view"),
     ("GET", "/api/evals/runs/{run_id}/traces"): _r("eval.view"),
+    ("POST", "/api/evals/runs/{run_id}/traces/reload"): _r("eval.view"),
     ("GET", "/api/evals/options"): _r("eval.view"),
     ("GET", "/api/evals/check"): _r("eval.run"),
     ("POST", "/api/evals/jobs"): _r("eval.run"),
-    ("GET", "/api/evals/jobs"): _r("eval.view"),
-    ("GET", "/api/evals/jobs/{job_id}"): _r("eval.view"),
-    ("POST", "/api/evals/jobs/{job_id}/cancel"): _r("eval.run"),
     # experiments: the endpoint checks usecase.experiment.assign in Platform Team, whatever org is active (US2)
     ("GET", "/api/experiments"): SIGNED_IN,
     ("POST", "/api/experiments/{experiment_id}/label"): SIGNED_IN,
@@ -173,6 +180,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/datasets"): _r("dataset.view"),
     ("POST", "/api/datasets"): _r("dataset.create"),
     ("POST", "/api/datasets/preview"): _r("dataset.create"),  # use case and dataset of the body: checked in the route
+    ("GET", "/api/datasets/jobs/{job_id}"): SIGNED_IN,  # Q9: the person's own dataset jobs only
     ("GET", "/api/datasets/{name}"): _r("dataset.view", "dataset"),
     ("POST", "/api/datasets/{name}/records"): _r("dataset.record.edit", "dataset"),
     ("POST", "/api/datasets/{name}/changes"): _r("dataset.record.edit", "dataset"),
@@ -190,6 +198,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/usecases/{name}/scorers"): _r("usecase.view", "usecase"),
     ("POST", "/api/usecases/{name}/scorers"): _r("scorer.create", "usecase"),
     ("POST", "/api/usecases/{name}/scorers/trial"): _r("eval.run", "usecase"),
+    ("GET", "/api/usecases/{name}/scorers/jobs/{job_id}"): _r("eval.run", "usecase"),  # own trials, checks (Q8)
     ("GET", "/api/usecases/{name}/scorers/{scorer}"): _r("usecase.view", "usecase"),
     ("GET", "/api/usecases/{name}/scorers/{scorer}/versions/{version}"): _r("usecase.view", "usecase"),
     ("POST", "/api/usecases/{name}/scorers/{scorer}/versions/{version}/check"): _r("eval.run", "usecase"),
@@ -201,6 +210,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     # the endpoint lets only its author or someone with usecase.edit archive it
     ("GET", "/api/usecases/{name}/studio"): _r("studio.use", "usecase"),
     ("POST", "/api/usecases/{name}/studio/scorers"): _r("studio.use", "usecase"),
+    ("GET", "/api/usecases/{name}/studio/jobs/{job_id}"): _r("studio.use", "usecase"),  # own drafts (Q8)
     ("POST", "/api/usecases/{name}/studio/records"): _r(
         "studio.use", "usecase"
     ),  # a dataset of the body: checked in the route

@@ -1,7 +1,7 @@
 [project]
 name = "lighthouse-claim-settlement-poc"
 version = "0.5.0"
-description = "Synthetic life and health claim settlement prompt registry and evaluation starter"
+description = "Lighthouse POC: prompt registry, evaluation and agents for life and medical insurance (synthetic data)"
 requires-python = ">=3.10"
 dependencies = ["mlflow[databricks]>=3.18,<4", "openai>=1.0", "databricks-sdk>=0.38", "pyyaml>=6"]
 
@@ -76,6 +76,12 @@ source_modules = [
     "lighthouse_poc.dataset_records",
     "lighthouse_poc.dataset_template",
     "lighthouse_poc.eval_config",
+    "lighthouse_poc.eval_jobs",
+    "lighthouse_poc.playground_jobs",
+    "lighthouse_poc.studio_jobs",
+    "lighthouse_poc.dataset_jobs",
+    "lighthouse_poc.chat_jobs",
+    "lighthouse_poc.dataset_service",
     "lighthouse_poc.evaluation",
     "lighthouse_poc.exceptions",
     "lighthouse_poc.experiment_assets",

@@ -27,7 +27,9 @@ Follow `docs/databricks-with-copilot.md` (order, commands, what the agent may do
    run it, show the result (`PASSED` / `SKIPPED` with a reason / `FAIL`). Stop at the first `FAIL` and show it.
 6. **Models.** Without Kong, the profile is `databricks-serving`: serving endpoint names go in
    `config/environments/dev.yaml` → `models`, then `lh_env.py render`; never in code.
-7. **Finish.** Show the app URL and the checks (step 11); run `python scripts/lh_env.py clean` so no workspace value
+7. **Finish.** Show the app URL and the checks (step 11). If `conversation_store` in `/api/health/deep` shows
+   `fallback: true`, show its `reason`, run step 8b (report first, `--apply` after the developer's yes) and restart
+   the app; conversations kept in a file are lost at every restart. Then run `python scripts/lh_env.py clean` so no workspace value
    is left in a tracked file. Say what was created and what is still running; offer
    to stop the app and Lakebase when the developer is done.
 

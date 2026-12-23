@@ -343,7 +343,7 @@ class AccessChecker:
                     "the in-app session store (LIGHTHOUSE_SESSION_STORE=sqlite)",
                 )
             ]
-        database = [self._ops_database()] if self.ops_store_kind == "lakebase" else []
+        database = [self._app_role(), *([self._ops_database()] if self.ops_store_kind == "lakebase" else [])]
         if self.lakebase_project in projects:
             return [AccessResult("lakebase", OK, f"project {self.lakebase_project} exists"), *database]
         return [
@@ -356,6 +356,17 @@ class AccessChecker:
             *database,
         ]
 
+    def _app_role(self) -> AccessResult:
+        """X-71: the app reaches Lakebase only as a Postgres role of its own, which nobody makes for an autoscaling
+        project; without it conversations fall back to a file and are lost at every restart."""
+        return AccessResult(
+            "lakebase app role",
+            UNKNOWN,
+            "the app's service principal needs a role in the project that owns schema lighthouse_app; given after the "
+            "deploy by `lighthouse platform lakebase grant-app --apply` (notebook 00 step 3b)",
+            f"Grant the setup user CAN MANAGE on Lakebase project '{self.lakebase_project}', so it can add the app's role",
+        )
+
     def _ops_database(self) -> AccessResult:
         """The operational store (background jobs, ADR-048) lives in the app's Lakebase database, schema lighthouse_ops.
         Whether the app may create that schema shows only once the app runs, so this line says what to ask for."""
@@ -364,7 +375,8 @@ class AccessChecker:
             UNKNOWN,
             "background jobs keep schema lighthouse_ops in the app's Lakebase database; "
             "checked after the deploy by `lighthouse platform ops status`",
-            "Bind the Lakebase database to the app with CAN CONNECT AND CREATE, so it can create schema lighthouse_ops",
+            "Run `lighthouse platform ops upgrade`, then `lighthouse platform lakebase grant-app --apply` so the app may run "
+            "jobs in schema lighthouse_ops",
         )
 
     def experiments(self) -> list[AccessResult]:

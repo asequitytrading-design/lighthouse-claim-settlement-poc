@@ -65,7 +65,22 @@ service principal (later, on-behalf-of user where available).
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/health` | workspace, gateway, warehouse, MCP, store reachability |
+| GET | `/api/health` | liveness (PF4) |
+| GET | `/api/health/deep` | workspace, gateway, warehouse, MCP, store reachability (signed in) |
+| GET | `/api/jobs`, `/api/jobs/summary`, `/api/jobs/{id}` | background jobs for Activity: list (paged), score-card counts, detail with events and its notice (Q4, Q5); `/api/jobs/stream` live updates |
+| POST | `/api/platform/doctor/run` | starts the setup doctor as a background job: `202` with the job (Q5) |
+| POST | `/api/evals/jobs`, `/api/usecases/{name}/configurations/{id}/run` | start evaluations as `eval.run` jobs: `202` with the job(s); follow them in `/api/jobs` (Q6) |
+| GET | `/api/evals/runs/{id}/traces` | the run's traces from its `eval.traces` job; `status: loading` with the job's ID while it loads; a failed load answers `skipped` with its notice until *Load again* (Q6) |
+| POST | `/api/evals/runs/{id}/traces/reload` | *Load again*: starts a new `eval.traces` load for the run (Q6) |
+| POST | `/api/platform/gateway/check` | *Check now*: a `platform.gateway_check` job, `202` (Q6) |
+| POST | `/api/playground`, `/api/playground/run` | start a Playground run as a `playground.run` job: `202` with the job (Q7) |
+| POST | `/api/usecases/{name}/studio/scorers`, `.../studio/records`, `.../scorers/trial`, `.../scorers/{scorer}/versions/{v}/check` | Studio drafts, scorer trial and check: a job, `202` (Q8) |
+| GET | `/api/usecases/{name}/studio/jobs/{id}`, `/api/usecases/{name}/scorers/jobs/{id}` | the person's own draft, trial or check with its result; anyone else's is not found (Q8) |
+| POST | `/api/datasets`, `/api/datasets/{name}/records`, `/api/datasets/preview`, `/api/usecases/{name}/golden/adopt`, `/api/access/orgs/{org}/people/import` | above `jobs.inline` (200 records or rows, 256 KB) a job, `202`; adopting always (Q9) |
+| GET | `/api/datasets/jobs/{id}`, `/api/access/orgs/{org}/people/import/{id}` | the person's own dataset job; the importing admin's people import with its rows from the audit (Q9) |
+| POST | `/api/chat` | queues the turn as a `chat.turn` job and streams its events; the first after `session` is `turn` with the job ID (Q11) |
+| GET | `/api/sessions/{id}/turns/{turn}` | the events of a reply of the person's own conversation, as they come (Q11) |
+| GET | `/api/playground/history`, `/api/playground/history/{id}` | the person's own runs (paged, no text) and one run with its answers and gates; anyone else's is not found (Q7) |
 | GET | `/api/models` | approved app models from the governed catalog (key, family, price) |
 | POST | `/api/chat` | `{session_id?, message, model}` -> **SSE**: `token`, `tool_call`, `tool_result`, `citation`, `usage`, `done`, `error` |
 | GET | `/api/sessions`, `/api/sessions/{id}` | conversation list and history (session store) |

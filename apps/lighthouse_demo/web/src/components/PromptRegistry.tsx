@@ -44,6 +44,7 @@ import {
 import { JobCard, useJobs } from "./EvalJobs";
 import { ImpactView, useImpact } from "./Confirm";
 import { AccessBadge, CloneDialog, ShareDialog, SharedNotice } from "./PromptSharing";
+import { reviewQueueChanged } from "../lib/reviewQueue";
 
 type Tab = "template" | "compare" | "evals" | "review" | "details";
 const STATUS_FILTERS = ["all", "published", "approved", "pending review", "rejected", "retired"] as const;
@@ -1016,6 +1017,7 @@ function Review({
         text: `Recorded ${r.decision} ${r.record_id.slice(0, 8)} by ${r.reviewer}${r.published ? ` and published: @champion → v${version.version}${r.previous_version ? ` (was v${r.previous_version})` : ""}` : ""}.`,
       });
       setRationale("");
+      reviewQueueChanged(); // the left panel's count and the queue ask again (X-66)
       onDone();
     } catch (e) {
       setMessage({ tone: "bad", text: errorText(e) });
@@ -1029,6 +1031,7 @@ function Review({
     setMessage(null);
     try {
       const r = await api.publish(name, version.version);
+      reviewQueueChanged();
       setMessage({
         tone: "ok",
         text: `Published: @champion → v${r.version}${r.previous_version ? ` (was v${r.previous_version})` : ""}. The copilot, try and the Playground now load this version.`,

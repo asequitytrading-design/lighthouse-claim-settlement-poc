@@ -110,6 +110,11 @@ time; a suspension still ends sessions at once. **Done when:** a warm page stays
 
 ### PF4: lighter start
 
+**Status (2026-12-22, #188): built locally** (`GET /api/bootstrap`; `/api/health` as liveness and `/api/health/deep`
+for the full check; `src/lib/shared.ts` + `useModels`, `src/lib/homeLoads.ts`, `src/lib/abortScope.ts`). Locally the
+shell waits for one call instead of two, the model list is fetched once, leaving Home aborts its card calls; numbers
+are in the Progress log. Not run on the client's workspace: that is PF9.
+
 **Builds:** one bootstrap call returns what the shell needs before anything else (identity and permissions, features,
 sign-in providers); the model list is fetched once and shared; optional loaders start only after the features are
 known and never for a switched-off feature; Home renders its shell at once and its cards load on their own,
@@ -121,6 +126,12 @@ shell shows after one round of calls and the cards follow.
 
 ### PF5: People page
 
+**Status (2026-12-22, #191): built locally** (`AccessQueries.active_org_admin`: one joined existence read, once per
+request; `AccessStore.people_page`: the total from the counts by status unless a search needs its count; `list_orgs`
+keeps the organizations it read for the rest of the request). A People page takes 5 statements for an org admin or a
+developer and 6 for a superadmin, with 0 or 10 inactive admins (from 6, 7 and 10); numbers are in the Progress log.
+Not run on the client's workspace: that is PF9.
+
 **Builds:** the People endpoint reads the organization, the actor's bindings and the active-admin status once per
 request (from PF1's context where it applies); `has_active_org_admin` becomes one joined existence query (named
 query, every dialect); compatible counts in one statement where filtering and paging stay the same. **Tests:**
@@ -130,6 +141,15 @@ of admins.
 
 ### PF6: smaller first load
 
+**Status (2026-12-22, #197): done locally.** Every page but Home loads its code when first opened (`lazyPage()` in
+`components/LazyPage.tsx`, a loading state, one retry and a "could not be loaded" notice with a reload); the
+administrators' Home charts load only for them (`HomeCharts.tsx`), so the chart library is out of everybody's first
+load. The built UI is served by `api/app.py` (there is no `serve.py`): `/assets` sends the brotli or gzip copy written by
+`npm run build` (`api/static_assets.py`), cached for a year as `immutable`; `index.html` stays `no-cache`. The build fails
+above the budget in `bundle-budget.json` (half of the 2026-12-20 bundle). Locally a cold first load transfers 78 KB of
+JavaScript for a developer and 175 KB for an org admin, from 1,285 KB; numbers are in the Progress log. `npm run a11y`: no findings on 25 pages. Not run on
+the client's workspace: that is PF9.
+
 **Builds:** heavier pages (studio, evaluations, observability, access admin, prompt registry) load when first opened,
 with a loading state; `serve.py` sends compressed assets with long-lived cache headers for hashed files and
 revalidation for `index.html`; a CI check fails when the initial JavaScript exceeds a budget agreed in the item
@@ -138,6 +158,8 @@ headers; every page still opens (the existing UI tests and `npm run a11y`). **Do
 transfers less than half of today's JavaScript.
 
 ### PF7: Lakebase conversation store
+
+**Status:** built (#207): host found from the project, store reported in health and the Doctor; proven against Lakebase from a laptop; the app restart on a workspace is checked at the client's deploy (runbook A7).
 
 **Builds:** health and the Doctor page report the effective conversation store (Lakebase, Postgres or the SQLite
 fallback, with the reason); the app's Lakebase resource and environment mapping fixed where `PGHOST` was missing;

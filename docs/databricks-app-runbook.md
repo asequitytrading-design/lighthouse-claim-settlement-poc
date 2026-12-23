@@ -138,6 +138,22 @@ Notebook route: `00_workspace_setup` step 1 (vector_search = false).
 No Lakebase on the workspace: set the bundle variable `session_store` to `sqlite` and switch the
 `lakebase` feature off (`features: "-lakebase"`); see [`feature-flags.md`](feature-flags.md).
 
+**Background jobs** (ADR-048, operational store `lighthouse_ops` on the same Lakebase):
+1. Put the endpoint's **direct** host in `config/environments/<env>.local.yaml` as `lakebase.host` (Compute →
+   Lakebase → the branch → Connect; never the host that ends in `-pooler`: its transaction pooler drops
+   LISTEN/NOTIFY and the store refuses it). With a host, the bundle sets `ops_store=lakebase`; without one, jobs stay
+   in memory as before.
+2. As the identity that owns the schema (the one that runs migrations), from a laptop or notebook:
+   `LIGHTHOUSE_OPS_PGHOST=<direct host> LIGHTHOUSE_OPS_PGUSER=<you> lighthouse --profile databricks-serving platform ops upgrade`,
+   then `... platform ops grant --principal <app service principal's application ID>` (use the schema, read and write
+   its tables, also those a later revision adds; never ownership). Run both again after every release with an
+   operational-store revision.
+3. The worker runs **embedded in the app** (default; on Free Edition the only choice: one app, and an always-on
+   worker would keep Lakebase's compute running). On an enterprise workspace it can run as its own continuous
+   serverless job: include `resources/optional/worker.yml`, grant the deploying identity as in step 2, deploy, and set
+   `LIGHTHOUSE_WORKER_MODE=service` for the app. Test it where it runs: the same task once with `probe` in place of
+   `run` (wake-up and throughput, `scripts/worker.py`).
+
 ## 6. Build the UI and deploy the bundle
 
 ```powershell
@@ -179,7 +195,7 @@ databricks bundle run lighthouse_demo -t dev
 python scripts\demo_env.py status          # app state and URL
 ```
 
-Open the app URL. Checklist (also `GET /api/health`, which reports `features` and `lakebase`):
+Open the app URL. Checklist (also `GET /api/health/deep`, signed in, which reports `features` and `lakebase`; `/api/health` is liveness only):
 
 | # | Feature | Where | Expected |
 |---|---|---|---|

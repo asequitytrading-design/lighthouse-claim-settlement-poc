@@ -5,6 +5,7 @@ import { useState } from "react";
 import { ArrowLeft, Download, Loader2, Pencil, Trash2, Upload } from "lucide-react";
 import { api, DatasetInfo, DatasetRecord, ReviewedRecord, SampleReview, UseCaseShape } from "../api";
 import { useAccess } from "./Access";
+import { RunningInBackground, useJob } from "./Activity";
 import { Advice } from "./Guidance";
 import { RecordStudio } from "./RecordStudio";
 import { Badge, btn, Empty, ErrorNotice, IconButton, Modal, usePagination } from "./ui";
@@ -63,10 +64,14 @@ export function DatasetUpload({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [jobId, setJobId] = useState<string | null>(null); // a large upload checked or saved in the background (Q9)
+  const { job } = useJob(busy ? jobId : null);
+  const background = <RunningInBackground job={job && job.job_id === jobId ? job : null} />;
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setError(null);
+    setJobId(null);
     try {
       await action();
     } catch (e) {
@@ -77,7 +82,7 @@ export function DatasetUpload({
   };
   const read = (roles?: Record<string, string>) =>
     run(async () => {
-      const found = await api.previewDataset({ use_case: useCase, text, roles, dataset: dataset?.name });
+      const found = await api.previewDataset({ use_case: useCase, text, roles, dataset: dataset?.name }, setJobId);
       setReview(found);
       setPicked(new Set(found.records.flatMap((r, i) => (r.picked ? [i] : []))));
       if (!roles) setName(suggested());
@@ -90,11 +95,14 @@ export function DatasetUpload({
   // an edited record is checked again together with the others; what was picked by hand stays picked
   const replace = (index: number, record: DatasetRecord) =>
     run(async () => {
-      const found = await api.previewDataset({
-        use_case: useCase,
-        dataset: dataset?.name,
-        records: review!.records.map((r, i) => (i === index ? record : r.record)),
-      });
+      const found = await api.previewDataset(
+        {
+          use_case: useCase,
+          dataset: dataset?.name,
+          records: review!.records.map((r, i) => (i === index ? record : r.record)),
+        },
+        setJobId,
+      );
       setReview({ ...found, columns: review!.columns, roles: review!.roles });
       setEdited(true);
       setPicked(new Set(found.records.flatMap((r, i) => ((i === index ? r.picked : picked.has(i) && !r.errors.length) ? [i] : []))));
@@ -116,8 +124,8 @@ export function DatasetUpload({
       const chosen = review!.records.filter((_, i) => picked.has(i)).map((r) => r.record);
       const why = note.trim() || defaultNote(chosen);
       const saved = dataset
-        ? await api.addRecords(dataset.name, chosen, why, baseVersion ?? undefined)
-        : await api.createDataset({ use_case: useCase, name, records: chosen, note: why });
+        ? await api.addRecords(dataset.name, chosen, why, baseVersion ?? undefined, setJobId)
+        : await api.createDataset({ use_case: useCase, name, records: chosen, note: why }, setJobId);
       onDone(saved.name);
     });
 
@@ -187,6 +195,7 @@ export function DatasetUpload({
           </>
         }
       >
+        {background}
         <div className="grid lg:grid-cols-[18rem_minmax(0,1fr)] gap-4 text-sm">
           <div className="space-y-3">
             <label className="block">
@@ -300,6 +309,7 @@ export function DatasetUpload({
       }
     >
       <div className="space-y-4 text-sm">
+        {background}
         <div className="grid md:grid-cols-2 gap-3">
           {!dataset && (
             <label className="block">

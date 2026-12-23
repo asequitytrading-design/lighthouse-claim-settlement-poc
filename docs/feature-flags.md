@@ -11,9 +11,9 @@ enable it in the UI and in the backend, what it needs, and how to test it. Decis
 | Layer | What the switch does | Where |
 |---|---|---|
 | Defaults | one line per feature | `config/features.yaml` |
-| Override | `LIGHTHOUSE_FEATURES`, a comma list of `+feature`, `-feature` or `all` | app env; bundle variable `features` |
+| Override | `LIGHTHOUSE_FEATURES`, a comma list of `+feature`, `-feature` or `all`; `default` changes nothing (a deployed app's setting is never empty: Databricks Apps refuse an empty value) | app env; bundle variable `features` (default `default`) |
 | Backend | routes of a switched-off feature answer `404` with the catalogued notice "This feature is turned off" (`feature_disabled`), and are logged with a reference | `lighthouse_poc/features.py` (`API_PREFIXES`), middleware in `api/app.py` |
-| UI | the left panel and links hide the pages; an address such as `#agents` opens Home | the UI reads the `features` map from `GET /api/health` (`Sidebar.tsx` `FEATURE_OF`) |
+| UI | the left panel and links hide the pages; an address such as `#agents` opens Home, and Home asks nothing of a switched-off feature (`src/lib/homeLoads.ts`) | the UI reads the `features` map from `GET /api/bootstrap` before any page loads (`Sidebar.tsx` `FEATURE_OF`; PF4) |
 | Infrastructure | resources a feature needs (Genie space, Vector Search, usage-sync job) are not deployed until enabled | `databricks.yml`, `resources/lighthouse.yml`, `resources/optional/` |
 
 **Enable in the UI**: there is no toggle screen on purpose (a switch changes what is deployed). Change the
@@ -26,7 +26,7 @@ flag, redeploy, restart the app: the UI follows the backend.
    `{"features": "+agents,-playground"}`, then `databricks bundle deploy -t dev`.
 3. Local run: `LIGHTHOUSE_FEATURES="+agents" apps/lighthouse_demo/run_local.sh`.
 
-Check the result: `GET /api/health` → `features` (and the left panel). An unknown feature name in
+Check the result: `GET /api/health` or `GET /api/bootstrap` → `features` (and the left panel). An unknown feature name in
 `LIGHTHOUSE_FEATURES` stops the app at start with a configuration error naming the valid ones.
 
 ## Feature table
@@ -42,7 +42,7 @@ Check the result: `GET /api/health` → `features` (and the left panel). An unkn
 | `playground` | on | Playground | `/api/playground` | serving endpoints (`CAN_QUERY`) |
 | `scorers` | on | Scorers page, judges toggle | `/api/scorer-library` | platform tables; judge endpoint or `databricks-managed-judge` |
 | `observability` | on | Observability: Overview, Model drill-down, Traces | `/api/dashboard`, `/api/usage`, `/api/traces` | warehouse, `ai_observability` views |
-| `lakebase` | on | Observability → Lakebase tab; Home → Platform | none (status in `/api/health`) | Lakebase instance, `vector` extension |
+| `lakebase` | on | Observability → Lakebase tab; Home → Platform | none (status in `/api/health/deep`) | Lakebase instance, `vector` extension |
 | `agents` | on | Agent chat: **Open agent** in the Agent Registry and **Open** under *Live agents* on Home | `/api/chat`, `/api/sessions`, `/api/cache` | see "Agents" below |
 | `agents_old` | on | Agent Registry Old (`#agentsold`, not in the left panel): the earlier read-only agent list | `/api/agents` | nothing depends on it: the Agent Registry, Home and the chat read `/api/agents/marketplace`; switch it off with `-agents_old` |
 | `agent_marketplace` | on | Agent Registry (left panel): every registered agent with the one prompt it runs | `/api/agents/marketplace` (longest prefix: not covered by `agents`) | agents come from `agent:` blocks in `config/evals/*.yaml` (revision 0016, `lighthouse platform agents sync`) or are created, edited and deleted on the page (`agent.create` / `agent.edit`; form choices from `config/agent_options.yaml`, the model catalog, `config/evals` and the Prompt Registry); prompts from the Prompt Registry, waiting at most `LIGHTHOUSE_PROMPT_LOOKUP_TIMEOUT` seconds (default 8) |
@@ -51,11 +51,12 @@ Check the result: `GET /api/health` → `features` (and the left panel). An unkn
 | `doctor` | on | Doctor (not listed in the left panel since X-14; open `/#doctor`, needs `doctor.run`) | `/api/platform/doctor` | `config/workspace.yaml` filled |
 | `cli_guide` | on | Developer guide (left panel, Operate) | `/api/cli` | none |
 | `access` | on | Access & roles, Organizations (members, group mappings, settings, audit, organizations), in the *Admin* overlay menu, shown only to people with an admin permission (X-14) | `/api/access` | access control on (`access.mode` audit or enforce); sign-in, `/api/me` and `/auth` stay available when off |
-| `activity` | on | Background jobs (Q4): `/api/jobs` lists, details, cancels and streams them; the *Activity* page and header tray come with Q5 | `/api/jobs` | none (in memory); `ops_store` postgres or lakebase for jobs that survive a restart and for live updates across processes |
+| `activity` | on | Background jobs: the *Activity* page (left panel, `job.view`), the header's Activity tray and the finish notices of queue jobs (Q5); `/api/jobs` lists, counts (`/summary`), details, cancels and streams them (Q4). The *Job limits* page (Admin, superadmins, X-68) and `/api/platform/job-limits` belong to it too. Evaluations are background jobs since Q6: with it off they still run, but the screens cannot follow them (no progress, no finish notice); keep it on wherever `evals` is on | `/api/jobs`, `/api/platform/job-limits` | none (in memory); `ops_store` postgres or lakebase for jobs that survive a restart and for live updates across processes |
 | `roadmap` | on | Environments ("soon" preview; not listed in the left panel since X-14, open `/#environments`) | none | none |
 
-`/api/health`, `/api/models` (Playground model list) and `/api/warmup` are always on; warm-up skips
-the copilot steps while `agents` is off.
+`/api/bootstrap` (the UI's start call: person, sign-in options, feature map), `/api/health` (liveness),
+`/api/health/deep` (the full check, signed in), `/api/models` (model list) and `/api/warmup` are always on; warm-up
+skips the copilot steps while `agents` is off.
 
 ## Enabling the switched-off features
 
@@ -124,7 +125,7 @@ platform store; ADR-028). With the flag off the two pages and `/api/access/*` ar
 ## Turning a demo feature off
 Example: no Lakebase on the workspace. `features: "-lakebase"`, bundle variable `session_store: sqlite`, and
 remove the `lakebase` resource from the app in `resources/lighthouse.yml`. The status card and
-`/api/health.lakebase` disappear; nothing else changes.
+`/api/health/deep.lakebase` disappear; nothing else changes.
 
 ## Tests that guard the switches
 `tests/test_features.py` (defaults, overrides, unknown names, path ownership, 404 notice, health map,

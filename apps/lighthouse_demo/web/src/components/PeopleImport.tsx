@@ -5,6 +5,7 @@ import { Download, FileUp, Loader2, UserPlus } from "lucide-react";
 import { useId, useState } from "react";
 import { access, ImportResult, ImportRow, Org, RoleInfo } from "../api";
 import { announce } from "./a11y";
+import { RunningInBackground, useJob } from "./Activity";
 import { Badge, btn, ErrorNotice, Modal, usePagination } from "./ui";
 
 const th = "text-left font-medium px-3 py-2";
@@ -116,6 +117,8 @@ export function PeopleImport({
   const [applied, setApplied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [jobId, setJobId] = useState<string | null>(null); // a large file applied in the background (Q9)
+  const { job } = useJob(busy ? jobId : null);
   const step = applied ? 3 : result ? 2 : 1;
   const allowed = roles.map((r) => r.name).join(", ");
 
@@ -138,7 +141,8 @@ export function PeopleImport({
     setBusy(true);
     setError(null);
     try {
-      const done = await access.importPeople(org.org_id, file, false);
+      setJobId(null);
+      const done = await access.importPeople(org.org_id, file, false, setJobId);
       setResult(done);
       setApplied(true);
       announce(doneLine(done));
@@ -239,6 +243,7 @@ export function PeopleImport({
             <Rows rows={result.rows} applied={applied} />
           </>
         )}
+        <RunningInBackground job={job && job.job_id === jobId ? job : null} />
         <ErrorNotice error={error} compact />
       </div>
     </Modal>

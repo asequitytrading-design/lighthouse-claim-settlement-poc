@@ -107,6 +107,7 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | 0033_resource_share | New table `resource_share`: who a prompt is shared with; empty until somebody shares one (ADR-043) |
 # MAGIC | 0034_org_name_key | New column `organization.name_key`, filled from the names: organization names become unique across the platform (a duplicate is reported in the log, never renamed; an administrator renames one and re-runs) |
 # MAGIC | 0035_people | New column `principal.email_key` (e-mail addresses unique across the platform; a shared address is logged, never merged); `disabled` becomes `suspended`; every person gets a home organization (Platform Team when they have a role there, else their oldest role's); people can be added before their first sign-in (ADR-044) |
+# MAGIC | 0037_job_limit | New table `job_limit`: background-job limits set by superadmins on the *Job limits* page; empty until one is saved, so the deployment's limits count (ADR-051). |
 # MAGIC
 # MAGIC The operational store for background jobs (Postgres only: Lakebase in the POC phase, ADR-048) has its own chain in
 # MAGIC `src/lighthouse_poc/platform/alembic_ops/versions`, applied by the cell *Operational store* below:
@@ -115,6 +116,7 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC |---|---|
 # MAGIC | ops_0001 | Schema `lighthouse_ops` with `job` (one row per background action: kind, organization, person, status, progress, notice, result reference; dedupe key unique per kind) and `job_event` (its progress lines, no prompt text); then `pgq upgrade` adds PgQueuer's queue tables (prefix `lh_`) |
 # MAGIC | ops_0002 | `schedule_run`: one row per worker schedule (gateway check, Kong usage collection), so exactly one worker runs each round and never while the last one still runs; when each last ran and how it ended (`ok` or the error's type) |
+# MAGIC | ops_0003 | Index `job_resource` on `job` (resource type and ID, kind, newest first): the registry asks whether a prompt version is being evaluated before it retires it, and the results page reads a run's traces from its newest `eval.traces` job (Q6) |
 # MAGIC
 # MAGIC **Upgrading a workspace that is already set up** (new revisions in a release): run the cells
 # MAGIC down to *Apply pending migrations*, which applies only what is missing and prints the
@@ -237,7 +239,7 @@ display(
 
 # MAGIC %md
 # MAGIC ## Optional: prove a migration round trip
-# MAGIC Downgrade the newest revision (`0035_people`: drops the comparison form of e-mail addresses and its unique index, and turns invited and suspended people into disabled ones; run it only on a fresh setup), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
+# MAGIC Downgrade the newest revision (`0037_job_limit`: drops the table of job limits set in the app; then `0035_people`: drops the comparison form of e-mail addresses and its unique index, and turns invited and suspended people into disabled ones; run it only on a fresh setup), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
 # MAGIC since reference data comes back from its source, not from a migration.
 
 # COMMAND ----------

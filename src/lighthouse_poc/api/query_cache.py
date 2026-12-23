@@ -36,6 +36,7 @@ _DOMAINS: dict[str, tuple[str, ...]] = {
     "datasets": "eval_dataset_change eval_dataset_snapshot".split(),
     "scorers": "scorer scorer_version".split(),
     "prompts": ["prompt_release"],
+    "jobs": ["job_limit"],  # limits set in the app (X-68)
     "usage": "gateway_usage model_invocation vector_query v_gateway_usage".split(),
     "models": "model_catalog model_price model_alias v_model_catalog_current v_model_price".split(),
     "settings": ["app_config"],

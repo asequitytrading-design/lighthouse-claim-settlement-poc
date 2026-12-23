@@ -278,6 +278,18 @@ class AccessQueries:
             f"WHERE principal_id = {self._lit(principal_id)} AND revoked_at IS NULL"
         )
 
+    def active_org_admin(self, org_id: str, role: str, at: datetime) -> str:
+        """One row when the organization has an active admin (PF5): an unrevoked, unexpired ``role`` binding here held by
+        a person whose status is active (NULL and the empty string are active, as ``_status`` reads them). One statement
+        whatever the number of admins; the same rules as ``Binding.effective`` and ``Principal.active``."""
+        return (
+            f"SELECT b.binding_id FROM {self.mkt}.role_binding b "
+            f"JOIN {self.mkt}.principal p ON p.principal_id = b.principal_id "
+            f"WHERE b.scope_type = 'org' AND b.scope_id = {self._lit(org_id)} AND b.role = {self._lit(role)} "
+            f"AND b.revoked_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > {self._lit(at)}) "
+            f"AND COALESCE(p.status, '') IN ('', 'active') {self._page(1, 0)}"
+        )
+
     def bindings_in_scope(self, scope_type: str, scope_id: str | None) -> str:
         scope = "scope_id IS NULL" if scope_id is None else f"scope_id = {self._lit(scope_id)}"
         return (
@@ -470,6 +482,13 @@ class AccessQueries:
         return (
             f"SELECT {AUDIT_COLUMNS} FROM {self.mkt}.access_audit{where} "
             f"ORDER BY occurred_at DESC, event_id {self._page(limit, offset)}"
+        )
+
+    def audit_of_request(self, request_id: str, action: str) -> str:
+        """The events one request or job wrote with ``action`` (Q9: a people import's rows, by its job ID)."""
+        return (
+            f"SELECT {AUDIT_COLUMNS} FROM {self.mkt}.access_audit "
+            f"WHERE request_id = {self._lit(request_id)} AND action = {self._lit(action)} ORDER BY occurred_at, event_id"
         )
 
     def audit_count(self, org_ids: Iterable[str] | None = None) -> str:

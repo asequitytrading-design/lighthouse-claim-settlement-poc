@@ -18,7 +18,7 @@ import logging
 import uuid
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from pydantic import BaseModel
 
@@ -45,19 +45,57 @@ PAGE_SIZES = (10, 25, 50, 100)  # ADR-022
 
 @dataclass(frozen=True)
 class FairUse:
-    """Defaults for every kind; a kind may set its own ``per_person``/``per_org`` (profile section ``jobs``)."""
+    """Defaults for every kind; a kind may set its own ``per_person``/``per_org`` (profile section ``jobs``).
+
+    ``overrides`` (X-68, ADR-051) gives what superadmins saved in the app: kind -> values, ``*`` for every kind. For one
+    value of one kind the first that is set counts: saved for the kind, the profile's for the kind, the kind's own
+    default (code), saved for every kind, the profile's for every kind."""
 
     per_person: int = 2
     per_org: int = 8
     queued_per_person: int = 20
     kinds: dict[str, dict[str, int]] = field(default_factory=dict)  # kind -> {"per_person": n, "per_org": m}
+    overrides: Callable[[], Mapping[str, Mapping[str, int]]] | None = field(default=None, compare=False)
+    source: Any = field(default=None, compare=False)  # what ``overrides`` reads (refreshed after a save)
+
+    def _saved(self) -> Mapping[str, Mapping[str, int]]:
+        if self.overrides is None:
+            return {}
+        try:
+            return self.overrides() or {}
+        except Exception:  # noqa: BLE001 - the tables not answering: the profile's values, never a stop
+            return {}
+
+    @staticmethod
+    def _of(table: Mapping[str, Mapping[str, int]], kind: JobKind) -> Mapping[str, int]:
+        # a process's own variant of a kind (``chat.turn.local.p<id>``, Q11) takes the limits set for the kind
+        return table.get(kind.name) or table.get(kind.name.split(".local.")[0], {})
+
+    def _value(self, kind: JobKind, name: str, own_default: int | None, default: int) -> int:
+        saved = self._saved()
+        for value in (
+            self._of(saved, kind).get(name),
+            self._of(self.kinds, kind).get(name),
+            own_default,
+            saved.get("*", {}).get(name),
+        ):
+            if value:
+                return int(value)
+        return int(default)
 
     def limits(self, kind: JobKind) -> tuple[int, int]:
-        own = self.kinds.get(kind.name, {})
         return (
-            int(own.get("per_person") or kind.per_person or self.per_person),
-            int(own.get("per_org") or kind.per_org or self.per_org),
+            self._value(kind, "per_person", kind.per_person, self.per_person),
+            self._value(kind, "per_org", kind.per_org, self.per_org),
         )
+
+    def queued(self, kind: JobKind) -> int:
+        """How many jobs of the kind one person may have waiting."""
+        return self._value(kind, "queued_per_person", None, self.queued_per_person)
+
+    def max_concurrent(self, default: int) -> int:
+        """Jobs one worker runs at once: saved for every kind, else the profile's (read when a worker starts)."""
+        return int(self._saved().get("*", {}).get("max_concurrent") or default)
 
 
 class JobService:
@@ -92,7 +130,8 @@ class JobService:
         self.access.require(requester, kind.permission)
         request = kind.validate(payload)
         raw = kind.dedupe_key(request)
-        key = f"{requester.org_id or '-'}:{raw}" if raw else None
+        owner = f"{requester.principal_id}:" if kind.dedupe_per_person else ""
+        key = f"{requester.org_id or '-'}:{owner}{raw}" if raw else None
         resource_type, resource_id = kind.resource(request)
         body = json.dumps(
             {"v": kind.payload_version, "payload": request.model_dump(mode="json")}, sort_keys=True
@@ -173,7 +212,7 @@ class JobService:
         if requester.principal_id is None:
             return
         waiting = tx.count(kind.name, (JobStatus.QUEUED,), principal_id=requester.principal_id, org_id=requester.org_id)
-        if waiting >= self.fair_use.queued_per_person:
+        if waiting >= self.fair_use.queued(kind):
             self.logger.info(
                 "job waiting limit",
                 extra={"kpi_name": "jobs_waiting_limit", "job_kind": kind.name, "org_id": requester.org_id},
@@ -205,21 +244,81 @@ class JobService:
         statuses: Sequence[JobStatus] = (),
         limit: int = 10,
         offset: int = 0,
+        mine: bool = False,
     ) -> JobPage:
-        viewer = self.viewer(requester)
+        """One page of the jobs the person may see, newest first; ``mine``: only their own, also for someone who sees
+        the organization's (a page that lists the person's own runs, the Playground's history: Q7). ``mine`` needs no
+        ``job.view``: the route that asks checked the permission of its own page."""
+        viewer = JobViewer(requester.principal_id, requester.org_id) if mine else self.viewer(requester)
         limit = limit if limit in PAGE_SIZES else PAGE_SIZES[0]
         offset = max(0, offset)
         with self.store.transaction() as tx:
             items, total = tx.page(viewer, kind=kind, statuses=tuple(statuses), limit=limit, offset=offset)
         return JobPage([self.shown_to(requester, job) for job in items], total, limit, offset)
 
+    def summary(self, requester: Requester, since: datetime) -> dict[str, int]:
+        """Counts by status for the Activity page (Q5), scoped like ``list``: open jobs, and those finished since
+        ``since`` (the person's local midnight, sent by the page)."""
+        viewer = self.viewer(requester)
+        with self.store.transaction() as tx:
+            return tx.summary(viewer, since)
+
+    def own(self, requester: Requester, kind: str, job_id: str) -> Job:
+        """One of the person's own jobs of ``kind`` with its whole result (no ``result_view``): for a page that shows
+        the person what their run answered (the Playground's history, Q7). Anyone else's job, also with
+        ``job.view.all``, and a job of another kind are not found."""
+        with self.store.transaction() as tx:
+            job = tx.get(job_id)
+        if (
+            job is None
+            or job.kind != kind
+            or job.principal_id != requester.principal_id
+            or (requester.org_id is not None and job.org_id != requester.org_id)
+        ):
+            raise JobNotFound(f"job {job_id} not found")
+        return job
+
+    def for_resource(self, kind: str, resource_type: str, resource_id: str, limit: int = 20) -> list[Job]:
+        """Jobs of ``kind`` on one resource, newest first, whoever started them (Q6). Only for callers that checked
+        the person's access to the resource themselves (the prompt's scope, ADR-043): nothing here is scoped."""
+        with self.store.transaction() as tx:
+            return tx.for_resource(kind, resource_type, resource_id, limit)
+
+    def open_jobs(self, kind: str) -> list[Job]:
+        """Every queued or running job of ``kind``, whoever started it (Q6). Not scoped: for checks that refuse an
+        action while work on a resource is under way (retiring a prompt version), never for showing jobs."""
+        with self.store.transaction() as tx:
+            return tx.open_of_kind(kind)
+
+    def clear_results(self, kind: str, before: datetime) -> int:
+        """Drop the results of ``kind`` jobs that finished before ``before`` (the kind's ``keep_result_days``)."""
+        with self.store.transaction() as tx:
+            cleared = tx.clear_results(kind, before)
+        if cleared:
+            self.logger.info(
+                "job results cleared", extra={"kpi_name": "job_results_cleared", "job_kind": kind, "count": cleared}
+            )
+        return cleared
+
+    def label(self, kind: str) -> str:
+        """The kind's label for people (Q5); its name when the kind is unknown here or has none."""
+        return (self.kinds.get(kind).label or kind) if kind in self.kinds else kind
+
     def shown_to(self, requester: Requester, job: Job) -> Job:
         """The job as this person may read it: without its result when the kind names a ``result_permission`` the
-        person lacks and the job is not theirs (an auditor sees that the doctor ran, not what it found). Every read
-        that leaves the service goes through it: get, list, cancel and the live feed (Q4)."""
-        if job.result is None or job.kind not in self.kinds or job.principal_id == requester.principal_id:
+        person lacks and the job is not theirs (an auditor sees that the doctor ran, not what it found); a kind with a
+        ``result_view`` shows only that, to everyone; a kind unknown here shows no result. Every read that leaves the
+        service goes through it: get, list, cancel and the live feed (Q4)."""
+        if job.result is None:
             return job
-        needed = self.kinds.get(job.kind).result_permission
+        if job.kind not in self.kinds:  # nothing here says who may read it (Q6 review)
+            return replace(job, result=None)
+        kind = self.kinds.get(job.kind)
+        if kind.result_view is not None:
+            job = replace(job, result=kind.result_view(job.result))
+        if job.principal_id == requester.principal_id:
+            return job
+        needed = kind.result_permission
         if needed is None or self.access.allows(requester, needed, owner_id=job.principal_id, job_id=job.job_id):
             return job
         return replace(job, result=None)
@@ -401,6 +500,30 @@ class JobService:
             job_id, (JobStatus.RUNNING,), "retry", {"status": JobStatus.QUEUED, "message": message}, message=message
         )
 
+    def hand_back(self, job_id: str) -> Job:
+        """Running → queued: its worker is stopping (a deploy, a restart) and the next one runs it (Q14). The stop is
+        not the job's fault, so it does not count as an attempt: a job handed back at two deploys in a row is not
+        failed as lost (``job_interrupted``) for it. A job whose person asked to cancel it ends ``cancelled`` instead:
+        the next worker would otherwise start it from the beginning (Q14 review)."""
+        with self.store.transaction() as tx:
+            job = tx.get(job_id, lock=True)
+            if job is None or job.status is not JobStatus.RUNNING:
+                return job  # ended or cancelled meanwhile: nothing to hand back
+            if job.cancel_requested:
+                job = tx.update(
+                    job_id,
+                    status=JobStatus.CANCELLED,
+                    dedupe_key=None,
+                    notice_code=NOTICE_CANCELLED,
+                    finished_at=self.clock(),
+                )
+                tx.add_event(job_id, "cancelled")
+            else:
+                job = tx.update(job_id, status=JobStatus.QUEUED, attempts=max(0, job.attempts - 1), started_at=None)
+                tx.add_event(job_id, "handed_back", message="worker stopping")
+        self._changed(job)
+        return job
+
     def peek(self, job_id: str) -> Job | None:
         """The job as stored, without a viewer (the worker's own reads; never for people)."""
         with self.store.transaction() as tx:
@@ -433,6 +556,7 @@ class JobService:
                 "finished_at": self.clock(),
             },
             progress=1.0,
+            release_key=True,
         )
 
     def fail(self, job_id: str, notice_code: str = NOTICE_FAILED, *, cancelled: bool = False) -> Job:
@@ -458,6 +582,7 @@ class JobService:
         *,
         progress: float | None = None,
         message: str | None = None,
+        release_key: bool = False,
     ) -> Job:
         """Apply ``changes`` only while the job is in one of the ``allowed`` states (the row is locked meanwhile);
         otherwise leave it as it is (a stale worker never overwrites a cancellation or a first result)."""
@@ -471,6 +596,8 @@ class JobService:
                     extra={"job_id": job_id, "job_kind": job.kind, "status": job.status.value, "event": event},
                 )
                 return job
+            if release_key and job.kind in self.kinds and self.kinds.get(job.kind).dedupe_while_open:
+                changes = {**changes, "dedupe_key": None}
             job = tx.update(job_id, **changes)
             tx.add_event(job_id, event, progress=progress, message=message)
         self._changed(job)

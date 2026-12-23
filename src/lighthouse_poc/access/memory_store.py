@@ -229,6 +229,10 @@ class MemoryAccessStore:
         found = self._people(lambda p: of_org(p) and (not status or p.status == status) and self._matches(p, q))
         return [(p, self.bindings_for(p.principal_id)) for p in found[offset : offset + limit]], len(found)
 
+    def people_page(self, org_id, limit=10, offset=0, q=None, status=None):
+        rows, total = self.people(org_id, limit, offset, q, status)
+        return rows, total, self.people_by_status(org_id)
+
     def people_by_status(self, org_id) -> dict[str, int]:
         counts: dict[str, int] = {}
         for p in self._people(self._of_org(org_id)):
@@ -253,6 +257,13 @@ class MemoryAccessStore:
 
     def bindings_in_scope(self, scope: Scope):
         return [b for b in self.bindings.values() if b.scope == scope and b.revoked_at is None]
+
+    def has_active_org_admin(self, org_id: str, role: str) -> bool:
+        now = self.clock()
+        return any(
+            b.role == role and b.effective(now) and (p := self.principals.get(b.principal_id)) is not None and p.active
+            for b in self.bindings_in_scope(Scope.org(org_id))
+        )
 
     def get_binding(self, binding_id: str) -> Binding | None:
         return self.bindings.get(binding_id)
@@ -450,3 +461,6 @@ class MemoryAccessStore:
     def audit(self, limit: int = 10, offset: int = 0, org_ids=None):
         rows = [e for e in reversed(self.events) if org_ids is None or e["org_id"] in set(org_ids)]
         return rows[offset : offset + limit], len(rows)
+
+    def audit_of_request(self, request_id: str, action: str) -> list[dict]:
+        return [e for e in self.events if e["request_id"] == request_id and e["action"] == action]
