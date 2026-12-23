@@ -8,7 +8,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 (`python3 scripts/ledger.py archive`, `python3 scripts/ledger.py find <item>`). Phase 2-3 items of
 `docs/spec-workspace-v2.md` (B4-B9, B7a, D1, E1) were dropped with S1, S2, B1, B2, B10 on 2026-12-20 (X-60).
 
-**Next free:** ADR-055, revision 0040, ops revision ops_0004, coupling map 1.39.0 (claim them in the item's *Notes*).
+**Next free:** ADR-056, revision 0042, ops revision ops_0004, coupling map 1.39.0 (claim them in the item's *Notes*).
 
 | Item | What | Owner | Status | Branch | Updated | Notes | Priority | Area |
 |---|---|---|---|---|---|---|---|---|
@@ -58,12 +58,16 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | Lead | blocked: questions sent to the client's Kong team; answers expected first week of January 2027 | – | 2026-12-22 | AG5 waits for the answers | P1 | docs |
 | AG5 | Budgets counted by Kong, using the stop of AG7 | Lead | open | – | 2026-12-20 | Revision 0031; after AG1, AG7, B3; needs the AI Gateway Enterprise licence | P1 | core |
 | AG6 | Later: automated prompt delivery to agents, with the client's team | SDE3 | open | – | 2026-12-20 | With the client's team | P1 | docs |
-| MM0 | Plan for model upgrades: spec and board rows | Lead | done #216 | `docs/mm0-model-upgrade-plan` | 2026-12-23 | `docs/spec-model-upgrade.md`; docs only | P1 | docs |
-| MM1 | Model lifecycle notices in the Catalog (kind, cutoff, replacement, source), with history and audit | TL | open | – | 2026-12-23 | `docs/spec-model-upgrade.md`; revision 0038; can start now, next to MM2 | P1 | core, api, web |
-| MM2 | Who depends on a model: agents, defaults, judges, saved configurations, published prompts, by organization; section 1 of Upgrade readiness live | SDE3 | open | – | 2026-12-23 | `docs/spec-model-upgrade.md`; can start now, next to MM1 | P1 | core, api, web |
-| MM8 | Allowed models per environment (provider, family and versions, platform): only these can be saved for use, chosen or called; doctor check | TL | open | – | 2026-12-23 | `docs/spec-model-upgrade.md`; after MM1; no revision; the list stays out of git | P1 | core, api, web |
-| MM3 | Upgrade record and side-by-side evaluation of the current and the replacement model on the same prompts and golden sets | TL | open | – | 2026-12-23 | `docs/spec-model-upgrade.md`; revision 0039, ADR-054; after MM1, MM2, MM8, X-87 | P1 | core, api |
-| MM4 | Evidence view of an upgrade per prompt and per case, cases that got worse first, latency and cost | SDE3 | open | – | 2026-12-23 | `docs/spec-model-upgrade.md`; after MM2, built on the API in the spec, merged after MM3 | P1 | web, core |
-| MM5 | Decision per prompt, switch of its agents to the replacement, and rollback | TL | open | – | 2026-12-23 | `docs/spec-model-upgrade.md`; after MM3, X-80, X-89, X-91 | P1 | core, api, web |
-| MM6 | Upgrade readiness finished: progress, cutoff reminder on Home, retire the old model, lead-time KPI; no sample data left | SDE3 | open | – | 2026-12-23 | `docs/spec-model-upgrade.md`; after MM4, MM5 | P1 | web, api |
-| MM7 | Later: gradual traffic (10%, 50%, 100%) to a replacement model through Kong | – | blocked: needs weighted model routes in Kong, waits for AG1 | – | 2026-12-23 | `docs/spec-model-upgrade.md`; after MM5; owner when planned | P2 | core, api |
+| MM0 | Plan for model management (register, assessment, council, upgrades): spec, implementation plan and board rows | Lead | done #216 | `docs/mm0-model-upgrade-plan` | 2026-12-23 | `docs/spec-model-management.md`; docs only | P1 | docs |
+| MM1 | Model lifecycle notices in the Catalog (kind, cutoff, replacement, source), with history and audit | TL | open | – | 2026-12-23 | `docs/spec-model-management.md`; revision 0038; can start now, next to MM2 | P1 | core, api, web |
+| MM2 | Who depends on a model: agents, defaults, judges, saved configurations, published prompts, by organization; section 1 of Upgrade readiness live | SDE3 | open | – | 2026-12-23 | `docs/spec-model-management.md`; can start now, next to MM1 | P1 | core, api, web |
+| MM8 | Model register: allowed models (provider, family, versions, platforms) with history, modes off, warn and enforce, checked where models are offered and called; role `model_council` | TL | open | – | 2026-12-23 | `docs/spec-model-management.md`; after MM1; revision 0039, ADR-054 | P1 | core, api, web |
+| MM9 | Register by CSV: template, check before import, faults explained, result and export | SDE3 | open | – | 2026-12-23 | `docs/spec-model-management.md`; after MM8; the shared CSV reading can start before | P1 | core, api, web |
+| MM10 | Model assessment: parameters as data, synthetic screening suite, golden sets, one scorecard per model | TL | open | – | 2026-12-23 | `docs/spec-model-management.md`; after MM8, X-87; revision 0040 | P1 | core, api, worker, web |
+| MM11 | Council page: queue, scorecards side by side, decision with reason and review date, records to print and export | SDE3 | open | – | 2026-12-23 | `docs/spec-model-management.md`; after MM2, MM8; scorecards after MM10 | P1 | core, api, web |
+| MM12 | The model council's own parameters, limits and rules, from the interviews | Lead | blocked: interviews with the model council and enterprise architecture | – | 2026-12-23 | `docs/spec-model-management.md`; after MM10, MM11; guide in `docs/plan-model-management.md` | P1 | docs, core |
+| MM3 | Upgrade record and side-by-side evaluation of the current and the replacement model on the same prompts and golden sets | TL | open | – | 2026-12-23 | `docs/spec-model-management.md`; revision 0041, ADR-055; after MM1, MM2, MM8, X-87 | P1 | core, api |
+| MM4 | Evidence view of an upgrade per prompt and per case, cases that got worse first, latency and cost | SDE3 | open | – | 2026-12-23 | `docs/spec-model-management.md`; after MM2, built on the API in the spec, merged after MM3 | P1 | web, core |
+| MM5 | Decision per prompt, switch of its agents to the replacement, and rollback | TL | open | – | 2026-12-23 | `docs/spec-model-management.md`; after MM3, X-80, X-89, X-91 | P1 | core, api, web |
+| MM6 | Upgrade readiness finished: progress, cutoff reminder on Home, retire the old model, lead-time KPI; no sample data left | SDE3 | open | – | 2026-12-23 | `docs/spec-model-management.md`; after MM4, MM5 | P1 | web, api |
+| MM7 | Later: gradual traffic (10%, 50%, 100%) to a replacement model through Kong | – | blocked: needs weighted model routes in Kong, waits for AG1 | – | 2026-12-23 | `docs/spec-model-management.md`; after MM5; owner when planned | P2 | core, api |
