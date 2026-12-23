@@ -78,6 +78,7 @@ EXCLUDE = (
     "scripts/setup_local.py",
     "docker/",
     "tests/test_setup_local.py",
+    "tests/test_demo_env_warmup.py",  # tests demo_env.py, which is not shipped
     "scripts/kit_sync_check.py",
     "tests/test_agent_kits.py",  # our own kit sync (X-52)
     "scripts/ledger.py",
@@ -262,31 +263,41 @@ Follow `docs/deployment-runbook.md` (route B: workspace UI and notebooks only).
 
 ## What is new in this release
 
-Apply platform revision 0038 and the background-job store (`lighthouse platform ops upgrade`, only when
-`lakebase.ops_store: lakebase`) with or before this code (runbook *Upgrade*).
+Apply platform revision 0038 (runbook *Upgrade*) with or before this code. The app now needs `databricks-sdk`
+0.81 or later (it is in `requirements.txt`).
 
-- **Background jobs**: evaluations, Playground runs, Studio drafts, scorer trials, dataset uploads and imports,
-  people files, chat turns and platform operations (doctor, gateway check, usage collection) run as jobs. The page
-  answers at once; the work finishes when the person leaves it. **Activity** (header tray and page) shows every job
-  with its progress, a notice when it ends, and cancel. Jobs stay in the app's memory by default; with
-  `lakebase.ops_store: lakebase` they are kept in Lakebase and survive a restart (a stopping app hands its running
-  jobs back).
-- **Job limits** (superadmins, *Admin → Job limits*): how many jobs of each type run at once per person and per
-  organization and how many may wait; saved without a restart.
-- **Conversations on Lakebase that survive a restart**: the app finds the Lakebase project's host itself (no
-  database resource needed for an autoscaling project) and health says which store it uses
-  (`/api/health/deep` → `conversation_store`).
-- **Lakebase access for the app**: `lighthouse platform lakebase grant-app --app <app>` (read-only report; `--apply`
-  to do it), also notebook 00 step 3b: the app's role, its schema and job grants. Without it the app keeps
-  conversations in a file and loses them at every restart.
-- **Faster pages**: one start call, lighter first load (pages load when opened, compressed and cached files),
-  polling only while something runs, one access read per request.
-- **Sign-in**: a session that ends while a page is open (expired, or signed out in another tab) opens the sign-in
-  page and returns to the page afterwards; signing out in one tab signs out the others.
-- **Deploy fixes**: the features setting is never empty (Databricks refuses an empty app setting), and
-  `python scripts/lh_env.py render` names any empty setting before a deploy.
-- **GitHub Copilot**: the setup guide and the `databricks-setup` skill include the Lakebase access step and the
-  conversation-store check.
+- **Lakebase autoscaling projects**: the app looks up the project's read-write endpoint and asks for the database
+  password through the project API. A failing semantic cache no longer moves conversations to a file. Health and the
+  Doctor name the step that failed and the database in use (see *Check conversations on Lakebase* below).
+- **Approval needs a complete evaluation**: every case of the dataset scored and every judge answered. Runs made by
+  an earlier release, the demo runs in `seed/demo` among them, cannot be approved: run the evaluation again. A quick
+  check cannot be approved where the evaluation has judges.
+- **Retired prompt versions** can no longer be approved or published.
+- **Golden datasets**: an edit that fails keeps the old records.
+- **Security fixes** in the web UI's file serving, sign-in, request protection and access by organization. Load
+  balancer sign-in (`oidc_header`) now needs `access.alb_arn`, the trusted load balancer. A script that changes
+  things behind a proxy sign-in makes a read call first and keeps the cookies.
+- **Recent traces** show only the active organization's evaluation runs when access control is enforced.
+- **Model notices**: a superadmin can record when a model is being withdrawn, in the model catalog.
+
+## Check conversations on Lakebase
+
+1. The app needs `LIGHTHOUSE_SESSION_STORE=lakebase`, `LIGHTHOUSE_LAKEBASE_INSTANCE` (the project's name),
+   `LIGHTHOUSE_LAKEBASE_BRANCH` (default `production`) and `LIGHTHOUSE_LAKEBASE_DATABASE` (default
+   `databricks_postgres`). A deployment tool that keeps an app's earlier settings may not pass them: check them in the
+   app's environment.
+2. The app signs in with OAuth as its own service principal: no database password or secret goes into its settings.
+   Its Postgres role must be that service principal's (the role's name is its client ID), of the OAuth kind, not a
+   native password role. Leave `PGUSER` unset, or set it to that client ID.
+3. Give the role its rights (`lighthouse platform lakebase grant-app --app <app>` reports; `--apply` does it; or
+   notebook 00 step 3b). A role that already exists is kept and gets only what is missing. The project's owner
+   creates the `vector` extension once in that database.
+4. Restart the app, sign in and open `/api/health/deep`. In `conversation_store`, `in_use: lakebase` and
+   `fallback: false` mean it works. Otherwise `step` and `reason` name what failed: project, endpoint, credential,
+   connection, role, database, schema or extension. `cache_fallback` means conversations are fine and only the
+   semantic cache runs in memory.
+5. Start a conversation, restart the app and check that it is still there.
+
 - Earlier releases: organizations and people, the superadmin, people files, moving a person, demo data in
   `seed/demo`, the access check, the Claims Copilot, portability (Postgres as a second target).
 
