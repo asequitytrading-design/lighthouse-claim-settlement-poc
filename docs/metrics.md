@@ -518,3 +518,11 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
 |---|---|---|---|---|---|
 | Files served from outside the built UI | Requests to the web UI answered with a file that is not part of the build | count | `tests/test_first_load.py` (raw request paths) | baseline: possible (found in the code review of 2026-12-23); target 0 | Lead |
+
+### CI time (X-102)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Time to a `test` result | Start of the workflow run to the end of its `test` job | minutes | GitHub Actions run of a pull request | baseline 5m19s (#217, 2026-12-23); target under 3 min | Lead |
+| Test run on a developer machine | `pytest` time in `check_before_pr.py` | seconds | its pytest line | baseline 142 s (one 10-core machine, 2026-12-23); target under 60 s | Lead |
+| Tests that reach a real workspace | Tests that sign in to or call a Databricks workspace | count | `tests/conftest.py` cuts the config off; `tests/test_test_isolation.py` | baseline: several API and worker tests with a configured developer machine; target 0 | Lead |
