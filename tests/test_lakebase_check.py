@@ -88,11 +88,12 @@ def test_a_ready_project_is_all_ok_and_says_the_database_resource():
 
 
 def test_what_is_missing_is_named_and_the_output_is_safe_to_paste():
-    lines = _check(Connection(role=False, owner="someone@example.com", vector=False), database="other_db")
+    lines = _check(Connection(role=False, owner="someone@example.com", vector=False))
     found = _by_step(lines)
-    for step in ("database", "role", "schema", "extension"):
+    for step in ("role", "schema", "extension"):
         assert found[step][0] == "MISSING", step
-    assert "app_db" in found["database"][1]  # the databases there are
+    status, detail = _by_step(_check(Connection(), database="other_db"))["database"]
+    assert status == "MISSING" and "app_db" in detail  # the databases there are
     text = lc.report(lines)
     for secret in (HOST, APP, "someone@example.com"):
         assert secret not in text
