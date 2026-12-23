@@ -46,10 +46,11 @@ class ReleaseDecisionService:
         resolve: Callable[[str, str], ResolvedPrompt],
         eval_configs: Callable[[], Any],
         evidence: Callable[[ApprovalRecord, Any], Any],
-        written: Callable[[], None] = lambda: None,
+        written: Callable[[ApprovalRecord], None] = lambda record: None,
     ):
         """``resolve``: (prompt name, reference) to a prompt. ``evidence``: records a written decision's evidence
-        (now or as a job) and returns how. ``written``: runs right after the write, before the evidence."""
+        (now or as a job) and returns how. ``written``: runs right after the write, before the evidence, which can
+        take long or fail: a caller says there what was written."""
         self._approvals, self._resolve, self._eval_configs = approvals, resolve, eval_configs
         self._evidence, self._written = evidence, written
 
@@ -88,5 +89,5 @@ class ReleaseDecisionService:
         if not proposal.assessment.allowed:
             raise ConfigurationError("The evidence does not support this decision. Nothing was written.")
         self._approvals.write(proposal.record)
-        self._written()
+        self._written(proposal.record)
         return self._evidence(proposal.record, proposal.assessment.run)

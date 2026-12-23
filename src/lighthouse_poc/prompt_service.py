@@ -617,7 +617,7 @@ class PromptRegistryService:
             lambda name, reference: PromptResolver(self.registry, name).resolve(reference),
             self._eval_configs,
             evidence=self._record_evidence,
-            written=self.invalidate,
+            written=lambda record: self.invalidate(),
         )
 
     def review(self, name: str, version: str, run_id: str, decision: str = APPROVE) -> dict:

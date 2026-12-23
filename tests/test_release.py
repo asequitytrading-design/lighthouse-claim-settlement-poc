@@ -1,7 +1,11 @@
 """The one release decision the app and ``lighthouse promote`` share (X-91), offline."""
 
+import contextlib
+import io
+
 import pytest
 
+from lighthouse_poc import cli
 from lighthouse_poc.approval import APPROVE, REJECT, ApprovalService
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.exceptions import ConfigurationError
@@ -22,7 +26,7 @@ def _service(client, evidence_run, steps):
         lambda name, reference: PromptResolver(registry, name).resolve(reference),
         lambda: None,
         evidence=lambda record, run: steps.append(("evidence", dict(client.aliases))) or "how",
-        written=lambda: steps.append(("written", dict(client.aliases))),
+        written=lambda record: steps.append(("written", dict(client.aliases))),
     )
 
 
@@ -76,3 +80,19 @@ def test_the_app_and_the_command_line_write_the_same_record():
         for own in ("record_id", "decided_at", "recorded_by"):
             record.pop(own)
     assert records[0] == records[1] and cli_client.aliases == app_client.aliases == {"champion": 2}
+
+
+def test_the_command_line_confirms_the_decision_before_recording_its_evidence(monkeypatch):
+    """The alias has moved once written; a slow or failing evidence step must not hide the record ID."""
+
+    def evidence_stops(*args):
+        raise RuntimeError("stopped while recording the evidence")
+
+    monkeypatch.setattr(cli, "_record_decision", evidence_stops)
+    client, out = FakeClient(), io.StringIO()
+    client.get_run = lambda run_id: run()
+    ctx = cli.Context(load_profile("local", env={}), LOGGER, CliRegistry(champion=1), NAME, out, tracking_client=client)
+    with contextlib.suppress(RuntimeError):
+        cli.main(["promote", "--prompt", "2", *BASE], out=out, context_factory=lambda args, o: ctx)
+    record_id = next(iter(client.texts.values()))["record_id"]
+    assert client.aliases == {"champion": 2} and f"Recorded approved {record_id}" in out.getvalue()

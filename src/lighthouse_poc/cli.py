@@ -637,11 +637,20 @@ def cmd_promote(ctx: Context, args) -> int:
     from .release import ReleaseDecisionService
 
     decision = REJECT if args.reject else APPROVE
+
+    def confirm(record) -> None:  # before the evidence: the alias has moved, so the person has the record ID
+        print(
+            f"Recorded {decision} {record.record_id} by {record.reviewer} at {record.decided_at} "
+            f"(run artifact approvals/{record.record_id}.json, prompt version tags).",
+            file=ctx.out,
+        )
+
     service = ReleaseDecisionService(
         ApprovalService(ctx.logger, ctx.registry, ctx.tracking_client),
         lambda name, reference: PromptResolver(ctx.registry, name).resolve(reference),
         lambda: _eval_configs(ctx),
         evidence=lambda record, run: _record_decision(ctx, record, run),  # no queue: recorded here
+        written=confirm,
     )
     assessment = service.assess(args.prompt, args.run, decision, name=args.prompt_name, default_name=ctx.prompt_name)
     prompt, run, checks = assessment.prompt, assessment.run, assessment.checks
@@ -671,13 +680,7 @@ def cmd_promote(ctx: Context, args) -> int:
     if args.dry_run:
         print("Dry run: nothing was written.", file=ctx.out)
         return 0
-    recording = service.commit(proposal)
-    print(
-        f"Recorded {decision} {record.record_id} by {record.reviewer} at {record.decided_at} "
-        f"(run artifact approvals/{record.record_id}.json, prompt version tags).",
-        file=ctx.out,
-    )
-    render_recording(recording, ctx.out)
+    render_recording(service.commit(proposal), ctx.out)
     if decision == APPROVE and record.previous_alias_version:
         print(
             f"Rollback: promote version {record.previous_alias_version} with its own approved evaluation run.",
