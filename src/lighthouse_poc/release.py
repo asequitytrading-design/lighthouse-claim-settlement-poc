@@ -63,7 +63,10 @@ class ReleaseDecisionService:
         run = self._approvals.get_run(run_id)
         prompt = self._resolve(name or run.data.params.get("prompt_name") or default_name, reference)
         current = current_scorer_version(run.data.params, self._eval_configs)
-        return Assessment(decision, prompt, run, evidence_checks(prompt, run, current, decision), current)
+        checks = evidence_checks(prompt, run, current, decision)
+        if decision == APPROVE and not prompt.is_draft:  # a rejection moves nothing, so it stays possible
+            checks.append(self._approvals.retired_check(prompt.name, prompt.label))
+        return Assessment(decision, prompt, run, checks, current)
 
     def prepare(
         self,

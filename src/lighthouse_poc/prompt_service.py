@@ -27,7 +27,7 @@ from dataclasses import asdict
 from typing import Any, Callable
 
 from .access.sod import AUTHOR_TAG
-from .approval import APPROVE, PUBLISHED_ALIAS, REJECT, TAG, ApprovalService, record_decision
+from .approval import APPROVE, PUBLISHED_ALIAS, REJECT, RETIRED_TAG, TAG, ApprovalService, record_decision
 from .config import Profile
 from .exceptions import ConfigurationError, PromptRegistryError, PromptRetireRefused, PromptVersionNotFound
 from .model_names import current_model_name
@@ -35,7 +35,6 @@ from .release import ReleaseDecisionService
 from .prompts import PromptResolver, ResolvedPrompt, chat_template, from_prompt_version
 
 PUBLISHED, APPROVED, REJECTED, PENDING, RETIRED = "published", "approved", "rejected", "pending review", "retired"
-RETIRED_TAG = "lighthouse_retired"  # version tag: who retired it and when (ADR-037); retired is final
 DELETED_TAG = "lighthouse_deleted_v"  # prompt tag per deleted version: who and when (the history stays)
 
 

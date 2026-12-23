@@ -555,3 +555,9 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
 |---|---|---|---|---|---|
 | Release decision implementations | Places that check evidence, build the record and write an approval or rejection | count | code review; `tests/test_release.py` | baseline: 2 (app and command line); target 1 | Lead |
+
+### Retired versions stay retired (X-79)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Retired versions approved or published | Approvals or publications of a prompt version tagged retired | count | `tests/test_release.py`; `approval_recorded` and `prompt_alias_moved` logs | baseline: possible (code review of 2026-12-23); target 0 | Lead |
