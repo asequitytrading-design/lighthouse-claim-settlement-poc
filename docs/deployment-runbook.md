@@ -499,7 +499,7 @@ audit shows no unexpected refusals. Migrations must be at head (revision 0027 or
 | Where the app runs | `identity` | What the app trusts |
 |---|---|---|
 | Databricks App | `databricks_apps` | the user headers the Apps proxy adds after the workspace sign-in |
-| AWS ECS / EKS behind an Application Load Balancer with OpenID Connect | `oidc_header` | the load balancer's signed `x-amzn-oidc-data` token (ES256, checked against the region's public keys; set `access.alb_region`) |
+| AWS ECS / EKS behind an Application Load Balancer with OpenID Connect | `oidc_header` | the load balancer's signed `x-amzn-oidc-data` token (ES256, checked against the region's public keys; set `access.alb_region`, and `access.alb_arn` to your load balancer's ARN: only its tokens are accepted, and the app does not start without it) |
 | Anywhere, the app runs the sign-in itself | `oidc` | an ID token from the identity provider (Authorization Code + PKCE; `access.oidc_issuer`, `oidc_client_id`, `oidc_client_secret_env`, `oidc_redirect_uri`) |
 
 **2. Register the app in Entra ID** (for `oidc_header` or `oidc`; the client's identity admin does this):

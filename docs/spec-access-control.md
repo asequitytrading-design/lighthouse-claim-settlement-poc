@@ -133,7 +133,7 @@ Browser ──► /auth/login ──► IdentityProvider (dev | databricks_apps 
 | Provider | Where | How the user is verified | Groups from |
 |---|---|---|---|
 | `oidc` (**primary on AWS**) | the app itself on ECS/EKS (Keycloak locally; Entra ID or Okta at the client) | Authorization Code + PKCE, `state` + `nonce`, ID token validated against the issuer's JWKS | `groups_claim` (default `groups`) |
-| `oidc_header` (AWS option) | ALB OIDC authentication in front of ECS/EKS, or oauth2-proxy as an EKS sidecar | the proxy's signed JWT (`x-amzn-oidc-data`) **verified** (key by `kid`, `iss`, `exp`, `alg`); plain headers only with `access.trust_unsigned_headers: true` | JWT claim or `X-Auth-Request-Groups` |
+| `oidc_header` (AWS option) | ALB OIDC authentication in front of ECS/EKS, or oauth2-proxy as an EKS sidecar | the proxy's signed JWT (`x-amzn-oidc-data`) **verified** (key by `kid`, `iss`, `exp`, `alg`, and `signer` equal to `access.alb_arn`, X-74); plain headers only with `access.trust_unsigned_headers: true` | JWT claim or `X-Auth-Request-Groups` |
 | `dev` | local profiles only (refused on any non-local profile and for requests not from this computer) | persona picker over `config/access/dev_personas.yaml` | the persona's groups, mapped by the file's `group_mappings` (written to `idp_group_mapping`, so group sync runs as with a real IdP) |
 | `databricks_apps` | Databricks Apps (test target only) | the Apps front door (workspace SSO, Entra ID); forwarded headers | workspace SCIM `Me` with the forwarded user token when *user authorization* is on; otherwise app-managed bindings only |
 | `none` | tests and scripts | – | – (access mode must be `off`) |

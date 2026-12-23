@@ -172,8 +172,9 @@ class DatabricksAppsProvider(IdentityProvider):
 class OidcHeaderProvider(IdentityProvider):
     """AWS ALB OIDC (or oauth2-proxy) in front of ECS/EKS. The ALB signs the user claims (ES256) in
     ``x-amzn-oidc-data``; the key is fetched by ``kid`` from the regional endpoint and the signer ARN
-    and expiry are checked. ``trust_unsigned`` accepts oauth2-proxy's plain headers instead; only for
-    a proxy the app cannot be reached around."""
+    and expiry are checked. Every load balancer of a region signs with keys from that endpoint, so only a token
+    naming ``expected_signer`` is accepted, and none when it is not set (X-74). ``trust_unsigned`` accepts
+    oauth2-proxy's plain headers instead; only for a proxy the app cannot be reached around."""
 
     key = "oidc_header"
     ALB_KEYS = "https://public-keys.auth.elb.{region}.amazonaws.com/{kid}"
@@ -228,7 +229,9 @@ class OidcHeaderProvider(IdentityProvider):
             kid = str(header.get("kid") or "")
             if header.get("alg") != "ES256" or not kid:
                 raise IdentityRejected("ALB token must be ES256 with a key id")
-            if self.expected_signer and header.get("signer") != self.expected_signer:
+            if not self.expected_signer:
+                raise IdentityRejected("ALB token refused: no trusted load balancer is configured (access.alb_arn)")
+            if header.get("signer") != self.expected_signer:
                 raise IdentityRejected("ALB token from an unexpected load balancer")
             key = self._keys.get(kid) or self._keys.setdefault(kid, self._fetch(kid))
             options: dict[str, Any] = {"require": ["exp", "sub"], "verify_aud": False}
@@ -273,10 +276,16 @@ def provider_for(profile, workspace: str | None = None) -> IdentityProvider | No
     if key == "databricks_apps":
         return DatabricksAppsProvider(workspace)
     if key == "oidc_header":
+        alb_arn = getattr(access, "alb_arn", None)
+        trust_unsigned = bool(getattr(access, "trust_unsigned_headers", False))
+        # with access off nobody signs in from a header, so a profile may name this provider without the setting
+        if not alb_arn and not trust_unsigned and getattr(access, "mode", "off") != "off":
+            raise ConfigurationError(
+                "platform.identity oidc_header needs access.alb_arn, the ARN of the load balancer whose tokens are "
+                "trusted (or access.trust_unsigned_headers for a proxy the app cannot be reached around)"
+            )
         return OidcHeaderProvider(
-            getattr(access, "groups_claim", "groups"),
-            getattr(access, "alb_region", None),
-            bool(getattr(access, "trust_unsigned_headers", False)),
+            getattr(access, "groups_claim", "groups"), getattr(access, "alb_region", None), trust_unsigned, alb_arn
         )
     if key == "oidc":
         from .oidc import OidcProvider  # item AC4

@@ -250,6 +250,7 @@ class AccessConfig:
     groups_claim: str = "groups"  # identity oidc / oidc_header: claim holding the groups
     trust_unsigned_headers: bool = False  # identity oidc_header: accept plain headers (no ALB JWT)
     alb_region: str | None = None  # identity oidc_header: region of the ALB signing keys
+    alb_arn: str | None = None  # identity oidc_header: the one load balancer whose tokens are trusted (X-74)
     oidc_issuer: str | None = None  # identity oidc (AC4)
     oidc_client_id: str | None = None
     oidc_client_secret_env: str | None = None  # name of the env var holding the client secret
@@ -697,6 +698,7 @@ def _access_config(access: Mapping[str, Any], mode: str) -> AccessConfig:
         groups_claim=str(access.get("groups_claim") or "groups"),
         trust_unsigned_headers=str(access.get("trust_unsigned_headers") or "").lower() in ("1", "true", "yes"),
         alb_region=text("alb_region"),
+        alb_arn=text("alb_arn"),
         oidc_issuer=text("oidc_issuer"),
         oidc_client_id=text("oidc_client_id"),
         oidc_client_secret_env=text("oidc_client_secret_env"),

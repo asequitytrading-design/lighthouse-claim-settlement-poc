@@ -526,3 +526,9 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | Time to a `test` result | Start of the workflow run to the end of its `test` job | minutes | GitHub Actions run of a pull request | baseline 5m19s (#217, 2026-12-23); target under 3 min | Lead |
 | Test run on a developer machine | `pytest` time in `check_before_pr.py` | seconds | its pytest line | baseline 142 s (one 10-core machine, 2026-12-23); target under 60 s | Lead |
 | Tests that reach a real workspace | Tests that sign in to or call a Databricks workspace | count | `tests/conftest.py` cuts the config off; `tests/test_test_isolation.py` | baseline: several API and worker tests with a configured developer machine; target 0 | Lead |
+
+### Load balancer sign-in (X-74)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Sign-ins with another load balancer's token | Sign-ins accepted from a token that does not name `access.alb_arn` | count | `tests/test_access_signin.py`; refusals are logged as `access_session_unresolved` or shown as `identity_rejected` | baseline: accepted (code review of 2026-12-23); target 0 | Lead |
