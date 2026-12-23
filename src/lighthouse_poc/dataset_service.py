@@ -22,6 +22,7 @@ managed-evals API offers no search by name). Records are synthetic only:
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
@@ -32,7 +33,7 @@ from .dataset_import import check_inputs, parse_records  # noqa: F401  (parse_re
 from .exceptions import ConfigurationError
 from .platform.dataset_versions import DatasetVersionStore, DeltaTimeTravel, NoSnapshots, VersionRef, diff_records
 from .platform.dialect import DatabricksDialect, SqlDialect
-from .platform.saved_datasets import DatasetChanged
+from .platform.saved_datasets import DatasetChanged, DatasetEditUndone, DatasetNotRestored
 
 _SUFFIX = re.compile(r"^[a-z0-9][a-z0-9_]{0,40}$")
 RECORD_TTL = 600.0
@@ -342,14 +343,8 @@ class DatasetService:
         latest = max((int(r["dataset_version"]) for r in self.change_log(name)), default=0) if base else 0
         if base and latest and base != f"v{latest}":
             raise DatasetChanged(f"{name} is at v{latest}, not {base}")
-        dataset = self.api.get_dataset(name=name)
         removed = list(dict.fromkeys(list(delete) + [u["dataset_record_id"] for u in update]))
-        if removed:
-            dataset.delete_records(removed)
-            dataset = self.api.get_dataset(name=name)  # fresh handle after the delete commit
-        if add or update:
-            dataset.merge_records([_payload(r) for r in add + update])
-        self._records.pop(name, None)
+        self._write(name, removed, add + update)
         use_case = name.rsplit(".", 1)[-1]
         version = self._log_change(name, use_case, note, len(add), len(update), len(delete), user)
         self.logger.info(
@@ -366,6 +361,64 @@ class DatasetService:
             },
         )
         return {"name": name, "version": version, "added": len(add), "updated": len(update), "removed": len(delete)}
+
+    def _write(self, name: str, removed: list[str], records: list[dict]) -> None:
+        """Delete, then merge; a failure puts the records back (X-81). Merging first is not possible: the store
+        merges records with the same inputs, so the delete would take the new record with it."""
+        dataset = self.api.get_dataset(name=name)
+        before = dataset.to_df().to_dict("records")
+        # deleting an ID that is gone is no error to the store, so the change would look saved and not be applied
+        if set(removed) - {r.get("dataset_record_id") for r in before}:
+            raise DatasetChanged(f"{name}: a record of this change is no longer there")
+        try:
+            if removed:
+                dataset.delete_records(removed)
+                dataset = self.api.get_dataset(name=name)  # fresh handle after the delete commit
+            if records:
+                dataset.merge_records([_payload(r) for r in records])
+        except Exception as exc:
+            self._restore(name, before, removed, records)
+            raise DatasetEditUndone(f"{name}: the change failed and the records are as before") from exc
+        finally:
+            self._records.pop(name, None)
+
+    def _restore(self, name: str, before: list[dict], removed: list[str], records: list[dict]) -> None:
+        """Undo only what this edit touched, so that records someone else saved meanwhile stay."""
+
+        def inputs(row: dict) -> str:
+            return json.dumps(_record(row)["inputs"], sort_keys=True, default=str)
+
+        def content(row: dict) -> str:
+            return json.dumps(_payload(_record(row)), sort_keys=True, default=str)
+
+        try:
+            dataset = self.api.get_dataset(name=name)
+            now = dataset.to_df().to_dict("records")
+            had = {r["dataset_record_id"]: content(r) for r in before}
+            written = {inputs(r) for r in records}
+            ours = {
+                r["dataset_record_id"]
+                for r in now
+                if inputs(r) in written and had.get(r["dataset_record_id"]) != content(r)
+            }
+            if ours:
+                dataset.delete_records(sorted(ours))
+                dataset = self.api.get_dataset(name=name)
+            kept = {r["dataset_record_id"] for r in now} - ours
+            lost = [
+                r
+                for r in before
+                if r["dataset_record_id"] in set(removed) | ours and r["dataset_record_id"] not in kept
+            ]
+            if lost:
+                dataset.merge_records([_payload(_record(r)) for r in lost])
+        except Exception as exc:
+            self.logger.error(
+                "dataset_edit_not_restored",
+                exc_info=True,
+                extra={"dataset": name, "records_at_risk": len(removed), "error_type": type(exc).__name__},
+            )
+            raise DatasetNotRestored(f"{name}: a failed change could not be undone") from exc
 
     def _require_change_log(self) -> None:
         if not (self._execute and self.change_table):
