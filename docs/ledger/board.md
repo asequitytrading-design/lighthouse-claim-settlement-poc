@@ -8,7 +8,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 (`python3 scripts/ledger.py archive`, `python3 scripts/ledger.py find <item>`). Phase 2-3 items of
 `docs/spec-workspace-v2.md` (B4-B9, B7a, D1, E1) were dropped with S1, S2, B1, B2, B10 on 2026-12-20 (X-60).
 
-**Next free:** ADR-056, revision 0042, ops revision ops_0004, coupling map 1.39.0 (claim them in the item's *Notes*).
+**Next free:** ADR-056, revision 0042, ops revision ops_0004, coupling map 1.41.0 (claim them in the item's *Notes*).
 
 | Item | What | Owner | Status | Branch | Updated | Notes | Priority | Area |
 |---|---|---|---|---|---|---|---|---|
@@ -46,9 +46,6 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | PF8 | Access store on Lakebase (sessions, principals, bindings, audit), only if PF9's interim numbers miss the targets | TL | open | – | 2026-12-20 | ADR-047, revision 0036, coupling map 1.24.0; gated (PD-5) | P0 | core |
 | PF9 | Before/after benchmark on the client's workspace (probe, app service principal's query history) | Lead | open | – | 2026-12-20 | After PF0 in a hand-over zip; again after PF1-PF6; decides PF8 | P0 | docs |
 | Q3b | Worker on Databricks (follow-up of Q3, review of #177): bundle deployment of the worker, the hosting test on the enterprise workspace (ADR-048's open row), Databricks profiles switched to `ops_store.kind: lakebase`, and whether Lakebase's pooler passes NOTIFY (Q4) | Lead | done #183 | `feat/q3b-worker-databricks` | 2026-12-23 | After Q3 (#177); Databricks only with the Lead's OK; coupling map 1.37.0; hosting test passed on a Free Edition workspace (2026-12-23) | P1 | worker |
-| Q6 | Evaluations on the queue (replaces `api/jobs.py`), traces as a follow-up job, survive restarts | Lead | done #192 | `feat/q6-evals-queue` | 2026-12-22 | ADR-050; ops revision ops_0003; coupling map 1.31.0; after Q3, Q5 | P0 | api, worker |
-| Q7 | Playground runs on the queue; results kept and reopenable | Lead | done #195 | `feat/q7-playground-queue` | 2026-12-22 | After Q3, Q5 | P0 | api, worker, web |
-| Q8 | Studio drafting, scorer trial and check, first test on the queue | Lead | done #198 | `feat/q8-studio-queue` | 2026-12-22 | After Q3, Q5 | P0 | api, worker |
 | Q9 | Datasets and imports on the queue (upload, preview, golden adopt, people file, seed import) | Lead | done #199 | `feat/q9-datasets-queue` | 2026-12-22 | After Q3, Q5; ADR-052, coupling map 1.32.0 | P0 | api, worker |
 | Q11 | Chat turns continue in the worker when the person leaves | Lead | done #200 | `feat/q11-chat-worker` | 2026-12-22 | After Q3, Q5; ADR-053, coupling map 1.33.0 | P0 | worker, api |
 | Q13 | Physical layout `packages/core`, `services/api`, `services/worker`, `services/web`; split playbook rehearsed | Lead | open | – | 2026-12-23 | Freeze window like X-17; after Q6-Q11 and the PF items; X-92 and X-93 first | P0 | core, api, worker, web |
@@ -61,6 +58,8 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | MM0 | Plan for model management (register, assessment, council, upgrades): spec, implementation plan and board rows | Lead | done #216 | `docs/mm0-model-upgrade-plan` | 2026-12-23 | `docs/spec-model-management.md`; docs only | P1 | docs |
 | X-101 | Team skill `/plan-work` (brainstorm, then spec, implementation plan and board items) and `ledger.py plan-check`; the same skill in the client's kit | Lead | done #216 | docs/mm0-model-upgrade-plan | 2026-12-23 | In the pull request of MM0, as the Lead asked: its plan is the first one checked with it | P1 | docs |
 | X-102 | Faster CI `test` check: cached or faster package install, slow tests fixed, tests in parallel, UI checks in their own job with `test` still covering both | Lead | open | – | 2026-12-23 | Unplanned. Baseline 5m19s (#217); parallel run only if the Postgres and worker tests stay reliable | P1 | core, api, web |
+| X-103 | Lakebase connection for autoscaling projects: the project credential API, the endpoint looked up, a failing cache no longer takes conversations to SQLite, health and Doctor name the step that failed | Lead | open | – | 2026-12-23 | What to build: `docs/ledger/log/2026-12-23-10-lead-x-103.md`. Bug; blocks conversations on the client's workspace; coupling map 1.39.0 | P0 | core, api |
+| X-104 | Lakebase setup: the project bound to the app as a `postgres` resource, read-only `lakebase check`, runbook, notebooks and the client's Copilot guide corrected | Lead | open | – | 2026-12-23 | What to build: `docs/ledger/log/2026-12-23-10-lead-x-103.md`; after X-103; Databricks only with the Lead's OK; coupling map 1.40.0 | P0 | core, docs |
 | MM1 | Model lifecycle notices in the Catalog (kind, cutoff, replacement, source), with history and audit | TL | open | – | 2026-12-23 | `docs/spec-model-management.md`; revision 0038; can start now, next to MM2 | P1 | core, api, web |
 | MM2 | Who depends on a model: agents, defaults, judges, saved configurations, published prompts, by organization; section 1 of Upgrade readiness live | SDE3 | open | – | 2026-12-23 | `docs/spec-model-management.md`; can start now, next to MM1 | P1 | core, api, web |
 | MM8 | Model register: allowed models (provider, family, versions, platforms) with history, modes off, warn and enforce, checked where models are offered and called; role `model_council` | TL | open | – | 2026-12-23 | `docs/spec-model-management.md`; after MM1; revision 0039, ADR-054 | P1 | core, api, web |
