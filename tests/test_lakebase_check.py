@@ -165,7 +165,16 @@ def test_binding_a_project_needs_the_database_resource_id(database_id, refused):
     assert not any("database_id" in p for p in lh.validate(d, "dev", allow_local_placeholders=True))
 
 
-def test_the_command_reports_and_fails_only_on_something_missing(monkeypatch, capsys):
+@pytest.fixture
+def no_env_files(monkeypatch):
+    """The command reads .env; a test must not load a developer's one into the test process."""
+    from lighthouse_poc import cli
+
+    monkeypatch.setattr(cli, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setattr(cli, "apply_env_overrides", lambda *args, **kwargs: None)
+
+
+def test_the_command_reports_and_fails_only_on_something_missing(monkeypatch, capsys, no_env_files):
     import databricks.sdk
 
     from lighthouse_poc import cli
@@ -182,7 +191,7 @@ def test_the_command_reports_and_fails_only_on_something_missing(monkeypatch, ca
         assert "database resource" in out and APP not in out
 
 
-def test_no_workspace_sign_in_is_one_line_not_a_traceback(monkeypatch, capsys):
+def test_no_workspace_sign_in_is_one_line_not_a_traceback(monkeypatch, capsys, no_env_files):
     import databricks.sdk
 
     from lighthouse_poc import cli
