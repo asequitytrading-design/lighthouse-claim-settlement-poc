@@ -58,7 +58,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | Lead | blocked: questions sent to the client's Kong team; answers expected first week of January 2027 | – | 2026-12-22 | AG5 waits for the answers | P1 | docs |
 | AG5 | Budgets counted by Kong, using the stop of AG7 | Lead | open | – | 2026-12-20 | Revision 0031; after AG1, AG7, B3; needs the AI Gateway Enterprise licence | P1 | core |
 | AG6 | Later: automated prompt delivery to agents, with the client's team | SDE3 | open | – | 2026-12-20 | With the client's team | P1 | docs |
-| SI0 | Plan for sign-in with the default System account, SSO and password: spec, implementation plan and board rows | Lead | done #PR | `docs/si0-sign-in-plan` | 2026-12-23 | `docs/spec-sign-in.md`; docs only | P1 | docs |
+| SI0 | Plan for sign-in with the default System account, SSO and password: spec, implementation plan and board rows | Lead | done #222 | `docs/si0-sign-in-plan` | 2026-12-23 | `docs/spec-sign-in.md`; docs only | P1 | docs |
 | SI1 | System account (default superadmin) made by a revision, without a password; password service with waiting time; first password from the environment's secret, reset by command | TL | open | – | 2026-12-23 | `docs/spec-sign-in.md`; revision 0042, ADR-056 | P1 | core |
 | SI2 | Several ways to sign in at once (SSO, proxy, password), remembered sessions, password must be changed first | TL | open | – | 2026-12-23 | `docs/spec-sign-in.md`; after SI1, X-74, X-75 | P1 | core, api |
 | SI3 | Sign-in page with SSO, user name and password, Remember me; change password | SDE3 | open | – | 2026-12-23 | `docs/spec-sign-in.md`; after SI2 | P1 | web |
