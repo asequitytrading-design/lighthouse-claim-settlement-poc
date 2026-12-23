@@ -488,8 +488,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             raise HTTPException(400, str(exc)) from exc
 
     @app.get("/api/traces/recent")
-    def recent_traces(refresh: bool = False):
-        return services.traces.recent(refresh=refresh)
+    def recent_traces(request: Request, refresh: bool = False):
+        result = services.traces.recent(refresh=refresh)
+        scope = scope_of(request)  # applied to every answer, cached or not (X-76)
+        return result if scope is None else services.traces_of_visible_runs(result, scope.sees_prompt)
 
     @app.get("/api/evals/runs")
     def eval_runs(

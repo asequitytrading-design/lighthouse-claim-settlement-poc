@@ -50,6 +50,7 @@ export default function TracesTab() {
         <MultiSelect label="State" options={facets.state} value={states} onChange={setStates} />
         <span className="text-xs text-muted">
           {data ? `${shown.length} of the latest ${traces.length} traces (window: ${data.window})` : ""}
+          {data?.status === "ok" && data.detail ? ` · ${data.detail}` : ""}
         </span>
         <button onClick={() => load(true)} className={`${btn.secondary} ml-auto`} title="Reload from MLflow">
           {loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Refresh
@@ -64,7 +65,9 @@ export default function TracesTab() {
           <Empty>
             {traces.length
               ? "No traces match the filters."
-              : "No traces yet. Evaluation runs, lighthouse try and handoff drafts record one trace per case."}
+              : data?.status === "ok" && data.detail
+                ? "No traces of evaluation runs you can see among the latest ones."
+                : "No traces yet. Evaluation runs, lighthouse try and handoff drafts record one trace per case."}
           </Empty>
         ) : (
           <div className="overflow-x-auto scrollbar-thin">
