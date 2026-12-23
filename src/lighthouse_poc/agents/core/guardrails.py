@@ -18,6 +18,17 @@ from dataclasses import dataclass
 from .agent import TurnContext
 
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
+# where one statement ends and another begins inside a sentence: a disclaimer excuses its own clause only
+_CLAUSE = re.compile(
+    r"[;:—–]|\s-\s|\b(?:but|however|although|though|yet|nevertheless|because|so)\b"
+    r"|(?:,|\band\b)(?=\s+(?:the|this|that|it|they|he|she|i)\b)",
+    re.IGNORECASE,
+)
+# "decides whether ..." asks a question, it does not answer one
+_UNDECIDED = re.compile(
+    r"\b(?:whether|(?:decide|determine|say|tell|check|confirm|assess)s?\s+if)\s+(?:(?:the|this|that)\s+)?$",
+    re.IGNORECASE,
+)
 _QUOTE = re.compile(r"[\"“]([^\"”]{12,400})[\"”]")
 
 
@@ -40,6 +51,19 @@ def _norm(text: str) -> str:
     return _normalise(re.sub(r"[*_]", "", text))
 
 
+def _asserts(sentence: str, policy: DecisionPolicy) -> bool:
+    """Whether some clause of the sentence states a decision without disclaiming it first."""
+    plain = re.sub(r"[*_]", "", sentence).replace("’", "'")  # emphasis must not hide a decision
+    for clause in _CLAUSE.split(plain):
+        disclaimer = policy.negated.search(clause)
+        for found in policy.decision.finditer(clause):
+            if disclaimer and disclaimer.start() <= found.start():
+                continue
+            if not _UNDECIDED.search(clause[: found.start()]):
+                return True
+    return False
+
+
 class NonDecisionGuardrail:
     name = "non_decision"
 
@@ -49,7 +73,7 @@ class NonDecisionGuardrail:
     def check(self, answer: str, context: TurnContext) -> tuple[str, str | None]:
         policy = self.policy
         parts = [p for p in _SENTENCE.split(answer) if p is not None]
-        flagged = [p for p in parts if policy.decision.search(p) and not policy.negated.search(p)]
+        flagged = [p for p in parts if _asserts(p, policy)]
         if not flagged:
             return answer, None
         kept = [p for p in parts if p not in flagged]

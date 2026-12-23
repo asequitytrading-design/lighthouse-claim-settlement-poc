@@ -97,7 +97,7 @@ class _Twice:
 def test_the_agent_core_names_no_line_of_business():
     """Platform first: the shared loop, guardrails and tool contract get their rules from the agent."""
     core = Path(__file__).resolve().parents[1] / "src" / "lighthouse_poc" / "agents" / "core"
-    words = re.compile(r"claim|examiner|CSET|benefit|coverage|eligib|fraud|policyholder|underwrit", re.IGNORECASE)
+    words = re.compile(r"\b(?:claim|examiner|CSET|benefit|coverage|eligib|fraud|policyholder|underwrit)", re.IGNORECASE)
     for path in core.glob("*.py"):
         found = words.search(path.read_text(encoding="utf-8"))
         assert not found, f"{path.name}: {found.group(0)!r}"
