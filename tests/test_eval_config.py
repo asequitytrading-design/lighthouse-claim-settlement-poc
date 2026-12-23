@@ -516,6 +516,33 @@ def test_another_organization_sees_neither_configurations_nor_jobs(app):
     assert dev.get("/api/jobs").json()["total"] == 2 and dev.get(f"/api/jobs/{job}").status_code == 200
 
 
+LETTERS = "/api/usecases/dental_letters/configurations"
+LETTERS_GOLDEN = GOLDEN[0]["name"]
+
+
+def _letters_golden(app):
+    """The golden set of a use case made in the app, saved where the configuration screens look for it."""
+    app.state.services._datasets_service = SimpleNamespace(
+        golden_name=lambda use_case: f"lh.claims.{use_case}_golden",
+        list=lambda use_cases, strict=False: [{"name": LETTERS_GOLDEN, "short_name": "dental_letters_golden"}],
+        versions=lambda name: [{"version": 2, "records": 1, "snapshot": True}],
+    )
+    return app.state.services.access_runtime.store
+
+
+def test_a_configuration_uses_a_golden_set_only_of_its_own_organization(app):
+    dev, store = _owner(app), _letters_golden(app)
+    body = {**BODY, "dataset_name": LETTERS_GOLDEN, "dataset_version": "v2"}
+    assert [d["name"] for d in dev.get(f"{LETTERS}/options").json()["datasets"]] == [LETTERS_GOLDEN]
+    saved = dev.post(LETTERS, body).json()
+    store.assign_resource("dataset", LETTERS_GOLDEN, "group-benefits", "someone")  # it now belongs to another one
+    assert dev.get(f"{LETTERS}/options").json()["datasets"] == []
+    assert dev.post(LETTERS, {**body, "name": "Second test"}).status_code == 422
+    started = dev.post(f"{LETTERS}/{saved['config_id']}/run", {})
+    assert started.status_code == 422 and "your organization" in started.json()["detail"]["errors"][0]
+    assert app.state.started() == []
+
+
 def test_another_organizations_run_is_not_found(app):
     app.state.services.eval_run = lambda run_id: {"run": {"run_id": run_id, "prompt_name": PROMPT}}
     app.state.services.run_traces = lambda requester, run_id, prompt_name, **kw: {"traces": []}

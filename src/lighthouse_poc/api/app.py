@@ -1275,10 +1275,16 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         """The dataset a run of this prompt uses: the chosen one, else the use case's owned golden set (None: the
         seed file). It must be the use case's and the active organization's, as on the dataset routes (X-77)."""
         use_case = short(prompt_name)
-        dataset = dataset or _registry_call(lambda: services.default_dataset(use_case))
-        if dataset and not _registry_call(lambda: is_dataset_of(services, use_case, dataset, request)):
-            raise HTTPException(400, f"choose one of {use_case}'s golden datasets")
-        return dataset
+        used = dataset or _registry_call(lambda: services.default_dataset(use_case))
+        if used and not _registry_call(lambda: is_dataset_of(services, use_case, used, request)):
+            raise HTTPException(
+                400,
+                f"choose one of {use_case}'s golden datasets"
+                if dataset
+                else f"The {use_case} golden set is not available to your organization. Choose one of your own "
+                "golden datasets, or create one.",
+            )
+        return used
 
     @app.post("/api/evals/jobs")
     def eval_job_start(body: EvalJobRequest, request: Request):

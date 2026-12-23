@@ -451,6 +451,18 @@ def test_the_evaluation_check_reads_only_this_use_cases_and_organizations_datase
     assert read == []
 
 
+def test_an_unavailable_default_golden_set_says_what_to_do():
+    app, person, read = _eval_app()
+    app.state.services.default_dataset = lambda use_case: "intake_triage_theirs"
+    for response in (
+        _check(person),
+        person.post("/api/evals/jobs", {"prompt_name": "lh.claims.intake_triage", "version": "1"}),
+    ):
+        assert response.status_code == 400 and "not available to your organization" in response.text
+        assert "create one" in response.text
+    assert read == []
+
+
 def test_the_evaluation_check_reads_an_owned_dataset_and_the_default():
     _, person, read = _eval_app()
     assert _check(person, "intake_triage_golden").status_code == 200
