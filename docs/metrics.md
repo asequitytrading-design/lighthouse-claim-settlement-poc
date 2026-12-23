@@ -503,3 +503,10 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 |---|---|---|---|---|---|
 | Deploys refused for an empty app setting | `bundle run` failing with "Must specify environment variable source" | count | deploy output | baseline: every deploy with the default features (2026-12-22); target 0 (`lh_env.py render` refuses an empty setting first) | Lead |
 | Bundle upload size | Files the bundle uploads with the app's code | MB | `databricks bundle deploy` output | baseline: incl. 12 MB of hand-over zips; target: app code only (`handover/` excluded) | Lead |
+
+### Lakebase access for the app (X-71)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Conversation store fallbacks after a deploy | Deploys whose `/api/health/deep` `conversation_store` shows `fallback: true` with an access reason (password authentication, `InsufficientPrivilege`) | count | health check after the deploy (runbook A7) | baseline 1 of 1 (PF7 on the Lead's workspace, fixed by hand); target 0 after `grant-app --apply` | Lead |
+| Hand-over steps left | Steps `grant-app` still reports after `--apply` | count | `lighthouse platform lakebase grant-app` (logged `left`) | target 0; more means objects of another person (counted in a note) | Lead |

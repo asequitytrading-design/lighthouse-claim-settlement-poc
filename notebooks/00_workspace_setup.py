@@ -183,6 +183,17 @@ assert (
 
 # COMMAND ----------
 
+# Step 3b (after the first bundle deploy, with Lakebase): the app's service principal as a Lakebase role that owns its
+# conversation schema and may run jobs (X-71). Without it the app keeps conversations in a temporary file and loses
+# them at every restart. Run by a person who may manage the Lakebase project; re-runnable.
+lakebase_project = load_workspace_config().lakebase_project
+if lakebase_project and not lakebase_project.startswith("<"):
+    assert lighthouse(["--profile", PROFILE, "platform", "lakebase", "grant-app", "--app", app.name, "--apply"]) == 0
+else:
+    print("no Lakebase project in config/workspace.yaml: skipped (the app keeps conversations in SQLite)")
+
+# COMMAND ----------
+
 # Step 4: demo data from the seed pack in the build (seed/demo; synthetic only, people shown as
 # "lighthouse-seed"). Existing prompts, datasets, runs and rows are kept: re-running adds only what is missing.
 if dbutils.widgets.get("seed_demo_data") == "true":
