@@ -57,6 +57,8 @@ def test_notebook_runs_end_to_end_against_a_fake_workspace(tmp_path, monkeypatch
     monkeypatch.setattr(sys, "path", list(sys.path))  # the notebook inserts its src/ path
     (tmp_path / "notebooks").mkdir()
     monkeypatch.chdir(tmp_path / "notebooks")  # notebooks run with cwd = their folder
+    # the notebook sets DATABRICKS_HOST when it is unset: monkeypatch puts the variable back afterwards
+    monkeypatch.setenv("DATABRICKS_HOST", fake.config.host)
 
     widgets = {}
     shown = []
@@ -96,6 +98,8 @@ def test_stop_when_missing_fails_the_last_cell(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "path", list(sys.path))
     (tmp_path / "notebooks").mkdir()
     monkeypatch.chdir(tmp_path / "notebooks")
+    # the notebook sets DATABRICKS_HOST when it is unset: monkeypatch puts the variable back afterwards
+    monkeypatch.setenv("DATABRICKS_HOST", fake.config.host)
     widgets = {}
     dbutils = SimpleNamespace(
         widgets=SimpleNamespace(

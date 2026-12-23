@@ -38,7 +38,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  test:
+  python:
     runs-on: ubuntu-latest
     # The Postgres platform tests (tests/test_postgres_platform.py) run here too (X-50): the same image as the
     # local demo-pg, a throw-away database named like the catalog. CI-only password, no data kept.
@@ -60,21 +60,44 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install package and test dependencies
-        run: python -m pip install -e '.[dev,platform,jobs]'
+        run: python -m pip install -q 'uv>=0.9,<1' && uv pip install --system -e '.[dev,platform,jobs]'
       - name: Python checks (ruff)
         run: ruff check --output-format github . && ruff format --check .
       - name: Unit tests and Postgres platform tests (no workspace access)
         env:
           LIGHTHOUSE_TEST_PG_URL: postgresql+psycopg://lighthouse:ci-only-throwaway@127.0.0.1:5434/lighthouse
-        run: python -m pytest -q
+        # a test file stays on one worker: the Postgres platform tests share one schema
+        run: python -m pytest -q -n auto --dist loadfile
+
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/lighthouse_demo/web/package-lock.json
       - name: UI checks and build (ESLint, Prettier, TypeScript)
         working-directory: apps/lighthouse_demo/web
         # The build regenerates src/generated/openapi.ts from openapi.json (Q12): it must be committed as built (new
         # files included); pytest checks openapi.json against the API.
         run: npm ci && npm run lint -- --quiet && npm run format:check && npm test && npm run build && test -z "$(git status --porcelain -- src/generated)"
+
+  # The required check on `dev` and `main`: it runs even when a job above fails, because GitHub counts a skipped
+  # required check as passed.
+  test:
+    needs: [python, ui]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Python and UI checks passed
+        env:
+          PYTHON: ${{ needs.python.result }}
+          UI: ${{ needs.ui.result }}
+        run: |
+          echo "python: $PYTHON, ui: $UI"
+          [ "$PYTHON" = success ] && [ "$UI" = success ]
 
   deploy:
     needs: test
