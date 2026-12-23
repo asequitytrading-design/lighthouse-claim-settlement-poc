@@ -145,6 +145,10 @@ class FakeClient:
     def set_tag(self, run_id, key, value):
         self.run_tags[key] = value
 
+    def get_prompt_version(self, name, version):
+        found = {key: v for (n, ver, key), v in self.version_tags.items() if (n, ver) == (name, str(version))}
+        return SimpleNamespace(tags=found)
+
     def set_prompt_version_tag(self, name, version, key, value):
         self.version_tags[(name, version, key)] = value
 

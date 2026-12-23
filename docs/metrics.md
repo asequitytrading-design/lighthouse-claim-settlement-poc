@@ -538,3 +538,27 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
 |---|---|---|---|---|---|
 | Changes accepted without the security token | State-changing `/api` requests that ran without a matching `lh_csrf` token, with access control on | count | `tests/test_access_signin.py`; refusals are `csrf_failed` answers | baseline: possible on the request that started a proxy session (code review of 2026-12-23); target 0 | Lead |
+
+### Recent traces by organization (X-76)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Traces of another organization listed | Rows of *Observability → Traces* belonging to a run whose prompt the person cannot see, with access enforced | count | `tests/test_api_traces.py` | baseline: every organization's latest traces (code review of 2026-12-23); target 0 | Lead |
+
+### Datasets of an evaluation (X-77)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Datasets read across access limits | Evaluation checks or runs that read a golden dataset of another use case, or (access enforced) of another organization | count | `tests/test_access_enforcement.py` | baseline: possible (code review of 2026-12-23); target 0 | Lead |
+
+### One release decision (X-91)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Release decision implementations | Places that check evidence, build the record and write an approval or rejection | count | code review; `tests/test_release.py` | baseline: 2 (app and command line); target 1 | Lead |
+
+### Retired versions stay retired (X-79)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Retired versions approved or published | Approvals or publications of a prompt version tagged retired | count | `tests/test_release.py`; `approval_recorded` and `prompt_alias_moved` logs | baseline: possible (code review of 2026-12-23); target 0 | Lead |

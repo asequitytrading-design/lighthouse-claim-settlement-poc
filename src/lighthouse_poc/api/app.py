@@ -69,6 +69,7 @@ from ..exceptions import (
 )
 from ..access.model import DEFAULT_ORG_ID, EDIT, FULL, OUTSIDE
 from ..impact import Impact, count, named
+from .dataset_routes import is_dataset_of
 from .org_scope import claim, locate, prompt_access, resource_names, scope_of, short, usage_org
 from .errors import CATALOG, chat_error_event, feature_disabled_error, install_error_handlers, new_reference
 from .job_routes import job_started, requester_of
@@ -488,8 +489,10 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             raise HTTPException(400, str(exc)) from exc
 
     @app.get("/api/traces/recent")
-    def recent_traces(refresh: bool = False):
-        return services.traces.recent(refresh=refresh)
+    def recent_traces(request: Request, refresh: bool = False):
+        result = services.traces.recent(refresh=refresh)
+        scope = scope_of(request)  # applied to every answer, cached or not (X-76)
+        return result if scope is None else services.traces_of_visible_runs(result, scope.sees_prompt)
 
     @app.get("/api/evals/runs")
     def eval_runs(
@@ -1271,6 +1274,21 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         _own_prompt(prompt_name, request)
         return services.eval_options(prompt_name)
 
+    def _run_dataset(prompt_name: str, dataset: str | None, request: Request) -> str | None:
+        """The dataset a run of this prompt uses: the chosen one, else the use case's owned golden set (None: the
+        seed file). It must be the use case's and the active organization's, as on the dataset routes (X-77)."""
+        use_case = short(prompt_name)
+        used = dataset or _registry_call(lambda: services.default_dataset(use_case))
+        if used and not _registry_call(lambda: is_dataset_of(services, use_case, used, request)):
+            raise HTTPException(
+                400,
+                f"choose one of {use_case}'s golden datasets"
+                if dataset
+                else f"The {use_case} golden set is not available to your organization. Choose one of your own "
+                "golden datasets, or create one.",
+            )
+        return used
+
     @app.post("/api/evals/jobs")
     def eval_job_start(body: EvalJobRequest, request: Request):
         _own_prompt(body.prompt_name, request, works_on=True)
@@ -1286,13 +1304,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
                     f"Version {body.version} of {short(body.prompt_name)} is retired; choose a version "
                     "that is not retired.",
                 )
-        if not body.dataset:  # default: the owned golden set (pinned by digest on the run)
-            body.dataset = services.default_dataset(body.prompt_name.rsplit(".", 1)[-1])
-        if body.dataset:
-            use_case = short(body.prompt_name)
-            found = _registry_call(lambda: services.dataset_use_case(body.dataset))
-            if found is None or found["name"] != use_case:
-                raise HTTPException(400, f"choose one of {use_case}'s golden datasets")
+        body.dataset = _run_dataset(body.prompt_name, body.dataset, request)  # pinned by digest on the run
         check = _registry_call(lambda: services.eval_check(body.prompt_name, body.version, body.dataset))
         if not check["ok"]:
             raise HTTPException(
@@ -1316,6 +1328,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.get("/api/evals/check")
     def eval_check(request: Request, prompt_name: str, version: str | None = None, dataset: str | None = None):
         _own_prompt(prompt_name, request)
+        dataset = _run_dataset(prompt_name, dataset, request)
         return _registry_call(lambda: services.eval_check(prompt_name, version, dataset))
 
     from .dataset_routes import install_datasets

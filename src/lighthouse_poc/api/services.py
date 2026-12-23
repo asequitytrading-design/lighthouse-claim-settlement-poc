@@ -31,6 +31,7 @@ LISTED_STATUSES = {"approved", "candidate"}
 STUDIO_SCORER_PROMPT = "studio_scorer_draft"  # also its evaluation spec
 STUDIO_DATASET_PROMPT = "studio_dataset_draft"
 PLAYGROUND_CASES = 200  # saved records offered as test cases
+TRACE_RUNS = 200  # the latest evaluation runs whose experiments are searched for traces, and whose traces are placed
 
 
 _RUN_FIELDS = (
@@ -555,6 +556,17 @@ class AppServices:
             )
         return self._traces
 
+    def traces_of_visible_runs(self, result: dict, sees_prompt: Callable[[str | None], bool]) -> dict:
+        """``result`` of ``traces.recent`` with the traces of evaluation runs whose prompt is seen (X-76)."""
+        from .traces import only_runs, unscoped_refused
+
+        try:
+            runs = self.evaluations.runs(TRACE_RUNS)
+        except Exception as exc:
+            self.logger.warning("trace_scope_unavailable", extra={"error_type": type(exc).__name__})
+            return unscoped_refused()
+        return only_runs(result, {str(r["run_id"]) for r in runs if sees_prompt(r.get("prompt_name"))})
+
     def _trace_experiments(self) -> list[str]:
         """The profile's experiment and the experiments of the latest evaluation runs."""
         import mlflow
@@ -564,7 +576,7 @@ class AppServices:
         if experiment is not None:
             found.append(str(experiment.experiment_id))
         try:
-            found += [str(r["experiment_id"]) for r in self.evaluations.runs(20) if r.get("experiment_id")]
+            found += [str(r["experiment_id"]) for r in self.evaluations.runs(TRACE_RUNS) if r.get("experiment_id")]
         except Exception as exc:  # platform store behind or unreachable: the profile's experiment still lists
             self.logger.warning("trace_experiments_from_runs_unavailable", extra={"error_type": type(exc).__name__})
         return found
