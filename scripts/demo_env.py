@@ -12,6 +12,7 @@ deployed once with the bundle (session_store=lakebase for the demo, see apps/lig
 from __future__ import annotations
 
 import argparse
+import http.cookiejar
 import json
 import os
 import sys
@@ -67,9 +68,17 @@ def wait(predicate, what: str, timeout: int = 900) -> None:
 
 
 def warmup(w, url: str) -> dict:
-    token = w.config.authenticate()["Authorization"]
-    request = urllib.request.Request(f"{url}/api/warmup", method="POST", headers={"Authorization": token})
-    with urllib.request.urlopen(request, timeout=300) as response:
+    headers = {"Authorization": w.config.authenticate()["Authorization"]}
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    # with access control on, a change needs the session and token of an earlier call: read first (X-75)
+    with opener.open(urllib.request.Request(f"{url}/api/me", headers=headers), timeout=60):
+        pass
+    token = next((c.value for c in jar if c.name == "lh_csrf"), None)
+    if token:  # none with access control off
+        headers["X-Lighthouse-CSRF"] = token
+    request = urllib.request.Request(f"{url}/api/warmup", method="POST", headers=headers)
+    with opener.open(request, timeout=300) as response:
         return json.load(response)
 
 

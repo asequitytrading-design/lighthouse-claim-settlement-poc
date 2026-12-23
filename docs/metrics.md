@@ -532,3 +532,9 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
 |---|---|---|---|---|---|
 | Sign-ins with another load balancer's token | Sign-ins accepted from a token that does not name `access.alb_arn` | count | `tests/test_access_signin.py`; refusals are logged as `access_session_unresolved` or shown as `identity_rejected` | baseline: accepted (code review of 2026-12-23); target 0 | Lead |
+
+### CSRF check on the first request (X-75)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Changes accepted without the security token | State-changing `/api` requests that ran without a matching `lh_csrf` token, with access control on | count | `tests/test_access_signin.py`; refusals are `csrf_failed` answers | baseline: possible on the request that started a proxy session (code review of 2026-12-23); target 0 | Lead |

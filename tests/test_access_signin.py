@@ -447,3 +447,50 @@ def test_the_load_balancer_setting_is_read_from_the_profile(tmp_path):
     shutil.copytree(PROJECT_ROOT / "config" / "profiles", tmp_path, dirs_exist_ok=True)
     loaded = load_profile("behind-alb", env={"LIGHTHOUSE_ALB_ARN": "arn:alb"}, profile_dir=tmp_path)
     assert loaded.access.alb_arn == "arn:alb"
+
+
+# ------------------------------------------------ the request that starts a session is checked too (X-75)
+PROXY_USER = {"x-forwarded-email": "lead@corp.example", "x-forwarded-user": "42"}
+
+
+def _proxy_runtime(mode: str) -> AccessRuntime:
+    from lighthouse_poc.access import Scope
+
+    runtime = _runtime(mode, provider=DatabricksAppsProvider("https://w"))
+    pid = runtime.store.create_principal(email="lead@corp.example").principal_id
+    runtime.store.link_identity("databricks:https://w", "42", pid, "databricks_apps")
+    second = runtime.store.create_org("group-benefits", "Benefits Team", "seed")
+    for org in ("agenticplatform", second.org_id):
+        runtime.store.add_binding(pid, "org_admin", Scope.org(org), "seed")
+    return runtime
+
+
+@pytest.mark.parametrize("mode", ["audit", "enforce"])
+def test_a_change_on_the_request_that_starts_a_session_is_refused_and_can_be_sent_again(mode):
+    client = _client(_proxy_runtime(mode))
+    # what another site can make a browser send: the proxy adds who it is, but there is no session and no token
+    first = client.post("/api/me/org", json={"org_id": "group-benefits"}, headers=PROXY_USER)
+    assert first.status_code == 403 and first.json()["detail"]["code"] == "csrf_failed"
+    assert client.cookies.get("lh_session") and client.cookies.get("lh_csrf")
+    assert client.get("/api/me", headers=PROXY_USER).json()["active_org"]["org_id"] == "agenticplatform"
+    again = client.post(
+        "/api/me/org",
+        json={"org_id": "group-benefits"},
+        headers={**PROXY_USER, "x-lighthouse-csrf": client.cookies.get("lh_csrf")},
+    )
+    assert again.status_code == 200 and again.json()["active_org"]["org_id"] == "group-benefits"
+
+
+def test_a_token_sent_without_a_session_does_not_pass():
+    client = _client(_proxy_runtime("enforce"))
+    client.cookies.set("lh_csrf", "planted")
+    headers = {**PROXY_USER, "x-lighthouse-csrf": "planted"}
+    response = client.post("/api/me/org", json={"org_id": "group-benefits"}, headers=headers)
+    assert response.status_code == 403 and response.json()["detail"]["code"] == "csrf_failed"
+
+
+def test_reading_on_the_first_request_and_changes_with_access_off_are_unchanged():
+    client = _client(_proxy_runtime("enforce"))
+    assert client.get("/api/me", headers=PROXY_USER).json()["signed_in"]
+    off = _client(_proxy_runtime("off"))
+    assert off.post("/api/me/org", json={"org_id": "group-benefits"}, headers=PROXY_USER).status_code != 403
