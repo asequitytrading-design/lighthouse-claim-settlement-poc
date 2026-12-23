@@ -28,7 +28,8 @@ Postgres is the platform's relational database, with **pgvector** (embeddings, s
 - **One item, one branch, one pull request** into the default branch: `feat/<item>-<slug>`, `fix/<item>-<slug>`
   or `docs/<slug>`, from an up-to-date default branch. Title `<item>: <what changed>`. Open it as a draft at the
   first push with the row at `in review #<pr>`; the same pull request sets the row to `done #<pr>` before review.
-  New work that is not planned yet first gets a row through a small backlog-only pull request (`Backlog: ...`).
+  New work that is not planned yet first gets a row through a small backlog-only pull request (`Backlog: ...`); a
+  feature of several items is planned with the skill `plan-work` (spec, plan and rows in one pull request).
 - **Edit only your own rows.** Add a progress entry at the top of *Progress* in `docs/backlog.md` (date, item, what
   changed, what was and was not tested, steps after pulling). On a conflict in `docs/backlog.md` keep both sides.
 - **Before review:** run `python3 scripts/check_before_pr.py` on the branch (conflict check, ruff and `ruff format --check`, full `pytest`

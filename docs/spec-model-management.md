@@ -15,12 +15,12 @@ our own tables, named queries and existing ports. An item that finds it needs on
 2. Tell your assistant: *"Implement MM<n> from `docs/spec-model-management.md`"*. A question this file does not answer goes
    to the Lead, and the answer is added here in the same pull request.
 3. **Read before building** (the assistant too): the item's section; the decisions, data and API of its part (Part A for
-   MM8 to MM13, Part B for MM1 to MM7); *Rules for every item*; and in `docs/plan-model-management.md` the wave, the steps
+   MM8 to MM14, Part B for MM1 to MM7); *Rules for every item*; and in `docs/plan-model-management.md` the wave, the steps
    inside an item and *Who works where*.
 4. Branch `feat/mm<n>-<slug>` from `dev`, draft pull request at the first push (`docs/rules/team-workflow.md`).
 5. Local stack only. Nothing on Databricks without the Lead's OK.
 
-# Part A: which models may be used (MM8 to MM13)
+# Part A: which models may be used (MM8 to MM14)
 
 ## What people get
 
@@ -225,10 +225,11 @@ Sizes: S up to 1 developer day, M 2-3 developer days.
 | MM13 | Shared safe reading of CSV files | SDE3 | S | MM0 |
 | MM9 | Register by CSV: template, check, import, export | SDE3 | S | MM8, MM13 |
 | MM10 | Assessment: parameters, screening, scorecard | TL | M | MM8, X-87 |
-| MM11 | Council page: queue, scorecards, decision, records | SDE3 | M | MM2, MM8; scorecards after MM10 |
-| MM12 | The council's own parameters | Lead | S | MM10, MM11, interviews |
+| MM11 | Council page: queue, decision, records | SDE3 | M | MM2, MM8 |
+| MM14 | Scorecards side by side on the council page | SDE3 | S | MM10, MM11 |
+| MM12 | The council's own parameters | Lead | S | MM10, MM14 (and the interviews) |
 | MM3 | Upgrade record and side-by-side evaluation | TL | M | MM1, MM2, MM8, X-87 |
-| MM4 | Evidence view per prompt and per case | SDE3 | M | MM2, MM9, MM11 (built on the API above; merged after MM3) |
+| MM4 | Evidence view per prompt and per case | SDE3 | M | MM2, MM9, MM11 (built on the API above, beside MM3; MM3 is merged first) |
 | MM5 | Decision, switch and rollback | TL | M | MM3, X-80, X-89, X-91 |
 | MM6 | Finish the page: progress, reminders, retire, KPI | SDE3 | S | MM4, MM5 |
 | MM7 | Later: gradual traffic through Kong | not assigned | – | MM5, AG1 |
@@ -340,18 +341,30 @@ assessed model cannot be used anywhere else.
 ### MM11: council page
 
 **Builds:** tab **Council** (for `model.register.decide`; read-only for auditors): score cards (waiting for a decision,
-approvals to confirm, review overdue, ending soon), the queue, one model's page with its facts, up to three scorecards side
-by side, evidence links to the evaluation runs, and past decisions; the decision dialog (allow, allow with conditions,
+approvals to confirm, review overdue, ending soon), the queue, one model's page with its register entry and past decisions; the decision dialog (allow, allow with conditions,
 reject, withdraw; uses, conditions, reason, review date), with `/impact` from *Who depends on it* (MM2) before rejecting or
 withdrawing a model in use; confirm many imported approvals at once; a printable summary of one decision and a CSV of all
 decisions for the council's records. Withdrawing a model in use is possible after the warning and offers to start an
 upgrade (MM3).
 
-**Tests:** own proposal refused; required parameter missing without an answer in the reason refused; confirming many with one
+**Tests:** own proposal refused; a decision without a reason refused; confirming many with one
 no longer waiting; the register changed while the dialog was open; an auditor sees and cannot decide; `npm run a11y`.
 
-**Done when:** a council member takes a proposed model from the queue to a decision with its evidence on one page, and the
-printed summary holds who, what, why, when and the evidence.
+**Done when:** a council member takes a proposed model from the queue to a decision on one page, and the printed summary
+holds who, what, why and when.
+
+### MM14: scorecards on the council page
+
+**Builds:** on the model's council page the scorecard of its assessment, up to three models side by side, each parameter with
+value, limit and *met*, *not met* or *missing* (MG-D10), links to the evaluation runs; the decision records its
+`assessment_id`, asks for an answer to every required parameter that is missing or not met, and the printed summary and the
+CSV of decisions carry the evidence.
+
+**Tests:** a decision with a required parameter missing or not met and no answer refused, in the API too; a model without an
+assessment can still be decided, and the summary says there was none; assessments with different parameter versions side by
+side; a newer assessment finished while the dialog was open; `npm run a11y`.
+
+**Done when:** the council sees the evidence next to the decision, and the record of a decision shows it later unchanged.
 
 ### MM12: the council's own parameters
 

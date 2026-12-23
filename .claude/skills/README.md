@@ -12,6 +12,12 @@ Add one line to your own `CLAUDE.local.md` in the repository root (git-ignored; 
 Use `Lead`, `TL` or `SDE3`: the role in the *Owner* column of `docs/ledger/board.md`. The skills act only on rows in
 that role's name. They never write a person's name into git.
 
+## Planning (Lead and TL)
+
+`/plan-work` comes before the loop: brainstorm first (nothing is written into the repository), then, when the person says so,
+the spec, the implementation plan and the board items in one pull request. `python3 scripts/ledger.py plan-check <spec>`
+checks that they fit together, so that `/next-item` hands each developer the full context.
+
 ## The loop
 
 | Step | Type | What happens |

@@ -20,7 +20,7 @@ Current state only: short, overwritten when it changes (history goes to `log/`).
   `docs/spec-performance.md` (measure first; X-17 formatting merges before any PF branch).
 - **Next (P0, Lead):** nobody waits: long actions as jobs on PgQueuer, a worker service and three modules
   (`docs/spec-async-jobs.md`, Q0-Q14; Q0 spike first).
-- **Next for the TL and SDE3 (P1):** model management, MM1-MM11:
+- **Next for the TL and SDE3 (P1):** model management, MM1-MM14:
   `docs/spec-model-management.md`, order in `docs/plan-model-management.md`; MM1 and MM2 can start.
 - **Open work:** see `board.md` (`python3 scripts/ledger.py status`).
 

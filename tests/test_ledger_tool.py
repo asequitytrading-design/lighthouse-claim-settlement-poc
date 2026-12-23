@@ -131,3 +131,95 @@ def test_status_filters_by_area_and_reads_rows_without_one(tmp_path):
     assert "| Q3 " in out and "| Q6 " in out and "| Q5 " not in out and "| X-9 " not in out
     assert "in area worker (2)" in out
     assert "| X-9 " in tool.status("Lead") and tool.areas(tool.cells(_row("X-9", "Lead", "open", "x"))) == set()
+
+
+# ------------------------------------------------------------------ plan-check (X-101)
+SPEC = "docs/spec-thing.md"
+PARTS = "**Builds:** revision 0036.\n\n**Tests:** x\n\n**Done when:** y\n"
+
+
+def _planned(item, owner, notes, status="open", prio="P1"):
+    return f"| {item} | thing | {owner} | {status} | – | 2026-12-23 | `{SPEC}`; {notes} | {prio} | core |"
+
+
+def _spec(tool, rows, parts=PARTS):
+    table = "| # | Item | Owner | Size | After |\n|---|---|---|---|---|\n"
+    table += "".join(f"| {i} | thing | {owner} | S | {after} |\n" for i, owner, after in rows)
+    path = tool.ROOT / SPEC
+    path.write_text("# Spec\n\n" + table + "\n" + "".join(f"### {i}: thing\n\n{parts}\n" for i, _, _ in rows))
+    return path
+
+
+def test_plan_check_accepts_a_plan_that_fits_and_shows_the_order(tmp_path):
+    tool = _tool(
+        tmp_path,
+        [
+            _planned("ZZ0", "Lead", "docs only", "done #5"),
+            _planned("ZZ1", "TL", "revision 0035"),
+            _planned("ZZ2", "SDE3", "after ZZ1, X-9; built on the API in the spec"),
+            _planned("ZZ3", "TL", "after ZZ2 (the page)"),
+            _planned("ZZ4", "–", "after ZZ3", "blocked: an answer from outside"),
+            _row("X-9", "Lead", "open", "2026-12-20", "P1"),
+        ],
+    )
+    path = _spec(
+        tool,
+        [
+            ("ZZ0", "Lead", "–"),
+            ("ZZ1", "TL", "ZZ0"),
+            ("ZZ2", "SDE3", "ZZ1, X-9 (small)"),
+            ("ZZ3", "TL", "ZZ2"),
+            ("ZZ4", "not assigned", "ZZ3"),
+        ],
+        PARTS.replace("0036", "0035"),
+    )
+    found, order = tool.plan_check(path)
+    assert found == []
+    assert order == [
+        "  1. TL ZZ1; SDE3 nothing ready",
+        "  2. TL nothing ready; SDE3 ZZ2 [needs X-9 (Lead)]",
+        "  3. TL ZZ3",
+        "  blocked: ZZ4 (an answer from outside)",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("spec_row", "board_row", "message"),
+    [
+        (("ZZ1", "TL", "–"), None, "ZZ1: no row on the board"),
+        (("ZZ1", "TL", "–"), _planned("ZZ1", "SDE3", "x"), "owner TL in the spec, SDE3 on the board"),
+        (("ZZ1", "TL", "X-9"), _planned("ZZ1", "TL", "x"), "the spec says after X-9"),
+        (("ZZ1", "TL", "–"), _planned("ZZ1", "TL", "after X-9"), "Notes say after X-9, the spec does not"),
+        (("ZZ1", "TL", "X-77"), _planned("ZZ1", "TL", "after X-77"), "X-77, which has no row"),
+        (("ZZ1", "TL", "–"), _planned("ZZ1", "TL", "list first; scorecards after X-9"), "partial prerequisite"),
+        (("ZZ1", "TL", "–"), _row("ZZ1", "TL", "open", "2026-12-20"), "do not name docs/spec-thing.md"),
+        (("ZZ1", "TL", "–"), _planned("ZZ1", "TL", "revision 0034"), "also claimed by X-8"),
+        (("ZZ1", "TL", "–"), _planned("ZZ1", "TL", "revision 0035"), "revision 0035 is not named in its section"),
+        (("ZZ1", "TL", "–"), _planned("ZZ1", "TL", "revision 0036"), "*Next free* still says 36"),
+        (("ZZ1", "TL", "–"), _planned("ZZ1", "TL", "ADR-046"), "ADR-046 is claimed, but *Next free* still says 46"),
+    ],
+)
+def test_plan_check_names_what_does_not_fit(tmp_path, spec_row, board_row, message):
+    others = [_row("X-9", "Lead", "open", "2026-12-20"), _planned("X-8", "TL", "revision 0034").replace(SPEC, "other")]
+    tool = _tool(tmp_path, [r for r in [board_row, *others] if r])
+    found, _ = tool.plan_check(_spec(tool, [spec_row]))
+    assert any(message in f for f in found), found
+
+
+def test_plan_check_finds_circles_missing_sections_and_rows_the_spec_forgot(tmp_path):
+    tool = _tool(
+        tmp_path, [_planned("ZZ1", "TL", "after ZZ2"), _planned("ZZ2", "TL", "after ZZ1"), _planned("ZZ3", "TL", "x")]
+    )
+    found, order = tool.plan_check(_spec(tool, [("ZZ1", "TL", "ZZ2"), ("ZZ2", "TL", "ZZ1")], "**Builds:** x\n"))
+    assert "these items wait for each other: ZZ1, ZZ2" in found and "never offered" in order[0]
+    assert "ZZ1: its section has no Tests, Done when" in found
+    assert "ZZ3: its row points to docs/spec-thing.md, which does not list it" in found
+
+
+def test_plan_check_says_when_there_is_nothing_to_check(tmp_path):
+    tool = _tool(tmp_path, [])
+    (tool.ROOT / SPEC).write_text("# Spec without items\n")
+    with pytest.raises(tool.LedgerError, match="no table of work items"):
+        tool.plan_check(tool.ROOT / SPEC)
+    with pytest.raises(tool.LedgerError, match="does not exist"):
+        tool.plan_check(tool.ROOT / "docs/spec-none.md")

@@ -1,4 +1,4 @@
-# Implementation plan: model management (MM1 to MM13)
+# Implementation plan: model management (MM1 to MM14)
 
 **Status:** agreed for planning 2026-12-23. What is built, and *Done when*, is in `docs/spec-model-management.md`; this file
 says in which order, by whom, and what can go wrong. The Work board has the status.
@@ -9,7 +9,7 @@ says in which order, by whom, and what can go wrong. The Work board has the stat
 |---|---|---|---|
 | 1 | **MM1** notices | **MM2** who depends on a model | record that a model ends and see what is affected |
 | 2 | **MM8** register | **MM13** shared CSV reading while MM8 is built, then **MM9** CSV import | keep the list of allowed models, by hand or by file, in `warn` |
-| 3 | **MM10** assessment | **MM11** council page (queue and decision first, scorecards last) | assess a model and decide on one page; then `enforce` |
+| 3 | **MM10** assessment | **MM11** council page, then **MM14** its scorecards | assess a model and decide on one page; then `enforce` |
 | 4 | **MM3** side-by-side evaluation | **MM4** evidence view | compare a replacement on their own prompts |
 | 5 | **MM5** decision, switch, rollback | **MM6** finish the page (after MM5) | replace a model from notice to retirement |
 | Later | MM7 gradual traffic (owner open, waits for AG1) | | |
@@ -26,7 +26,7 @@ are not affected; MM10 can start with its screening and add golden sets last.
 2. Revision with offline-SQL and Postgres tests, then the core service with its rules, then routes and notices, then the UI.
 3. Run the flow twice on the local stack, once with its failure path; then `scripts/check_before_pr.py`.
 
-One item is one pull request. If MM8, MM10 or MM11 grows beyond what a teammate can review in one sitting, ask the Lead for
+One item is one pull request. If MM8 or MM10 grows beyond what a teammate can review in one sitting, ask the Lead for
 a second row on the board.
 
 ## Who works where

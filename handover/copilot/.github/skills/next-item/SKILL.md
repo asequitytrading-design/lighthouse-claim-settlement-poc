@@ -25,7 +25,8 @@ Follow `AGENTS.md`. The backlog table in `docs/backlog.md` on the default branch
      it waits for. Never build around someone else's item.
    - Otherwise propose the first ready item and ask before going on.
    - If nothing is ready, say what each waits for; suggest `review-pr` on a teammate's open pull request. Stop.
-5. **What to build.** Read the item's row, any document or issue it links, and its *Notes* (reserved revision or
+5. **What to build.** Read the item's row, any document or issue it links (in a spec: the item's section, the decisions,
+   data and API it uses, the rules for every item, and the implementation plan it names), and its *Notes* (reserved revision or
    decision numbers: use exactly those). Ask the developer for anything unclear before building.
 6. **Branch.** `git switch -c feat/<item-lowercase>-<short-slug>` (`fix/` for a bug, `docs/` for docs only).
 7. **Draft pull request with the backlog row.** Change only the item's row: *Status* `in review #PR`, *Branch*,

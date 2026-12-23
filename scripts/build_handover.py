@@ -297,7 +297,7 @@ The repository comes ready for Copilot (agent mode in the editor, Copilot CLI, t
 - `AGENTS.md`: the product's limits, the engineering rules and how work is planned, reviewed and merged.
 - `docs/backlog.md`: who has which item; replace the example row with your first items. `docs/kpis.md` and
   `docs/decision-log.md` start empty.
-- `.github/skills/`: `next-item`, `build-item` (with its rules `checklist.md`), `ready-for-review`, `review-pr`,
+- `.github/skills/`: `plan-work` (brainstorm, then spec, plan and backlog rows), `next-item`, `build-item` (with its rules `checklist.md`), `ready-for-review`, `review-pr`,
   `after-merge`, and `databricks-setup` (set up, upgrade or check the platform on Databricks, read-only checks
   first, asking before each step that creates something). In agent chat, ask e.g. "start the next item",
   "review pull request 12" or "set up the platform on Databricks".
