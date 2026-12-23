@@ -20,6 +20,10 @@ def _never(project, branch):  # pragma: no cover - fails the test if reached
     raise AssertionError("the workspace was asked although a host was given")
 
 
+def _reached(env):
+    return "databricks_postgres", None
+
+
 def test_a_bound_database_resource_wins():
     target = lakebase_target({"PGHOST": "bound", "PGDATABASE": "db", "LIGHTHOUSE_LAKEBASE_HOST": "other"}, _never)
     assert (target.host, target.database, target.host_from) == ("bound", "db", "PGHOST")
@@ -80,7 +84,7 @@ class _Config:
 
 
 def _finding(env, resolve=_never):
-    [found] = ConversationStoreCheck(env, resolve).run(_Config(), None, {})
+    [found] = ConversationStoreCheck(env, resolve, diagnose=_reached).run(_Config(), None, {})
     return found
 
 

@@ -103,6 +103,7 @@ resources:
             environment_version: "5"   # Python 3.12; released 2026-02-25
             dependencies:
               - mlflow[databricks]>=3.18,<4
+              - databricks-sdk>=0.81
               - openai>=1.0
               - pyyaml>=6
               - databricks-agents>=1.13   # Databricks-managed judges (model URI "databricks")

@@ -9,7 +9,10 @@ answering.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
+
+from .lakebase import STEPS
 
 
 def requested_mode(effective_mode: str) -> str:
@@ -19,10 +22,11 @@ def requested_mode(effective_mode: str) -> str:
     return effective_mode
 
 
-def store_report(effective_mode: str) -> dict:
+def store_report(effective_mode: str, store: Any = None, cache: Any = None) -> dict:
     """Which conversation store the app runs with, and why (PF7): the fallback is reported, never silent.
     ``survives_restart`` is false for SQLite, whose file is on the app's own disk (lost when a Databricks App
-    restarts)."""
+    restarts). With the store and cache: the database in use, the Lakebase step that failed (X-103), and why the
+    semantic cache runs in memory."""
     requested = requested_mode(effective_mode)
     fallback = effective_mode != requested
     in_use = "sqlite" if fallback else requested
@@ -30,7 +34,19 @@ def store_report(effective_mode: str) -> dict:
     if fallback:
         reason = effective_mode.split(f"{requested} unavailable, ", 1)[-1]
         report["reason"] = reason[:-1] if reason.endswith(")") else reason
+        _add_step(report, report["reason"])
+    if not fallback and getattr(store, "database", None):
+        report["database"] = store.database
+    if getattr(cache, "fallback_reason", None):
+        report["cache_fallback"] = cache.fallback_reason
+        _add_step(report, cache.fallback_reason)
     return report
+
+
+def _add_step(report: dict, reason: str) -> None:
+    named = re.match(r"Lakebase (\w+): ", reason)
+    if named and named.group(1) in STEPS:
+        report["step"] = named.group(1)
 
 
 def lakebase_status(store: Any, effective_mode: str, logger: logging.Logger | None = None) -> dict:

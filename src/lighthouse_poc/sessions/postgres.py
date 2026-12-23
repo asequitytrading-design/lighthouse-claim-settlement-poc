@@ -3,8 +3,8 @@
 Same SQL everywhere (pgvector for the cache). Connections:
   local     LIGHTHOUSE_PG_DSN, e.g. postgresql://lighthouse:...@localhost:5434/lighthouse_demo
   Lakebase  LIGHTHOUSE_SESSION_STORE=lakebase: host/database/user from the app's database resource
-            (PGHOST, PGDATABASE, PGUSER, PGPORT). An autoscaling Lakebase project cannot be bound as an app
-            resource, so PGHOST is never set there (PF7): the host is then LIGHTHOUSE_LAKEBASE_HOST, or
+            (PGHOST, PGDATABASE, PGUSER, PGPORT). Without a bound database (PF7):
+            the host is then LIGHTHOUSE_LAKEBASE_HOST, or
             found from the project (LIGHTHOUSE_LAKEBASE_INSTANCE, branch LIGHTHOUSE_LAKEBASE_BRANCH) through
             the workspace API; the database is PGDATABASE, LIGHTHOUSE_LAKEBASE_DATABASE or databricks_postgres.
             The password is a short-lived OAuth token from Databricks (refreshed before it expires),
@@ -23,6 +23,7 @@ from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
 from ..exceptions import ConfigurationError
+from .lakebase import LakebaseError, credential, read_write_endpoint, token_refused
 from .store import DEFAULT_AGENT, Message, Session, Turn, _now, owner_filter
 
 SCHEMA = """
@@ -91,6 +92,8 @@ class Connector:
                 "dbname": target.database,
                 "user": env.get("PGUSER") or env.get("DATABRICKS_CLIENT_ID"),
                 "instance": env.get("LIGHTHOUSE_LAKEBASE_INSTANCE"),
+                "branch": env.get("LIGHTHOUSE_LAKEBASE_BRANCH"),
+                "connect_timeout": 30,  # long enough for a compute that sleeps, never for ever (the Doctor waits)
             },
             token_provider=None,
         )
@@ -99,19 +102,51 @@ class Connector:
         with self._lock:
             if self._token and self._token[1] > time.monotonic():
                 return self._token[0]
-            token = (self._token_provider or _databricks_token(self._lakebase.get("instance")))()
+            provider = self._token_provider or _databricks_token(
+                self._lakebase.get("instance"), self._lakebase.get("branch")
+            )
+            token = provider()
             self._token = (token, time.monotonic() + 40 * 60)  # tokens live ~1 h
             return token
 
-    @contextmanager
-    def connect(self) -> Iterator[Any]:
+    @property
+    def database(self) -> str:
+        """The database's name (health says it: a deploy that passed none ends in the default one)."""
+        if self._dsn:
+            return self._dsn.split("?")[0].rsplit("/", 1)[-1]
+        return self._lakebase["dbname"]
+
+    @property
+    def is_lakebase(self) -> bool:
+        return not self._dsn
+
+    def _open(self) -> Any:
         import psycopg
 
         if self._dsn:
-            connection = psycopg.connect(self._dsn, autocommit=True)
-        else:
-            cfg = {k: v for k, v in self._lakebase.items() if k != "instance"}
-            connection = psycopg.connect(**cfg, password=self._password(), sslmode="require", autocommit=True)
+            return psycopg.connect(self._dsn, autocommit=True)
+        cfg = {k: v for k, v in self._lakebase.items() if k not in ("instance", "branch")}
+        reused = self._token is not None
+        try:
+            return psycopg.connect(**cfg, password=self._password(), sslmode="require", autocommit=True)
+        except psycopg.OperationalError as exc:
+            if not (reused and token_refused(exc)):
+                raise
+            self._token = None  # expired or revoked before its time: one new token, one more try
+            return psycopg.connect(**cfg, password=self._password(), sslmode="require", autocommit=True)
+
+    @contextmanager
+    def open(self) -> Iterator[Any]:
+        """A connection that sets nothing up (the Doctor's read-only look)."""
+        connection = self._open()
+        try:
+            yield connection
+        finally:
+            connection.close()
+
+    @contextmanager
+    def connect(self) -> Iterator[Any]:
+        connection = self._open()
         try:
             if not self._schema_ready:
                 connection.execute(f"CREATE SCHEMA IF NOT EXISTS {self.schema}")
@@ -135,17 +170,8 @@ class LakebaseTarget:
 
 
 def _endpoint_host(project: str, branch: str) -> str:
-    """The read-write host of an autoscaling project's primary endpoint (the direct host, never the pooled one)."""
-    from databricks.sdk import WorkspaceClient
-
-    path = f"/api/2.0/postgres/projects/{project}/branches/{branch}/endpoints/primary"
-    status = WorkspaceClient().api_client.do("GET", path).get("status") or {}
-    host = (status.get("hosts") or {}).get("host")
-    if not host:
-        raise ConfigurationError(
-            f"Lakebase project {project!r}: its endpoint has no host (is the project's compute on?)"
-        )
-    return host
+    """The read-write host of an autoscaling project (the direct host, never the pooled one)."""
+    return read_write_endpoint(project, branch).host
 
 
 def lakebase_target(env: dict | Any, resolve: Callable[[str, str], str] | None = None) -> LakebaseTarget:
@@ -165,18 +191,11 @@ def lakebase_target(env: dict | Any, resolve: Callable[[str, str], str] | None =
     return LakebaseTarget((resolve or _endpoint_host)(project, branch), database, f"project {project}")
 
 
-def _databricks_token(instance: str | None) -> Callable[[], str]:
-    def token() -> str:
-        from databricks.sdk import WorkspaceClient
+def _databricks_token(name: str | None, branch: str | None = None) -> Callable[[], str]:
+    """``name``: the autoscaling project or provisioned instance (``LIGHTHOUSE_LAKEBASE_INSTANCE``)."""
 
-        client = WorkspaceClient()
-        if instance:
-            credential = client.database.generate_database_credential(
-                request_id=str(uuid.uuid4()), instance_names=[instance]
-            )
-            return credential.token
-        headers = client.config.authenticate()  # app identity OAuth token
-        return headers["Authorization"].split(" ", 1)[1]
+    def token() -> str:
+        return credential(name, branch or os.environ.get("LIGHTHOUSE_LAKEBASE_BRANCH") or "production")
 
     return token
 
@@ -189,6 +208,10 @@ class PostgresSessionStore:
 
     def describe(self) -> str:
         return self._connector.describe()
+
+    @property
+    def database(self) -> str:
+        return self._connector.database
 
     def probe(self) -> dict:
         """Connection facts for the Lakebase status card: names and counts only, never message text."""
@@ -358,9 +381,23 @@ class PgSemanticCache:
         self._connector, self._ttl = connector, ttl_hours
         with connector.connect() as connection:
             has_vector = connection.execute("SELECT 1 FROM pg_extension WHERE extname = 'vector'").fetchone()
-            if not has_vector:  # needs owner rights: on Lakebase the instance owner creates it once
-                connection.execute("CREATE EXTENSION IF NOT EXISTS vector")
+            if not has_vector:  # needs owner rights: on Lakebase the project's owner creates it once
+                self._create_extension(connection)
             connection.execute(CACHE_SCHEMA.format(dim=int(dim)))
+
+    def _create_extension(self, connection: Any) -> None:
+        import psycopg
+
+        try:
+            connection.execute("CREATE EXTENSION IF NOT EXISTS vector")
+        except psycopg.Error as exc:
+            if not self._connector.is_lakebase:
+                raise
+            raise LakebaseError(
+                "extension",
+                "the vector extension is missing and the app may not create it; "
+                "the project's owner runs CREATE EXTENSION vector once",
+            ) from exc
 
     def describe(self) -> str:
         return "pgvector:" + self._connector.describe()

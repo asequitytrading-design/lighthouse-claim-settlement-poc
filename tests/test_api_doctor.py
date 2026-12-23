@@ -171,6 +171,8 @@ def test_clean_workspace_is_ok(tmp_path, monkeypatch):
     # a clean app keeps conversations in Lakebase (PF7: SQLite on a workspace is reported)
     monkeypatch.setenv("LIGHTHOUSE_SESSION_STORE", "lakebase")
     monkeypatch.setenv("LIGHTHOUSE_LAKEBASE_HOST", "lakebase.example.test")
+    reached = lambda env: ("databricks_postgres", None)  # no database behind that host
+    monkeypatch.setattr("lighthouse_poc.sessions.lakebase_probe.diagnose", reached)
     workspace = write_workspace(tmp_path)
     (tmp_path / "repo").mkdir(exist_ok=True)
 
