@@ -18,8 +18,8 @@ from ... import __version__
 from ...config import Profile
 from ...exceptions import LighthouseError
 from ..core.agent import Agent, AgentConfig, TurnContext
-from ..core.guardrails import CaseFactVerifier, DecisionQuestionGuardrail, NonDecisionGuardrail, QuoteGuardrail
 from ..core.tools import Tool, ToolResult, ToolSpec, timed
+from .policy import case_id_verifier, guardrails
 
 NO_INFORMATION = "I do not have this information in the knowledge base."
 
@@ -236,7 +236,7 @@ def build_copilot(
         tools,
         model_factory or models,
         logger,
-        guardrails=[NonDecisionGuardrail(), DecisionQuestionGuardrail(), QuoteGuardrail()],
+        guardrails=guardrails(),
         price_of=price_function(profile),
-        verifiers=[CaseFactVerifier()] + ([GuidanceSearchVerifier()] if "search_guidance" in tools else []),
+        verifiers=[case_id_verifier()] + ([GuidanceSearchVerifier()] if "search_guidance" in tools else []),
     )
