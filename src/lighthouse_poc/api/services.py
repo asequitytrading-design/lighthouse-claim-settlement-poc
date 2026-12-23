@@ -26,6 +26,7 @@ from .query_cache import ACCESS, CacheCounters, domains_of, reason_of
 from .request_timing import record_cache, sql_timer, timed_sql
 from .settings import AppSettings
 import sys
+from concurrent.futures import Future
 from contextlib import contextmanager
 from .. import telemetry
 
@@ -115,6 +116,10 @@ class AppServices:
         self._model_factory = model_factory
         self._query_fn = timed_sql(query) if query else None  # PF0: every statement is counted per request
         self._engine = None
+        self._engine_lock = threading.Lock()
+        self._flights: dict[tuple[int, str], Future] = {}
+        self._flight_lock = threading.Lock()
+        self._generation = 0  # one more with each write that drops cached reads
         self._lock = threading.Lock()  # one tracked turn at a time (see module doc)
         self._jobs_lock = threading.RLock()  # job_service and job_feed are built once (job_feed builds job_service)
         self._cache: dict[str, CachedQuery] = {}
@@ -864,9 +869,11 @@ class AppServices:
         store = getattr(getattr(self, "access_runtime", None), "store", None)
         return locate(store, "usecase", use_case)[0] if store is not None else DEFAULT_ORG_ID
 
-    def use_case_shapes(self) -> list[dict]:
+    def use_case_shapes(self, cases: list[dict] | None = None) -> list[dict]:
         """Every use case with what a dataset record must fit: its input variables and output fields."""
-        return [self._spec_shape(u) for u in self.use_cases() if not u.get("error")] + self._app_shapes()
+        if cases is None:
+            cases = [u for u in self.use_cases() if not u.get("error")]
+        return [self._spec_shape(u) for u in cases] + self._app_shapes()
 
     @staticmethod
     def _spec_shape(u: dict) -> dict:
@@ -1005,7 +1012,7 @@ class AppServices:
         cases = [u for u in self.use_cases() if not u.get("error")]
         notice, shapes = None, []
         try:
-            shapes = self.use_case_shapes()
+            shapes = self.use_case_shapes(cases)  # loading them again cost every listing a second round
             uc_sets = self.datasets_service.list([s["name"] for s in shapes], strict=True)
         except Exception as exc:
             err = CATALOG.classify(exc)
@@ -1554,9 +1561,32 @@ class AppServices:
         record_cache(misses=1)
         if cached:  # it was there, and too old
             self._count_evicted("expired", 1)
-        rows = self._query_fn(sql) if self._query_fn else self._warehouse(sql)
-        self._cache[sql] = CachedQuery(time.monotonic() + ttl, rows, domains_of(sql))
-        return rows
+        return self._shared_read(sql, ttl)
+
+    def _shared_read(self, sql: str, ttl: float) -> list[dict]:
+        """Identical reads that arrive together run once (X-108). A write in between starts a new generation: a
+        read asked for after it never gets an answer from before it, and that answer is not cached."""
+        with self._flight_lock:
+            generation = self._generation
+            flight = self._flights.get((generation, sql))
+            leads = flight is None
+            if leads:
+                flight = self._flights[(generation, sql)] = Future()
+        if not leads:
+            return flight.result()
+        try:
+            rows = self._query_fn(sql) if self._query_fn else self._warehouse(sql)
+        except BaseException as exc:
+            flight.set_exception(exc)
+            raise
+        else:
+            if generation == self._generation:
+                self._cache[sql] = CachedQuery(time.monotonic() + ttl, rows, domains_of(sql))
+            flight.set_result(rows)
+            return rows
+        finally:
+            with self._flight_lock:
+                self._flights.pop((generation, sql), None)
 
     def _query_swr(self, sql: str, ttl: float = 60.0) -> list[dict]:
         """Stale-while-revalidate: after the first load, answer from the cache at once and,
@@ -1592,11 +1622,7 @@ class AppServices:
 
             raise ConfigurationError("no SQL writer configured")
         else:
-            from ..platform.runtime import platform_names, warehouse_engine
-
-            if self._engine is None:
-                self._engine = warehouse_engine(self.profile, platform_names(self.profile), self.logger)
-            with sql_timer(), _connected(self._engine.connect) as connection:
+            with sql_timer(), _connected(self._warehouse_engine().connect) as connection:
                 connection.execute(text(sql.replace(":", "\\:")))
 
     def _execute(self, sql: str) -> None:
@@ -1611,6 +1637,8 @@ class AppServices:
 
     def _invalidate(self, domains: frozenset[str] | None, cause: str) -> None:
         """Drop the cached reads that read a table of ``domains`` (and those of unknown domains); ``None``: all of them."""
+        with self._flight_lock:
+            self._generation += 1
         dropped = [
             sql
             for sql, entry in list(self._cache.items())
@@ -1634,15 +1662,38 @@ class AppServices:
         domain of the cached reads. The features' own stores use ``platform_sql``: their writes drop their domains."""
         return (self._query_fn or self._warehouse), self._execute_access
 
-    def _warehouse(self, sql: str) -> list[dict]:
-        from sqlalchemy import text
-
+    def _warehouse_engine(self):
+        """The one engine of this process: built once, also when the first requests arrive together (X-108)."""
         from ..platform.runtime import platform_names, warehouse_engine
 
         if self._engine is None:
-            self._engine = warehouse_engine(self.profile, platform_names(self.profile), self.logger)
-        with sql_timer(), _connected(self._engine.connect) as connection:
-            return [dict(r._mapping) for r in connection.execute(text(sql))]
+            with self._engine_lock:
+                if self._engine is None:
+                    self._engine = warehouse_engine(self.profile, platform_names(self.profile), self.logger)
+        return self._engine
+
+    def _warehouse(self, sql: str) -> list[dict]:
+        """One read. A read whose connection turns out to be gone is tried once more on a new one; anything that
+        could write is never repeated."""
+        from sqlalchemy import text
+
+        from ..platform.connection import lost_connection
+
+        again = sql.lstrip().lower().startswith(("select", "with", "show", "describe"))
+        while True:
+            try:
+                with sql_timer(), _connected(self._warehouse_engine().connect) as connection:
+                    try:
+                        return [dict(r._mapping) for r in connection.execute(text(sql))]
+                    except Exception as exc:
+                        if lost_connection(exc):
+                            connection.invalidate()  # not back into the pool
+                        raise
+            except Exception as exc:
+                if not (again and lost_connection(exc)):
+                    raise
+                again = False
+                self.logger.warning("warehouse_read_retried", extra={"error_type": type(exc).__name__})
 
     def _obs(self) -> str:
         from ..platform.runtime import platform_names
@@ -1785,11 +1836,7 @@ class AppServices:
             for sql in statements:
                 self._execute(sql)
             return
-        from ..platform.runtime import platform_names, warehouse_engine
-
-        if self._engine is None:
-            self._engine = warehouse_engine(self.profile, platform_names(self.profile), self.logger)
-        engine = self._engine
+        engine = self._warehouse_engine()
         if getattr(self.queries.dialect, "transactional_ddl", False):
             engine = engine.execution_options(isolation_level="READ COMMITTED")
         with sql_timer(len(statements)), _connected(engine.begin) as connection:

@@ -121,6 +121,7 @@ def sql_name(statement: str) -> str:
 def instrument_engine(engine: Any) -> Any:
     """A span for each statement an SQLAlchemy engine runs, in every process that uses the engine."""
     from sqlalchemy import event
+    from sqlalchemy.exc import InvalidRequestError
 
     def before(conn, cursor, statement, parameters, context, executemany):
         running = span("sql", sql_name(statement))
@@ -140,9 +141,12 @@ def instrument_engine(engine: Any) -> Any:
             except BaseException:  # noqa: B036 (the span hands the error back; SQLAlchemy raises it)
                 pass
 
-    event.listen(engine, "before_cursor_execute", before)
-    event.listen(engine, "after_cursor_execute", after)
-    event.listen(engine, "handle_error", failed)
+    try:
+        event.listen(engine, "before_cursor_execute", before)
+        event.listen(engine, "after_cursor_execute", after)
+        event.listen(engine, "handle_error", failed)
+    except InvalidRequestError:  # not an SQLAlchemy engine (an injected builder)
+        pass
     return engine
 
 

@@ -149,7 +149,7 @@ def test_dataset_listing_says_when_saved_datasets_are_missing():
         raise OperationalError(DAILY)
 
     fake = SimpleNamespace(
-        use_case_shapes=lambda: [{"name": "uc"}],
+        use_case_shapes=lambda cases=None: [{"name": "uc"}],
         use_cases=lambda: [{"name": "uc", "dataset": {"cases": 3, "version": "seed", "source": "s.jsonl"}}],
         datasets_service=SimpleNamespace(list=failing_list),
         logger=logging.getLogger("t"),
