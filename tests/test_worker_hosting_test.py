@@ -17,10 +17,10 @@ spec.loader.exec_module(hosting)
 def test_identifiers_are_masked():
     mask = hosting.Masker("ep-abc.lake.internal", "someone.x")
     text = mask(
-        "user someone.x@client.example at adb-1234567890123456.7.azuredatabricks.net, org 7474657532047637, "
+        "user someone.x@client.example at adb-1234567890123456.7.azuredatabricks.net, org 9999888877776666, "
         "host ep-abc.lake.internal, run 0a1b2c3d-1111-2222-3333-444455556666, /Workspace/Users/someone.x@client.example/f"
     )
-    for leaked in ("someone", "client.example", "1234567890123456", "7474657532047637", "ep-abc", "0a1b2c3d"):
+    for leaked in ("someone", "client.example", "1234567890123456", "9999888877776666", "ep-abc", "0a1b2c3d"):
         assert leaked not in text
     assert "<host>" in text and "<number>" in text and "<id>" in text
 
