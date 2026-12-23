@@ -37,6 +37,7 @@ TAG = "lighthouse_approval_"
 MIN_RATIONALE = 20
 RESERVED_ALIASES = {"latest"}
 PUBLISHED_ALIAS = "champion"  # the released version (ADR-010)
+RETIRED_TAG = "lighthouse_retired"  # version tag: who retired it and when (ADR-037); retired is final
 
 
 @dataclass(frozen=True)
@@ -161,6 +162,20 @@ class ApprovalService:
         except PromptRegistryError:
             return None  # alias not set yet
 
+    def retired_check(self, name: str, version: str) -> Check:
+        """A retired version is never approved or published again (ADR-037, X-79). Read from the registry each
+        time: a loaded prompt is cached and may predate the retirement. Unreadable refuses."""
+        try:
+            tags = self._client.get_prompt_version(name, version).tags or {}
+        except Exception as exc:
+            raise PromptRegistryError(f"Could not read {name} version {version}") from exc
+        retired = RETIRED_TAG in tags
+        return Check(
+            "not_retired",
+            not retired,
+            f"version {version} is retired; retired versions stay retired" if retired else "the version is not retired",
+        )
+
     def build_record(
         self,
         prompt: ResolvedPrompt,
@@ -276,6 +291,9 @@ class ApprovalService:
         """
         if alias in RESERVED_ALIASES or not alias.replace("_", "").replace("-", "").isalnum():
             raise ConfigurationError(f"Alias {alias!r} is reserved or invalid")
+        retired = self.retired_check(name, str(version))
+        if not retired.passed:
+            raise ConfigurationError(f"{name} {retired.detail}; it was not published")
         try:
             tags = self._client.get_prompt_version(name, version).tags or {}
         except Exception as exc:
