@@ -299,6 +299,51 @@ def test_a_strict_read_that_fails_raises_and_is_asked_again():
     assert set(notices.get()) == {"medium"}  # and the next read is made at once, not after the time to live
 
 
+def test_a_strict_read_never_takes_the_answer_of_a_read_that_failed_while_it_waited():
+    """A page load holds the lock and its own read fails (the old value is marked fresh); a withdraw waiting behind it
+    must still read, and raise, instead of finding "nothing there" in the old value."""
+    import threading
+    import time
+
+    from lighthouse_poc.platform.live import Live
+
+    release, loads, result = threading.Event(), [], []
+
+    def load():
+        loads.append(1)
+        if len(loads) == 1:
+            release.wait(5)
+        raise RuntimeError("database down")
+
+    live = Live(load, "old", LOG, "t")
+    page = threading.Thread(target=live.get)
+    page.start()
+    while not loads:
+        time.sleep(0.01)
+
+    def withdraw():
+        try:
+            result.append(live.refresh(strict=True))
+        except RuntimeError:
+            result.append("raised")
+
+    waiting = threading.Thread(target=withdraw)
+    waiting.start()
+    time.sleep(0.2)  # it waits for the lock
+    release.set()
+    page.join(5)
+    waiting.join(5)
+    assert result == ["raised"] and len(loads) == 2  # it made its own read
+
+
+def test_a_notice_cannot_be_recorded_for_a_retired_model_but_an_existing_one_can_be_changed():
+    retired = [replace(e, status="retired") if e.key == "medium" else e for e in _entries()]
+    assert "retired model" in _errors({"kind": "deprecated"}, entries=retired)["kind"]
+    existing = {"medium": Notice("medium", DEPRECATED)}
+    changed = notice_from_form({"kind": "retiring", "cutoff_on": "2027-03-31"}, "medium", retired, existing, "judge")
+    assert changed.kind == RETIRING
+
+
 def test_the_model_key_is_a_field_of_the_log_line():
     import json
 

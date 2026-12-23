@@ -59,7 +59,9 @@ class Live:
             return  # another thread is reading; the last value is good enough
         self._busy.here = True
         try:
-            if self._at is not None and time.monotonic() - self._at < self._ttl:
+            # a strict read never takes this shortcut: a read that failed while it waited for the lock marks the old value
+            # as fresh, and a decision must not rest on that
+            if not strict and self._at is not None and time.monotonic() - self._at < self._ttl:
                 return
             value = self._load()
             if value != self._value:

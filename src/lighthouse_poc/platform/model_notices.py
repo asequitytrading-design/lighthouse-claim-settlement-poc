@@ -188,7 +188,11 @@ def notice_from_form(
     unknown = sorted(set(raw) - {"kind", "cutoff_on", "replacement_key", "source", "note"})
     errors.update({name: "is not part of a notice" for name in unknown})
     kind = text("kind")
-    if kind not in KINDS:
+    if (model := known.get(key)) is not None and model.status == RETIRED and key not in notices:
+        errors["kind"] = (
+            "cannot be recorded for a retired model; a notice that exists can still be changed or withdrawn"
+        )
+    elif kind not in KINDS:
         errors["kind"] = "must be deprecated or retiring"
     cutoff = None
     if (given := text("cutoff_on")) is not None:
