@@ -15,6 +15,7 @@ class JsonFormatter(logging.Formatter):
         "prompt_name",
         "prompt_version",
         "model_service",
+        "model_key",  # a catalog key (medium, alt-qwen-next); never a person or text
         "judge_model",
         "dataset_version",
         "application_version",

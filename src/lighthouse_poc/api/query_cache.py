@@ -38,7 +38,7 @@ _DOMAINS: dict[str, tuple[str, ...]] = {
     "prompts": ["prompt_release"],
     "jobs": ["job_limit"],  # limits set in the app (X-68)
     "usage": "gateway_usage model_invocation vector_query v_gateway_usage".split(),
-    "models": "model_catalog model_price model_alias v_model_catalog_current v_model_price".split(),
+    "models": "model_catalog model_notice model_price model_alias v_model_catalog_current v_model_price".split(),
     "settings": ["app_config"],
     "usecases": ["use_case"],
     "data": "claim_case claim_document document_chunk source_document".split(),
