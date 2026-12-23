@@ -537,3 +537,9 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
 |---|---|---|---|---|---|
 | Changes accepted without the security token | State-changing `/api` requests that ran without a matching `lh_csrf` token, with access control on | count | `tests/test_access_signin.py`; refusals are `csrf_failed` answers | baseline: possible on the request that started a proxy session (code review of 2026-12-23); target 0 | Lead |
+
+### Recent traces by organization (X-76)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Traces of another organization listed | Rows of *Observability → Traces* belonging to a run whose prompt the person cannot see, with access enforced | count | `tests/test_api_traces.py` | baseline: every organization's latest traces (code review of 2026-12-23); target 0 | Lead |
