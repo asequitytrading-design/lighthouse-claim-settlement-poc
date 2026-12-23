@@ -511,3 +511,9 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 |---|---|---|---|---|---|
 | Conversation store fallbacks after a deploy | Deploys whose `/api/health/deep` `conversation_store` shows `fallback: true` with an access reason (password authentication, `InsufficientPrivilege`) | count | health check after the deploy (runbook A7) | baseline 1 of 1 (PF7 on the Lead's workspace, fixed by hand); target 0 after `grant-app --apply` | Lead |
 | Hand-over steps left | Steps `grant-app` still reports after `--apply` | count | `lighthouse platform lakebase grant-app` (logged `left`) | target 0; more means objects of another person (counted in a note) | Lead |
+
+### Web UI file serving (X-73)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Files served from outside the built UI | Requests to the web UI answered with a file that is not part of the build | count | `tests/test_first_load.py` (raw request paths) | baseline: possible (found in the code review of 2026-12-23); target 0 | Lead |

@@ -1601,9 +1601,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     dist = settings.web_dist
     if dist.is_dir() and (dist / "index.html").exists():
-        if (dist / "assets").is_dir():
-            from .static_assets import CompressedAssets
+        from .static_assets import CompressedAssets, built_file
 
+        if (dist / "assets").is_dir():
             # hashed files: compressed copies when the browser accepts them, cached for a year (PF6)
             app.mount("/assets", CompressedAssets(directory=dist / "assets"), name="assets")
 
@@ -1611,8 +1611,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         def spa(path: str):
             if path.startswith("api/"):
                 raise HTTPException(404)
-            candidate = dist / path
-            if path and candidate.is_file() and candidate.name != "index.html":
+            candidate = built_file(dist, path)
+            if candidate is not None and candidate.name != "index.html":
                 return FileResponse(candidate)
             # index.html names the hashed bundles: revalidate it so a redeploy is picked up without a hard refresh
             return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})

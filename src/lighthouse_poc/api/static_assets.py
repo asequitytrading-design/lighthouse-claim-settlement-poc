@@ -13,6 +13,7 @@ from __future__ import annotations
 import mimetypes
 import os
 import stat
+from pathlib import Path
 
 import anyio
 from starlette.datastructures import Headers
@@ -40,6 +41,20 @@ def accepted_encodings(header: str | None) -> set[str]:
             continue
         allowed.update(e for e, _ in ENCODINGS) if name == "*" else allowed.add(name)
     return allowed
+
+
+def built_file(dist: Path, path: str) -> Path | None:
+    """The file of the built UI that ``path`` names, or None (X-73).
+
+    ``path`` comes from the request: it may climb out with ``..``, be absolute or follow a link, so only a file that
+    still lies inside ``dist`` once resolved is served.
+    """
+    try:
+        root = dist.resolve()
+        candidate = (root / path).resolve()
+        return candidate if candidate.is_relative_to(root) and candidate.is_file() else None
+    except (OSError, ValueError):  # a name no file system takes (too long, a null byte): not one of the UI's files
+        return None
 
 
 class CompressedAssets(StaticFiles):
