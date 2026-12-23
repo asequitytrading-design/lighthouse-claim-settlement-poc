@@ -2,6 +2,7 @@
 import { PRODUCT } from "./brand";
 import type { components } from "./generated/openapi";
 import { scopedSignal } from "./lib/abortScope.ts";
+import { sendChange } from "./lib/csrf.ts";
 import { reportRefused } from "./lib/session.ts";
 
 /** A request body as the API's OpenAPI schema defines it (openapi.json → src/generated/openapi.ts, Q12). A request
@@ -116,19 +117,14 @@ export async function apiError(response: Response): Promise<ApiError> {
   );
 }
 
-/** The double-submit token (cookie lh_csrf, ADR-028) every change must echo once access control is on. */
-export function csrfHeaders(): Record<string, string> {
-  const m = document.cookie.match(/(?:^|;\s*)lh_csrf=([^;]+)/);
-  return m ? { "X-Lighthouse-CSRF": decodeURIComponent(m[1]) } : {};
-}
-
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   const method = (init?.method ?? "GET").toUpperCase();
-  const headers = { "Content-Type": "application/json", ...(method === "GET" ? {} : csrfHeaders()), ...(init?.headers as any) };
+  const headers = { "Content-Type": "application/json", ...(init?.headers as any) };
   const signal = init?.signal ?? scopedSignal(); // read before the first await: a card's calls are cancelled with it (PF4)
   try {
-    response = await fetch(path, { ...init, headers, ...(signal ? { signal } : {}) });
+    const request = { ...init, headers, ...(signal ? { signal } : {}) };
+    response = method === "GET" ? await fetch(path, request) : await sendChange(path, request);
   } catch (e: any) {
     if (e?.name === "AbortError") throw e;
     throw new ApiError(0, clientNotice(0), String(e?.message ?? e));
@@ -284,11 +280,7 @@ export const access = {
     body.append("file", file);
     let response: Response;
     try {
-      response = await fetch(`/api/access/orgs/${enc(org)}/people/import${check ? "?check=1" : ""}`, {
-        method: "POST",
-        body,
-        headers: csrfHeaders(),
-      });
+      response = await sendChange(`/api/access/orgs/${enc(org)}/people/import${check ? "?check=1" : ""}`, { method: "POST", body });
     } catch (e: any) {
       throw new ApiError(0, clientNotice(0), String(e?.message ?? e));
     }
@@ -1571,9 +1563,9 @@ export async function streamChat(
   onEvent: (e: AgentEvent) => void,
   signal?: AbortSignal,
 ) {
-  const response = await fetch("/api/chat", {
+  const response = await sendChange("/api/chat", {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...csrfHeaders() },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     signal,
   });
