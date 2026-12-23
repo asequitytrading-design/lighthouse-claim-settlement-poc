@@ -38,7 +38,7 @@
 
 # COMMAND ----------
 
-# MAGIC %pip install --quiet "databricks-sdk>=0.81" "alembic>=1.13,<2" "databricks-sqlalchemy>=2.0.8,<3" "openai>=1.0" "pyyaml>=6"
+# MAGIC %pip install --quiet "databricks-sdk>=0.95" "alembic>=1.13,<2" "databricks-sqlalchemy>=2.0.8,<3" "openai>=1.0" "pyyaml>=6"
 
 # COMMAND ----------
 

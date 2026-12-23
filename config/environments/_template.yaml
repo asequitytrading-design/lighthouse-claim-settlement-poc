@@ -22,7 +22,10 @@ lakebase:
   host: ""
   session_store: lakebase          # lakebase | sqlite
   ops_store: none                  # background jobs: lakebase (job queue on this project, host found from it) | none (app memory)
+  # false | true (provisioned instance, `database` resource) | postgres (autoscaling project; X-104)
   bind_as_app_resource: false
+  # only for postgres, in <env>.local.yaml: `lighthouse platform lakebase check` prints it
+  database_id: <database-resource-id>
 
 models:
   small: <serving-endpoint>

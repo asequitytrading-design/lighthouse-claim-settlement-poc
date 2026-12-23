@@ -460,6 +460,12 @@ thread for chat; no polling while idle), rebuilding only the store/cache or the 
 cannot call the app API (Apps accept OAuth user tokens), hence the table as the control channel.
 Verified live: model switch and cache off/on applied without restart.
 
+**Update (2026-12-23, X-104).** An autoscaling Lakebase project can be bound to the app as a `postgres` resource
+(`lakebase.bind_as_app_resource: postgres` with the database's resource ID); `true` stays the `database` resource of a
+provisioned instance and `false` binds nothing (the app finds the project by name). Binding is opt-in: it needs Can
+Manage on the project, and an app bound with `database` is never switched, because the two make separate roles.
+`lighthouse platform lakebase check` reports read-only what a project has of what the app needs.
+
 ## ADR-020: Prompt Registry, evaluations and dashboard in the demo app; publish as a separate gated step (2026-11-29)
 
 **Context.** The demo UI showed the copilot plus thin playground, evaluation and dashboard pages.
