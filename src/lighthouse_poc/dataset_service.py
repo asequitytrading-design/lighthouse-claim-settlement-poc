@@ -33,7 +33,7 @@ from .dataset_import import check_inputs, parse_records  # noqa: F401  (parse_re
 from .exceptions import ConfigurationError
 from .platform.dataset_versions import DatasetVersionStore, DeltaTimeTravel, NoSnapshots, VersionRef, diff_records
 from .platform.dialect import DatabricksDialect, SqlDialect
-from .platform.saved_datasets import DatasetChanged, DatasetNotRestored, DatasetNotSaved
+from .platform.saved_datasets import DatasetChanged, DatasetEditUndone, DatasetNotRestored
 
 _SUFFIX = re.compile(r"^[a-z0-9][a-z0-9_]{0,40}$")
 RECORD_TTL = 600.0
@@ -367,6 +367,9 @@ class DatasetService:
         merges records with the same inputs, so the delete would take the new record with it."""
         dataset = self.api.get_dataset(name=name)
         before = dataset.to_df().to_dict("records")
+        # deleting an ID that is gone is no error to the store, so the change would look saved and not be applied
+        if set(removed) - {r.get("dataset_record_id") for r in before}:
+            raise DatasetChanged(f"{name}: a record of this change is no longer there")
         try:
             if removed:
                 dataset.delete_records(removed)
@@ -375,7 +378,7 @@ class DatasetService:
                 dataset.merge_records([_payload(r) for r in records])
         except Exception as exc:
             self._restore(name, before, removed, records)
-            raise DatasetNotSaved(f"{name}: the change failed and the records are as before") from exc
+            raise DatasetEditUndone(f"{name}: the change failed and the records are as before") from exc
         finally:
             self._records.pop(name, None)
 

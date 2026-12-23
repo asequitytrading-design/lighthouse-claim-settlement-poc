@@ -501,6 +501,14 @@ RULES: tuple[ErrorRule, ...] = (
         "Please reload the golden dataset and make your change again.",
         types=("DatasetChanged",),
     ),
+    ErrorRule(  # before dataset_not_saved: a subclass of it
+        "dataset_edit_undone",
+        503,
+        "Your change to the golden dataset was not saved",
+        "The change did not reach the storage. The records are as they were before it.",
+        "Please reload the golden dataset and make your change again.",
+        types=("DatasetEditUndone",),
+    ),
     ErrorRule(
         "dataset_not_saved",
         503,

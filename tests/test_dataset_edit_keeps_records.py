@@ -10,7 +10,7 @@ import pytest
 
 from lighthouse_poc.api import errors
 from lighthouse_poc.dataset_service import DatasetService
-from lighthouse_poc.platform.saved_datasets import DatasetNotRestored, DatasetNotSaved
+from lighthouse_poc.platform.saved_datasets import DatasetChanged, DatasetNotRestored, DatasetNotSaved
 
 NAME = "workspace.s.claim_intake_triage_demo"
 VARIABLES = ["claimant_message"]
@@ -42,7 +42,7 @@ class Store:
     def delete_records(self, ids):
         self._raise("delete")
         for i in ids:
-            self.rows.pop(i)
+            self.rows.pop(i, None)  # as MLflow does: an unknown ID deletes nothing, without an error
 
     def merge_records(self, records):
         if self.half and self.fail.get("merge"):
@@ -133,3 +133,25 @@ def test_records_that_cannot_be_put_back_are_said_to_be_missing():
     notice = errors.ErrorCatalog().classify(DatasetNotRestored("x"))
     assert notice.code == "dataset_not_restored"
     assert "missing" in notice.message and "Nothing was" not in notice.message
+
+
+def test_saving_again_without_a_reload_is_refused_and_changes_nothing():
+    """The restored records have new IDs: the page's old ones must not end in "saved" with nothing applied."""
+    store, writes = Store(), []
+    store.fail = {"merge": 1}
+    before = store.content()
+    service = _service(store, writes)
+    with pytest.raises(DatasetNotSaved):
+        _edit(service)
+    with pytest.raises(DatasetChanged):
+        _edit(service)
+    assert store.content() == before and not writes
+
+
+def test_after_a_restore_the_person_is_asked_to_reload():
+    store = Store()
+    store.fail = {"merge": 1}
+    with pytest.raises(DatasetNotSaved) as raised:
+        _edit(_service(store, []))
+    notice = errors.ErrorCatalog().classify(raised.value)
+    assert notice.code == "dataset_edit_undone" and "reload" in notice.action and not notice.retryable
