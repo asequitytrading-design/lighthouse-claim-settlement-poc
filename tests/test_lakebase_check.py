@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -52,6 +54,7 @@ class Connection:
 
     def __init__(self, role=True, owner=APP, vector=True):
         self.role, self.owner, self.vector, self.seen = role, owner, vector, []
+        self.may = {"CONNECT": True, "CREATE": True}
 
     def __enter__(self):
         return self
@@ -62,7 +65,9 @@ class Connection:
     def execute(self, sql, params=None):
         self.seen.append(sql)
         row = None
-        if "pg_roles" in sql:
+        if "has_database_privilege" in sql:
+            row = (self.may["CONNECT"], self.may["CREATE"])
+        elif "pg_roles" in sql:
             row = (1,) if self.role else None
         elif "pg_extension" in sql:
             row = (1,) if self.vector else None
@@ -117,6 +122,9 @@ def test_a_refused_connection_is_named_without_the_server_text():
 
     lines = lc.check("proj", "production", "app_db", Client(), refused, APP)
     assert lines[-1][0] == "UNKNOWN" and lines[-1][1] == "role"
+    detail = lines[-1][2]  # about the person running the check, who grant-app would not help
+    assert "person running this" in detail and "not checked" in detail
+    assert "the app's" not in detail and "grant-app" not in detail
     assert HOST not in lc.report(lines) and "x@example.com" not in lc.report(lines)
 
 
@@ -174,7 +182,7 @@ def no_env_files(monkeypatch):
     monkeypatch.setattr(cli, "apply_env_overrides", lambda *args, **kwargs: None)
 
 
-def test_the_command_reports_and_fails_only_on_something_missing(monkeypatch, capsys, no_env_files):
+def test_the_command_succeeds_only_when_everything_is_ok(monkeypatch, capsys, no_env_files):
     import databricks.sdk
 
     from lighthouse_poc import cli
@@ -211,3 +219,69 @@ def test_a_missing_database_is_said_once():
 
     lines = lc.check("proj", "production", "other_db", Client(), never, APP)
     assert [what for _, what, _ in lines].count("database") == 1
+
+
+@pytest.mark.parametrize("may", [{"CONNECT": False, "CREATE": True}, {"CONNECT": True, "CREATE": False}])
+def test_a_role_that_may_not_use_the_database_is_missing(may):
+    connection = Connection(owner=None)  # the app has yet to create its schema
+    connection.may = may
+    status, detail = _by_step(_check(connection))["role"]
+    assert status == "MISSING" and "grant-app" in detail
+
+
+def test_create_is_not_needed_once_the_app_owns_its_schema():
+    connection = Connection()
+    connection.may = {"CONNECT": True, "CREATE": False}
+    assert _by_step(_check(connection))["role"][0] == "OK"
+
+
+def test_a_check_that_could_not_finish_does_not_succeed(monkeypatch, capsys, no_env_files):
+    import databricks.sdk
+    import psycopg
+
+    from lighthouse_poc import cli
+    from lighthouse_poc.platform import lakebase_access
+
+    def refused():
+        raise psycopg.OperationalError('FATAL: password authentication failed for user "someone"')
+
+    monkeypatch.setattr(databricks.sdk, "WorkspaceClient", lambda *a, **k: Client())
+    monkeypatch.setattr(lakebase_access, "lakebase_connector", lambda *a: refused)
+    command = ["platform", "lakebase", "check", "--project", "proj", "--database", "app_db", "--principal", APP]
+    assert cli.main(command) == 1
+    assert "UNKNOWN" in capsys.readouterr().out
+
+
+URL = os.environ.get("LIGHTHOUSE_TEST_PG_URL", "")
+
+
+@pytest.mark.skipif(not URL, reason="LIGHTHOUSE_TEST_PG_URL not set")
+def test_on_postgres_a_role_without_create_is_reported():
+    import psycopg
+
+    tag = uuid.uuid4().hex[:8]
+    database, role = f"x104_db_{tag}", f"x104_app_{tag}"
+    dsn = URL.replace("postgresql+psycopg://", "postgresql://")
+    inside = psycopg.conninfo.make_conninfo(dsn, dbname=database)
+    with psycopg.connect(dsn, autocommit=True) as admin:
+        try:
+            admin.execute(f'CREATE DATABASE "{database}"')
+            admin.execute(f'CREATE ROLE "{role}"')
+
+            def status():
+                lines = lc.check(
+                    "proj",
+                    "production",
+                    database,
+                    Client(databases=(("db-1", database),)),
+                    lambda: psycopg.connect(inside, autocommit=True),
+                    role,
+                )
+                return _by_step(lines)["role"][0]
+
+            assert status() == "MISSING"
+            admin.execute(f'GRANT CONNECT, CREATE ON DATABASE "{database}" TO "{role}"')
+            assert status() == "OK"
+        finally:
+            admin.execute(f'DROP DATABASE IF EXISTS "{database}"')
+            admin.execute(f'DROP ROLE IF EXISTS "{role}"')

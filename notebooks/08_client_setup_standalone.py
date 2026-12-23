@@ -30,7 +30,7 @@
 
 # COMMAND ----------
 
-# MAGIC %pip install --quiet "databricks-sdk>=0.81" "mlflow[databricks]>=3.18,<4" "openai>=1.0" "pyyaml>=6" "alembic>=1.13,<2" "databricks-sqlalchemy>=2.0.8,<3" "databricks-agents>=1.13" "psycopg[binary]>=3.1"
+# MAGIC %pip install --quiet "databricks-sdk>=0.95" "mlflow[databricks]>=3.18,<4" "openai>=1.0" "pyyaml>=6" "alembic>=1.13,<2" "databricks-sqlalchemy>=2.0.8,<3" "databricks-agents>=1.13" "psycopg[binary]>=3.1"
 
 # COMMAND ----------
 

@@ -1,8 +1,8 @@
 """The app's access to Lakebase (X-71).
 
-An app's service principal reaches Lakebase only as a Postgres role of its own, and an autoscaling project cannot be
-bound to the app as a database resource, so Databricks does not make that role. Without it the app's conversation
-store falls back to SQLite ("password authentication failed") and conversations are lost at every restart. This module
+An app's service principal reaches Lakebase only as a Postgres role of its own. Databricks makes that role where the
+database is bound to the app as a resource (for an autoscaling project: ``postgres``, X-104); an app that is not bound
+has none until this module makes it. Without it the app's conversation store falls back to SQLite ("password authentication failed") and conversations are lost at every restart. This module
 works out, and with ``apply`` does, what the app needs, run once per workspace as a person who may manage the project:
 
 - the app's role (``databricks_create_role``, extension ``databricks_auth``);

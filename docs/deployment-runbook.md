@@ -323,7 +323,7 @@ lighthouse platform lakebase check --app <app-name>
 ```
 
 It says whether the project, its read-write endpoint, the database, the app's role, the schema's owner and the
-`vector` extension are there, prints the database's resource ID and lists the settings any deployment tool must pass.
+`vector` extension are there (exit code 1 unless every line is OK), prints the database's resource ID and lists the settings any deployment tool must pass.
 
 **Binding the project to the app (optional).** Set `lakebase.bind_as_app_resource: postgres` and `lakebase.database_id`
 (the last part of the database resource the check prints) in `config/environments/<env>.local.yaml`, then

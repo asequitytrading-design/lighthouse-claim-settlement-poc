@@ -1133,7 +1133,7 @@ def cmd_platform_lakebase_check(ctx: Context, args) -> int:
     from databricks.sdk import WorkspaceClient
 
     from .platform.lakebase_access import lakebase_connector
-    from .platform.lakebase_check import MISSING, UNKNOWN, check, report
+    from .platform.lakebase_check import OK, UNKNOWN, check, report
 
     project, branch, database = _lakebase_settings(args, "check")
     try:
@@ -1151,7 +1151,7 @@ def cmd_platform_lakebase_check(ctx: Context, args) -> int:
             ctx.logger.warning("lakebase_check_app_unknown", extra={"error_type": type(exc).__name__})
     lines = check(project, branch, database, client, lakebase_connector(project, branch, database), role or None)
     print(report(lines), file=ctx.out)
-    return 1 if any(status == MISSING for status, _, _ in lines) else 0
+    return 0 if all(status == OK for status, _, _ in lines) else 1
 
 
 def cmd_platform_lakebase_grant_app(ctx: Context, args) -> int:
@@ -1635,7 +1635,8 @@ def build_parser() -> argparse.ArgumentParser:
     grant_app.set_defaults(handler=cmd_platform_lakebase_grant_app)
     check = lakebase_commands.add_parser(
         "check",
-        help="What the project has of what the app needs (read-only; no host, token or person in the output)",
+        help="What the project has of what the app needs (read-only; no host, token or person in the output; "
+        "exit 1 unless everything is OK)",
     )
     check.add_argument("--app", default="lighthouse-demo-dev", help="Databricks App name (its service principal)")
     check.add_argument("--principal", help="The service principal's application ID, in place of --app")

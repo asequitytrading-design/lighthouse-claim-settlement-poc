@@ -54,16 +54,38 @@ def check(
     try:
         with connect() as connection:
             state = read_state(connection, role or "")
+            may_connect = may_create = True
+            if role is not None and state.role_exists:
+                may_connect, may_create = connection.execute(
+                    "SELECT has_database_privilege(%s, current_database(), 'CONNECT'), "
+                    "has_database_privilege(%s, current_database(), 'CREATE')",
+                    (role, role),
+                ).fetchone()
     except Exception as exc:
         named = explain(exc, database)
-        detail = str(named) if named else f"could not connect ({type(exc).__name__})"
-        lines.append((UNKNOWN, named.step if named else "connection", f"as the person running this: {detail}"))
+        step = named.step if named else "connection"
+        # explain() words its messages for the app's sign-in; this one is the person's
+        if step == "database":
+            detail = str(named)
+        else:
+            detail = (
+                f"the person running this could not connect ({step}): run it as someone with a Postgres role on this "
+                "project, such as its owner; the role, schema and extension were not checked"
+            )
+        lines.append((UNKNOWN, step, detail))
         return lines
     lines.append((OK, "connection", f"database {database!r} reached as the person running this"))
     if role is None:
         lines.append((UNKNOWN, "role", "the app is not known; name it with --app or --principal"))
     elif state.role_exists:
-        lines.append((OK, "role", "the app's service principal has a Postgres role"))
+        missing = [] if may_connect else ["CONNECT"]
+        if not may_create and not state.app_schema.exists:  # the app creates its schema at its first start
+            missing.append("CREATE")
+        if missing:
+            rights = " and ".join(missing)
+            lines.append((MISSING, "role", f"the app's role lacks {rights} on database {database!r} (grant-app)"))
+        else:
+            lines.append((OK, "role", "the app's service principal has a Postgres role that may use the database"))
     else:
         lines.append((MISSING, "role", "the app's service principal has no role (grant-app, or bind the project)"))
     schema = state.app_schema
