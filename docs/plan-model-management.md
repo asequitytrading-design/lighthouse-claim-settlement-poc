@@ -1,4 +1,4 @@
-# Implementation plan: model management (MM1 to MM12)
+# Implementation plan: model management (MM1 to MM13)
 
 **Status:** agreed for planning 2026-12-23. What is built, and *Done when*, is in `docs/spec-model-management.md`; this file
 says in which order, by whom, and what can go wrong. The Work board has the status.
@@ -8,7 +8,7 @@ says in which order, by whom, and what can go wrong. The Work board has the stat
 | Wave | TL | SDE3 | At the end, people can |
 |---|---|---|---|
 | 1 | **MM1** notices | **MM2** who depends on a model | record that a model ends and see what is affected |
-| 2 | **MM8** register | **MM9** CSV (file reading first, then the import on MM8) | keep the list of allowed models, by hand or by file, in `warn` |
+| 2 | **MM8** register | **MM13** shared CSV reading while MM8 is built, then **MM9** CSV import | keep the list of allowed models, by hand or by file, in `warn` |
 | 3 | **MM10** assessment | **MM11** council page (queue and decision first, scorecards last) | assess a model and decide on one page; then `enforce` |
 | 4 | **MM3** side-by-side evaluation | **MM4** evidence view | compare a replacement on their own prompts |
 | 5 | **MM5** decision, switch, rollback | **MM6** finish the page (after MM5) | replace a model from notice to retirement |

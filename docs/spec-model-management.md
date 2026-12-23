@@ -14,10 +14,13 @@ our own tables, named queries and existing ports. An item that finds it needs on
    Progress log entries; `gh pr list --base dev` for open work.
 2. Tell your assistant: *"Implement MM<n> from `docs/spec-model-management.md`"*. A question this file does not answer goes
    to the Lead, and the answer is added here in the same pull request.
-3. Branch `feat/mm<n>-<slug>` from `dev`, draft pull request at the first push (`docs/rules/team-workflow.md`).
-4. Local stack only. Nothing on Databricks without the Lead's OK.
+3. **Read before building** (the assistant too): the item's section; the decisions, data and API of its part (Part A for
+   MM8 to MM13, Part B for MM1 to MM7); *Rules for every item*; and in `docs/plan-model-management.md` the wave, the steps
+   inside an item and *Who works where*.
+4. Branch `feat/mm<n>-<slug>` from `dev`, draft pull request at the first push (`docs/rules/team-workflow.md`).
+5. Local stack only. Nothing on Databricks without the Lead's OK.
 
-# Part A: which models may be used (MM8 to MM12)
+# Part A: which models may be used (MM8 to MM13)
 
 ## What people get
 
@@ -219,12 +222,13 @@ Sizes: S up to 1 developer day, M 2-3 developer days.
 | MM1 | Lifecycle notices in the Catalog | TL | S | MM0 |
 | MM2 | Who depends on a model | SDE3 | M | MM0 |
 | MM8 | Model register, its rules and modes | TL | M | MM1 |
-| MM9 | Register by CSV: template, check, import, export | SDE3 | S | MM8 (the file reading can start before) |
+| MM13 | Shared safe reading of CSV files | SDE3 | S | MM0 |
+| MM9 | Register by CSV: template, check, import, export | SDE3 | S | MM8, MM13 |
 | MM10 | Assessment: parameters, screening, scorecard | TL | M | MM8, X-87 |
 | MM11 | Council page: queue, scorecards, decision, records | SDE3 | M | MM2, MM8; scorecards after MM10 |
 | MM12 | The council's own parameters | Lead | S | MM10, MM11, interviews |
 | MM3 | Upgrade record and side-by-side evaluation | TL | M | MM1, MM2, MM8, X-87 |
-| MM4 | Evidence view per prompt and per case | SDE3 | M | MM2 (built on the API above; merged after MM3) |
+| MM4 | Evidence view per prompt and per case | SDE3 | M | MM2, MM9, MM11 (built on the API above; merged after MM3) |
 | MM5 | Decision, switch and rollback | TL | M | MM3, X-80, X-89, X-91 |
 | MM6 | Finish the page: progress, reminders, retire, KPI | SDE3 | S | MM4, MM5 |
 | MM7 | Later: gradual traffic through Kong | not assigned | – | MM5, AG1 |
@@ -283,11 +287,20 @@ absent from seed pack and zip (`tests/test_build_handover.py`).
 **Done when:** in `enforce` only allowed models can be chosen or called anywhere, in `warn` the same cases are shown and
 logged, and in `off` the platform behaves as today.
 
+### MM13: shared safe reading of CSV files
+
+**Builds:** reading a file safely (size, row limit, UTF-8 with or without byte-order mark, header, formula cells) and writing
+the template and the result file move from `access/onboarding.py` into `csv_file.py`, with columns and limits given by the
+caller. The people import uses it and behaves exactly as before.
+
+**Tests:** the people import's tests pass unchanged; the shared parts are tested with a second, made-up set of columns.
+
+**Done when:** `access/onboarding.py` holds only what is about people, and nothing changes for an administrator.
+
 ### MM9: register by CSV
 
-**Builds:** *Download template*, *Import*, *Export* on the Register tab. Reading a file safely (size, UTF-8, header, formula
-cells, result file) moves from `access/onboarding.py` into a shared `csv_file.py` used by both, without changing the people
-import. Columns:
+**Builds:** *Download template*, *Import*, *Export* on the Register tab. The file is
+read with the shared `csv_file.py` (MM13). Columns:
 
 `provider, model, versions, platforms, type, released_on, retires_on, status, reference, review_on, uses, conditions, note`
 
