@@ -16,6 +16,13 @@ os.environ["LIGHTHOUSE_DEV_NAMES"] = ""
 os.environ["LIGHTHOUSE_GATEWAY_ADMIN"] = "none"
 os.environ["LIGHTHOUSE_USAGE_SOURCE"] = "none"
 os.environ["MLFLOW_TRACKING_URI"] = f"sqlite:///{_TMP}/mlflow.db"
+# No test signs in to a real Databricks workspace (X-102): without this, the SDK reads the developer's own
+# ~/.databrickscfg and DATABRICKS_* variables, and tests query the shared workspace.
+for _name in [n for n in os.environ if n.startswith("DATABRICKS_")]:
+    del os.environ[_name]
+os.environ["DATABRICKS_CONFIG_FILE"] = f"{_TMP}/no-databrickscfg"  # never written
+# Nor does MLflow's usage telemetry call out from a test run.
+os.environ["MLFLOW_DISABLE_TELEMETRY"] = "true"
 
 import mlflow  # noqa: E402
 import pytest  # noqa: E402

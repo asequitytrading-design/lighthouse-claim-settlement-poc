@@ -165,10 +165,16 @@ def check_ruff_format() -> Result:
     )
 
 
+def parallel_args() -> list[str]:
+    """Run the test files side by side when pytest-xdist is installed (X-102). A file stays on one worker: its
+    tests may share what it sets up (the Postgres platform tests share one schema)."""
+    return ["-n", "auto", "--dist", "loadfile"] if run([python(), "-c", "import xdist"]).returncode == 0 else []
+
+
 def check_pytest(pg_url: str | None) -> Result:
     if pg_url is None:  # --no-postgres: the platform tests skip themselves
         env = {k: v for k, v in os.environ.items() if k != "LIGHTHOUSE_TEST_PG_URL"} | {"PYTHONPATH": str(ROOT / "src")}
-        out = run([python(), "-m", "pytest", "-q", "-p", "no:cacheprovider"], env=env)
+        out = run([python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", *parallel_args()], env=env)
         counts = pytest_counts(out.stdout)
         if out.returncode != 0:
             failed = [line for line in out.stdout.splitlines() if line.startswith(("FAILED", "ERROR "))][:8]
@@ -183,7 +189,7 @@ def check_pytest(pg_url: str | None) -> Result:
             f"no Postgres at {urlparse(pg_url).hostname}:{urlparse(pg_url).port}: start one (see the top of this script) or set LIGHTHOUSE_TEST_PG_URL",
         )
     env = {**os.environ, "LIGHTHOUSE_TEST_PG_URL": pg_url, "PYTHONPATH": str(ROOT / "src")}
-    out = run([python(), "-m", "pytest", "-q", "-p", "no:cacheprovider"], env=env)
+    out = run([python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", *parallel_args()], env=env)
     counts = pytest_counts(out.stdout)
     if out.returncode != 0:
         failed = [line for line in out.stdout.splitlines() if line.startswith(("FAILED", "ERROR "))][:8]
