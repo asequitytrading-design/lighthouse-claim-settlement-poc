@@ -4,6 +4,7 @@ first opened (the retry and the loading notice are tested in ``apps/lighthouse_d
 
 from __future__ import annotations
 
+import asyncio
 import gzip
 import json
 import re
@@ -109,6 +110,78 @@ def test_api_responses_are_not_touched(client):
 )
 def test_accept_encoding_is_read_with_its_weights(header, allowed):
     assert accepted_encodings(header) == allowed
+
+
+# ------------------------------------------------------------------ only the built UI's files (X-73)
+OUTSIDE = b"not a file of the web UI"
+
+
+def _raw_get(app, path: str) -> tuple[int, bytes]:
+    """GET with the path exactly as the server hands it over: an HTTP client would tidy ``..`` away first."""
+    sent: list[dict] = []
+    requests = [{"type": "http.request", "body": b"", "more_body": False}]
+
+    async def receive() -> dict:
+        if requests:
+            return requests.pop()
+        return await asyncio.Future()  # a client that stays connected until it has the answer
+
+    async def send(message: dict) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"host", b"testserver")],
+        "client": ("127.0.0.1", 50000),
+        "server": ("testserver", 80),
+    }
+    asyncio.run(app(scope, receive, send))
+    status = next(m["status"] for m in sent if m["type"] == "http.response.start")
+    return status, b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
+
+
+@pytest.mark.parametrize("mode", ["off", "enforce"])
+def test_a_path_that_leaves_the_built_ui_gets_the_page_not_the_file(tmp_path, mode):
+    dist = _dist(tmp_path)
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(OUTSIDE)
+    (dist / "linked.txt").symlink_to(outside)
+    app, _, _ = _app(mode, web_dist=dist)
+    page = (dist / "index.html").read_bytes()
+    # "..%2F" reaches the app decoded, as "../"; a leading "//" makes the rest an absolute path
+    for path in ("/../outside.txt", "/assets-none/../../outside.txt", f"/{outside}", "/linked.txt"):
+        assert _raw_get(app, path) == (200, page), path
+    response = TestClient(app).get("/..%2Foutside.txt")
+    assert response.status_code == 200 and response.content == page
+    for path in ("/assets/../../outside.txt", f"/assets/{outside}"):
+        status, body = _raw_get(app, path)
+        assert status == 404 and OUTSIDE not in body, path
+
+
+def test_a_path_no_file_system_takes_gets_the_page(tmp_path):
+    dist = _dist(tmp_path)
+    app, _, _ = _app("off", web_dist=dist)
+    page = (dist / "index.html").read_bytes()
+    for path in ("/nul\x00.txt", "/" + "a" * 5000):
+        assert _raw_get(app, path) == (200, page), path[:20]
+
+
+def test_the_uis_own_files_and_pages_still_load(tmp_path):
+    dist = _dist(tmp_path)
+    (dist / "favicon.svg").write_text("<svg/>")
+    app, _, _ = _app("off", web_dist=dist)
+    page = (dist / "index.html").read_bytes()
+    assert _raw_get(app, "/favicon.svg") == (200, b"<svg/>")
+    for path in ("/", "/prompts", "/evaluations/a-run", "/index.html"):
+        assert _raw_get(app, path) == (200, page), path
 
 
 # ------------------------------------------------------------------ the budget
