@@ -440,7 +440,7 @@ function ModelCatalog({ route, onRoute }: { route: string[]; onRoute: (parts: st
                             {m.in_catalog ? (
                               <>
                                 <IconButton icon={Pencil} label={`Edit ${m.key}`} tip="Edit" onClick={() => onRoute(["edit", m.key])} />
-                                {m.status !== "retired" && (
+                                {(m.status !== "retired" || m.notice) && ( // a retired model: only to change or withdraw what exists
                                   <IconButton
                                     icon={BellRing}
                                     label={`${m.notice ? "Edit" : "Record"} notice of ${m.key}`}
