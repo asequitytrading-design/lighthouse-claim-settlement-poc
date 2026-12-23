@@ -38,7 +38,8 @@ check who still uses a model (`why_not_retire`, `EvalConfigs.using_model`), `eva
 | MM-D6 | **Only the model changes.** Both models are evaluated anew on the same published prompt version, golden set version, evaluation spec, scorers and judge. Older runs are never used as the baseline. | Otherwise a difference could come from the dataset or the scorers. |
 | MM-D7 | **App chat models only.** Replacing a judge or an embeddings model is out of scope; the impact list still shows where they are used, with that note. | Another judge changes every score, so before and after cannot be compared; another embeddings model needs a new index. |
 | MM-D8 | **Switching gives an agent a new version with the replacement as its model.** An agent without a model of its own follows the app's default; switching gives it one. Rollback is again a new version with the previous value. The app's default model is changed by a platform administrator, last. | Agent versions are the history; nothing is edited in place. |
-| MM-D9 | **The replacement** is a chat model of the catalog, `approved` or `candidate`, not retired, without a retirement notice of its own, and of another family than the judge. | ADR-003 (judge of another family); no upgrade to a model that ends too. |
+| MM-D9 | **The replacement** is a chat model of the catalog, `approved` or `candidate`, not retired, without a retirement notice of its own, allowed in this environment (MM-D11), and of another family than the judge. | ADR-003 (judge of another family); no upgrade to a model that ends too. |
+| MM-D11 | **An environment can allow only certain models** (MM8): provider, family with versions, and the platform that runs them (for example AWS Bedrock, Azure, Databricks). It applies to app models, judges and embeddings. No list means no limit (local development). The list is the environment's own configuration, never in the repository. | A company approves models and providers centrally; the platform must not offer, evaluate or switch to another one. |
 | MM-D10 | **The verdict is evidence, never an approval**, and no single score hides a case that got worse. | ADR-008, ADR-009. |
 
 ## Data
@@ -123,13 +124,14 @@ Sizes: S up to 1 developer day, M 2-3 developer days.
 | MM0 | This spec and the Work board rows | Lead | S | – |
 | MM1 | Lifecycle notices in the Catalog | TL | S | MM0 |
 | MM2 | Who depends on a model | SDE3 | M | MM0 |
-| MM3 | Upgrade record and side-by-side evaluation | TL | M | MM1, MM2, X-87 |
+| MM8 | Allowed models per environment | TL | S | MM1 |
+| MM3 | Upgrade record and side-by-side evaluation | TL | M | MM1, MM2, MM8, X-87 |
 | MM4 | Evidence view per prompt and per case | SDE3 | M | MM2 (built on the API above; merged after MM3) |
 | MM5 | Decision, switch and rollback | TL | M | MM3, X-80, X-89, X-91 |
 | MM6 | Finish the page: progress, reminders, retire, KPI | SDE3 | S | MM4, MM5 |
 | MM7 | Later: gradual traffic through Kong | not assigned | – | MM5, AG1 |
 
-MM1 and MM2 run at the same time, then MM3 and MM4. Files: the TL works in the Catalog (`PlatformPages.tsx`, new
+MM1 and MM2 run at the same time, then MM8, then MM3 and MM4. Files: the TL works in the Catalog (`PlatformPages.tsx`, new
 `ModelNotice.tsx`), the SDE3 in `ModelUpgrade.tsx` and its parts, so the two do not edit the same component.
 
 ### MM1: lifecycle notices
@@ -164,6 +166,30 @@ agree; Postgres test of the new named queries.
 
 **Done when:** for any model of the catalog the page lists what depends on it for the signed-in person, and retiring is
 refused for exactly the reasons listed.
+
+### MM8: allowed models per environment
+
+**Builds:** a list `models.allowed` in the environment's configuration (`config/environments/<env>.local.yaml`, git-ignored;
+the template and the local example show made-up entries): `provider`, `family`, `versions` (exact, a range such as
+`4.5-4.8`, or a major version such as `6.x`), `platforms`, `released_on`, `retires_on` (empty: not announced). The catalog
+entry says which platform runs it. `AllowedModels` in core answers *allowed*, *not allowed* or *cannot tell* with the
+reason; *cannot tell* (no version or platform on the entry) counts as not allowed. With a list in force:
+- saving a model as `approved` or `candidate`, and choosing a default, judge, embeddings model or replacement, is refused
+  when it is not allowed; such models are not offered for chat, the Playground, agents and evaluations, nor accepted by
+  the API, the CLI or a job;
+- the Catalog shows *Not allowed here* with the reason, and *Who depends on it* (MM2) works for them, so they can be
+  replaced; the setup doctor fails when the app's default, judge or embeddings model is not allowed;
+- a `retires_on` in the list is suggested as a notice (MM1), never recorded by itself.
+
+A model the platform has no use for (its type is neither chat nor embeddings, such as speech) may be on the list but
+cannot be added to the catalog.
+
+**Tests:** exact version, range and major version (4.10 is not inside 4.5-4.8); same family on a platform that is not
+allowed; no list; an entry without a version; a model that is not allowed called through the API, CLI and a job; the
+doctor; the list never appears in logs, the seed pack or the hand-over zip (`tests/test_build_handover.py`).
+
+**Done when:** with a list in the local environment, only listed models can be saved for use, chosen or called, and
+removing the list restores today's behaviour.
 
 ### MM3: upgrade record and side-by-side evaluation
 
