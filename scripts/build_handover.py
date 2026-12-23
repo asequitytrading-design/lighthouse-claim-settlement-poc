@@ -262,7 +262,7 @@ Follow `docs/deployment-runbook.md` (route B: workspace UI and notebooks only).
 
 ## What is new in this release
 
-Apply platform revision 0038 and the background-job store (`lighthouse platform ops upgrade`, only when
+Apply platform revision 0039 and the background-job store (`lighthouse platform ops upgrade`, only when
 `lakebase.ops_store: lakebase`) with or before this code (runbook *Upgrade*).
 
 - **Background jobs**: evaluations, Playground runs, Studio drafts, scorer trials, dataset uploads and imports,

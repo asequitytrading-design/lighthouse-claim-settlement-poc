@@ -81,9 +81,10 @@ export default function ModelNoticeDialog({
   onSaved: (message: string) => void;
 }) {
   const now = model.notice;
+  const suggested = !now && model.register_retires_on ? model.register_retires_on : null; // the register says it ends (MM8)
   const [form, setForm] = useState({
     kind: now?.kind ?? "retiring",
-    cutoff_on: now?.cutoff_on ?? "",
+    cutoff_on: now?.cutoff_on ?? suggested ?? "",
     replacement_key: now?.replacement_key ?? "",
     source: now?.source ?? "",
     note: now?.note ?? "",
@@ -196,6 +197,11 @@ export default function ModelNoticeDialog({
       }
     >
       <div className="space-y-4">
+        {suggested && (
+          <p role="status" className="rounded-lg border border-line bg-sunken/60 px-3 py-2 text-sm">
+            The register says this model ends on {day(suggested)}. Check it and save it as a notice.
+          </p>
+        )}
         <fieldset>
           <legend className="text-sm font-medium">What the provider announced</legend>
           <div className="mt-2 space-y-2 text-sm">

@@ -1687,3 +1687,34 @@ its progress has to live somewhere both the worker and the API read.
 The conversation store holds a turn's events (tool summaries, the answer) next to its messages. A separate worker
 service needs the conversation store in Postgres or Lakebase (PF7).
 
+## ADR-054: The model register: which models may be used (2026-12-23)
+
+**Context.** The catalog (ADR-041) says which models the platform can call, not which ones the company has approved.
+Approvers (an AI council, enterprise architecture) need one place for what is allowed, with history, that the platform
+itself obeys, and that cannot be bypassed by an API, the CLI, a job or an agent (`docs/spec-model-management.md`, Part A).
+
+**Decision.**
+- **The register is data**, edited in the app (CSV import follows in MM9), kept like the catalog as slowly changing rows
+  (`model_register`, revision 0039; decisions in `model_decision`, written once). An environment's real list never goes into
+  the repository, the seed pack or the hand-over zip (a test pins it).
+- **Three modes** in the profile, `model_register.mode`: `off` (default; nothing is checked, the register is not read),
+  `warn` (what would be refused is shown and logged) and `enforce`. Like the access mode, it is deployment configuration.
+- **One rule in core** (`platform/model_register/policy.py`, `ModelPolicy`): *allowed*, *not allowed* or *cannot tell*, with the
+  reason. It is asked where a model is offered (`OfferedModels`) and where it is called (`build_chat_model`,
+  `build_embedding_model`, `build_judge_binding`, and the catalog verification clients), so nothing goes round it; a test
+  finds every place that builds a model client. In `enforce`, a register that cannot be read keeps its last known state;
+  without one, calls are refused. The built-in test model that makes no call is always allowed.
+- **What cannot be matched is not allowed:** a catalog model without a register entry, a version inside the entry's rule, or
+  a platform the entry lists. Version rules are an empty text, an exact version, a range or `6.x`, compared number by number.
+- **The role `model_council`** is an organization role that counts only in Platform Team (like `model.catalog.edit`) and is
+  granted by superadmins only: it carries `model.register.decide`, which an organization admin does not hold, and an admin
+  cannot grant what they do not hold. It reads like a viewer, so it opens no other organization's prompts.
+- **Administrators propose, the council decides.** In this item people only propose and edit. **An edit of what is enforced
+  (provider, model, versions, platforms, type, uses) sends an allowed entry back to *proposed*** and an edit of a rejected or
+  withdrawn entry re-proposes it, so nobody widens an approval by editing it. This rule is the author's reading of the spec,
+  to confirm with the Lead before MM11.
+
+**Consequences.** Until the council page exists (MM11) no entry becomes *allowed* in the app, so `enforce` is for later;
+`warn` already shows what would be refused. A client that calls a provider directly, past Nebula and its gateway, is outside
+what the register can enforce. Rollback is the profile: `warn` or `off`; no data changes.
+

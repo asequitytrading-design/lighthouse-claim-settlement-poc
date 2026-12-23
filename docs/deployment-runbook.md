@@ -230,6 +230,7 @@ Note the Genie space ID printed by `genie ensure`.
 `0035_people`, a new column that makes e-mail addresses unique across the platform, statuses `invited` and `suspended` (`disabled` becomes `suspended`) and a home organization for every person (Platform Team when they have a role there, otherwise the organization of their oldest role). Addresses shared by several people are reported in the log by principal ID and are not merged; people who hold roles in two organizations keep them. Then run `lighthouse access bootstrap` (notebook 00 step 1 does it) to install the default superadmin;
 `0037_job_limit`, a new empty table for background-job limits set by superadmins on the *Job limits* page (empty: the deployment's `jobs` and `worker.max_concurrent` count; ADR-051). A saved `max_concurrent` applies when a worker next starts.
 `0038_model_notice`, a new empty table for lifecycle notices of models (a provider's announcement that a model is deprecated or ends), recorded by platform administrators on the Catalog tab; nothing is retired by a notice (MM1);
+`0039_model_register`, two new empty tables for the model register (which models may be used: entries with history, and the council's decisions) and three columns on `model_catalog` (register entry, version, platform); nothing reads them while the profile's `model_register.mode` is `off`, the default (MM8, ADR-054);
 `0022_gateway_agent`, a new table for agents in the AI gateway (empty where the gateway is managed elsewhere);
 `0023_gateway_usage_agent`, two columns on `gateway_usage` (agent and prompt name) and the views that show them;
 `0024_gateway_model`, a new table for the model behind each gateway alias and a column for the aliases an agent may call;
@@ -254,6 +255,15 @@ lighthouse --profile databricks platform db current --catalog $CATALOG --prefix 
 lighthouse --profile databricks platform db sql --from <current revision> --catalog $CATALOG --prefix $PREFIX
 lighthouse --profile databricks platform db upgrade --catalog $CATALOG --prefix $PREFIX --warehouse $WAREHOUSE
 ```
+
+**Bringing the model register into an environment (MM8, ADR-054).** Deploy with the register `off` (the default), applying
+revision 0039 with or before the code. Then, in Model Management: (1) the model council gets its role in Platform Team (a
+superadmin grants `model_council`); (2) propose the environment's allowed models in the *Register* tab; (3) give each catalog
+model its register entry, version and platform in the Catalog form, and choose the default, judge (another family than the
+default) and embeddings model from the allowed ones; (4) set `model_register.mode` to `warn` in the profile
+(`LIGHTHOUSE_MODEL_REGISTER_MODE`), look at the *Not allowed here* badges and the `model_call_not_allowed` log lines, and
+correct them; the Doctor must show no missing default model; (5) switch to `enforce`. Way back: set `warn` or `off`; no data
+changes. The environment's real list of allowed models is entered in the app and never goes into the repository.
 
 The operational store for background jobs (Postgres: Lakebase now, Amazon RDS for PostgreSQL later) has its own
 revisions (`ops_0001` job tables, `ops_0002` `schedule_run` for the worker schedules, `ops_0003` the index that finds a
