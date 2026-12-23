@@ -406,7 +406,7 @@ function ModelCatalog({ route, onRoute }: { route: string[]; onRoute: (parts: st
                             {m.default_judge && <Badge tone="accent">judge default</Badge>}
                           </div>
                           <div className="text-xs text-muted">{[m.family, m.provider].filter(Boolean).join(" · ") || m.task}</div>
-                          {m.notice && <NoticeBadge notice={m.notice} />}
+                          {m.notice && <NoticeBadge notice={m.notice} retired={m.status === "retired"} />}
                         </td>
                         <td className={td}>{m.roles.length ? m.roles.join(", ") : m.task}</td>
                         <td className={td}>

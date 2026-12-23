@@ -1049,8 +1049,10 @@ export type ModelNotice = {
   replacement_key: string | null;
   source: string | null;
   note: string | null;
-  edited_by: string | null;
+  edited_by: string | null; // only for people who may edit the catalog
   valid_from: string | null;
+  replacement_ends_on?: string | null; // the replacement has a notice of its own that ends it
+  replacement_retired?: boolean;
 };
 export type NoticeFields = {
   kind: string;

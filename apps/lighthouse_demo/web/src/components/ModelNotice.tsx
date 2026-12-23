@@ -29,26 +29,39 @@ const Source = ({ value }: { value: string }) =>
     <span>{value}</span>
   );
 
-export function NoticeBadge({ notice }: { notice: ModelNotice }) {
+export function NoticeBadge({ notice, retired = false }: { notice: ModelNotice; retired?: boolean }) {
   const ends = notice.kind === "retiring" && notice.cutoff_on;
   const text = ends ? `${notice.ended ? "Ended" : "Ends"} ${day(notice.cutoff_on!)}` : "Deprecated";
-  const title = notice.ended
-    ? "The provider's cutoff has passed. The model stays in the catalog until someone retires it."
-    : notice.kind === "deprecated"
-      ? "The provider says to choose another model. It still answers."
-      : notice.days_left != null
-        ? `${notice.days_left === 1 ? "1 day" : `${notice.days_left} days`} left`
-        : undefined;
+  const title = retired
+    ? "The model is retired."
+    : notice.ended
+      ? "The provider's cutoff has passed. The model stays in the catalog until someone retires it."
+      : notice.kind === "deprecated"
+        ? "The provider says to choose another model. It still answers."
+        : notice.days_left != null
+          ? `${notice.days_left === 1 ? "1 day" : `${notice.days_left} days`} left`
+          : undefined;
+  // a recommendation made earlier must not read as good once the replacement itself is going
+  const later = notice.replacement_retired ? " (retired)" : notice.replacement_ends_on ? ` (ends ${day(notice.replacement_ends_on)})` : "";
+  const line = [
+    notice.replacement_key && `Use ${notice.replacement_key}${later}`,
+    notice.kind === "deprecated" && notice.cutoff_on && `Cutoff ${day(notice.cutoff_on)}`,
+  ].filter(Boolean);
   return (
     <div className="mt-1 space-y-0.5">
-      <Badge tone={notice.ended ? "bad" : "warn"} title={title}>
+      <Badge tone={notice.ended && !retired ? "bad" : "warn"} title={title}>
         {text}
       </Badge>
-      {(notice.replacement_key || notice.source) && (
+      {(line.length > 0 || notice.source) && (
         <div className="text-xs text-muted whitespace-normal max-w-64">
-          {notice.replacement_key && <span>Use {notice.replacement_key}</span>}
-          {notice.replacement_key && notice.source && " · "}
+          {line.join(" · ")}
+          {line.length > 0 && notice.source && " · "}
           {notice.source && <Source value={notice.source} />}
+        </div>
+      )}
+      {notice.note && (
+        <div className="text-xs text-muted whitespace-normal max-w-64 line-clamp-2" title={notice.note}>
+          {notice.note}
         </div>
       )}
     </div>
@@ -83,14 +96,17 @@ export default function ModelNoticeDialog({
     setForm((f) => ({ ...f, [key]: value }));
     setFields(({ [key]: _, ...rest }) => rest);
   };
-  // the server decides (MM-D9); the list only leaves out what it would refuse
+  // the server decides (MM-D9); the list only leaves out what it would refuse. A model that answers is not replaced by one
+  // of the judge's family (a judge must not score its own family's answers).
+  const judgeFamily = models.find((m) => m.default_judge)?.family ?? null;
   const choices = models.filter(
     (m) =>
       m.in_catalog &&
       m.key !== model.key &&
       m.task === model.task &&
       ["approved", "candidate"].includes(m.status) &&
-      m.notice?.kind !== "retiring",
+      m.notice?.kind !== "retiring" &&
+      !(model.roles.includes("app") && judgeFamily && m.family === judgeFamily),
   );
   const save = async () => {
     setBusy(true);
@@ -245,7 +261,7 @@ export default function ModelNoticeDialog({
               ))}
             </select>
           ),
-          "Only approved or candidate models that do not end themselves.",
+          "Approved or candidate models that do not end themselves; for a model that answers, not of the judge's family.",
         )}
         {row(
           "Source",
