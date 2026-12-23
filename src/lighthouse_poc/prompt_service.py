@@ -121,8 +121,11 @@ class PromptRegistryService:
         hit = self._cache.get(key)
         if hit and hit[0] > time.monotonic():
             return hit[1]
+        generation = self._generation
         value = fn()
-        self._cache[key] = (time.monotonic() + self._ttl, value)
+        with self._refresh_lock:
+            if generation == self._generation:  # something changed while it was read: answer it, do not keep it
+                self._cache[key] = (time.monotonic() + self._ttl, value)
         return value
 
     def invalidate(self, name: str | None = None) -> None:

@@ -128,3 +128,21 @@ def test_an_old_list_is_shown_while_it_is_read_again(monkeypatch):
             break
         time.sleep(0.02)
     assert service._cache["prompts"][1][0]["published_version"] == "3"
+
+
+def test_a_read_that_started_before_a_change_is_not_kept(monkeypatch):
+    profile = load_profile("local", env={})
+    name = profile.prompt_name
+    client = Client([name])
+    service = _service(client, monkeypatch)
+    search = client.search_prompt_versions
+
+    def changed_meanwhile(prompt, page_token=None):
+        found = search(prompt, page_token)
+        service.invalidate(prompt)  # a publish lands while this read is still running
+        return found
+
+    client.search_prompt_versions = changed_meanwhile
+    service.versions(name)
+    client.search_prompt_versions, client.published[name] = search, "3"
+    assert "champion" in next(v for v in service.versions(name) if v["version"] == "3")["aliases"]
