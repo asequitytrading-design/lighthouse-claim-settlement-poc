@@ -139,7 +139,8 @@ def _whole_dataset(params) -> Check:
     scored, total = params.get("dataset_cases"), params.get("dataset_total_cases")
     if total is None:
         return Check("whole_dataset", False, "the run does not record the dataset's size; run the evaluation again")
-    return Check("whole_dataset", scored == total, f"{scored} of {total} cases scored")
+    dataset = params.get("dataset", "the dataset")  # named: the reviewer sees what was scored, golden set or not
+    return Check("whole_dataset", scored == total, f"{scored} of {total} cases of {dataset} scored")
 
 
 def _judges_complete(params, metrics) -> Check:
