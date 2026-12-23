@@ -285,13 +285,17 @@ Apply platform revision 0038 (runbook *Upgrade*) with or before this code. The a
    `LIGHTHOUSE_LAKEBASE_BRANCH` (default `production`) and `LIGHTHOUSE_LAKEBASE_DATABASE` (default
    `databricks_postgres`). A deployment tool that keeps an app's earlier settings may not pass them: check them in the
    app's environment.
-2. Give the app's identity its access (`lighthouse platform lakebase grant-app --app <app>`, then with `--apply`;
-   or notebook 00 step 3b). The project's owner creates the `vector` extension once in that database.
-3. Restart the app, sign in and open `/api/health/deep`. In `conversation_store`, `in_use: lakebase` and
+2. The app signs in with OAuth as its own service principal: no database password or secret goes into its settings.
+   Its Postgres role must be that service principal's (the role's name is its client ID), of the OAuth kind, not a
+   native password role. Leave `PGUSER` unset, or set it to that client ID.
+3. Give the role its rights (`lighthouse platform lakebase grant-app --app <app>` reports; `--apply` does it; or
+   notebook 00 step 3b). A role that already exists is kept and gets only what is missing. The project's owner
+   creates the `vector` extension once in that database.
+4. Restart the app, sign in and open `/api/health/deep`. In `conversation_store`, `in_use: lakebase` and
    `fallback: false` mean it works. Otherwise `step` and `reason` name what failed: project, endpoint, credential,
    connection, role, database, schema or extension. `cache_fallback` means conversations are fine and only the
    semantic cache runs in memory.
-4. Start a conversation, restart the app and check that it is still there.
+5. Start a conversation, restart the app and check that it is still there.
 
 - Earlier releases: organizations and people, the superadmin, people files, moving a person, demo data in
   `seed/demo`, the access check, the Claims Copilot, portability (Postgres as a second target).
