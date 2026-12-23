@@ -189,6 +189,7 @@ assert (
 lakebase_project = load_workspace_config().lakebase_project
 if lakebase_project and not lakebase_project.startswith("<"):
     assert lighthouse(["--profile", PROFILE, "platform", "lakebase", "grant-app", "--app", app.name, "--apply"]) == 0
+    lighthouse(["--profile", PROFILE, "platform", "lakebase", "check", "--app", app.name])  # read-only report
 else:
     print("no Lakebase project in config/workspace.yaml: skipped (the app keeps conversations in SQLite)")
 

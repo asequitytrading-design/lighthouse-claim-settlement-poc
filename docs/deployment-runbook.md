@@ -299,9 +299,8 @@ No Lakebase in the workspace: see Troubleshooting ("Lakebase not available").
 **Where the app keeps conversations.** The app reads the project from its settings: `lakebase.project`,
 `lakebase.branch` (default `production`), `lakebase.database` and `lakebase.session_store: lakebase` in
 `config/environments/<env>.local.yaml` (git-ignored; `python scripts/lh_env.py render` writes them into the bundle
-variables). An autoscaling project cannot be bound to the app as a database resource, so the app gets no `PGHOST`:
-it finds the host from the project and branch through the workspace API (`lakebase.host` is only needed where that
-API is not allowed). The database named in `lakebase.database` must exist in the project (`databricks_postgres`
+variables). Without a bound database the app gets no `PGHOST`: it finds the host from the project and branch through
+the workspace API (`lakebase.host` is only needed where that API is not allowed). The database named in `lakebase.database` must exist in the project (`databricks_postgres`
 always does). The app's own identity needs a Postgres role in the project that owns its schema `lighthouse_app`
 and may run jobs in `lighthouse_ops`. After the first deploy, as a person who may manage the project (notebook 00
 step 3b does the same):
@@ -316,6 +315,23 @@ is re-runnable. A `lighthouse_app` schema made earlier by someone else (a test f
 to the app with its tables; objects of a third person are counted and must be handed over by that person. Without the
 role the app falls back to SQLite with `reason` "password authentication failed"; with someone else's schema,
 `InsufficientPrivilege`.
+
+**Check the project at any time** (read-only; the output holds no host, token or person, so it can go into a ticket):
+
+```powershell
+lighthouse platform lakebase check --app <app-name>
+```
+
+It says whether the project, its read-write endpoint, the database, the app's role, the schema's owner and the
+`vector` extension are there, prints the database's resource ID and lists the settings any deployment tool must pass.
+
+**Binding the project to the app (optional).** Set `lakebase.bind_as_app_resource: postgres` and `lakebase.database_id`
+(the last part of the database resource the check prints) in `config/environments/<env>.local.yaml`, then
+`python scripts/lh_env.py render`. Databricks then makes, or reuses, the app's Postgres role, grants `CONNECT` and
+`CREATE` on the database and sets `PGHOST`. The person who deploys needs **Can Manage** on the project. `grant-app`
+is still needed where `lighthouse_app` or `lighthouse_ops` already belongs to someone else. An app already bound with
+the `database` resource type (a provisioned instance, `true`) is not switched to `postgres`: the two make separate
+roles. Where another tool deploys the app, add the same resource there, or leave it unbound.
 
 **Check it after the deploy:** `GET /api/health/deep` → `conversation_store` says `in_use: lakebase`,
 `fallback: false`; with a fallback, `reason` says why (for example a missing project name or `InsufficientPrivilege`).

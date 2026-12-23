@@ -24,6 +24,7 @@ lakebase:
   host: ""
   session_store: sqlite            # sessions on the container disk; Free Edition has no Lakebase
   bind_as_app_resource: false
+  database_id: <database-resource-id>   # only for bind_as_app_resource: postgres; in <env>.local.yaml
 
 models:                            # serving endpoints that exist on Free Edition (probed 2026-12-10)
   small: databricks-gpt-oss-20b

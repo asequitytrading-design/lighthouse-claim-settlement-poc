@@ -302,15 +302,25 @@ if CREATE_EXTENSION and C["session_store"] == "lakebase" and C["lakebase_host"]:
     import psycopg
 
     try:
-        credential = w.database.generate_database_credential(
-            request_id=str(uuid.uuid4()), instance_names=[C["lakebase_instance"]]
-        )
+        try:  # an autoscaling project: a credential for its read-write endpoint
+            branch = f"projects/{C['lakebase_instance']}/branches/{C.get('lakebase_branch') or 'production'}"
+            endpoints = w.api_client.do("GET", f"/api/2.0/postgres/{branch}/endpoints").get("endpoints") or []
+            endpoint = next(
+                e["name"]
+                for e in endpoints
+                if (e.get("status") or {}).get("endpoint_type") == "ENDPOINT_TYPE_READ_WRITE"
+            )
+            token = w.api_client.do("POST", "/api/2.0/postgres/credentials", body={"endpoint": endpoint})["token"]
+        except Exception:  # a provisioned instance
+            token = w.database.generate_database_credential(
+                request_id=str(uuid.uuid4()), instance_names=[C["lakebase_instance"]]
+            ).token
         with psycopg.connect(
             host=C["lakebase_host"],
             port=5432,
             dbname=C["lakebase_database"],
             user=me,
-            password=credential.token,
+            password=token,
             sslmode="require",
             autocommit=True,
         ) as connection:
