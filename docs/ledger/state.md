@@ -18,7 +18,9 @@ Current state only: short, overwritten when it changes (history goes to `log/`).
 - **Monday 2026-12-21:** update the architecture (AWS + Databricks + Kong) with this week's changes (X-65).
 - **Current focus (P0):** the app is slow on the client's Databricks workspace: plan PF0-PF9 in
   `docs/spec-performance.md` (measure first; X-17 formatting merges before any PF branch).
-- **Blocks the client (P0, Lead):** conversations in an existing Lakebase project, X-103 then X-104.
+- **Performance, second round (P0):** X-113 (logging) first, then X-108 and X-111, X-110, X-107, X-109 (Lead); PF8 can
+  start (TL). Findings: the log entry of X-107 to X-113.
+- **Lakebase:** X-103 and X-104 are merged; still to be confirmed on the client's workspace.
 - **Next (P0, Lead):** nobody waits: long actions as jobs on PgQueuer, a worker service and three modules
   (`docs/spec-async-jobs.md`, Q0-Q14; Q0 spike first).
 - **Next for the TL and SDE3 (P1):** model management, MM1-MM14:
