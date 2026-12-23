@@ -27,6 +27,8 @@ from .service import JobService
 from .store import jobs_channel
 
 OVERLAP = timedelta(seconds=2)  # a transaction's now() can be older than its commit: read a little back
+# below the five minutes after which proxies and platforms cut a request: the stream ends itself, cleanly
+STREAM_SECONDS = 270.0
 PAGE, MAX_PAGE = 50, 2000  # a full page is read again at once with a larger limit (a burst never waits for a wake-up)
 
 
@@ -74,6 +76,7 @@ class JobWakeups:
             try:
                 await connection.execute(f"LISTEN {channel}")
                 self.listening, self.notified, backoff = True, False, 1.0  # trusted again after the first NOTIFY
+                await self._prove(channel)  # an idle stream must not wait for the first job to learn the path works
                 while self._subscribers:
                     async for _ in connection.notifies(timeout=5.0):
                         self.notified = True
@@ -88,6 +91,18 @@ class JobWakeups:
                     pass
         self._task = None
 
+    async def _prove(self, channel: str) -> None:
+        """Send one notification of our own, from another connection as the worker would. It arrives where
+        notifications work; through a pooler that drops them it never does, and the streams go on polling."""
+        try:
+            sender = await self.ops.connect_async()
+            try:
+                await sender.execute("SELECT pg_notify(%s, '')", (channel,))
+            finally:
+                await sender.close()
+        except Exception as exc:  # noqa: BLE001 - unproven: the streams poll until a real notification arrives
+            self.logger.info("job feed notify unproven", extra={"error_type": type(exc).__name__})
+
 
 class JobFeed:
     def __init__(
@@ -98,11 +113,13 @@ class JobFeed:
         poll: float = 2.0,
         max_poll: float = 15.0,
         keepalive: float = 15.0,
+        access_every: float = 60.0,
         clock=lambda: datetime.now(timezone.utc),
     ):
         self.service = service
         self.wakeups = wakeups
         self.poll, self.max_poll, self.keepalive = poll, max_poll, keepalive
+        self.access_every = access_every  # how long an idle stream goes before access is looked up and jobs are read
         self.clock = clock
         service.on_change(wakeups.ping)
 
@@ -119,15 +136,18 @@ class JobFeed:
                 return changed
             limit = min(limit * 4, MAX_PAGE)
 
-    async def events(self, requester: Requester, *, timeout: float = 300.0) -> AsyncIterator[dict]:
+    async def events(self, requester: Requester, *, timeout: float = STREAM_SECONDS) -> AsyncIterator[dict]:
         """``ready`` (how updates arrive), then one ``job`` event per change the person may see, ``keepalive``
-        while nothing changes, and ``end`` after ``timeout`` seconds. Access is looked up again on every cycle (QD-5):
+        while nothing changes, and ``end`` after ``timeout`` seconds. While notifications work, an idle stream asks
+        nothing: it waits to be woken. Access is looked up again before any job is sent and at least every
+        ``access_every`` seconds (QD-5, X-110):
         when it is gone (suspended, role removed, organization changed) the stream sends ``access_changed`` with the
         catalogued notice and ends."""
         viewer = await asyncio.to_thread(self.service.viewer, requester)
         wake: asyncio.Event | None = None  # subscribed only once the response runs: a stream never sent holds nothing
         since, seen = self.clock() - OVERLAP, {}
         wait, quiet, deadline = self.poll, 0.0, asyncio.get_running_loop().time() + timeout
+        checked = time.monotonic()
         mode, sent, opened = "notify" if self.wakeups.ops is not None else "local", 0, time.monotonic()
         log = self.wakeups.logger
         log.info("job stream opened", extra={"kpi_name": "jobs_stream_opened", "mode": mode, "org_id": viewer.org_id})
@@ -140,29 +160,41 @@ class JobFeed:
                 if left <= 0:
                     yield {"type": "end"}
                     return
-                # NOTIFY is trusted only once one has arrived: a pooler can accept LISTEN and drop every notification
-                trusted = self.wakeups.listening and self.wakeups.notified
+                # NOTIFY is trusted only once one has arrived: a pooler can accept LISTEN and drop every
+                # notification. Without an operational store every change is made by this process, which wakes us.
+                trusted = self.wakeups.ops is None or (self.wakeups.listening and self.wakeups.notified)
                 step = min(left, self.keepalive if trusted else wait)
                 if first:  # read at once: a change between ``ready`` and the subscription had no wake-up to wait for
                     first, woke, step = False, False, 0.0
+                    read = True
                 else:
                     try:
                         await asyncio.wait_for(wake.wait(), timeout=step)
                         woke = True
                     except asyncio.TimeoutError:
                         woke = False
+                    read = woke or not trusted
                 wake.clear()
-                try:
-                    viewer = await asyncio.to_thread(self.service.viewer, requester)
-                except AccessError as exc:
-                    log.info(
-                        "job stream access changed",
-                        extra={"kpi_name": "jobs_stream_access_changed", "error_type": type(exc).__name__},
-                    )
-                    yield {"type": "access_changed", "notice": NOTICE_FEED_ACCESS_CHANGED}
-                    return
-                changed = await self._changed(viewer, since)
-                fresh = [j for j in changed if seen.get(j.job_id) != j.updated_at]
+                due = time.monotonic() - checked >= self.access_every
+                changed, fresh = [], []
+                if read or due:
+                    changed = await self._changed(viewer, since)
+                    fresh = [j for j in changed if seen.get(j.job_id) != j.updated_at]
+                if fresh or due:  # nothing is sent on an old answer about who may see it
+                    try:
+                        current = await asyncio.to_thread(self.service.viewer, requester)
+                    except AccessError as exc:
+                        log.info(
+                            "job stream access changed",
+                            extra={"kpi_name": "jobs_stream_access_changed", "error_type": type(exc).__name__},
+                        )
+                        yield {"type": "access_changed", "notice": NOTICE_FEED_ACCESS_CHANGED}
+                        return
+                    checked = time.monotonic()
+                    if current != viewer:  # their organization or role changed: read again as who they are now
+                        viewer = current
+                        changed = await self._changed(viewer, since)
+                        fresh = [j for j in changed if seen.get(j.job_id) != j.updated_at]
                 if fresh:  # a result only for whom its kind allows (result_permission, Q10), as in get and list
                     fresh = await asyncio.to_thread(self._shown, requester, fresh)
                 for job in fresh:

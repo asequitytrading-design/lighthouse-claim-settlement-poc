@@ -278,7 +278,7 @@ def test_access_lost_mid_stream_ends_it_with_the_catalogued_notice():
 
     access = Revocable()
     service = JobService(InMemoryJobStore(), InMemoryJobQueue(), KINDS, access=access, logger=LOG)
-    feed = JobFeed(service, JobWakeups(None, LOG), poll=0.1, max_poll=0.2, keepalive=0.5)
+    feed = JobFeed(service, JobWakeups(None, LOG), poll=0.1, max_poll=0.2, keepalive=0.2, access_every=0.3)
 
     async def go():
         events = feed.events(Requester("p1", "org-a"), timeout=5)
@@ -291,6 +291,48 @@ def test_access_lost_mid_stream_ends_it_with_the_catalogued_notice():
     assert rest[-1] == {"type": "access_changed", "notice": "job_feed_access_changed"}
     assert not feed.wakeups._subscribers
     assert "job_feed_access_changed" in {rule.code for rule in RULES}
+
+
+def test_an_idle_stream_asks_nothing_until_it_is_woken():
+    service, feed = _feed()
+    feed.keepalive = 0.1
+    reads: list[str] = []
+    changes, viewer = service.changes, service.viewer
+    service.changes = lambda *a: reads.append("jobs") or changes(*a)
+    service.viewer = lambda *a: reads.append("access") or viewer(*a)
+
+    async def go():
+        events = feed.events(Requester("p1", "org-a"), timeout=1)
+        return [event["type"] async for event in events]
+
+    seen = asyncio.run(go())
+    assert seen.count("keepalive") >= 5 and reads == ["access", "jobs"]  # once when it opened, then nothing
+
+
+def test_access_is_looked_up_again_before_a_job_is_sent():
+    access = Revocable()
+    service = JobService(InMemoryJobStore(), InMemoryJobQueue(), KINDS, access=access, logger=LOG)
+    feed = JobFeed(service, JobWakeups(None, LOG), poll=10.0, keepalive=10.0, access_every=3600)
+    who = Requester("p1", "org-a")
+
+    async def go():
+        events = feed.events(who, timeout=5)
+        assert (await anext(events))["type"] == "ready"
+        task = asyncio.ensure_future(anext(events))
+        await asyncio.sleep(0.2)  # the first read is done, the stream waits
+        service._change_listeners.clear()
+        service.enqueue(who, "test.run", {"n": 1})
+        access.revoked = True  # revoked after the job changed, before the stream heard of it
+        feed.wakeups.ping()
+        return await task
+
+    assert asyncio.run(go()) == {"type": "access_changed", "notice": "job_feed_access_changed"}
+
+
+def test_a_stream_ends_itself_before_five_minutes():
+    from lighthouse_poc.jobs.feed import STREAM_SECONDS
+
+    assert STREAM_SECONDS < 300
 
 
 def test_a_dropped_stream_unsubscribes_at_once():

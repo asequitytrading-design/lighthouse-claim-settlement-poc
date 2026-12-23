@@ -255,7 +255,11 @@ def test_a_change_made_by_another_process_reaches_the_stream_through_notify(ops)
                 break
             await asyncio.sleep(0.05)
         assert feed.wakeups.listening
-        assert not feed.wakeups.notified  # no NOTIFY yet on this connection: not yet trusted
+        for _ in range(50):  # the listener's own notification proves the path, with no job at all (X-110)
+            if feed.wakeups.notified:
+                break
+            await asyncio.sleep(0.05)
+        assert feed.wakeups.notified
         started = time.monotonic()
         await asyncio.to_thread(worker.start, job.job_id)
         try:

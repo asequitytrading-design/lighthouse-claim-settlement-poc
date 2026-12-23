@@ -35,6 +35,7 @@ from ..jobs.errors import (
 from .auth import refusal_notice
 from .errors import notice_for_code
 from ..jobs.service import PAGE_SIZES
+from ..jobs.feed import STREAM_SECONDS
 
 
 def job_started(services: Any, started: Any) -> dict[str, Any]:
@@ -128,8 +129,8 @@ def install_job_routes(app: FastAPI, services) -> None:
         return {"counts": services.job_service.summary(requester_of(request), moment), "since": moment.isoformat()}
 
     @app.get("/api/jobs/stream")
-    async def jobs_stream(request: Request, timeout: float = 300.0):
-        timeout = min(max(timeout, 1.0), 300.0)
+    async def jobs_stream(request: Request, timeout: float = STREAM_SECONDS):
+        timeout = min(max(timeout, 1.0), STREAM_SECONDS)
         events = services.job_feed.events(requester_of(request), timeout=timeout)
         try:
             first = await anext(events)  # access refused → a notice now, before the stream starts
