@@ -3,6 +3,7 @@
 import logging
 
 from fastapi.routing import APIRoute
+import pytest
 from fastapi.testclient import TestClient
 
 from lighthouse_poc.access import RoleCatalog
@@ -402,3 +403,76 @@ def test_a_prompt_created_again_under_a_deleted_name_belongs_to_its_new_creator(
     )
     me = developer.get("/api/me").json()["principal"]["principal_id"]
     assert runtime.store.resource_map("prompt")["lh.claims.intake_triage"] == ("agenticplatform", me)
+
+
+# ------------------------------------------------ the evaluation check names a dataset (X-77)
+def _eval_app(mode="enforce"):
+    """intake_triage's prompt and dataset are Platform Team's; one dataset of the use case is another organization's."""
+    app, runtime, _ = _app(mode)
+    services = app.state.services
+    read = []
+    cases = {
+        "intake_triage_golden": "intake_triage",
+        "intake_triage_theirs": "intake_triage",
+        "dental_golden": "dental_triage",
+    }
+    services.dataset_use_case = lambda name: {"name": cases[name]} if name in cases else None
+    services.default_dataset = lambda use_case: "intake_triage_golden"
+    services.eval_check = lambda prompt, version, dataset: (
+        read.append(dataset)
+        or {
+            "ok": False,
+            "errors": ["read"],
+            "warnings": [],
+            "dataset": dataset,
+        }
+    )
+    services.eval_options = lambda prompt: {"spec": {"available": True}}
+    person = Person(app, "ap-developer")
+    give(runtime, "lh.claims.intake_triage", person)
+    runtime.store.assign_resource("dataset", "intake_triage_theirs", "group-benefits", "someone")
+    return app, person, read
+
+
+def _check(person, dataset=None):
+    query = "prompt_name=lh.claims.intake_triage" + (f"&dataset={dataset}" if dataset else "")
+    return person.get(f"/api/evals/check?{query}")
+
+
+@pytest.mark.parametrize("dataset", ["intake_triage_theirs", "dental_golden", "no_such_dataset"])
+def test_the_evaluation_check_reads_only_this_use_cases_and_organizations_datasets(dataset):
+    _, person, read = _eval_app()
+    response = _check(person, dataset)
+    assert response.status_code == 400 and "golden datasets" in response.text
+    started = person.post(
+        "/api/evals/jobs", {"prompt_name": "lh.claims.intake_triage", "version": "1", "dataset": dataset}
+    )
+    assert started.status_code == 400 and "golden datasets" in started.text
+    assert read == []
+
+
+def test_an_unavailable_default_golden_set_says_what_to_do():
+    app, person, read = _eval_app()
+    app.state.services.default_dataset = lambda use_case: "intake_triage_theirs"
+    for response in (
+        _check(person),
+        person.post("/api/evals/jobs", {"prompt_name": "lh.claims.intake_triage", "version": "1"}),
+    ):
+        assert response.status_code == 400 and "not available to your organization" in response.text
+        assert "create one" in response.text
+    assert read == []
+
+
+def test_the_evaluation_check_reads_an_owned_dataset_and_the_default():
+    _, person, read = _eval_app()
+    assert _check(person, "intake_triage_golden").status_code == 200
+    assert _check(person).status_code == 200
+    assert read == ["intake_triage_golden", "intake_triage_golden"]
+
+
+def test_without_enforced_access_another_organizations_dataset_is_checked_but_not_another_use_cases():
+    app, _, read = _eval_app("off")
+    client = Person(app, "ap-developer")
+    assert _check(client, "intake_triage_theirs").status_code == 200
+    assert _check(client, "dental_golden").status_code == 400
+    assert read == ["intake_triage_theirs"]
