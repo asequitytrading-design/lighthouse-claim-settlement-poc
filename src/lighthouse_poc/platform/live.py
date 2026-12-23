@@ -33,6 +33,7 @@ class Live:
         self._ttl, self._wait = ttl, wait
         self._lock, self._busy = threading.Lock(), threading.local()
         self._at: float | None = None
+        self._failed = False
         self.version = 0  # counts changes: what was built from the value is built again
 
     def get(self) -> Any:
@@ -46,13 +47,14 @@ class Live:
             self._read(self._at is None)
         return self._value
 
-    def refresh(self) -> Any:
-        """Read now: after a save, or before a comparison."""
+    def refresh(self, strict: bool = False) -> Any:
+        """Read now: after a save, or before a comparison. ``strict``: a read that fails raises instead of answering the
+        last value; for a decision that must not rest on an old answer (is there a notice to withdraw?)."""
         self._at = None
-        self._read(True)
+        self._read(True, strict)
         return self._value
 
-    def _read(self, block: bool) -> None:
+    def _read(self, block: bool, strict: bool = False) -> None:
         if not self._lock.acquire(blocking=block):
             return  # another thread is reading; the last value is good enough
         self._busy.here = True
@@ -63,11 +65,15 @@ class Live:
             if value != self._value:
                 self._value, self.version = value, self.version + 1
         except Exception as exc:  # tables not there yet or not answering: the last value stays
+            if strict:
+                self._failed = True
+                raise
             self._logger.warning(
                 "live_setting_not_read", extra={"reason": self._name, "error_type": type(exc).__name__}
             )
         finally:
-            self._at = time.monotonic()
+            self._at = None if self._failed else time.monotonic()  # a strict read that failed is asked again
+            self._failed = False
             self._busy.here = False
             self._lock.release()
 

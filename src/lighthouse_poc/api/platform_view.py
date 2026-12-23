@@ -68,6 +68,7 @@ def models_view(profile: Profile, config: AppConfig) -> list[dict]:
     listed, seen = [], set()
     changed = profile.catalog.get().changed if getattr(profile, "catalog", None) is not None else {}
     notices = profile.notices.get() if getattr(profile, "notices", None) is not None else {}  # MM1
+    retired = {e.key for e in catalog_entries(profile) if e.status == "retired"}
     today = date.today()
     for entry in catalog_entries(profile):
         route = profile.models.get(entry.key)
@@ -95,7 +96,7 @@ def models_view(profile: Profile, config: AppConfig) -> list[dict]:
                 "price_source": rate.price_source if rate else None,
                 "changed_by": changed.get(entry.key, (None, None))[0],
                 "changed_at": changed.get(entry.key, (None, None))[1],
-                "notice": notices[entry.key].as_dict(today) if entry.key in notices else None,
+                "notice": _notice(notices, entry.key, retired, today),
                 "in_catalog": True,
                 "gateway_route": route.route if route else None,
                 "default_app": entry.key == config.default_model,
@@ -134,6 +135,21 @@ def models_view(profile: Profile, config: AppConfig) -> list[dict]:
                 }
             )
     return listed
+
+
+def _notice(notices: dict, key: str, retired: set[str], today) -> dict | None:
+    """The model's notice (MM1) and, when the model it points to ends too or is retired, that: a recommendation made
+    earlier must not read as good once the replacement itself is going."""
+    notice = notices.get(key)
+    if notice is None:
+        return None
+    shown = notice.as_dict(today)
+    other = notices.get(notice.replacement_key or "")
+    shown["replacement_ends_on"] = (
+        other.cutoff_on.isoformat() if other is not None and other.kind == "retiring" and other.cutoff_on else None
+    )
+    shown["replacement_retired"] = notice.replacement_key in retired
+    return shown
 
 
 def _route(route) -> str | None:

@@ -495,6 +495,19 @@ def test_agent_registry_revision_is_the_head_and_renders_offline():
         "CREATE TABLE IF NOT EXISTS workspace.dev_alex_ai_marketplace.prompt_release (" in sql
         and "CONSTRAINT prompt_release_pk PRIMARY KEY (agent_id, prompt_name, slot, valid_from)" in sql
     )
+    notice = sql[
+        sql.index("CREATE TABLE IF NOT EXISTS workspace.dev_alex_ai_marketplace.model_notice (") :
+    ]  # 0038 (MM1)
+    notice = notice[: notice.index("TBLPROPERTIES")]
+    assert "CONSTRAINT model_notice_pk PRIMARY KEY (model_key, valid_from)" in notice
+    for column in (
+        "model_key STRING NOT NULL",
+        "kind STRING NOT NULL",
+        "cutoff_on DATE",
+        "valid_to TIMESTAMP",
+        "is_current BOOLEAN NOT NULL",
+    ):
+        assert column in notice
 
 
 # ---------------------------------------------------------------- ToolProvider

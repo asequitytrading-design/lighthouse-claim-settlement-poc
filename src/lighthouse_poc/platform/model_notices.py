@@ -116,9 +116,10 @@ class ModelNotices(Live):
             for r in rows
         }
 
-    def in_force(self) -> int:
-        """KPI: notices in force."""
-        return len(self.get())
+    def in_force(self, retired: Iterable[str] = ()) -> int:
+        """KPI: notices in force. A notice on a model that is retired (nothing uses it any more) is not counted."""
+        gone = set(retired)
+        return sum(1 for key in self.get() if key not in gone)
 
     def statements(self, notice: Notice, actor: str, at: datetime | None = None) -> list[str]:
         """The model's next notice (or its first). Re-runnable: without a current row the copy writes nothing."""
@@ -153,23 +154,34 @@ class ModelNotices(Live):
         ]
 
 
+def same_family(model: ModelEntry, judge: ModelEntry | None) -> bool:
+    """Both families are known and equal. Unknown families are not compared: nothing says they are the same."""
+    return judge is not None and bool(model.family) and model.family == judge.family
+
+
 def _address_error(value: str) -> str | None:
     """Text is fine; anything that looks like an address must be https, so a link in the page can never run code."""
     if not _ADDRESS_LIKE.match(value):
         return None
     parts = urlsplit(value)
     if parts.scheme.lower() != "https" or not parts.netloc or any(c.isspace() for c in value):
-        return "must be text or an address that starts with https://"
+        return "must be text or an address that starts with https:// (to write a label such as Ticket: 4711 as text, put a space after the colon)"
     return None
 
 
 def notice_from_form(
-    raw: Mapping[str, Any], key: str, entries: Iterable[ModelEntry], notices: Mapping[str, Notice]
+    raw: Mapping[str, Any],
+    key: str,
+    entries: Iterable[ModelEntry],
+    notices: Mapping[str, Notice],
+    judge_model: str | None = None,
 ) -> Notice:
     """The notice a form asks for, or :class:`ModelInvalid` naming what is wrong with each field.
 
     ``replacement_key`` follows MM-D9 as far as this item can know: a model of the catalog, of the same type, not retired,
-    approved or a candidate, not the model itself, and not itself ending."""
+    approved or a candidate, not the model itself, not itself ending, and, for a model that answers (role ``app``), not of
+    the family of ``judge_model`` (ADR-003: a judge scores another family's answers). Which judge scores which evaluation
+    is known only when an upgrade starts (MM3), which checks it again; the register's rule (MG-D3) waits for MM8."""
     errors: dict[str, str] = {}
     known = {e.key: e for e in entries}
     text = lambda name: str(raw.get(name) or "").strip() or None
@@ -201,6 +213,10 @@ def notice_from_form(
             errors["replacement_key"] = f"must be a {model.task} model, like {key}"
         elif (theirs := notices.get(replacement)) is not None and theirs.kind == RETIRING:
             errors["replacement_key"] = "ends too, so it cannot take the place of this model"
+        elif model is not None and "app" in model.roles and same_family(other, known.get(judge_model or "")):
+            errors["replacement_key"] = (
+                f"is of the family of the judge ({other.family}); a judge must not score its own family's answers"
+            )
     for name, limit in LIMITS.items():
         value = text(name) or ""
         if len(value) > limit or any(ord(c) < 32 and c not in "\n\t" for c in value):

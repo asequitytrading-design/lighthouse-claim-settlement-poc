@@ -16,7 +16,7 @@ import threading
 from fastapi import Body, FastAPI, HTTPException, Request
 
 from ..impact import Impact
-from ..platform.model_admin import ModelInvalid, catalog_entries
+from ..platform.model_admin import RETIRED, ModelInvalid, catalog_entries
 from ..platform.model_notices import notice_from_form
 from .models_admin import EDIT, KEY
 from .person import person_name
@@ -34,14 +34,26 @@ def install_model_notices(app: FastAPI, services, log: logging.Logger) -> None:
             raise HTTPException(409, "Models are kept in the platform tables, which this environment does not have.")
         return profile
 
+    def read():
+        """The notices in force, read now. A read that fails is a notice, never "nothing there": an old answer must not
+        decide that a notice is absent (withdraw) or unchanged (save)."""
+        try:
+            return services.profile.notices.refresh(strict=True)
+        except Exception as exc:  # the cause stays in the log; the person gets one next step
+            log.warning("model_notices_not_read", extra={"error_type": type(exc).__name__})
+            raise HTTPException(
+                503, "The notices could not be read, so nothing was changed. Please try again in a minute."
+            ) from exc
+
     def logged(key: str, change: str) -> None:
+        retired = [e.key for e in catalog_entries(services.profile) if e.status == RETIRED]
         log.info(
             "model_notice_saved",
             extra={
                 "model_key": key,
                 "reason": change,
                 "kpi_name": "model_notices_in_force",
-                "kpi_value": services.profile.notices.in_force(),
+                "kpi_value": services.profile.notices.in_force(retired),
             },
         )
 
@@ -51,12 +63,12 @@ def install_model_notices(app: FastAPI, services, log: logging.Logger) -> None:
         profile = ready()
         with saving:
             profile.catalog.refresh()
-            current = profile.notices.refresh()
+            current = read()
             entries = catalog_entries(profile)
             if key not in {e.key for e in entries}:
                 raise HTTPException(404, f"There is no model {key} in the catalog.")
             try:
-                notice = notice_from_form(body, key, entries, current)
+                notice = notice_from_form(body, key, entries, current, profile.default_judge_model)
             except ModelInvalid as exc:
                 raise HTTPException(
                     422, {"message": "Some fields need attention. Nothing was saved.", "fields": exc.fields}
@@ -76,7 +88,8 @@ def install_model_notices(app: FastAPI, services, log: logging.Logger) -> None:
         """What withdrawing the notice changes."""
         require_for_all(request, EDIT)
         found = Impact()
-        if ready().notices.refresh().get(key) is not None:
+        ready()
+        if read().get(key) is not None:
             found.effects.append(
                 "Everyone who sees the catalog stops seeing the notice. Its history is kept, and the model stays as it is."
             )
@@ -87,8 +100,8 @@ def install_model_notices(app: FastAPI, services, log: logging.Logger) -> None:
         require_for_all(request, EDIT)
         profile = ready()
         with saving:
-            if profile.notices.refresh().get(key) is None:
-                return {"key": key}  # already done, for example in another window
+            if read().get(key) is None:
+                return {"key": key}  # already done, for example in another window: known from a read just now
             services.execute_all(profile.notices.withdraw_statements(key))
             profile.notices.refresh()
         record_for_all(request, EDIT, "model_notice", key, "withdrawn")

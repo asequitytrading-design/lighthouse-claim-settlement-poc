@@ -58,9 +58,9 @@ def _entries():
     return catalog_entries(load_profile("local-postgres"))
 
 
-def _errors(form, key="medium", notices=None, entries=None):
+def _errors(form, key="medium", notices=None, entries=None, judge="judge"):
     with pytest.raises(ModelInvalid) as wrong:
-        notice_from_form(form, key, entries or _entries(), notices or {})
+        notice_from_form(form, key, entries or _entries(), notices or {}, judge)
     return wrong.value.fields
 
 
@@ -186,7 +186,7 @@ class Fixture:
 
         self.application = app()[0]
         services = self.application.state.services
-        profile, _ = _profile()
+        profile, self.models = _profile()
         self.table = Table()
         self.notices = ModelNotices(self.table.query, lambda t: f"c.m.{t}", PostgresDialect(), LOG)
         services.profile = replace(profile, notices=self.notices)
@@ -240,7 +240,8 @@ def test_a_notice_is_recorded_edited_withdrawn_and_every_role_sees_it(monkeypatc
     for who in ("ap-viewer", "ap-developer", "gb-admin", "platform-admin"):  # everyone who sees the catalog
         notice = shown(who)["medium"]
         assert notice["kind"] == RETIRING and notice["replacement_key"] == "alt-qwen-next" and notice["ended"] is False
-        assert notice["edited_by"] and shown(who)["small"] is None
+        assert shown(who)["small"] is None
+        assert bool(notice["edited_by"]) == (who == "platform-admin")  # who saved it: for people who may edit
     assert len(fixture.sql) == 1 and "INSERT INTO c.m.model_notice" in "".join(fixture.sql[0])
 
     assert admin.put(path, FORM).status_code == 200 and len(fixture.sql) == 1  # nothing changed: no new version
@@ -251,6 +252,61 @@ def test_a_notice_is_recorded_edited_withdrawn_and_every_role_sees_it(monkeypatc
     assert admin.delete(path).status_code == 200 and shown("ap-viewer")["medium"] is None and len(fixture.sql) == 3
     assert admin.delete(path).status_code == 200 and len(fixture.sql) == 3  # again, from another window: nothing to do
     assert admin.get(f"{path}/impact").json()["effects"] == []
+
+
+def test_a_replacement_of_the_judges_family_is_refused_for_a_model_that_answers():
+    """MM-D9 (ADR-003): small (gpt-oss) is of the family of the default judge (gpt-oss); a judge must not score it."""
+    wrong = _errors({**FORM, "replacement_key": "small"})
+    assert "family of the judge" in wrong["replacement_key"] and "gpt-oss" in wrong["replacement_key"]
+    assert "family of the judge" in _errors({**FORM, "replacement_key": "judge"})["replacement_key"]
+    for fine in ("alt-qwen-next", "alt-llama"):  # other families
+        assert (
+            notice_from_form({**FORM, "replacement_key": fine}, "medium", _entries(), {}, "judge").replacement_key
+            == fine
+        )
+    # without a known judge, or for the judge itself (it does not answer), nothing is compared
+    assert (
+        notice_from_form({**FORM, "replacement_key": "small"}, "medium", _entries(), {}, None).replacement_key
+        == "small"
+    )
+    assert notice_from_form({"kind": "deprecated", "replacement_key": "small"}, "judge", _entries(), {}, "judge")
+
+
+def test_a_label_that_looks_like_an_address_says_how_to_write_it_as_text():
+    assert "put a space after the colon" in _errors({**FORM, "source": "Ticket:4711"})["source"]
+    assert (
+        notice_from_form({**FORM, "source": "Ticket: 4711"}, "medium", _entries(), {}, "judge").source == "Ticket: 4711"
+    )
+
+
+def test_notices_of_retired_models_are_not_counted_in_force():
+    notices, table = _notices()
+    table.put(Notice("small", DEPRECATED))
+    table.put(Notice("medium", RETIRING, date(2027, 3, 31)))
+    notices.refresh()
+    assert notices.in_force() == 2 and notices.in_force(["small"]) == 1 and notices.in_force(["small", "medium"]) == 0
+
+
+def test_a_strict_read_that_fails_raises_and_is_asked_again():
+    notices, table = _notices()
+    assert notices.refresh() == {}
+    table.put(Notice("medium", DEPRECATED))
+    table.down = True
+    assert notices.refresh() == {}  # the ordinary read keeps the last answer ...
+    with pytest.raises(RuntimeError):
+        notices.refresh(strict=True)  # ... a decision does not rest on it
+    table.down = False
+    assert set(notices.get()) == {"medium"}  # and the next read is made at once, not after the time to live
+
+
+def test_the_model_key_is_a_field_of_the_log_line():
+    import json
+
+    from lighthouse_poc.logging_config import JsonFormatter
+
+    record = logging.LogRecord("t", logging.INFO, __file__, 1, "model_notice_saved", None, None)
+    record.model_key = "medium"
+    assert json.loads(JsonFormatter().format(record))["model_key"] == "medium"
 
 
 def test_a_wrong_form_saves_nothing_and_names_the_fields(monkeypatch):
@@ -269,3 +325,54 @@ def test_a_notice_is_never_a_retirement(monkeypatch):
     medium = next(m for m in admin.get("/api/platform/models").json()["models"] if m["key"] == "medium")
     assert medium["notice"]["ended"] is True and medium["status"] == "approved"
     assert all("model_catalog" not in "".join(s) for s in fixture.sql)
+
+
+def test_a_read_that_fails_never_reads_as_nothing_to_withdraw_or_nothing_changed(monkeypatch):
+    """Another copy of the app recorded a notice; this copy last read none and now cannot read: it says so."""
+    fixture = Fixture(monkeypatch)
+    admin, path = fixture.person("platform-admin"), "/api/platform/models/medium/notice"
+    assert fixture.notices.refresh() == {}  # this copy's last answer: no notice
+    fixture.table.put(Notice("medium", RETIRING, date(2027, 3, 31), None, None, None))  # recorded elsewhere
+    fixture.table.down = True
+    for response in (admin.delete(path), admin.get(f"{path}/impact"), admin.put(path, FORM)):
+        assert response.status_code == 503 and response.json()["detail"]["code"] == "model_notices_unreadable"
+        assert "database down" not in response.text  # a catalogued notice, never the raw error
+    assert fixture.sql == [] and "medium" in fixture.table.rows  # nothing was run, nothing was withdrawn
+    fixture.table.down = False
+    assert admin.delete(path).status_code == 200 and fixture.table.rows == {} and len(fixture.sql) == 1
+
+
+def test_a_replacement_of_the_judges_family_is_refused_by_the_route(monkeypatch):
+    fixture = Fixture(monkeypatch)
+    admin, path = fixture.person("platform-admin"), "/api/platform/models/medium/notice"
+    bad = admin.put(path, {**FORM, "replacement_key": "small"})
+    assert bad.status_code == 422 and list(bad.json()["detail"]["fields"]) == ["replacement_key"]
+    assert fixture.sql == [] and admin.put(path, {**FORM, "replacement_key": "alt-llama"}).status_code == 200
+
+
+def test_the_list_marks_a_replacement_that_ends_too_or_is_retired(monkeypatch):
+    fixture = Fixture(monkeypatch)
+    admin, path = fixture.person("platform-admin"), "/api/platform/models"
+    assert admin.put(f"{path}/medium/notice", FORM).status_code == 200  # use alt-qwen-next
+    shown = lambda: next(m for m in admin.get(path).json()["models"] if m["key"] == "medium")["notice"]
+    assert shown()["replacement_ends_on"] is None and shown()["replacement_retired"] is False
+    assert admin.put(f"{path}/alt-qwen-next/notice", {"kind": "retiring", "cutoff_on": "2027-02-01"}).status_code == 200
+    assert shown()["replacement_key"] == "alt-qwen-next" and shown()["replacement_ends_on"] == "2027-02-01"
+    entry = next(e for e in catalog_entries(fixture.application.state.services.profile) if e.key == "alt-qwen-next")
+    fixture.models.put(replace(entry, status="retired"))
+    fixture.application.state.services.profile.catalog.refresh()
+    assert shown()["replacement_retired"] is True
+
+
+def test_the_kpi_in_the_log_leaves_out_retired_models(monkeypatch, caplog):
+    fixture = Fixture(monkeypatch)
+    admin, path = fixture.person("platform-admin"), "/api/platform/models"
+    assert admin.put(f"{path}/small/notice", {"kind": "deprecated"}).status_code == 200
+    profile = fixture.application.state.services.profile
+    small = next(e for e in catalog_entries(profile) if e.key == "small")
+    fixture.models.put(replace(small, status="retired"))
+    profile.catalog.refresh()
+    with caplog.at_level(logging.INFO):
+        assert admin.put(f"{path}/medium/notice", {**FORM, "replacement_key": None}).status_code == 200
+    saved = [r for r in caplog.records if r.getMessage() == "model_notice_saved"]
+    assert saved and saved[-1].model_key == "medium" and saved[-1].kpi_value == 1  # small is retired: not counted
