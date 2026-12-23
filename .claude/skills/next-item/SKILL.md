@@ -1,6 +1,6 @@
 ---
 name: next-item
-description: Pick up the next board item for the developer's role from docs/ledger.md on dev, create its branch and draft pull request, and show its spec. Use when a developer asks what to work on next, wants to start an item (e.g. "start UM2"), or begins a work session.
+description: Pick up the next board item for the developer's role from docs/ledger/board.md on dev, create its branch and draft pull request, and show its spec. Use when a developer asks what to work on next, wants to start an item (e.g. "start UM2"), or begins a work session.
 ---
 
 # Pick up the next item
@@ -30,9 +30,10 @@ Follow `docs/rules/team-workflow.md` (imported by `CLAUDE.md`). The Work board (
      one priority) and ask before going on. A `P2` item waits while its *Notes* say it waits for the team's P0
      and P1 items.
    - If nothing is ready, say what each item waits for and who owns that; suggest `/review-pr` on a teammate's
-     open pull request meanwhile. Stop.
+     open pull request meanwhile. The Lead or the TL can plan more with `/plan-work`. Stop.
 5. **Spec.** Find the item's spec (the *What* or *Notes* column, or `grep -rn "<item>" docs/spec-*.md`). Read the
-   item's section, its decisions and its definition of done. Note the shared numbers reserved in *Notes*
+   item's section, its decisions and its definition of done, what its *How to pick up an item* says to read, and the
+   item's part of the implementation plan (`docs/plan-*.md`) if the spec names one. Note the shared numbers reserved in *Notes*
    (revision, ADR, coupling map): use exactly those.
 6. **Branch.** `git switch -c feat/<item-lowercase>-<short-slug>` from the fresh `dev` (`fix/` for a bug,
    `docs/` for docs only). Never reuse a personal or long-lived branch.

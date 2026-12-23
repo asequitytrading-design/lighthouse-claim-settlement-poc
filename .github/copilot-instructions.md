@@ -15,7 +15,7 @@ The team works with Claude Code and GitHub Copilot side by side; both follow the
    entries it names and `docs/ledger/state.md`. Do not read `docs/ledger/archive/` or old log entries unless you
    need something from them. Write a Progress log entry with `python3 scripts/ledger.py log ...` (a new file).
 4. **Step by step:** the procedures in `.claude/skills/<name>/SKILL.md` are plain Markdown and apply to you too:
-   `next-item` (pick up an item), `build-item` (with `checklist.md`), `ready-for-review`, `review-pr`, `after-merge`.
+   `plan-work` (brainstorm, then spec, plan and board items), `next-item` (pick up an item), `build-item` (with `checklist.md`), `ready-for-review`, `review-pr`, `after-merge`.
    When the developer asks for one of these, read that file and follow its steps.
 5. **Before a pull request is marked ready:** `python3 scripts/check_before_pr.py` must print all ✅; paste its
    summary into *How it was tested* (the `pr-ready` check fails without it).

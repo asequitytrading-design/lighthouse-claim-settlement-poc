@@ -1,5 +1,5 @@
 <!-- One backlog item per pull request. Title: `<item>: <what changed>`. Open as a draft at your first push.
-     Skills: next-item, build-item, ready-for-review, review-pr, after-merge (.github/skills). -->
+     Skills: plan-work, next-item, build-item, ready-for-review, review-pr, after-merge (.github/skills). -->
 
 **Item:** <!-- e.g. UM5, from docs/backlog.md --> · **Owner:** <!-- @login -->
 

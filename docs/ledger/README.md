@@ -38,6 +38,8 @@ Do not read the archive or old log entries unless you need something from them: 
 - **State:** change `state.md` only where your work changed the current state; keep it short.
 - **Board-only pull requests** (`Board: ...`: claiming, handing over, planning, unplanned work as `X-<n>`) change
   files in `docs/ledger/` only.
+- **Planning:** `/plan-work`. `python3 scripts/ledger.py plan-check docs/spec-<topic>.md` compares the spec's *Work items*
+  with the board (rows, owners, prerequisites, shared numbers) and shows what each role is offered first.
 - **Tidy:** when more than ten closed rows are on the board, `python3 scripts/ledger.py archive` in your next
   board-only pull request.
 - **Merge conflicts:** in `board.md` keep both sides (all rows); log entries are separate files and do not conflict.

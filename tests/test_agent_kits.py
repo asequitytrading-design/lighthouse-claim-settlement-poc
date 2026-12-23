@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OURS = ROOT / ".claude" / "skills"
 KIT = ROOT / "handover" / "copilot"
-SKILLS = {"next-item", "build-item", "ready-for-review", "review-pr", "after-merge"}
+SKILLS = {"plan-work", "next-item", "build-item", "ready-for-review", "review-pr", "after-merge"}
 CLIENT_ONLY = {"databricks-setup"}  # the client deploys on Databricks with Copilot (X-54)
 
 
