@@ -31,7 +31,7 @@ Nothing internal goes to the client: the zip holds only what is needed to set up
   never be written into this repository). Binary files are skipped by the content scan.
 
     python scripts/build_handover.py --version v3 --deny "<name>" --deny "<name>"
-    # -> ~/Downloads/lighthouse-claim-settlement-poc-v3.zip
+    # -> ~/Downloads/lighthouse-poc-v9.zip
 
 The client developer then follows docs/deployment-runbook.md: unzip, open notebooks/00_workspace_setup,
 run its steps (access check first; demo data last).
@@ -49,7 +49,7 @@ from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / "src"))
-NAME = "lighthouse-claim-settlement-poc"
+NAME = "lighthouse-poc"  # the zip and its folder (X-72); the repository keeps its own name
 SHIP = (
     "src/",
     "config/",
@@ -240,7 +240,7 @@ def cleaned(name: str, data: bytes) -> bytes:
 
 
 def release_notes(version: str, commit: str, counts: dict) -> str:
-    return f"""# Lighthouse claims platform: release {version}
+    return f"""# Lighthouse POC: release {version}
 
 Release {version}, {date.today().isoformat()}, commit `{commit}`. Synthetic data only; a human claims
 examiner makes every decision.
@@ -257,37 +257,38 @@ Follow `docs/deployment-runbook.md` (route B: workspace UI and notebooks only).
    Genie space.
 4. Lakebase project `lighthouse-demo` and the `vector` extension (runbook A7, manual).
 5. Deploy the bundle (Deployments panel, target `dev`).
-6. Steps 3-4: app grants, then **demo data** from `seed/demo`.
+6. Steps 3-4: app grants, **Lakebase access for the app** (step 3b), then **demo data** from `seed/demo`.
 7. Start the app (notebook `06_demo_app_controls`) and share it.
 
 ## What is new in this release
 
-- **Organizations and people** (revisions 0034 and 0035: apply them with or before this code, runbook *Upgrade*):
-  organization names are unique and Platform Team is locked; people are added before their first sign-in,
-  edited, suspended and reactivated under *Access & roles → People*; superadmins and auditors are added on
-  *Platform roles*. Set `LIGHTHOUSE_BOOTSTRAP_SUPERADMINS=email:<address>` in the environment's secret
-  configuration before the setup: it installs the default superadmin.
-- **The superadmin may do everything**: every permission in every organization, approvals and publishing
-  included; they manage the people of every organization and may give themselves developer, reviewer or org
-  admin (*People → Add person* with their own address) and take it back later. Every action is audited.
-- **Add people from a file**: *Access & roles → People → Add people from a file* (CSV template, preview, result).
-  No e-mail is sent: people are added as *invited* and linked at their first sign-in with single sign-on.
-- **Move a person to another organization** (superadmins only): *People* → the two-arrows icon → organization,
-  roles there and, when they own prompts, datasets or use cases, a new owner among the old organization's members
-  → reason → **Move person**. What they built stays with the old organization; their sessions end and the next
-  sign-in opens the new one. Org admins cannot move anyone and their audit never shows where a person went.
-- **GitHub Copilot ready**: `AGENTS.md`, skills, backlog and workflows (see *Working with GitHub Copilot*).
-- **Demo data ships with the code** (`seed/demo`): prompts with every version and the published
-  version, evaluation datasets with their version history, evaluation runs and case results, release
-  decisions and app settings; the app shows them right after the setup. Contents:
-  `{json.dumps(counts)}`. Reviewers appear as `lighthouse-seed`; usage history is imported only with
-  `--include-usage`.
-- **Access check** before the setup (step 0b, `lighthouse platform access-check`).
-- **Claims Copilot**: searches the guidance before it answers "I do not have this information".
-- **Platform**: prompt registry, evaluations, datasets with versions and compare, playground, usage
-  dashboard; one button style and polite error notices in the app; pagination on every list.
-- **Portability**: platform SQL through one dialect module and dialect-aware migrations (Postgres
-  proven as a second target); see `docs/portability.md`.
+Apply platform revision 0037 and the background-job store (`lighthouse platform ops upgrade`, only when
+`lakebase.ops_store: lakebase`) with or before this code (runbook *Upgrade*).
+
+- **Background jobs**: evaluations, Playground runs, Studio drafts, scorer trials, dataset uploads and imports,
+  people files, chat turns and platform operations (doctor, gateway check, usage collection) run as jobs. The page
+  answers at once; the work finishes when the person leaves it. **Activity** (header tray and page) shows every job
+  with its progress, a notice when it ends, and cancel. Jobs stay in the app's memory by default; with
+  `lakebase.ops_store: lakebase` they are kept in Lakebase and survive a restart (a stopping app hands its running
+  jobs back).
+- **Job limits** (superadmins, *Admin → Job limits*): how many jobs of each type run at once per person and per
+  organization and how many may wait; saved without a restart.
+- **Conversations on Lakebase that survive a restart**: the app finds the Lakebase project's host itself (no
+  database resource needed for an autoscaling project) and health says which store it uses
+  (`/api/health/deep` → `conversation_store`).
+- **Lakebase access for the app**: `lighthouse platform lakebase grant-app --app <app>` (read-only report; `--apply`
+  to do it), also notebook 00 step 3b: the app's role, its schema and job grants. Without it the app keeps
+  conversations in a file and loses them at every restart.
+- **Faster pages**: one start call, lighter first load (pages load when opened, compressed and cached files),
+  polling only while something runs, one access read per request.
+- **Sign-in**: a session that ends while a page is open (expired, or signed out in another tab) opens the sign-in
+  page and returns to the page afterwards; signing out in one tab signs out the others.
+- **Deploy fixes**: the features setting is never empty (Databricks refuses an empty app setting), and
+  `python scripts/lh_env.py render` names any empty setting before a deploy.
+- **GitHub Copilot**: the setup guide and the `databricks-setup` skill include the Lakebase access step and the
+  conversation-store check.
+- Earlier releases: organizations and people, the superadmin, people files, moving a person, demo data in
+  `seed/demo`, the access check, the Claims Copilot, portability (Postgres as a second target).
 
 ## Working with GitHub Copilot
 
@@ -402,7 +403,7 @@ def build(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--version", default="v4", help="Release label in the file name and notes (default v4)")
-    parser.add_argument("--out", help="Zip path (default ~/Downloads/lighthouse-claim-settlement-poc-<version>.zip)")
+    parser.add_argument("--out", help="Zip path (default ~/Downloads/lighthouse-poc-<version>.zip)")
     parser.add_argument("--ref", default="HEAD", help="Git commit, tag or branch to package (default HEAD)")
     parser.add_argument("--skip-ui-build", action="store_true", help="Reuse apps/lighthouse_demo/web/dist as it is")
     parser.add_argument(
