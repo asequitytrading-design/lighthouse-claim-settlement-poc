@@ -1095,6 +1095,55 @@ def cmd_platform_app_grants(ctx: Context, args) -> int:
     return 0
 
 
+def cmd_platform_lakebase_grant_app(ctx: Context, args) -> int:
+    """X-71: the app's Lakebase role and its schemas; read-only unless --apply."""
+    import os
+
+    from .platform.lakebase_access import LakebaseAccess, lakebase_connector
+    from .platform.workspace_config import WorkspaceConfig, load_workspace_config
+
+    def configured(attribute: str) -> str:
+        try:
+            value = getattr(load_workspace_config(), attribute)
+        except (ConfigurationError, OSError):
+            return ""
+        return "" if WorkspaceConfig.is_placeholder(value) else value
+
+    project = args.project or os.environ.get("LIGHTHOUSE_LAKEBASE_INSTANCE") or configured("lakebase_project")
+    branch = (
+        args.branch or os.environ.get("LIGHTHOUSE_LAKEBASE_BRANCH") or configured("lakebase_branch") or "production"
+    )
+    database = (
+        args.database
+        or os.environ.get("LIGHTHOUSE_LAKEBASE_DATABASE")
+        or configured("lakebase_database")
+        or "databricks_postgres"
+    )
+    if not project:
+        raise ConfigurationError(
+            "lakebase grant-app: no Lakebase project (--project, LIGHTHOUSE_LAKEBASE_INSTANCE or config/workspace.yaml)"
+        )
+    principal = args.principal
+    if not principal:
+        from databricks.sdk import WorkspaceClient
+
+        principal = WorkspaceClient().apps.get(args.app).service_principal_client_id
+    access = LakebaseAccess(lakebase_connector(project, branch, database), ctx.logger)
+    result = (access.apply if args.apply else access.report)(principal, database)
+    verb = "done" if args.apply else "to do"
+    print(f"Lakebase project {project} ({branch}), database {database}, app role {principal}:", file=ctx.out)
+    for what, statements in result.steps:
+        print(f"  {verb}: {what}", file=ctx.out)
+        if not args.apply:
+            for sql in statements:
+                print(f"      {sql};", file=ctx.out)
+    for note in result.notes:
+        print(f"  note: {note}", file=ctx.out)
+    if not args.apply:
+        print("Read-only. Run again with --apply to do it (re-runnable).", file=ctx.out)
+    return 0
+
+
 def cmd_platform_verify(ctx: Context, args) -> int:
     from .platform.verification import SetupVerifier
 
@@ -1531,6 +1580,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     app_grants.add_argument("--dry-run", action="store_true", help="Print the GRANT statements only")
     app_grants.set_defaults(handler=cmd_platform_app_grants)
+    lakebase = platform_commands.add_parser("lakebase", help="Lakebase access for the app (X-71)")
+    lakebase_commands = lakebase.add_subparsers(dest="lakebase_command", required=True, metavar="action")
+    grant_app = lakebase_commands.add_parser(
+        "grant-app",
+        help="Make the app's service principal a Lakebase role that owns its conversation schema and may run jobs "
+        "(read-only report unless --apply)",
+    )
+    grant_app.add_argument("--app", default="lighthouse-demo-dev", help="Databricks App name (its service principal)")
+    grant_app.add_argument("--principal", help="The service principal's application ID, in place of --app")
+    grant_app.add_argument(
+        "--project", help="Lakebase project (default: LIGHTHOUSE_LAKEBASE_INSTANCE, config/workspace.yaml)"
+    )
+    grant_app.add_argument("--branch", help="Project branch (default: config, else production)")
+    grant_app.add_argument("--database", help="Database (default: config, else databricks_postgres)")
+    grant_app.add_argument("--apply", action="store_true", help="Do it; without it the command only reports")
+    grant_app.set_defaults(handler=cmd_platform_lakebase_grant_app)
     access = platform_commands.add_parser(
         "access-check", help="List the permissions and features the setup needs and what is missing (read-only)"
     )

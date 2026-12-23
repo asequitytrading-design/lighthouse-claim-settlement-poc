@@ -338,16 +338,7 @@ class OpsMigrator:
         """What a role needs to run jobs here (the app's or the worker's identity; Q3b): use the schema, read and write
         every table and sequence, also those a later revision or ``pgq upgrade`` adds. Not ownership: only the
         identity that runs the migrations changes the structure."""
-        if not role or '"' in role or "\x00" in role:
-            raise ConfigurationError("ops grant: the role is a principal's name or ID, without quotes")
-        schema, who = self.schema, f'"{role}"'
-        return [
-            f"GRANT USAGE ON SCHEMA {schema} TO {who}",
-            f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schema} TO {who}",
-            f"GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA {schema} TO {who}",
-            f"ALTER DEFAULT PRIVILEGES IN SCHEMA {schema} GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {who}",
-            f"ALTER DEFAULT PRIVILEGES IN SCHEMA {schema} GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO {who}",
-        ]
+        return ops_grant_statements(self.schema, role)
 
     def grant(self, role: str) -> int:
         """Run ``grant_statements`` as the identity that owns the schema; re-runnable."""
@@ -496,3 +487,19 @@ def ops_status(
             False,
         )
     return OpsStatus(OK, f"{store.describe()} at head {', '.join(head)}; queue tables present", current, head, True)
+
+
+def ops_grant_statements(schema: str, role: str) -> list[str]:
+    """What a role needs to run jobs in ``schema`` (the app's or the worker's identity; Q3b, X-71): use the schema, read
+    and write every table and sequence, also those a later revision or ``pgq upgrade`` adds. Not ownership: only the
+    identity that runs the migrations changes the structure."""
+    if not role or '"' in role or "\x00" in role:
+        raise ConfigurationError("ops grant: the role is a principal's name or ID, without quotes")
+    who = f'"{role}"'
+    return [
+        f"GRANT USAGE ON SCHEMA {schema} TO {who}",
+        f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schema} TO {who}",
+        f"GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA {schema} TO {who}",
+        f"ALTER DEFAULT PRIVILEGES IN SCHEMA {schema} GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {who}",
+        f"ALTER DEFAULT PRIVILEGES IN SCHEMA {schema} GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO {who}",
+    ]

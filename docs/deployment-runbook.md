@@ -301,8 +301,20 @@ No Lakebase in the workspace: see Troubleshooting ("Lakebase not available").
 variables). An autoscaling project cannot be bound to the app as a database resource, so the app gets no `PGHOST`:
 it finds the host from the project and branch through the workspace API (`lakebase.host` is only needed where that
 API is not allowed). The database named in `lakebase.database` must exist in the project (`databricks_postgres`
-always does). The app's own identity needs a Postgres role in the project with the right to create its schema
-`lighthouse_app` (**Lakebase → project → Roles → Add** the app's service principal).
+always does). The app's own identity needs a Postgres role in the project that owns its schema `lighthouse_app`
+and may run jobs in `lighthouse_ops`. After the first deploy, as a person who may manage the project (notebook 00
+step 3b does the same):
+
+```powershell
+lighthouse platform lakebase grant-app --app <app-name>            # read-only: what is missing
+lighthouse platform lakebase grant-app --app <app-name> --apply    # creates the role, hands over lighthouse_app, job grants
+```
+
+It reads the project, branch and database from `config/workspace.yaml` (or `--project`, `--branch`, `--database`) and
+is re-runnable. A `lighthouse_app` schema made earlier by someone else (a test from a laptop, notebook 08) is handed
+to the app with its tables; objects of a third person are counted and must be handed over by that person. Without the
+role the app falls back to SQLite with `reason` "password authentication failed"; with someone else's schema,
+`InsufficientPrivilege`.
 
 **Check it after the deploy:** `GET /api/health/deep` → `conversation_store` says `in_use: lakebase`,
 `fallback: false`; with a fallback, `reason` says why (for example a missing project name or `InsufficientPrivilege`).
