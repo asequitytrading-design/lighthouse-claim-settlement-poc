@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from lighthouse_poc import cli
+from lighthouse_poc.approval import APPROVE, evidence_checks
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.exceptions import ConfigurationError
 from lighthouse_poc.gateway import Completion
@@ -457,3 +458,30 @@ def test_baseline_champion_is_compared(tracing_on):
         AliasRegistry(champion=2), ["--prompt", "3", "--baseline", "@champion", "--scorer-mode", "deterministic"]
     )
     assert code == 0 and "baseline @champion (2)" in out and "combined score change: +0.0" in out
+
+
+@pytest.mark.parametrize("limit,whole", [([], True), (["--limit", "1"], False)])
+def test_an_evaluation_records_what_the_approval_checks_read(tracing_on, tmp_path, limit, whole):
+    """The writer (``lighthouse eval``) and the reader (``evidence_checks``) agree on the recorded names (X-80)."""
+    import mlflow
+
+    mlflow.set_experiment("/lighthouse-eval-evidence-test")
+    draft = tmp_path / "draft.txt"
+    draft.write_text("Summarise.", encoding="utf-8")
+    out = io.StringIO()
+    ctx = cli.Context(load_profile("local", env={}), LOGGER, None, "claim_settlement_review", out)
+    argv = ["eval", "--prompt", f"file:{draft}", "--model", "mock", "--no-judges", "--json", *limit]
+    cli.main([*argv, "--experiment", "/lighthouse-eval-evidence-test"], out=out, context_factory=lambda args, o: ctx)
+    text = out.getvalue()
+    run = mlflow.get_run(json.loads(text[text.index("{") :])["candidate"]["run_id"])
+    records, label = load_records(CLAIMS)
+    total = len(records)
+    assert run.data.params["dataset_total_cases"] == str(total)
+    assert run.data.params["dataset_cases"] == str(total if whole else 1)
+    assert run.data.params["judges_required"] == (",".join(CLAIMS.judge_names()) or "none")
+    assert run.data.metrics["lighthouse/judge_errors"] == 0
+    prompt = ResolvedPrompt("claim_settlement_review", "draft-x", "Summarise.", "file", "file:x")
+    checks = {c.name: c for c in evidence_checks(prompt, run, CLAIMS.scorer_version, APPROVE)}
+    assert checks["whole_dataset"].passed is whole
+    assert checks["whole_dataset"].detail == f"{total if whole else 1} of {total} cases of {label} scored"
+    assert checks["judges_complete"].passed is not bool(CLAIMS.judge_names())  # run without judges

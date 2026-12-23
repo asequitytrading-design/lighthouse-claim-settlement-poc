@@ -125,7 +125,7 @@ def test_a_retired_version_can_still_be_rejected():
 def test_a_retired_version_is_not_published_again():
     client = _retired(FakeClient())
     client.version_tags[(NAME, "2", "lighthouse_approval_decision")] = APPROVE
-    with pytest.raises(ConfigurationError, match="retired"):
+    with pytest.raises(ConfigurationError, match="version 2 is retired, so it was not published. Choose a version"):
         ApprovalService(LOGGER, CliRegistry(champion=1), client).publish(NAME, "2")
     assert not client.aliases
 

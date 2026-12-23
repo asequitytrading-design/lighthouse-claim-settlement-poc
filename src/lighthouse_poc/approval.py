@@ -128,8 +128,34 @@ def evidence_checks(prompt: ResolvedPrompt, run, current_scorer_version: str | N
             current_scorer_version is not None and params.get("scorer_version") == current_scorer_version,
             f"run scored with {params.get('scorer_version')}, current {current_scorer_version}",
         ),
+        _whole_dataset(params),
+        _judges_complete(params, metrics),
     ]
     return checks
+
+
+def _whole_dataset(params) -> Check:
+    """A run on part of its golden set is not evidence for a release (X-80)."""
+    scored, total = params.get("dataset_cases"), params.get("dataset_total_cases")
+    if total is None:
+        return Check("whole_dataset", False, "the run does not record the dataset's size; run the evaluation again")
+    dataset = params.get("dataset", "the dataset")  # named: the reviewer sees what was scored, golden set or not
+    return Check("whole_dataset", scored == total, f"{scored} of {total} cases of {dataset} scored")
+
+
+def _judges_complete(params, metrics) -> Check:
+    """Every judge of the run's spec ran and answered (X-80); "none": the spec has no judge."""
+    required, errors = params.get("judges_required"), metrics.get("lighthouse/judge_errors")
+    if required is None:
+        passed, detail = False, "the run does not record which judges it needs; run the evaluation again"
+    elif required == "none":
+        passed, detail = True, "the evaluation spec has no judges"
+    elif params.get("judge_model", "not used") == "not used":
+        passed, detail = False, "the judges did not run; run the evaluation with judges"
+    else:
+        passed = errors == 0
+        detail = f"{required}: all answered" if passed else f"judge errors: {errors}; run the evaluation again"
+    return Check("judges_complete", passed, detail)
 
 
 class ApprovalService:
@@ -293,7 +319,9 @@ class ApprovalService:
             raise ConfigurationError(f"Alias {alias!r} is reserved or invalid")
         retired = self.retired_check(name, str(version))
         if not retired.passed:
-            raise ConfigurationError(f"{name} {retired.detail}; it was not published")
+            raise ConfigurationError(
+                f"{name} version {version} is retired, so it was not published. Choose a version that is not retired."
+            )
         try:
             tags = self._client.get_prompt_version(name, version).tags or {}
         except Exception as exc:
