@@ -16,7 +16,17 @@ from typing import Any
 
 from ..exceptions import ConfigurationError
 
-STEPS = ("project", "endpoint", "credential", "role", "database", "schema", "extension")
+STEPS = ("project", "endpoint", "credential", "connection", "role", "database", "schema", "extension")
+# what libpq says when nothing answered; any other refusal came from the server itself
+NO_ANSWER = (
+    "timeout",
+    "timed out",
+    "connection refused",
+    "could not translate host name",
+    "failed to resolve",
+    "no route to host",
+    "network is unreachable",
+)
 
 
 class LakebaseError(ConfigurationError):
@@ -120,4 +130,6 @@ def explain(exc: BaseException, database: str = "") -> LakebaseError | None:
         return LakebaseError("database", f"there is no database {database!r} (LIGHTHOUSE_LAKEBASE_DATABASE)")
     if "permission denied for database" in text:
         return LakebaseError("database", f"the app may not connect to database {database!r}")
-    return LakebaseError("endpoint", "the database server did not answer (is the project's compute on?)")
+    if any(sign in text for sign in NO_ANSWER):
+        return LakebaseError("endpoint", "the database server did not answer (is the project's compute on?)")
+    return LakebaseError("connection", "the database server refused the connection; the app's log has its reason")

@@ -224,3 +224,45 @@ def test_the_doctor_probe_creates_nothing_and_names_the_step(monkeypatch, rows, 
     database, failed = diagnose(ENV)
     assert database == "app" and (failed.step if failed else None) == step
     assert all(sql.startswith("SELECT") for sql in seen)
+
+
+DSN_FORMS = [
+    ("postgresql://u:s3cret-pw@h:5432/app", "app"),
+    ("host=h user=u password=s3cret-pw dbname=app", "app"),
+    ("postgresql://u:s3cret-pw@h:5432", None),
+    ("host=h user=u password=s3cret-pw", None),
+    ("postgresql://h:5432/app?user=u&password=s3cret-pw", "app"),
+]
+
+
+@pytest.mark.parametrize("dsn,database", DSN_FORMS)
+def test_no_form_of_the_connection_string_shows_its_password(monkeypatch, tmp_path, dsn, database):
+    monkeypatch.setattr(psycopg, "connect", lambda *args, **kwargs: Connection())
+    monkeypatch.setenv("LIGHTHOUSE_PG_DSN", dsn)
+    store, cache, effective = factory.make_store("postgres", str(tmp_path / "s.db"), LOG)
+    report = store_report(effective, store, cache)
+    assert report.get("database") == database
+    assert "s3cret" not in str(report) + store.describe() + cache.describe()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "connection timeout expired",
+        "connection to server failed: Connection refused",
+        "failed to resolve host 'x': nodename nor servname provided, or not known",
+    ],
+)
+def test_no_answer_is_said_only_when_the_server_did_not_answer(text):
+    named = lb.explain(psycopg.OperationalError(text), "app")
+    assert named.step == "endpoint" and "did not answer" in str(named)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["FATAL:  sorry, too many clients already", 'FATAL:  no pg_hba.conf entry for host "1.2.3.4"', "FATAL:  bad token"],
+)
+def test_a_server_that_answered_and_refused_is_said_to_have_refused(text):
+    named = lb.explain(_refused(text), "app")
+    assert named.step == "connection" and "refused the connection" in str(named)
+    assert "did not answer" not in str(named) and SECRET_HOST not in str(named) and "1.2.3.4" not in str(named)

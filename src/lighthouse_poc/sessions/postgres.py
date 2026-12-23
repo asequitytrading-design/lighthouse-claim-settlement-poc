@@ -109,11 +109,21 @@ class Connector:
             self._token = (token, time.monotonic() + 40 * 60)  # tokens live ~1 h
             return token
 
+    def _dsn_parts(self) -> dict:
+        """The DSN read by libpq's own rules: health shows names from it, and it holds the password."""
+        import psycopg
+        from psycopg.conninfo import conninfo_to_dict
+
+        try:
+            return conninfo_to_dict(self._dsn)
+        except psycopg.Error:
+            return {}
+
     @property
-    def database(self) -> str:
+    def database(self) -> str | None:
         """The database's name (health says it: a deploy that passed none ends in the default one)."""
         if self._dsn:
-            return self._dsn.split("?")[0].rsplit("/", 1)[-1]
+            return self._dsn_parts().get("dbname")
         return self._lakebase["dbname"]
 
     @property
@@ -157,8 +167,11 @@ class Connector:
             connection.close()
 
     def describe(self) -> str:
-        if self._dsn:
-            return "postgres:" + self._dsn.split("@")[-1]  # no credentials
+        if self._dsn:  # host, port and database only, never the rest of the DSN
+            parts = self._dsn_parts()
+            port = f":{parts['port']}" if parts.get("port") else ""
+            database = f"/{parts['dbname']}" if parts.get("dbname") else ""
+            return f"postgres:{parts.get('host', '')}{port}{database}"
         return f"lakebase:{self._lakebase['host']}/{self._lakebase['dbname']}"
 
 
@@ -210,7 +223,7 @@ class PostgresSessionStore:
         return self._connector.describe()
 
     @property
-    def database(self) -> str:
+    def database(self) -> str | None:
         return self._connector.database
 
     def probe(self) -> dict:
