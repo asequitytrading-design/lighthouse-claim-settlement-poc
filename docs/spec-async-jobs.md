@@ -231,7 +231,7 @@ checks `job.view.all` and `job.cancel` per job, so a route never decides access)
 yet). Cancel impact is `JobService.cancel_impact`, which runs the checks of `cancel`. Live updates
 (`jobs/feed.py`): a change in the same process wakes streams at once; a change elsewhere arrives through
 `pg_notify('<schema>_jobs', job_id)`, sent by the store with every job event; otherwise streams poll (2 s, backing off
-to 15 s). A stream ends after 5 minutes and the browser reopens it. Tested locally, including NOTIFY from a second
+to 15 s). A stream ends itself before 5 minutes (270 s) and the browser reopens it; since X-110 an idle stream waits for a notification, which the listener proves by sending one itself, and access is looked up before a job is sent and every 60 s. Tested locally, including NOTIFY from a second
 service on local Postgres (< 1 s); not yet on Lakebase, whose pooler may drop NOTIFY (polling covers it).
 
 ### Q5: Activity in the UI

@@ -1517,6 +1517,9 @@ so the timings carry that distance; the endpoint was switched on for the run and
   NOTIFY is trusted only after one has arrived on the current listening connection: a pooler can accept `LISTEN`
   and drop every notification, so until then streams poll with backoff (2 s, growing to 15 s) instead of waiting for
   a wake-up; nothing is lost either way, since every cycle re-reads the person's changed jobs.
+  **X-110:** the listener sends one notification itself, so the path is trusted without waiting for a job; while it
+  is trusted an idle stream reads nothing until woken, and looks up access before sending a job and every 60 s
+  (a lost notification is read then). Streams end after 270 s.
 - **Worker hosting** follows QD-8: embedded where only one app runs (Free Edition today), its own service where the platform allows;
   the enterprise choice is made by the open hosting test, not by Free Edition's limits.
 - **Connections:** the worker uses the direct host, reconnects with a fresh credential whenever a connection ends (token, suspend,
