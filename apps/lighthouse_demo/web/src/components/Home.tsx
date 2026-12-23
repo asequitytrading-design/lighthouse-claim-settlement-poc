@@ -156,12 +156,21 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
   const library = useLoad(() => api.scorerLibrary(), load.library);
   const week = useLoad<any>(() => api.dashboard("overview", { days: DAYS }, {}), load.week, MAIN);
   const orgs = useLoad(() => access.orgs(100, 0), load.orgs);
-  const models = useModels(load.models); // fetched once per page load, shared with the Playground and the agent chat
-  const work = useLoad(() => Promise.all([api.useCaseList(), api.prompts(), api.datasets()]), load.work, MAIN);
+  // each call takes its own place in the queue; the card reads them as one
+  const workCases = useLoad(() => api.useCaseList(), load.work, MAIN);
+  const workPrompts = useLoad(() => api.prompts(), load.work, MAIN);
+  const workDatasets = useLoad(() => api.datasets(), load.work, MAIN);
+  const work: Load<[UseCaseList, PromptSummary[], DatasetInfo[]]> = {
+    data: workCases.data && workPrompts.data && workDatasets.data ? [workCases.data, workPrompts.data, workDatasets.data] : null,
+    error: workCases.error ?? workPrompts.error ?? workDatasets.error,
+    loading: workCases.loading || workPrompts.loading || workDatasets.loading,
+  };
   const members = useLoad(() => access.members(org!, 100, 0), load.members);
   // live agents from the Agent Registry (or the earlier list where only that is on); chat needs feature "agents"
   const source = agentSource(on);
   const agents = useLoad(() => (source === "marketplace" ? api.marketplace() : api.agents()) as Promise<{ agents: any[] }>, load.agents);
+  // the release loop's model count waits for the main cards (fetched once per page load, shared with the chat)
+  const models = useModels(load.models && !runs.loading && !published.loading && !work.loading);
 
   // review: a version older than the published one has been overtaken and is nobody's next step
   const live = new Map((published.data ?? []).map((p) => [p.name, Number(p.version)]));
