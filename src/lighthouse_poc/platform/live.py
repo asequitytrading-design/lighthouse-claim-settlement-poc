@@ -81,6 +81,7 @@ def live_profile(
         return profile
     from .dialect import dialect_for
     from .model_admin import LiveCatalog, LiveModels
+    from .model_notices import ModelNotices
     from .runtime import platform_names, platform_sql
 
     query = (sql or platform_sql(profile, logger))[0]
@@ -88,7 +89,8 @@ def live_profile(
     options = {"ttl": 15.0 if quick else 600.0, "wait": quick if wait is None else wait}
     names = platform_names(profile)
     catalog = LiveCatalog(query, names.table, dialect_for(profile), logger, **options)
-    profile = replace(profile, catalog=catalog, models=LiveModels(profile.models, catalog))
+    notices = ModelNotices(query, names.table, dialect_for(profile), logger, **options)  # MM1
+    profile = replace(profile, catalog=catalog, notices=notices, models=LiveModels(profile.models, catalog))
     if profile.gateway.kind != "kong":  # the only gateway with a connection to enter (ADR-042)
         return profile
     from .gateway_connection import LiveConnection, LiveGateway

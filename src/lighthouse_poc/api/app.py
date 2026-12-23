@@ -856,6 +856,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     from .models_admin import install_models_admin
 
     install_models_admin(app, services, log)  # Model Management, Catalog (ADR-041)
+    from .model_notices import install_model_notices
+
+    install_model_notices(app, services, log)  # lifecycle notices of models (MM1)
     from .gateway_connection import can_configure, install_gateway_connection
 
     install_gateway_connection(app, services, log)  # AI Gateway, Kong connection (ADR-042)

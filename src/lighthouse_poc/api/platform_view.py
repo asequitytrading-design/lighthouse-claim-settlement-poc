@@ -10,6 +10,7 @@ name only; URLs lose credentials and query strings).
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Callable
 from urllib.parse import urlsplit, urlunsplit
 
@@ -66,6 +67,8 @@ def models_view(profile: Profile, config: AppConfig) -> list[dict]:
         rates = {}
     listed, seen = [], set()
     changed = profile.catalog.get().changed if getattr(profile, "catalog", None) is not None else {}
+    notices = profile.notices.get() if getattr(profile, "notices", None) is not None else {}  # MM1
+    today = date.today()
     for entry in catalog_entries(profile):
         route = profile.models.get(entry.key)
         rate = rates.get(entry.key)
@@ -92,6 +95,7 @@ def models_view(profile: Profile, config: AppConfig) -> list[dict]:
                 "price_source": rate.price_source if rate else None,
                 "changed_by": changed.get(entry.key, (None, None))[0],
                 "changed_at": changed.get(entry.key, (None, None))[1],
+                "notice": notices[entry.key].as_dict(today) if entry.key in notices else None,
                 "in_catalog": True,
                 "gateway_route": route.route if route else None,
                 "default_app": entry.key == config.default_model,
@@ -122,6 +126,7 @@ def models_view(profile: Profile, config: AppConfig) -> list[dict]:
                     "price_source": None,
                     "changed_by": None,
                     "changed_at": None,
+                    "notice": None,
                     "in_catalog": False,
                     "gateway_route": route.route,
                     "default_app": key == config.default_model,

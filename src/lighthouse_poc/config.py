@@ -291,6 +291,7 @@ class Profile:
     worker: WorkerConfig = field(default_factory=WorkerConfig)
     catalog: Any = field(default=None, repr=False, compare=False)  # models saved in the app (platform/live.py, ADR-041)
     connection: Any = field(default=None, repr=False, compare=False)  # the Kong connection saved in the app (ADR-042)
+    notices: Any = field(default=None, repr=False, compare=False)  # lifecycle notices of models (MM1, revision 0038)
 
     def model(self, alias: str | None = None) -> ModelRoute:
         alias = current_model_name(alias or self.default_app_model)
