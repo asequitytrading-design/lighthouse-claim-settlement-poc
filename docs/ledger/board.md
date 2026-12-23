@@ -8,7 +8,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 (`python3 scripts/ledger.py archive`, `python3 scripts/ledger.py find <item>`). Phase 2-3 items of
 `docs/spec-workspace-v2.md` (B4-B9, B7a, D1, E1) were dropped with S1, S2, B1, B2, B10 on 2026-12-20 (X-60).
 
-**Next free:** ADR-056, revision 0042, ops revision ops_0004, coupling map 1.41.0 (claim them in the item's *Notes*).
+**Next free:** ADR-057, revision 0043, ops revision ops_0004, coupling map 1.41.0 (claim them in the item's *Notes*).
 
 | Item | What | Owner | Status | Branch | Updated | Notes | Priority | Area |
 |---|---|---|---|---|---|---|---|---|
@@ -50,11 +50,17 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | Q11 | Chat turns continue in the worker when the person leaves | Lead | done #200 | `feat/q11-chat-worker` | 2026-12-22 | After Q3, Q5; ADR-053, coupling map 1.33.0 | P0 | worker, api |
 | Q13 | Physical layout `packages/core`, `services/api`, `services/worker`, `services/web`; split playbook rehearsed | Lead | open | – | 2026-12-23 | Freeze window like X-17; after Q6-Q11 and the PF items; X-92 and X-93 first | P0 | core, api, worker, web |
 | Q14 | Acceptance: nothing blocks, restart and worker-kill survival, 1 vs 3 workers, numbers in `docs/metrics.md` | Lead | done #201 | `feat/q14-jobs-acceptance` | 2026-12-22 | After Q6-Q11 | P0 | docs |
-| AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead | open | – | 2026-12-20 | After AC1-AC11; Lead's OK; AC1-AC11 are local only | P0 | api |
+| AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead | open | – | 2026-12-23 | After SI5, which adds the access settings the Databricks profiles lack; Lead's OK; AC1-AC11 are local only | P0 | api |
 | US12 | Next phase: Python scorers written by the studio from the user's description, approved, run only in evaluation jobs | TL | open | – | 2026-12-20 | Starts once every P0 and P1 item of the team is done | P2 | core |
 | AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | Lead | blocked: questions sent to the client's Kong team; answers expected first week of January 2027 | – | 2026-12-22 | AG5 waits for the answers | P1 | docs |
 | AG5 | Budgets counted by Kong, using the stop of AG7 | Lead | open | – | 2026-12-20 | Revision 0031; after AG1, AG7, B3; needs the AI Gateway Enterprise licence | P1 | core |
 | AG6 | Later: automated prompt delivery to agents, with the client's team | SDE3 | open | – | 2026-12-20 | With the client's team | P1 | docs |
+| SI0 | Plan for sign-in with the default System account, SSO and password: spec, implementation plan and board rows | Lead | done #222 | `docs/si0-sign-in-plan` | 2026-12-23 | `docs/spec-sign-in.md`; docs only | P1 | docs |
+| SI1 | System account (default superadmin) made by a revision, without a password; password service with waiting time; first password from the environment's secret, reset by command | TL | open | – | 2026-12-23 | `docs/spec-sign-in.md`; revision 0042, ADR-056 | P1 | core |
+| SI2 | Several ways to sign in at once (SSO, proxy, password), remembered sessions, password must be changed first | TL | open | – | 2026-12-23 | `docs/spec-sign-in.md`; after SI1, X-74, X-75 | P1 | core, api |
+| SI3 | Sign-in page with SSO, user name and password, Remember me; change password | SDE3 | open | – | 2026-12-23 | `docs/spec-sign-in.md`; after SI2 | P1 | web |
+| SI4 | Shipped prompts and agents (scorer draft, dataset draft, Claims Copilot) installed by one step and owned by System, never over a person's change | SDE3 | open | – | 2026-12-23 | `docs/spec-sign-in.md`; after SI1 | P1 | core |
+| SI5 | Access settings for Databricks: mode and identity in both profiles, secrets from the secret scope, doctor lines, rollout guide | Lead | open | – | 2026-12-23 | `docs/spec-sign-in.md`; after SI3, SI4; no Databricks run (AC12 does it) | P1 | core, docs |
 | MM0 | Plan for model management (register, assessment, council, upgrades): spec, implementation plan and board rows | Lead | done #216 | `docs/mm0-model-upgrade-plan` | 2026-12-23 | `docs/spec-model-management.md`; docs only | P1 | docs |
 | X-101 | Team skill `/plan-work` (brainstorm, then spec, implementation plan and board items) and `ledger.py plan-check`; the same skill in the client's kit | Lead | done #216 | docs/mm0-model-upgrade-plan | 2026-12-23 | In the pull request of MM0, as the Lead asked: its plan is the first one checked with it | P1 | docs |
 | X-102 | Faster CI `test` check: cached or faster package install, slow tests fixed, tests in parallel, UI checks in their own job with `test` still covering both | Lead | done #220 | `feat/x-102-faster-ci` | 2026-12-23 | Unplanned. Baseline 5m19s (#217); parallel run only if the Postgres and worker tests stay reliable | P1 | core, api, web |
