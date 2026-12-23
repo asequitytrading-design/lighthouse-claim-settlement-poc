@@ -543,3 +543,9 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
 |---|---|---|---|---|---|
 | Traces of another organization listed | Rows of *Observability → Traces* belonging to a run whose prompt the person cannot see, with access enforced | count | `tests/test_api_traces.py` | baseline: every organization's latest traces (code review of 2026-12-23); target 0 | Lead |
+
+### Datasets of an evaluation (X-77)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Datasets read across access limits | Evaluation checks or runs that read a golden dataset of another use case, or (access enforced) of another organization | count | `tests/test_access_enforcement.py` | baseline: possible (code review of 2026-12-23); target 0 | Lead |
