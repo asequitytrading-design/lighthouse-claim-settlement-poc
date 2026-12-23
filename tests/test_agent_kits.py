@@ -90,6 +90,10 @@ def test_kit_sync_fails_when_our_skills_change_alone():
 def test_our_ci_runs_the_postgres_platform_tests_and_the_kit_sync():
     bundle = (ROOT / ".github" / "workflows" / "databricks-bundle.yml").read_text()
     assert "LIGHTHOUSE_TEST_PG_URL" in bundle and "services:" in bundle
+    # `test` is the required check: it must run, and fail, whenever a job it stands for does not succeed (X-102)
+    required = bundle.split("\n  test:\n")[1].split("\n  deploy:\n")[0]
+    assert "needs: [python, ui]" in required and "if: always()" in required
+    assert '[ "$PYTHON" = success ] && [ "$UI" = success ]' in required
     ready = (ROOT / ".github" / "workflows" / "pr-ready.yml").read_text()
     assert "kit_sync_check.py" in ready and "BOARD_FILE: docs/ledger/board.md" in ready
 
