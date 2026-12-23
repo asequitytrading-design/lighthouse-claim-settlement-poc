@@ -67,6 +67,7 @@ def test_client_files_are_shipped(path):
         "apps/lighthouse_demo/fallback/0-start.png",
         "apps/lighthouse_demo/run_local.sh",
         "scripts/demo_env.py",
+        "tests/test_demo_env_warmup.py",
         "scripts/seed_ui_demo.py",
         "scripts/build_handover.py",
         "tests/test_build_handover.py",

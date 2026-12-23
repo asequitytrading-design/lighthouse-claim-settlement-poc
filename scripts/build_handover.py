@@ -78,6 +78,7 @@ EXCLUDE = (
     "scripts/setup_local.py",
     "docker/",
     "tests/test_setup_local.py",
+    "tests/test_demo_env_warmup.py",  # tests demo_env.py, which is not shipped
     "scripts/kit_sync_check.py",
     "tests/test_agent_kits.py",  # our own kit sync (X-52)
     "scripts/ledger.py",
