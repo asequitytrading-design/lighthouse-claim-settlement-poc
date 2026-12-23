@@ -5,6 +5,10 @@ experiment and the experiments of recent evaluation runs: name, case, run, state
 and assessment counts. Request and response bodies stay out of the list; the detail lives in the
 MLflow UI (link per trace) and on the evaluation run page. A window of the latest ``limit`` traces
 is returned (the UI pages through it); MLflow being unavailable is reported, never raised.
+
+With access enforced a trace is listed only when it belongs to an evaluation run the person can see (X-76):
+a trace names no organization itself, so one without such a run is not listed. The search is cached once and
+filtered on every request, never cached filtered.
 """
 
 from __future__ import annotations
@@ -15,6 +19,26 @@ import time
 from typing import Callable, Iterable
 
 WINDOW = 100  # the latest traces shown; older ones are in the MLflow UI
+SCOPED_DETAIL = "Only traces of evaluation runs you can see are listed."
+
+
+def only_runs(result: dict, run_ids: set[str]) -> dict:
+    """``result`` with the traces of these runs only; nothing else of the others (not their experiments)."""
+    if result.get("status") != "ok":
+        return result
+    traces = [t for t in result["traces"] if t["run_id"] in run_ids]
+    experiments = list(dict.fromkeys(t["experiment_id"] for t in traces if t["experiment_id"]))
+    return {**result, "traces": traces, "experiments": experiments, "detail": SCOPED_DETAIL}
+
+
+def unscoped_refused() -> dict:
+    """Whose the traces are could not be read: list none, and say so."""
+    return {
+        "status": "skipped",
+        "detail": "Traces cannot be shown right now: the evaluation runs they belong to could not be read.",
+        "traces": [],
+        "window": WINDOW,
+    }
 
 
 def _millis(info) -> int | None:

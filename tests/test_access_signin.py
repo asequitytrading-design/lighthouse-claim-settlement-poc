@@ -3,10 +3,13 @@
 import base64
 import json
 import logging
+import shutil
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import jwt
 import pytest
 from fastapi.testclient import TestClient
 
@@ -28,7 +31,7 @@ from lighthouse_poc.access.signin import SignInRefused, SignInService
 from lighthouse_poc.api.app import create_app
 from lighthouse_poc.api.services import AppServices
 from lighthouse_poc.api.settings import AppSettings
-from lighthouse_poc.config import load_profile
+from lighthouse_poc.config import PROJECT_ROOT, AccessConfig, load_profile
 from lighthouse_poc.exceptions import ConfigurationError
 from lighthouse_poc.sessions.store import SqliteSessionStore
 from tests.access_people import in_second_org, with_two_orgs
@@ -326,7 +329,9 @@ def test_plain_headers_are_ignored_unless_the_proxy_is_trusted():
 
 def test_spoofed_alb_header_is_refused_with_a_notice():
     _, public = _ec_keys()
-    runtime = _runtime("enforce", provider=OidcHeaderProvider(key_fetcher=lambda kid: public))
+    runtime = _runtime(
+        "enforce", provider=OidcHeaderProvider(expected_signer="arn:alb", key_fetcher=lambda kid: public)
+    )
     forged = "e30." + base64.urlsafe_b64encode(json.dumps({"sub": "admin"}).encode()).decode().rstrip("=") + ".x"
     response = _client(runtime).get("/api/models", headers={"x-amzn-oidc-data": forged})
     assert response.status_code == 401 and response.json()["detail"]["code"] == "identity_rejected"
@@ -335,8 +340,6 @@ def test_spoofed_alb_header_is_refused_with_a_notice():
 # ------------------------------------------------------------------ config
 def test_dev_provider_is_refused_outside_local_profiles():
     profile = load_profile("databricks", env={"DATABRICKS_HOST": "https://h"})
-    from dataclasses import replace
-
     profile = replace(profile, platform=replace(profile.platform, identity="dev"))
     with pytest.raises(ConfigurationError, match="local profiles only"):
         provider_for(profile)
@@ -386,3 +389,108 @@ def test_local_organizations_follow_the_name_in_the_file():
     )
     runtime.ensure_directory()
     assert store.get_org("group-benefits").name == "Benefits Team"
+
+
+# ------------------------------------------------------------------ only the named load balancer (X-74)
+def _claims() -> dict:
+    return {"sub": "u1", "email": "u1@corp.example", "exp": int(time.time()) + 60}
+
+
+@pytest.mark.parametrize("signer", ["arn:another-alb", None])
+def test_a_validly_signed_token_of_another_load_balancer_is_refused(signer):
+    private, public = _ec_keys()
+    fetched = []
+    provider = OidcHeaderProvider(expected_signer="arn:alb", key_fetcher=lambda kid: fetched.append(kid) or public)
+    header = {"kid": "k1", **({"signer": signer} if signer else {})}
+    token = jwt.encode(_claims(), private, algorithm="ES256", headers=header)
+    with pytest.raises(IdentityRejected, match="unexpected load balancer"):
+        provider.from_headers({"x-amzn-oidc-data": token})
+    assert not fetched  # refused before any key is asked for
+
+
+@pytest.mark.parametrize("trust_unsigned", [False, True])
+def test_without_a_named_load_balancer_no_token_signs_anyone_in(trust_unsigned):
+    private, public = _ec_keys()
+    provider = OidcHeaderProvider(trust_unsigned=trust_unsigned, key_fetcher=lambda kid: public)
+    with pytest.raises(IdentityRejected, match="no trusted load balancer"):
+        provider.from_headers({"x-amzn-oidc-data": _alb_token(private, _claims())})
+
+
+def _header_profile(mode: str, **access):
+    profile = load_profile("databricks", env={"DATABRICKS_HOST": "https://h"})
+    return replace(
+        profile,
+        platform=replace(profile.platform, identity="oidc_header"),
+        access=AccessConfig(mode=mode, alb_region="eu-west-1", **access),
+    )
+
+
+@pytest.mark.parametrize("mode", ["audit", "enforce"])
+def test_header_sign_in_does_not_start_without_the_load_balancer_named(mode):
+    with pytest.raises(ConfigurationError, match="access.alb_arn"):
+        provider_for(_header_profile(mode))
+    with pytest.raises(ConfigurationError, match="access.alb_arn"):
+        AccessRuntime.build(_header_profile(mode), None, logging.getLogger("test"))
+
+
+def test_the_named_load_balancer_reaches_the_provider():
+    assert provider_for(_header_profile("enforce", alb_arn="arn:alb")).expected_signer == "arn:alb"
+
+
+def test_no_load_balancer_is_needed_when_nothing_verifies_tokens():
+    assert provider_for(_header_profile("off")).expected_signer is None
+    assert provider_for(_header_profile("enforce", trust_unsigned_headers=True)).expected_signer is None
+
+
+def test_the_load_balancer_setting_is_read_from_the_profile(tmp_path):
+    (tmp_path / "behind-alb.yaml").write_text("extends: local-postgres\naccess:\n  alb_arn: ${LIGHTHOUSE_ALB_ARN:-}\n")
+    shutil.copytree(PROJECT_ROOT / "config" / "profiles", tmp_path, dirs_exist_ok=True)
+    loaded = load_profile("behind-alb", env={"LIGHTHOUSE_ALB_ARN": "arn:alb"}, profile_dir=tmp_path)
+    assert loaded.access.alb_arn == "arn:alb"
+
+
+# ------------------------------------------------ the request that starts a session is checked too (X-75)
+PROXY_USER = {"x-forwarded-email": "lead@corp.example", "x-forwarded-user": "42"}
+
+
+def _proxy_runtime(mode: str) -> AccessRuntime:
+    from lighthouse_poc.access import Scope
+
+    runtime = _runtime(mode, provider=DatabricksAppsProvider("https://w"))
+    pid = runtime.store.create_principal(email="lead@corp.example").principal_id
+    runtime.store.link_identity("databricks:https://w", "42", pid, "databricks_apps")
+    second = runtime.store.create_org("group-benefits", "Benefits Team", "seed")
+    for org in ("agenticplatform", second.org_id):
+        runtime.store.add_binding(pid, "org_admin", Scope.org(org), "seed")
+    return runtime
+
+
+@pytest.mark.parametrize("mode", ["audit", "enforce"])
+def test_a_change_on_the_request_that_starts_a_session_is_refused_and_can_be_sent_again(mode):
+    client = _client(_proxy_runtime(mode))
+    # what another site can make a browser send: the proxy adds who it is, but there is no session and no token
+    first = client.post("/api/me/org", json={"org_id": "group-benefits"}, headers=PROXY_USER)
+    assert first.status_code == 403 and first.json()["detail"]["code"] == "csrf_failed"
+    assert client.cookies.get("lh_session") and client.cookies.get("lh_csrf")
+    assert client.get("/api/me", headers=PROXY_USER).json()["active_org"]["org_id"] == "agenticplatform"
+    again = client.post(
+        "/api/me/org",
+        json={"org_id": "group-benefits"},
+        headers={**PROXY_USER, "x-lighthouse-csrf": client.cookies.get("lh_csrf")},
+    )
+    assert again.status_code == 200 and again.json()["active_org"]["org_id"] == "group-benefits"
+
+
+def test_a_token_sent_without_a_session_does_not_pass():
+    client = _client(_proxy_runtime("enforce"))
+    client.cookies.set("lh_csrf", "planted")
+    headers = {**PROXY_USER, "x-lighthouse-csrf": "planted"}
+    response = client.post("/api/me/org", json={"org_id": "group-benefits"}, headers=headers)
+    assert response.status_code == 403 and response.json()["detail"]["code"] == "csrf_failed"
+
+
+def test_reading_on_the_first_request_and_changes_with_access_off_are_unchanged():
+    client = _client(_proxy_runtime("enforce"))
+    assert client.get("/api/me", headers=PROXY_USER).json()["signed_in"]
+    off = _client(_proxy_runtime("off"))
+    assert off.post("/api/me/org", json={"org_id": "group-benefits"}, headers=PROXY_USER).status_code != 403

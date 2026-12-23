@@ -27,14 +27,14 @@ from dataclasses import asdict
 from typing import Any, Callable
 
 from .access.sod import AUTHOR_TAG
-from .approval import APPROVE, PUBLISHED_ALIAS, REJECT, TAG, ApprovalService, evidence_checks, record_decision
+from .approval import APPROVE, PUBLISHED_ALIAS, REJECT, RETIRED_TAG, TAG, ApprovalService, record_decision
 from .config import Profile
 from .exceptions import ConfigurationError, PromptRegistryError, PromptRetireRefused, PromptVersionNotFound
 from .model_names import current_model_name
+from .release import ReleaseDecisionService
 from .prompts import PromptResolver, ResolvedPrompt, chat_template, from_prompt_version
 
 PUBLISHED, APPROVED, REJECTED, PENDING, RETIRED = "published", "approved", "rejected", "pending review", "retired"
-RETIRED_TAG = "lighthouse_retired"  # version tag: who retired it and when (ADR-037); retired is final
 DELETED_TAG = "lighthouse_deleted_v"  # prompt tag per deleted version: who and when (the history stays)
 
 
@@ -609,18 +609,20 @@ class PromptRegistryService:
             return False
 
     # ------------------------------------------------------------ review gate
-    def _evaluate(self, name: str, version: str, run_id: str, decision: str, user=None):
-        from .platform.eval_configs import current_scorer_version
-
-        service = self.approval_service(user)
-        run = service.get_run(run_id)
-        prompt = PromptResolver(self.registry, name).resolve(str(version))
-        current = current_scorer_version(run.data.params, self._eval_configs)
-        return service, run, prompt, evidence_checks(prompt, run, current, decision), current
+    def release_decisions(self, user: Callable[[], str] | None = None) -> ReleaseDecisionService:
+        """The release gate the app and ``lighthouse promote`` share (X-91), with the app's way to record evidence."""
+        return ReleaseDecisionService(
+            self.approval_service(user),
+            lambda name, reference: PromptResolver(self.registry, name).resolve(reference),
+            self._eval_configs,
+            evidence=self._record_evidence,
+            written=lambda record: self.invalidate(),
+        )
 
     def review(self, name: str, version: str, run_id: str, decision: str = APPROVE) -> dict:
         """Evidence checks for a decision; writes nothing."""
-        _, run, _, checks, current = self._evaluate(name, version, run_id, decision)
+        assessment = self.release_decisions().assess(str(version), run_id, decision, name=name)
+        run, checks, current = assessment.run, assessment.checks, assessment.current_scorer_version
         params, metrics, tags = run.data.params, run.data.metrics, run.data.tags
         return {
             "decision": decision,
@@ -661,31 +663,26 @@ class PromptRegistryService:
         user: Callable[[], str] | None = None,
         principals: dict | None = None,
     ) -> dict:
-        if decision not in (APPROVE, REJECT):
-            raise ConfigurationError(f"decision must be {APPROVE} or {REJECT}")
-        service, run, prompt, checks, _ = self._evaluate(name, version, run_id, decision, user)
-        alias = PUBLISHED_ALIAS if decision == APPROVE and publish else None
-        record = service.build_record(prompt, run, decision, reviewer, rationale, alias, checks)
-        if principals:  # org, author and reviewer principal IDs (ADR-028, AC8)
-            from dataclasses import replace as _replace
-
-            record = _replace(record, **{k: v for k, v in principals.items() if v})
-        if not all(c.passed for c in checks):
+        service = self.release_decisions(user)
+        assessment = service.assess(str(version), run_id, decision, name=name)
+        proposal = service.prepare(
+            assessment, reviewer, rationale, PUBLISHED_ALIAS if publish else None, authorize=lambda _: principals
+        )
+        record, checks = proposal.record, assessment.checks
+        if not assessment.allowed:
             return {
                 "recorded": False,
                 "checks": [asdict(c) for c in checks],
                 "message": "The evidence does not support this decision. Nothing was written.",
             }
-        service.write(record)
-        self.invalidate()
-        evidence = self._record_evidence(record, run)
+        evidence = service.commit(proposal)
         return {
             "recorded": True,
             "record_id": record.record_id,
             "decision": record.decision,
             "reviewer": record.reviewer,
             "decided_at": record.decided_at,
-            "published": alias is not None,
+            "published": record.alias is not None,
             "previous_version": record.previous_alias_version,
             "checks": [asdict(c) for c in checks],
             **evidence,

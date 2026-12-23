@@ -14,7 +14,8 @@ Every request passes the middleware: the ``lh_session`` cookie (opaque ID, HttpO
 Secure over HTTPS) is resolved to a :class:`SessionContext` on ``request.state.access``. Header
 providers (Databricks Apps, ALB OIDC) sign the user in on the first request and set the cookie. A
 state-changing ``/api`` request from a signed-in browser must echo the ``lh_csrf`` cookie in the
-``X-Lighthouse-CSRF`` header (double submit) once access control is on.
+``X-Lighthouse-CSRF`` header (double submit) once access control is on. That includes the request that starts the
+session: it has no token to echo yet, so it is refused, gets the cookies, and the page sends it again (X-75).
 """
 
 from __future__ import annotations
@@ -209,15 +210,15 @@ def install_access(
             if (
                 on
                 and ctx is not None
-                and new_token is None
                 and request.method in UNSAFE
                 and request.url.path.startswith("/api")
                 and not _public(request.url.path)
             ):
                 sent = request.headers.get(CSRF_HEADER) or ""
                 expected = request.cookies.get(CSRF_COOKIE) or ""
-                if not expected or not secrets.compare_digest(sent, expected):
-                    return JSONResponse(
+                # a session started by this request has had no token yet: whatever it sent is not ours (X-75)
+                if new_token is not None or not expected or not secrets.compare_digest(sent, expected):
+                    refused = JSONResponse(
                         {
                             "detail": {
                                 "code": "csrf_failed",
@@ -231,6 +232,9 @@ def install_access(
                         },
                         status_code=403,
                     )
+                    if new_token is not None:
+                        set_session_cookies(refused, request, new_token, max_age)
+                    return refused
         if on:
             try:
                 with access_timer():

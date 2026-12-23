@@ -38,7 +38,7 @@ jobs:
       - name: Unit tests and Postgres platform tests
         env:
           LIGHTHOUSE_TEST_PG_URL: postgresql+psycopg://lighthouse:ci-only-throwaway@127.0.0.1:5434/lighthouse
-        run: python -m pytest -q
+        run: python -m pytest -q -n auto --dist loadfile
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: "22"
