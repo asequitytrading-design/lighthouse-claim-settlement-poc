@@ -427,6 +427,22 @@ def test_in_enforce_only_allowed_models_are_offered():
     assert "small" in offered and "mock" in offered and "medium" not in offered and "judge" not in offered
 
 
+def test_in_enforce_the_choices_people_see_follow_the_register_for_each_use():
+    from lighthouse_poc.platform.agent_admin import model_choices
+
+    entry, catalog = _small_allowed()
+    enforced, _, _ = _world(mode="enforce", entries=[entry], catalog=[catalog])
+    assert [m["key"] for m in model_choices("app", enforced)] == ["small"]
+    assert model_choices("judge", enforced) == []  # the catalog does not list small as a judge; nothing else is allowed
+    off, _, _ = _world(mode="off", entries=[entry], catalog=[catalog])
+    assert {"small", "medium", "alt-llama"} <= {m["key"] for m in model_choices("app", off)}
+    policy = ModelPolicy(enforced)
+    assert policy.offered("small", "app") and policy.offered("small", "judge")  # the entry allows both uses
+    assert not policy.offered("medium", "app") and not policy.offered(
+        "small", "embedding"
+    )  # no entry; a use not allowed
+
+
 def test_the_models_a_profile_uses_by_default_are_checked_by_the_doctor():
     from lighthouse_poc.platform.doctor.checks import ModelRegisterCheck, app_checks
     from lighthouse_poc.platform.doctor.findings import MISSING, OK
@@ -655,3 +671,17 @@ def test_a_catalog_model_can_name_its_register_entry_version_and_platform(monkey
     assert ok.status_code == 201, ok.text
     form = admin.get("/api/platform/models").json()["form"]
     assert form["register_mode"] == "warn" and [r["register_id"] for r in form["register"]] == ["rg-q"]
+
+
+def test_the_models_of_the_chat_and_the_playground_follow_the_register(monkeypatch):
+    entry, catalog = _small_allowed()
+    fixture = Fixture(monkeypatch, mode="enforce", entries=[entry], catalog=[catalog])
+    keys = lambda: [m["key"] for m in fixture.person("ap-viewer").get("/api/models").json()["models"]]  # noqa: E731
+    assert keys() == ["small"]
+    fixture.table.rows["rg-s"]["status"] = "rejected"  # the council changes its mind
+    fixture.profile.register.refresh()
+    assert keys() == []
+    warn = Fixture(monkeypatch, mode="warn", entries=[entry], catalog=[catalog])
+    assert "medium" in [
+        m["key"] for m in warn.person("ap-viewer").get("/api/models").json()["models"]
+    ]  # warn hides nothing

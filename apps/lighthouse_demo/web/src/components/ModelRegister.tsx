@@ -136,7 +136,12 @@ export default function ModelRegisterTab({ route, onRoute }: { route: string[]; 
               tone={counts?.review_overdue ? "warn" : undefined}
               note="Still allowed"
             />
-            <Stat icon={Library} label="Entries" value={counts?.all ?? 0} note={`${list.providers.length} providers`} />
+            <Stat
+              icon={Library}
+              label="Entries"
+              value={counts?.all ?? 0}
+              note={`${list.providers.length} ${list.providers.length === 1 ? "provider" : "providers"}`}
+            />
           </div>
           <div role="status" className="mb-3 rounded-lg border border-line bg-sunken/60 px-3 py-2 text-sm">
             {MODE_TEXT[list.mode] ?? list.mode}

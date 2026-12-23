@@ -132,13 +132,16 @@ class ModelPolicy:
         return first_bad or _yes()
 
     # ---------------------------------------------------------------- what is done with it
-    def offered(self, key: str) -> bool:
-        """Whether people may be offered ``key``. Only ``enforce`` hides anything; a model allowed for some use is offered."""
+    def offered(self, key: str, role: str | None = None) -> bool:
+        """Whether people may be offered ``key`` (as ``role``, when the list is for one use: answers, judging, embeddings).
+        Only ``enforce`` hides anything; without a role, a model allowed for some use of its catalog entry is offered."""
         if self.mode != ENFORCE:
             return True
+        if role is not None:
+            return self.verdict(key, role).allowed
         entry = self._catalog_entry(key)
         roles = entry.roles if entry is not None and entry.roles else ("app",)
-        return any(self.verdict(key, role).allowed for role in roles)
+        return any(self.verdict(key, r).allowed for r in roles)
 
     def require(self, key: str, role: str) -> None:
         """Called where a model is built for a call: refuse in ``enforce``, log in ``warn``, nothing in ``off``."""
