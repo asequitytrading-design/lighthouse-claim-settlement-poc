@@ -568,6 +568,14 @@ export const api = {
       body: JSON.stringify(body),
     }),
   modelImpact: (key: string) => json<Impact>(`/api/platform/models/${enc(key)}/impact`),
+  recordModelNotice: (key: string, body: NoticeFields) =>
+    json<{ key: string; notice: ModelNotice | null }>(`/api/platform/models/${enc(key)}/notice`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  modelNoticeImpact: (key: string) => json<Impact>(`/api/platform/models/${enc(key)}/notice/impact`),
+  withdrawModelNotice: (key: string) => json<{ key: string }>(`/api/platform/models/${enc(key)}/notice`, { method: "DELETE" }),
   agentImpact: (agentId: string) => json<Impact>(`/api/agents/marketplace/${enc(agentId)}/impact`),
   promptImpact: (name: string, versions?: string[]) =>
     json<Impact>(`/api/prompts/${enc(name)}/impact${versions ? `?versions=${versions.join(",")}` : ""}`),
@@ -1024,6 +1032,27 @@ export type AgentForm = {
   notes: string;
   tools: ToolSpec[];
 };
+/** A provider's announcement that a model is deprecated or ends (MM1). Information only: nothing is retired by it. */
+export type ModelNotice = {
+  kind: "deprecated" | "retiring";
+  cutoff_on: string | null;
+  days_left: number | null;
+  ended: boolean;
+  replacement_key: string | null;
+  source: string | null;
+  note: string | null;
+  edited_by: string | null; // only for people who may edit the catalog
+  valid_from: string | null;
+  replacement_ends_on?: string | null; // the replacement has a notice of its own that ends it
+  replacement_retired?: boolean;
+};
+export type NoticeFields = {
+  kind: string;
+  cutoff_on: string | null;
+  replacement_key: string | null;
+  source: string | null;
+  note: string | null;
+};
 export type ModelInfo = {
   key: string;
   task: string;
@@ -1049,6 +1078,7 @@ export type ModelInfo = {
   gateway_route: string | null;
   changed_by: string | null;
   changed_at: string | null;
+  notice: ModelNotice | null;
   retire_note: string | null;
 }; // why it cannot be retired now
 export type ModelOptions = { gateway: string; tasks: string[]; statuses: string[]; price_sources: string[] };

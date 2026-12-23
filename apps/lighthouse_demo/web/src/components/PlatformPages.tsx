@@ -3,7 +3,7 @@
 // last 7 days from the usage summary). Models are added and edited in the Catalog tab (ADR-041); the model behind an
 // alias, agents and their keys are written to the gateway from here (GatewayAccess.tsx, ADR-039).
 import { ReactNode, useEffect, useMemo, useState } from "react";
-import { Archive, Check, Eye, MessageSquare, Minus, Pencil, Plus, ShieldCheck } from "lucide-react";
+import { Archive, BellRing, Check, Eye, MessageSquare, Minus, Pencil, Plus, ShieldCheck } from "lucide-react";
 import { AgentInfo, api, fmt, GatewayAlias, GatewayInfo, GatewayModels, ModelInfo, ModelList } from "../api";
 import { useAccess } from "./Access";
 import { announce } from "./a11y";
@@ -13,6 +13,7 @@ import { Badge, btn, Empty, ErrorNotice, IconButton, Tabs, usePagination } from 
 import { GatewayAgentsCard } from "./GatewayAccess";
 import GatewayConnectionPage from "./GatewayConnection";
 import ModelForm from "./ModelForm";
+import ModelNoticeDialog, { NoticeBadge } from "./ModelNotice";
 import ModelUpgrade from "./ModelUpgrade";
 import type { View } from "./Sidebar";
 
@@ -302,6 +303,7 @@ function ModelCatalog({ route, onRoute }: { route: string[]; onRoute: (parts: st
   const usage = useUsage();
   const [show, setShow] = useState<"routed" | "all">("routed");
   const [retiring, setRetiring] = useState<ModelInfo | null>(null);
+  const [noticing, setNoticing] = useState<ModelInfo | null>(null); // the model whose notice is being recorded or edited
   const [saved, setSaved] = useState<string | null>(null); // shown first, so a new model is seen at once
   const rows = (data ?? []).filter((m) => show === "all" || m.routed).sort((a, b) => Number(b.key === saved) - Number(a.key === saved));
   const { visible, control } = usePagination(rows, [show]);
@@ -339,6 +341,17 @@ function ModelCatalog({ route, onRoute }: { route: string[]; onRoute: (parts: st
             const key = retiring.key;
             setRetiring(null);
             load().then(() => announce(`${key} is retired`));
+          }}
+        />
+      )}
+      {noticing && data && (
+        <ModelNoticeDialog
+          model={noticing}
+          models={data}
+          onClose={() => setNoticing(null)}
+          onSaved={(message) => {
+            setNoticing(null);
+            load().then(() => announce(message));
           }}
         />
       )}
@@ -393,6 +406,7 @@ function ModelCatalog({ route, onRoute }: { route: string[]; onRoute: (parts: st
                             {m.default_judge && <Badge tone="accent">judge default</Badge>}
                           </div>
                           <div className="text-xs text-muted">{[m.family, m.provider].filter(Boolean).join(" · ") || m.task}</div>
+                          {m.notice && <NoticeBadge notice={m.notice} retired={m.status === "retired"} />}
                         </td>
                         <td className={td}>{m.roles.length ? m.roles.join(", ") : m.task}</td>
                         <td className={td}>
@@ -426,6 +440,14 @@ function ModelCatalog({ route, onRoute }: { route: string[]; onRoute: (parts: st
                             {m.in_catalog ? (
                               <>
                                 <IconButton icon={Pencil} label={`Edit ${m.key}`} tip="Edit" onClick={() => onRoute(["edit", m.key])} />
+                                {(m.status !== "retired" || m.notice) && ( // a retired model: only to change or withdraw what exists
+                                  <IconButton
+                                    icon={BellRing}
+                                    label={`${m.notice ? "Edit" : "Record"} notice of ${m.key}`}
+                                    tip={m.notice ? "Edit notice" : "Record notice"}
+                                    onClick={() => setNoticing(m)}
+                                  />
+                                )}
                                 {m.status !== "retired" && (
                                   <IconButton icon={Archive} danger label={`Retire ${m.key}`} tip="Retire" onClick={() => setRetiring(m)} />
                                 )}

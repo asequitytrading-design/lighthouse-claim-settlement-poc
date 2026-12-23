@@ -33,6 +33,7 @@ class Live:
         self._ttl, self._wait = ttl, wait
         self._lock, self._busy = threading.Lock(), threading.local()
         self._at: float | None = None
+        self._failed = False
         self.version = 0  # counts changes: what was built from the value is built again
 
     def get(self) -> Any:
@@ -46,28 +47,35 @@ class Live:
             self._read(self._at is None)
         return self._value
 
-    def refresh(self) -> Any:
-        """Read now: after a save, or before a comparison."""
+    def refresh(self, strict: bool = False) -> Any:
+        """Read now: after a save, or before a comparison. ``strict``: a read that fails raises instead of answering the
+        last value; for a decision that must not rest on an old answer (is there a notice to withdraw?)."""
         self._at = None
-        self._read(True)
+        self._read(True, strict)
         return self._value
 
-    def _read(self, block: bool) -> None:
+    def _read(self, block: bool, strict: bool = False) -> None:
         if not self._lock.acquire(blocking=block):
             return  # another thread is reading; the last value is good enough
         self._busy.here = True
         try:
-            if self._at is not None and time.monotonic() - self._at < self._ttl:
+            # a strict read never takes this shortcut: a read that failed while it waited for the lock marks the old value
+            # as fresh, and a decision must not rest on that
+            if not strict and self._at is not None and time.monotonic() - self._at < self._ttl:
                 return
             value = self._load()
             if value != self._value:
                 self._value, self.version = value, self.version + 1
         except Exception as exc:  # tables not there yet or not answering: the last value stays
+            if strict:
+                self._failed = True
+                raise
             self._logger.warning(
                 "live_setting_not_read", extra={"reason": self._name, "error_type": type(exc).__name__}
             )
         finally:
-            self._at = time.monotonic()
+            self._at = None if self._failed else time.monotonic()  # a strict read that failed is asked again
+            self._failed = False
             self._busy.here = False
             self._lock.release()
 
@@ -81,6 +89,7 @@ def live_profile(
         return profile
     from .dialect import dialect_for
     from .model_admin import LiveCatalog, LiveModels
+    from .model_notices import ModelNotices
     from .runtime import platform_names, platform_sql
 
     query = (sql or platform_sql(profile, logger))[0]
@@ -88,7 +97,8 @@ def live_profile(
     options = {"ttl": 15.0 if quick else 600.0, "wait": quick if wait is None else wait}
     names = platform_names(profile)
     catalog = LiveCatalog(query, names.table, dialect_for(profile), logger, **options)
-    profile = replace(profile, catalog=catalog, models=LiveModels(profile.models, catalog))
+    notices = ModelNotices(query, names.table, dialect_for(profile), logger, **options)  # MM1
+    profile = replace(profile, catalog=catalog, notices=notices, models=LiveModels(profile.models, catalog))
     if profile.gateway.kind != "kong":  # the only gateway with a connection to enter (ADR-042)
         return profile
     from .gateway_connection import LiveConnection, LiveGateway

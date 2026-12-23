@@ -315,6 +315,15 @@ RULES: tuple[ErrorRule, ...] = (
     ),
     # ---- the AI gateway's settings (ADR-039)
     ErrorRule(
+        "model_notices_unreadable",
+        503,
+        "The model notices could not be read",
+        "The notices of models are kept in the platform tables, which did not answer, so nothing was changed.",
+        f"Please try again in a minute. If it keeps happening, please contact {ADMIN} and mention the reference below.",
+        retryable=True,
+        patterns=(r"notices could not be read",),
+    ),
+    ErrorRule(
         "gateway_admin_off",
         409,
         "The gateway is managed elsewhere",

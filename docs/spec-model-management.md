@@ -1,6 +1,6 @@
 # Spec: Model management: approve, use and replace models (MM)
 
-**Status:** planned 2026-12-23 (product owner: the Lead). **Part A** adds what comes before a model is used: a register of
+**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built locally 2026-12-23 (#223)**. **Part A** adds what comes before a model is used: a register of
 allowed models, CSV import, an assessment and the decision of a model council. **Part B** makes the preview *Model
 Management → Upgrade readiness* (X-4, sample data) real. Builds on ADR-041 (models edited in the Catalog), ADR-009
 (evidence-bound approval), ADR-037 (retire, `/impact`) and the background jobs (`docs/spec-async-jobs.md`). Order, waves and
@@ -249,6 +249,16 @@ history kept over two edits and a withdrawal; offline SQL; `tests/test_postgres_
 
 **Done when:** a platform administrator records, edits and withdraws a notice, every role sees the badge, the audit shows
 who did it, and the KPI *Model notices in force* is in `docs/metrics.md`.
+
+**As built (MM1, #223; to confirm with the Lead):**
+- `edited_by` holds the person's name or e-mail, as `model_catalog.edited_by` does (ADR-041), not a principal ID; the list gives
+  it only to people who may edit the catalog. If the Lead decides on principal IDs, a later revision converts the column.
+- A replacement that is of the default judge's family is refused for a model that answers (ADR-003). Which judge scores which
+  evaluation is known only when an upgrade starts, so MM3 checks it again against that judge; the register's rule (MG-D3) waits for MM8.
+- A notice stays when its model is retired: it can still be changed and withdrawn (the page offers the bell for it), it is shown
+  as the history of why, and it is not counted in the KPI. A new notice cannot be recorded for a retired model (the server refuses it). A replacement that ends later, or is retired, is marked in the line under the badge.
+- A read of the notices that fails is a notice to the person (`model_notices_unreadable`), never "nothing there": withdraw,
+  its `/impact` and save decide on a read made just now.
 
 ### MM2: who depends on a model
 

@@ -57,7 +57,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0037_job_limit"]
+    assert migrator.current() == ["0038_model_notice"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {
         r["table_name"]
@@ -1923,6 +1923,66 @@ def test_job_limits_saved_in_the_app_are_read_back_and_the_table_round_trips(pg)
 
     migrator.downgrade("0035_people")
     gone = f"SELECT 1 FROM information_schema.tables WHERE table_name = 'job_limit' AND table_schema = '{names.marketplace}'"
+    assert not _rows(engine, gone)
+    migrator.upgrade("head")
+    assert live.refresh() == {}
+
+
+def test_model_notices_keep_their_history_and_the_table_round_trips(pg):
+    """0038 (MM1): a notice is saved, edited twice and withdrawn through the dialect; one row is current at a time, every
+    version stays, and the revision downgrades and upgrades again."""
+    from datetime import date
+
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_notices import DEPRECATED, RETIRING, ModelNotices, Notice
+
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    table = lambda n: f"{names.catalog}.{names.marketplace}.{n}"  # noqa: E731
+
+    def execute(statements):
+        with engine.begin() as c:
+            for sql in statements:
+                c.execute(text(sql.replace(":", "\\:")))
+
+    live = ModelNotices(
+        lambda sql: _rows(engine, sql.replace(":", "\\:")), table, PostgresDialect(), logging.getLogger("t")
+    )
+    assert live.refresh() == {}
+    first = Notice("medium", DEPRECATED, None, None, "Provider's blog, 3 December", None)
+    execute(live.statements(first, "ada"))
+    execute(live.statements(first, "ada"))  # run again: one more version, still one current row
+    ending = Notice(
+        "medium", RETIRING, date(2027, 3, 31), "alt-qwen-next", "https://provider.example/news", "it's final"
+    )
+    execute(live.statements(ending, "grace"))
+    execute(live.statements(Notice("small", DEPRECATED), "ada"))  # another model's notice is not touched
+    read = live.refresh()
+    assert read["medium"].kind == RETIRING and read["medium"].cutoff_on == date(2027, 3, 31)
+    assert (
+        read["medium"].note == "it's final" and read["medium"].edited_by == "grace" and set(read) == {"medium", "small"}
+    )
+
+    rows = _rows(
+        engine,
+        f"SELECT kind, is_current, valid_to FROM {table('model_notice')} WHERE model_key = 'medium' ORDER BY valid_from",
+    )
+    assert [r["kind"] for r in rows] == [DEPRECATED, DEPRECATED, RETIRING]
+    assert [r["is_current"] for r in rows] == [False, False, True]
+    assert rows[0]["valid_to"] is not None and rows[1]["valid_to"] is not None and rows[2]["valid_to"] is None
+
+    execute(live.withdraw_statements("medium"))
+    assert set(live.refresh()) == {"small"}
+    kept = _rows(
+        engine,
+        f"SELECT count(*) AS n, count(*) FILTER (WHERE is_current) AS now FROM {table('model_notice')} WHERE model_key = 'medium'",
+    )
+    assert (kept[0]["n"], kept[0]["now"]) == (3, 0)  # withdrawn: the history stays, nothing is current
+
+    migrator.downgrade("0037_job_limit")
+    gone = f"SELECT 1 FROM information_schema.tables WHERE table_name = 'model_notice' AND table_schema = '{names.marketplace}'"
     assert not _rows(engine, gone)
     migrator.upgrade("head")
     assert live.refresh() == {}

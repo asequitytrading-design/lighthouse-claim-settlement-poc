@@ -104,6 +104,8 @@ CORE_TABLES = (
     SeedTable("organization", ("org_id",)),
     SeedTable("idp_group_mapping", ("mapping_id",)),
     SeedTable("org_resource", ("resource_type", "resource_name")),
+    # Not seeded: model_notice (0038, MM1) records what a provider announced about the client's own models, entered by
+    # a person; a demo pack must not pretend a provider announced anything.
 )
 # Tables with an org_id column (0010): rows from a pack exported before it belong to Platform Team.
 ORG_SCOPED = frozenset(

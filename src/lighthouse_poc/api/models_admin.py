@@ -40,6 +40,8 @@ def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
         agents = services.agent_registry.entries()[0] if can_edit else ()
         for row in listed:  # shown in the question before retiring; checked again when it is done
             row["retire_note"] = why_not_retire(row["key"], defaults(), agents) if can_edit else None
+            if row.get("notice") and not can_edit:
+                row["notice"]["edited_by"] = None  # who saved it is for the people who may edit (as in the dialog)
         return {
             "models": listed,
             "can_edit": can_edit,
