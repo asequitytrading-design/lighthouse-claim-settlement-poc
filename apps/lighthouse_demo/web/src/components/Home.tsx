@@ -28,7 +28,7 @@ import { Card } from "./Page";
 import { Badge, btn, Empty, ErrorNotice, OpenButton, Stat, Verdict } from "./ui";
 import { useJobs } from "./EvalJobs";
 import type { View } from "./Sidebar";
-import { startLoad } from "../lib/abortScope";
+import { LATER, loadQueue, MAIN } from "../lib/loadQueue";
 import { agentSource, featureSwitch, homeLoads, type Persona } from "../lib/homeLoads";
 import { useModels } from "../lib/useModels";
 import { useReviewQueue } from "../lib/reviewQueue";
@@ -37,17 +37,18 @@ type Go = (view: View, parts?: string[]) => void;
 // PF6: the administrators' charts (and the chart library) load only when an administrator's Home shows them
 const AdminCharts = lazyPage(() => import("./HomeCharts"));
 type Load<T> = { data: T | null; error: unknown; loading: boolean };
+const queued = loadQueue(4); // Home's own calls (X-109)
 
 /** ``when`` false: nothing is asked for and nothing is shown as missing. Leaving Home (or ``when`` turning false)
  *  aborts the card's calls still running and drops their result (PF4). */
-function useLoad<T>(fetcher: () => Promise<T>, when = true): Load<T> {
+function useLoad<T>(fetcher: () => Promise<T>, when = true, priority = LATER): Load<T> {
   const [state, setState] = useState<Load<T>>({ data: null, error: null, loading: when });
   useEffect(() => {
     if (!when) {
       setState({ data: null, error: null, loading: false });
       return;
     }
-    return startLoad(fetcher, ({ data, error }) => setState({ data, error, loading: false }));
+    return queued(fetcher, ({ data, error }) => setState({ data, error, loading: false }), priority);
   }, [when]);
   return state;
 }
@@ -149,14 +150,14 @@ export default function Home({ go, health, features }: { go: Go; health: Record<
   const org = me?.active_org?.org_id;
   const load = homeLoads({ on, personas, can, org }); // what each card may ask for, before anything is asked
   const queue = useReviewQueue("home", org, load.queue); // one load with the left panel's count (X-66)
-  const runs = useLoad(() => api.evalRunsPage(100, 0, {}), load.runs);
-  const published = useLoad<PublishedPrompt[]>(() => api.publishedPrompts(), load.published);
+  const runs = useLoad(() => api.evalRunsPage(100, 0, {}), load.runs, MAIN);
+  const published = useLoad<PublishedPrompt[]>(() => api.publishedPrompts(), load.published, MAIN);
   const usage = useLoad<any>(() => api.usage(24), load.usage);
   const library = useLoad(() => api.scorerLibrary(), load.library);
-  const week = useLoad<any>(() => api.dashboard("overview", { days: DAYS }, {}), load.week);
+  const week = useLoad<any>(() => api.dashboard("overview", { days: DAYS }, {}), load.week, MAIN);
   const orgs = useLoad(() => access.orgs(100, 0), load.orgs);
   const models = useModels(load.models); // fetched once per page load, shared with the Playground and the agent chat
-  const work = useLoad(() => Promise.all([api.useCaseList(), api.prompts(), api.datasets()]), load.work);
+  const work = useLoad(() => Promise.all([api.useCaseList(), api.prompts(), api.datasets()]), load.work, MAIN);
   const members = useLoad(() => access.members(org!, 100, 0), load.members);
   // live agents from the Agent Registry (or the earlier list where only that is on); chat needs feature "agents"
   const source = agentSource(on);
