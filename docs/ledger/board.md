@@ -58,7 +58,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | Lead | blocked: questions sent to the client's Kong team; answers expected first week of January 2027 | – | 2026-12-22 | AG5 waits for the answers | P1 | docs |
 | AG5 | Budgets counted by Kong, using the stop of AG7 | Lead | open | – | 2026-12-20 | Revision 0031; after AG1, AG7, B3; needs the AI Gateway Enterprise licence | P1 | core |
 | AG6 | Later: automated prompt delivery to agents, with the client's team | SDE3 | open | – | 2026-12-20 | With the client's team | P1 | docs |
-| MM0 | Plan for model upgrades: spec and board rows | Lead | claimed | `docs/mm0-model-upgrade-plan` | 2026-12-23 | `docs/spec-model-upgrade.md`; docs only | P1 | docs |
+| MM0 | Plan for model upgrades: spec and board rows | Lead | done #216 | `docs/mm0-model-upgrade-plan` | 2026-12-23 | `docs/spec-model-upgrade.md`; docs only | P1 | docs |
 | MM1 | Model lifecycle notices in the Catalog (kind, cutoff, replacement, source), with history and audit | TL | open | – | 2026-12-23 | `docs/spec-model-upgrade.md`; revision 0038; can start now, next to MM2 | P1 | core, api, web |
 | MM2 | Who depends on a model: agents, defaults, judges, saved configurations, published prompts, by organization; section 1 of Upgrade readiness live | SDE3 | open | – | 2026-12-23 | `docs/spec-model-upgrade.md`; can start now, next to MM1 | P1 | core, api, web |
 | MM3 | Upgrade record and side-by-side evaluation of the current and the replacement model on the same prompts and golden sets | TL | open | – | 2026-12-23 | `docs/spec-model-upgrade.md`; revision 0039, ADR-054; after MM1, MM2, X-87 | P1 | core, api |
