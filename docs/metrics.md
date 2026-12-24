@@ -555,6 +555,12 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 |---|---|---|---|---|---|
 | Datasets read across access limits | Evaluation checks or runs that read a golden dataset of another use case, or (access enforced) of another organization | count | `tests/test_access_enforcement.py` | baseline: possible (code review of 2026-12-23); target 0 | Lead |
 
+### Evaluation options by organization (X-125)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Evaluation options read across access limits | Answers of *Run evaluation* options given without sight of the prompt, or listing another organization's datasets or golden set, with access enforced | count | `tests/test_eval_options_scope.py` | baseline: possible (code review of 2026-12-24); target 0 | Lead |
+
 ### One release decision (X-91)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
