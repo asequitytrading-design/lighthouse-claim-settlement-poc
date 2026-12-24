@@ -8,7 +8,13 @@ from datetime import date, datetime, timezone
 import pytest
 
 from lighthouse_poc.platform.dialect import DatabricksDialect, PostgresDialect
-from lighthouse_poc.platform.model_register import NOT_ALLOWED, ModelPolicy, RegisterEntry, entry_from_form
+from lighthouse_poc.platform.model_register import (
+    NOT_ALLOWED,
+    ModelPolicy,
+    RegisterEntry,
+    RegisterInvalid,
+    entry_from_form,
+)
 from lighthouse_poc.platform.model_register.csv_import import (
     ADD,
     COLUMNS,
@@ -21,6 +27,7 @@ from lighthouse_poc.platform.model_register.csv_import import (
     RegisterImport,
     export_csv,
     read_register_file,
+    savers_since_decision,
     template_csv,
 )
 from test_model_register import PATH, Fixture, _entry, _register, _small_allowed, _world
@@ -152,6 +159,58 @@ def test_editing_what_the_council_agreed_to_sends_an_allowed_entry_back_to_propo
     assert note_only.outcome == UPDATE and note_only.status == "allowed"
 
 
+# ------------------------------------------------------------------ what the council decided stays decided (review of #268)
+AGREED = dict(register_id="rg-a", provider="Example Labs", model="Atlas", versions="4.6", status="allowed",
+              reference="ARB-1", conditions="No personal data", review_on=date(2027, 3, 31))  # fmt: skip
+EXPORTED = dict(status="allowed", reference="ARB-1", conditions="No personal data", review_on="2027-03-31")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"conditions": ""}, {"review_on": "2037-03-31"}, {"uses": "app;judge"}, {"platforms": "local;bedrock"}],
+    ids=["condition removed", "review date ten years on", "judge added", "platform added"],
+)
+@pytest.mark.parametrize("council", [False, True], ids=["administrator", "council member"])
+def test_an_edited_export_sends_an_allowed_entry_back_to_proposed_and_records_no_approval(change, council):
+    result = _check(_row(**{**EXPORTED, **change}), entries=[_entry(**AGREED)], council=council)[0]
+    assert result.outcome == UPDATE and result.status == "proposed" and not result.decision, result
+
+
+def test_an_export_with_only_a_new_note_keeps_the_entry_allowed_without_a_new_approval():
+    result = _check(_row(**EXPORTED, note="checked again"), entries=[_entry(**AGREED)], council=True)[0]
+    assert result.outcome == UPDATE and result.status == "allowed" and not result.decision
+
+
+@pytest.mark.parametrize("decided", ["rejected", "withdrawn"])
+@pytest.mark.parametrize("council", [False, True], ids=["administrator", "council member"])
+def test_an_older_export_never_brings_back_what_the_council_rejected_or_withdrew(decided, council):
+    since = _entry(**{**AGREED, "status": decided})
+    for row in (_row(**EXPORTED), _row(**{**EXPORTED, "status": "proposed"}), _row(**{**EXPORTED, "note": "x"})):
+        result = _check(row, entries=[since], council=council)[0]
+        assert result.outcome == FAULT and not result.decision and result.entry is None
+        assert result.fault.startswith("the model council " + ("rejected" if decided == "rejected" else "withdrew"))
+        assert "edit it in the app to propose it again" in result.fault
+    as_exported = _check(_row(**{**EXPORTED, "status": decided}), entries=[since], council=council)[0]
+    assert as_exported.outcome == UNCHANGED  # the current export of a rejected or withdrawn entry reads back unchanged
+
+
+def test_everybody_who_saved_an_entry_since_the_last_decision_counts_as_its_proposer():
+    history = [  # newest first, as ModelRegister.history gives it
+        {"status": "proposed", "proposed_by": "grace@example.com"},  # a colleague corrected the note
+        {"status": "proposed", "proposed_by": "ADA@example.com"},  # the council member's own proposal
+        {"status": "allowed", "proposed_by": "linus@example.com"},  # the last decision: older saves do not count
+        {"status": "proposed", "proposed_by": "ken@example.com"},
+    ]
+    assert savers_since_decision(history) == {"grace@example.com", "ADA@example.com"}
+    entry = _entry(register_id="rg-a", provider="Example Labs", model="Atlas", versions="4.6", status="proposed",
+                   proposed_by="grace@example.com")  # fmt: skip
+    row = _row(status="allowed", reference="ARB-7")
+    last_only = RegisterImport([entry], ME, True).check(read_register_file(_file(row)))[0]
+    assert last_only.status == "allowed"  # the gap the review found, without the history
+    mine = RegisterImport([entry], ME, True, savers=lambda e: savers_since_decision(history))
+    assert mine.check(read_register_file(_file(row)))[0].status == "to_confirm"
+
+
 # ------------------------------------------------------------------ approvals (MG-D7)
 def test_an_allowed_row_needs_the_approvals_reference():
     result = _check(_row(status="allowed"), council=True)[0]
@@ -217,6 +276,21 @@ def test_a_council_import_writes_the_entry_and_its_decision_once_in_both_dialect
     assert not [s for s in plan.statements(register, waiting) if "model_decision" in s]
 
 
+@pytest.mark.parametrize("dialect", [DatabricksDialect(), PostgresDialect()])
+def test_any_number_of_rows_is_written_in_three_statements_decisions_first_and_switched_on_last(dialect):
+    register, _ = _register(dialect=dialect)
+    rows = [_row(model=f"M{i}", status="allowed" if i % 2 else "proposed", reference=f"ARB-{i}") for i in range(500)]
+    plan = RegisterImport([], ME, True)
+    sql = plan.statements(register, plan.check(read_register_file(_file(*rows))))
+    assert len(sql) == 3
+    assert sql[0].startswith("INSERT INTO c.m.model_decision") and sql[0].count("'csv'") == 250
+    assert sql[1].startswith("INSERT INTO c.m.model_register") and sql[1].count("'Example Labs'") == 500
+    assert "FALSE)" in sql[1].splitlines()[1]  # written not yet current
+    assert sql[2].startswith("UPDATE c.m.model_register t SET is_current")  # one switch makes them all current
+    plain = RegisterImport([], ME, False)
+    assert len(plain.statements(register, plain.check(read_register_file(_file(*rows[:20]))))) == 2  # no approval
+
+
 # ------------------------------------------------------------------ export, and importing it again
 def test_the_export_imports_again_without_a_change():
     register = [
@@ -250,6 +324,20 @@ def test_twenty_models_with_ranges_and_unknown_dates_come_in_at_once_and_the_exp
 
 
 # ------------------------------------------------------------------ the routes
+def _fixture(monkeypatch, **kw):
+    """MM8's app fixture, whose register table also sees what an import writes (all rows in one batch)."""
+    fixture = Fixture(monkeypatch, **kw)
+    batch = fixture.profile.register.batch_statements
+
+    def statements(entries, actor, at=None):
+        for entry in entries:
+            fixture.table.put(entry, actor)
+        return batch(entries, actor, at)
+
+    monkeypatch.setattr(fixture.profile.register, "batch_statements", statements)
+    return fixture
+
+
 def _upload(person, data: bytes, check: bool):
     return person.client.post(
         f"{PATH}/import?check={1 if check else 0}",
@@ -259,7 +347,7 @@ def _upload(person, data: bytes, check: bool):
 
 
 def test_everyone_who_sees_the_register_gets_the_template_and_the_export(monkeypatch):
-    fixture = Fixture(monkeypatch, entries=[_entry(register_id="rg-a", provider="Example Labs", model="Atlas")])
+    fixture = _fixture(monkeypatch, entries=[_entry(register_id="rg-a", provider="Example Labs", model="Atlas")])
     viewer = fixture.person("ap-viewer")
     template = viewer.get(f"{PATH}/template")
     assert template.status_code == 200 and template.text == template_csv()
@@ -271,7 +359,7 @@ def test_everyone_who_sees_the_register_gets_the_template_and_the_export(monkeyp
 
 
 def test_only_platform_team_administrators_import(monkeypatch):
-    fixture = Fixture(monkeypatch)
+    fixture = _fixture(monkeypatch)
     for who in ("gb-admin", "ap-developer", "ap-viewer", "ap-reviewer"):
         assert _upload(fixture.person(who), _file(_row()), check=True).status_code == 403, who
         assert _upload(fixture.person(who), _file(_row()), check=False).status_code == 403, who
@@ -279,7 +367,7 @@ def test_only_platform_team_administrators_import(monkeypatch):
 
 
 def test_the_check_writes_nothing_and_the_import_writes_every_good_row_in_one_step(monkeypatch):
-    fixture = Fixture(monkeypatch)
+    fixture = _fixture(monkeypatch)
     admin = fixture.person("ap-admin")
     data = _file(_row(), _row(model="Nova", status="allowed", reference="ARB-3"), _row(model="Orion", versions="soon"))
     checked = _upload(admin, data, check=True).json()
@@ -305,7 +393,7 @@ def test_the_check_writes_nothing_and_the_import_writes_every_good_row_in_one_st
 
 
 def test_a_council_members_approvals_are_recorded_as_decisions_from_a_file(monkeypatch):
-    fixture = Fixture(monkeypatch)
+    fixture = _fixture(monkeypatch)
     root = fixture.person("platform-admin")  # holds model.register.decide (ADR-045)
     done = _upload(root, _file(_row(status="allowed", reference="ARB-9")), check=False).json()
     assert done["council"] and done["rows"][0]["status"] == "allowed"
@@ -314,7 +402,7 @@ def test_a_council_members_approvals_are_recorded_as_decisions_from_a_file(monke
 
 
 def test_a_refused_file_is_a_catalogued_notice_that_says_which_row(monkeypatch):
-    fixture = Fixture(monkeypatch)
+    fixture = _fixture(monkeypatch)
     admin = fixture.person("ap-admin")
     refused = _upload(admin, _file(_row(note="@SUM(1)")), check=True)
     body = refused.json()["detail"]
@@ -325,8 +413,45 @@ def test_a_refused_file_is_a_catalogued_notice_that_says_which_row(monkeypatch):
     assert fixture.sql == []
 
 
+def test_a_council_members_own_proposal_waits_even_after_a_colleague_saved_it(monkeypatch):
+    fixture = _fixture(monkeypatch)
+    fixture.person("platform-admin").post(PATH, {"provider": "Example Labs", "model": "Atlas", "versions": "4.6",
+                                                 "platforms": ["local"], "type": "chat", "uses": ["app"]})  # fmt: skip
+    rid = next(iter(fixture.table.rows))
+    fixture.person("ap-admin").put(f"{PATH}/{rid}", {"provider": "Example Labs", "model": "Atlas", "versions": "4.6",
+                                                    "platforms": ["local"], "type": "chat", "uses": ["app"], "note": "x"})  # fmt: skip
+    rows = list(fixture.table.rows.values())
+    history = [{**rows[0], "proposed_by": "ap-admin"}, {**rows[0], "proposed_by": "platform-admin"}]
+    monkeypatch.setattr(fixture.profile.register, "history", lambda register_id: history)
+    me = fixture.person("platform-admin")
+    name = me.get("/api/me").json()["principal"]
+    history[1]["proposed_by"] = name.get("email") or name.get("display_name")
+    done = _upload(me, _file(_row(status="allowed", reference="ARB-9", note="x")), check=True).json()
+    assert done["rows"][0]["status"] == "to_confirm", done["rows"][0]
+
+
+def test_a_register_that_cannot_be_written_is_a_notice_and_nothing_is_imported(monkeypatch):
+    fixture = _fixture(monkeypatch)
+
+    def down(statements):
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(fixture.services, "execute_all", down)
+    refused = _upload(fixture.person("ap-admin"), _file(_row()), check=False)
+    assert refused.status_code == 503 and refused.json()["detail"]["code"] == "model_register_unreadable"
+    assert "database down" not in refused.text
+
+
+def test_a_platform_name_with_a_semicolon_is_refused_so_the_file_reads_it_back_as_written():
+    form = {"provider": "Example Labs", "model": "Atlas", "versions": "4.6", "platforms": ["local;bedrock"],
+            "type": "chat", "uses": ["app"]}  # fmt: skip
+    with pytest.raises(RegisterInvalid) as wrong:
+        entry_from_form(form, None, [])
+    assert "semicolons" in wrong.value.fields["platforms"]
+
+
 def test_routes_named_template_and_export_are_not_taken_for_an_entry(monkeypatch):
-    fixture = Fixture(monkeypatch)
+    fixture = _fixture(monkeypatch)
     viewer = fixture.person("ap-viewer")
     assert viewer.get(f"{PATH}/template").status_code == 200 and viewer.get(f"{PATH}/export").status_code == 200
     assert viewer.get(f"{PATH}/rg-none").status_code == 404

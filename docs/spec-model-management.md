@@ -356,13 +356,27 @@ again without a change; keyboard and screen reader.
 export gives the same list back.
 
 *As built (MM9, #268):* `platform/model_register/csv_import.py` (`RegisterImport`, `read_register_file`, template, export,
-result) and three routes in `api/model_register.py`. The waiting approval is the status **`to_confirm`** (ADR-054): not
-allowed until the council confirms it (MM11), filtered with the others the council looks at (`?status=waiting`). A council
-member's `allowed` row is allowed at once with a decision (source `csv`) unless the entry is their own proposal, which waits
-like anyone else's. A row is matched by provider, model and versions; a row whose status is the entry's own (as exported)
-and changes nothing is *unchanged*, so a rejected or withdrawn entry is not proposed again by importing the export. A cell
-the export wrote with a `'` before a formula start reads back without it. No rate limit per hour as in the people import:
-only Platform Team administrators and the council import.
+result) and three routes in `api/model_register.py`.
+
+- **Decided by the Lead on #268:** the waiting approval is the fifth status **`to_confirm`** (ADR-054): not allowed until
+  the council confirms it (MM11), filtered with the others the council looks at (`?status=waiting`). A council member's
+  file does not approve **their own proposal** (MG-D6): it waits like anyone else's. Their own means that they saved the
+  entry at any time since the council last decided on it, not only last (`savers_since_decision` over its history); MM11's
+  decision dialog uses the same rule.
+- **`allowed` in a file counts as an earlier approval only for an entry the council has not decided on** (new, proposed,
+  approval to confirm). For an allowed entry the form's rule applies (MG-D14): changing what the council agreed to sends it
+  back to *proposed*, with no new decision; a new note keeps it allowed. A row for a **rejected or withdrawn** entry is a
+  fault in words ("the model council withdrew this model: … edit it in the app to propose it again"), so an older or edited
+  export never brings it back; the current export of it reads back *unchanged*.
+- A row is matched by provider, model and versions; a row that changes nothing is *unchanged*. A cell the export wrote with
+  a `'` before a formula start reads back without it; a platform name may not contain `;`, which separates platforms in
+  the file.
+- **Writing:** at most three statements, whatever the number of rows: the decisions of recorded approvals first, then
+  every new version written not yet current, then one switch that makes them all current. On Postgres one transaction; on
+  a warehouse, without transactions, a failure before the switch leaves the register as it was (versions nobody reads, at
+  most decisions of approvals not yet written) and the notice says nothing was imported; importing the file again writes
+  it. A 500-row file stays in the request (no job): three statements and a check in memory.
+- No rate limit per hour as in the people import: only Platform Team administrators and the council import.
 
 ### MM10: assessment
 

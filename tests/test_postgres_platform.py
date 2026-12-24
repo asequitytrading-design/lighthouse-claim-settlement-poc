@@ -2050,6 +2050,20 @@ def test_a_register_file_is_imported_with_its_approvals_and_the_export_comes_bac
         read_register_file(export_csv(found.values()).encode())
     )
     assert [r.outcome for r in again] == [UNCHANGED] * 3
+    # a second file updates an entry in the same batch as a new one: the switch closes the old version, one current row
+    edited = export_csv(found.values()).replace("it's approved", "checked again").encode()
+    second = RegisterImport(found.values(), "ada@example.com", False)
+    rows = second.check(read_register_file(edited))
+    execute(second.statements(live, rows))
+    atlas = live.refresh()[found["Atlas"].register_id]
+    assert atlas.status == "allowed" and atlas.note == "checked again"
+    versions = _rows(
+        engine,
+        f"SELECT is_current, valid_to FROM {table('model_register')} WHERE register_id = '{atlas.register_id}' "
+        "ORDER BY valid_from",
+    )
+    assert [v["is_current"] for v in versions] == [False, True] and versions[0]["valid_to"] is not None
+    assert len(live.decisions(atlas.register_id)) == 1  # a new note records no new approval
     execute(
         [f"DELETE FROM {table('model_decision')}", f"DELETE FROM {table('model_register')}"]
     )  # the next test starts empty

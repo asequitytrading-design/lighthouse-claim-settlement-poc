@@ -247,28 +247,81 @@ class ModelRegister(Live):
             for r in rows
         ]
 
-    def decision_statement(
-        self, entry: RegisterEntry, decision: str, rationale: str, source: str, actor: str, at: datetime | None = None
+    def decisions_statement(
+        self,
+        entries: list[RegisterEntry],
+        decision: str,
+        rationale: str,
+        source: str,
+        actor: str,
+        at: datetime | None = None,
     ) -> str:
-        """A decision on an entry, written once and never changed (``model_decision``): what was decided, on which uses,
-        with its conditions, reference and review date, by whom and from where (``app`` or ``csv``)."""
+        """Decisions on entries, one row each, in one statement; written once and never changed (``model_decision``):
+        what was decided, on which uses, with its conditions, reference and review date, by whom and from where
+        (``app`` or ``csv``)."""
         at, q = at or change_time(), self._dialect.literal
-        cells = {
-            "decision_id": "dc-" + uuid.uuid4().hex[:12],
-            "register_id": entry.register_id,
-            "decision": decision,
-            "uses": list(entry.uses),
-            "conditions": entry.conditions,
-            "rationale": rationale,
-            "reference": entry.reference,
-            "review_on": entry.review_on,
-            "assessment_id": None,
-            "source": source,
-            "decided_by": actor[:200],
-            "decided_at": at,
-        }
-        values = ", ".join(q(v) for v in cells.values())
-        return f"INSERT INTO {self._table('model_decision')} ({', '.join(cells)}) VALUES ({values})"
+        names = ("decision_id", "register_id", "decision", "uses", "conditions", "rationale", "reference", "review_on",
+                 "assessment_id", "source", "decided_by", "decided_at")  # fmt: skip
+        rows = [
+            (
+                "dc-" + uuid.uuid4().hex[:12],
+                e.register_id,
+                decision,
+                list(e.uses),
+                e.conditions,
+                rationale,
+                e.reference,
+                e.review_on,
+                None,
+                source,
+                actor[:200],
+                at,
+            )
+            for e in entries
+        ]
+        values = ",\n".join("(" + ", ".join(q(v) for v in row) + ")" for row in rows)
+        return f"INSERT INTO {self._table('model_decision')} ({', '.join(names)}) VALUES\n{values}"
+
+    def batch_statements(self, entries: list[RegisterEntry], actor: str, at: datetime | None = None) -> list[str]:
+        """The next version of many entries (or their first) in two statements, whatever their number: every new row,
+        written not yet current; then one switch that makes them current and closes the rows before them (MM9, review of
+        #268: one statement per row was slow on a warehouse and, without transactions there, not one step)."""
+        if not entries:
+            return []
+        at, q = at or change_time(), self._dialect.literal
+        table, stamp = self._table(TABLE), q(at)
+        rows = []
+        for e in entries:
+            cells = {
+                "register_id": e.register_id,
+                "provider": e.provider,
+                "model": e.model,
+                "versions": e.versions or None,
+                "platforms": list(e.platforms),
+                "type": e.type,
+                "released_on": e.released_on,
+                "retires_on": e.retires_on,
+                "status": e.status,
+                "uses": list(e.uses),
+                "conditions": e.conditions,
+                "review_on": e.review_on,
+                "reference": e.reference,
+                "note": e.note,
+                "proposed_by": actor[:200],
+                "valid_from": at,
+                "valid_to": None,
+                "is_current": False,
+            }
+            rows.append("(" + ", ".join(q(cells[c]) for c in COLUMNS) + ")")
+        ids = ", ".join(q(e.register_id) for e in entries)
+        write = f"INSERT INTO {table} ({', '.join(COLUMNS)}) VALUES\n" + ",\n".join(rows)
+        switch = (
+            f"UPDATE {table} t SET is_current = CASE WHEN t.valid_from = {stamp} THEN TRUE ELSE FALSE END, "
+            f"valid_to = CASE WHEN t.valid_from = {stamp} THEN NULL ELSE {stamp} END\n"
+            f"WHERE t.register_id IN ({ids}) AND (t.is_current = TRUE OR t.valid_from = {stamp}) "
+            f"AND EXISTS (SELECT 1 FROM {table} n WHERE n.register_id = t.register_id AND n.valid_from = {stamp})"
+        )
+        return [write, switch]
 
     def statements(self, entry: RegisterEntry, actor: str, at: datetime | None = None) -> list[str]:
         """The entry's next version (or its first). Re-runnable: without a current row the copy writes nothing."""
@@ -363,8 +416,11 @@ def entry_from_form(
         name = " ".join(str(item).split())
         if not name:
             continue
-        if len(name) > LIMITS["platform"] or _control(name):
-            errors["platforms"] = f"each can have at most {LIMITS['platform']} characters, without control characters"
+        if len(name) > LIMITS["platform"] or _control(name) or ";" in name:
+            # ; separates the platforms of a row in the register's file (MM9)
+            errors["platforms"] = (
+                f"each can have at most {LIMITS['platform']} characters, without control characters or semicolons"
+            )
         elif _norm(name) not in {_norm(p) for p in cleaned}:
             cleaned.append(name)
     uses = raw.get("uses") or ()

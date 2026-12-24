@@ -52,6 +52,7 @@ SPEC = CsvSpec(COLUMNS, MAX_BYTES, MAX_ROWS, rows_word="models")
 UNKNOWN_DATES = ("not announced", "not listed")  # and an empty cell
 FILE_STATUSES = ("proposed", "allowed")
 TO_CONFIRM = "to_confirm"
+DECIDED_AGAINST = ("rejected", "withdrawn")
 ADD, UPDATE, UNCHANGED, CONFIRM, FAULT = "add", "update", "unchanged", "approval to confirm", "fault"
 RATIONALE = "Approved before it was added to the register; recorded from a file with the approval's reference."
 EXAMPLES = (
@@ -221,12 +222,20 @@ class RegisterImport:
     """The outcome of every row of a file (``check``) and the statements that write them (``statements``)."""
 
     def __init__(
-        self, entries: Iterable[RegisterEntry], actor: str, council: bool, new_id: Callable[[], str] | None = None
+        self,
+        entries: Iterable[RegisterEntry],
+        actor: str,
+        council: bool,
+        new_id: Callable[[], str] | None = None,
+        savers: Callable[[RegisterEntry], Iterable[str]] | None = None,
     ):
         self.entries = list(entries)
         self.actor = actor  # who imports: name or e-mail, as ``proposed_by`` holds it
         self.council = council  # may decide on register entries (model.register.decide in Platform Team)
         self._new_id = new_id or (lambda: "rg-" + uuid.uuid4().hex[:10])
+        # who saved an entry since the council last decided on it (``savers_since_decision`` over its history); without
+        # it, only the last person who saved it
+        self._savers = savers or (lambda e: [e.proposed_by or ""])
 
     def check(self, rows: Sequence[tuple[int, dict[str, Any], str]]) -> list[RowResult]:
         by_key = {_key(e.provider, e.model, e.versions): e for e in self.entries}
@@ -276,6 +285,15 @@ class RegisterImport:
             elif same == current or (status == current.status and replace(same, status=current.status) == current):
                 # nothing differs, or only the status the form's rule would give: an exported row read back as it was
                 result.outcome, result.status, result.entry, result.decision = UNCHANGED, current.status, None, False
+            elif current.status in DECIDED_AGAINST:
+                # an older or edited export must not bring back what the council rejected or withdrew (review of #268)
+                result.outcome, result.status, result.entry, result.decision = FAULT, None, None, False
+                result.register_id = None
+                result.fault = (
+                    f"the model council {'rejected' if current.status == 'rejected' else 'withdrew'} this model: "
+                    "a file does not propose it again; edit it in the app to propose it again"
+                )
+                continue
             else:
                 result.outcome = CONFIRM if entry.status == TO_CONFIRM and current.status != TO_CONFIRM else UPDATE
             planned[entry.register_id] = entry
@@ -284,17 +302,17 @@ class RegisterImport:
     def _status(
         self, entry: RegisterEntry, current: RegisterEntry | None, status: str, fields: dict[str, Any]
     ) -> tuple[RegisterEntry, bool, str | None]:
-        """The entry's status after the row, whether an approval is recorded with it, or why the row cannot be used."""
-        if status != "allowed" or (current is not None and current.status == "allowed" and entry.status == "allowed"):
-            # no approval claimed, or an allowed entry whose agreed fields did not change: the form's rule applies
+        """The entry's status after the row, whether an approval is recorded with it, or why the row cannot be used.
+
+        ``allowed`` in a file counts as an earlier approval only for an entry the council has not decided on yet (new,
+        proposed, an approval to confirm). For one it has decided on (allowed, rejected, withdrawn) the form's rule
+        applies, so an edited or older export never allows again what the council agreed to otherwise (MG-D14)."""
+        if status != "allowed" or (current is not None and current.status in ("allowed", *DECIDED_AGAINST)):
             return entry, False, None
         if not (entry.reference or "").strip():
             return entry, False, "an allowed row needs the approval's reference"
-        own = (
-            current is not None
-            and _norm(current.proposed_by or "") == _norm(self.actor)
-            and current.status != "allowed"
-        )
+        # nobody decides on their own proposal (MG-D6): anyone who saved the entry since the council last decided on it
+        own = current is not None and _norm(self.actor) in {_norm(p) for p in self._savers(current)}
         if self.council and not own:
             return replace(entry, status="allowed"), True, None
         return replace(entry, status=TO_CONFIRM), False, None
@@ -302,16 +320,29 @@ class RegisterImport:
     def statements(
         self, register: ModelRegister, results: Sequence[RowResult], at: datetime | None = None
     ) -> list[str]:
-        """Every row without a fault and with a change, as one list (one transaction where the dialect has them)."""
+        """Every row without a fault and with a change in at most three statements, whatever the number of rows: the
+        approvals recorded first, so no entry is allowed without its decision; then every new version, written not yet
+        current; then one switch that makes them all current at once. On Postgres they are one transaction; on a
+        warehouse without transactions a failure before the switch leaves the register as it was (only versions nobody
+        reads, and at most the decisions of approvals not yet written), and the same file can be imported again."""
         at = at or change_time()
-        out: list[str] = []
-        for r in results:
-            if r.entry is None or r.outcome in (FAULT, UNCHANGED):
-                continue
-            out += register.statements(r.entry, self.actor, at)
-            if r.decision:
-                out.append(register.decision_statement(r.entry, "allowed", RATIONALE, "csv", self.actor, at))
-        return out
+        changed = [r for r in results if r.entry is not None and r.outcome not in (FAULT, UNCHANGED)]
+        approved = [r.entry for r in changed if r.decision and r.entry is not None]
+        out = [register.decisions_statement(approved, "allowed", RATIONALE, "csv", self.actor, at)] if approved else []
+        return out + register.batch_statements([r.entry for r in changed if r.entry is not None], self.actor, at)
+
+
+def savers_since_decision(history: Sequence[dict]) -> set[str]:
+    """Everybody who saved an entry since the council last decided on it: its versions, newest first, up to the first one
+    whose status is a decision (allowed, rejected, withdrawn). ``proposed_by`` is overwritten by every edit, so the last
+    person alone would let a council member allow their own proposal once a colleague corrected its note (review of
+    #268)."""
+    found: set[str] = set()
+    for version in history:
+        if version.get("status") in ("allowed", *DECIDED_AGAINST):
+            break
+        found.add(version.get("proposed_by") or "")
+    return found
 
 
 def mark_applied(results: Sequence[RowResult]) -> None:

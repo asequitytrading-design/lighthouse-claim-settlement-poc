@@ -829,8 +829,8 @@ export const api = {
     let response: Response;
     try {
       response = await sendChange(`/api/platform/model-register/import?check=${check ? 1 : 0}`, { method: "POST", body });
-    } catch (e: any) {
-      throw new ApiError(0, clientNotice(0), String(e?.message ?? e));
+    } catch (e) {
+      throw new ApiError(0, clientNotice(0), String((e as Partial<Error> | null)?.message ?? e));
     }
     if (!response.ok) throw await apiError(response);
     return response.json();

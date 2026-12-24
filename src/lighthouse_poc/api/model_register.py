@@ -33,6 +33,9 @@ DECIDE = "model.register.decide"
 WAITING = "waiting"  # the status filter for everything the council has to look at: proposed and approvals to confirm
 ID = PathParam(max_length=40, pattern=r"^[A-Za-z0-9_\-]+$")
 UNREADABLE = "The model register could not be read, so nothing was changed. Please try again in a minute."
+UNWRITTEN = (
+    "The model register could not be written, so nothing was imported. Please import the file again in a minute."
+)
 
 
 def install_model_register(app: FastAPI, services, log: logging.Logger) -> None:
@@ -153,15 +156,29 @@ def install_model_register(app: FastAPI, services, log: logging.Logger) -> None:
             record_for_all(request, PROPOSE, "model_register", "file", f"refused: {exc.reason}")
             log.info("model_register_file_refused", extra={"reason": exc.reason})
             raise
+
+        def savers(entry: RegisterEntry) -> set[str]:
+            """Everybody who saved the entry since the council last decided on it (MG-D6), read now; asked only for a
+            council member's approval of an entry already in the register."""
+            try:
+                return csv_import.savers_since_decision(reg.history(entry.register_id))
+            except Exception as exc:
+                log.warning("model_register_not_read", extra={"error_type": type(exc).__name__})
+                raise HTTPException(503, UNREADABLE) from exc
+
         if check:
-            results = csv_import.RegisterImport(read().values(), actor, council).check(rows)
+            results = csv_import.RegisterImport(read().values(), actor, council, savers=savers).check(rows)
         else:
             with saving:  # the same lock as the form: each version follows the one before it
-                plan = csv_import.RegisterImport(read(strict=True).values(), actor, council)
+                plan = csv_import.RegisterImport(read(strict=True).values(), actor, council, savers=savers)
                 results = plan.check(rows)
                 statements = plan.statements(reg, results)
                 if statements:
-                    services.execute_all(statements)
+                    try:
+                        services.execute_all(statements)
+                    except Exception as exc:  # the new versions are switched on by the last statement only
+                        log.warning("model_register_not_written", extra={"error_type": type(exc).__name__})
+                        raise HTTPException(503, UNWRITTEN) from exc
                     reg.refresh()
             csv_import.mark_applied(results)
             summary = csv_import.summarize(results)
