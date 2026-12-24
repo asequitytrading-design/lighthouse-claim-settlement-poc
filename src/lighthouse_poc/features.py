@@ -37,7 +37,7 @@ API_PREFIXES: Mapping[str, tuple[str, ...]] = {
     "agents": ("/api/chat", "/api/sessions", "/api/cache"),  # agent chat: conversations and the answer cache
     "agents_old": ("/api/agents",),  # the earlier Agents page ("Agent Registry Old") and its list
     "agent_marketplace": ("/api/agents/marketplace",),  # the Agent Registry: more specific than "agents_old"
-    "models": ("/api/platform/models",),
+    "models": ("/api/platform/models", "/api/platform/model-upgrades"),
     "model_governance": (
         "/api/platform/model-register",
         "/api/platform/model-parameters",

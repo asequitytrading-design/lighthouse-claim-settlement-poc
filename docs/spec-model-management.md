@@ -1,6 +1,6 @@
 # Spec: Model management: approve, use and replace models (MM)
 
-**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built (#225)**; **MM13 built locally 2026-12-24 (#257)**; **MM10 built locally 2026-12-24 (#251)**. **Part A** adds what comes before a model is used: a register of
+**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built (#225)**; **MM13 built locally 2026-12-24 (#257)**; **MM10 built (#251)**; **MM3 built 2026-12-24 (#262)**. **Part A** adds what comes before a model is used: a register of
 allowed models, CSV import, an assessment and the decision of a model council. **Part B** makes the preview *Model
 Management → Upgrade readiness* (X-4, sample data) real. Builds on ADR-041 (models edited in the Catalog), ADR-009
 (evidence-bound approval), ADR-037 (retire, `/impact`) and the background jobs (`docs/spec-async-jobs.md`). Order, waves and
@@ -135,7 +135,7 @@ check who still uses a model (`why_not_retire`, `EvalConfigs.using_model`), `eva
 | MM-D6 | **Only the model changes.** Both models are evaluated anew on the same published prompt version, golden set version, evaluation spec, scorers and judge. Older runs are never used as the baseline. | Otherwise a difference could come from the dataset or the scorers. |
 | MM-D7 | **App chat models only.** Replacing a judge or an embeddings model is out of scope; the impact list still shows where they are used, with that note. | Another judge changes every score, so before and after cannot be compared; another embeddings model needs a new index. |
 | MM-D8 | **Switching gives an agent a new version with the replacement as its model.** An agent without a model of its own follows the app's default; switching gives it one. Rollback is again a new version with the previous value. The app's default model is changed by a platform administrator, last. | Agent versions are the history; nothing is edited in place. |
-| MM-D9 | **The replacement** is a chat model of the catalog, `approved` or `candidate`, not retired, without a retirement notice of its own, allowed by the register (MG-D3), and of another family than the judge. | ADR-003 (judge of another family); no upgrade to a model that ends too. |
+| MM-D9 | **The replacement** is a chat model of the catalog, `approved` or `candidate`, not retired, without a notice of its own (deprecated or retiring), allowed by the register (MG-D3), and of another family than the judge. | ADR-003 (judge of another family); no upgrade to a model that ends too. |
 | MM-D10 | **The verdict is evidence, never an approval**, and no single score hides a case that got worse. | ADR-008, ADR-009. |
 
 ## Data
@@ -188,8 +188,8 @@ Bodies refuse unknown fields; lists page on the server (`limit`, `offset`, `tota
   "upgrade_id": "…", "model_key": "medium", "replacement_key": "alt-qwen-next", "status": "open",
   "started_by": "display name", "started_at": "…", "cutoff_on": "2027-03-31",
   "items": [{
-    "prompt_name": "…", "prompt_version": "4", "use_case_id": "…", "state": "to_review",
-    "dataset": {"name": "…", "version": "v3", "cases": 14}, "judge_model_key": "judge",
+    "prompt_name": "…", "prompt_version": "4", "use_case_id": "…", "state": "to_review", "prompt_hidden": false,
+    "unread": false, "dataset": {"name": "…", "version": "v3", "cases": 14}, "judge_model_key": "judge",
     "baseline": {"job_id": "…", "run_id": "…", "verdict": "READY", "combined_score": 0.84},
     "candidate": {"job_id": "…", "run_id": "…", "verdict": "NEEDS REVIEW", "combined_score": 0.81},
     "cases": {"better": 2, "same": 11, "worse": 1},
@@ -198,6 +198,12 @@ Bodies refuse unknown fields; lists page on the server (`limit`, `offset`, `tota
   }]
 }
 ```
+
+`prompt_hidden` is true for a prompt that is not shared with the person (ADR-043): the item stays, so the count is honest, with
+its `state`, and nothing that names the prompt or leads to it (name and version empty, no dataset, runs or agents, nothing to
+do). `unread` is true when the registry or the golden set could not be read: the state is then not *outdated*, because a
+change is not known. The list of upgrades counts the prompts by state without *outdated* (that needs the registry and the
+golden set of every prompt); the page of one upgrade has it.
 
 # Building it
 
@@ -423,6 +429,19 @@ both models carry the same dataset, scorer and judge versions; worker restart in
 
 **Done when:** a developer starts an upgrade for two prompts of different use cases, four evaluations run in the
 background, and `GET …/{id}` answers the shape above with real runs.
+
+**As built (MM3, #262):**
+- `platform/model_upgrades/` (records, store, rules, `ModelUpgrades`) and `api/model_upgrades.py`; the six routes of the table
+  above are there (`eval.run` to start, repeat, cancel and ask `/impact`; `eval.view` to read). Prompts go through the same
+  checks as Run evaluation (`checked_golden_set` and `own_prompt`, shared with MM10); another organization's prompt, upgrade or
+  item is a plain 404. `JobService` gained `room`, `states` and `stop_started_for` (an upgrade's jobs are read and stopped
+  after its organization was checked; a colleague's jobs are not visible to the job list).
+- The dataset is pinned as `digest:<8>` of its records (`eval_config.records_digest`), the scorers as the spec's
+  `scorer_version`, the judge as the app's default judge; both evaluations are the same request apart from `model`.
+- **Not in the answer yet:** `cases` (better, same, worse per case) is `null`, for MM4; `can.decide`, `can.switch` and
+  `can.rollback` are false, for MM5. The agents listed per item are the organization's agents that use the model in the item's
+  use case (`ModelDependents`), not yet matched to the prompt.
+- A cancelled upgrade shows an item whose jobs were stopped as `failed` (no run): its state is read from jobs and runs only.
 
 ### MM4: evidence view
 

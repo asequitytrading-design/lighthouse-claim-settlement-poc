@@ -69,6 +69,9 @@ class ErrorRule:
         )
 
 
+# modules whose exceptions are answers to a request that cannot be done now, not faults of the system
+EXPECTED_REFUSALS = ("lighthouse_poc.access", "lighthouse_poc.platform.model_upgrades")
+
 ORG_ADMIN = "an administrator of your organization"
 
 RULES: tuple[ErrorRule, ...] = (
@@ -771,6 +774,32 @@ RULES: tuple[ErrorRule, ...] = (
         types=("EvalTracesUnavailable",),
     ),
     ErrorRule(
+        "model_upgrade_conflict",
+        409,
+        "This upgrade cannot change now",
+        "Another upgrade of the model is open, a prompt is already in an open upgrade, or an evaluation of this prompt is "
+        "still running, so nothing was started or changed.",
+        "Please finish or cancel the other upgrade, or wait for the running evaluation, and try again.",
+        types=("UpgradeConflict",),
+    ),
+    ErrorRule(
+        "model_upgrade_no_room",
+        409,
+        "Not all of these prompts fit now",
+        "Too many of your evaluations are waiting to queue two more for every prompt, so nothing was started.",
+        "Please start fewer prompts, or wait for your evaluations to run, and try again.",
+        retryable=True,
+        types=("UpgradeNoRoom",),
+    ),
+    ErrorRule(
+        "model_upgrade_closed",
+        409,
+        "This upgrade has ended",
+        "The upgrade is done or cancelled, so its prompts cannot be evaluated again or cancelled.",
+        "Please start a new upgrade of the model if you still want to replace it.",
+        types=("UpgradeClosed",),
+    ),
+    ErrorRule(
         "model_assessment_failed",
         500,
         "The model assessment stopped",
@@ -961,9 +990,7 @@ class ErrorCatalog:
     ) -> UserFacingError:
         rule = self.rule_for(exc, text=text, category=category, type_names=type_names)
         # an access refusal may say more to whoever may know it (PersonInOtherOrg names the org to superadmins)
-        message = (
-            getattr(exc, "notice_message", None) if type(exc).__module__.startswith("lighthouse_poc.access") else None
-        )
+        message = getattr(exc, "notice_message", None) if type(exc).__module__.startswith(EXPECTED_REFUSALS) else None
         return UserFacingError(
             rule.code,
             rule.status,
@@ -1039,8 +1066,9 @@ def install_error_handlers(
             logger.warning("error_details_not_kept", extra={"reference": err.reference})
 
     def respond(request: Request, exc: BaseException, err: UserFacingError) -> JSONResponse:
-        if err.status < 500 and type(exc).__module__.startswith("lighthouse_poc.access"):
-            # an expected refusal (not signed in, role, separation of duties): no traceback, warning only
+        if err.status < 500 and type(exc).__module__.startswith(EXPECTED_REFUSALS):
+            # an expected refusal (not signed in, role, separation of duties, an upgrade that cannot change): no
+            # traceback, warning only
             logger.warning(
                 "api_request_refused",
                 extra={

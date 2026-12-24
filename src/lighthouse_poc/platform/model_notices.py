@@ -215,8 +215,12 @@ def notice_from_form(
             errors["replacement_key"] = "must be approved or a candidate, and not retired"
         elif model is not None and other.task != model.task:
             errors["replacement_key"] = f"must be a {model.task} model, like {key}"
-        elif (theirs := notices.get(replacement)) is not None and theirs.kind == RETIRING:
-            errors["replacement_key"] = "ends too, so it cannot take the place of this model"
+        elif (
+            notices.get(replacement) is not None
+        ):  # deprecated or retiring: nobody moves to a model they must leave again
+            errors["replacement_key"] = (
+                "has a notice of its own (deprecated or ending), so it cannot take the place of this model"
+            )
         elif model is not None and "app" in model.roles and same_family(other, known.get(judge_model or "")):
             errors["replacement_key"] = (
                 f"is of the family of the judge ({other.family}); a judge must not score its own family's answers"

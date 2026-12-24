@@ -466,3 +466,25 @@ def test_several_jobs_are_queued_together_or_not_at_all():
     both = jobs.enqueue_all(ALICE, "evaluation.run", [req(dataset="d0"), req(dataset="d0")])
     assert [e.created for e in both] == [True, False] and both[0].job.job_id == both[1].job.job_id
     assert len(queue.entries) == 1
+
+
+def test_room_counts_what_waits_and_states_reads_jobs_whoever_started_them():
+    """MM3: an upgrade checks the room before it queues two jobs per prompt, and reads its jobs, which a colleague started."""
+    jobs = service(fair_use=FairUse(queued_per_person=4))
+    assert jobs.room(ALICE, "evaluation.run") == (0, 4)
+    first = jobs.enqueue(ALICE, "evaluation.run", req(dataset="a")).job
+    second = jobs.enqueue(ALICE, "evaluation.run", req(dataset="b")).job
+    assert jobs.room(ALICE, "evaluation.run") == (2, 4) and jobs.room(BOB, "evaluation.run") == (0, 4)
+    states = jobs.states([first.job_id, second.job_id, "nobody-knows-it", ""])
+    assert set(states) == {first.job_id, second.job_id}  # an ID that is not found is left out
+    assert states[first.job_id].principal_id == "alice"  # no viewer check: the caller has checked the organization
+
+
+def test_a_job_started_for_a_group_is_stopped_by_someone_else_and_one_that_ended_is_left_alone():
+    jobs = service()
+    queued = jobs.enqueue(ALICE, "evaluation.run", req(dataset="a")).job
+    stopped = jobs.stop_started_for(queued.job_id)
+    assert stopped is not None and stopped.status.value == "cancelled"
+    assert jobs.stop_started_for(queued.job_id) is None  # already ended
+    assert jobs.stop_started_for("no-such-job") is None
+    assert jobs.get(ALICE, queued.job_id).status.value == "cancelled"
