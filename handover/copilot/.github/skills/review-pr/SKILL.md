@@ -25,7 +25,9 @@ is asked to merge. The reviewer finds and explains; the author fixes.
    downgrade, docs that promise more than the code does; a test for each new behaviour, and older tests that a
    rollback below the new revision would break; for background jobs, the checklist's *Background jobs* lines (a
    failure kept as a result, work started again by polling, text in job lists, a limit one engine ignores, a child
-   process outliving its job, a dedupe key shared with someone who cannot see the job).
+   process outliving its job, a dedupe key shared with someone who cannot see the job). Compare moved code with the
+   old file (`git show origin/<base>:<old file>`). For a fix, take it out in the review worktree, see its test fail,
+   and put it back.
 5. **Run it** in a separate worktree:
    ```
    git fetch origin pull/<n>/head:review-<n>
