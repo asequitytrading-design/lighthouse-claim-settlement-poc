@@ -13,7 +13,7 @@ description: Build the current board item on its feature branch exactly as its s
 2. **Read** the item's spec section, every decision it names, the spec's data, API and *Rules for every item*, the item's
    part of the implementation plan (`docs/plan-*.md`) if there is one, the newest Progress log entries
    (`python3 scripts/ledger.py status --role <role>` names them), and
-   `CLAUDE.md`. Read the code you will change before changing it; match its style.
+   `CLAUDE.md`. Read the `AGENTS.md` of each module you will change (core, api, web, worker). Read the code you will change before changing it; match its style.
 3. **Plan** in a short list: files, the revision (only the number reserved on the board), routes, permissions,
    notices, UI parts, tests, docs. Show it to the developer and go on unless they object.
 

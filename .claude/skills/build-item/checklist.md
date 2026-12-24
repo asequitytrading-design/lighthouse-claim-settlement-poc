@@ -22,6 +22,13 @@ Each line: done, or "does not apply" with the reason.
 - [ ] Logs: structured; never e-mails, tokens, session IDs, prompt or response text.
 - [ ] Logging (ADR-057): `get_logger`, fixed event name, named fields that are in `FIELDS`; a new outside call has a span.
 
+## Structure, speed and tests
+- [ ] New code in its area's file (`*_routes.py`, `*_service.py`, the page's folder, the agent's folder), not in `app.py`, `services.py` or a page's entry file.
+- [ ] A rule about approval or retirement is in `release.py` or `retirement.py`, so the app and the CLI share it.
+- [ ] Reader of saved dataset records: `owns` required, passed from the route, tested through the route with another organization's dataset.
+- [ ] No call per row; updates only through the job feed or `usePolling`, never `setInterval`; nothing blocking in an `async` path; caches invalidated on write.
+- [ ] No test depends on the clock (no time limit or sleep as proof); passes when test files run in parallel.
+
 ## Background jobs
 From QD-1 and the lessons of the Q6 review (`docs/spec-async-jobs.md`).
 

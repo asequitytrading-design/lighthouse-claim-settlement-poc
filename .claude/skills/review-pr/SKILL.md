@@ -37,6 +37,8 @@ Any role reviews any teammate's pull request. The goal: everything that must be 
      as a result for 30 days, a page that started the failing work again on every poll, text going out through
      job lists and the live stream, a limit only one engine kept, a child process outliving its job, a dedupe key
      that gave a colleague a job they could not open, a kind not registered in the API. Try each on a test.
+   - moved code: compare it with the old file (`git show origin/dev:<old file>`), line by line, not only the new file;
+   - a fix: take it out in the review worktree and see its test fail, then put it back.
 5. **Run it.** In a separate worktree, never on the reviewer's own branch:
    ```
    git fetch origin pull/<n>/head:review-<n>

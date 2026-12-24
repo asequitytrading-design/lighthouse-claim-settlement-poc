@@ -35,6 +35,8 @@ right thing without asking.
 - Give two or three real options with what each costs, and recommend one. Disagree when the facts do.
 - Ask only what the code and the documents cannot answer, a few questions at a time, each with your recommended answer.
 - Walk through `checklist.md` (same folder) and raise what applies: these are the points planners miss.
+- For a page: ask how many outside calls (registry, warehouse, database, model) one visit makes.
+- Moving code is its own item, never mixed with a change in behaviour.
 - New facts change the plan: say what they change.
 - An unanswered question is not a decision. List it as open; when the person says "go on", use the recommended answer and
   mark it as *assumed* in the notes and in the pull request.

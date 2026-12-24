@@ -26,6 +26,9 @@ person says so. No code in any of them. The result has one test: a developer who
   slow work as a job; a rule that can stop something in use starts by warning and has a way back; what relies on a thing
   before it is retired; answers you wait for; what must not be in the repository.
 
+For a page, ask how many outside calls (registry, warehouse, database, model) one visit makes. Moving code is planned
+as its own item, never mixed with a change in behaviour.
+
 Stop here until the person says to finalise.
 
 ## Stage 3: finalise
