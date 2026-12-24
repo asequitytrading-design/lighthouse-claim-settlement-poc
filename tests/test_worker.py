@@ -697,3 +697,37 @@ def test_a_jobs_lines_carry_the_trace_of_the_request_that_started_it():
         LOG.handlers[:] = engine_logger
         LOG.setLevel(level)
     assert [trace for trace, _ in seen] == [request_trace]
+
+
+def test_cancel_still_works_after_the_database_failed_to_answer_once(caplog):
+    """X-84: one error in the cancel watcher must not end the watching."""
+
+    class Blinks(JobService):
+        failures = 0
+
+        def peek(self, job_id):
+            if threading.current_thread() is not threading.main_thread() and self.failures < 2:
+                type(self).failures += 1
+                raise ConnectionError("connection dropped")
+            return super().peek(job_id)
+
+    release.clear()
+    registry = kinds()
+    queue = InMemoryJobQueue()
+    service = Blinks(InMemoryJobStore(), queue, registry, logger=LOG)
+    runner = JobRunner(service, registry, logger=LOG, metrics=WorkerMetrics(), hold_delay=0.05, cancel_check=0.02)
+    job = service.enqueue(ALICE, "test.slow", {}).job
+    asked = []
+
+    def cancel_after_the_failures():
+        current = JobService.peek(service, job.job_id)
+        if Blinks.failures and current.status is JobStatus.RUNNING and not asked:
+            asked.append(service.cancel(ALICE, job.job_id))
+        return not current.status.open
+
+    started = time.monotonic()
+    drain(MemoryEngine(queue, runner, CONFIG, WorkerMetrics(), LOG), cancel_after_the_failures)
+    release.set()
+    done = JobService.peek(service, job.job_id)
+    assert (done.status, done.notice_code) == (JobStatus.CANCELLED, "job_cancelled")
+    assert time.monotonic() - started < 5

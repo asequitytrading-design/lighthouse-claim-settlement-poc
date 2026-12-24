@@ -260,10 +260,21 @@ class JobRunner:
 
     async def _watch_cancel(self, job_id: str, asked: asyncio.Event) -> None:
         """A cancel asked through the API sets ``cancel_requested`` on our row; the handler sees it at its next
-        safe point (cooperative: a thread cannot be stopped from outside)."""
+        safe point (cooperative: a thread cannot be stopped from outside). A database that does not answer for a
+        moment is logged and asked again: the watching goes on for as long as the job runs (X-84)."""
+        answering = True
         while not asked.is_set():
             await asyncio.sleep(self.cancel_check)
-            job = await self._call(self.service.peek, job_id)
+            try:
+                job = await self._call(self.service.peek, job_id)
+            except Exception as exc:  # noqa: BLE001 - said once per outage; the next check asks again
+                if answering:
+                    self.logger.warning(
+                        "job_cancel_check_failed", extra={"job_id": job_id, "error_type": type(exc).__name__}
+                    )
+                answering = False
+                continue
+            answering = True
             if job is None or job.cancel_requested or not job.status.open:
                 asked.set()
 
