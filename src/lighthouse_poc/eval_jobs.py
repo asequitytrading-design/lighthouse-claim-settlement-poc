@@ -71,6 +71,8 @@ class EvalRun(BaseModel):
     dataset: str | None = None  # None: the use case's golden set; else a Unity Catalog dataset name
     config_id: str | None = None  # a run of this saved configuration (US5)
     config_name: str | None = None
+    judge_model: str | None = None  # a judge other than the profile's (an assessment picks one of another family)
+    assessment_grant: str | None = Field(default=None, repr=False)  # MM10: set by a model assessment's job only
 
     @field_validator("version")
     @classmethod
@@ -94,7 +96,7 @@ def version_resource(prompt_name: str, version: str) -> str:
 def run_key(request: EvalRun) -> str:
     """The same request twice while the first waits or runs (a double click) is the same job."""
     parts = (request.prompt_name, request.version, request.model, request.judges, request.limit, request.dataset)
-    return "|".join(str(p) for p in (*parts, request.config_id))
+    return "|".join(str(p) for p in (*parts, request.config_id, request.judge_model))
 
 
 # ------------------------------------------------------------------ the child process
@@ -124,6 +126,8 @@ def eval_command(profile_name: str, request: EvalRun) -> list[str]:
         return argv + ["--config", request.config_id, "--model", request.model or ""]
     if request.model:
         argv += ["--model", request.model]
+    if request.judge_model:
+        argv += ["--judge-model", request.judge_model]
     if not request.judges:
         argv.append("--no-judges")
     if request.limit:
@@ -235,6 +239,15 @@ def _stop(process: subprocess.Popen) -> None:
         process.wait(5)
 
 
+def _assessment_env(ctx: JobContext, request: EvalRun) -> dict[str, str]:
+    """An evaluation an assessment started carries its grant and the person's ID into the child process (MM10, MG-D8)."""
+    if not request.assessment_grant:
+        return {}
+    from .platform.model_assessment.grant import ENV
+
+    return {ENV: request.assessment_grant, "LIGHTHOUSE_PRINCIPAL_ID": ctx.job.principal_id or ""}
+
+
 def run_evaluation(ctx: JobContext, request: EvalRun) -> JobResult:
     log = {"job_id": ctx.job.job_id, "prompt_name": request.prompt_name, "prompt_version": request.version}
     stages = StageReader(request.judges)
@@ -253,6 +266,7 @@ def run_evaluation(ctx: JobContext, request: EvalRun) -> JobResult:
             "MLFLOW_DISABLE_AGENT_HINT": "1",
             "PYTHONPATH": pythonpath(),
             PARENT_ENV: str(os.getpid()),
+            **_assessment_env(ctx, request),
         },
     )
     stopped = threading.Event()
@@ -300,7 +314,7 @@ def run_evaluation(ctx: JobContext, request: EvalRun) -> JobResult:
             },
         )
         raise EvalRunFailed(f"lighthouse eval exited with code {code} without a verdict")
-    result = {**summary, **request.model_dump(exclude_none=True)}
+    result = {**summary, **request.model_dump(exclude_none=True, exclude={"assessment_grant"})}  # never the grant
     ctx.logger.info(
         "eval_job_finished",
         extra={**log, "run_id": summary["run_id"], "verdict": summary["verdict"], "latency_ms": latency_ms},

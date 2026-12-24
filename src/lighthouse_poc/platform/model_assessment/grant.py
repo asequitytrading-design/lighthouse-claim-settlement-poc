@@ -102,6 +102,5 @@ def allows(model_key: str) -> bool:
     return (
         hmac.compare_digest(state.grant_hash or "", hash_of(grant))
         and model_key in state.models
-        and bool(principal_id)
-        and principal_id == state.started_by
+        and (principal_id or "") == state.started_by
     )

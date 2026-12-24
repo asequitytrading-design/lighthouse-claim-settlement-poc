@@ -113,6 +113,7 @@ def live_profile(
     from .dialect import dialect_for
     from .model_admin import LiveCatalog, LiveModels
     from .model_notices import ModelNotices
+    from .model_assessment.parameters import ModelParameters
     from .model_register import ModelRegister
     from .runtime import platform_names, platform_sql
 
@@ -123,8 +124,14 @@ def live_profile(
     catalog = LiveCatalog(query, names.table, dialect_for(profile), logger, **options)
     notices = ModelNotices(query, names.table, dialect_for(profile), logger, **options)  # MM1
     register = ModelRegister(query, names.table, dialect_for(profile), logger, **options)  # MM8
+    parameters = ModelParameters(query, names.table, dialect_for(profile), logger, **options)  # MM10
     profile = replace(
-        profile, catalog=catalog, notices=notices, register=register, models=LiveModels(profile.models, catalog)
+        profile,
+        catalog=catalog,
+        notices=notices,
+        register=register,
+        parameters=parameters,
+        models=LiveModels(profile.models, catalog),
     )
     if profile.gateway.kind != "kong":  # the only gateway with a connection to enter (ADR-042)
         return profile

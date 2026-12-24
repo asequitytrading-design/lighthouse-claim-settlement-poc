@@ -84,7 +84,8 @@ class AssessmentStore:
     def put_results(self, assessment_id: str, rows: list[Mapping[str, Any]]) -> None:
         """Replace the results of the assessment (a job picked again after a lost worker writes the same rows again)."""
         q, table = self._q, self._table(RESULT)
-        self._execute(f"DELETE FROM {table} WHERE assessment_id = {q(assessment_id)}")
+        # what a person entered stays; only what the job measured (or left open for a person) is written again
+        self._execute(f"DELETE FROM {table} WHERE assessment_id = {q(assessment_id)} AND entered_by IS NULL")
         for row in rows:
             full = {"assessment_id": assessment_id, **row}
             cells = ", ".join("NULL" if full.get(c) is None else q(full[c]) for c in RESULT_COLUMNS)
@@ -147,3 +148,23 @@ def _shown(row: Mapping[str, Any]) -> dict:
     for key in ("created_at", "finished_at"):
         out[key] = str(out[key]) if out.get(key) else None
     return out
+
+
+def store_for(profile: Any, logger: Any) -> AssessmentStore:
+    """The store of a profile with platform tables, for the worker and the CLI (the API uses its own services)."""
+    from ..dialect import dialect_for
+    from ..runtime import platform_names, platform_sql
+
+    query, execute = platform_sql(profile, logger)
+    return AssessmentStore(query, execute, platform_names(profile).table, dialect_for(profile))
+
+
+def adopt_grant(profile: Any, logger: Any, principal_id: str | None) -> bool:
+    """For ``lighthouse eval`` started by an assessment's job: hold the grant it passed in its environment, if any."""
+    import os
+
+    from .grant import ENV, adopt_from_environment
+
+    if not os.environ.get(ENV) or getattr(profile, "platform", None) is None:
+        return False
+    return adopt_from_environment(store_for(profile, logger).state, principal_id)

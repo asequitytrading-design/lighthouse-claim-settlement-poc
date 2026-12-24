@@ -903,6 +903,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     from .model_register import install_model_register
 
     install_model_register(app, services, log)  # which models may be used (MM8)
+    from .model_assessments import install_model_assessments
+
+    install_model_assessments(app, services, log)  # parameters and assessments of models (MM10)
     from .gateway_connection import can_configure, install_gateway_connection
 
     install_gateway_connection(app, services, log)  # AI Gateway, Kong connection (ADR-042)

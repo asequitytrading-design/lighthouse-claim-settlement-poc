@@ -508,6 +508,10 @@ def cmd_eval_config(ctx: Context, args) -> int:
 
 
 def cmd_eval(ctx: Context, args) -> int:
+    from .platform.model_assessment.store import adopt_grant
+
+    # MM10, MG-D8: an evaluation an assessment started may call the model under assessment, and only while it runs
+    adopt_grant(ctx.profile, ctx.logger, os.environ.get("LIGHTHOUSE_PRINCIPAL_ID") or None)
     if args.config:
         return cmd_eval_config(ctx, args)
     if not args.prompt:

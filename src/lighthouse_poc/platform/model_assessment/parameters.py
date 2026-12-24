@@ -8,6 +8,7 @@ and the limit it used (``model_assessment_result``), so a changed limit never ch
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Mapping
@@ -152,6 +153,64 @@ class ModelParameters(Live):
         }
         change = Scd2Change(self._table(TABLE), {"parameter_key": current.key}, COLUMNS, q)
         return change.statements(values, at, only_if=f"version = {current.version}")
+
+    def new_fact(self, form: Mapping[str, Any], actor: str, at: datetime | None = None) -> tuple[Parameter, list[str]]:
+        """A new fact for people to enter (a measure needs code, so only facts are added here)."""
+        at, q = at or change_time(), self._dialect.literal
+        key, name = str(form.get("key") or "").strip(), " ".join(str(form.get("name") or "").split())
+        choices = tuple(c.strip() for c in form.get("choices") or [] if str(c).strip())
+        errors: dict[str, str] = {}
+        if not re.match(r"^[a-z][a-z0-9_]{2,40}$", key):
+            errors["key"] = "Use 3 to 41 lower-case letters, digits or underscores, starting with a letter."
+        elif key in (self.get() or {}):
+            errors["key"] = "A parameter with this key exists."
+        if not name or len(name) > 100:
+            errors["name"] = "Enter a name of at most 100 characters."
+        if str(form.get("requirement", "information")) not in REQUIREMENTS:
+            errors["requirement"] = "Choose required or information."
+        if any("|" in c or len(c) > 60 for c in choices):
+            errors["choices"] = "Each choice is at most 60 characters and has no bar."
+        if errors:
+            raise ParameterInvalid(errors)
+        parameter = Parameter(
+            key,
+            1,
+            name,
+            "fact",
+            "",
+            "fact",
+            None,
+            "at_least",
+            None,
+            str(form.get("requirement", "information")),
+            choices,
+            "",
+        )
+        row = {
+            "parameter_key": key,
+            "version": 1,
+            "name": name,
+            "param_group": "fact",
+            "unit": "",
+            "kind": "fact",
+            "measure": None,
+            "direction": "at_least",
+            "limit_value": "",
+            "requirement": parameter.requirement,
+            "choices": "|".join(choices) or None,
+            "description": "Entered by a person with its source",
+            "changed_by": actor[:200],
+            "valid_from": at,
+            "valid_to": None,
+            "is_current": True,
+        }
+        cells = ", ".join("NULL" if row[c] is None else q(row[c]) for c in COLUMNS)
+        table = self._table(TABLE)
+        sql = (
+            f"INSERT INTO {table} ({', '.join(COLUMNS)}) SELECT {cells} "
+            f"WHERE NOT EXISTS (SELECT 1 FROM {table} WHERE parameter_key = {q(key)})"
+        )
+        return parameter, [sql]
 
 
 def _text(value: float) -> str:
