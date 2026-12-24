@@ -1812,6 +1812,10 @@ differ in the model and in nothing else.
   replacement, the organization's own prompts; at most one open upgrade per organization and model, kept by one statement
   (`INSERT ... WHERE NOT EXISTS`) behind a lock, so two starts at once make one upgrade. Another organization's upgrade is a
   plain 404, the same answer as for one that does not exist.
+- **One open upgrade per organization and model is kept by the database where it can:** on Postgres a partial unique index
+  (`model_upgrade_one_open`), on Delta by the insert and by Delta's refusal of a write that races another
+  (`DELTA_CONCURRENT_APPEND`, seen on a real workspace). A start that loses either way answers as one that saw the open
+  upgrade. The lock in the service covers one process only.
 - **Each item is pinned when it starts** (MM-D6): the published version of the prompt, the golden set as a digest of its
   records, the scorer version of its evaluation spec and the judge. Both evaluations are the same request except `model`, so a
   difference cannot come from anything else. Evaluating an item again pins it anew (the published version and golden set as they
@@ -1826,6 +1830,12 @@ differ in the model and in nothing else.
   replaced (MM-D7).
 - **Cancelling** stops the open jobs (also those of a colleague, which the job service reads and stops without a viewer check
   because the upgrade's organization was checked first) and keeps the finished runs.
+- **What the person may see:** a prompt that is not shared with them (ADR-043) stays in the count of the upgrade, with its
+  state and nothing that names it (`prompt_hidden`). What cannot be read (registry, golden set, notices) is never taken for a
+  fact: a start stops when notices cannot be read; an item is not *outdated* because a read failed (`unread`). Runs are written
+  to an item only where it still has the job they came from. The list counts prompts by state without *outdated*.
+- **A replacement has no notice at all** (the Lead's decision on MM-D9): neither retiring nor deprecated, in an upgrade and
+  in the Catalog's notice dialog alike.
 - **No prompt or answer text** is stored: IDs, versions, digests and numbers only.
 
 **Consequences.** MM3 has no page: the evidence view (MM4) builds on the answer of `GET /api/platform/model-upgrades/{id}`;

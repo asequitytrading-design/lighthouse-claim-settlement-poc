@@ -651,3 +651,251 @@ def test_the_no_room_notice_says_the_number_in_words_and_is_a_409_to_try_again()
     notice = CATALOG.classify(UpgradeNoRoom(2, 3))
     assert (notice.code, notice.status, notice.retryable) == ("model_upgrade_no_room", 409, True)
     assert "Only 2 of 3 prompts fit now" in notice.message and notice.action.startswith("Please")
+
+
+# ------------------------------------------------------------------ review fixes (#262)
+def test_a_read_that_began_before_evaluate_again_cannot_put_the_earlier_runs_on_the_new_pin(world):
+    """The runs of version 3 must never sit on an item that is now pinned to version 4 (MM5 approves on that evidence)."""
+    upgrade, items = _start(world, {UNDERWRITING: _pin()})
+    for job in world.jobs.jobs:
+        world.jobs.finish(job, run=f"old-{job}")
+    # the read has taken the item and the jobs when somebody evaluates the prompt again on version 4
+    world.jobs.after_states = lambda: world.svc.evaluate_again(WHO, ORG, upgrade.upgrade_id, UNDERWRITING, _pin("4"))
+    world.svc.read(ORG, upgrade.upgrade_id)
+    now = world.store.items[(upgrade.upgrade_id, UNDERWRITING)]
+    assert now.prompt_version == "4" and (now.baseline_run_id, now.candidate_run_id) == (None, None)
+    assert (
+        world.svc.read(ORG, upgrade.upgrade_id)["items"][0]["state"] == "evaluating"
+    )  # not "to_review" on old evidence
+
+
+def test_a_run_is_written_only_where_the_item_still_has_that_job_and_no_run():
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_upgrades import UpgradeStore
+
+    sent: list[str] = []
+    UpgradeStore(lambda sql: [], sent.append, lambda t: f"c.m.{t}", PostgresDialect()).set_runs(
+        "u1", "p", baseline=("job-1", "run-1"), candidate=("job-2", "run-2")
+    )
+    assert len(sent) == 2
+    assert "baseline_job_id = 'job-1' AND baseline_run_id IS NULL" in sent[0]
+    assert "candidate_job_id = 'job-2' AND candidate_run_id IS NULL" in sent[1]
+
+
+def test_what_cannot_be_read_is_not_a_change_and_is_said(world):
+    upgrade, _ = _start(world, {UNDERWRITING: _pin()})
+    for job in world.jobs.jobs:
+        world.jobs.finish(job)
+    world.world.unread[UNDERWRITING] = Now(readable=False)  # the registry or the golden set did not answer
+    item = world.svc.read(ORG, upgrade.upgrade_id)["items"][0]
+    assert item["state"] == "to_review" and item["unread"] is True  # not "outdated"
+    world.world.unread.clear()
+    assert world.svc.read(ORG, upgrade.upgrade_id)["items"][0]["unread"] is False
+
+
+def test_a_failure_to_answer_is_told_from_an_alias_that_is_not_there():
+    from lighthouse_poc.api.model_upgrades import _missing
+    from lighthouse_poc.exceptions import PromptRegistryError
+
+    gone = PromptRegistryError("Could not load p@champion")
+    gone.__cause__ = RuntimeError("NOT_FOUND: Alias champion not found for prompt p.")
+    silent = PromptRegistryError("Could not load p@champion")
+    silent.__cause__ = TimeoutError("read timed out")
+    assert _missing(gone) and not _missing(silent)
+
+
+def test_cancelling_after_a_lost_start_stops_only_what_this_start_made(world):
+    """An evaluation the person already had open with the very same request is shared and is not the upgrade's to stop."""
+    world.jobs.open_same = {"medium": "job-own"}
+    world.jobs.jobs["job-own"] = Job(job_id="job-own", kind="eval.run", status=JobStatus.RUNNING)
+    world.store.fail_create = True
+    with pytest.raises(RuntimeError):
+        _start(world, {UNDERWRITING: _pin()})
+    assert "job-own" not in world.jobs.stopped and world.jobs.stopped == ["job-2"]  # the replacement's, made here
+    world.store.fail_create = False
+    upgrade, _ = _start(world, {UNDERWRITING: _pin()})
+    assert any(
+        "stops too" in line for line in world.svc.impact(ORG, upgrade.upgrade_id).effects
+    )  # said before cancelling
+
+
+def test_an_upgrade_has_all_its_prompts_or_none_and_is_not_left_open_without_them():
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_upgrades import UpgradeStore
+
+    sent: list[str] = []
+
+    def execute(sql):
+        sent.append(sql)
+        if "model_upgrade_item" in sql and sql.startswith("INSERT"):
+            raise RuntimeError("the database refused")
+
+    store = UpgradeStore(lambda sql: [{"upgrade_id": "u1"}], execute, lambda t: f"c.m.{t}", PostgresDialect())
+    at = datetime(2026, 12, 24, tzinfo=timezone.utc)
+    items = [Item("u1", f"ws.s.p{n}", "3", baseline_job_id="a", candidate_job_id="b") for n in range(3)]
+    with pytest.raises(RuntimeError):
+        store.create(Upgrade("u1", ORG, "medium", "alt-next", "open", "person-1", at), items)
+    item_inserts = [s for s in sent if s.startswith("INSERT") and "model_upgrade_item" in s]
+    assert len(item_inserts) == 1 and item_inserts[0].count("'ws.s.p") == 3  # all prompts in one statement
+    assert sent[-1].startswith("UPDATE") and "'cancelled'" in sent[-1]  # and the upgrade is closed, not left open
+
+
+def test_the_list_reads_the_items_of_a_page_once_and_their_jobs_once(world):
+    for n in range(3):
+        world.world.models[f"m{n}"] = ("chat", "approved", "qwen")
+        world.svc.start(WHO, ORG, f"m{n}", "alt-next", {f"ws.s.p{n}": _pin()}, new_id=lambda n=n: f"list{n}")
+    rows, _ = world.svc.listed(ORG, None, 10, 0)
+    world.store.item_reads, world.jobs.state_reads = 0, 0
+    counts = world.svc.counts(ORG, rows)
+    assert world.store.item_reads == 1 and world.jobs.state_reads == 1  # not two statements for every row
+    assert all(c == {"evaluating": 1} for c in counts.values()) and len(counts) == 3
+
+
+# ------------------------------------------------------------------ the routes that succeed
+class FakeScope:
+    """What ``scope_of`` gives a person: the prompts shared with them (ADR-043)."""
+
+    def __init__(self, sees):
+        self._sees = set(sees)
+
+    def sees_prompt(self, name):
+        return name in self._sees
+
+
+def _live_routes(monkeypatch, sees=(UNDERWRITING, CLAIMS)):
+    """The real routes over in-memory store and jobs: a person who sees the prompts in ``sees``."""
+    from lighthouse_poc.api import model_upgrades
+    from lighthouse_poc.jobs.model import Enqueued
+    from test_model_register import Fixture
+
+    fixture = Fixture(monkeypatch, mode="warn")
+    store, jobs, w = MemoryStore(), MemoryJobs(), World()
+    monkeypatch.setattr(model_upgrades, "UpgradeStore", lambda *a, **k: store)
+    monkeypatch.setattr(model_upgrades, "catalog_entries", lambda profile: [])
+    kind = type(fixture.services)
+    monkeypatch.setattr(
+        kind,
+        "start_evaluations",
+        lambda self, who, payloads: [
+            Enqueued(Job(job_id=i, kind="eval.run"), made) for i, made in jobs.start(who, payloads)
+        ],
+    )
+    fake_jobs = type(
+        "J",
+        (),
+        {
+            "room": lambda s, r, k: jobs.room(r, k),
+            "states": lambda s, ids: jobs.states(ids),
+            "stop_started_for": lambda s, i: jobs.stop(i),
+        },
+    )()
+    monkeypatch.setattr(kind, "job_service", property(lambda self: fake_jobs))
+    monkeypatch.setattr(model_upgrades, "scope_of", lambda request: FakeScope(sees))
+    monkeypatch.setattr(
+        model_upgrades,
+        "model_dependents",
+        lambda services, log: type("D", (), {"of": lambda s, k: type("F", (), {"rows": []})()})(),
+    )
+    context = w.context()
+    monkeypatch.setattr(
+        model_upgrades,
+        "Context",
+        lambda **k: dataclasses.replace(
+            context, agents=k["agents"], current=k["current"], catalog=lambda: CatalogFacts(w.models)
+        ),
+    )
+    fixture.application.state.own_prompt = lambda *a, **k: None
+    fixture.application.state.checked_golden_set = lambda *a, **k: (None, 12)
+    pins = {UNDERWRITING: _pin(), CLAIMS: _pin("5", "claim_settlement_review")}
+    registry = type("R", (), {"published_template": lambda self, n: (pins[n].prompt_version, None)})()
+    catalog = type(
+        "C",
+        (),
+        {
+            "eval_records": lambda self, p, d: (d, [{"inputs": {"a": 1}}]),
+            "eval_options": lambda self, p: {
+                "spec": {"name": pins[p].use_case_id, "scorer_version": pins[p].scorer_version}
+            },
+        },
+    )()
+    monkeypatch.setattr(kind, "registry_service", property(lambda self: registry))
+    monkeypatch.setattr(fixture.services, "catalog", catalog)
+    return fixture, store, jobs
+
+
+def _start_over_http(fixture, prompts=(UNDERWRITING, CLAIMS)):
+    return fixture.person("ap-admin").post(
+        PATH, {"model_key": "medium", "replacement_key": "alt-next", "prompts": list(prompts)}
+    )
+
+
+def test_start_read_list_evaluate_cancel_and_impact_work_through_the_routes(monkeypatch):
+    fixture, store, jobs = _live_routes(monkeypatch)
+    started = _start_over_http(fixture)
+    assert started.status_code == 202 and len(started.json()["jobs"]) == 2
+    upgrade_id = started.json()["upgrade_id"]
+    person = fixture.person("ap-admin")
+    page = person.get(f"{PATH}/{upgrade_id}").json()
+    assert page["status"] == "open" and {i["prompt_name"] for i in page["items"]} == {UNDERWRITING, CLAIMS}
+    assert all(i["state"] == "evaluating" and i["prompt_hidden"] is False for i in page["items"])
+    listed = person.get(PATH).json()
+    assert listed["total"] == 1 and listed["upgrades"][0]["prompts"] == {"evaluating": 2}
+    assert person.get(f"{PATH}/{upgrade_id}/impact").json()["blockers"] == []
+    for job in jobs.jobs:
+        jobs.finish(job, run=f"run-{job}")
+    done = person.get(f"{PATH}/{upgrade_id}").json()
+    assert {i["state"] for i in done["items"]} == {"to_review"} and all(i["baseline"]["run_id"] for i in done["items"])
+    again = person.post(f"{PATH}/{upgrade_id}/items/{UNDERWRITING}/evaluate", {})
+    assert (
+        again.status_code == 202
+        and {i["prompt_name"]: i["state"] for i in again.json()["items"]}[UNDERWRITING] == "evaluating"
+    )
+    running = person.post(f"{PATH}/{upgrade_id}/items/{UNDERWRITING}/evaluate", {})  # still running
+    assert running.status_code == 409 and running.json()["detail"]["code"] == "model_upgrade_conflict"
+    cancelled = person.post(f"{PATH}/{upgrade_id}/cancel", {})
+    assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
+    assert (
+        person.get(f"{PATH}?status=cancelled").json()["total"] == 1
+        and person.get(f"{PATH}?status=open").json()["total"] == 0
+    )
+
+
+@pytest.mark.parametrize(
+    ("who", "sees"), [("ap-viewer", (CLAIMS,)), ("ap-developer", (CLAIMS,)), ("ap-admin", (UNDERWRITING, CLAIMS))]
+)
+def test_a_prompt_that_is_not_shared_with_the_person_is_counted_but_never_named(monkeypatch, who, sees):
+    """ADR-043, as GET .../dependents does it (#225): the viewer, the developer and the owner each see what is theirs."""
+    fixture, store, jobs = _live_routes(monkeypatch, sees=sees)
+    upgrade_id = _start_over_http(fixture).json()["upgrade_id"]
+    for job in jobs.jobs:
+        jobs.finish(job, run=f"run-{job}")
+    page = fixture.person(who).get(f"{PATH}/{upgrade_id}").json()
+    assert len(page["items"]) == 2  # the count is honest
+    hidden = [i for i in page["items"] if i["prompt_hidden"]]
+    assert len(hidden) == 2 - len(sees)
+    for item in hidden:
+        assert item["prompt_name"] == "" and item["prompt_version"] is None and item["dataset"] is None
+        assert (
+            item["baseline"] is None
+            and item["candidate"] is None
+            and item["agents"] == []
+            and item["can"]["evaluate"] is False
+        )
+        assert item["state"] == "to_review"
+    text = str(page)
+    assert (UNDERWRITING in text) == (UNDERWRITING in sees) and (CLAIMS in text) == (CLAIMS in sees)
+    for shown in (i for i in page["items"] if not i["prompt_hidden"]):
+        assert shown["baseline"]["run_id"] and shown["prompt_version"]
+
+
+def test_notices_that_cannot_be_read_stop_a_start_and_queue_nothing(monkeypatch):
+    fixture, store, jobs = _live_routes(monkeypatch)
+
+    def broken(strict=False):
+        raise RuntimeError("the table did not answer")
+
+    live = type("N", (), {"refresh": staticmethod(broken), "get": staticmethod(lambda: {})})()
+    monkeypatch.setattr(fixture.services, "profile", dataclasses.replace(fixture.services.profile, notices=live))
+    with pytest.raises(Exception, match="notices could not be read"):
+        _start_over_http(fixture)
+    assert jobs.jobs == {} and store.upgrades == {}

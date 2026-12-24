@@ -2327,10 +2327,16 @@ def test_model_upgrades_are_one_open_per_organization_and_model_and_the_revision
     rows, total = store.listed("org-a", "open", 10, 0)
     assert total == 2 and {u.upgrade_id for u in rows} == {"u1", "u4"}
 
-    store.set_runs("u1", "ws.s.underwriting_triage", baseline="run-1", candidate=None)
-    store.set_runs("u1", "ws.s.underwriting_triage", baseline=None, candidate="run-2")
+    store.set_runs("u1", "ws.s.underwriting_triage", baseline=("j1", "run-1"), candidate=None)
+    store.set_runs("u1", "ws.s.underwriting_triage", baseline=None, candidate=("j2", "run-2"))
+    store.set_runs(
+        "u1", "ws.s.underwriting_triage", baseline=("j1", "run-other"), candidate=("j-old", "run-x")
+    )  # kept / not its job
     kept = store.get("org-a", "u1")[1][1]
-    assert (kept.baseline_run_id, kept.candidate_run_id) == ("run-1", "run-2")
+    assert (kept.baseline_run_id, kept.candidate_run_id) == (
+        "run-1",
+        "run-2",
+    )  # written once, only for the job it came from
     store.repin(
         "u1",
         "ws.s.underwriting_triage",
@@ -2360,3 +2366,48 @@ def test_model_upgrades_are_one_open_per_organization_and_model_and_the_revision
     assert not _rows(engine, gone)
     migrator.upgrade("head")
     assert store.listed("org-a")[1] == 0
+
+
+def test_two_overlapping_starts_of_one_model_cannot_both_stay_open_on_postgres(pg):
+    """The insert's NOT EXISTS does not see another open transaction (review of #262); the partial unique index does, and the
+    start that loses answers as one that saw the open upgrade."""
+    import threading
+    import time
+    from datetime import datetime, timezone
+
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_upgrades import Upgrade, UpgradeStore
+
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    table = lambda n: f"{names.catalog}.{names.marketplace}.{n}"  # noqa: E731
+
+    def execute(sql):
+        with engine.begin() as c:
+            c.execute(text(sql.replace(":", "\\:")))
+
+    store = UpgradeStore(lambda sql: _rows(engine, sql.replace(":", "\\:")), execute, table, PostgresDialect())
+    at = datetime(2026, 12, 24, tzinfo=timezone.utc)
+    first = Upgrade("race-a", "org-race", "medium", "alt-next", "open", "p1", at)
+    second = Upgrade("race-b", "org-race", "medium", "alt-llama", "open", "p2", at)
+    outcome: list = []
+    with engine.connect() as holder:  # the first start has inserted and not committed yet
+        holder.execute(
+            text(
+                f"INSERT INTO {table('model_upgrade')} (upgrade_id, org_id, model_key, replacement_key, status, started_by, started_at) "
+                "VALUES ('race-a', 'org-race', 'medium', 'alt-next', 'open', 'p1', now())"
+            )
+        )
+        racer = threading.Thread(target=lambda: outcome.append(store.create(second, [])))
+        racer.start()
+        time.sleep(1.0)  # it waits on the index of the row nobody can see yet
+        holder.commit()
+        racer.join(15)
+    assert outcome == [False]
+    rows = _rows(
+        engine, f"SELECT upgrade_id FROM {table('model_upgrade')} WHERE org_id = 'org-race' AND status = 'open'"
+    )
+    assert [r["upgrade_id"] for r in rows] == ["race-a"]
+    assert store.open_of_model("org-race", "medium").upgrade_id == first.upgrade_id
