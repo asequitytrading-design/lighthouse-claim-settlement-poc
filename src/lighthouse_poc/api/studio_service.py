@@ -1,6 +1,7 @@
 """Drafting scorers and records with a model (X-118, moved from ``services``)."""
 
 from __future__ import annotations
+from .org_scope import Owns
 from .part import Part
 
 STUDIO_SCORER_PROMPT = "studio_scorer_draft"  # also its evaluation spec
@@ -19,7 +20,9 @@ class StudioService(Part):
             raise StudioNotPublished(f"{name}@{PUBLISHED_ALIAS} is not set")
         return self.app.registry_service.published_template(name)[1]
 
-    def start_scorer_draft(self, requester, use_case: str, org_id: str, request: str, kind: str, current: str):
+    def start_scorer_draft(
+        self, requester, use_case: str, org_id: str, request: str, kind: str, current: str, *, owns: Owns
+    ):
         """A ``studio.scorer_draft`` job (Q8), prepared here at once: the studio prompt is published and its agent not
         stopped, or the request is refused before anything waits. Nothing is saved; calls are charged to the
         organization and recorded under the studio's own use case."""
@@ -42,7 +45,7 @@ class StudioService(Part):
             described=use_case_context(
                 shape.get("label") or use_case.replace("_", " "),
                 shape.get("field_meanings") or {},
-                self._records_or_none(use_case),
+                self._records_or_none(use_case, owns=owns),
             ),
             output_fields=list(shape.get("output_fields") or ()),
             existing=[*built_in, *existing],
@@ -52,14 +55,14 @@ class StudioService(Part):
         )
         return self.app.job_service.enqueue(requester, studio_jobs.SCORER_DRAFT, wanted)
 
-    def example_records(self, use_case: str) -> list[dict]:
+    def example_records(self, use_case: str, *, owns: Owns) -> list[dict]:
         """Records that show what kind of value each field holds, for the upload template; also those of a seed
         file no scorer can be tried on. Empty when there is none."""
         from ..exceptions import ConfigurationError
         from ..prompt_eval import load_records
         from ..rubric import load_spec
 
-        found = self._records_or_none(use_case)
+        found = self._records_or_none(use_case, owns=owns)
         if found or self.app.catalog._app_use_case(use_case) is not None:
             return found
         try:
@@ -67,22 +70,22 @@ class StudioService(Part):
         except ConfigurationError:
             return []
 
-    def _records_or_none(self, use_case: str) -> list[dict]:
+    def _records_or_none(self, use_case: str, *, owns: Owns) -> list[dict]:
         """``known_records`` where they only help: without them the studio still works."""
         try:
-            return self.app.playgrounds.known_records(use_case)
+            return self.app.playgrounds.known_records(use_case, owns=owns)
         except Exception as exc:
             self.logger.warning(
                 "known_records_unavailable", extra={"use_case": use_case, "error_type": type(exc).__name__}
             )
             return []
 
-    def scorer_suggestion(self, use_case: str, shape: dict) -> dict | None:
+    def scorer_suggestion(self, use_case: str, shape: dict, *, owns: Owns) -> dict | None:
         """The scorer that fits the use case's records, ready to start from; None when nothing speaks for one."""
         from ..guidance import suggest_scorer
 
         found = suggest_scorer(
-            self._records_or_none(use_case), shape.get("output_fields") or [], shape.get("decision_field")
+            self._records_or_none(use_case, owns=owns), shape.get("output_fields") or [], shape.get("decision_field")
         )
         return {"kind": found.kind, "content": found.content, "explanation": found.explanation} if found else None
 

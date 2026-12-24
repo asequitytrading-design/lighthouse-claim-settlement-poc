@@ -47,7 +47,8 @@ def install_use_cases(web):
         spec = options["spec"]
         golden = spec.get("golden")
         if golden and golden["exists"] and not scope.owns("dataset", golden["name"]):
-            spec = {k: v for k, v in spec.items() if k != "golden"}
+            # left out, and said so: the dialog must not call it "not adopted yet" (X-126)
+            spec = {**{k: v for k, v in spec.items() if k != "golden"}, "golden_unavailable": True}
         return {**options, "spec": spec, "datasets": scope.keep("dataset", options["datasets"])}
 
     def _run_dataset(prompt_name: str, dataset: str | None, request: Request) -> str | None:

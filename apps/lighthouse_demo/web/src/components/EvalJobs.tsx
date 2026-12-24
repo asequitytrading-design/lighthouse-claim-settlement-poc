@@ -331,9 +331,11 @@ function RunEvalDialog({ preset, onClose }: { preset: DialogPreset; onClose: () 
               className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm"
             >
               <option value="">
-                {spec?.golden?.adopted
-                  ? `Golden set (owned, ${spec.golden.version}, ${spec.golden.records ?? "?"} cases)`
-                  : `Golden set seed file: ${spec?.dataset} · ${spec?.cases ?? "?"} cases (not adopted yet)`}
+                {spec?.golden_unavailable
+                  ? "Golden set (not available to this organization)"
+                  : spec?.golden?.adopted
+                    ? `Golden set (owned, ${spec.golden.version}, ${spec.golden.records ?? "?"} cases)`
+                    : `Golden set seed file: ${spec?.dataset} · ${spec?.cases ?? "?"} cases (not adopted yet)`}
               </option>
               {options.datasets.map((d) => (
                 <option key={d.name} value={d.name}>
