@@ -622,3 +622,9 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
 |---|---|---|---|---|---|
 | Untyped places in the API client | Lines of `apps/lighthouse_demo/web/src/api.ts` that use `any` | lines | `grep -cE '\bany\b' apps/lighthouse_demo/web/src/api.ts` | baseline 41; target under 10, actual 3 | Lead |
+
+## Typed evaluation and dashboard pages (X-131)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Untyped places in the evaluation and dashboard pages | Lines of `Evals.tsx` and `Dashboard.tsx` that use `any` | lines | `grep -cE '\bany\b' apps/lighthouse_demo/web/src/components/{Evals,Dashboard}.tsx` | baseline 50; target under 10, actual 2 | Lead |
