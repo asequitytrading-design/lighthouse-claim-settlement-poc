@@ -53,4 +53,4 @@ leaves Kong running with the last settings.
 
 ## Questions still open
 
-Konnect or self-hosted, version and licence, Redis, log destination (AG1). Assumed as recommended: G-14, G-16, G-18, priority P1.
+Konnect or self-hosted, version and licence, Redis, log destination (AG1). Confirmed by the Lead on 2026-12-24: G-14, G-16, G-18, priority P1.

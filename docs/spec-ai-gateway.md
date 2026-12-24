@@ -43,13 +43,13 @@ agents, model aliases, access and budgets in one place, and a spent budget must 
 | G-11 | **Nebula never sees provider credentials.** The operators define *provider connections* (name, provider, address or region, reference to the secret); Nebula picks one by name. |
 | G-12 | **Only allowed models reach the gateway.** Publishing asks the model register (MM8) first, in its mode: off, warn or enforce. |
 | G-13 | **Guardrails sit on models, limits on agents.** For one type of plugin Kong runs only the most specific one, so a guardrail on an agent would switch the model's off. |
-| G-14 | **Guardrails are managed in Nebula, not in Git** (assumed): versions, test cases, approval, history, and an export as a file. |
+| G-14 | **Guardrails are managed in Nebula, not in Git**: versions, test cases, approval, history, and an export as a file. |
 | G-15 | **A guardrail watches before it blocks, where the gateway can watch.** Blocking needs passed test cases and the approval of a second person. Open-source Kong 3.9 (local stack) cannot watch: there the page offers only blocking and says so. |
-| G-16 | **Who approves** (assumed): permission `gateway.guardrail.approve`, given to organization admins and checked in Platform Team, because a model serves every organization. Nobody approves their own version; a superadmin may (ADR-045), and it is recorded. |
+| G-16 | **Who approves:** permission `gateway.guardrail.approve`, given to organization admins and checked in Platform Team, because a model serves every organization. Nobody approves their own version; a superadmin may (ADR-045), and it is recorded. |
 | G-17 | **The page offers only what this gateway can do.** The adapter reports it from the gateway's version and plugins; a missing one is shown with the reason, never as an error. |
-| G-18 | **First release** (assumed): models, agents and limits, and prompt rules in watch mode where the gateway has it. Blocking, personal data, output checks and budgets follow. |
+| G-18 | **First release:** models, agents and limits, and prompt rules in watch mode where the gateway has it. Blocking, personal data, output checks and budgets follow. |
 
-G-14, G-16 and G-18 were recommended and not yet confirmed by the Lead in so many words; merging this plan confirms them.
+The Lead confirmed G-14, G-16 and G-18 on 2026-12-24.
 
 **Rejected:** guardrails on or off per agent (G-13); writing to Kong with `deck` from Nebula (it replaces whole sets of objects); the
 output check inside the app (G-10). Also rejected: Kong asking Nebula before every call. It stopped traffic on the next call in our test, but ties every
