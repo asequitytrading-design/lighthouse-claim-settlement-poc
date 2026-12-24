@@ -388,6 +388,9 @@ result) and three routes in `api/model_register.py`.
   a warehouse, without transactions, a failure before the switch leaves the register as it was (versions nobody reads, at
   most decisions of approvals not yet written) and the notice says nothing was imported; importing the file again writes
   it. A 500-row file stays in the request (no job): three statements and a check in memory.
+- **Versions that never became current (X-134):** such a leftover version is neither current nor closed. An entry's
+  history (the page and the savers of MG-D6) reads only versions that are current or closed, so a failed import changes
+  neither. The own-proposal rule is tested on the import that writes as well as on the check.
 - No rate limit per hour as in the people import: only Platform Team administrators and the council import.
 
 ### MM10: assessment

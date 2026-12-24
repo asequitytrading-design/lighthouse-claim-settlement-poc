@@ -13,6 +13,7 @@ from typing import Callable
 
 from .. import telemetry
 from ..config import Profile
+from ..platform.dialect import changed_rows
 from .query_cache import ACCESS, CacheCounters, domains_of, reason_of
 from .request_timing import record_cache, sql_timer, timed_sql
 
@@ -130,29 +131,31 @@ class Warehouse:
             threading.Thread(target=refresh, name="swr-refresh", daemon=True).start()
         return cached.rows
 
-    def _run_write(self, sql: str) -> None:
-        """One write statement on the SQL warehouse; what it does to the cached reads is for the caller."""
+    def _run_write(self, sql: str) -> int | None:
+        """One write statement on the SQL warehouse, and how many rows it changed where the database says so; what it
+        does to the cached reads is for the caller."""
         from sqlalchemy import text
 
         if self._execute_fn is not None:
-            self._execute_fn(sql)
+            return self._execute_fn(sql)
         elif self._query_fn is not None:  # injected reads (tests, offline): never write to a real warehouse
             from ..exceptions import ConfigurationError
 
             raise ConfigurationError("no SQL writer configured")
         else:
             with sql_timer(), _connected(self.engine().connect) as connection:
-                connection.execute(text(sql.replace(":", "\\:")))
+                return changed_rows(connection.execute(text(sql.replace(":", "\\:"))))
 
     def execute(self, sql: str) -> None:
         """A write statement on the SQL warehouse (change log rows); drops the cached reads of the domains it writes."""
         self._run_write(sql)
         self.invalidate(domains_of(sql), "write")
 
-    def execute_access(self, sql: str) -> None:
+    def execute_access(self, sql: str) -> int | None:
         """The access store's writes (sessions, people, bindings, audit; PF3): they drop nothing the features cache."""
-        self._run_write(sql)
+        changed = self._run_write(sql)
         self.invalidate(frozenset({ACCESS}), "write")
+        return changed
 
     def invalidate(self, domains: frozenset[str] | None, cause: str) -> None:
         """Drop the cached reads that read a table of ``domains`` (and those of unknown domains); ``None``: all of them."""

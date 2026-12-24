@@ -434,7 +434,9 @@ class AccessStore:
     def move_home_org(self, principal_id: str, from_org_id: str | None, to_org_id: str) -> bool:
         """Change the home organization only while it is still ``from_org_id`` (a move, UM4): True when it is now
         ``to_org_id``. A second move that planned on the old organization finds it changed and gets False."""
-        self._execute(self.q.move_home_org(principal_id, from_org_id, to_org_id))
+        changed = self._execute(self.q.move_home_org(principal_id, from_org_id, to_org_id))
+        if isinstance(changed, int):  # did this update claim the person, not only: are they there now
+            return changed == 1
         row = self._one(self.q.principal(principal_id))
         return bool(row) and row.get("home_org_id") == to_org_id
 

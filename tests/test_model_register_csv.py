@@ -413,7 +413,9 @@ def test_a_refused_file_is_a_catalogued_notice_that_says_which_row(monkeypatch):
     assert fixture.sql == []
 
 
-def test_a_council_members_own_proposal_waits_even_after_a_colleague_saved_it(monkeypatch):
+@pytest.mark.parametrize("check", [True, False], ids=["check", "import"])
+def test_a_council_members_own_proposal_waits_even_after_a_colleague_saved_it(monkeypatch, check):
+    """MG-D6 on the check and on the import that writes (X-134): the write reads the savers itself."""
     fixture = _fixture(monkeypatch)
     fixture.person("platform-admin").post(PATH, {"provider": "Example Labs", "model": "Atlas", "versions": "4.6",
                                                  "platforms": ["local"], "type": "chat", "uses": ["app"]})  # fmt: skip
@@ -426,8 +428,13 @@ def test_a_council_members_own_proposal_waits_even_after_a_colleague_saved_it(mo
     me = fixture.person("platform-admin")
     name = me.get("/api/me").json()["principal"]
     history[1]["proposed_by"] = name.get("email") or name.get("display_name")
-    done = _upload(me, _file(_row(status="allowed", reference="ARB-9", note="x")), check=True).json()
+    fixture.sql.clear()
+    done = _upload(me, _file(_row(status="allowed", reference="ARB-9", note="x")), check=check).json()
     assert done["rows"][0]["status"] == "to_confirm", done["rows"][0]
+    if not check:  # written as an approval to confirm, with no decision recorded for the council member
+        written = [s for batch in fixture.sql for s in batch]
+        assert written and not [s for s in written if "model_decision" in s]
+        assert fixture.table.rows[rid]["status"] == "to_confirm"
 
 
 def test_a_register_that_cannot_be_written_is_a_notice_and_nothing_is_imported(monkeypatch):

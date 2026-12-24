@@ -78,7 +78,7 @@ def store(request):
     from sqlalchemy import text
 
     from lighthouse_poc.platform.access_queries import AccessQueries
-    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.dialect import PostgresDialect, changed_rows
 
     engine, names = request.getfixturevalue("pg")
 
@@ -88,7 +88,7 @@ def store(request):
 
     def execute(sql):
         with engine.begin() as c:
-            c.execute(text(sql.replace(":", "\\:")))
+            return changed_rows(c.execute(text(sql.replace(":", "\\:"))))
 
     mkt = f"{names.catalog}.{names.marketplace}"
     return AccessStore(query, execute, AccessQueries(mkt=mkt, dialect=PostgresDialect()), LOG)
@@ -172,10 +172,8 @@ def test_people(store):
     assert [p.principal_id for p, _ in store.platform_people(q=operator.email)[0]] == [operator.principal_id]
 
 
-def test_a_move_someone_else_already_made_is_not_reported_as_this_ones(store, request):
+def test_a_move_someone_else_already_made_is_not_reported_as_this_ones(store):
     """UM4: a second move planned on the old organization changes nothing and is told so."""
-    if isinstance(store, AccessStore):  # it asks only where the person is now, so it answers True
-        request.applymarker(pytest.mark.xfail(strict=True, reason="known difference: to be fixed as its own item"))
     org, other = _org(store), _org(store)
     person = _person(store, org.org_id)
     assert store.move_home_org(person.principal_id, org.org_id, other.org_id) is True
