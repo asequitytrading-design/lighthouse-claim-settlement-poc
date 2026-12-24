@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, BookOpen, Database, FileText, ShieldCheck, Sparkles, Square } from "lucide-react";
 import { AgentEvent, api, followTurn, fmt, jobs, Model, streamChat } from "../api";
+import { chatScope } from "../lib/chatScope";
 import Markdown from "./Markdown";
 import ToolCard, { Step } from "./ToolCard";
 import { ErrorNotice } from "./ui";
@@ -56,7 +57,7 @@ export default function ChatView({
   const [input, setInput] = useState("");
   const [model, setModel] = useState<string>("");
   const [busy, setBusy] = useState(false);
-  const currentSession = useRef<string | null>(sessionId);
+  const scope = useRef(chatScope()).current; // the conversation on screen: where messages go, whose answers count (X-82)
   const abort = useRef<AbortController | null>(null);
   const turnJob = useRef<string | null>(null); // the reply running in the background (Q11): what Stop cancels
   const stopWanted = useRef(false); // Stop pressed before the reply's job was known: cancelled when it is
@@ -65,52 +66,61 @@ export default function ChatView({
   useEffect(() => {
     if (!model && models.length) setModel((models.find((m) => m.default) ?? models[0]).key);
   }, [models, model]);
-  const streamed = useRef<string | null>(null); // a conversation this view started: already on screen
   useEffect(() => {
-    if (!sessionId || sessionId === streamed.current) return;
+    if (!scope.show(sessionId)) return; // e.g. the conversation this view started, now in the address
     abort.current?.abort(); // another conversation: stop listening to the last one's reply (it goes on in the background)
+    turnJob.current = null;
+    stopWanted.current = false;
+    setBusy(false);
+    setTurns([]);
+    if (!sessionId) return;
+    const mine = scope.hold();
     api
       .session(sessionId)
       .then((s) => {
-        setTurns(
-          s.messages.map((m) => ({
-            role: m.role as Turn["role"],
-            content: m.content,
-            citations: m.meta?.citations,
-            usage: m.meta?.usage,
-            guardrails: m.meta?.guardrails,
-            steps: (m.meta?.tools ?? []).map((t: any, i: number) => ({
-              id: `${i}`,
-              name: t.name,
-              arguments: {},
-              status: t.status,
-              summary: t.summary,
-              latency_ms: t.latency_ms,
-            })),
+        if (!mine()) return;
+        const history: Turn[] = s.messages.map((m) => ({
+          role: m.role as Turn["role"],
+          content: m.content,
+          citations: m.meta?.citations,
+          usage: m.meta?.usage,
+          guardrails: m.meta?.guardrails,
+          steps: (m.meta?.tools ?? []).map((t: any, i: number) => ({
+            id: `${i}`,
+            name: t.name,
+            arguments: {},
+            status: t.status,
+            summary: t.summary,
+            latency_ms: t.latency_ms,
           })),
-        );
+        }));
+        setTurns((sent) => [...history, ...sent]); // a message sent while the history loaded stays last
         if (s.turn) catchUp(s.session_id, s.turn.turn_id); // a reply still running: follow it from its start
       })
-      .catch(() => setTurns([]));
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
 
   async function catchUp(session: string, turnId: string) {
+    const mine = scope.hold();
     setBusy(true);
     turnJob.current = turnId;
-    currentSession.current = session;
     setTurns((all) => [...all, { role: "assistant", content: "", steps: [], pending: true, thinking: "Thinking" }]);
     abort.current = new AbortController();
     try {
-      await followTurn(session, turnId, handle, abort.current.signal);
+      await followTurn(session, turnId, (e) => mine() && handle(e), abort.current.signal);
     } catch (err: any) {
-      if (err?.name !== "AbortError") update((t) => ({ ...t, error: err }));
+      if (mine() && err?.name !== "AbortError") update((t) => ({ ...t, error: err }));
     } finally {
-      update((t) => ({ ...t, pending: false, thinking: null }));
-      turnJob.current = null;
-      stopWanted.current = false;
-      setBusy(false);
+      if (mine()) finished();
     }
+  }
+
+  function finished() {
+    update((t) => ({ ...t, pending: false, thinking: null }));
+    turnJob.current = null;
+    stopWanted.current = false;
+    setBusy(false);
   }
 
   // Stop cancels the reply's job and keeps listening: the reply ends with its `stopped` event (Q11)
@@ -124,8 +134,9 @@ export default function ChatView({
   }
 
   function cancelTurn(job: string) {
+    const mine = scope.hold();
     update((t) => ({ ...t, thinking: "Stopping" }));
-    jobs.cancel(job).catch((err) => update((t) => ({ ...t, error: err })));
+    jobs.cancel(job).catch((err) => mine() && update((t) => ({ ...t, error: err })));
   }
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth" });
@@ -137,8 +148,7 @@ export default function ChatView({
   function handle(e: AgentEvent) {
     switch (e.type) {
       case "session":
-        currentSession.current = e.session_id;
-        streamed.current = e.session_id;
+        scope.adopt(e.session_id);
         onSession(e.session_id);
         break;
       case "turn":
@@ -203,16 +213,14 @@ export default function ChatView({
       { role: "user", content: message },
       { role: "assistant", content: "", steps: [], pending: true, thinking: "Thinking" },
     ]);
+    const mine = scope.hold();
     abort.current = new AbortController();
     try {
-      await streamChat({ message, model, session_id: currentSession.current, agent_id: agentId }, handle, abort.current.signal);
+      await streamChat({ message, model, session_id: scope.session, agent_id: agentId }, (e) => mine() && handle(e), abort.current.signal);
     } catch (err: any) {
-      if (err?.name !== "AbortError") update((t) => ({ ...t, error: err }));
+      if (mine() && err?.name !== "AbortError") update((t) => ({ ...t, error: err }));
     } finally {
-      update((t) => ({ ...t, pending: false, thinking: null }));
-      turnJob.current = null;
-      stopWanted.current = false;
-      setBusy(false);
+      if (mine()) finished();
     }
   }
 

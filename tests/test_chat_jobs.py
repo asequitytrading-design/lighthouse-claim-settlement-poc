@@ -7,6 +7,7 @@ import json
 import threading
 import time
 
+import pytest
 from test_api import _client, _events
 
 from lighthouse_poc import chat_jobs
@@ -231,3 +232,76 @@ def test_the_worker_uses_the_apps_own_store_before_its_first_chat():
     client.services.prepare_chat_turns()
     store, _agent = chat_jobs.runtime(client.services.profile, client.services.logger)
     assert store is client.services.store
+
+
+# ------------------------------------------------------------------ open replies and the API's threads (X-83)
+def test_open_replies_hold_no_thread_while_they_wait():
+    """More open replies than there are request threads: another request is still answered."""
+    import anyio
+    import httpx
+
+    agent = _Slow()
+    client = _with(agent)
+    session_id, turn_id = _turn(client)
+    assert agent.started.wait(5)
+    path = f"/api/sessions/{session_id}/turns/{turn_id}"
+
+    async def go() -> int:
+        limiter = anyio.to_thread.current_default_thread_limiter()
+        limiter.total_tokens = 3
+        transport = httpx.ASGITransport(app=client.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as api:
+            async with anyio.create_task_group() as group:
+                for _ in range(5):
+                    group.start_soon(api.get, path)
+                await anyio.sleep(0.5)  # all five are being followed
+                with anyio.move_on_after(3) as waited:
+                    status = (await api.get("/api/health")).status_code
+                agent.go.set()  # ends the turn, and with it the five streams
+        assert not waited.cancelled_caught, "a request waited behind the open replies"
+        return status
+
+    assert anyio.run(go) == 200
+
+
+def _quiet_turn(client, status: str):
+    services = client.services
+    session = services.store.create("t", None, agent_id="claims_copilot")
+    services.store.start_turn(session.session_id, "job-quiet", status, fresh=False)
+    return session.session_id
+
+
+def _follow(services, **kw) -> list[dict]:
+    import asyncio
+
+    async def go():
+        return [event async for event in services.follow_turn("job-quiet", **kw)]
+
+    return asyncio.run(go())
+
+
+def test_a_quiet_reply_is_read_less_and_less_often(monkeypatch):
+    client = _with(_Slow())
+    services = client.services
+    _quiet_turn(client, "running")
+    reads, turn = [], services.store.turn
+    monkeypatch.setattr(services.store, "turn", lambda *a: reads.append(1) or turn(*a))
+    monkeypatch.setattr(services, "_job_state", lambda job_id: None)
+    assert _follow(services, limit=3.0)[-1]["category"] == "turn_slow"
+    assert len(reads) <= 9  # every 0.15 s would be 20
+
+
+@pytest.mark.parametrize("status", ["queued", "running"])
+def test_a_reply_whose_job_failed_ends_at_once(monkeypatch, status):
+    from types import SimpleNamespace
+
+    from lighthouse_poc.jobs import JobStatus
+
+    client = _with(_Slow())
+    services = client.services
+    _quiet_turn(client, status)
+    monkeypatch.setattr(services, "_job_state", lambda job_id: SimpleNamespace(status=JobStatus.FAILED))
+    started = time.monotonic()
+    events = _follow(services, limit=30.0)
+    assert events[-1]["category"] == "turn_failed" and time.monotonic() - started < 5
+    assert services.store.turn("job-quiet").status == "failed"  # the conversation is not left "still replying"

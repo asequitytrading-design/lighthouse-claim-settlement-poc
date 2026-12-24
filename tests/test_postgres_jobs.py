@@ -336,3 +336,15 @@ def test_a_job_waiting_at_a_restart_is_run_by_the_next_process(ops):
     finally:
         worker.stop()
     assert queue_rows(ops) == []
+
+
+def test_a_set_of_jobs_over_the_waiting_limit_leaves_no_row_and_no_queue_entry(ops):
+    """X-87 on the real tables and PgQueuer."""
+    from lighthouse_poc.jobs import Requester
+    from lighthouse_poc.jobs.errors import JobLimitReached
+    from lighthouse_poc.jobs.service import FairUse
+
+    jobs = service(ops, fair_use=FairUse(queued_per_person=1))
+    with pytest.raises(JobLimitReached):
+        jobs.enqueue_all(Requester(*A), "evaluation.run", [{"use_case": "uc1", "dataset": d} for d in ("a", "b")])
+    assert queue_rows(ops) == [] and jobs.list(Requester(*A)).total == 0

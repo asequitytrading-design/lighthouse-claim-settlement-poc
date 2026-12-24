@@ -454,3 +454,15 @@ def test_a_job_of_a_kind_unknown_here_shows_no_result():
     partial = JobService(store, InMemoryJobQueue(), JobKindRegistry((EVAL,)), logger=logging.getLogger("t"))
     assert full.get(ALICE, job.job_id).result == {"rows": 1}
     assert partial.get(ALICE, job.job_id).result is None
+
+
+def test_several_jobs_are_queued_together_or_not_at_all():
+    """X-87: one transaction for the whole set, so a waiting limit leaves nothing behind."""
+    queue = InMemoryJobQueue()
+    jobs = service(queue=queue, fair_use=FairUse(queued_per_person=2))
+    with pytest.raises(JobLimitReached):
+        jobs.enqueue_all(ALICE, "evaluation.run", [req(dataset=f"d{n}") for n in range(3)])
+    assert queue.entries == [] and jobs.open_jobs("evaluation.run") == []
+    both = jobs.enqueue_all(ALICE, "evaluation.run", [req(dataset="d0"), req(dataset="d0")])
+    assert [e.created for e in both] == [True, False] and both[0].job.job_id == both[1].job.job_id
+    assert len(queue.entries) == 1

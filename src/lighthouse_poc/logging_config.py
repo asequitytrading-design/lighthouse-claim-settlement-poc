@@ -65,12 +65,27 @@ _LIBRARIES = ("mlflow", "sqlalchemy", "alembic", "uvicorn", "uvicorn.error", "py
 
 _MASKS = [
     (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 ***"),
+    # key = value, "key": "value" and 'key': 'value' (X-88): the key may be part of a longer name (access_token),
+    # quotes may be escaped (JSON inside JSON), and a message cut off inside the value is masked to its end
     (
-        re.compile(r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|client[_-]?secret)(\s*[=:]\s*)([^\s&,;'\"]+)"),
-        r"\1\2***",
+        re.compile(
+            r"(?is)((?:password|passwd|pwd|secret|token|api[_-]?key)(?:\\*[\"'])?\s*[=:]\s*)"
+            r"(\\*[\"'])((?:(?!\2)(?:\\.|\\$|[^\\]))*)(\2|$)"
+        ),
+        r"\1\2***\4",
+    ),
+    (
+        re.compile(
+            r"(?i)((?:password|passwd|pwd|secret|token|api[_-]?key)(?:\\*[\"'])?\s*[=:]\s*)"
+            # a bracket or brace is part of the value; only the ones that close the surrounding JSON are kept
+            r"(?!\\*[\"']|\*\*\*(?![^\s&,;'\"}\]]))([^\s&,;'\"]*[^\s&,;'\"}\]])"
+        ),
+        r"\1***",
     ),
     (re.compile(r"(://[^:/\s]+:)[^@/\s]+@"), r"\1***@"),
-    (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "<e-mail>"),
+    # starts only where a run of address characters starts: with \b instead, a long run was tried again at every
+    # position (a minute for one long message)
+    (re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "<e-mail>"),
     (re.compile(r"\bdapi[0-9a-f]{20,}\b"), "<token>"),
 ]
 # What a library puts into its error message that must not reach a log: the statement, its values, the input.

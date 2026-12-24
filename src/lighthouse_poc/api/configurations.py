@@ -242,9 +242,9 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
         from .job_routes import job_started, requester_of
 
         who = requester_of(request)
-        jobs = [
-            services.start_evaluation(
-                who,
+        jobs = services.start_evaluations(  # all of them or none: a waiting limit leaves nothing queued (X-87)
+            who,
+            [
                 {
                     "prompt_name": config.prompt_name,
                     "version": label,
@@ -253,11 +253,11 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
                     "dataset": config.dataset_name,
                     "config_id": config.config_id,
                     "config_name": config.name,
-                },
-            )
-            for label in prompts
-            for model in config.models
-        ]
+                }
+                for label in prompts
+                for model in config.models
+            ],
+        )
         return JSONResponse({"jobs": [job_started(services, j) for j in jobs]}, 202)
 
     @app.post("/api/usecases/{name}/configurations/{config_id}/archive")

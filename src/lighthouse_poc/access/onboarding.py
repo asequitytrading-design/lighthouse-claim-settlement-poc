@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -344,12 +345,14 @@ class UploadLimiter:
     window: float = 3600.0
     clock: object = time.monotonic
     _seen: dict = field(default_factory=dict)
+    _lock: threading.Lock = field(default_factory=threading.Lock)  # uploads run in worker threads (X-86)
 
     def hit(self, principal_id: str, kind: str) -> None:
-        now = self.clock()
-        queue = self._seen.setdefault((principal_id, kind), deque())
-        while queue and now - queue[0] > self.window:
-            queue.popleft()
-        if len(queue) >= self.limit:
-            raise ImportRateLimited("too many uploads in the last hour")
-        queue.append(now)
+        with self._lock:
+            now = self.clock()
+            queue = self._seen.setdefault((principal_id, kind), deque())
+            while queue and now - queue[0] > self.window:
+                queue.popleft()
+            if len(queue) >= self.limit:
+                raise ImportRateLimited("too many uploads in the last hour")
+            queue.append(now)
