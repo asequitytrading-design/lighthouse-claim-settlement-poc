@@ -16,7 +16,13 @@ const STATUS_HELP: Record<string, string> = {
   retired: "no longer used",
 };
 
-type State = Omit<ModelFields, "input_usd_per_1m" | "output_usd_per_1m" | "embedding_dimensions"> & {
+type State = Omit<
+  ModelFields,
+  "input_usd_per_1m" | "output_usd_per_1m" | "embedding_dimensions" | "register_id" | "model_version" | "platform"
+> & {
+  register_id: string;
+  model_version: string;
+  platform: string;
   input_usd_per_1m: string;
   output_usd_per_1m: string;
   embedding_dimensions: string;
@@ -33,6 +39,9 @@ const start = (m: ModelInfo | null): State => ({
   notes: m?.notes ?? "",
   gateway_route: m?.gateway_route ?? "",
   gateway_model: m?.upstream_model ?? "",
+  register_id: m?.register_id ?? "",
+  model_version: m?.model_version ?? "",
+  platform: m?.platform ?? "",
   embedding_dimensions: m?.embedding_dimensions?.toString() ?? "",
   price_source: m?.price_source ?? "list",
   input_usd_per_1m: m?.input_usd_per_1m?.toString() ?? "",
@@ -73,6 +82,12 @@ export default function ModelForm({
   const kong = options.gateway === "kong",
     judge = form.roles.includes("judge"),
     embeddings = form.task === "embeddings";
+  // a wrong choice would make another model count as approved: say so when the providers differ (MM8 review)
+  const chosen = options.register.find((r) => r.register_id === form.register_id);
+  const registerHelp =
+    chosen && form.provider?.trim() && chosen.provider.trim().toLowerCase() !== form.provider.trim().toLowerCase()
+      ? `Check this choice: the register entry is by ${chosen.provider}, and this model by ${form.provider.trim()}.`
+      : "The entry of the model register that allows this model. Without one, it is not allowed once the register is checked.";
   const set = <K extends keyof State>(key: K, value: State[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
     setFields(({ [key]: _, ...rest }) => rest);
@@ -88,6 +103,9 @@ export default function ModelForm({
         input_usd_per_1m: number(form.input_usd_per_1m),
         output_usd_per_1m: number(form.output_usd_per_1m),
         embedding_dimensions: number(form.embedding_dimensions),
+        register_id: form.register_id || null,
+        model_version: form.model_version.trim() || null,
+        platform: form.platform.trim() || null,
       };
       const { key } = await (model ? api.editModel(model.key, body) : api.addModel(body));
       announce(model ? "The model was saved" : "The model was added");
@@ -140,6 +158,8 @@ export default function ModelForm({
       | "provider"
       | "gateway_route"
       | "gateway_model"
+      | "model_version"
+      | "platform"
       | "input_usd_per_1m"
       | "output_usd_per_1m"
       | "embedding_dimensions",
@@ -258,6 +278,35 @@ export default function ModelForm({
               "gateway_model",
               "Must equal the model name of the route in Kong. After a change, earlier scores are not comparable.",
             )}
+          {(options.register.length > 0 || options.register_mode !== "off") && (
+            <>
+              {row(
+                "Register entry",
+                "register_id",
+                (id, note) => (
+                  <select
+                    id={id}
+                    aria-describedby={note}
+                    value={form.register_id ?? ""}
+                    onChange={(e) => set("register_id", e.target.value)}
+                    className={input}
+                  >
+                    <option value="">None named</option>
+                    {options.register
+                      .filter((r) => r.type === (embeddings ? "embeddings" : "chat"))
+                      .map((r) => (
+                        <option key={r.register_id} value={r.register_id}>
+                          {r.label} ({r.status})
+                        </option>
+                      ))}
+                  </select>
+                ),
+                registerHelp,
+              )}
+              {text("Model version", "model_version", "The version of this model, such as 4.6. It must be one the entry allows.")}
+              {text("Platform", "platform", "Where it runs, such as bedrock or local. It must be one the entry allows.")}
+            </>
+          )}
           {text("Input price", "input_usd_per_1m", "US dollars per 1 million tokens.", { numeric: true })}
           {text(
             "Output price",

@@ -69,6 +69,10 @@ permissions:
   prompt.view.all: See every prompt of the organization with its evaluations
   usecase.view: See use cases
   model.catalog.edit: Add and edit models and their prices (checked in Platform Team)
+  model.register.propose: Propose and edit entries of the model register, which says what may be used (checked in Platform Team)
+  model.assess: Start the assessment of a model and enter its facts (checked in Platform Team)
+  model.register.decide: Decide on register entries (allow, reject, withdraw; the model council; checked in Platform Team)
+  model.parameter.manage: Change the assessment parameters and their limits (the model council; checked in Platform Team)
   dataset.view: See golden datasets and records
   eval.view: See evaluation runs and results
   agent.view: See agents and their versions
@@ -92,6 +96,7 @@ roles:
                   error.details.view, doctor.run,
                   usecase.create, usecase.edit, usecase.retire, usecase.experiment.assign, prompt.create, prompt.edit,
                   prompt.version.retire, prompt.retire, dataset.create, model.catalog.edit, gateway.connection.manage,
+                  model.register.propose, model.assess,
                   dataset.record.edit, scorer.create, scorer.edit, studio.use, agent.create, agent.edit,
                   eval.run, playground.run, agent.invoke,
                   prompt.version.review, prompt.version.approve, prompt.version.reject,
@@ -116,6 +121,11 @@ roles:
                   scorer.version.approve, scorer.version.reject,
                   registry.view, prompt.view.all, usecase.view, dataset.view, eval.view, agent.view,
                   dashboard.view, trace.view, job.view, job.cancel:own]
+  model_council:
+    scope: org
+    description: Decides which models may be used and sets the assessment parameters (MM8, MG-D5). Counts in Platform Team only, like model.catalog.edit; a council role in another organization gives nothing. Granted by superadmins only (an organization admin cannot grant what they do not hold). Reads like a viewer and opens no other organization's prompts.
+    permissions: [org.view, model.register.propose, model.assess, model.register.decide, model.parameter.manage,
+                  registry.view, usecase.view, dataset.view, eval.view, agent.view, dashboard.view, trace.view, job.view]
   viewer:
     scope: org
     description: Read-only. Reads what is shared with them, dashboards and the rest of the organization's work; changes and runs nothing.

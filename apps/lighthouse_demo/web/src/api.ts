@@ -568,6 +568,24 @@ export const api = {
       body: JSON.stringify(body),
     }),
   modelImpact: (key: string) => json<Impact>(`/api/platform/models/${enc(key)}/impact`),
+  modelRegister: (limit: number, offset: number, filters: { q?: string; status?: string; provider?: string } = {}) => {
+    const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    for (const [k, v] of Object.entries(filters)) if (v) q.set(k, v);
+    return json<RegisterList>(`/api/platform/model-register?${q}`);
+  },
+  modelRegisterEntry: (id: string) => json<RegisterDetail>(`/api/platform/model-register/${enc(id)}`),
+  proposeRegisterEntry: (body: RegisterFields) =>
+    json<RegisterSaved>("/api/platform/model-register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  editRegisterEntry: (id: string, body: RegisterFields) =>
+    json<RegisterSaved>(`/api/platform/model-register/${enc(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
   recordModelNotice: (key: string, body: NoticeFields) =>
     json<{ key: string; notice: ModelNotice | null }>(`/api/platform/models/${enc(key)}/notice`, {
       method: "PUT",
@@ -1079,9 +1097,95 @@ export type ModelInfo = {
   changed_by: string | null;
   changed_at: string | null;
   notice: ModelNotice | null;
+  register_id: string | null; // the register entry that allows this model (MM8)
+  model_version: string | null;
+  platform: string | null;
+  register_label: string | null;
+  register_retires_on: string | null; // the day the register says the model ends: suggested as a notice
+  allowed: { state: "allowed" | "not_allowed" | "cannot_tell"; reason: string } | null; // null: the register is off
   retire_note: string | null;
 }; // why it cannot be retired now
-export type ModelOptions = { gateway: string; tasks: string[]; statuses: string[]; price_sources: string[] };
+export type RegisterChoice = {
+  register_id: string;
+  label: string;
+  provider: string;
+  type: string;
+  status: string;
+  versions: string;
+  platforms: string[];
+};
+export type ModelOptions = {
+  gateway: string;
+  tasks: string[];
+  statuses: string[];
+  price_sources: string[];
+  register: RegisterChoice[];
+  register_mode: string;
+};
+/** The model register (MM8): which models may be used. The council decides; people propose and edit. */
+export type RegisterEntry = {
+  register_id: string;
+  provider: string;
+  model: string;
+  versions: string;
+  platforms: string[];
+  type: string;
+  released_on: string | null;
+  retires_on: string | null;
+  status: "proposed" | "allowed" | "rejected" | "withdrawn";
+  uses: string[];
+  conditions: string | null;
+  review_on: string | null;
+  review_overdue: boolean;
+  reference: string | null;
+  note: string | null;
+  proposed_by: string | null;
+  valid_from: string | null;
+};
+export type RegisterList = {
+  entries: RegisterEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+  counts: { proposed: number; allowed: number; rejected: number; withdrawn: number; all: number; review_overdue: number };
+  providers: string[];
+  mode: "off" | "warn" | "enforce";
+  can_edit: boolean;
+  form: { types: string[]; uses: string[]; uses_of_type: Record<string, string[]>; statuses: string[]; modes: string[] };
+};
+export type RegisterDecision = {
+  decision_id: string;
+  decision: string;
+  uses: string[];
+  conditions: string | null;
+  rationale: string | null;
+  reference: string | null;
+  review_on: string | null;
+  source: string;
+  decided_by: string;
+  decided_at: string | null;
+};
+export type RegisterDetail = {
+  entry: RegisterEntry;
+  history: (RegisterEntry & { valid_to: string | null })[];
+  decisions: RegisterDecision[];
+  can_edit: boolean;
+};
+export type RegisterFields = {
+  provider: string;
+  model: string;
+  versions: string;
+  platforms: string[];
+  type: string;
+  uses: string[];
+  released_on: string | null;
+  retires_on: string | null;
+  review_on: string | null;
+  reference: string | null;
+  conditions: string | null;
+  note: string | null;
+};
+export type RegisterSaved = { register_id: string; status: string; changed: boolean; reset: boolean };
 export type ModelList = { models: ModelInfo[]; can_edit: boolean; form: ModelOptions };
 /** What the form saves (ADR-041); the prices are US dollars per 1 million tokens. */
 export type ModelFields = {
@@ -1095,6 +1199,9 @@ export type ModelFields = {
   notes: string | null;
   gateway_route: string | null;
   gateway_model: string | null;
+  register_id: string | null; // MM8: the register entry, version and platform the model names
+  model_version: string | null;
+  platform: string | null;
   embedding_dimensions: number | null;
   input_usd_per_1m: number | null;
   output_usd_per_1m: number | null;
