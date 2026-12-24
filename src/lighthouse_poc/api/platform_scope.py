@@ -26,6 +26,17 @@ def allowed_for_all(request: Request, permission: str) -> bool:
     return ctx is not None and runtime.authorizer.allows(ctx.principal, permission, _resource(runtime))
 
 
+def holds_for_all(request: Request, permission: str) -> bool:
+    """Whether the person really holds it, in ``audit`` as in ``enforce``: for what a permission *grants* rather than
+    what it shows (a file's approvals are recorded only for the model council, MM9). With access control off, there is
+    nobody to tell apart and everyone does."""
+    runtime: AccessRuntime | None = getattr(request.state, "access_runtime", None)
+    if runtime is None or runtime.mode is AccessMode.OFF:
+        return True
+    ctx = getattr(request.state, "access", None)
+    return ctx is not None and runtime.authorizer.allows(ctx.principal, permission, _resource(runtime))
+
+
 def require_for_all(request: Request, permission: str) -> None:
     runtime: AccessRuntime | None = getattr(request.state, "access_runtime", None)
     ctx = getattr(request.state, "access", None)

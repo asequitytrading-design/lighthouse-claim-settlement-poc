@@ -1,6 +1,6 @@
 # Spec: Model management: approve, use and replace models (MM)
 
-**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built (#225)**; **MM13 built locally 2026-12-24 (#257)**; **MM10 built (#251)**; **MM3 built 2026-12-24 (#262)**; **MM5 built 2026-12-24 (#271)**. **Part A** adds what comes before a model is used: a register of
+**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built (#225)**; **MM13 built (#257)**; **MM10 built (#251)**; **MM9 built locally 2026-12-24 (#268)**; **MM3 built 2026-12-24 (#262)**; **MM5 built 2026-12-24 (#271)**. **Part A** adds what comes before a model is used: a register of
 allowed models, CSV import, an assessment and the decision of a model council. **Part B** makes the preview *Model
 Management → Upgrade readiness* (X-4, sample data) real. Builds on ADR-041 (models edited in the Catalog), ADR-009
 (evidence-bound approval), ADR-037 (retire, `/impact`) and the background jobs (`docs/spec-async-jobs.md`). Order, waves and
@@ -57,7 +57,8 @@ Two things are kept apart: the **register** says what is allowed (a provider's m
 
 **`model_register`** (`{mkt}`, revision 0039), SCD2: `register_id`, `provider`, `model` (name or family), `versions` (empty:
 no version; exact `4.6`; range `4.5-4.8`; major `6.x`), `platforms` (list), `type` (`chat`, `embeddings`, `speech`,
-`other`), `released_on`, `retires_on` (empty: not announced), `status` (`proposed`, `allowed`, `rejected`, `withdrawn`),
+`other`), `released_on`, `retires_on` (empty: not announced), `status` (`proposed`, `to_confirm` (MM9: an approval imported
+from a file, waiting for the council), `allowed`, `rejected`, `withdrawn`),
 `uses` (allowed roles: app, judge, embedding; enforced), `conditions` (text, shown, not enforced), `review_on`,
 `reference`, `note`, `proposed_by`, SCD2 columns. Provider, model and versions are unique, compared without case and extra
 spaces; entries of one model may not overlap in versions.
@@ -359,6 +360,29 @@ again without a change; keyboard and screen reader.
 
 **Done when:** a list of 20 models with ranges and unknown dates is imported in one go, faulty rows are explained, and the
 export gives the same list back.
+
+*As built (MM9, #268):* `platform/model_register/csv_import.py` (`RegisterImport`, `read_register_file`, template, export,
+result) and three routes in `api/model_register.py`.
+
+- **Decided by the Lead on #268:** the waiting approval is the fifth status **`to_confirm`** (ADR-054): not allowed until
+  the council confirms it (MM11), filtered with the others the council looks at (`?status=waiting`). A council member's
+  file does not approve **their own proposal** (MG-D6): it waits like anyone else's. Their own means that they saved the
+  entry at any time since the council last decided on it, not only last (`savers_since_decision` over its history); MM11's
+  decision dialog uses the same rule.
+- **`allowed` in a file counts as an earlier approval only for an entry the council has not decided on** (new, proposed,
+  approval to confirm). For an allowed entry the form's rule applies (MG-D14): changing what the council agreed to sends it
+  back to *proposed*, with no new decision; a new note keeps it allowed. A row for a **rejected or withdrawn** entry is a
+  fault in words ("the model council withdrew this model: … edit it in the app to propose it again"), so an older or edited
+  export never brings it back; the current export of it reads back *unchanged*.
+- A row is matched by provider, model and versions; a row that changes nothing is *unchanged*. A cell the export wrote with
+  a `'` before a formula start reads back without it; a platform name may not contain `;`, which separates platforms in
+  the file.
+- **Writing:** at most three statements, whatever the number of rows: the decisions of recorded approvals first, then
+  every new version written not yet current, then one switch that makes them all current. On Postgres one transaction; on
+  a warehouse, without transactions, a failure before the switch leaves the register as it was (versions nobody reads, at
+  most decisions of approvals not yet written) and the notice says nothing was imported; importing the file again writes
+  it. A 500-row file stays in the request (no job): three statements and a check in memory.
+- No rate limit per hour as in the people import: only Platform Team administrators and the council import.
 
 ### MM10: assessment
 

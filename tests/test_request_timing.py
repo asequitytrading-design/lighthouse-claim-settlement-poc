@@ -463,4 +463,6 @@ def test_a_stream_is_logged_with_its_time_to_first_byte_apart_from_its_lifetime(
     with caplog.at_level(logging.INFO, logger=LOG.name):
         assert TestClient(app).get("/api/stream").status_code == 200
     (line,) = _records(caplog)
-    assert line.total_ms >= 300 and line.ttfb_ms < 150 and line.ttfb_ms < line.total_ms
+    # the 0.3 s falls after the response started, so it lies between the two however slow the machine is
+    # (no upper limit on the first byte; 1 ms for rounding)
+    assert line.total_ms - line.ttfb_ms >= 299

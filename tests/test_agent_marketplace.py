@@ -465,27 +465,36 @@ def test_switching_off_the_marketplace_leaves_the_agent_registry_alone():
 
 def test_a_stuck_lookup_runs_on_a_daemon_thread_and_frees_its_slot(monkeypatch):
     import threading
+    from dataclasses import replace
 
     from lighthouse_poc.api import system_routes as app_module
 
-    seen = {}
+    calls, entered, release = [], threading.Event(), threading.Event()
 
-    def slow(name):
-        seen["daemon"] = threading.current_thread().daemon
-        time.sleep(0.5)
+    def stuck(name):
+        calls.append(threading.current_thread().daemon)
+        entered.set()
+        release.wait(30)  # held by the test, not by a clock
         return []
 
     client, _ = _client([DEFAULT_AGENT], timeout=0.1)
-    monkeypatch.setattr(app_module, "_LOOKUP_SLOTS", threading.BoundedSemaphore(1))
-    client.services.registry_service.versions = slow
-    assert client.get("/api/agents/marketplace/claims_copilot/prompt").json()["error"]["code"] == "prompt_registry_slow"
-    assert seen["daemon"] is True  # never delays the app's shutdown
-    started = time.monotonic()  # the one slot is taken: answer at once
-    assert client.get("/api/agents/marketplace/claims_copilot/prompt").json()["error"]["code"] == "prompt_registry_slow"
-    assert time.monotonic() - started < 0.1
-    time.sleep(0.6)  # the stuck lookup ends and frees its slot
+    slots = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(app_module, "_LOOKUP_SLOTS", slots)
+    client.services.registry_service.versions = stuck
+    url = "/api/agents/marketplace/claims_copilot/prompt"
+    try:
+        assert client.get(url).json()["error"]["code"] == "prompt_registry_slow"
+        assert entered.wait(5) and calls == [True]  # a daemon: never delays the app's shutdown
+        assert client.get(url).json()["error"]["code"] == "prompt_registry_slow"
+        assert calls == [True]  # the one slot is taken: answered without a second lookup
+    finally:
+        release.set()
+    assert slots.acquire(timeout=5)  # the stuck lookup ended and freed its slot
+    slots.release()
     client.services.registry_service.versions = lambda name: []
-    assert client.get("/api/agents/marketplace/claims_copilot/prompt").json()["error"] is None
+    # this lookup answers at once; a busy machine must not turn that into a time-out
+    object.__setattr__(client.services, "settings", replace(client.services.settings, prompt_lookup_timeout_s=30))
+    assert client.get(url).json()["error"] is None
 
 
 # ------------------------------------------------------------------ access control (enforce mode)
