@@ -175,7 +175,7 @@ def install_prompt_sharing(app: FastAPI, services, log: logging.Logger, call: Ca
     def clone(name: str, body: CloneRequest, request: Request):
         """The route needs the right to read the prompt; creating the copy needs the right to build in the active
         organization (a viewer or reviewer reads a shared prompt but makes no copy)."""
-        from ..cli import qualify_prompt_name
+        from ..prompts import qualify_prompt_name
 
         runtime, ctx = getattr(services, "access_runtime", None), getattr(request.state, "access", None)
         if runtime is not None and ctx is not None:

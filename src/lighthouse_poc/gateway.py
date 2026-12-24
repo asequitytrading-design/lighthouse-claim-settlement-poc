@@ -284,6 +284,13 @@ class GatewayChatClient:
                 raise ModelInvocationError("Could not initialise gateway client", "client_init") from exc
         self._client = client
 
+    def capped(self, max_tokens: int) -> "GatewayChatClient":
+        """A copy whose answers end after ``max_tokens``; a lower limit of the profile stays."""
+        limited = copy.copy(self)
+        limit = min(max_tokens, self._route.params.get("max_tokens") or max_tokens)
+        limited._route = replace(self._route, params={**self._route.params, "max_tokens": limit})
+        return limited
+
     def complete(self, system_prompt: str, user_message: str) -> Completion:
         return self.complete_messages(
             [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_message}]
@@ -525,6 +532,12 @@ class ServedModelRecorder:
         self._inner = inner
         self.served_models: set[str] = set()
 
+    def capped(self, max_tokens: int) -> "ServedModelRecorder":
+        """An evaluation's model: the same recorder, capped inside."""
+        limited = copy.copy(self)
+        limited._inner = capped(self._inner, max_tokens)
+        return limited
+
     def complete(self, system_prompt: str, user_message: str) -> Completion:
         return self._record(self._inner.complete(system_prompt, user_message))
 
@@ -717,18 +730,9 @@ def _current_trace_id() -> str | None:
 
 def capped(model: ChatModel, max_tokens: int) -> ChatModel:
     """The same model, whose answers end after ``max_tokens``: a small model can repeat itself without end,
-    and the caller waits. A lower limit of the profile stays. Stand-ins without a route are returned as they are."""
-    if isinstance(model, ServedModelRecorder):  # an evaluation's model: same recorder, capped inside
-        limited = copy.copy(model)
-        limited._inner = capped(model._inner, max_tokens)
-        return limited
-    route = getattr(model, "_route", None)
-    if not isinstance(route, ModelRoute):
-        return model
-    limited = copy.copy(model)
-    limit = min(max_tokens, route.params.get("max_tokens") or max_tokens)
-    limited._route = replace(route, params={**route.params, "max_tokens": limit})
-    return limited
+    and the caller waits. A model says how with its ``capped`` method; one without it is returned as it is."""
+    limit = getattr(model, "capped", None)
+    return limit(max_tokens) if callable(limit) else model
 
 
 def build_chat_model(profile: Profile, alias: str | None, logger: logging.Logger) -> ChatModel:

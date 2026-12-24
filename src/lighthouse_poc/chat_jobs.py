@@ -68,7 +68,7 @@ def runtime(profile: Any, logger: logging.Logger) -> tuple[Any, Callable[[str], 
     """(conversation store, the agent of an agent ID) for a turn."""
     if _runtime is not None:
         return _runtime()
-    from .platform.ops_jobs import _once
+    from .platform.ops_jobs import once_per_profile
 
     mode = os.environ.get("LIGHTHOUSE_SESSION_STORE", "sqlite").lower()
     if mode not in ("postgres", "lakebase"):
@@ -84,10 +84,10 @@ def runtime(profile: Any, logger: logging.Logger) -> tuple[Any, Callable[[str], 
             raise ConversationStoreUnreachable(f"the conversation store is {effective}")
         return store, cache
 
-    store, cache = _once(profile, "chat_store", build)
+    store, cache = once_per_profile(profile, "chat_store", build)
     from .agents.runtimes import pool_from_platform
 
-    pool = _once(profile, "chat_agents", lambda: pool_from_platform(profile, logger, cache=cache))
+    pool = once_per_profile(profile, "chat_agents", lambda: pool_from_platform(profile, logger, cache=cache))
     return store, pool.get
 
 

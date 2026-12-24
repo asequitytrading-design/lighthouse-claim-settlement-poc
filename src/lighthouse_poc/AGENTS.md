@@ -15,6 +15,8 @@ The project rules in the rules file at the repository root apply here in full. P
 - **Vendor services only through ports**, with dialect SQL in one module per port; platform SQL changes are tested
   against local Postgres (`tests/test_postgres_platform.py`); the operational store has its own Postgres-only
   migrations in `platform/alembic_ops/`.
+- **The access store has ports** (`access/ports.py`): a new public method of `AccessStore` goes into one port and into
+  `MemoryAccessStore` in the same change, with a case in `tests/test_access_store_contract.py`; the test fails until it does.
 - Typed exceptions with the cause kept; structured logs without prompt or response text, health details or secrets.
 
 Checks for a change here: `ruff check .`, `ruff format --check .`, `lint-imports`, `pytest` (with the Postgres tests).

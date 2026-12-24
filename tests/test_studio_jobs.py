@@ -23,13 +23,15 @@ def test_a_draft_starts_at_once_and_only_its_author_reads_it():
     assert started.status_code == 202 and time.monotonic() - began < 1, started.text
     assert not model.sent  # nothing was asked of the model inside the request
     job_id = started.json()["job_id"]
-    with Worker(services) as worker:
-        studio_jobs_model = studio_jobs.chat_model
-        studio_jobs.chat_model = lambda profile, key, logger: services._model(key)
-        try:
+    real = studio_jobs.chat_model
+    studio_jobs.chat_model = lambda profile, key, logger: services._model(
+        key
+    )  # before the worker: the job waits already
+    try:
+        with Worker(services) as worker:
             worker.wait(job_id)
-        finally:
-            studio_jobs.chat_model = studio_jobs_model
+    finally:
+        studio_jobs.chat_model = real
     mine = dev.get(f"{URL}/jobs/{job_id}").json()
     assert mine["status"] == "succeeded" and mine["result"]["name"] == "no_amount" and mine["notice"] is None
     listed = next(j for j in dev.get("/api/jobs").json()["items"] if j["job_id"] == job_id)
@@ -121,16 +123,16 @@ def test_a_cancelled_draft_makes_no_more_model_calls():
 
 def test_the_answer_limit_still_applies_through_the_stop_check():
     from lighthouse_poc.config import load_profile
-    from lighthouse_poc.gateway import capped
+    from lighthouse_poc.gateway import GatewayChatClient, capped
 
-    class Real:  # a gateway client as capped() sees it: a model with its route
+    class Real(GatewayChatClient):  # a gateway client with only its route
         def __init__(self, route):
             self._route = route
 
     profile = load_profile("local", env={})
     real = Real(profile.model(profile.default_app_model))
     limited = capped(studio_jobs.Stoppable(real, _ctx(lambda: False)), 123)
-    assert limited._route.params["max_tokens"] == 123
+    assert limited._inner._route.params["max_tokens"] == 123
     assert real._route.params.get("max_tokens") != 123  # the original model is not changed
 
 

@@ -24,10 +24,10 @@ from typing import Any, Callable
 import yaml
 
 from .config import PROJECT_ROOT
+from .eval_adapters import ADAPTERS
 from .exceptions import ConfigurationError
 from .scorers import ERROR_KEY
 
-ADAPTERS = {"claim_settlement", "chat_prompt"}
 RUNNERS = {"scorer_drafter", "dataset_drafter"}  # agents an evaluation runs instead of one model call per record
 JUDGE_KINDS = ("guidelines", "expectations_guidelines", "safety", "correctness")
 SPEC_DIR = PROJECT_ROOT / "config" / "evals"

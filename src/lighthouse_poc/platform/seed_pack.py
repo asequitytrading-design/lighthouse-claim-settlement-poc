@@ -550,7 +550,7 @@ class SeedExporter:
     def _add_missing_snapshots(self, pack: SeedPack, report: StepReport) -> None:
         """Versions saved before snapshots existed (migration 0008) are read once through Delta time
         travel here, so the target can compare every version without the source's table history."""
-        if self.dialect.name != "databricks":
+        if not self.dialect.supports_time_travel:
             return
         from ..dataset_records import dataset_record as _record
         from .dataset_versions import DeltaTimeTravel, record_key
@@ -711,7 +711,7 @@ class SeedImporter:
     def _place_dataset_versions(self, datasets: list[dict], report: StepReport) -> None:
         """The latest logged version of each imported dataset points at the target table's current Delta
         version, so the app does not list the import's own commits as changes made outside the app."""
-        if self.dialect.name != "databricks" or not datasets:
+        if not self.dialect.supports_time_travel or not datasets:
             return
         from .dataset_versions import DeltaTimeTravel
 

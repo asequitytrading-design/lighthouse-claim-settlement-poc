@@ -223,7 +223,7 @@ class PersonMover:
             plan.refuse("no_role", "choose at least one role in the new organization")
         else:
             try:
-                plan.roles = self.admin._org_roles(roles)
+                plan.roles = self.admin.org_roles(roles)
             except BindingChangeRefused as exc:
                 plan.refuse(exc.rule, exc.reason)
         if plan.owned:
@@ -240,11 +240,11 @@ class PersonMover:
         if plan.refusals or plan.to_org is None:
             return
         try:  # the rules every grant and revoke checks
-            self.admin._check_grants(actor, plan.person.principal_id, plan.roles, Scope.org(plan.to_org.org_id))
+            self.admin.check_grants(actor, plan.person.principal_id, plan.roles, Scope.org(plan.to_org.org_id))
             in_scope = self.store.bindings_in_scope(Scope.org(plan.from_org.org_id))
             for binding in plan.ending:
                 self.admin.rules.check_revoke(
-                    actor, self.admin._actor_bindings(actor), binding, in_scope, self.store.clock()
+                    actor, self.admin.actor_bindings(actor), binding, in_scope, self.store.clock()
                 )
         except BindingChangeRefused as exc:
             plan.refuse(exc.rule, exc.reason)
@@ -273,7 +273,7 @@ class PersonMover:
                 if plan.refusals:
                     raise plan.refusals[0]
             except (AccessError, PermissionDenied) as exc:
-                self.admin._refuse(MOVE, actor, None, principal_id, exc)  # platform scope, like the move
+                self.admin.refuse(MOVE, actor, None, principal_id, exc)  # platform scope, like the move
                 raise
             self._apply(actor, plan, new_owner_id, reason)
             return self.store.get_principal(principal_id) or plan.person
@@ -285,7 +285,7 @@ class PersonMover:
         journal = _Journal()
         by = actor.principal_id
         if not self.store.move_home_org(pid, plan.person.home_org_id, new):  # the claim: first, and only once
-            self.admin._audit(MOVE, actor, None, "principal", pid, "deny", PersonChanged.rule)
+            self.admin.audit(MOVE, actor, None, "principal", pid, "deny", PersonChanged.rule)
             raise PersonChanged("someone else moved or changed this person a moment ago")
         journal.add("home", lambda: self.store.move_home_org(pid, new, plan.person.home_org_id))
         try:
@@ -313,9 +313,7 @@ class PersonMover:
             self.store.end_sessions(pid)  # last: cannot be undone
         except Exception as exc:
             failed = journal.undo(pid)
-            self.admin._audit(
-                MOVE, actor, None, "principal", pid, "deny", "undone" if not failed else "undo_incomplete"
-            )
+            self.admin.audit(MOVE, actor, None, "principal", pid, "deny", "undone" if not failed else "undo_incomplete")
             LOG.error(
                 "person_move_failed",
                 extra={
@@ -329,7 +327,7 @@ class PersonMover:
             if isinstance(exc, BindingChangeRefused) and not isinstance(exc, PersonMoveRefused):
                 raise PersonChanged("someone else changed this person's roles a moment ago") from exc
             raise
-        self.admin._audit(
+        self.admin.audit(
             MOVE,
             actor,
             None,

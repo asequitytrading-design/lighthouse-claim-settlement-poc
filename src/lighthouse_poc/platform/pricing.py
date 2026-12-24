@@ -104,7 +104,7 @@ class RateCardSync:
     def statements(self, prices: list[ModelPrice]) -> list[str]:
         """Databricks: one MERGE. Other dialects (Postgres 16 MERGE has no NOT MATCHED BY SOURCE):
         delete rates no longer in the card, then MERGE the card."""
-        if self._dialect.name == "databricks":
+        if self._dialect.supports_delta_merge:
             return [self.statement(prices)]
         d = self._dialect
         rows = ",\n  ".join(

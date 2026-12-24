@@ -131,7 +131,7 @@ def live_job_limits(profile: Any, logger: logging.Logger, sql: tuple | None = No
     from .runtime import platform_names, platform_sql
 
     query = (sql or platform_sql(profile, logger))[0]
-    quick = profile.platform.dialect == "postgres"
+    quick = dialect_for(profile).quick_reads
     # Never wait: the job service reads the limits while it holds a job's lock (claim, enqueue), so a slow or
     # unreachable platform store must not hold up a job. Readers get the last value; the table is read again in the
     # background. A save refreshes at once (``refresh``), and a worker reads it once when it starts (its size).

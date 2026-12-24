@@ -89,6 +89,7 @@ source_modules = [
     "lighthouse_poc.dataset_import",
     "lighthouse_poc.dataset_records",
     "lighthouse_poc.dataset_template",
+    "lighthouse_poc.eval_adapters",
     "lighthouse_poc.eval_config",
     "lighthouse_poc.eval_jobs",
     "lighthouse_poc.playground_jobs",
@@ -127,6 +128,64 @@ source_modules = [
     "lighthouse_poc.usage",
 ]
 forbidden_modules = ["lighthouse_poc.api"]
+
+[[tool.importlinter.contracts]]
+id = "library-never-imports-cli"
+name = "Library code never imports the CLI (the CLI is one consumer of it)"
+type = "forbidden"
+source_modules = [
+    "lighthouse_poc.telemetry",
+    "lighthouse_poc.access",
+    "lighthouse_poc.agent",
+    "lighthouse_poc.agents",
+    "lighthouse_poc.approval",
+    "lighthouse_poc.builtin_gates",
+    "lighthouse_poc.config",
+    "lighthouse_poc.dataset_import",
+    "lighthouse_poc.dataset_records",
+    "lighthouse_poc.dataset_template",
+    "lighthouse_poc.eval_adapters",
+    "lighthouse_poc.eval_config",
+    "lighthouse_poc.eval_jobs",
+    "lighthouse_poc.playground_jobs",
+    "lighthouse_poc.studio_jobs",
+    "lighthouse_poc.dataset_jobs",
+    "lighthouse_poc.chat_jobs",
+    "lighthouse_poc.dataset_service",
+    "lighthouse_poc.evaluation",
+    "lighthouse_poc.exceptions",
+    "lighthouse_poc.experiment_assets",
+    "lighthouse_poc.features",
+    "lighthouse_poc.gateway",
+    "lighthouse_poc.guidance",
+    "lighthouse_poc.impact",
+    "lighthouse_poc.jobs",
+    "lighthouse_poc.lifecycle",
+    "lighthouse_poc.retirement",
+    "lighthouse_poc.logging_config",
+    "lighthouse_poc.model_names",
+    "lighthouse_poc.notebook_support",
+    "lighthouse_poc.platform",
+    "lighthouse_poc.prompt_eval",
+    "lighthouse_poc.prompt_registry",
+    "lighthouse_poc.prompt_service",
+    "lighthouse_poc.release",
+    "lighthouse_poc.prompts",
+    "lighthouse_poc.review",
+    "lighthouse_poc.rubric",
+    "lighthouse_poc.runtime",
+    "lighthouse_poc.scorer_check",
+    "lighthouse_poc.scorer_format",
+    "lighthouse_poc.scorers",
+    "lighthouse_poc.sessions",
+    "lighthouse_poc.tracking",
+    "lighthouse_poc.ui_judges",
+    "lighthouse_poc.usage",
+    "lighthouse_poc.api",
+]
+forbidden_modules = ["lighthouse_poc.cli"]
+# a notebook cell runs CLI commands through this helper: it is an entry point, not library code
+ignored_imports = ["lighthouse_poc.notebook_support -> lighthouse_poc.cli"]
 
 [[tool.importlinter.contracts]]
 id = "api-and-worker-only-through-jobs"

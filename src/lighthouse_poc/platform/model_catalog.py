@@ -144,7 +144,7 @@ class ModelCatalogSync:
         self._dialect = dialect or DatabricksDialect()
 
     def _incoming(self, entries: list[ModelEntry]) -> str:
-        lit = self._dialect.literal if self._dialect.name != "databricks" else literal
+        lit = self._dialect.write_literal
         rows = []
         for e in entries:
             rows.append(
@@ -174,7 +174,7 @@ class ModelCatalogSync:
 
     def statements(self, entries: list[ModelEntry]) -> list[str]:
         incoming = self._incoming(entries)
-        if self._dialect.name != "databricks":
+        if not self._dialect.supports_delta_merge:
             return self._portable_statements(entries, incoming)
         keys = ", ".join(literal(e.key) for e in entries)
         return [
