@@ -22,7 +22,7 @@ def _world(monkeypatch, **kw):
     agents.add("a1", UNDERWRITING, "medium", org=AP)
     agents.add("a2", UNDERWRITING, "other", org=AP)
     monkeypatch.setattr(model_upgrades, "UpgradeStore", lambda *a, **k: decisions)
-    monkeypatch.setattr(model_upgrades, "AgentsAdapter", lambda services, default: agents)
+    monkeypatch.setattr(model_upgrades, "AgentsAdapter", lambda services, default, writer: agents)
     monkeypatch.setattr(model_upgrades, "EvidenceAdapter", lambda services: evidence)
     kind = type(fixture.services)
     registry = type(
@@ -142,3 +142,37 @@ def test_the_new_routes_are_declared(step):
     from lighthouse_poc.api.permissions import ROUTES
 
     assert ("POST", f"/api/platform/model-upgrades/{{upgrade_id}}/items/{{prompt}}/{step}") in ROUTES
+
+
+def test_the_agents_adapter_finds_the_agents_of_the_prompt_that_run_on_the_model_or_follow_it():
+    from dataclasses import replace
+
+    from lighthouse_poc.api.model_upgrade_agents import AgentsAdapter
+    from lighthouse_poc.platform.agent_registry import DEFAULT_AGENT, AgentVersion
+
+    def agent(agent_id, model, prompt="ws.s.uw", org=AP, status="live"):
+        return replace(
+            DEFAULT_AGENT,
+            agent_id=agent_id,
+            org_id=org,
+            status=status,
+            version=AgentVersion(1, prompt, "champion", model),
+        )
+
+    entries = [
+        agent("own", "medium"),
+        agent("follows", None),
+        agent("other-model", "small"),
+        agent("short-name", "medium", prompt="uw"),  # the registry may keep the short name
+        agent("other-prompt", "medium", prompt="ws.s.claims"),
+        agent("other-org", "medium", org="gb"),
+        agent("retired", "medium", status="retired"),
+    ]
+    services = type("S", (), {"fresh_agents": lambda self: (entries, {"source": "registry"})})()
+    adapter = AgentsAdapter(services, lambda: "medium", writer=None)
+    assert [a.agent_id for a in adapter.running_on(AP, "ws.s.uw", "medium")] == ["own", "follows", "short-name"]
+    elsewhere = AgentsAdapter(services, lambda: "small", writer=None)  # the app's default is another model
+    assert [a.agent_id for a in elsewhere.running_on(AP, "ws.s.uw", "medium")] == ["own", "short-name"]
+    broken = type("S", (), {"fresh_agents": lambda self: ([], {"source": "none"})})()
+    with pytest.raises(RuntimeError):
+        AgentsAdapter(broken, lambda: None, writer=None).running_on(AP, "ws.s.uw", "medium")

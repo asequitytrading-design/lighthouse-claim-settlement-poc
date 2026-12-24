@@ -3109,6 +3109,25 @@ export interface components {
             /** Use Case */
             use_case: string;
         };
+        /** DecisionRequest */
+        DecisionRequest: {
+            /**
+             * Decision
+             * @default approved
+             */
+            decision: string;
+            /**
+             * Publish
+             * @default true
+             */
+            publish: boolean;
+            /** Rationale */
+            rationale: string;
+            /** Reviewer */
+            reviewer: string;
+            /** Run Id */
+            run_id: string;
+        };
         /** DevLoginRequest */
         DevLoginRequest: {
             /** Persona */
@@ -3414,6 +3433,13 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /** UpgradeDecisionRequest */
+        UpgradeDecisionRequest: {
+            /** Decision */
+            decision: string;
+            /** Rationale */
+            rationale: string;
+        };
         /** UpgradeRequest */
         UpgradeRequest: {
             /** Model Key */
@@ -3472,32 +3498,6 @@ export interface components {
         lighthouse_poc__api__auth__OrgRequest: {
             /** Org Id */
             org_id: string;
-        };
-        /** DecisionRequest */
-        lighthouse_poc__api__model_upgrades__DecisionRequest: {
-            /** Decision */
-            decision: string;
-            /** Rationale */
-            rationale: string;
-        };
-        /** DecisionRequest */
-        lighthouse_poc__api__prompt_routes__DecisionRequest: {
-            /**
-             * Decision
-             * @default approved
-             */
-            decision: string;
-            /**
-             * Publish
-             * @default true
-             */
-            publish: boolean;
-            /** Rationale */
-            rationale: string;
-            /** Reviewer */
-            reviewer: string;
-            /** Run Id */
-            run_id: string;
         };
         /** SettingsRequest */
         lighthouse_poc__api__scorers__SettingsRequest: {
@@ -6896,7 +6896,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["lighthouse_poc__api__model_upgrades__DecisionRequest"];
+                "application/json": components["schemas"]["UpgradeDecisionRequest"];
             };
         };
         responses: {
@@ -8029,7 +8029,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["lighthouse_poc__api__prompt_routes__DecisionRequest"];
+                "application/json": components["schemas"]["DecisionRequest"];
             };
         };
         responses: {

@@ -35,6 +35,7 @@ from ..access.errors import PromptNotShared
 from ..access.model import DEFAULT_ORG_ID, Resource
 from ..exceptions import LighthouseError
 from ..eval_config import records_digest
+from ..platform.agent_admin import AgentWriter
 from ..platform.model_admin import catalog_entries
 from ..platform.model_register.policy import ModelPolicy
 from ..platform.model_upgrades import (
@@ -77,7 +78,7 @@ def _missing(exc: BaseException) -> bool:
 MIN_ID = PathParam(max_length=40, pattern=r"^[A-Za-z0-9_\-]+$")
 
 
-class DecisionRequest(BaseModel):
+class UpgradeDecisionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     decision: str = Field(pattern="^(approved|rejected)$")
@@ -210,12 +211,18 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
     lock = _Lock()
     changers: dict[str, UpgradeDecisions] = {}
 
+    def agent_writer() -> AgentWriter:
+        from ..platform.runtime import platform_names
+
+        names = platform_names(services.profile)
+        return AgentWriter(f"{names.catalog}.{names.marketplace}", services.queries.dialect)
+
     def changer(org_id: str) -> UpgradeDecisions:
         if org_id not in changers:
             changers[org_id] = UpgradeDecisions(
                 upgrades(org_id),
                 store(),
-                AgentsAdapter(services, lambda: platform_defaults(services).chat),
+                AgentsAdapter(services, lambda: platform_defaults(services).chat, agent_writer()),
                 EvidenceAdapter(services),
                 lambda key: (catalog().get(key) or (None, None, None))[1] == "retired",
                 log,
@@ -417,7 +424,7 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
 
     @app.post("/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/decision")
     def decide(
-        request: Request, body: DecisionRequest, upgrade_id: str = MIN_ID, prompt: str = PathParam(max_length=300)
+        request: Request, body: UpgradeDecisionRequest, upgrade_id: str = MIN_ID, prompt: str = PathParam(max_length=300)
     ):
         from ..access.sod import decision_principals, require_decision, store_version_resource
 

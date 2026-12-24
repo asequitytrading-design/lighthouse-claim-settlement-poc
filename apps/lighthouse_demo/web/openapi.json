@@ -341,6 +341,45 @@
     "title": "DatasetRequest",
     "type": "object"
    },
+   "DecisionRequest": {
+    "properties": {
+     "decision": {
+      "default": "approved",
+      "title": "Decision",
+      "type": "string"
+     },
+     "publish": {
+      "default": true,
+      "title": "Publish",
+      "type": "boolean"
+     },
+     "rationale": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     },
+     "reviewer": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Reviewer",
+      "type": "string"
+     },
+     "run_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Run Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "run_id",
+     "reviewer",
+     "rationale"
+    ],
+    "title": "DecisionRequest",
+    "type": "object"
+   },
    "DevLoginRequest": {
     "properties": {
      "persona": {
@@ -1287,6 +1326,28 @@
     "title": "Stop",
     "type": "object"
    },
+   "UpgradeDecisionRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "decision": {
+      "pattern": "^(approved|rejected)$",
+      "title": "Decision",
+      "type": "string"
+     },
+     "rationale": {
+      "maxLength": 1000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     }
+    },
+    "required": [
+     "decision",
+     "rationale"
+    ],
+    "title": "UpgradeDecisionRequest",
+    "type": "object"
+   },
    "UpgradeRequest": {
     "additionalProperties": false,
     "properties": {
@@ -1468,67 +1529,6 @@
      "org_id"
     ],
     "title": "OrgRequest",
-    "type": "object"
-   },
-   "lighthouse_poc__api__model_upgrades__DecisionRequest": {
-    "additionalProperties": false,
-    "properties": {
-     "decision": {
-      "pattern": "^(approved|rejected)$",
-      "title": "Decision",
-      "type": "string"
-     },
-     "rationale": {
-      "maxLength": 1000,
-      "minLength": 1,
-      "title": "Rationale",
-      "type": "string"
-     }
-    },
-    "required": [
-     "decision",
-     "rationale"
-    ],
-    "title": "DecisionRequest",
-    "type": "object"
-   },
-   "lighthouse_poc__api__prompt_routes__DecisionRequest": {
-    "properties": {
-     "decision": {
-      "default": "approved",
-      "title": "Decision",
-      "type": "string"
-     },
-     "publish": {
-      "default": true,
-      "title": "Publish",
-      "type": "boolean"
-     },
-     "rationale": {
-      "maxLength": 4000,
-      "minLength": 1,
-      "title": "Rationale",
-      "type": "string"
-     },
-     "reviewer": {
-      "maxLength": 200,
-      "minLength": 1,
-      "title": "Reviewer",
-      "type": "string"
-     },
-     "run_id": {
-      "maxLength": 64,
-      "minLength": 1,
-      "title": "Run Id",
-      "type": "string"
-     }
-    },
-    "required": [
-     "run_id",
-     "reviewer",
-     "rationale"
-    ],
-    "title": "DecisionRequest",
     "type": "object"
    },
    "lighthouse_poc__api__scorers__SettingsRequest": {
@@ -6256,7 +6256,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/lighthouse_poc__api__model_upgrades__DecisionRequest"
+        "$ref": "#/components/schemas/UpgradeDecisionRequest"
        }
       }
      },
@@ -7762,7 +7762,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/lighthouse_poc__api__prompt_routes__DecisionRequest"
+        "$ref": "#/components/schemas/DecisionRequest"
        }
       }
      },

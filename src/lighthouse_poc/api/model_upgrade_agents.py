@@ -13,7 +13,6 @@ from typing import Mapping, Sequence
 from ..access.model import DEFAULT_ORG_ID
 from ..platform.agent_admin import AgentWriter
 from ..platform.model_upgrades import AgentRef
-from ..platform.runtime import platform_names
 
 
 def _short(name: str) -> str:
@@ -33,8 +32,8 @@ def _ref(entry) -> AgentRef:
 
 
 class AgentsAdapter:
-    def __init__(self, services, default_chat):
-        self.services, self.default_chat = services, default_chat
+    def __init__(self, services, default_chat, writer: AgentWriter):
+        self.services, self.default_chat, self.writer = services, default_chat, writer
 
     def _entries(self) -> list:
         entries, registry = self.services.fresh_agents()
@@ -62,8 +61,6 @@ class AgentsAdapter:
     def new_versions(
         self, refs: Sequence[AgentRef], models: Mapping[str, str | None], actor: str
     ) -> tuple[list[str], dict[str, int]]:
-        names = platform_names(self.services.profile)
-        writer = AgentWriter(f"{names.catalog}.{names.marketplace}", self.services.queries.dialect)
         entries = {e.agent_id: e for e in self._entries()}
         statements, made = [], {}
         for ref in refs:
@@ -74,7 +71,7 @@ class AgentsAdapter:
                 current_version=number,
                 version=dataclasses.replace(entry.version, version=number, model_key=models[ref.agent_id]),
             )
-            statements += writer.update(new, True, actor)
+            statements += self.writer.update(new, True, actor)
             made[ref.agent_id] = number
         return statements, made
 
