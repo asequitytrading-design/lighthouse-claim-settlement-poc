@@ -1,6 +1,7 @@
 """Admin error details behind a notice (AC7, ADR-023 + ADR-028): only error.details.view sees them."""
 
 import logging
+import time
 
 import pytest
 
@@ -151,3 +152,12 @@ def test_the_details_of_a_failure_mask_a_dictionary_in_its_message():
         principal_id=None,
     )
     assert "S3cr3t-value" not in str(store.get("dddddddd").as_dict())
+
+
+def test_a_long_message_does_not_stall_the_masking():
+    """The e-mail pattern once tried every position of a long run again: seconds for one message."""
+    started = time.monotonic()
+    mask("a-" * 40_000)
+    assert time.monotonic() - started < 0.5
+    for address in ("ops.person@corp.example", ".dotted@corp.example", "to:(first-last@corp.example)"):
+        assert "@corp" not in mask(address)

@@ -82,7 +82,9 @@ _MASKS = [
         r"\1***",
     ),
     (re.compile(r"(://[^:/\s]+:)[^@/\s]+@"), r"\1***@"),
-    (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "<e-mail>"),
+    # starts only where a run of address characters starts: with \b instead, a long run was tried again at every
+    # position (a minute for one long message)
+    (re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "<e-mail>"),
     (re.compile(r"\bdapi[0-9a-f]{20,}\b"), "<token>"),
 ]
 # What a library puts into its error message that must not reach a log: the statement, its values, the input.
