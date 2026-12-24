@@ -30,6 +30,7 @@ from .platform_scope import allowed_for_all, holds_for_all, record_for_all, requ
 
 PROPOSE = "model.register.propose"
 DECIDE = "model.register.decide"
+WAITING = "waiting"  # the status filter for everything the council has to look at: proposed and approvals to confirm
 ID = PathParam(max_length=40, pattern=r"^[A-Za-z0-9_\-]+$")
 UNREADABLE = "The model register could not be read, so nothing was changed. Please try again in a minute."
 
@@ -88,7 +89,7 @@ def install_model_register(app: FastAPI, services, log: logging.Logger) -> None:
         wanted = [
             e
             for e in everyone
-            if (not status or e.status == status)
+            if (not status or e.status == status or (status == WAITING and e.status in ("proposed", "to_confirm")))
             and (not provider or e.provider.casefold() == provider.casefold())
             and (
                 not needle

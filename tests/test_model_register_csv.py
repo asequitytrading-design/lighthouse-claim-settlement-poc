@@ -299,6 +299,7 @@ def test_the_check_writes_nothing_and_the_import_writes_every_good_row_in_one_st
     assert statuses == ["proposed", "to_confirm"]
     listed = fixture.person("ap-viewer").get(f"{PATH}?status=to_confirm").json()
     assert listed["total"] == 1 and listed["counts"]["to_confirm"] == 1
+    assert fixture.person("ap-viewer").get(f"{PATH}?status=waiting").json()["total"] == 2  # what the council looks at
     again = _upload(admin, data, check=True).json()  # the same file after it was imported
     assert [r["outcome"] for r in again["rows"]] == [UNCHANGED, UNCHANGED, FAULT]
 

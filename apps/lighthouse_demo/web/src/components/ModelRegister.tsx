@@ -146,7 +146,7 @@ export default function ModelRegisterTab({ route, onRoute }: { route: string[]; 
               value={(counts?.proposed ?? 0) + (counts?.to_confirm ?? 0)}
               tone={counts?.proposed || counts?.to_confirm ? "accent" : undefined}
               note={counts?.to_confirm ? `${counts.to_confirm} approvals to confirm` : "Proposed"}
-              onClick={() => setStatus(status === "proposed" ? "" : "proposed")}
+              onClick={() => setStatus(status === "waiting" ? "" : "waiting")}
             />
             <Stat
               icon={Timer}
@@ -189,6 +189,7 @@ export default function ModelRegisterTab({ route, onRoute }: { route: string[]; 
                 className="rounded-lg border border-line bg-bg px-2 py-1.5 text-sm"
               >
                 <option value="">Every status</option>
+                <option value="waiting">waiting for the council</option>
                 {list.form.statuses.map((s) => (
                   <option key={s} value={s}>
                     {statusLabel(s)}
